@@ -5,6 +5,7 @@ use acpc_protocol::orchestration::Tier;
 use super::config_store::{TierPreferenceValues, nullable_text};
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::orm;
+use crate::tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 
 impl LocalEventStore {
     pub async fn list_all_model_efforts(
@@ -59,10 +60,8 @@ impl LocalEventStore {
         thought_level: &str,
     ) -> anyhow::Result<()> {
         ensure!(
-            !harness_id.trim().is_empty()
-                && !model_id.trim().is_empty()
-                && !thought_level.trim().is_empty(),
-            "model effort keys and value must not be empty"
+            !harness_id.trim().is_empty() && !thought_level.trim().is_empty(),
+            "model effort harness and value must not be empty"
         );
         let _guard = self.writer.lock().await;
         let mut db = self.db();
@@ -105,31 +104,29 @@ impl LocalEventStore {
             revision = revision.max(row.updated_at_ms);
             model_id = Some(row.model_id);
         }
-        let mut effort = None;
-        if let Some(model) = model_id.as_deref() {
-            let effort_row = orm::TierModelEffortRow::filter(
-                orm::TierModelEffortRow::fields()
-                    .tier()
-                    .eq(tier.as_str().to_owned())
-                    .and(
-                        orm::TierModelEffortRow::fields()
-                            .harness_id()
-                            .eq(harness_id.to_owned()),
-                    )
-                    .and(
-                        orm::TierModelEffortRow::fields()
-                            .model_id()
-                            .eq(model.to_owned()),
-                    ),
-            )
-            .first()
-            .exec(&mut db)
-            .await?;
-            if let Some(row) = effort_row {
-                revision = revision.max(row.updated_at_ms);
-                effort = Some(row.thought_level);
+        let effort_rows = orm::TierModelEffortRow::filter(
+            orm::TierModelEffortRow::fields()
+                .tier()
+                .eq(tier.as_str().to_owned())
+                .and(
+                    orm::TierModelEffortRow::fields()
+                        .harness_id()
+                        .eq(harness_id.to_owned()),
+                ),
+        )
+        .exec(&mut db)
+        .await?;
+        let mut exact_effort = None;
+        let mut default_effort = None;
+        for row in effort_rows {
+            revision = revision.max(row.updated_at_ms);
+            if model_id.as_deref() == Some(row.model_id.as_str()) {
+                exact_effort = Some(row.thought_level);
+            } else if row.model_id.trim().is_empty() {
+                default_effort = Some(row.thought_level);
             }
         }
+        let effort = exact_effort.or(default_effort);
         Ok(TierPreferenceValues {
             model_id,
             effort,
@@ -173,10 +170,8 @@ impl LocalEventStore {
         thought_level: &str,
     ) -> anyhow::Result<()> {
         ensure!(
-            !harness_id.trim().is_empty()
-                && !model_id.trim().is_empty()
-                && !thought_level.trim().is_empty(),
-            "tier effort keys and value must not be empty"
+            !harness_id.trim().is_empty() && !thought_level.trim().is_empty(),
+            "tier effort harness and value must not be empty"
         );
         let _guard = self.writer.lock().await;
         let mut db = self.db();
@@ -213,9 +208,6 @@ impl LocalEventStore {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(str::to_owned);
-        if effort.is_some() {
-            ensure!(model_id.is_some(), "tier effort requires a selected model");
-        }
         let _guard = self.writer.lock().await;
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
@@ -263,25 +255,6 @@ impl LocalEventStore {
             .updated_at_ms(timestamp)
             .exec(&mut transaction)
             .await?;
-            if let Some(level) = effort.as_deref() {
-                orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
-                    tier.as_str().to_owned(),
-                    harness_id.to_owned(),
-                    model.to_owned(),
-                )
-                .thought_level(level.to_owned())
-                .updated_at_ms(timestamp)
-                .exec(&mut transaction)
-                .await?;
-                orm::HarnessModelEffortRow::upsert_by_harness_id_and_model_id(
-                    harness_id.to_owned(),
-                    model.to_owned(),
-                )
-                .thought_level(level.to_owned())
-                .updated_at_ms(timestamp)
-                .exec(&mut transaction)
-                .await?;
-            }
         } else {
             orm::TierModelPreferenceRow::filter(
                 orm::TierModelPreferenceRow::fields()
@@ -296,17 +269,16 @@ impl LocalEventStore {
             .delete()
             .exec(&mut transaction)
             .await?;
-            orm::TierModelEffortRow::filter(
-                orm::TierModelEffortRow::fields()
-                    .tier()
-                    .eq(tier.as_str().to_owned())
-                    .and(
-                        orm::TierModelEffortRow::fields()
-                            .harness_id()
-                            .eq(harness_id.to_owned()),
-                    ),
+        }
+        if let Some(level) = effort.as_deref() {
+            let effort_model = model_id.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+            orm::TierModelEffortRow::upsert_by_tier_and_harness_id_and_model_id(
+                tier.as_str().to_owned(),
+                harness_id.to_owned(),
+                effort_model.to_owned(),
             )
-            .delete()
+            .thought_level(level.to_owned())
+            .updated_at_ms(timestamp)
             .exec(&mut transaction)
             .await?;
         }
@@ -336,10 +308,6 @@ impl LocalEventStore {
         }
         transaction.commit().await?;
         self.changes.send_replace(());
-        Ok(TierPreferenceValues {
-            model_id,
-            effort,
-            revision: timestamp,
-        })
+        self.get_tier_preferences(tier, harness_id).await
     }
 }

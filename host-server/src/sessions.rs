@@ -1,7 +1,7 @@
 use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
 use acpc_core::{
     LiveSession, NativeConnection, Peer, clear_placeholder_default_model, connect,
-    record_session_model_effort_options, restore_remembered_thought_level,
+    record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 use acpc_protocol::events::Event;
 use axum::Json;
@@ -166,31 +166,24 @@ async fn create_session_inner(
     {
         record_session_model_effort_options(&session, &state.store, &harness_id).await;
     }
-    let tier_effort = match requested_model.as_deref() {
-        Some(model_id) => state
-            .store
-            .get_tier_model_effort(
-                acpc_protocol::orchestration::Tier::Lead,
-                &harness_id,
-                model_id,
-            )
-            .await
-            .ok()
-            .flatten(),
-        None => None,
+    restore_remembered_thought_level_for_tier(
+        &mut session,
+        &state.store,
+        &harness_id,
+        requested_model.as_deref(),
+        Some(acpc_protocol::orchestration::Tier::Lead),
+    )
+    .await;
+    let initial_mode = match apply_initial_mode(&mut session, &settings.approval_mode).await {
+        Ok(mode) => mode,
+        Err(error) => {
+            session.shutdown().await;
+            return Err(DetailedError::message(
+                StatusCode::CONFLICT,
+                t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
+            ));
+        }
     };
-    if let Some(level) = tier_effort {
-        let _ = session.set_thought_level(&level).await;
-    } else {
-        restore_remembered_thought_level(
-            &mut session,
-            &state.store,
-            &harness_id,
-            requested_model.as_deref(),
-        )
-        .await;
-    }
-    let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
     let binding = Event::HarnessBound {
         harness_id,
         native_session_id: session.native_id.clone(),
@@ -288,16 +281,14 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
 pub(crate) async fn apply_initial_mode(
     session: &mut acpc_core::Session,
     approval_mode: &str,
-) -> Option<String> {
-    if !approval_mode.trim().is_empty()
-        && let Ok(resolved) = session.set_mode(approval_mode).await
-    {
-        return Some(resolved);
+) -> anyhow::Result<Option<String>> {
+    if !approval_mode.trim().is_empty() {
+        return session.set_mode_or_manual_fallback(approval_mode).await.map(Some);
     }
-    session
+    Ok(session
         .controls()
         .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned))
+        .and_then(|option| option.current_value_str().map(str::to_owned)))
 }
 
 pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSession, ApiError> {

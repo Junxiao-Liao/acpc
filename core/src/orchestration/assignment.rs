@@ -218,8 +218,16 @@ pub(crate) async fn open_assignment(
     );
     if let Some(broker) = active.sender.broker.as_ref() {
         let policy = broker.policy().await;
-        if let Some(native) = child.native.as_mut() {
-            let _ = native.set_mode(policy.as_str()).await;
+        let mode_result = match child.native.as_mut() {
+            Some(native) => native.set_mode(policy.as_str()).await.map(|_| ()),
+            None => Ok(()),
+        };
+        if let Err(error) = mode_result {
+            child.shutdown().await;
+            return Err(StartupFailure {
+                error,
+                cancelled: cancelled_while_opening || assignment_token.is_cancelled(),
+            });
         }
     }
     let actual_meta = ProjectionMeta::child(&active.scope, tier, &worker, spawn_seq)
@@ -701,7 +709,7 @@ pub(super) async fn run_child_prompt(
             {
                 let current = broker.policy().await;
                 if Some(current) != applied_policy {
-                    let _ = native.set_mode(current.as_str()).await;
+                    native.set_mode(current.as_str()).await?;
                     applied_policy = Some(current);
                 }
             }

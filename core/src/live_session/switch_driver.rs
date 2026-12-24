@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use acpc_protocol::events::Event;
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use tokio::time::timeout;
@@ -73,15 +74,33 @@ async fn replace_session(
     };
     let replacement = record_switch(store, id, replacement, events).await?;
     let next_mode = replacement
-        .controls()
-        .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned));
+        .approval_policy()
+        .map(str::to_owned)
+        .or_else(|| {
+            replacement
+                .controls()
+                .mode_option()
+                .and_then(|option| option.current_value_str().map(str::to_owned))
+        });
+    let next_policy = next_mode
+        .as_deref()
+        .map(|mode| replacement.controls().classify_mode(mode));
     *shared.controls.write().await = replacement.controls().clone();
     *shared.desired_mode.lock().await = next_mode.clone();
     *shared.desired_mode_pending.lock().await = false;
-    if let Some(mode) = next_mode.as_deref() {
-        broker
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(mode))
+    broker.set_native_auto(replacement.controls().supports_native_auto_mode());
+    if let (Some(mode), Some(policy)) = (next_mode.as_deref(), next_policy) {
+        broker.set_policy(policy).await;
+        let _ = store
+            .append(
+                id,
+                Event::AgentUpdate {
+                    update: serde_json::json!({
+                        "sessionUpdate": "current_mode_update",
+                        "currentModeId": mode,
+                    }),
+                },
+            )
             .await;
     }
     std::mem::replace(session, replacement).shutdown().await;

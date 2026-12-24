@@ -158,6 +158,12 @@ pub fn apply_agent_update(state: &mut TuiState, update: &Value) {
             }
         }
         "usage_update" => state.update_usage_summary(update),
+        "current_mode_update" => {
+            if let Some(mode) = current_mode_id(update) {
+                state.approval_mode = mode.to_owned();
+            }
+            state.controls.apply_session_update(update);
+        }
         "session_notice" => {
             if let Some(msg) = update.get("message").and_then(Value::as_str) {
                 state.push_system(msg);
@@ -193,6 +199,11 @@ pub fn apply_orchestration_update(
         | "config_option_update" => {
             if is_lead_scoped(state, session_id) {
                 state.controls.apply_session_update(update);
+                if kind == "current_mode_update"
+                    && let Some(mode) = current_mode_id(update)
+                {
+                    state.approval_mode = mode.to_owned();
+                }
             } else {
                 apply_worker_controls(state, session_id, update);
             }
@@ -292,6 +303,15 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         state.message_positions.insert(message_id.to_owned(), index);
     }
     state.bump_transcript();
+}
+
+fn current_mode_id(update: &Value) -> Option<&str> {
+    update
+        .get("currentModeId")
+        .or_else(|| update.get("modeId"))
+        .or_else(|| update.get("current_mode_id"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
 }
 
 pub(crate) fn message_text(content: &Value) -> Option<String> {

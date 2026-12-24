@@ -132,6 +132,9 @@ pub async fn apply_session_bg_result(
                 Ok(()) => {
                     if let Some(live) = active.as_ref() {
                         state.controls = live.live.controls().await;
+                        if let Some(mode) = live.live.active_mode().await {
+                            state.approval_mode = mode;
+                        }
                     }
                     state.harness = target.clone();
                     state.workers.clear();

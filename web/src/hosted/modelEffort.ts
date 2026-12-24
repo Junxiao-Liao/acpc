@@ -27,7 +27,10 @@ export function modeControl(controls: SessionControls | undefined): ThoughtLevel
   if (option !== undefined && option.kind.type === 'select' && option.kind.options.length > 0) {
     return { current: option.kind.current_value, options: option.kind.options }
   }
-  return { current: undefined, options: CLIENT_MODE_OPTIONS }
+  return {
+    current: undefined,
+    options: CLIENT_MODE_OPTIONS.filter((option) => option.value !== 'auto'),
+  }
 }
 
 export function controlsWithMode(controls: SessionControls, modeId: string): SessionControls {

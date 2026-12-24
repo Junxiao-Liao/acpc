@@ -418,17 +418,14 @@ fn render_assignments_section(
         let effort_row = TiersRow::TierEffort(tier);
         let focused = row_focused(screen, effort_row, has_live);
         let effort = screen.draft.effort(tier);
-        let display = if !steppable_effort(inherited) || effort.is_empty() {
+        let display = if effort.is_empty() {
             t!(tiers::INHERIT).into_owned()
         } else {
             effort.to_owned()
         };
         let step_hint = t!(tiers::HINT_STEP);
-        let needs_model_hint = t!(tiers::HINT_NEEDS_MODEL);
-        let hint = if focused && steppable_effort(inherited) {
+        let hint = if focused && !screen.effort_options_for_tier(tier).is_empty() {
             step_hint.as_ref()
-        } else if focused {
-            needs_model_hint.as_ref()
         } else {
             ""
         };
@@ -440,7 +437,7 @@ fn render_assignments_section(
             vec![value_span(
                 &display,
                 focused,
-                !effort.is_empty() && steppable_effort(inherited),
+                !effort.is_empty(),
             )],
             hint,
         ));
@@ -455,10 +452,6 @@ fn render_assignments_section(
             Style::default().fg(warn_color()),
         )));
     }
-}
-
-fn steppable_effort(inherited_model: bool) -> bool {
-    !inherited_model
 }
 
 fn render_defaults_section(

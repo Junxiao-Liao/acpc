@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use acpc_protocol::approval_mode::ApprovalPolicy;
@@ -32,6 +32,7 @@ pub struct DecisionBroker {
     pub(crate) notifications: broadcast::Sender<SessionEvent>,
     pub(crate) policy_watch: tokio::sync::watch::Sender<ApprovalPolicy>,
     pub(crate) posture: Option<crate::approvals::posture::HeadlessPosture>,
+    pub(crate) native_auto: Arc<std::sync::Mutex<HashMap<Uuid, bool>>>,
 }
 
 impl DecisionBroker {
@@ -57,6 +58,7 @@ impl DecisionBroker {
             notifications,
             policy_watch: tokio::sync::watch::Sender::new(ApprovalPolicy::Manual),
             posture: None,
+            native_auto: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
     }
 
@@ -89,6 +91,20 @@ impl DecisionBroker {
         self
     }
 
+    pub(crate) fn set_native_auto(&self, native_auto: bool) {
+        if let Ok(mut values) = self.native_auto.lock() {
+            values.insert(self.scope, native_auto);
+        }
+    }
+
+    pub(crate) fn native_auto(&self) -> bool {
+        self.native_auto
+            .lock()
+            .ok()
+            .and_then(|values| values.get(&self.scope).copied())
+            .unwrap_or(false)
+    }
+
     pub fn subscribe(&self) -> broadcast::Receiver<SessionEvent> {
         self.notifications.subscribe()
     }
@@ -108,7 +124,9 @@ impl DecisionBroker {
             state
                 .pending
                 .iter()
-                .filter(|(_, p)| p.allow_once.is_some() && policy_allows(policy, p.workspace_edit))
+                .filter(|(_, p)| {
+                    p.allow_once.is_some() && policy_allows(policy, p.workspace_edit, p.native_auto)
+                })
                 .map(|(id, _)| *id)
                 .collect()
         };

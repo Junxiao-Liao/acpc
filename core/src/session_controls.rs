@@ -168,39 +168,78 @@ impl Session {
         value
     }
 
+    pub async fn set_mode_or_manual_fallback(&mut self, mode_id: &str) -> anyhow::Result<String> {
+        let recognized = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id).is_some()
+            || self
+                .controls
+                .mode_option()
+                .and_then(|option| option.select_options())
+                .is_some_and(|choices| {
+                    acpc_protocol::approval_mode::match_requested_mode(mode_id, choices).is_some()
+                });
+        if recognized {
+            self.set_mode(mode_id).await
+        } else {
+            self.set_mode(acpc_protocol::approval_mode::ApprovalPolicy::Manual.as_str())
+                .await
+        }
+    }
+
     pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
         let mode_id = mode_id.trim();
         ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
         let requested_policy = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id);
         let Some(option) = self.controls.mode_option().cloned() else {
-            let requested = requested_policy
-                .map(|policy| policy.as_str().to_owned())
-                .unwrap_or_else(|| mode_id.to_owned());
+            let requested = match requested_policy {
+                Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto) => {
+                    acpc_protocol::approval_mode::ApprovalPolicy::Manual
+                        .as_str()
+                        .to_owned()
+                }
+                Some(policy) => policy.as_str().to_owned(),
+                None => mode_id.to_owned(),
+            };
             return Ok(self.note_approval_policy(requested));
         };
-        let resolved = option
-            .select_options()
-            .and_then(|choices| {
-                requested_policy
-                    .and_then(|policy| {
-                        acpc_protocol::approval_mode::match_execution_mode(policy, choices)
-                    })
-                    .or_else(|| {
-                        acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
-                    })
-            })
-            .map(str::to_owned);
-        if resolved.is_none() && requested_policy.is_none() {
+        let resolved = option.select_options().and_then(|choices| {
+            let matched = requested_policy
+                .and_then(|policy| {
+                    acpc_protocol::approval_mode::match_execution_mode(policy, choices).or_else(
+                        || {
+                            if policy == acpc_protocol::approval_mode::ApprovalPolicy::Auto {
+                                acpc_protocol::approval_mode::match_native_mode(
+                                    acpc_protocol::approval_mode::ApprovalPolicy::Manual,
+                                    choices,
+                                )
+                            } else {
+                                None
+                            }
+                        },
+                    )
+                })
+                .or_else(|| {
+                    acpc_protocol::approval_mode::match_requested_mode(mode_id, choices)
+                })?;
+            let matched_policy = choices
+                .iter()
+                .find(|choice| choice.value == matched)
+                .and_then(acpc_protocol::approval_mode::mode_choice_policy);
+            Some((matched.to_owned(), matched_policy))
+        });
+        let Some((resolved, resolved_policy)) = resolved else {
             anyhow::bail!(t!(MODE_NOT_ADVERTISED).to_string());
-        }
+        };
         let requested_result = requested_policy
             .map(|policy| policy.as_str().to_owned())
-            .unwrap_or_else(|| resolved.clone().unwrap_or_else(|| mode_id.to_owned()));
-        let Some(resolved) = resolved else {
-            return Ok(self.note_approval_policy(requested_result));
+            .unwrap_or_else(|| resolved.clone());
+        let applied_result = match (requested_policy, resolved_policy) {
+            (Some(requested), Some(actual)) if requested == actual => resolved.clone(),
+            (Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto), _) => resolved.clone(),
+            (Some(_), _) => requested_result,
+            (None, _) => resolved.clone(),
         };
         if option.current_value_str() == Some(resolved.as_str()) {
-            return Ok(self.note_approval_policy(requested_result));
+            return Ok(self.note_approval_policy(applied_result));
         }
         let v1_params = json!({"sessionId": self.native_id, "modeId": resolved});
         if self.controls.mode_uses_v1_rpc {
@@ -244,7 +283,7 @@ impl Session {
                 Err(error) => return Err(error),
             }
         }
-        Ok(self.note_approval_policy(requested_result))
+        Ok(self.note_approval_policy(applied_result))
     }
 }
 

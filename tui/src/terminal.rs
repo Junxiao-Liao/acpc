@@ -62,7 +62,7 @@ pub async fn run_plain_or_oneshot(
         if context.headless_posture.allow_all {
             eprintln!("{}", t!(cli::POSTURE_ALLOW_ALL_WARNING));
         }
-        let _ = session.set_mode("manual").await;
+        session.set_mode("manual").await?;
         let mut text = TerminalText::default();
         return session_output::prompt(
             session,
@@ -91,9 +91,7 @@ pub async fn run_plain_or_oneshot(
         active_mode = Some(settings.approval_mode);
     }
     if let Some(mode) = active_mode.as_deref() {
-        broker
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(mode))
-            .await;
+        broker.set_policy(session.controls().classify_mode(mode)).await;
     }
     let queue = TurnQueue::new(store.clone(), logical_session_id);
     let mut orch_session = OrchestrationSession::default();

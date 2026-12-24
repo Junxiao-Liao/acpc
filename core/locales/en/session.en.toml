@@ -56,6 +56,7 @@ _version = 1
 "live_session.session_closed_during_switch" = "session closed during switch"
 "live_session.session_cannot_change_action" = "session cannot change %{action}"
 "live_session.session_closed_during_action_update" = "session closed during %{action} update"
+"live_session.mode_change_failed" = "mode change failed: %{error}"
 "live_session.invalid_orchestration_settings" = "invalid orchestration settings"
 "live_session.orchestration_session_unavailable" = "orchestration session unavailable"
 "live_session.history_writer_closed" = "session history writer closed"

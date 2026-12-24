@@ -3,7 +3,7 @@ use std::path::Path;
 
 use acpc_core::{
     HandoffPolicy, Harness, LocalEventStore, RegistryAgentCandidate, RegistryResolution, TierMode,
-    cached_registry_catalog, probe_harness, sync_official_registry,
+    cached_registry_catalog, probe_harness, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::{anyhow, bail};
@@ -163,6 +163,14 @@ async fn run_harness(
             if !probe.models.is_empty() {
                 let _ = store
                     .replace_harness_models(&id, probe.models.clone())
+                    .await;
+            }
+            if let Some(model_id) = probe.current_model.as_deref() {
+                record_model_effort_options(store, &id, model_id, probe.effort_options.clone())
+                    .await;
+            } else if !probe.effort_options.is_empty() {
+                let _ = store
+                    .replace_harness_effort_options(&id, probe.effort_options.clone())
                     .await;
             }
             println!("{id}\t{}\t{}", t!(cli::HARNESS_TEST_OK), probe.summary());

@@ -29,7 +29,6 @@ pub(crate) const HINT_PICK_STEP: &str = "tiers.hint_pick_step";
 pub(crate) const FIELD_MODEL: &str = "tiers.field_model";
 pub(crate) const HINT_PICK: &str = "tiers.hint_pick";
 pub(crate) const INHERIT: &str = "tiers.inherit";
-pub(crate) const HINT_NEEDS_MODEL: &str = "tiers.hint_needs_model";
 pub(crate) const FIELD_EFFORT: &str = "tiers.field_effort";
 pub(crate) const CONSUMER_WARNING: &str = "tiers.consumer_warning";
 pub(crate) const SECTION_DEFAULTS: &str = "tiers.section_defaults";

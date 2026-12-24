@@ -41,7 +41,7 @@ pub async fn prompt(
     }
     let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(posture);
-    let _ = session.set_mode("manual").await;
+    session.set_mode("manual").await?;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
     let tracker = PlainWorkerTracker;

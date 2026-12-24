@@ -109,7 +109,11 @@ impl DecisionBroker {
         let auto_grant = approvable
             && (posture_approved
                 || grant_matched
-                || policy_allows(state.policy, request.workspace_edit));
+                || policy_allows(
+                    state.policy,
+                    request.workspace_edit,
+                    self.native_auto(),
+                ));
         if state.policy == ApprovalPolicy::Auto
             && !auto_grant
             && let Some(router) = self.review_router.clone()
@@ -252,6 +256,7 @@ impl DecisionBroker {
                 allow_always: request.allow_always,
                 grant_key: request.grant_key,
                 workspace_edit: request.workspace_edit,
+                native_auto: self.native_auto(),
                 response: sender,
                 sequence,
                 params: params.clone(),

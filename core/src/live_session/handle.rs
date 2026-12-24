@@ -323,10 +323,17 @@ impl LiveSession {
         if mode_id.is_empty() {
             return;
         }
+        let policy = self
+            .inner
+            .shared
+            .controls
+            .read()
+            .await
+            .classify_mode(&mode_id);
         self.inner
             .broker
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
-            .await;
+            .set_native_auto(self.inner.shared.controls.read().await.supports_native_auto_mode());
+        self.inner.broker.set_policy(policy).await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
         *self.inner.shared.desired_mode_pending.lock().await = false;
     }
@@ -350,10 +357,17 @@ impl LiveSession {
                 Err(error) => return Err(error),
             }
         }
+        let policy = self
+            .inner
+            .shared
+            .controls
+            .read()
+            .await
+            .classify_mode(&mode_id);
         self.inner
             .broker
-            .set_policy(acpc_protocol::approval_mode::classify_mode_id(&mode_id))
-            .await;
+            .set_native_auto(self.inner.shared.controls.read().await.supports_native_auto_mode());
+        self.inner.broker.set_policy(policy).await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
         *self.inner.shared.desired_mode_pending.lock().await = true;
         Ok(())

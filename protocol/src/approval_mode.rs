@@ -33,18 +33,15 @@ impl ApprovalPolicy {
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "manual" | "default" | "ask" | "prompt" | "always_ask" | "always-ask" => {
-                Some(Self::Manual)
+        match normalize_mode_id(value).as_str() {
+            "manual" | "default" | "ask" | "prompt" | "always_ask" => Some(Self::Manual),
+            "allow_edits" | "acceptedits" | "accept_edits" | "auto_edit" | "edits" | "write" => {
+                Some(Self::AllowEdits)
             }
-            "allow_edits" | "allow-edits" | "acceptedits" | "accept_edits" | "accept-edits"
-            | "auto_edit" | "auto-edit" | "edits" | "write" => Some(Self::AllowEdits),
-            "auto" | "more_auto" | "more-auto" => Some(Self::Auto),
-            "bypass" | "yolo" | "bypasspermissions" | "bypass_permissions"
-            | "bypass-permissions" | "full-access" | "full_access" | "fullaccess" | "dontask"
-            | "dont_ask" | "dont-ask" | "never_ask" | "never-ask" | "autoaccept" | "sysadmin" => {
-                Some(Self::Bypass)
-            }
+            "auto" | "automode" | "auto_mode" | "more_auto" => Some(Self::Auto),
+            "bypass" | "yolo" | "bypasspermissions" | "bypass_permissions" | "full_access"
+            | "fullaccess" | "dontask" | "dont_ask" | "never_ask" | "autoaccept"
+            | "sysadmin" => Some(Self::Bypass),
             _ => None,
         }
     }
@@ -52,6 +49,10 @@ impl ApprovalPolicy {
 
 pub fn classify_mode_id(mode_id: &str) -> ApprovalPolicy {
     ApprovalPolicy::parse(mode_id).unwrap_or(ApprovalPolicy::Manual)
+}
+
+pub fn mode_choice_policy(choice: &SessionConfigChoice) -> Option<ApprovalPolicy> {
+    ApprovalPolicy::parse(&choice.value).or_else(|| ApprovalPolicy::parse(&choice.name))
 }
 
 pub fn client_mode_choices() -> Vec<SessionConfigChoice> {
@@ -89,11 +90,12 @@ pub fn match_native_mode(policy: ApprovalPolicy, choices: &[SessionConfigChoice]
     choices
         .iter()
         .find(|choice| {
-            let classified = classify_mode_id(&choice.value);
+            let classified = mode_choice_policy(choice);
             if policy == ApprovalPolicy::Manual {
-                classified == ApprovalPolicy::Manual && !non_approval_native_mode(&choice.value)
+                classified == Some(ApprovalPolicy::Manual)
+                    && !non_approval_native_mode(&choice.value)
             } else {
-                classified == policy
+                classified == Some(policy)
             }
         })
         .map(|choice| choice.value.as_str())
@@ -104,21 +106,36 @@ pub fn match_execution_mode(
     choices: &[SessionConfigChoice],
 ) -> Option<&str> {
     match_native_mode(policy, choices).or_else(|| {
-        choices
-            .iter()
-            .find(|choice| {
-                classify_mode_id(&choice.value) == ApprovalPolicy::Manual
-                    && !non_approval_native_mode(&choice.value)
-            })
-            .map(|choice| choice.value.as_str())
+        if policy == ApprovalPolicy::Auto {
+            None
+        } else {
+            choices
+                .iter()
+                .find(|choice| {
+                    mode_choice_policy(choice) == Some(ApprovalPolicy::Manual)
+                        && !non_approval_native_mode(&choice.value)
+                })
+                .map(|choice| choice.value.as_str())
+        }
     })
 }
 
 pub fn non_approval_native_mode(mode_id: &str) -> bool {
-    matches!(
-        mode_id.to_ascii_lowercase().as_str(),
-        "plan" | "read-only" | "read_only" | "readonly"
-    )
+    matches!(normalize_mode_id(mode_id).as_str(), "plan" | "read_only" | "readonly")
+}
+
+fn normalize_mode_id(value: &str) -> String {
+    value
+        .trim()
+        .chars()
+        .map(|ch| {
+            if ch == '-' || ch == ' ' {
+                '_'
+            } else {
+                ch.to_ascii_lowercase()
+            }
+        })
+        .collect()
 }
 
 pub fn match_requested_mode<'a>(

@@ -380,7 +380,10 @@ pub async fn finalize_active(
         orchestration.clone(),
     );
     live.set_orchestration_override(orchestration).await;
-    if !state.approval_mode.trim().is_empty() {
+    if let Some(mode) = live.active_mode().await {
+        state.approval_mode = mode.clone();
+        live.initialize_mode(mode).await;
+    } else if !state.approval_mode.trim().is_empty() {
         live.initialize_mode(state.approval_mode.clone()).await;
     }
     let decision_events = live.broker().subscribe();

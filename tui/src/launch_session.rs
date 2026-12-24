@@ -7,7 +7,7 @@ use acpc_core::tier_preferences::resolve_tier_model;
 use acpc_core::{
     NativeConnection, Peer, Session, SessionLease, apply_thought_level_if_available,
     clear_placeholder_default_model, connect, record_session_model_effort_options,
-    restore_remembered_thought_level, resume_logical_session,
+    restore_remembered_thought_level_for_tier, resume_logical_session,
 };
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::Tier;
@@ -112,18 +112,22 @@ async fn resume(
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             &binding.harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        let _ = session.set_mode(&settings.approval_mode).await;
+        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+            session.shutdown().await;
+            return Err(error);
+        }
     }
     Ok(LaunchedSession {
         session_lease,
@@ -211,18 +215,22 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        let _ = session.set_mode(&settings.approval_mode).await;
+        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+            session.shutdown().await;
+            return Err(error);
+        }
     }
     let active_model = session.controls().current_model.clone().or(requested_model);
     if let Err(error) = input.store.create(logical_session_id, &wire_cwd).await {
@@ -346,18 +354,22 @@ pub async fn fork_launch(
         None => false,
     };
     if !applied_effort {
-        restore_remembered_thought_level(
+        restore_remembered_thought_level_for_tier(
             &mut session,
             input.store,
             harness_id,
             requested_model.as_deref(),
+            Some(Tier::Lead),
         )
         .await;
     }
     if let Ok(settings) = input.store.load_settings().await
         && !settings.approval_mode.trim().is_empty()
     {
-        let _ = session.set_mode(&settings.approval_mode).await;
+        if let Err(error) = session.set_mode_or_manual_fallback(&settings.approval_mode).await {
+            session.shutdown().await;
+            return Err(error);
+        }
     }
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![Event::HarnessBound {

@@ -1,11 +1,12 @@
 use acpc_core::{
     LiveSession, clear_placeholder_default_model, record_session_model_effort_options,
-    restore_remembered_thought_level, resume_logical_session,
+    restore_remembered_thought_level_for_tier, resume_logical_session,
 };
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -14,7 +15,8 @@ use crate::mutation::commit;
 use crate::sessions::{SESSION_LIMIT, apply_initial_mode};
 use crate::strings::{
     INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED,
-    SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
+    SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR,
+    SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
 };
 use crate::workspace::stored_workspace_path;
 use crate::{DetailedError, HostState};
@@ -112,31 +114,24 @@ async fn resume_session_inner(
     {
         record_session_model_effort_options(&session, &state.store, &binding.harness_id).await;
     }
-    let tier_effort = match requested_model.as_deref() {
-        Some(model_id) => state
-            .store
-            .get_tier_model_effort(
-                acpc_protocol::orchestration::Tier::Lead,
-                &binding.harness_id,
-                model_id,
-            )
-            .await
-            .ok()
-            .flatten(),
-        None => None,
+    restore_remembered_thought_level_for_tier(
+        &mut session,
+        &state.store,
+        &binding.harness_id,
+        requested_model.as_deref(),
+        Some(acpc_protocol::orchestration::Tier::Lead),
+    )
+    .await;
+    let initial_mode = match apply_initial_mode(&mut session, &settings.approval_mode).await {
+        Ok(mode) => mode,
+        Err(error) => {
+            session.shutdown().await;
+            return Err(DetailedError::message(
+                StatusCode::CONFLICT,
+                t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
+            ));
+        }
     };
-    if let Some(level) = tier_effort {
-        let _ = session.set_thought_level(&level).await;
-    } else {
-        restore_remembered_thought_level(
-            &mut session,
-            &state.store,
-            &binding.harness_id,
-            requested_model.as_deref(),
-        )
-        .await;
-    }
-    let initial_mode = apply_initial_mode(&mut session, &settings.approval_mode).await;
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     if let Some(mode) = initial_mode {
         live.initialize_mode(mode).await;

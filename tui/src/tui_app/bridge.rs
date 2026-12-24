@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -231,23 +231,21 @@ pub(super) async fn handle_idle_command(
                     .await;
                     return;
                 };
-                let model_id = store
+                let preference_model_id = store
                     .get_tier_preferences(tier, &harness_id)
                     .await
                     .ok()
                     .and_then(|values| values.model_id);
-                let Some(model_id) = model_id else {
-                    reply_bridge(
-                        &cmd.reply,
-                        request_id,
-                        false,
-                        error_payload(&t!(bridge::ERROR_SELECT_MODEL_FIRST)),
-                    )
-                    .await;
-                    return;
-                };
+                let effort_model_id = preference_model_id
+                    .clone()
+                    .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
                 match store
-                    .set_tier_model_effort(tier, &harness_id, &model_id, thought_level.trim())
+                    .set_tier_model_effort(
+                        tier,
+                        &harness_id,
+                        &effort_model_id,
+                        thought_level.trim(),
+                    )
                     .await
                 {
                     Ok(()) => {
@@ -259,7 +257,7 @@ pub(super) async fn handle_idle_command(
                             json!({
                                 "tier": tier.as_str(),
                                 "harness_id": harness_id,
-                                "model_id": model_id,
+                                "model_id": preference_model_id,
                                 "effort": saved.and_then(|values| values.effort),
                                 "applied": "next-assignment",
                             }),
@@ -349,16 +347,15 @@ pub(super) async fn handle_idle_command(
             };
             match result {
                 Ok(applied) => {
-                    active
-                        .live
-                        .broker()
-                        .set_policy(acpc_protocol::approval_mode::classify_mode_id(&applied))
-                        .await;
+                    let controls = active.live.controls().await;
+                    let policy = controls.classify_mode(&applied);
+                    active.live.broker().set_policy(policy).await;
+                    state.approval_mode = applied.clone();
                     if let Ok(mut settings) = store.load_settings().await {
                         settings.approval_mode = applied.clone();
                         let _ = store.save_settings(&settings).await;
                     }
-                    state.controls = active.live.controls().await;
+                    state.controls = controls;
                     let _ = cmd
                         .reply
                         .send(BridgeClientMessage::Controls {

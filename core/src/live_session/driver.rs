@@ -239,7 +239,10 @@ async fn drive(
                             *input.shared.desired_mode_pending.lock().await = false;
                             input
                                 .broker
-                                .set_policy(acpc_protocol::approval_mode::classify_mode_id(resolved))
+                                .set_native_auto(session.controls().supports_native_auto_mode());
+                            input
+                                .broker
+                                .set_policy(session.controls().classify_mode(resolved))
                                 .await;
                             let _ = input
                                 .store
@@ -385,7 +388,21 @@ async fn recover_harness(
         }
     };
     if let Some(mode) = input.shared.desired_mode.lock().await.clone() {
-        let _ = recovered.set_mode(&mode).await;
+        let resolved = match recovered.set_mode_or_manual_fallback(&mode).await {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                recovered.shutdown().await;
+                return Err(error);
+            }
+        };
+        *input.shared.desired_mode.lock().await = Some(resolved.clone());
+        input
+            .broker
+            .set_native_auto(recovered.controls().supports_native_auto_mode());
+        input
+            .broker
+            .set_policy(recovered.controls().classify_mode(&resolved))
+            .await;
     }
     *input.shared.controls.write().await = recovered.controls().clone();
     *harness = HarnessState::Connected(recovered);

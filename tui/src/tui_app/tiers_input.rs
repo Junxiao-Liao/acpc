@@ -1,4 +1,4 @@
-use acpc_core::{DelegationPolicy, TierMode};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, TierMode};
 use acpc_protocol::orchestration::Tier;
 use crossterm::event::{KeyCode, KeyEvent};
 
@@ -24,7 +24,11 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
             let current_effort = screen
                 .harness_model_efforts
                 .get(id)
-                .and_then(|efforts| efforts.get(current_model))
+                .and_then(|efforts| {
+                    efforts
+                        .get(current_model)
+                        .or_else(|| efforts.get(DEFAULT_MODEL_EFFORT_KEY))
+                })
                 .cloned()
                 .unwrap_or_default();
             if draft_default.model == current_model && draft_default.effort == current_effort {
@@ -37,8 +41,6 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
             ))
         })
         .collect();
-    let effort_for =
-        |model: &Option<String>, effort: &str| model.as_ref().and_then(|_| non_empty(effort));
     let lead_model = non_empty(&draft.lead_model);
     let middle_model = (draft.tier_mode == TierMode::ThreeTier)
         .then(|| non_empty(&draft.middle_model))
@@ -49,14 +51,18 @@ pub fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> Fusio
     FusionApply {
         tier_mode: draft.tier_mode,
         lead_harness: draft.lead_harness.clone(),
-        lead_effort: effort_for(&lead_model, &draft.lead_effort),
+        lead_effort: non_empty(&draft.lead_effort),
         lead_model,
         middle_harness: (draft.tier_mode == TierMode::ThreeTier)
             .then(|| draft.middle_harness.clone()),
-        middle_effort: effort_for(&middle_model, &draft.middle_effort),
+        middle_effort: (draft.tier_mode == TierMode::ThreeTier)
+            .then(|| non_empty(&draft.middle_effort))
+            .flatten(),
         middle_model,
         worker_harness: (draft.tier_mode != TierMode::Solo).then(|| draft.worker_harness.clone()),
-        worker_effort: effort_for(&worker_model, &draft.worker_effort),
+        worker_effort: (draft.tier_mode != TierMode::Solo)
+            .then(|| non_empty(&draft.worker_effort))
+            .flatten(),
         worker_model,
         delegation_policy: draft.delegation_policy,
         delegation_timeout_secs: draft.delegation_timeout_secs,
@@ -295,9 +301,6 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize, rows: &
             step_tier_harness(screen, tier, delta);
         }
         TiersRow::TierEffort(tier) => {
-            if screen.draft.model(tier).is_empty() {
-                return;
-            }
             let options = screen.effort_options_for_tier(tier);
             if options.is_empty() {
                 return;
@@ -393,9 +396,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow, has_live: bool) -> Tier
             TiersKeyOutcome::Picker(picker)
         }
         TiersRow::TierEffort(tier) => {
-            if !screen.draft.model(tier).is_empty() {
-                step_row_value(screen, row, 1, &[]);
-            }
+            step_row_value(screen, row, 1, &[]);
             TiersKeyOutcome::None
         }
         TiersRow::DefaultModel(index) => {
@@ -475,10 +476,15 @@ pub(crate) fn build_tier_model_picker(
         .cloned()
         .unwrap_or_default();
     let current = screen.draft.model(tier);
-    let preferred_effort = non_empty(screen.draft.effort(tier))
-        .or_else(|| screen.harness_current_effort.get(harness_id).cloned());
-    if let (Some(model), Some(effort)) = (non_empty(current), preferred_effort) {
+    let model = non_empty(current).unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+    if let Some(effort) = non_empty(screen.draft.effort(tier)) {
         model_efforts.insert(model, effort);
+    } else if let Some(effort) = screen.harness_current_effort.get(harness_id).cloned() {
+        let has_saved_effort = model_efforts.contains_key(&model)
+            || model_efforts.contains_key(DEFAULT_MODEL_EFFORT_KEY);
+        if !has_saved_effort {
+            model_efforts.insert(model, effort);
+        }
     }
     let mut picker = ModelPickerState {
         title: t!(
@@ -543,15 +549,12 @@ pub(crate) fn build_default_model_picker(
         .cloned()
         .unwrap_or_default();
     let draft_default = screen.draft.defaults.get(harness_id);
-    if let (Some(model), Some(effort)) = (
-        draft_default
-            .map(|default| default.model.as_str())
-            .filter(|m| !m.is_empty()),
-        draft_default
-            .map(|default| default.effort.as_str())
-            .filter(|e| !e.is_empty()),
-    ) {
-        model_efforts.insert(model.to_owned(), effort.to_owned());
+    if let Some(default) = draft_default
+        && let Some(effort) = non_empty(&default.effort)
+    {
+        let model =
+            non_empty(&default.model).unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
+        model_efforts.insert(model, effort);
     }
     let mut picker = ModelPickerState {
         title: t!(tiers::PICKER_TITLE_DEFAULT, harness = harness_id).into_owned(),
