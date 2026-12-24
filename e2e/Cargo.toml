@@ -33,7 +33,7 @@ tempfile = "3"
 vt100 = "0.18"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
+nix = { version = "0.31", default-features = false, features = ["fs", "process", "signal", "user"] }
 
 [dev-dependencies]
 jsonschema = "0.62"
