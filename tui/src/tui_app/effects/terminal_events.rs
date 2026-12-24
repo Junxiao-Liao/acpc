@@ -1,32 +1,29 @@
-use crossterm::event::{self, Event as TermEvent};
+use crossterm::event::{self, Event as TermEvent, MouseButton, MouseEventKind};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 pub(crate) fn push_coalesced(batch: &mut Vec<TermEvent>, ev: TermEvent) {
-    if let Some(last) = batch.last_mut() {
-        match (last, &ev) {
-            (TermEvent::Resize(_, _), TermEvent::Resize(_, _)) => {
-                *batch.last_mut().unwrap() = ev;
-                return;
-            }
-            (TermEvent::Mouse(prev), TermEvent::Mouse(next))
-                if matches!(
-                    (prev.kind, next.kind),
-                    (
-                        crossterm::event::MouseEventKind::Moved,
-                        crossterm::event::MouseEventKind::Moved
-                    ) | (
-                        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left),
-                        crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left)
-                    )
-                ) =>
-            {
-                *prev = *next;
-                return;
-            }
-            _ => {}
+    match (batch.last_mut(), &ev) {
+        (Some(TermEvent::Resize(width, height)), TermEvent::Resize(next_width, next_height)) => {
+            *width = *next_width;
+            *height = *next_height;
+            return;
         }
+        (Some(TermEvent::Mouse(previous)), TermEvent::Mouse(next))
+            if matches!(
+                (previous.kind, next.kind),
+                (MouseEventKind::Moved, MouseEventKind::Moved)
+                    | (
+                        MouseEventKind::Drag(MouseButton::Left),
+                        MouseEventKind::Drag(MouseButton::Left)
+                    )
+            ) =>
+        {
+            *previous = *next;
+            return;
+        }
+        _ => {}
     }
     batch.push(ev);
 }
