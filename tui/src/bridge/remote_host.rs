@@ -1,13 +1,15 @@
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead};
 use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
-use reqwest::Client;
+use reqwest::{Client, RequestBuilder};
 use rust_i18n::t;
 use serde::Deserialize;
+use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::terminal_output::{print_output_line, print_output_prompt, print_status_line};
 use crate::strings::bridge;
 
 #[derive(Deserialize)]
@@ -29,6 +31,26 @@ struct ChatItem {
     title: String,
 }
 
+enum CloudCommand<'a> {
+    ListProjects,
+    ListChats,
+    CreateProject { title: &'a str },
+    CreateChat { title: &'a str },
+    OpenChat { chat_id: &'a str },
+    SendPrompt { text: &'a str },
+}
+
+struct OpenChat {
+    id: Uuid,
+    last_seq: i64,
+}
+
+struct CloudHost {
+    client: Client,
+    origin: String,
+    token: String,
+}
+
 pub(crate) async fn run_remote_cloud(
     origin: &str,
     existing_token: Option<String>,
@@ -39,124 +61,168 @@ pub(crate) async fn run_remote_cloud(
         Some(token) if !token.trim().is_empty() => token,
         _ => sign_in_otp(&client, &origin).await?,
     };
-    println!("{}", t!(bridge::CLOUD_CONNECTED, origin = origin));
-    println!("{}", t!(bridge::CLOUD_COMMANDS_HINT));
-    let mut active_chat: Option<(Uuid, i64)> = None;
+    let host = CloudHost {
+        client,
+        origin,
+        token,
+    };
+    print_output_line(&t!(bridge::CLOUD_CONNECTED, origin = host.origin))?;
+    print_output_line(&t!(bridge::CLOUD_COMMANDS_HINT))?;
+    let mut active_chat = None;
     let stdin = io::stdin();
     for line in stdin.lock().lines() {
         let line = line?;
         let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed == "/projects" {
-            let items: Vec<ProjectItem> =
-                authed_get(&client, &origin, "/api/cloud/projects", &token).await?;
-            for item in items {
-                println!(
-                    "{}",
-                    t!(bridge::CLOUD_PROJECT_LINE, id = item.id, title = item.title)
-                );
-            }
-            continue;
-        }
-        if trimmed == "/chats" {
-            let items: Vec<ChatItem> =
-                authed_get(&client, &origin, "/api/cloud/chats", &token).await?;
-            for item in items {
-                let project = item
-                    .project_id
-                    .map_or_default(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned());
-                println!(
-                    "{}",
-                    t!(
-                        bridge::CLOUD_CHAT_LINE,
-                        id = item.id,
-                        title = item.title,
-                        project = project
-                    )
-                );
-            }
-            continue;
-        }
-        if let Some(title) = trimmed.strip_prefix("/new-project ") {
-            let created: ProjectItem = authed_post(
-                &client,
-                &origin,
-                "/api/cloud/projects",
-                &token,
-                json!({"title":title.trim(),"instructions":""}),
-            )
-            .await?;
-            println!(
-                "{}",
-                t!(
-                    bridge::CLOUD_PROJECT_CREATED,
-                    id = created.id,
-                    title = created.title
-                )
-            );
-            continue;
-        }
-        if let Some(title) = trimmed.strip_prefix("/new-chat ") {
-            let created: ChatItem = authed_post(
-                &client,
-                &origin,
-                "/api/cloud/chats",
-                &token,
-                json!({"title":title.trim(),"project_id":null}),
-            )
-            .await?;
-            active_chat = Some((created.id, 0));
-            println!(
-                "{}",
-                t!(
-                    bridge::CLOUD_CHAT_CREATED,
-                    id = created.id,
-                    title = created.title
-                )
-            );
-            continue;
-        }
-        if let Some(id_text) = trimmed.strip_prefix("/open ") {
-            let chat_id = Uuid::parse_str(id_text.trim())?;
-            let path = format!("/api/cloud/chats/{chat_id}/events?after_seq=0");
-            let events: Vec<Value> = authed_get(&client, &origin, &path, &token).await?;
-            let mut last_seq = 0i64;
-            for event in &events {
-                if let Some(seq) = event.get("seq").and_then(Value::as_i64) {
-                    last_seq = last_seq.max(seq);
-                }
-                print_cloud_event(event);
-            }
-            active_chat = Some((chat_id, last_seq));
-            println!(
-                "{}",
-                t!(bridge::CLOUD_CHAT_OPENED, id = chat_id, seq = last_seq)
-            );
-            continue;
-        }
-        if let Some((chat_id, ref mut seq)) = active_chat {
-            let path = format!("/api/cloud/chats/{chat_id}/prompts");
-            let events: Vec<Value> = authed_post(
-                &client,
-                &origin,
-                &path,
-                &token,
-                json!({"text":trimmed,"after_seq":*seq}),
-            )
-            .await?;
-            for event in &events {
-                if let Some(next_seq) = event.get("seq").and_then(Value::as_i64) {
-                    *seq = (*seq).max(next_seq);
-                }
-                print_cloud_event(event);
-            }
-        } else {
-            eprintln!("{}", t!(bridge::CLOUD_OPEN_CHAT_FIRST));
+        if !trimmed.is_empty() {
+            run_cloud_command(&host, &mut active_chat, parse_cloud_command(trimmed)).await?;
         }
     }
     Ok(())
+}
+
+fn parse_cloud_command(line: &str) -> CloudCommand<'_> {
+    if line == "/projects" {
+        CloudCommand::ListProjects
+    } else if line == "/chats" {
+        CloudCommand::ListChats
+    } else if let Some(title) = line.strip_prefix("/new-project ") {
+        CloudCommand::CreateProject {
+            title: title.trim(),
+        }
+    } else if let Some(title) = line.strip_prefix("/new-chat ") {
+        CloudCommand::CreateChat {
+            title: title.trim(),
+        }
+    } else if let Some(chat_id) = line.strip_prefix("/open ") {
+        CloudCommand::OpenChat {
+            chat_id: chat_id.trim(),
+        }
+    } else {
+        CloudCommand::SendPrompt { text: line }
+    }
+}
+
+async fn run_cloud_command(
+    host: &CloudHost,
+    active_chat: &mut Option<OpenChat>,
+    command: CloudCommand<'_>,
+) -> anyhow::Result<()> {
+    match command {
+        CloudCommand::ListProjects => host.list_projects().await,
+        CloudCommand::ListChats => host.list_chats().await,
+        CloudCommand::CreateProject { title } => host.create_project(title).await,
+        CloudCommand::CreateChat { title } => {
+            *active_chat = Some(host.create_chat(title).await?);
+            Ok(())
+        }
+        CloudCommand::OpenChat { chat_id } => {
+            *active_chat = Some(host.open_chat(chat_id).await?);
+            Ok(())
+        }
+        CloudCommand::SendPrompt { text } => match active_chat {
+            Some(chat) => host.send_prompt(chat, text).await,
+            None => {
+                print_status_line(&t!(bridge::CLOUD_OPEN_CHAT_FIRST));
+                Ok(())
+            }
+        },
+    }
+}
+
+impl CloudHost {
+    async fn list_projects(&self) -> anyhow::Result<()> {
+        let projects: Vec<ProjectItem> = self.get("/api/cloud/projects").await?;
+        for project in projects {
+            print_output_line(&t!(
+                bridge::CLOUD_PROJECT_LINE,
+                id = project.id,
+                title = project.title
+            ))?;
+        }
+        Ok(())
+    }
+
+    async fn list_chats(&self) -> anyhow::Result<()> {
+        let chats: Vec<ChatItem> = self.get("/api/cloud/chats").await?;
+        for chat in chats {
+            let project = chat
+                .project_id
+                .map_or_default(|id| t!(bridge::CLOUD_PROJECT_SUFFIX, id = id).into_owned());
+            print_output_line(&t!(
+                bridge::CLOUD_CHAT_LINE,
+                id = chat.id,
+                title = chat.title,
+                project = project
+            ))?;
+        }
+        Ok(())
+    }
+
+    async fn create_project(&self, title: &str) -> anyhow::Result<()> {
+        let body = json!({"title":title,"instructions":""});
+        let created: ProjectItem = self.post("/api/cloud/projects", &body).await?;
+        print_output_line(&t!(
+            bridge::CLOUD_PROJECT_CREATED,
+            id = created.id,
+            title = created.title
+        ))?;
+        Ok(())
+    }
+
+    async fn create_chat(&self, title: &str) -> anyhow::Result<OpenChat> {
+        let body = json!({"title":title,"project_id":null});
+        let created: ChatItem = self.post("/api/cloud/chats", &body).await?;
+        print_output_line(&t!(
+            bridge::CLOUD_CHAT_CREATED,
+            id = created.id,
+            title = created.title
+        ))?;
+        Ok(OpenChat {
+            id: created.id,
+            last_seq: 0,
+        })
+    }
+
+    async fn open_chat(&self, chat_id: &str) -> anyhow::Result<OpenChat> {
+        let id = Uuid::parse_str(chat_id)?;
+        let path = format!("/api/cloud/chats/{id}/events?after_seq=0");
+        let events: Vec<Value> = self.get(&path).await?;
+        let mut chat = OpenChat { id, last_seq: 0 };
+        show_cloud_events(&mut chat, &events)?;
+        print_output_line(&t!(
+            bridge::CLOUD_CHAT_OPENED,
+            id = chat.id,
+            seq = chat.last_seq
+        ))?;
+        Ok(chat)
+    }
+
+    async fn send_prompt(&self, chat: &mut OpenChat, text: &str) -> anyhow::Result<()> {
+        let path = format!("/api/cloud/chats/{}/prompts", chat.id);
+        let body = json!({"text":text,"after_seq":chat.last_seq});
+        let events: Vec<Value> = self.post(&path, &body).await?;
+        show_cloud_events(chat, &events)?;
+        Ok(())
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
+        let url = format!("{}{path}", self.origin);
+        read_cloud_response(self.client.get(url).bearer_auth(&self.token)).await
+    }
+
+    async fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> anyhow::Result<T> {
+        let url = format!("{}{path}", self.origin);
+        read_cloud_response(self.client.post(url).bearer_auth(&self.token).json(body)).await
+    }
+}
+
+async fn read_cloud_response<T: DeserializeOwned>(request: RequestBuilder) -> anyhow::Result<T> {
+    let response = request.send().await?;
+    ensure!(
+        response.status().is_success(),
+        t!(bridge::CLOUD_REQUEST_FAILED, status = response.status()).to_string()
+    );
+    Ok(response.json().await?)
 }
 
 pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
@@ -169,11 +235,7 @@ pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
 }
 
 async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
-    print!("{}", t!(bridge::CLOUD_EMAIL_PROMPT));
-    io::stdout().flush()?;
-    let mut email = String::new();
-    io::stdin().read_line(&mut email)?;
-    let email = email.trim().to_owned();
+    let email = ask_for_line(&t!(bridge::CLOUD_EMAIL_PROMPT))?;
     ensure!(
         !email.is_empty(),
         t!(bridge::CLOUD_EMAIL_REQUIRED).to_string()
@@ -187,11 +249,7 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         response.status().is_success(),
         t!(bridge::CLOUD_OTP_REQUEST_FAILED, status = response.status()).to_string()
     );
-    print!("{}", t!(bridge::CLOUD_CODE_PROMPT));
-    io::stdout().flush()?;
-    let mut code = String::new();
-    io::stdin().read_line(&mut code)?;
-    let code = code.trim().to_owned();
+    let code = ask_for_line(&t!(bridge::CLOUD_CODE_PROMPT))?;
     let response = client
         .post(format!("{origin}/api/auth/otp/verify"))
         .header("x-acpc-client", "native")
@@ -203,67 +261,43 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         t!(bridge::CLOUD_OTP_VERIFY_FAILED, status = response.status()).to_string()
     );
     let verified: VerifyResponse = response.json().await?;
-    eprintln!("{}", t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
+    print_status_line(&t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
     verified
         .token
         .ok_or_else(|| anyhow!(t!(bridge::CLOUD_NO_NATIVE_JWT).to_string()))
 }
 
-async fn authed_get<T: serde::de::DeserializeOwned>(
-    client: &Client,
-    origin: &str,
-    path: &str,
-    token: &str,
-) -> anyhow::Result<T> {
-    let response = client
-        .get(format!("{origin}{path}"))
-        .bearer_auth(token)
-        .send()
-        .await?;
-    ensure!(
-        response.status().is_success(),
-        t!(bridge::CLOUD_REQUEST_FAILED, status = response.status()).to_string()
-    );
-    Ok(response.json().await?)
+fn ask_for_line(prompt: &str) -> io::Result<String> {
+    print_output_prompt(prompt)?;
+    let mut answer = String::new();
+    io::stdin().read_line(&mut answer)?;
+    Ok(answer.trim().to_owned())
 }
 
-async fn authed_post<T: serde::de::DeserializeOwned>(
-    client: &Client,
-    origin: &str,
-    path: &str,
-    token: &str,
-    body: Value,
-) -> anyhow::Result<T> {
-    let response = client
-        .post(format!("{origin}{path}"))
-        .bearer_auth(token)
-        .json(&body)
-        .send()
-        .await?;
-    ensure!(
-        response.status().is_success(),
-        t!(bridge::CLOUD_REQUEST_FAILED, status = response.status()).to_string()
-    );
-    Ok(response.json().await?)
-}
-
-fn print_cloud_event(event: &Value) {
-    match event.get("kind").and_then(Value::as_str) {
-        Some("prompt_submitted") => {
-            if let Some(text) = event.get("text").and_then(Value::as_str) {
-                println!("> {text}");
-            }
+fn show_cloud_events(chat: &mut OpenChat, events: &[Value]) -> io::Result<()> {
+    for event in events {
+        if let Some(seq) = event.get("seq").and_then(Value::as_i64) {
+            chat.last_seq = chat.last_seq.max(seq);
         }
-        Some("agent_update") => {
-            if let Some(text) = event
-                .get("update")
-                .and_then(|value| value.get("content"))
-                .and_then(|value| value.get("text"))
-                .and_then(Value::as_str)
-            {
-                println!("{text}");
-            }
-        }
-        _ => {}
+        print_cloud_event(event)?;
     }
+    Ok(())
+}
+
+fn print_cloud_event(event: &Value) -> io::Result<()> {
+    match event.get("kind").and_then(Value::as_str) {
+        Some("prompt_submitted") => match event.get("text").and_then(Value::as_str) {
+            Some(text) => print_output_line(&format!("> {text}")),
+            None => Ok(()),
+        },
+        Some("agent_update") => match agent_update_text(event) {
+            Some(text) => print_output_line(text),
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
+}
+
+fn agent_update_text(event: &Value) -> Option<&str> {
+    event.get("update")?.get("content")?.get("text")?.as_str()
 }
