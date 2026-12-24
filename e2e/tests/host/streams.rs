@@ -87,38 +87,32 @@ fn assert_contiguous(rows: &[Value], first: i64) {
 
 #[tokio::test]
 async fn host_live_sse_and_websocket_match_persisted_history() -> anyhow::Result<()> {
-    timeout(Duration::from_secs(45), verify_streams()).await??;
+    Box::pin(timeout(Duration::from_secs(45), verify_streams())).await??;
     Ok(())
 }
 
-async fn verify_streams() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    fs::create_dir(world.workspace.join("project"))?;
-    fixture(&world);
-    let (host, client, token) = launch_host(&world, true).await?;
-    let opened = client
-        .create_session(json!({"harness":"fixture","workspace":"project"}))
-        .await?;
-    assert_eq!(opened.status, 201, "{opened:?}");
-    let id = opened.body["id"].as_str().context("missing session ID")?;
-    let mut sse = client.stream_sse(id).await?;
-    let first = sse_next(&mut sse).await?;
-    let second = sse_next(&mut sse).await?;
-    assert_eq!(first["kind"], "session_created");
-    assert_eq!(second["kind"], "harness_bound");
-    let mut received = vec![first, second];
-    let first_turn = submit(&client, id, "first prompt").await?;
-    let decision = loop {
-        let row = sse_next(&mut sse).await?;
+async fn receive_until_permission(
+    sse: &mut SseStream,
+    received: &mut Vec<Value>,
+) -> anyhow::Result<String> {
+    loop {
+        let row = sse_next(sse).await?;
         let ready = (row["kind"] == "permission_requested")
             .then(|| row["card"]["decision_id"].as_str())
             .flatten()
             .map(str::to_owned);
         received.push(row);
         if let Some(ready) = ready {
-            break ready;
+            return Ok(ready);
         }
-    };
+    }
+}
+
+async fn assert_concurrent_approvals_resolve_once(
+    client: &HostClient,
+    id: &str,
+    decision: &str,
+) -> anyhow::Result<()> {
     let cards = client.get(&format!("/api/sessions/{id}/decisions")).await?;
     assert_eq!(cards.status, 200, "{cards:?}");
     let pending = cards.body.as_array().context("missing pending cards")?;
@@ -139,53 +133,59 @@ async fn verify_streams() -> anyhow::Result<()> {
     let mut outcomes = [one.body["status"].as_str(), two.body["status"].as_str()];
     outcomes.sort();
     assert_eq!(outcomes, [Some("already_resolved"), Some("resolved")]);
-    loop {
-        let row = sse_next(&mut sse).await?;
-        let done = terminal(&row, &first_turn);
-        received.push(row);
-        if done {
-            break;
-        }
-    }
-    drop(sse);
-    let saved = events(&client, id, 0).await?;
-    assert_eq!(received, saved);
-    assert_contiguous(&saved, 1);
-    assert_eq!(
-        saved
-            .iter()
-            .filter(|row| row["kind"] == "permission_resolved")
-            .count(),
-        1
-    );
+    Ok(())
+}
+
+async fn assert_sse_reconnect_replays_tail(
+    client: &HostClient,
+    id: &str,
+    saved: &[Value],
+) -> anyhow::Result<()> {
     let mut reconnected = client.reconnect_sse(id, 2).await?;
     for expected in &saved[2..] {
         assert_eq!(&sse_next(&mut reconnected).await?, expected);
     }
     drop(reconnected);
+    Ok(())
+}
+
+async fn assert_websocket_replays_tail_and_rejects_input(
+    client: &HostClient,
+    token: &str,
+    id: &str,
+    saved: &[Value],
+) -> anyhow::Result<()> {
     let path = format!("/api/sessions/{id}/ws?after_seq=2");
-    let failure = match WsStream::connect(&client.base_url, &path, None).await {
-        Ok(_) => anyhow::bail!("unauthenticated WebSocket was accepted"),
-        Err(error) => error,
+    let Err(failure) = WsStream::connect(&client.base_url, &path, None).await else {
+        anyhow::bail!("unauthenticated WebSocket was accepted");
     };
     let Some(Error::Http(response)) = failure.downcast_ref::<Error>() else {
         return Err(failure);
     };
     assert_eq!(response.status(), 401);
-    let mut websocket = WsStream::connect(&client.base_url, &path, Some(&token)).await?;
+    let mut websocket = WsStream::connect(&client.base_url, &path, Some(token)).await?;
     for expected in &saved[2..] {
         assert_eq!(&ws_next(&mut websocket).await?, expected);
     }
     websocket.send_text("test application input").await?;
     assert_eq!(websocket.wait_close(10).await?, CloseCode::Policy);
-    assert_eq!(events(&client, id, 0).await?, saved);
+    assert_eq!(events(client, id, 0).await?, saved);
+    Ok(())
+}
 
+async fn assert_live_websocket_matches_history(
+    client: &HostClient,
+    token: &str,
+    id: &str,
+    saved: &[Value],
+    first_turn: &str,
+) -> anyhow::Result<()> {
     let cursor = saved.last().context("empty event history")?["seq"]
         .as_i64()
         .context("missing event sequence")?;
     let path = format!("/api/sessions/{id}/ws?after_seq={cursor}");
-    let mut live = WsStream::connect(&client.base_url, &path, Some(&token)).await?;
-    let other = submit(&client, id, "resumed stream prompt").await?;
+    let mut live = WsStream::connect(&client.base_url, &path, Some(token)).await?;
+    let other = submit(client, id, "resumed stream prompt").await?;
     assert_ne!(other, first_turn);
     let mut tail = Vec::new();
     loop {
@@ -197,14 +197,16 @@ async fn verify_streams() -> anyhow::Result<()> {
         }
     }
     assert_contiguous(&tail, cursor + 1);
-    assert_eq!(events(&client, id, cursor).await?, tail);
+    assert_eq!(events(client, id, cursor).await?, tail);
     assert!(
         tail.iter()
             .any(|row| row["update"]["content"]["text"] == LIVE_REPLY)
     );
     drop(live);
-    let closed = host.wait_exit(15).await?;
-    assert!(closed.success(), "host did not stop: {}", closed.stderr);
+    Ok(())
+}
+
+fn assert_only_two_prompts_reached_fixture(world: &AcpcWorld) -> anyhow::Result<()> {
     let records = parse_jsonl(&fs::read_to_string(world.path("requests.jsonl"))?);
     let prompts: Vec<_> = records
         .iter()
@@ -215,6 +217,67 @@ async fn verify_streams() -> anyhow::Result<()> {
         prompts,
         [Some("first prompt"), Some("resumed stream prompt")]
     );
+    Ok(())
+}
+
+async fn receive_until_finished(
+    sse: &mut SseStream,
+    turn: &str,
+    received: &mut Vec<Value>,
+) -> anyhow::Result<()> {
+    loop {
+        let row = sse_next(sse).await?;
+        let done = terminal(&row, turn);
+        received.push(row);
+        if done {
+            return Ok(());
+        }
+    }
+}
+
+async fn create_fixture_session(client: &HostClient) -> anyhow::Result<String> {
+    let opened = client
+        .create_session(json!({"harness":"fixture","workspace":"project"}))
+        .await?;
+    assert_eq!(opened.status, 201, "{opened:?}");
+    let id = opened.body["id"].as_str().context("missing session ID")?;
+    Ok(id.to_owned())
+}
+
+async fn verify_streams() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    fs::create_dir(world.workspace.join("project"))?;
+    fixture(&world);
+    let (host, client, token) = launch_host(&world, true).await?;
+    let id = &create_fixture_session(&client).await?;
+    let mut sse = client.stream_sse(id).await?;
+    let first = sse_next(&mut sse).await?;
+    let second = sse_next(&mut sse).await?;
+    assert_eq!(first["kind"], "session_created");
+    assert_eq!(second["kind"], "harness_bound");
+    let mut received = vec![first, second];
+    let first_turn = submit(&client, id, "first prompt").await?;
+    let decision = receive_until_permission(&mut sse, &mut received).await?;
+    assert_concurrent_approvals_resolve_once(&client, id, &decision).await?;
+    receive_until_finished(&mut sse, &first_turn, &mut received).await?;
+    drop(sse);
+    let saved = events(&client, id, 0).await?;
+    assert_eq!(received, saved);
+    assert_contiguous(&saved, 1);
+    assert_eq!(
+        saved
+            .iter()
+            .filter(|row| row["kind"] == "permission_resolved")
+            .count(),
+        1
+    );
+    assert_sse_reconnect_replays_tail(&client, id, &saved).await?;
+    assert_websocket_replays_tail_and_rejects_input(&client, &token, id, &saved).await?;
+
+    assert_live_websocket_matches_history(&client, &token, id, &saved, &first_turn).await?;
+    let closed = host.wait_exit(15).await?;
+    assert!(closed.success(), "host did not stop: {}", closed.stderr);
+    assert_only_two_prompts_reached_fixture(&world)?;
     world.assert_clean_fixture();
     Ok(())
 }

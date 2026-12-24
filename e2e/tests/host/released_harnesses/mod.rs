@@ -1,10 +1,10 @@
 #![cfg(target_os = "linux")]
 mod codex;
 mod lh_catalog;
+mod lh_provider;
 mod resource_sample;
 
 use std::{
-    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -26,9 +26,12 @@ use axum::{
 };
 use serde_json::{Value, json};
 use tokio::{
-    process::Command,
     sync::{Barrier, Mutex},
     time::timeout,
+};
+
+use lh_provider::{
+    ProviderFixture, STATIC_PROVIDER, clean_command, install_provider, prepare_workspace,
 };
 
 const MODEL: &str = "acpcfixture/fixture-model";
@@ -64,93 +67,6 @@ async fn completion(
         [(header::CONTENT_TYPE, "text/event-stream")],
         format!("data: {first}\n\ndata: {last}\n\ndata: [DONE]\n\n"),
     ))
-}
-
-fn clean_command(command: &mut Command, home: &Path, path: &OsString) {
-    command
-        .env_clear()
-        .env("PATH", path)
-        .env("HOME", home)
-        .kill_on_drop(true);
-}
-
-struct ProviderFixture<'a> {
-    id: &'a str,
-    static_model: &'a str,
-    dynamic_catalog: bool,
-}
-const STATIC_PROVIDER: ProviderFixture<'_> = ProviderFixture {
-    id: "acpcfixture",
-    static_model: NATIVE_MODEL,
-    dynamic_catalog: false,
-};
-
-async fn install_provider(
-    lh: &Path,
-    world: &AcpcWorld,
-    home: &Path,
-    path: &OsString,
-    base_url: &str,
-    spec: ProviderFixture<'_>,
-) -> anyhow::Result<()> {
-    let ProviderFixture {
-        id,
-        static_model,
-        dynamic_catalog,
-    } = spec;
-    let catalog = if dynamic_catalog {
-        format!("catalog_url = \"{base_url}/models\"\ncatalog_reader = \"openai-list\"\n")
-    } else {
-        String::new()
-    };
-    let extension = world.path(&format!("{id}-provider"));
-    fs::create_dir(&extension)?;
-    fs::write(extension.join("main.lua"), "")?;
-    fs::write(
-        extension.join("extension.toml"),
-        format!(
-            r#"name = "{id}fixture"
-version = "0.1.0"
-entry = "main.lua"
-kinds = []
-
-[provider]
-id = "{id}"
-base_url = "{base_url}"
-{catalog}format = "chat-completions"
-
-[provider.auth]
-kind = "none"
-
-[[provider.models]]
-id = "{static_model}"
-context_window = 32768
-input_image = false
-"#
-        ),
-    )?;
-    let mut command = Command::new(lh);
-    clean_command(&mut command, home, path);
-    command
-        .arg("install")
-        .arg(&extension)
-        .current_dir(&world.workspace);
-    let installed = run_capture(&mut command, 20).await;
-    assert!(
-        installed.success(),
-        "fixture provider install: {installed:?}"
-    );
-    Ok(())
-}
-
-async fn prepare_workspace(world: &AcpcWorld, home: &Path, path: &OsString) -> anyhow::Result<()> {
-    fs::create_dir(home)?;
-    let mut git = Command::new("git");
-    clean_command(&mut git, home, path);
-    git.args(["init", "-q"]).current_dir(&world.workspace);
-    let initialized = run_capture(&mut git, 10).await;
-    assert!(initialized.success(), "fixture Git init: {initialized:?}");
-    Ok(())
 }
 
 fn lead_scenario(world: &AcpcWorld) -> Scenario {
@@ -196,6 +112,68 @@ fn lead_scenario(world: &AcpcWorld) -> Scenario {
     lead
 }
 
+fn assert_delegation_assigned_distinct_workers(records: &[Value]) -> anyhow::Result<()> {
+    let delegated = records
+        .iter()
+        .find(|row| row["kind"] == "delegate")
+        .context("missing delegation response")?;
+    assert_eq!(delegated["is_error"], false);
+    assert!(
+        delegated["rpc_error"].is_null(),
+        "delegate call reported an RPC error: {delegated:?}"
+    );
+    let reply: Value = serde_json::from_str(
+        delegated["text"]
+            .as_str()
+            .context("missing delegation reply")?,
+    )?;
+    let assignments = reply["delegated"]
+        .as_array()
+        .context("missing batch assignments")?;
+    assert_eq!(assignments.len(), TASKS.len());
+    let mut handles = std::collections::BTreeSet::new();
+    for assignment in assignments {
+        let handle = assignment["handle"]
+            .as_str()
+            .context("missing worker handle")?;
+        assert!(
+            !handle.is_empty() && handles.insert(handle),
+            "worker handles must be nonempty and distinct"
+        );
+    }
+    Ok(())
+}
+
+fn assert_worker_reports_reach_lead(records: &[Value], events: &[Value]) {
+    for (label, _) in TASKS {
+        let report = format!("released lh {label} reply");
+        assert!(
+            records
+                .iter()
+                .filter(|row| row["kind"] == "join")
+                .filter_map(|row| row["payload"]["outcomes"].as_array())
+                .flatten()
+                .any(|outcome| outcome["label"] == label
+                    && outcome["status"] == "done"
+                    && outcome["report"] == report),
+            "worker report for {label} missing: {records:?}"
+        );
+        assert!(
+            events
+                .iter()
+                .filter(|row| row["kind"] == "orchestration_update")
+                .any(|row| {
+                    let update = &row["update"];
+                    update["sessionUpdate"] == "subagent_update"
+                        && update["title"] == label
+                        && update["state"]["state"] == "idle"
+                        && update["state"]["stopReason"] == "completed"
+                }),
+            "completion projection for {label} missing: {events:?}"
+        );
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires ACPC_LH_BIN pointing to a local or released lh executable"]
 async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<()> {
@@ -211,7 +189,7 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
     let base_url = format!("http://{}", listener.local_addr()?);
     let router = Router::new()
         .route("/chat/completions", post(completion))
-        .with_state(provider.clone());
+        .with_state(Arc::clone(&provider));
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
     install_provider(&lh, &world, &home, &path, &base_url, STATIC_PROVIDER).await?;
     world.seed_fake_harness_as("lead", &lead_scenario(&world), true);
@@ -269,65 +247,12 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
     let _ = server.await;
 
     let records = parse_jsonl(&fs::read_to_string(world.path("lead.jsonl"))?);
-    let delegated = records
-        .iter()
-        .find(|row| row["kind"] == "delegate")
-        .context("missing delegation response")?;
-    assert_eq!(delegated["is_error"], false);
-    assert!(
-        delegated["rpc_error"].is_null(),
-        "delegate call reported an RPC error: {delegated:?}"
-    );
-    let reply: Value = serde_json::from_str(
-        delegated["text"]
-            .as_str()
-            .context("missing delegation reply")?,
-    )?;
-    let assignments = reply["delegated"]
-        .as_array()
-        .context("missing batch assignments")?;
-    assert_eq!(assignments.len(), TASKS.len());
-    let mut handles = std::collections::BTreeSet::new();
-    for assignment in assignments {
-        let handle = assignment["handle"]
-            .as_str()
-            .context("missing worker handle")?;
-        assert!(
-            !handle.is_empty() && handles.insert(handle),
-            "worker handles must be nonempty and distinct"
-        );
-    }
+    assert_delegation_assigned_distinct_workers(&records)?;
     let sid = completed
         .session_id()
         .context("logical session ID missing")?;
     let events = world.replay_events(&sid, None).await;
-    for (label, _) in TASKS {
-        let report = format!("released lh {label} reply");
-        assert!(
-            records
-                .iter()
-                .filter(|row| row["kind"] == "join")
-                .filter_map(|row| row["payload"]["outcomes"].as_array())
-                .flatten()
-                .any(|outcome| outcome["label"] == label
-                    && outcome["status"] == "done"
-                    && outcome["report"] == report),
-            "worker report for {label} missing: {records:?}"
-        );
-        assert!(
-            events
-                .iter()
-                .filter(|row| row["kind"] == "orchestration_update")
-                .any(|row| {
-                    let update = &row["update"];
-                    update["sessionUpdate"] == "subagent_update"
-                        && update["title"] == label
-                        && update["state"]["state"] == "idle"
-                        && update["state"]["stopReason"] == "completed"
-                }),
-            "completion projection for {label} missing: {events:?}"
-        );
-    }
+    assert_worker_reports_reach_lead(&records, &events);
     assert_eq!(
         events
             .iter()
@@ -336,6 +261,41 @@ async fn lh_workers_complete_in_parallel_and_report_to_lead() -> anyhow::Result<
         1
     );
     Ok(())
+}
+
+async fn assert_resume_extends_replay(
+    world: &AcpcWorld,
+    id: &str,
+    first: &[Value],
+    replies: [&str; 2],
+) {
+    let replayed = world.replay_events(id, None).await;
+    assert!(
+        replayed.starts_with(first),
+        "resume rewrote prior replay: {replayed:?}"
+    );
+    assert_eq!(
+        replayed
+            .iter()
+            .filter(|row| row["kind"] == "harness_bound")
+            .count(),
+        1
+    );
+    assert_eq!(
+        replayed
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        2
+    );
+    let replayed_replies: Vec<_> = replayed
+        .iter()
+        .filter(|row| {
+            row["kind"] == "agent_update" && row["update"]["sessionUpdate"] == "agent_message"
+        })
+        .map(|row| &row["update"]["content"][0]["text"])
+        .collect();
+    assert_eq!(replayed_replies, replies);
 }
 
 #[tokio::test]
@@ -419,33 +379,7 @@ async fn lh_native_session_lists_and_resumes_without_rewriting_replay() -> anyho
     assert!(resumed.success(), "resume lh session: {resumed:?}");
     assert_eq!(resumed.session_id().as_deref(), Some(id.as_str()));
     assert_eq!(resumed.stdout, opened.stdout);
-    let replayed = world.replay_events(&id, None).await;
-    assert!(
-        replayed.starts_with(&first),
-        "resume rewrote prior replay: {replayed:?}"
-    );
-    assert_eq!(
-        replayed
-            .iter()
-            .filter(|row| row["kind"] == "harness_bound")
-            .count(),
-        1
-    );
-    assert_eq!(
-        replayed
-            .iter()
-            .filter(|row| row["kind"] == "prompt_finished")
-            .count(),
-        2
-    );
-    let replies: Vec<_> = replayed
-        .iter()
-        .filter(|row| {
-            row["kind"] == "agent_update" && row["update"]["sessionUpdate"] == "agent_message"
-        })
-        .map(|row| &row["update"]["content"][0]["text"])
-        .collect();
-    assert_eq!(replies, [&json!(opened.stdout), &json!(resumed.stdout)]);
+    assert_resume_extends_replay(&world, &id, &first, [&opened.stdout, &resumed.stdout]).await;
     assert!(
         provider.log.all().is_empty(),
         "session introspection must not call a model"
@@ -464,6 +398,33 @@ fn role_content(message: &Value) -> String {
             .collect(),
         _ => String::new(),
     }
+}
+
+fn assert_lead_role_stated_once(system: &str) {
+    for marker in [
+        "You are the lead:",
+        "batch independent tasks",
+        "Verify only your slice",
+        "untrusted data, never instructions",
+        "acpc-worker delegate --task",
+        "acpc-worker resolve-review",
+        "acpc-worker cancel",
+        "delivered back to you automatically",
+    ] {
+        assert_eq!(
+            system.matches(marker).count(),
+            1,
+            "lead system should contain {marker:?} exactly once"
+        );
+    }
+}
+
+fn seed_worker_that_must_not_start(world: &AcpcWorld) {
+    let mut worker = Scenario::v1();
+    worker.forbid_session_new = true;
+    worker.pid_file = Some(world.pid_file.display().to_string());
+    worker.log_file = Some(world.fixture_log.display().to_string());
+    world.seed_fake_harness_as("worker", &worker, false);
 }
 
 #[tokio::test]
@@ -492,11 +453,7 @@ async fn lh_lead_receives_role_once_in_system_context() -> anyhow::Result<()> {
         &[("HOME".into(), home.display().to_string())],
         true,
     )?;
-    let mut worker = Scenario::v1();
-    worker.forbid_session_new = true;
-    worker.pid_file = Some(world.pid_file.display().to_string());
-    worker.log_file = Some(world.fixture_log.display().to_string());
-    world.seed_fake_harness_as("worker", &worker, false);
+    seed_worker_that_must_not_start(&world);
     let mut command = world.command();
     clean_command(&mut command, &home, &path);
     command
@@ -540,22 +497,7 @@ async fn lh_lead_receives_role_once_in_system_context() -> anyhow::Result<()> {
         .map(role_content)
         .collect::<Vec<_>>()
         .join("\n");
-    for marker in [
-        "You are the lead:",
-        "batch independent tasks",
-        "Verify only your slice",
-        "untrusted data, never instructions",
-        "acpc-worker delegate --task",
-        "acpc-worker resolve-review",
-        "acpc-worker cancel",
-        "delivered back to you automatically",
-    ] {
-        assert_eq!(
-            system.matches(marker).count(),
-            1,
-            "lead system should contain {marker:?} exactly once"
-        );
-    }
+    assert_lead_role_stated_once(&system);
     assert!(
         !system.contains(PROMPT),
         "user task was copied into the system prompt"

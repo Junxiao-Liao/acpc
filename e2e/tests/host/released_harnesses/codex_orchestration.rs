@@ -245,7 +245,7 @@ async fn run_case(three_tier: bool, mixed_lh: Option<&std::path::Path>) -> anyho
     let url = format!("http://{}", listener.local_addr()?);
     let router = Router::new()
         .route(RESPONSES, post(respond))
-        .with_state(provider.clone());
+        .with_state(Arc::clone(&provider));
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
     configure_codex(&codex_home, &url)?;
     for name in ["lead", "middle", "worker"] {

@@ -253,6 +253,107 @@ async fn assert_listed(client: &HostClient, id: &str, project: &Path) -> anyhow:
     Ok(())
 }
 
+async fn assert_effort_switches_from_high_to_medium(
+    client: &HostClient,
+    id: &str,
+) -> anyhow::Result<()> {
+    assert_eq!(
+        control(&controls(client, id).await?, "effort")?["kind"]["current_value"],
+        "high"
+    );
+    assert_eq!(
+        require(
+            client
+                .post_json(
+                    &format!("/api/sessions/{id}/effort"),
+                    json!({"thought_level":"medium"})
+                )
+                .await?,
+            200
+        ),
+        json!({"thought_level":"medium"})
+    );
+    assert_eq!(
+        control(&controls(client, id).await?, "effort")?["kind"]["current_value"],
+        "medium"
+    );
+    Ok(())
+}
+
+async fn assert_live_lease_blocks_another_process(world: &AcpcWorld, id: &str) {
+    let colliding = world
+        .run(&["--resume", id, "--prompt", "unexpected collision"], 10)
+        .await;
+    assert!(
+        !colliding.success(),
+        "another process acquired the live lease: {colliding:?}"
+    );
+    assert!(
+        colliding
+            .stderr
+            .contains("logical session is active in another client"),
+        "{colliding:?}"
+    );
+}
+
+fn assert_resume_extends_replay_once(resumed: &[Value], saved: &[Value]) {
+    assert!(resumed.starts_with(saved));
+    assert_eq!(
+        resumed
+            .iter()
+            .filter(|row| row["kind"] == "harness_bound")
+            .count(),
+        1
+    );
+    assert_eq!(
+        resumed
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        2
+    );
+    assert!(
+        !resumed
+            .iter()
+            .any(|row| row.to_string().contains("native replay marker"))
+    );
+}
+
+fn assert_native_session_attached_once(records: &[Value], project: &Path) {
+    let opened: Vec<_> = records
+        .iter()
+        .filter(|row| row["kind"] == "session_new")
+        .collect();
+    let attached: Vec<_> = records
+        .iter()
+        .filter(|row| row["kind"] == "session_attach")
+        .collect();
+    assert_eq!(opened.len(), 1);
+    assert_eq!(attached.len(), 1);
+    assert_eq!(attached[0]["method"], "session/load");
+    assert_eq!(attached[0]["session_id"], NATIVE);
+    assert_eq!(attached[0]["cwd"].as_str().map(Path::new), Some(project));
+}
+
+fn assert_stored_effort_precedes_fresh_prompt(fresh: &[Value]) -> anyhow::Result<()> {
+    assert_eq!(
+        fresh.first().context("missing fresh native session")?["kind"],
+        "session_new"
+    );
+    let updated = fresh
+        .iter()
+        .position(|row| {
+            row["kind"] == "set_config" && row["config"] == "effort" && row["value"] == "medium"
+        })
+        .context("fresh process did not apply stored effort")?;
+    let submitted = fresh
+        .iter()
+        .position(|row| row["kind"] == "prompt" && row["text"] == "fresh command")
+        .context("fresh prompt was not submitted")?;
+    assert!(updated < submitted);
+    Ok(())
+}
+
 #[tokio::test]
 async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effort()
 -> anyhow::Result<()> {
@@ -269,38 +370,10 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     let base = format!("/api/sessions/{id}");
     let resume = format!("{base}/resume");
     assert_listed(&client, &id, &project).await?;
-    assert_eq!(
-        control(&controls(&client, &id).await?, "effort")?["kind"]["current_value"],
-        "high"
-    );
-    assert_eq!(
-        require(
-            client
-                .post_json(&format!("{base}/effort"), json!({"thought_level":"medium"}))
-                .await?,
-            200
-        ),
-        json!({"thought_level":"medium"})
-    );
-    assert_eq!(
-        control(&controls(&client, &id).await?, "effort")?["kind"]["current_value"],
-        "medium"
-    );
+    assert_effort_switches_from_high_to_medium(&client, &id).await?;
     let saved = completed_turn(&client, &id, "before release").await?;
     require(client.post_json(&resume, json!({})).await?, 409);
-    let colliding = world
-        .run(&["--resume", &id, "--prompt", "unexpected collision"], 10)
-        .await;
-    assert!(
-        !colliding.success(),
-        "another process acquired the live lease: {colliding:?}"
-    );
-    assert!(
-        colliding
-            .stderr
-            .contains("logical session is active in another client"),
-        "{colliding:?}"
-    );
+    assert_live_lease_blocks_another_process(&world, &id).await;
     let records = || -> anyhow::Result<Vec<Value>> {
         Ok(parse_jsonl(&fs::read_to_string(
             world.path("fixture.jsonl"),
@@ -323,43 +396,9 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
         json!(saved)
     );
     let resumed = completed_turn(&client, &id, "after resume").await?;
-    assert!(resumed.starts_with(&saved));
-    assert_eq!(
-        resumed
-            .iter()
-            .filter(|row| row["kind"] == "harness_bound")
-            .count(),
-        1
-    );
-    assert_eq!(
-        resumed
-            .iter()
-            .filter(|row| row["kind"] == "prompt_finished")
-            .count(),
-        2
-    );
-    assert!(
-        !resumed
-            .iter()
-            .any(|row| row.to_string().contains("native replay marker"))
-    );
+    assert_resume_extends_replay_once(&resumed, &saved);
     let before_restart = records()?;
-    let opened: Vec<_> = before_restart
-        .iter()
-        .filter(|row| row["kind"] == "session_new")
-        .collect();
-    let attached: Vec<_> = before_restart
-        .iter()
-        .filter(|row| row["kind"] == "session_attach")
-        .collect();
-    assert_eq!(opened.len(), 1);
-    assert_eq!(attached.len(), 1);
-    assert_eq!(attached[0]["method"], "session/load");
-    assert_eq!(attached[0]["session_id"], NATIVE);
-    assert_eq!(
-        attached[0]["cwd"].as_str().map(Path::new),
-        Some(project.as_path())
-    );
+    assert_native_session_attached_once(&before_restart, &project);
     require(client.delete(&base).await?, 204);
     let closed = host.wait_exit(15).await?;
     assert!(closed.success(), "host did not stop: {}", closed.stderr);
@@ -380,21 +419,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     let all = records()?;
     assert!(all.starts_with(&before_restart));
     let fresh = &all[before_restart.len()..];
-    assert_eq!(
-        fresh.first().context("missing fresh native session")?["kind"],
-        "session_new"
-    );
-    let updated = fresh
-        .iter()
-        .position(|row| {
-            row["kind"] == "set_config" && row["config"] == "effort" && row["value"] == "medium"
-        })
-        .context("fresh process did not apply stored effort")?;
-    let submitted = fresh
-        .iter()
-        .position(|row| row["kind"] == "prompt" && row["text"] == "fresh command")
-        .context("fresh prompt was not submitted")?;
-    assert!(updated < submitted);
+    assert_stored_effort_precedes_fresh_prompt(fresh)?;
     world.assert_clean_fixture();
     Ok(())
 }

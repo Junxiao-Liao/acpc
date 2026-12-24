@@ -71,15 +71,7 @@ async fn wait_history(
     .await?
 }
 
-#[tokio::test]
-async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    for name in ["active", "idle"] {
-        fs::create_dir(world.workspace.join(name))?;
-    }
-    let active_pid = seed_local_process(&world, "active-fixture", true);
-    let idle_pid = seed_local_process(&world, "idle-fixture", false);
-    let (host, client, token) = launch_host(&world, true).await?;
+async fn assert_empty_host_requires_token(client: &HostClient) -> anyhow::Result<()> {
     let unauthenticated = HostClient::new(&client.base_url)?;
     assert_eq!(unauthenticated.get("/api/sessions").await?.status, 401);
     assert_eq!(
@@ -108,6 +100,67 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
     assert_eq!(probe.body["protocol_version"], "v1");
     assert_eq!(probe.body["agent_name"], "local-process-fixture");
 
+    Ok(())
+}
+
+async fn open_event_stream(
+    client: &HostClient,
+    token: &str,
+    session_id: &str,
+) -> anyhow::Result<reqwest::Response> {
+    let http = reqwest::Client::new();
+    let mut stream = timeout(
+        Duration::from_secs(5),
+        http.get(format!(
+            "{}/api/sessions/{session_id}/stream?after_seq=0",
+            client.base_url
+        ))
+        .bearer_auth(token)
+        .send(),
+    )
+    .await??;
+    assert_eq!(stream.status(), 200);
+    assert!(
+        timeout(Duration::from_secs(5), stream.chunk())
+            .await??
+            .is_some(),
+        "SSE stream did not start"
+    );
+    Ok(stream)
+}
+
+fn assert_held_and_queued_turns_settled(replay: &Value, first_turn: &str, second_turn: &str) {
+    let rows = replay.as_array().expect("replay history");
+    for (index, row) in rows.iter().enumerate() {
+        assert_eq!(row["seq"], json!(index as i64 + 1));
+    }
+    let has = |kind: &str, turn: &str| {
+        rows.iter()
+            .any(|row| row["kind"] == kind && row["turn_id"] == turn)
+    };
+    assert!(
+        has("prompt_cancelled", first_turn),
+        "active cancellation missing: {rows:?}"
+    );
+    let discarded = has("queued_prompt_discarded", second_turn);
+    let interrupted = has("prompt_submitted", second_turn) && has("prompt_cancelled", second_turn);
+    assert_ne!(
+        discarded, interrupted,
+        "queued prompt was not settled exactly once: {rows:?}"
+    );
+    assert!(!has("prompt_finished", second_turn));
+}
+
+#[tokio::test]
+async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for name in ["active", "idle"] {
+        fs::create_dir(world.workspace.join(name))?;
+    }
+    let active_pid = seed_local_process(&world, "active-fixture", true);
+    let idle_pid = seed_local_process(&world, "idle-fixture", false);
+    let (host, client, token) = launch_host(&world, true).await?;
+    assert_empty_host_requires_token(&client).await?;
     let active = client
         .create_session(json!({"harness":"active-fixture","workspace":"active"}))
         .await?;
@@ -148,24 +201,7 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
     })
     .await?;
 
-    let http = reqwest::Client::new();
-    let mut stream = timeout(
-        Duration::from_secs(5),
-        http.get(format!(
-            "{}/api/sessions/{active_id}/stream?after_seq=0",
-            client.base_url
-        ))
-        .bearer_auth(token)
-        .send(),
-    )
-    .await??;
-    assert_eq!(stream.status(), 200);
-    assert!(
-        timeout(Duration::from_secs(5), stream.chunk())
-            .await??
-            .is_some(),
-        "SSE stream did not start"
-    );
+    let mut stream = open_event_stream(&client, &token, active_id).await?;
     let stopped = host.wait_exit(15).await?;
     assert!(stopped.success(), "host exit failed: {}", stopped.stderr);
     timeout(Duration::from_secs(5), async {
@@ -193,25 +229,7 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
     assert_eq!(ids, [active_id, idle_id].into_iter().collect());
     let replay = client.events(active_id, Some(0)).await?;
     assert_eq!(replay.status, 200, "{replay:?}");
-    let rows = replay.body.as_array().expect("replay history");
-    for (index, row) in rows.iter().enumerate() {
-        assert_eq!(row["seq"], json!(index as i64 + 1));
-    }
-    let has = |kind: &str, turn: &str| {
-        rows.iter()
-            .any(|row| row["kind"] == kind && row["turn_id"] == turn)
-    };
-    assert!(
-        has("prompt_cancelled", first_turn),
-        "active cancellation missing: {rows:?}"
-    );
-    let discarded = has("queued_prompt_discarded", second_turn);
-    let interrupted = has("prompt_submitted", second_turn) && has("prompt_cancelled", second_turn);
-    assert_ne!(
-        discarded, interrupted,
-        "queued prompt was not settled exactly once: {rows:?}"
-    );
-    assert!(!has("prompt_finished", second_turn));
+    assert_held_and_queued_turns_settled(&replay.body, first_turn, second_turn);
     let resumed = client
         .post_json(&format!("/api/sessions/{idle_id}/resume"), json!({}))
         .await?;

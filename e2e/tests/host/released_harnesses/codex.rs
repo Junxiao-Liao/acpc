@@ -93,6 +93,41 @@ fn register_codex(
     )
 }
 
+fn single_turn_native_session(first: &[Value]) -> anyhow::Result<&str> {
+    let bindings: Vec<_> = first
+        .iter()
+        .filter(|row| row["kind"] == "harness_bound")
+        .collect();
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0]["harness_id"], "codex");
+    let native_id = bindings[0]["native_session_id"]
+        .as_str()
+        .context("native Codex session ID missing")?;
+    assert_eq!(
+        first
+            .iter()
+            .filter(|row| row["kind"] == "prompt_finished")
+            .count(),
+        1
+    );
+    Ok(native_id)
+}
+
+fn assert_provider_received_both_turns(provider: &MockServer) -> anyhow::Result<()> {
+    let requests = provider.log.all();
+    assert_eq!(requests.len(), TURNS.len());
+    for (request, (prompt, _)) in requests.iter().zip(TURNS) {
+        assert_eq!(request.path, RESPONSES);
+        assert_eq!(request.method, "POST");
+        let payload: Value = request.body_json().context("invalid Responses request")?;
+        assert!(
+            payload["input"].to_string().contains(prompt),
+            "provider did not receive {prompt:?}"
+        );
+    }
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires ACPC_CODEX_BIN pointing to a local or released codex-acp executable"]
 async fn codex_native_session_resumes_and_preserves_both_provider_turns() -> anyhow::Result<()> {
@@ -126,22 +161,7 @@ async fn codex_native_session_resumes_and_preserves_both_provider_turns() -> any
     assert_eq!(opened.stdout, first_reply);
     let id = opened.session_id().context("logical session ID missing")?;
     let first = world.replay_events(&id, None).await;
-    let bindings: Vec<_> = first
-        .iter()
-        .filter(|row| row["kind"] == "harness_bound")
-        .collect();
-    assert_eq!(bindings.len(), 1);
-    assert_eq!(bindings[0]["harness_id"], "codex");
-    let native_id = bindings[0]["native_session_id"]
-        .as_str()
-        .context("native Codex session ID missing")?;
-    assert_eq!(
-        first
-            .iter()
-            .filter(|row| row["kind"] == "prompt_finished")
-            .count(),
-        1
-    );
+    let native_id = single_turn_native_session(&first)?;
     let listed = run_capture(
         command()
             .args(["--harness", "codex", "--list-native", "--cwd"])
@@ -194,17 +214,7 @@ async fn codex_native_session_resumes_and_preserves_both_provider_turns() -> any
         .filter_map(|row| row["update"]["content"]["text"].as_str())
         .collect();
     assert_eq!(chunks, format!("{first_reply}{second_reply}"));
-    let requests = provider.log.all();
-    assert_eq!(requests.len(), TURNS.len());
-    for (request, (prompt, _)) in requests.iter().zip(TURNS) {
-        assert_eq!(request.path, RESPONSES);
-        assert_eq!(request.method, "POST");
-        let payload: Value = request.body_json().context("invalid Responses request")?;
-        assert!(
-            payload["input"].to_string().contains(prompt),
-            "provider did not receive {prompt:?}"
-        );
-    }
+    assert_provider_received_both_turns(&provider)?;
     provider.shutdown().await;
     Ok(())
 }

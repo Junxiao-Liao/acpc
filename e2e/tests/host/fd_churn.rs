@@ -282,6 +282,129 @@ async fn host_prompt_switch_cancel_ws_reconnect_storm() -> anyhow::Result<()> {
     timeout(Duration::from_secs(14), verify_storm()).await?
 }
 
+fn spawn_extra_prompts(
+    client: &HostClient,
+    session: &str,
+) -> Vec<JoinHandle<anyhow::Result<(u16, String)>>> {
+    let mut prompt_tasks = Vec::new();
+    for index in 0..6 {
+        let client = client.clone();
+        let session = session.to_owned();
+        prompt_tasks.push(tokio::spawn(async move {
+            let response = client
+                .submit_prompt(&session, &format!("storm extra {index}"))
+                .await?;
+            let turn = response.body["turn_id"]
+                .as_str()
+                .context("missing storm turn ID")?
+                .to_owned();
+            Ok::<_, anyhow::Error>((response.status, turn))
+        }));
+    }
+    prompt_tasks
+}
+
+fn spawn_cancellations(
+    client: &HostClient,
+    session: &str,
+    active: &str,
+) -> Vec<JoinHandle<anyhow::Result<(u16, bool)>>> {
+    let mut cancel_tasks = Vec::new();
+    for _ in 0..6 {
+        let client = client.clone();
+        let session = session.to_owned();
+        let active = active.to_owned();
+        cancel_tasks.push(tokio::spawn(async move {
+            let response = client.cancel_turn(&session, &active).await?;
+            let requested = response.body["requested"]
+                .as_bool()
+                .context("missing cancellation outcome")?;
+            Ok::<_, anyhow::Error>((response.status, requested))
+        }));
+    }
+    cancel_tasks
+}
+
+fn spawn_websocket_reconnects(
+    client: &HostClient,
+    session: &str,
+) -> Vec<JoinHandle<anyhow::Result<usize>>> {
+    let mut websocket_tasks = Vec::new();
+    for _ in 0..4 {
+        let client = client.clone();
+        let session = session.to_owned();
+        websocket_tasks.push(tokio::spawn(async move {
+            let mut reads = 0;
+            for _ in 0..3 {
+                let mut stream = client.connect_ws(&session).await?;
+                let frame = stream
+                    .next_text(3)
+                    .await?
+                    .context("WebSocket replay closed before the first event")?;
+                let row: Value = serde_json::from_str(&frame)?;
+                assert_eq!(row["seq"], 1);
+                reads += 1;
+                drop(stream);
+            }
+            Ok::<_, anyhow::Error>(reads)
+        }));
+    }
+    websocket_tasks
+}
+
+fn accepted_distinct_turns(prompts: Vec<(u16, String)>) -> Vec<String> {
+    let mut extra_turns = Vec::new();
+    for (status, turn) in prompts {
+        assert_eq!(status, 202);
+        extra_turns.push(turn);
+    }
+    assert_eq!(extra_turns.len(), 6);
+    assert_eq!(
+        extra_turns.iter().collect::<BTreeSet<_>>().len(),
+        extra_turns.len()
+    );
+    extra_turns
+}
+
+fn assert_first_cancellation_wins(cancels: &[(u16, bool)]) {
+    assert_eq!(cancels.len(), 6);
+    assert!(
+        cancels.iter().all(|(status, _)| *status == 200),
+        "cancel statuses: {cancels:?}"
+    );
+    assert_eq!(
+        cancels.iter().filter(|(_, requested)| *requested).count(),
+        1,
+        "cancellation did not resolve first-responder-wins: {cancels:?}"
+    );
+}
+
+fn assert_active_turn_cancelled_once(rows: &[Value], active: &str) {
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["kind"] == "prompt_cancel_requested" && row["turn_id"] == active)
+            .count(),
+        1,
+        "cancel request was not committed exactly once: {rows:?}"
+    );
+    let active_terminal: Vec<_> = rows
+        .iter()
+        .filter(|row| terminal_for(row, active))
+        .collect();
+    assert_eq!(active_terminal.len(), 1, "{rows:?}");
+    assert_eq!(active_terminal[0]["kind"], "prompt_cancelled");
+}
+
+fn assert_accepted_prompts_were_queued(rows: &[Value], extra: &[String]) {
+    for turn in extra {
+        assert!(
+            rows.iter()
+                .any(|row| row["kind"] == "prompt_queued" && row["turn_id"] == turn.as_str()),
+            "accepted prompt was not queued in history: {turn}"
+        );
+    }
+}
+
 async fn verify_storm() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     fs::create_dir(world.workspace.join("project"))?;
@@ -300,54 +423,9 @@ async fn verify_storm() -> anyhow::Result<()> {
     })
     .await?;
 
-    let mut prompt_tasks = Vec::new();
-    for index in 0..6 {
-        let client = client.clone();
-        let session = session.clone();
-        prompt_tasks.push(tokio::spawn(async move {
-            let response = client
-                .submit_prompt(&session, &format!("storm extra {index}"))
-                .await?;
-            let turn = response.body["turn_id"]
-                .as_str()
-                .context("missing storm turn ID")?
-                .to_owned();
-            Ok::<_, anyhow::Error>((response.status, turn))
-        }));
-    }
-    let mut cancel_tasks = Vec::new();
-    for _ in 0..6 {
-        let client = client.clone();
-        let session = session.clone();
-        let active = active.clone();
-        cancel_tasks.push(tokio::spawn(async move {
-            let response = client.cancel_turn(&session, &active).await?;
-            let requested = response.body["requested"]
-                .as_bool()
-                .context("missing cancellation outcome")?;
-            Ok::<_, anyhow::Error>((response.status, requested))
-        }));
-    }
-    let mut websocket_tasks = Vec::new();
-    for _ in 0..4 {
-        let client = client.clone();
-        let session = session.clone();
-        websocket_tasks.push(tokio::spawn(async move {
-            let mut reads = 0;
-            for _ in 0..3 {
-                let mut stream = client.connect_ws(&session).await?;
-                let frame = stream
-                    .next_text(3)
-                    .await?
-                    .context("WebSocket replay closed before the first event")?;
-                let row: Value = serde_json::from_str(&frame)?;
-                assert_eq!(row["seq"], 1);
-                reads += 1;
-                drop(stream);
-            }
-            Ok::<_, anyhow::Error>(reads)
-        }));
-    }
+    let prompt_tasks = spawn_extra_prompts(&client, &session);
+    let cancel_tasks = spawn_cancellations(&client, &session, &active);
+    let websocket_tasks = spawn_websocket_reconnects(&client, &session);
 
     let switch_session = session.clone();
     let switch_client = client.clone();
@@ -368,56 +446,20 @@ async fn verify_storm() -> anyhow::Result<()> {
 
     assert_eq!(switch_status, 409);
     assert_eq!(websocket_reads.iter().sum::<usize>(), 12);
-    let mut extra_turns = Vec::new();
-    for (status, turn) in prompts {
-        assert_eq!(status, 202);
-        extra_turns.push(turn);
-    }
-    assert_eq!(extra_turns.len(), 6);
-    assert_eq!(
-        extra_turns.iter().collect::<BTreeSet<_>>().len(),
-        extra_turns.len()
-    );
-    assert_eq!(cancels.len(), 6);
-    assert!(
-        cancels.iter().all(|(status, _)| *status == 200),
-        "cancel statuses: {cancels:?}"
-    );
-    assert_eq!(
-        cancels.iter().filter(|(_, requested)| *requested).count(),
-        1,
-        "cancellation did not resolve first-responder-wins: {cancels:?}"
-    );
+    let extra_turns = accepted_distinct_turns(prompts);
+    assert_first_cancellation_wins(&cancels);
 
     fs::write(&release, b"release")?;
     let rows = wait_for_storm_settlement(&client, &session, &active, &extra_turns).await?;
     assert_contiguous(&rows);
     assert_single_terminal_per_turn(&rows);
     assert_extra_turns_settled_once(&rows, &active, &extra_turns);
-    assert_eq!(
-        rows.iter()
-            .filter(|row| row["kind"] == "prompt_cancel_requested" && row["turn_id"] == active)
-            .count(),
-        1,
-        "cancel request was not committed exactly once: {rows:?}"
-    );
-    let active_terminal: Vec<_> = rows
-        .iter()
-        .filter(|row| terminal_for(row, &active))
-        .collect();
-    assert_eq!(active_terminal.len(), 1, "{rows:?}");
-    assert_eq!(active_terminal[0]["kind"], "prompt_cancelled");
+    assert_active_turn_cancelled_once(&rows, &active);
     assert!(
         !rows.iter().any(|row| row["kind"] == "prompt_failed"),
         "storm failed at least one turn: {rows:?}"
     );
-    for turn in &extra_turns {
-        assert!(
-            rows.iter()
-                .any(|row| row["kind"] == "prompt_queued" && row["turn_id"] == turn.as_str()),
-            "accepted prompt was not queued in history: {turn}"
-        );
-    }
+    assert_accepted_prompts_were_queued(&rows, &extra_turns);
 
     let released = client.delete(&format!("/api/sessions/{session}")).await?;
     assert_eq!(released.status, 204, "{released:?}");

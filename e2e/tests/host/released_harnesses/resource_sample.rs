@@ -245,7 +245,6 @@ async fn seed_harness(
     binary: &Path,
     args: &[&str],
     env: &[(String, String)],
-    default: bool,
 ) -> anyhow::Result<()> {
     let mut command = Command::new(acpc);
     command
@@ -259,9 +258,7 @@ async fn seed_harness(
     for (key, value) in env {
         command.arg("--env").arg(format!("{key}={value}"));
     }
-    if default {
-        command.arg("--default");
-    }
+    command.arg("--default");
     run_success(&mut command, "resource fixture harness registration").await
 }
 
@@ -304,7 +301,6 @@ async fn prepare_trial(
                     ("HOME".into(), home.display().to_string()),
                     ("CODEX_HOME".into(), codex_home.display().to_string()),
                 ],
-                true,
             )
             .await?;
         }
@@ -317,7 +313,6 @@ async fn prepare_trial(
                 binary,
                 &["acp"],
                 &[("HOME".into(), home.display().to_string())],
-                true,
             )
             .await?;
         }
@@ -514,6 +509,21 @@ fn cpu_info() -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the sampler reports its medians to the person who runs it"
+)]
+fn print_summaries(report: &Value) -> anyhow::Result<()> {
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "codex": report["scenarios"]["codex"]["summary"],
+            "lh": report["scenarios"]["lh"]["summary"],
+        }))?
+    );
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires ACPC_CODEX_BIN, ACPC_LH_BIN, and ACPC_RESOURCE_OUTPUT"]
 async fn sample_released_harness_process_trees() -> anyhow::Result<()> {
@@ -580,12 +590,6 @@ async fn sample_released_harness_process_trees() -> anyhow::Result<()> {
         fs::create_dir_all(parent)?;
     }
     fs::write(&output, serde_json::to_string_pretty(&report)? + "\n")?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&json!({
-            "codex": report["scenarios"]["codex"]["summary"],
-            "lh": report["scenarios"]["lh"]["summary"],
-        }))?
-    );
+    print_summaries(&report)?;
     Ok(())
 }

@@ -46,7 +46,7 @@ impl LhProvider {
         let url = format!("http://{}", listener.local_addr()?);
         let router = Router::new()
             .route("/chat/completions", post(reply))
-            .with_state(requests.clone());
+            .with_state(Arc::clone(&requests));
         let server = tokio::spawn(async move {
             let _ = axum::serve(listener, router).await;
         });

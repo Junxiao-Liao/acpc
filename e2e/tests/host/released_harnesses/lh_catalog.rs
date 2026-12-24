@@ -255,6 +255,73 @@ async fn wait_turn_finished(store: &LocalEventStore, id: uuid::Uuid) -> anyhow::
     Ok(())
 }
 
+fn assert_provider_saw_selected_efforts(server: &MockServer) -> anyhow::Result<()> {
+    let requests = server.log.all();
+    let completions: Vec<_> = requests
+        .iter()
+        .filter(|request| request.method == "POST")
+        .collect();
+    assert_eq!(completions.len(), 3);
+    for (request, (route, model, effort)) in completions.into_iter().zip([
+        ("/beta/chat/completions", "gpt-5-fixture", "high"),
+        ("/alpha/chat/completions", "fixture-reasoner", "low"),
+        ("/alpha/chat/completions", "fixture-reasoner", "low"),
+    ]) {
+        let payload = request.body_json().context("provider request JSON")?;
+        assert_eq!(request.path, route);
+        assert_eq!(payload["model"], model);
+        assert_eq!(payload["reasoning_effort"], effort);
+    }
+    assert!(
+        requests
+            .iter()
+            .filter(|request| request.method != "POST")
+            .all(|request| request.method == "GET"
+                && matches!(request.path.as_str(), "/alpha/models" | "/beta/models")),
+        "unexpected non-completion provider request"
+    );
+    for route in ["/alpha/models", "/beta/models"] {
+        assert!(
+            !server.log.matching("GET", route).is_empty(),
+            "provider catalog never fetched: {route}"
+        );
+    }
+    Ok(())
+}
+
+async fn drive_model_and_effort_switches(
+    session: &mut CliSession,
+    store: &LocalEventStore,
+    id: uuid::Uuid,
+) -> anyhow::Result<()> {
+    session.send_line("/model").await?;
+    for model in MODELS {
+        session.wait_stderr(model, 1, 10).await?;
+    }
+    assert!(
+        session.stderr_so_far().contains(&format!("* {ALPHA}  ")),
+        "configured default model not selected"
+    );
+    session.send_line("/effort low").await?;
+    session.wait_stderr("Effort: low", 1, 10).await?;
+    session.send_line(&format!("/model {BETA}")).await?;
+    session
+        .wait_stderr(&format!("Model: {BETA}"), 1, 10)
+        .await?;
+    session.send_line("/effort high").await?;
+    session.wait_stderr("Effort: high", 1, 10).await?;
+    session.send_line("ping beta").await?;
+    session.wait_stdout("fixture beta reply", 1, 10).await?;
+    wait_turn_finished(store, id).await?;
+    session.send_line(&format!("/model {ALPHA}")).await?;
+    session
+        .wait_stderr(&format!("Model: {ALPHA}"), 1, 10)
+        .await?;
+    session.send_line("ping alpha").await?;
+    session.wait_stdout("fixture alpha reply", 1, 10).await?;
+    Ok(())
+}
+
 async fn plain_effort(
     world: &AcpcWorld,
     lh: &Path,
@@ -290,31 +357,7 @@ async fn plain_effort(
     let mut session = launch()?;
     let id = session.wait_session_id(10).await?;
     let store = LocalEventStore::open(&world.data_dir).await?;
-    session.send_line("/model").await?;
-    for model in MODELS {
-        session.wait_stderr(model, 1, 10).await?;
-    }
-    assert!(
-        session.stderr_so_far().contains(&format!("* {ALPHA}  ")),
-        "configured default model not selected"
-    );
-    session.send_line("/effort low").await?;
-    session.wait_stderr("Effort: low", 1, 10).await?;
-    session.send_line(&format!("/model {BETA}")).await?;
-    session
-        .wait_stderr(&format!("Model: {BETA}"), 1, 10)
-        .await?;
-    session.send_line("/effort high").await?;
-    session.wait_stderr("Effort: high", 1, 10).await?;
-    session.send_line("ping beta").await?;
-    session.wait_stdout("fixture beta reply", 1, 10).await?;
-    wait_turn_finished(&store, id).await?;
-    session.send_line(&format!("/model {ALPHA}")).await?;
-    session
-        .wait_stderr(&format!("Model: {ALPHA}"), 1, 10)
-        .await?;
-    session.send_line("ping alpha").await?;
-    session.wait_stdout("fixture alpha reply", 1, 10).await?;
+    drive_model_and_effort_switches(&mut session, &store, id).await?;
     let result = session.wait_exit(15).await?;
     assert!(result.success(), "first plain session: {}", result.stderr);
     assert_eq!(
@@ -335,36 +378,7 @@ async fn plain_effort(
         "restarted plain session: {}",
         result.stderr
     );
-    let requests = server.log.all();
-    let completions: Vec<_> = requests
-        .iter()
-        .filter(|request| request.method == "POST")
-        .collect();
-    assert_eq!(completions.len(), 3);
-    for (request, (route, model, effort)) in completions.into_iter().zip([
-        ("/beta/chat/completions", "gpt-5-fixture", "high"),
-        ("/alpha/chat/completions", "fixture-reasoner", "low"),
-        ("/alpha/chat/completions", "fixture-reasoner", "low"),
-    ]) {
-        let payload = request.body_json().context("provider request JSON")?;
-        assert_eq!(request.path, route);
-        assert_eq!(payload["model"], model);
-        assert_eq!(payload["reasoning_effort"], effort);
-    }
-    assert!(
-        requests
-            .iter()
-            .filter(|request| request.method != "POST")
-            .all(|request| request.method == "GET"
-                && matches!(request.path.as_str(), "/alpha/models" | "/beta/models")),
-        "unexpected non-completion provider request"
-    );
-    for route in ["/alpha/models", "/beta/models"] {
-        assert!(
-            !server.log.matching("GET", route).is_empty(),
-            "provider catalog never fetched: {route}"
-        );
-    }
+    assert_provider_saw_selected_efforts(server)?;
     Ok(())
 }
 
