@@ -16,6 +16,20 @@ use crate::orchestration::mcp_http_policy::{
     accepts_streamable_response, allowed_local_origin, bearer_token_matches,
 };
 
+struct ParsedRequest {
+    method: Method,
+    path: String,
+    headers: HeaderMap,
+    content_length: usize,
+    invalid_headers: bool,
+    invalid_origin: bool,
+    unsupported_protocol: bool,
+    accept_seen: bool,
+    accept_allowed: bool,
+    authorized: bool,
+    json_content: bool,
+}
+
 pub(crate) async fn serve(
     listener: tokio::net::TcpListener,
     shared: Arc<ControlShared>,
@@ -28,17 +42,10 @@ pub(crate) async fn serve(
     Ok(())
 }
 
-async fn handle_http_request(
-    State(shared): State<Arc<ControlShared>>,
-    request: Request,
-) -> Response {
+fn parse_headers(request: &Request, token: &str) -> ParsedRequest {
     let method = request.method().clone();
     let path = request.uri().path().to_owned();
     let headers = request.headers().clone();
-    if header_bytes(&headers) > MAX_HEADER_BYTES {
-        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
-    }
-
     let mut content_length = 0usize;
     let mut invalid_headers = false;
     let content_length_values: Vec<_> = headers.get_all(header::CONTENT_LENGTH).iter().collect();
@@ -61,7 +68,6 @@ async fn handle_http_request(
                 .split(',')
                 .any(|token| token.trim().eq_ignore_ascii_case("chunked"))
         });
-
     let content_type_values: Vec<_> = headers.get_all(header::CONTENT_TYPE).iter().collect();
     let json_content = content_type_values.first().and_then(|value| value.to_str().ok()).is_some_and(
         |value| {
@@ -71,7 +77,6 @@ async fn handle_http_request(
                 .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"))
         },
     );
-
     let origin_values: Vec<_> = headers.get_all(header::ORIGIN).iter().collect();
     let invalid_origin = origin_values.iter().any(|value| {
         value
@@ -79,7 +84,6 @@ async fn handle_http_request(
             .ok()
             .is_none_or(|origin| !allowed_local_origin(origin))
     });
-
     let protocol_values: Vec<_> = headers.get_all("mcp-protocol-version").iter().collect();
     let unsupported_protocol = protocol_values.iter().any(|value| {
         value
@@ -87,7 +91,6 @@ async fn handle_http_request(
             .ok()
             .is_none_or(|version| !MCP_PROTOCOL_VERSIONS.contains(&version))
     });
-
     let mut accept_seen = false;
     let mut accept_allowed = false;
     for value in headers.get_all(header::ACCEPT) {
@@ -96,14 +99,12 @@ async fn handle_http_request(
             accept_allowed |= accepts_streamable_response(accept);
         }
     }
-
     let authorization_values: Vec<_> = headers.get_all(header::AUTHORIZATION).iter().collect();
     let authorized = authorization_values.len() == 1
         && authorization_values[0]
             .to_str()
             .ok()
-            .is_some_and(|value| bearer_token_matches(value, &shared.token));
-
+            .is_some_and(|value| bearer_token_matches(value, token));
     let bad_framing = if method == Method::POST {
         if chunked_encoding {
             !content_length_values.is_empty()
@@ -121,56 +122,60 @@ async fn handle_http_request(
     {
         invalid_headers = true;
     }
-    if content_length > MAX_BODY_BYTES {
-        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
+    ParsedRequest {
+        method,
+        path,
+        headers,
+        content_length,
+        invalid_headers,
+        invalid_origin,
+        unsupported_protocol,
+        accept_seen,
+        accept_allowed,
+        authorized,
+        json_content,
     }
-    let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
-        Ok(body) => body,
-        Err(error) => {
-            let status = if error.source().is_some_and(|source| {
-                source.is::<http_body_util::LengthLimitError>()
-            }) {
-                StatusCode::PAYLOAD_TOO_LARGE
-            } else {
-                StatusCode::BAD_REQUEST
-            };
-            return rejection(status, crate::diagnostics::LogLevel::Error);
-        }
-    };
-    if invalid_headers {
-        return rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Error);
+}
+
+fn validate_request(parsed: &ParsedRequest) -> Option<Response> {
+    if parsed.invalid_headers {
+        return Some(rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Error));
     }
-    if invalid_origin {
-        return rejection(StatusCode::FORBIDDEN, crate::diagnostics::LogLevel::Error);
+    if parsed.invalid_origin {
+        return Some(rejection(StatusCode::FORBIDDEN, crate::diagnostics::LogLevel::Error));
     }
-    if unsupported_protocol {
-        return rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Debug);
+    if parsed.unsupported_protocol {
+        return Some(rejection(StatusCode::BAD_REQUEST, crate::diagnostics::LogLevel::Debug));
     }
-    if accept_seen && !accept_allowed {
-        return rejection(
+    if parsed.accept_seen && !parsed.accept_allowed {
+        return Some(rejection(
             StatusCode::NOT_ACCEPTABLE,
             crate::diagnostics::LogLevel::Error,
-        );
+        ));
     }
-    if path != "/mcp" {
-        return rejection(StatusCode::NOT_FOUND, crate::diagnostics::LogLevel::Debug);
+    if parsed.path != "/mcp" {
+        return Some(rejection(StatusCode::NOT_FOUND, crate::diagnostics::LogLevel::Debug));
     }
-    if !authorized {
-        return rejection(StatusCode::UNAUTHORIZED, crate::diagnostics::LogLevel::Error);
+    if !parsed.authorized {
+        return Some(rejection(StatusCode::UNAUTHORIZED, crate::diagnostics::LogLevel::Error));
     }
-    if method != Method::POST {
-        return rejection(
+    if parsed.method != Method::POST {
+        return Some(rejection(
             StatusCode::METHOD_NOT_ALLOWED,
             crate::diagnostics::LogLevel::Error,
-        );
+        ));
     }
-    if !json_content {
-        return rejection(
+    if !parsed.json_content {
+        return Some(rejection(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             crate::diagnostics::LogLevel::Error,
-        );
+        ));
     }
-    let response = match serde_json::from_slice::<Value>(&body) {
+    None
+}
+
+async fn dispatch_jsonrpc(shared: Arc<ControlShared>, body: &[u8]) -> Option<Value> {
+    match serde_json::from_slice::<Value>(body) {
         Ok(Value::Array(messages)) => {
             if messages.is_empty() {
                 Some(json!({
@@ -194,8 +199,37 @@ async fn handle_http_request(
             "id":Value::Null,
             "error":{"code":-32700,"message":"Parse error"}
         })),
+    }
+}
+
+async fn handle_http_request(
+    State(shared): State<Arc<ControlShared>>,
+    request: Request,
+) -> Response {
+    let parsed = parse_headers(&request, &shared.token);
+    if header_bytes(&parsed.headers) > MAX_HEADER_BYTES {
+        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
+    }
+    if parsed.content_length > MAX_BODY_BYTES {
+        return rejection(StatusCode::PAYLOAD_TOO_LARGE, crate::diagnostics::LogLevel::Error);
+    }
+    let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
+        Ok(body) => body,
+        Err(error) => {
+            let status = if error.source().is_some_and(|source| {
+                source.is::<http_body_util::LengthLimitError>()
+            }) {
+                StatusCode::PAYLOAD_TOO_LARGE
+            } else {
+                StatusCode::BAD_REQUEST
+            };
+            return rejection(status, crate::diagnostics::LogLevel::Error);
+        }
     };
-    match response {
+    if let Some(response) = validate_request(&parsed) {
+        return response;
+    }
+    match dispatch_jsonrpc(shared, &body).await {
         Some(response) => {
             let body = serde_json::to_vec(&response).unwrap_or_else(|_| b"{}".to_vec());
             (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], body).into_response()

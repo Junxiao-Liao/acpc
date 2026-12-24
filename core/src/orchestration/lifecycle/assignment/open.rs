@@ -1,0 +1,328 @@
+use super::*;
+
+struct OpeningProjection {
+    projection_id: String,
+    worker: String,
+    harness: String,
+    tier: OrchestrationTier,
+    wire_cwd: String,
+    meta: ProjectionMeta,
+}
+
+pub(crate) async fn open_assignment(
+    shared: Arc<ControlShared>,
+    active: ActiveContext,
+    spec: &AssignmentSpec,
+    launch: &AssignmentLaunch,
+    assignment_token: tokio_util::sync::CancellationToken,
+) -> Result<OpenedAssignment, StartupFailure> {
+    let opening_projection = opening_projection(&active, spec, launch);
+    publish_opening(&active, &opening_projection, &spec.task).await;
+    let mut native_resume_session_id = native_resume_target(spec, launch);
+    let mut recovery_context = if native_resume_session_id.is_none() {
+        compile_spec_recovery_context(&active, spec).await
+    } else {
+        None
+    };
+    let opening = open_child_with_resume(
+        &active,
+        spec,
+        launch,
+        &opening_projection,
+        &mut native_resume_session_id,
+        &mut recovery_context,
+    );
+    tokio::pin!(opening);
+    let mut cancelled_while_opening = false;
+    let opened = tokio::select! {
+        biased;
+        _ = assignment_token.cancelled() => {
+            cancelled_while_opening = true;
+            None
+        }
+        opened = &mut opening => Some(opened),
+    };
+    let opened = match opened {
+        Some(opened) => opened,
+        None => opening.await,
+    };
+    let mut child = match opened {
+        Ok(child) => child,
+        Err(error) => {
+            let cancelled = cancelled_while_opening || assignment_token.is_cancelled();
+            return Err(StartupFailure { error, cancelled });
+        }
+    };
+    let native_session_id = child.native_session_id().map(str::to_owned);
+    persist_native_session(&active, &opening_projection, native_session_id.as_deref()).await;
+    log_worker_spawned(
+        &child,
+        spec,
+        &opening_projection,
+        native_session_id.as_deref(),
+        native_resume_session_id.is_some(),
+    );
+    if let Err(error) = apply_opening_mode(&mut child, &active).await {
+        child.shutdown().await;
+        return Err(StartupFailure {
+            error,
+            cancelled: cancelled_while_opening || assignment_token.is_cancelled(),
+        });
+    }
+    publish_current_model(&active, &opening_projection, &child, native_session_id.as_deref()).await;
+    child.control.shared().set_parent(ParentLink {
+        control: Arc::clone(&shared),
+        assignment_handle: opening_projection.projection_id.clone(),
+    });
+    shared
+        .set_assignment_state(
+            &opening_projection.projection_id,
+            acpc_protocol::orchestration::AssignmentLifecycle::Running,
+        )
+        .await;
+    Ok(OpenedAssignment {
+        model_id: child.model_id.clone(),
+        effort: child.effort.clone(),
+        native_session_id,
+        child,
+    })
+}
+
+fn opening_projection(
+    active: &ActiveContext,
+    spec: &AssignmentSpec,
+    launch: &AssignmentLaunch,
+) -> OpeningProjection {
+    let harness = launch.harness_id.clone();
+    let wire_cwd = active
+        .config
+        .registry
+        .harness(&harness)
+        .and_then(|harness| harness.wire_cwd(&active.config.local_cwd))
+        .unwrap_or("")
+        .to_owned();
+    let meta = ProjectionMeta::child(&active.scope, launch.tier, &spec.worker, spec.spawn_seq)
+        .with_execution(
+            &harness,
+            launch.model_id.as_deref(),
+            launch.effort.as_deref(),
+        );
+    OpeningProjection {
+        projection_id: spec.handle.clone(),
+        worker: spec.worker.clone(),
+        harness,
+        tier: launch.tier,
+        wire_cwd,
+        meta,
+    }
+}
+
+async fn publish_opening(
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    task: &str,
+) {
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &active.scope,
+            &opening.meta,
+            subagent(
+                &opening.projection_id,
+                &opening.worker,
+                &opening.wire_cwd,
+                "running",
+                None,
+                None,
+            ),
+        ),
+    )
+    .await;
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &opening.projection_id,
+            &opening.meta,
+            session_message(&active.scope, &opening.projection_id, task),
+        ),
+    )
+    .await;
+}
+
+async fn open_child_with_resume(
+    active: &ActiveContext,
+    spec: &AssignmentSpec,
+    launch: &AssignmentLaunch,
+    opening: &OpeningProjection,
+    native_resume_session_id: &mut Option<String>,
+    recovery_context: &mut Option<String>,
+) -> anyhow::Result<ChildSession> {
+    loop {
+        let opened = ChildSession::open(crate::orchestration::child::ChildOpenRequest {
+            config: &active.config,
+            harness_id: &opening.harness,
+            model_id: launch.model_id.as_deref(),
+            effort: launch.effort.as_deref(),
+            projection_id: opening.projection_id.clone(),
+            tier: opening.tier,
+            worker_name: opening.worker.clone(),
+            spawn_seq: spec.spawn_seq,
+            parent_scope: active.scope.clone(),
+            native_resume_session_id: native_resume_session_id.as_deref(),
+            recovery_context: recovery_context.as_deref(),
+        })
+        .await;
+        match opened {
+            Err(error) if native_resume_session_id.is_some() => {
+                crate::diagnostics::log(
+                    crate::diagnostics::LogLevel::Info,
+                    "orchestration",
+                    "worker_native_resume_fallback",
+                    format!("worker '{}' native resume unavailable; using semantic handoff", opening.worker),
+                    crate::diagnostics::LogFields::new()
+                        .worker(opening.worker.clone())
+                        .harness(opening.harness.clone())
+                        .details(serde_json::json!({
+                            "error": format!("{error:#}"),
+                        })),
+                );
+                *native_resume_session_id = None;
+                *recovery_context = compile_spec_recovery_context(active, spec).await;
+            }
+            opened => return opened,
+        }
+    }
+}
+
+async fn persist_native_session(
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    native_session_id: Option<&str>,
+) {
+    if let Some(native_session_id) = native_session_id
+        && let Err(error) = active
+            .config
+            .store
+            .bind_subagent_native_session(&opening.projection_id, native_session_id)
+            .await
+    {
+        crate::diagnostics::log_error(
+            "orchestration",
+            "worker_native_session_persist_failed",
+            format!("worker '{}' native session binding could not be persisted", opening.worker),
+            crate::diagnostics::LogFields::new()
+                .worker(opening.worker.clone())
+                .harness(opening.harness.clone())
+                .details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                })),
+        );
+    }
+}
+
+fn log_worker_spawned(
+    child: &ChildSession,
+    spec: &AssignmentSpec,
+    opening: &OpeningProjection,
+    native_session_id: Option<&str>,
+    native_resumed: bool,
+) {
+    crate::diagnostics::log(
+        crate::diagnostics::LogLevel::Info,
+        "orchestration",
+        "worker_spawned",
+        format!("worker '{}' session opened", opening.worker),
+        crate::diagnostics::LogFields::new()
+            .worker(opening.worker.clone())
+            .harness(opening.harness.clone())
+            .details(serde_json::json!({
+                "spawn_seq": spec.spawn_seq,
+                "tier": format!("{:?}", opening.tier),
+                "model": child.model_id,
+                "effort": child.effort,
+                "native_session_id": native_session_id,
+                "resumed": spec.resume_record.is_some(),
+                "native_resumed": native_resumed,
+            })),
+    );
+}
+
+async fn apply_opening_mode(child: &mut ChildSession, active: &ActiveContext) -> anyhow::Result<()> {
+    let Some(broker) = active.sender.broker.as_ref() else {
+        return Ok(());
+    };
+    let policy = broker.policy().await;
+    match child.native.as_mut() {
+        Some(native) => native.set_mode(policy.as_str()).await.map(|_| ()),
+        None => Ok(()),
+    }
+}
+
+async fn publish_current_model(
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    child: &ChildSession,
+    native_session_id: Option<&str>,
+) {
+    let actual_meta = ProjectionMeta::child(
+        &active.scope,
+        opening.tier,
+        &opening.worker,
+        child.spawn_seq,
+    )
+    .with_execution(
+        &opening.harness,
+        child.model_id.as_deref(),
+        child.effort.as_deref(),
+    )
+    .with_native_session(native_session_id);
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &opening.projection_id,
+            &actual_meta,
+            serde_json::json!({
+                "sessionUpdate":"current_model_update",
+                "currentModelId":child.model_id,
+            }),
+        ),
+    )
+    .await;
+}
+
+fn native_resume_target(spec: &AssignmentSpec, launch: &AssignmentLaunch) -> Option<String> {
+    if !spec.native_resume {
+        return None;
+    }
+    let record = spec.resume_record.as_ref()?;
+    if record.harness_id != launch.harness_id {
+        return None;
+    }
+    let failure_class = record
+        .failure_class
+        .as_deref()
+        .and_then(SubagentFailureClass::parse);
+    if matches!(
+        failure_class,
+        Some(SubagentFailureClass::Oom | SubagentFailureClass::FatalError)
+    ) || (record.status != STATUS_ORPHANED
+        && failure_class == Some(SubagentFailureClass::TransientCrash))
+    {
+        return None;
+    }
+    record.native_session_id.clone()
+}
+
+async fn compile_spec_recovery_context(
+    active: &ActiveContext,
+    spec: &AssignmentSpec,
+) -> Option<String> {
+    let record = spec.resume_record.as_ref()?;
+    crate::orchestration::recovery::compile_recovery_context(
+        &active.config.store,
+        &active.config.logical_session_id,
+        record,
+        &active.config.local_cwd,
+    )
+    .await
+}

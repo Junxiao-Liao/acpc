@@ -1,7 +1,7 @@
 use crate::orchestration::child::ChildSession;
 use crate::orchestration::projection::ProjectionMeta;
 
-pub(super) fn child_meta(child: &ChildSession) -> ProjectionMeta {
+pub(crate) fn child_meta(child: &ChildSession) -> ProjectionMeta {
     ProjectionMeta::child(
         &child.parent_scope,
         child.tier,
@@ -16,7 +16,7 @@ pub(super) fn child_meta(child: &ChildSession) -> ProjectionMeta {
     .with_native_session(child.native_session_id())
 }
 
-pub(super) fn normalize_worker(requested: &str) -> String {
+pub(crate) fn normalize_worker(requested: &str) -> String {
     let mut normalized = String::new();
     let mut last_dash = false;
     for character in requested.trim().chars() {

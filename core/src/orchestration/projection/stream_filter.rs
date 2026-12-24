@@ -9,12 +9,12 @@ const DELEGATE_FENCE: &str = "```acpc-delegate";
 const CLOSE_FENCE: &str = "```";
 
 #[derive(Clone, Copy)]
-pub(super) enum FlushStream {
+pub(crate) enum FlushStream {
     AgentMessage,
 }
 
 impl FlushStream {
-    pub(super) fn update_kind(self) -> &'static str {
+    pub(crate) fn update_kind(self) -> &'static str {
         match self {
             Self::AgentMessage => "agent_message_chunk",
         }
@@ -28,7 +28,7 @@ impl FlushStream {
     }
 }
 
-pub(super) struct FallbackStreamFilter {
+pub(crate) struct FallbackStreamFilter {
     messages: std::collections::BTreeMap<String, MessageFilter>,
     order: Vec<(FlushStream, String)>,
     secrets: Vec<String>,
@@ -36,7 +36,7 @@ pub(super) struct FallbackStreamFilter {
 }
 
 impl FallbackStreamFilter {
-    pub(super) fn new(secrets: Vec<String>, filter_fallback: bool) -> Self {
+    pub(crate) fn new(secrets: Vec<String>, filter_fallback: bool) -> Self {
         Self {
             messages: std::collections::BTreeMap::new(),
             order: Vec::new(),
@@ -48,7 +48,7 @@ impl FallbackStreamFilter {
         }
     }
 
-    pub(super) fn filter_update(&mut self, update: &Value) -> Option<Value> {
+    pub(crate) fn filter_update(&mut self, update: &Value) -> Option<Value> {
         let kind = update.get("sessionUpdate").and_then(Value::as_str)?;
         let stream = match kind {
             "agent_message_chunk" | "agent_message" => FlushStream::AgentMessage,
@@ -95,7 +95,7 @@ impl FallbackStreamFilter {
         Some(update)
     }
 
-    pub(super) fn flush(&mut self) -> Vec<(FlushStream, String, String)> {
+    pub(crate) fn flush(&mut self) -> Vec<(FlushStream, String, String)> {
         let mut flushed = Vec::new();
         for (stream, id) in std::mem::take(&mut self.order) {
             if let Some(mut message) = self.messages.remove(&stream.key(&id)) {

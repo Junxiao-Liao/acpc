@@ -17,7 +17,7 @@ use crate::session::{PromptSteering, Session};
 
 const MAX_FALLBACK_ROUNDS: usize = 12;
 
-pub(super) struct PreparedRoot {
+pub(crate) struct PreparedRoot {
     pub control: SubagentControl,
     pub runtime: RuntimeOrchestration,
     pub prompt: String,
@@ -25,7 +25,7 @@ pub(super) struct PreparedRoot {
     pub bootstrap_attempt: bool,
 }
 
-pub(super) async fn run_root(
+pub(crate) async fn run_root(
     lead: &mut Session,
     prepared: PreparedRoot,
     root_scope: &str,
@@ -43,16 +43,16 @@ pub(super) async fn run_root(
         )
         .await;
     seed_recovered_outcomes(&prepared.control, &runtime, root_scope, generation, &sender).await;
-    let result = run_root_turn(
+    let result = run_root_turn(RootTurnRequest {
         lead,
-        &prepared.prompt,
+        first: &prepared.prompt,
         root_scope,
         generation,
-        &prepared.control,
-        &sender,
-        prepared.fallback_enabled,
+        control: &prepared.control,
+        sender: &sender,
+        fallback_enabled: prepared.fallback_enabled,
         steering,
-    )
+    })
     .await;
     prepared.control.deactivate().await;
     if result.is_err() {
@@ -67,7 +67,7 @@ pub(super) async fn run_root(
     })
 }
 
-pub(super) async fn seed_recovered_outcomes(
+pub(crate) async fn seed_recovered_outcomes(
     control: &SubagentControl,
     runtime: &RuntimeOrchestration,
     root_scope: &str,
@@ -175,17 +175,29 @@ fn recovered_entry(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn run_root_turn(
-    lead: &mut Session,
-    first: &str,
-    root_scope: &str,
+struct RootTurnRequest<'a> {
+    lead: &'a mut Session,
+    first: &'a str,
+    root_scope: &'a str,
     generation: uuid::Uuid,
-    control: &SubagentControl,
-    sender: &ProjectionSender,
+    control: &'a SubagentControl,
+    sender: &'a ProjectionSender,
     fallback_enabled: bool,
-    mut steering: Option<&mut PromptSteering>,
-) -> anyhow::Result<()> {
+    steering: Option<&'a mut PromptSteering>,
+}
+
+async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
+    let RootTurnRequest {
+        lead,
+        first,
+        root_scope,
+        generation,
+        control,
+        sender,
+        fallback_enabled,
+        steering,
+    } = request;
+    let mut steering = steering;
     let meta = ProjectionMeta::root(root_scope);
     let mut prompt = first.to_owned();
     let mut join_progress = JoinProgress::default();
@@ -199,18 +211,18 @@ async fn run_root_turn(
             control.token().to_owned(),
             control.endpoint().location.clone(),
         ];
-        let answer = collect_answer(
-            lead,
-            &prompt,
-            root_scope,
+        let answer = collect_answer(crate::orchestration::answer::AnswerCollection {
+            session: &mut *lead,
+            prompt: &prompt,
+            scope: root_scope,
             sender,
-            &meta,
+            meta: &meta,
             secrets,
             fallback_enabled,
-            false,
-            None,
-            steering.as_deref_mut(),
-        )
+            require_non_empty: false,
+            review_router: None,
+            steering: steering.as_deref_mut(),
+        })
         .await?;
         if fallback_enabled {
             match parse_fallback(&answer) {

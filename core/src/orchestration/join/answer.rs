@@ -20,19 +20,32 @@ use crate::turn_queue::TurnOutcome;
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 const TRUNCATION_MARKER: &str = "\n[answer truncated]";
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn collect_answer(
-    session: &mut Session,
-    prompt: &str,
-    scope: &str,
-    sender: &ProjectionSender,
-    meta: &ProjectionMeta,
-    secrets: Vec<String>,
-    fallback_enabled: bool,
-    require_non_empty: bool,
-    review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
-    steering: Option<&mut PromptSteering>,
-) -> anyhow::Result<String> {
+pub(crate) struct AnswerCollection<'a> {
+    pub session: &'a mut Session,
+    pub prompt: &'a str,
+    pub scope: &'a str,
+    pub sender: &'a ProjectionSender,
+    pub meta: &'a ProjectionMeta,
+    pub secrets: Vec<String>,
+    pub fallback_enabled: bool,
+    pub require_non_empty: bool,
+    pub review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
+    pub steering: Option<&'a mut PromptSteering>,
+}
+
+pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Result<String> {
+    let AnswerCollection {
+        session,
+        prompt,
+        scope,
+        sender,
+        meta,
+        secrets,
+        fallback_enabled,
+        require_non_empty,
+        review_router,
+        steering,
+    } = request;
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
     let filter_fallback = fallback_enabled && meta.tier != OrchestrationTier::Worker;
     let stream_filtered = filter_fallback || secrets.iter().any(|secret| !secret.is_empty());
@@ -53,14 +66,7 @@ pub(super) async fn collect_answer(
         "orchestration turn cancelled"
     );
     let origin = meta.tier.label(meta.worker_name.as_deref());
-    let scoped_broker = sender
-        .broker
-        .as_ref()
-        .map(|broker| broker.scoped_with_origin(session.scope, origin))
-        .map(|broker| match review_router {
-            Some(router) => broker.with_review_router(router),
-            None => broker,
-        });
+    let scoped_broker = scoped_answer_broker(sender, session.scope, origin, review_router);
     let (steer_rx, steer_tx) = match steering {
         Some(pipe) => (Some(&mut pipe.requests), Some(pipe.outcomes.clone())),
         None => (None, None),
@@ -108,38 +114,19 @@ pub(super) async fn collect_answer(
         outcome == TurnOutcome::Finished,
         "orchestration turn cancelled"
     );
-    if stream_filtered {
-        let flushed = {
-            let mut filter = live_filter
-                .lock()
-                .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
-            filter.flush()
-        };
-        for (stream, message_id, text) in flushed {
-            let update = serde_json::json!({
-                "sessionUpdate":stream.update_kind(),
-                "messageId":message_id,
-                "content":{"type":"text","text":text}
-            });
-            publish_active(sender, scoped_with_meta(scope, &flush_meta, update)).await?;
-        }
-    }
-    let mut guard = collector
-        .lock()
-        .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
-    let collected = std::mem::take(&mut *guard);
-    let failure_context = collected.failure_context();
-    let answer = redact_text(&collected.into_text(), &secrets);
-    if require_non_empty && answer.trim().is_empty() {
-        match failure_context {
-            Some(context) => {
-                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
-            }
-            None => anyhow::bail!("orchestration answer was empty"),
-        }
-    }
-    Ok(answer)
+    finish_answer(AnswerFinish {
+        sender,
+        scope,
+        flush_meta: &flush_meta,
+        stream_filtered,
+        live_filter,
+        collector,
+        secrets: &secrets,
+        require_non_empty,
+    })
+    .await
 }
+
 
 const MAX_FAILURE_NOTICES: usize = 4;
 const NOTICE_LIMIT_BYTES: usize = 240;
@@ -351,4 +338,76 @@ fn append_bounded(text: &mut String, part: &str, truncated: &mut bool, other_len
     }
     text.push_str(&part[..end]);
     *truncated = true;
+}
+
+
+fn scoped_answer_broker(
+    sender: &ProjectionSender,
+    scope: uuid::Uuid,
+    origin: String,
+    review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
+) -> Option<crate::approvals::DecisionBroker> {
+    sender
+        .broker
+        .as_ref()
+        .map(|broker| broker.scoped_with_origin(scope, origin))
+        .map(|broker| match review_router {
+            Some(router) => broker.with_review_router(router),
+            None => broker,
+        })
+}
+
+struct AnswerFinish<'a> {
+    sender: &'a ProjectionSender,
+    scope: &'a str,
+    flush_meta: &'a ProjectionMeta,
+    stream_filtered: bool,
+    live_filter: std::sync::Arc<std::sync::Mutex<FallbackStreamFilter>>,
+    collector: std::sync::Arc<std::sync::Mutex<AnswerCollector>>,
+    secrets: &'a [String],
+    require_non_empty: bool,
+}
+
+async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<String> {
+    let AnswerFinish {
+        sender,
+        scope,
+        flush_meta,
+        stream_filtered,
+        live_filter,
+        collector,
+        secrets,
+        require_non_empty,
+    } = request;
+    if stream_filtered {
+        let flushed = {
+            let mut filter = live_filter
+                .lock()
+                .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
+            filter.flush()
+        };
+        for (stream, message_id, text) in flushed {
+            let update = serde_json::json!({
+                "sessionUpdate":stream.update_kind(),
+                "messageId":message_id,
+                "content":{"type":"text","text":text}
+            });
+            publish_active(sender, scoped_with_meta(scope, flush_meta, update)).await?;
+        }
+    }
+    let mut guard = collector
+        .lock()
+        .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
+    let collected = std::mem::take(&mut *guard);
+    let failure_context = collected.failure_context();
+    let answer = redact_text(&collected.into_text(), secrets);
+    if require_non_empty && answer.trim().is_empty() {
+        match failure_context {
+            Some(context) => {
+                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
+            }
+            None => anyhow::bail!("orchestration answer was empty"),
+        }
+    }
+    Ok(answer)
 }

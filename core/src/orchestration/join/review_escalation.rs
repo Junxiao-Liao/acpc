@@ -9,7 +9,7 @@ use crate::orchestration::control::{
     ActiveContext, AssignmentReview, ControlShared, ReviewExpectation, ReviewReopen,
 };
 
-pub(super) async fn restore_review(
+pub(crate) async fn restore_review(
     shared: &ControlShared,
     active: &ActiveContext,
     handle: String,
@@ -29,7 +29,7 @@ pub(crate) struct ReviewEscalationFailure {
     pub(crate) review: Option<Box<AssignmentReview>>,
 }
 
-pub(super) async fn escalate_review(
+pub(crate) async fn escalate_review(
     shared: &Arc<ControlShared>,
     source_handle: &str,
     mut review: AssignmentReview,
@@ -68,7 +68,7 @@ pub(super) async fn escalate_review(
     Ok(())
 }
 
-pub(super) async fn escalate_to_user(
+pub(crate) async fn escalate_to_user(
     active: &ActiveContext,
     review: AssignmentReview,
 ) -> Result<(), ReviewEscalationFailure> {

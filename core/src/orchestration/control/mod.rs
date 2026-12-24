@@ -1,0 +1,140 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex as StdMutex};
+
+use acpc_protocol::negotiation::{Capabilities, Version};
+use acpc_protocol::orchestration::{
+    AssignmentLifecycle, DelegatedTask, DelegationOperation, ReviewResponse, SubagentDescriptor,
+    SubagentOutcome, SubagentReview,
+};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex, Notify, oneshot};
+use tokio::task::JoinHandle;
+use uuid::Uuid;
+
+use crate::approvals::elicitation_form::ValidatedForm;
+use crate::approvals::elicitation_request::decision_reply;
+use crate::approvals::permission_request::reply as permission_reply;
+use crate::approvals::review_routing::{
+    DecisionReviewRouter, ReviewCancelFuture, ReviewOpenFuture, RoutedFormReview,
+    RoutedPermissionReview,
+};
+use crate::local_events::LocalEventStore;
+use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
+use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
+use crate::orchestration::mcp_bridge::start_http;
+use crate::orchestration::operations;
+use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_prompt};
+use crate::orchestration::projection::ProjectionSender;
+use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
+
+mod policy_reviews;
+mod review_router;
+mod subagent;
+
+pub(crate) use subagent::delegation_bootstrap;
+use subagent::{http_server_config, stdio_server_config};
+
+pub(crate) const MAX_CHILDREN: usize = 8;
+pub(crate) const MAX_MAILBOX_RESULTS: usize = 16;
+
+mod dispatch;
+mod review;
+mod state;
+
+pub(crate) use review::{AssignmentReview, ReviewExpectation, ReviewReopen};
+pub use state::WorkerInvocation;
+pub(crate) use state::{
+    ActiveContext, AssignmentEntry, AssignmentLaunch, ControlShared, ControlState, JoinSnapshot,
+    JoinState, ParentLink, ParentReviewRouter, RuntimeOrchestration,
+};
+
+struct ControlOwner {
+    shared: Arc<ControlShared>,
+    tasks: StdMutex<Vec<JoinHandle<()>>>,
+    shim: StdMutex<Option<Option<PreparedShim>>>,
+}
+
+impl Drop for ControlOwner {
+    fn drop(&mut self) {
+        if let Ok(mut tasks) = self.tasks.lock() {
+            for task in tasks.drain(..) {
+                task.abort();
+            }
+        }
+        self.shared.endpoint().cleanup();
+        if let Ok(shim) = self.shim.lock()
+            && let Some(Some(shim)) = shim.as_ref()
+        {
+            let _ = std::fs::remove_dir_all(&shim.directory);
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct SubagentControl {
+    owner: Arc<ControlOwner>,
+}
+
+pub struct SessionDelegation {
+    pub(crate) control: SubagentControl,
+    pub(crate) tier: OrchestrationTier,
+    pub(crate) channel: DelegationChannel,
+    pub(crate) bootstrap_pending: bool,
+    pub(crate) instructions: String,
+    pub(crate) delegation_policy: DelegationPolicy,
+    pub(crate) system_prompt: Option<String>,
+    pub(crate) mcp_servers: Vec<Value>,
+}
+
+impl SessionDelegation {
+    pub(crate) fn control(&self) -> SubagentControl {
+        self.control.clone()
+    }
+}
+
+pub(crate) async fn configure_session_delegation(
+    control: SubagentControl,
+    capabilities: Capabilities,
+    version: Version,
+    active: &ActiveOrchestration,
+    tier: OrchestrationTier,
+) -> anyhow::Result<SessionDelegation> {
+    let mut channel = DelegationChannel::Fallback;
+    let mut servers = Vec::new();
+    let delegates = tier != OrchestrationTier::Worker;
+    if delegates
+        && capabilities.mcp_http
+        && let Ok(url) = control.start_mcp_http().await
+    {
+        servers.push(http_server_config(&url, control.token()));
+        channel = DelegationChannel::Mcp;
+    } else if delegates
+        && capabilities.mcp_stdio
+        && control.start_ipc().await.is_ok()
+        && let Some(config) = stdio_server_config(version, &control)
+    {
+        servers.push(config);
+        channel = DelegationChannel::Mcp;
+    } else if delegates && control.start_ipc().await.is_ok() {
+        channel = DelegationChannel::Ipc;
+    }
+    let command = if channel == DelegationChannel::Ipc {
+        control.command_hint()
+    } else {
+        String::new()
+    };
+    let instructions = role_prompt(tier, active, channel, &command)?;
+    let prompt = capabilities.system_prompt.then(|| instructions.clone());
+    let bootstrap_pending = prompt.is_none();
+    Ok(SessionDelegation {
+        control,
+        tier,
+        channel,
+        bootstrap_pending,
+        instructions,
+        delegation_policy: active.delegation_policy,
+        system_prompt: prompt,
+        mcp_servers: servers,
+    })
+}

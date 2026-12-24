@@ -1,16 +1,16 @@
 use serde_json::Value;
 
-pub(super) const MAX_STREAM_MESSAGES: usize = 64;
-pub(super) const MAX_MESSAGE_ID_BYTES: usize = 256;
+pub(crate) const MAX_STREAM_MESSAGES: usize = 64;
+pub(crate) const MAX_MESSAGE_ID_BYTES: usize = 256;
 
-pub(super) fn message_id(update: &Value) -> &str {
+pub(crate) fn message_id(update: &Value) -> &str {
     update
         .get("messageId")
         .and_then(Value::as_str)
         .unwrap_or("")
 }
 
-pub(super) fn chunk_text(update: &Value) -> Option<String> {
+pub(crate) fn chunk_text(update: &Value) -> Option<String> {
     let content = update.get("content")?;
     if content.is_array() {
         return Some(full_text(content));
@@ -18,7 +18,7 @@ pub(super) fn chunk_text(update: &Value) -> Option<String> {
     content_text(content).map(str::to_owned)
 }
 
-pub(super) fn content_text(content: &Value) -> Option<&str> {
+pub(crate) fn content_text(content: &Value) -> Option<&str> {
     if let Some(text) = content.as_str() {
         return Some(text);
     }
@@ -34,7 +34,7 @@ pub(super) fn content_text(content: &Value) -> Option<&str> {
     None
 }
 
-pub(super) fn full_text(content: &Value) -> String {
+pub(crate) fn full_text(content: &Value) -> String {
     if let Some(parts) = content.as_array() {
         return parts
             .iter()

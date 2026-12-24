@@ -1,18 +1,31 @@
 use super::*;
 
+struct OpenReviewRequest {
+    kind: acpc_protocol::orchestration::SubagentReviewKind,
+    actor: String,
+    title: String,
+    detail: String,
+    rpc_id: Value,
+    scope: Uuid,
+    expectation: ReviewExpectation,
+    reopen: ReviewReopen,
+}
+
 impl ParentReviewRouter {
-    #[allow(clippy::too_many_arguments)]
     async fn open_review(
         &self,
-        kind: acpc_protocol::orchestration::SubagentReviewKind,
-        actor: String,
-        title: String,
-        detail: String,
-        rpc_id: Value,
-        scope: Uuid,
-        expectation: ReviewExpectation,
-        reopen: ReviewReopen,
+        request: OpenReviewRequest,
     ) -> Result<oneshot::Receiver<Value>, String> {
+        let OpenReviewRequest {
+            kind,
+            actor,
+            title,
+            detail,
+            rpc_id,
+            scope,
+            expectation,
+            reopen,
+        } = request;
         let (sender, receiver) = oneshot::channel();
         let ticket = Uuid::new_v4().to_string();
         let review = AssignmentReview {
@@ -54,43 +67,43 @@ impl DecisionReviewRouter for ParentReviewRouter {
         review: RoutedPermissionReview,
     ) -> ReviewOpenFuture<'a> {
         Box::pin(async move {
-            self.open_review(
-                acpc_protocol::orchestration::SubagentReviewKind::Permission,
-                review.actor,
-                review.title,
-                review.detail,
-                review.rpc_id.clone(),
-                review.scope,
-                ReviewExpectation::Permission {
+            self.open_review(OpenReviewRequest {
+                kind: acpc_protocol::orchestration::SubagentReviewKind::Permission,
+                actor: review.actor,
+                title: review.title,
+                detail: review.detail,
+                rpc_id: review.rpc_id.clone(),
+                scope: review.scope,
+                expectation: ReviewExpectation::Permission {
                     allow_once: review.allow_once,
                     reject_once: review.reject_once,
                 },
-                ReviewReopen::Permission {
+                reopen: ReviewReopen::Permission {
                     params: review.params,
                     version: review.version,
                 },
-            )
+            })
             .await
         })
     }
 
     fn open_form_review<'a>(&'a self, review: RoutedFormReview) -> ReviewOpenFuture<'a> {
         Box::pin(async move {
-            self.open_review(
-                acpc_protocol::orchestration::SubagentReviewKind::Question,
-                review.actor,
-                review.title,
-                review.detail,
-                review.rpc_id.clone(),
-                review.scope,
-                ReviewExpectation::Form {
+            self.open_review(OpenReviewRequest {
+                kind: acpc_protocol::orchestration::SubagentReviewKind::Question,
+                actor: review.actor,
+                title: review.title,
+                detail: review.detail,
+                rpc_id: review.rpc_id.clone(),
+                scope: review.scope,
+                expectation: ReviewExpectation::Form {
                     schema: review.schema,
                 },
-                ReviewReopen::Form {
+                reopen: ReviewReopen::Form {
                     params: review.params,
                     native_id: review.native_id,
                 },
-            )
+            })
             .await
         })
     }

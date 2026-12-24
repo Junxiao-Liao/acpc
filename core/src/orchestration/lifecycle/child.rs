@@ -25,21 +25,35 @@ pub struct ChildSession {
     native_resumed: bool,
 }
 
+pub(crate) struct ChildOpenRequest<'a> {
+    pub config: &'a RuntimeOrchestration,
+    pub harness_id: &'a str,
+    pub model_id: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    pub projection_id: String,
+    pub tier: OrchestrationTier,
+    pub worker_name: String,
+    pub spawn_seq: u64,
+    pub parent_scope: String,
+    pub native_resume_session_id: Option<&'a str>,
+    pub recovery_context: Option<&'a str>,
+}
+
 impl ChildSession {
-    #[allow(clippy::too_many_arguments)]
-    pub async fn open(
-        config: &RuntimeOrchestration,
-        harness_id: &str,
-        model_id: Option<&str>,
-        effort: Option<&str>,
-        projection_id: String,
-        tier: OrchestrationTier,
-        worker_name: String,
-        spawn_seq: u64,
-        parent_scope: String,
-        native_resume_session_id: Option<&str>,
-        recovery_context: Option<&str>,
-    ) -> anyhow::Result<Self> {
+    pub async fn open(request: ChildOpenRequest<'_>) -> anyhow::Result<Self> {
+        let ChildOpenRequest {
+            config,
+            harness_id,
+            model_id,
+            effort,
+            projection_id,
+            tier,
+            worker_name,
+            spawn_seq,
+            parent_scope,
+            native_resume_session_id,
+            recovery_context,
+        } = request;
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
         let (connection, mut delegation) =
@@ -61,67 +75,30 @@ impl ChildSession {
         } else {
             recovery_context.map(str::to_owned)
         };
-        let mut native = match native_resume_session_id {
-            Some(native_session_id) => {
-                connection
-                    .resume_session_with_delegation(&wire_cwd, native_session_id, delegation)
-                    .await?
-            }
-            None => {
-                connection
-                    .new_session_with_context_and_delegation(
-                        &wire_cwd,
-                        session_recovery_context,
-                        &[],
-                        delegation,
-                    )
-                    .await?
-            }
-        };
-        crate::model_effort::record_session_model_effort_options(
-            &native,
-            &config.store,
-            harness_id,
+        let mut native = open_child_native_session(
+            connection,
+            delegation,
+            &wire_cwd,
+            native_resume_session_id,
+            session_recovery_context,
         )
-        .await;
-        let requested_model = model_id
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned);
-        if let Some(model_id) = requested_model.as_deref()
-            && native.controls().current_model.as_deref() != Some(model_id)
+        .await?;
+        let requested_model = match configure_child_native(
+            &mut native,
+            config,
+            harness_id,
+            model_id,
+            effort,
+            tier,
+        )
+        .await
         {
-            if let Err(error) = native.set_model(model_id).await {
+            Ok(requested_model) => requested_model,
+            Err(error) => {
                 native.shutdown().await;
                 return Err(error);
             }
-            crate::model_effort::record_session_model_effort_options(
-                &native,
-                &config.store,
-                harness_id,
-            )
-            .await;
-        }
-        let applied_effort = match effort {
-            Some(level) => apply_thought_level_if_available(&mut native, level).await,
-            None => false,
         };
-        if !applied_effort {
-            restore_remembered_thought_level_for_tier(
-                &mut native,
-                &config.store,
-                harness_id,
-                requested_model.as_deref(),
-                Some(crate::tier_preferences::protocol_tier(tier)),
-            )
-            .await;
-        }
-        if let Some(mode_id) = config.approval_mode.as_deref() {
-            if let Err(error) = native.set_mode_or_manual_fallback(mode_id).await {
-                native.shutdown().await;
-                return Err(error);
-            }
-        }
         let fallback_enabled = tier != OrchestrationTier::Worker
             && native
                 .delegation
@@ -207,4 +184,72 @@ fn append_session_brief(
 
 fn append_block(base: &str, block: &str) -> String {
     format!("{}\n\n{}", base.trim_end(), block)
+}
+
+
+async fn open_child_native_session(
+    connection: crate::NativeConnection,
+    delegation: crate::orchestration::control::SessionDelegation,
+    wire_cwd: &str,
+    native_resume_session_id: Option<&str>,
+    session_recovery_context: Option<&str>,
+) -> anyhow::Result<Session> {
+    match native_resume_session_id {
+        Some(native_session_id) => {
+            connection
+                .resume_session_with_delegation(wire_cwd, native_session_id, delegation)
+                .await
+        }
+        None => {
+            connection
+                .new_session_with_context_and_delegation(
+                    wire_cwd,
+                    session_recovery_context,
+                    &[],
+                    delegation,
+                )
+                .await
+        }
+    }
+}
+
+async fn configure_child_native(
+    native: &mut Session,
+    config: &RuntimeOrchestration,
+    harness_id: &str,
+    model_id: Option<&str>,
+    effort: Option<&str>,
+    tier: OrchestrationTier,
+) -> anyhow::Result<Option<String>> {
+    crate::model_effort::record_session_model_effort_options(native, &config.store, harness_id)
+        .await;
+    let requested_model = model_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    if let Some(model_id) = requested_model.as_deref()
+        && native.controls().current_model.as_deref() != Some(model_id)
+    {
+        native.set_model(model_id).await?;
+        crate::model_effort::record_session_model_effort_options(native, &config.store, harness_id)
+            .await;
+    }
+    let applied_effort = match effort {
+        Some(level) => apply_thought_level_if_available(native, level).await,
+        None => false,
+    };
+    if !applied_effort {
+        restore_remembered_thought_level_for_tier(
+            native,
+            &config.store,
+            harness_id,
+            requested_model.as_deref(),
+            Some(crate::tier_preferences::protocol_tier(tier)),
+        )
+        .await;
+    }
+    if let Some(mode_id) = config.approval_mode.as_deref() {
+        native.set_mode_or_manual_fallback(mode_id).await?;
+    }
+    Ok(requested_model)
 }

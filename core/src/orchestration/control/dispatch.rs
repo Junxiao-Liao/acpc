@@ -1,0 +1,204 @@
+use super::*;
+
+impl ControlShared {
+    pub fn invoke(
+        self: &Arc<Self>,
+        invocation: WorkerInvocation,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<String, String>> + Send>> {
+        let shared = Arc::clone(self);
+        Box::pin(async move {
+            let operation = match &invocation {
+                WorkerInvocation::Delegate { .. } => "delegate",
+                WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
+                WorkerInvocation::Cancel { .. } => "cancel_subagent",
+            };
+            crate::diagnostics::log(
+                crate::diagnostics::LogLevel::Info,
+                "orchestration",
+                "subagent_invoke",
+                format!("subagent operation {operation} invoked"),
+                crate::diagnostics::LogFields::new()
+                    .details(serde_json::json!({"operation": operation})),
+            );
+            let active = {
+                let state = shared.state.lock().await;
+                state.active.clone()
+            };
+            let Some(active) = active else {
+                return Err("subagent delegation is not active for the current turn".to_owned());
+            };
+            if active.tier == OrchestrationTier::Worker {
+                return Err("worker tiers cannot delegate further".to_owned());
+            }
+            let result = match invocation {
+                WorkerInvocation::Delegate { tasks } => {
+                    operations::delegate_subagents(Arc::clone(&shared), active, tasks).await
+                }
+                WorkerInvocation::ResolveReview { ticket, response } => {
+                    operations::resolve_subagent_review(
+                        Arc::clone(&shared),
+                        active,
+                        ticket,
+                        response,
+                    )
+                    .await
+                }
+                WorkerInvocation::Cancel { handle } => {
+                    operations::cancel_subagent(Arc::clone(&shared), active, handle).await
+                }
+            };
+            if let Err(error) = result.as_ref() {
+                crate::diagnostics::log(
+                    crate::diagnostics::LogLevel::Warn,
+                    "orchestration",
+                    "subagent_rejected",
+                    format!("subagent operation {operation} rejected: {error}"),
+                    crate::diagnostics::LogFields::new().details(serde_json::json!({
+                        "operation": operation,
+                        "error": error,
+                    })),
+                );
+            }
+            result
+        })
+    }
+
+    pub fn endpoint(&self) -> IpcEndpoint {
+        match self.endpoint.lock() {
+            Ok(endpoint) => endpoint.clone(),
+            Err(_) => IpcEndpoint::new(),
+        }
+    }
+
+    pub(super) fn set_endpoint(&self, endpoint: IpcEndpoint) {
+        if let Ok(mut current) = self.endpoint.lock() {
+            *current = endpoint;
+        }
+    }
+
+    pub(crate) fn set_parent(&self, parent: ParentLink) {
+        if let Ok(mut current) = self.parent.lock() {
+            *current = Some(parent);
+        }
+    }
+
+    pub(crate) fn parent(&self) -> Option<ParentLink> {
+        self.parent.lock().ok().and_then(|parent| parent.clone())
+    }
+
+    pub(crate) fn notify_changed(&self) {
+        self.state_changed.notify_waiters();
+    }
+
+    pub(crate) async fn finish_assignment(&self, handle: &str, outcome: SubagentOutcome) {
+        let mut state = self.state.lock().await;
+        if let Some(entry) = state.assignments.get_mut(handle)
+            && entry.outcome.is_none()
+        {
+            entry.reviews.clear();
+            entry.state = match outcome.status {
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Done => {
+                    AssignmentLifecycle::Done
+                }
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Failed => {
+                    AssignmentLifecycle::Failed
+                }
+                acpc_protocol::orchestration::AssignmentOutcomeStatus::Cancelled => {
+                    AssignmentLifecycle::Cancelled
+                }
+            };
+            entry.outcome = Some(outcome);
+        }
+        drop(state);
+        self.notify_changed();
+    }
+
+    pub(crate) async fn set_assignment_state(&self, handle: &str, lifecycle: AssignmentLifecycle) {
+        let changed = {
+            let mut state = self.state.lock().await;
+            if let Some(entry) = state.assignments.get_mut(handle)
+                && entry.live()
+            {
+                entry.state = lifecycle;
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.notify_changed();
+        }
+    }
+
+    pub(crate) async fn peek_join_state(&self, scope: &str, generation: Uuid) -> Option<JoinState> {
+        let state = self.state.lock().await;
+        let mut result = JoinState::default();
+        for entry in state.assignments.values() {
+            if entry.parent_scope != scope || entry.generation != generation {
+                continue;
+            }
+            if entry.live() {
+                result.live += 1;
+            }
+            result.reviews += entry.reviews.len();
+            result.review_revisions.extend(
+                entry
+                    .reviews
+                    .values()
+                    .map(|review| (review.ticket.clone(), review.revision)),
+            );
+            if !entry.outcome_consumed && entry.outcome.is_some() {
+                result.outcomes += 1;
+            }
+        }
+        if result.live == 0 && result.reviews == 0 && result.outcomes == 0 {
+            return None;
+        }
+        Some(result)
+    }
+
+    pub(crate) async fn take_join_snapshot(&self, scope: &str, generation: Uuid) -> JoinSnapshot {
+        let mut state = self.state.lock().await;
+        let store = state
+            .active
+            .as_ref()
+            .map(|active| active.config.store.clone());
+        let mut consumed = Vec::new();
+        let mut snapshot = JoinSnapshot::default();
+        for entry in state.assignments.values_mut() {
+            if entry.parent_scope != scope || entry.generation != generation {
+                continue;
+            }
+            if entry.live() {
+                snapshot.live.push(entry.descriptor());
+            }
+            if !entry.outcome_consumed
+                && let Some(outcome) = entry.outcome.clone()
+            {
+                entry.outcome_consumed = true;
+                consumed.push(entry.handle.clone());
+                snapshot.results.push(outcome);
+            }
+            snapshot
+                .reviews
+                .extend(entry.reviews.values().map(AssignmentReview::view));
+        }
+        drop(state);
+        if let Some(store) = store
+            && !consumed.is_empty()
+            && let Err(error) = store.mark_subagent_outcomes_consumed(&consumed).await
+        {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "subagent_outcome_consumed_persist_failed",
+                "subagent outcome consumption could not be persisted".to_owned(),
+                crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                    "handles": consumed,
+                })),
+            );
+        }
+        snapshot
+    }
+}
+

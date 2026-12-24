@@ -1,78 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use super::*;
 
-use acpc_protocol::events::Event;
-use serde_json::Value;
-use uuid::Uuid;
-
-use crate::local_events::LocalEventStore;
-use crate::local_events::subagent_assignments::SubagentAssignmentRecord;
-use crate::prompts;
-
-const TRACE_BUDGET_CHARS: usize = 12_000;
-const TEXT_BUDGET_CHARS: usize = 4_000;
-const COMPACT_SNAPSHOT_CHARS: usize = 1_600;
-const COMPACT_TEXT_CHARS: usize = 500;
-const MAX_PROMPTS: usize = 4;
-const MAX_ASSISTANT_MESSAGES: usize = 3;
-const MAX_TOOL_CALLS: usize = 24;
-const MAX_LOCATIONS: usize = 24;
-const MAX_NOTICES: usize = 4;
-
-pub(crate) async fn compile_recovery_context(
-    store: &LocalEventStore,
-    logical_session_id: &str,
-    record: &SubagentAssignmentRecord,
-    local_cwd: &Path,
-) -> Option<String> {
-    let session_id = Uuid::parse_str(logical_session_id).ok()?;
-    let events = store
-        .child_orchestration_events(&session_id.to_string(), &record.handle)
-        .await
-        .unwrap_or_default();
-    let trace_digest = digest_child_trace(&events, &record.handle).ok()?;
-    let (workspace_status, workspace_diff) =
-        crate::handoff::workspace_git::snapshot(local_cwd).await;
-    let original_task = bounded(&record.task_text, TEXT_BUDGET_CHARS);
-    let attempt = record.attempt.to_string();
-    let failure_class = record.failure_class.as_deref().unwrap_or("");
-    let failure_summary = bounded(
-        record.last_summary.as_deref().unwrap_or(""),
-        TEXT_BUDGET_CHARS,
-    );
-    let status_text = bounded(workspace_status.as_deref().unwrap_or(""), TEXT_BUDGET_CHARS);
-    let diff_text = bounded(workspace_diff.as_deref().unwrap_or(""), TEXT_BUDGET_CHARS);
-    prompts::render(
-        "delegation/resume_context.md",
-        prompts::RESUME_CONTEXT,
-        &[
-            ("original_task", original_task.as_str()),
-            ("handle", record.handle.as_str()),
-            ("failure_class", failure_class),
-            ("attempt", attempt.as_str()),
-            ("failure_summary", failure_summary.as_str()),
-            ("trace_digest", trace_digest.as_str()),
-            ("workspace_status", status_text.as_str()),
-            ("workspace_diff", diff_text.as_str()),
-        ],
-    )
-    .ok()
-}
-
-pub(crate) async fn compile_progress_snapshot(
-    store: &LocalEventStore,
-    logical_session_id: &str,
-    handle: &str,
-) -> Option<String> {
-    let session_id = Uuid::parse_str(logical_session_id).ok()?;
-    let events = store
-        .child_orchestration_events(&session_id.to_string(), handle)
-        .await
-        .ok()?;
-    compact_trace_digest(&events, handle)
-}
-
-fn compact_trace_digest(events: &[Event], handle: &str) -> Option<String> {
+pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<String> {
     let trace = collect_child_trace(events, handle);
     if !trace.has_progress() {
         return None;
@@ -162,17 +90,7 @@ fn compact_trace_digest(events: &[Event], handle: &str) -> Option<String> {
     Some(bounded(lines.join("\n").trim_end(), COMPACT_SNAPSHOT_CHARS))
 }
 
-fn recovery_line(
-    source: &'static str,
-    template: &'static str,
-    values: &[(&str, &str)],
-) -> Option<String> {
-    prompts::render(source, template, values)
-        .ok()
-        .map(|line| line.trim_end().to_owned())
-}
-
-fn digest_child_trace(events: &[Event], handle: &str) -> anyhow::Result<String> {
+pub(super) fn digest_child_trace(events: &[Event], handle: &str) -> anyhow::Result<String> {
     let trace = collect_child_trace(events, handle);
     let event_count = trace.event_count.to_string();
     let mut output = prompts::render(
@@ -200,25 +118,13 @@ fn digest_child_trace(events: &[Event], handle: &str) -> anyhow::Result<String> 
             &items,
         )?;
     }
-    let assistant_ids = trace
-        .assistant_order
-        .iter()
-        .rev()
-        .take(MAX_ASSISTANT_MESSAGES)
-        .rev()
-        .collect::<Vec<_>>();
-    if !assistant_ids.is_empty() {
-        let items = assistant_ids
-            .iter()
-            .filter_map(|id| trace.assistant_messages.get(*id))
-            .map(|text| format!("- {}", bounded(text, TEXT_BUDGET_CHARS).trim_end()))
-            .collect::<Vec<_>>()
-            .join("\n");
+    let assistant_items = assistant_digest_items(&trace);
+    if !assistant_items.is_empty() {
         append_recovery_section(
             &mut output,
             "delegation/recovery_assistant_section.md",
             prompts::RECOVERY_ASSISTANT_SECTION,
-            &items,
+            &assistant_items,
         )?;
     }
     let tool_ids = trace
@@ -273,6 +179,20 @@ fn digest_child_trace(events: &[Event], handle: &str) -> anyhow::Result<String> 
         )?;
     }
     Ok(bounded(output.trim_end(), TRACE_BUDGET_CHARS))
+}
+
+
+fn assistant_digest_items(trace: &TraceDigest) -> String {
+    trace
+        .assistant_order
+        .iter()
+        .rev()
+        .take(MAX_ASSISTANT_MESSAGES)
+        .rev()
+        .filter_map(|id| trace.assistant_messages.get(id))
+        .map(|text| format!("- {}", bounded(text, TEXT_BUDGET_CHARS).trim_end()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn append_recovery_section(
@@ -527,10 +447,3 @@ fn collect_locations(value: &Value, locations: &mut BTreeSet<String>, depth: usi
     }
 }
 
-fn inline_bounded(text: &str, limit: usize) -> String {
-    bounded(&text.split_whitespace().collect::<Vec<_>>().join(" "), limit)
-}
-
-fn bounded(text: &str, limit: usize) -> String {
-    text.chars().take(limit).collect()
-}

@@ -7,7 +7,7 @@ use crate::orchestration::usage_update::{ContextUsage, Cost, CostPatch, UsagePat
 
 const MAX_USAGE_SESSIONS: usize = 256;
 
-pub(super) struct UsageRollup {
+pub(crate) struct UsageRollup {
     sessions: BTreeMap<String, Usage>,
 }
 

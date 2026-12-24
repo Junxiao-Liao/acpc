@@ -24,7 +24,7 @@ pub(crate) enum ProjectionMessage {
     },
 }
 
-pub(super) async fn publish(
+pub(crate) async fn publish(
     sink: &ProjectionSender,
     update: OrchestrationUpdate,
 ) -> anyhow::Result<()> {
@@ -34,7 +34,7 @@ pub(super) async fn publish(
         .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
 }
 
-pub(super) async fn publish_active(
+pub(crate) async fn publish_active(
     sink: &ProjectionSender,
     update: OrchestrationUpdate,
 ) -> anyhow::Result<()> {
@@ -47,7 +47,7 @@ pub(super) async fn publish_active(
     }
 }
 
-pub(super) async fn publish_usage(
+pub(crate) async fn publish_usage(
     sink: &ProjectionSender,
     session_id: &str,
     patch: UsagePatch,
@@ -61,7 +61,7 @@ pub(super) async fn publish_usage(
         .map_err(|_| anyhow::anyhow!("orchestration projection closed"))
 }
 
-pub(super) fn expand_message(
+pub(crate) fn expand_message(
     message: ProjectionMessage,
     usage: &mut UsageRollup,
 ) -> Vec<OrchestrationUpdate> {

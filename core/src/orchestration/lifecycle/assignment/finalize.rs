@@ -1,0 +1,272 @@
+use super::*;
+
+pub(crate) struct FinalizeAssignmentRequest<'a> {
+    pub shared: &'a Arc<ControlShared>,
+    pub active: &'a ActiveContext,
+    pub worker: &'a str,
+    pub spawn_seq: u64,
+    pub projection_id: &'a str,
+    pub launch: &'a AssignmentLaunch,
+    pub model_id: Option<&'a str>,
+    pub effort: Option<&'a str>,
+    pub native_session_id: Option<&'a str>,
+    pub elapsed_ms: u64,
+    pub status: AssignmentOutcomeStatus,
+    pub failure_class: Option<SubagentFailureClass>,
+    pub report: String,
+}
+
+struct TerminalProjection {
+    wire_cwd: String,
+    meta: ProjectionMeta,
+}
+
+pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'_>) {
+    let report = terminal_report(
+        request.shared,
+        request.active,
+        request.projection_id,
+        request.status,
+        std::mem::take(&mut request.report),
+    )
+    .await;
+    log_terminal(
+        request.worker,
+        request.status,
+        request.elapsed_ms,
+        &report,
+    );
+    let projection = terminal_projection(&request);
+    let terminal_reason = match request.status {
+        AssignmentOutcomeStatus::Done => "completed",
+        AssignmentOutcomeStatus::Failed => "error",
+        AssignmentOutcomeStatus::Cancelled => "cancelled",
+    };
+    let ledger_persisted = persist_terminal(
+        request.active,
+        request.worker,
+        request.projection_id,
+        request.status,
+        request.failure_class,
+        &report,
+    )
+    .await;
+    let _ = publish_terminal(TerminalPublication {
+        sender: &request.active.sender,
+        parent_scope: &request.active.scope,
+        meta: &projection.meta,
+        projection_id: request.projection_id,
+        worker: request.worker,
+        wire_cwd: &projection.wire_cwd,
+        stop_reason: terminal_reason,
+        message: &report,
+        elapsed_ms: Some(request.elapsed_ms),
+    })
+    .await;
+    let resumable = ledger_persisted
+        && matches!(
+            request.status,
+            AssignmentOutcomeStatus::Failed | AssignmentOutcomeStatus::Cancelled
+        );
+    let resume_instruction = resumable
+        .then(|| crate::orchestration::policy::resume_instruction(request.projection_id))
+        .and_then(Result::ok);
+    request
+        .shared
+        .finish_assignment(
+            request.projection_id,
+            SubagentOutcome {
+                handle: request.projection_id.to_owned(),
+                label: request.worker.to_owned(),
+                status: request.status,
+                report,
+                elapsed_ms: request.elapsed_ms,
+                failure_class: request.failure_class,
+                resumable,
+                resume_instruction,
+            },
+        )
+        .await;
+}
+
+async fn terminal_report(
+    shared: &Arc<ControlShared>,
+    active: &ActiveContext,
+    projection_id: &str,
+    status: AssignmentOutcomeStatus,
+    report: String,
+) -> String {
+    let progress_snapshot = if status == AssignmentOutcomeStatus::Done {
+        None
+    } else {
+        crate::orchestration::recovery::compile_progress_snapshot(
+            &active.config.store,
+            &active.config.logical_session_id,
+            projection_id,
+        )
+        .await
+    };
+    let report = match progress_snapshot {
+        Some(snapshot) => match crate::orchestration::policy::interrupted_report(&report, &snapshot)
+        {
+            Ok(rendered) => rendered,
+            Err(_) => report,
+        },
+        None => report,
+    };
+    let report = bounded_report(&report);
+    redact_text(
+        &report,
+        &[shared.token.clone(), shared.endpoint().location.clone()],
+    )
+}
+
+fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, report: &str) {
+    if status == AssignmentOutcomeStatus::Failed {
+        crate::diagnostics::log_error(
+            "orchestration",
+            "worker_failed",
+            format!("worker '{worker}' failed"),
+            crate::diagnostics::LogFields::new()
+                .worker(worker.to_owned())
+                .details(serde_json::json!({
+                    "report": report,
+                    "elapsed_ms": elapsed_ms,
+                })),
+        );
+    } else {
+        crate::diagnostics::log(
+            crate::diagnostics::LogLevel::Info,
+            "orchestration",
+            "worker_finished",
+            format!("worker '{worker}' finished with status {status:?}"),
+            crate::diagnostics::LogFields::new()
+                .worker(worker.to_owned())
+                .details(serde_json::json!({
+                    "status": format!("{status:?}"),
+                    "elapsed_ms": elapsed_ms,
+                })),
+        );
+    }
+}
+
+fn terminal_projection(request: &FinalizeAssignmentRequest<'_>) -> TerminalProjection {
+    let harness = request.launch.harness_id.clone();
+    let model = request
+        .model_id
+        .map(str::to_owned)
+        .or_else(|| request.launch.model_id.clone());
+    let effort = request
+        .effort
+        .map(str::to_owned)
+        .or_else(|| request.launch.effort.clone());
+    let wire_cwd = request
+        .active
+        .config
+        .registry
+        .harness(&harness)
+        .and_then(|harness| harness.wire_cwd(&request.active.config.local_cwd))
+        .unwrap_or("")
+        .to_owned();
+    let meta = ProjectionMeta::child(
+        &request.active.scope,
+        request.launch.tier,
+        request.worker,
+        request.spawn_seq,
+    )
+    .with_execution(&harness, model.as_deref(), effort.as_deref())
+    .with_native_session(request.native_session_id);
+    TerminalProjection { wire_cwd, meta }
+}
+
+async fn persist_terminal(
+    active: &ActiveContext,
+    worker: &str,
+    projection_id: &str,
+    status: AssignmentOutcomeStatus,
+    failure_class: Option<SubagentFailureClass>,
+    report: &str,
+) -> bool {
+    let ledger_status = match status {
+        AssignmentOutcomeStatus::Done => STATUS_COMPLETED,
+        AssignmentOutcomeStatus::Failed => STATUS_FAILED,
+        AssignmentOutcomeStatus::Cancelled => STATUS_CANCELLED,
+    };
+    match active
+        .config
+        .store
+        .finish_subagent_assignment(
+            projection_id,
+            ledger_status,
+            failure_class.map(SubagentFailureClass::as_str),
+            Some(report),
+        )
+        .await
+    {
+        Ok(persisted) => persisted,
+        Err(error) => {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "worker_terminal_persist_failed",
+                format!("worker '{worker}' terminal state could not be persisted"),
+                crate::diagnostics::LogFields::new()
+                    .worker(worker.to_owned())
+                    .details(serde_json::json!({
+                        "error": format!("{error:#}"),
+                    })),
+            );
+            false
+        }
+    }
+}
+
+pub(crate) struct TerminalPublication<'a> {
+    pub sender: &'a ProjectionSender,
+    pub parent_scope: &'a str,
+    pub meta: &'a ProjectionMeta,
+    pub projection_id: &'a str,
+    pub worker: &'a str,
+    pub wire_cwd: &'a str,
+    pub stop_reason: &'a str,
+    pub message: &'a str,
+    pub elapsed_ms: Option<u64>,
+}
+
+pub(crate) async fn publish_terminal(
+    publication: TerminalPublication<'_>,
+) -> anyhow::Result<()> {
+    let TerminalPublication {
+        sender,
+        parent_scope,
+        meta,
+        projection_id,
+        worker,
+        wire_cwd,
+        stop_reason,
+        message,
+        elapsed_ms,
+    } = publication;
+    let mut terminal_message = session_message(projection_id, parent_scope, message);
+    terminal_message["terminalStopReason"] = serde_json::json!(stop_reason);
+    publish(
+        sender,
+        scoped_with_meta(parent_scope, meta, terminal_message),
+    )
+    .await?;
+    publish(
+        sender,
+        scoped_with_meta(
+            parent_scope,
+            meta,
+            subagent(
+                projection_id,
+                worker,
+                wire_cwd,
+                "idle",
+                Some(stop_reason),
+                elapsed_ms,
+            ),
+        ),
+    )
+    .await
+}

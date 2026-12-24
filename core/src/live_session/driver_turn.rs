@@ -90,20 +90,22 @@ pub(super) async fn execute_turn(
             let prompt_cancellation = turn.cancellation.child_token();
             let run = orchestration.run_turn_to_store(
                 session,
-                OrchestrationConfig {
-                    registry: &plan.registry,
+                crate::orchestration::driver::StoreTurnRequest {
+                    config: OrchestrationConfig {
+                        registry: &plan.registry,
+                        store: &input.store,
+                        local_cwd: &plan.cwd,
+                        active: &plan.active,
+                        approval_mode: active_mode.as_deref(),
+                    },
+                    text: &turn.text,
                     store: &input.store,
-                    local_cwd: &plan.cwd,
-                    active: &plan.active,
-                    approval_mode: active_mode.as_deref(),
+                    logical_session_id: input.logical_session_id,
+                    broker: input.broker.clone(),
+                    cancellation: prompt_cancellation.clone(),
+                    steering: steering_supported.then_some(&mut steering_state),
+                    shared_controls: Arc::clone(&input.shared.controls),
                 },
-                &turn.text,
-                &input.store,
-                input.logical_session_id,
-                input.broker.clone(),
-                prompt_cancellation.clone(),
-                steering_supported.then_some(&mut steering_state),
-                Arc::clone(&input.shared.controls),
             );
             tokio::pin!(run);
             let mut writer_failure = input.store.writer_failure_watch(input.logical_session_id);
