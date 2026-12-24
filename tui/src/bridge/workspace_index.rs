@@ -12,19 +12,18 @@ use tokio_util::sync::CancellationToken;
 
 use crate::strings::bridge;
 
-fn workspace_index_cache()
--> &'static tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>> {
-    static CACHE: OnceLock<
-        tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>,
-    > = OnceLock::new();
-    CACHE.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
+type CachedWorkspaceIndexes =
+    tokio::sync::Mutex<BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>>;
+type WorkspaceScanLocks = tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>;
+
+fn workspace_index_cache() -> &'static CachedWorkspaceIndexes {
+    static CACHE: OnceLock<CachedWorkspaceIndexes> = OnceLock::new();
+    CACHE.get_or_init(CachedWorkspaceIndexes::default)
 }
 
-fn workspace_scan_locks()
--> &'static tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>> {
-    static LOCKS: OnceLock<tokio::sync::Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> =
-        OnceLock::new();
-    LOCKS.get_or_init(|| tokio::sync::Mutex::new(BTreeMap::new()))
+fn workspace_scan_locks() -> &'static WorkspaceScanLocks {
+    static LOCKS: OnceLock<WorkspaceScanLocks> = OnceLock::new();
+    LOCKS.get_or_init(WorkspaceScanLocks::default)
 }
 
 async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, String> {
@@ -41,10 +40,11 @@ async fn cached_workspace_index(root: &Path) -> Result<Arc<WorkspaceFileIndex>, 
     }
     let scan_lock = {
         let mut locks = workspace_scan_locks().lock().await;
-        locks
-            .entry(root.clone())
-            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
-            .clone()
+        Arc::clone(
+            locks
+                .entry(root.clone())
+                .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(()))),
+        )
     };
     let _scan_guard = scan_lock.lock().await;
     {
