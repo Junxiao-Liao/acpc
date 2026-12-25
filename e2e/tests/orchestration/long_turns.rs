@@ -61,8 +61,7 @@ async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow
     let outcome = rows
         .iter()
         .find(|row| row["kind"] == "join")
-        .map(|row| row["outcomes"][0].clone())
-        .unwrap_or_default();
+        .map_or(Value::Null, |row| row["outcomes"][0].clone());
     let report = outcome["report"].as_str().unwrap_or_default();
     assert_eq!(outcome["status"], Value::from("done"), "{outcome}");
     assert!(
