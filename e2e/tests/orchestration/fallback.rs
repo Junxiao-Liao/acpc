@@ -298,3 +298,56 @@ async fn fallback_cancel_reaps_running_worker_and_joins_once() -> anyhow::Result
     assert_single_cancelled_worker(&replay);
     Ok(())
 }
+
+#[tokio::test]
+async fn the_last_character_of_a_message_stands_before_the_next_tool_call() -> anyhow::Result<()> {
+    const SENTENCE: &str = "I look at `parser`";
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, _) =
+        orchestration_capability_scenario(&world, "lead", FakeVersion::V1, true, false, false);
+    lead.expect_delegation_env = None;
+    lead.prompts = vec![PromptScript {
+        expect_text: Some("root task".into()),
+        ack: None,
+        steps: vec![
+            text(SENTENCE),
+            Step::Update {
+                update: json!({
+                    "sessionUpdate": "tool_call",
+                    "toolCallId": "read-1",
+                    "title": "Read the parser",
+                    "status": "completed",
+                }),
+            },
+            text("It is short."),
+            finish(),
+        ],
+    }];
+    let (worker, worker_log, _) = orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let completed = world
+        .prompt_extra(
+            "lead",
+            "root task",
+            &["--worker", "worker", "--allow-automated-workers"],
+        )
+        .await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let session_id = completed.session_id().context("logical session ID")?;
+    let updates: Vec<Value> = world
+        .replay_events(&session_id, None)
+        .await
+        .into_iter()
+        .map(|event| event["update"].clone())
+        .collect();
+    let shown_before_the_call = updates
+        .iter()
+        .take_while(|update| update["sessionUpdate"] != "tool_call")
+        .filter_map(|update| update["content"]["text"].as_str())
+        .collect::<String>();
+    assert_eq!(shown_before_the_call, SENTENCE);
+    assert_eq!(completed.stdout, format!("{SENTENCE}\nIt is short."));
+    assert_logs_clean(&[lead_log, worker_log]);
+    Ok(())
+}

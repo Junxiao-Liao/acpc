@@ -1,4 +1,4 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::orchestration::message_content::{
     MAX_MESSAGE_ID_BYTES, MAX_STREAM_MESSAGES, content_text, message_id,
@@ -8,29 +8,11 @@ use crate::orchestration::redaction::redact_update;
 const DELEGATE_FENCE: &str = "```acpc-delegate";
 const CLOSE_FENCE: &str = "```";
 
-#[derive(Clone, Copy)]
-pub(crate) enum FlushStream {
-    AgentMessage,
-}
-
-impl FlushStream {
-    pub(crate) fn update_kind(self) -> &'static str {
-        match self {
-            Self::AgentMessage => "agent_message_chunk",
-        }
-    }
-
-    fn key(self, message_id: &str) -> String {
-        let prefix = match self {
-            Self::AgentMessage => "message",
-        };
-        format!("{prefix}:{message_id}")
-    }
-}
+const LONGEST_SHOWN_SECRET_START: usize = 4;
 
 pub(crate) struct FallbackStreamFilter {
     messages: std::collections::BTreeMap<String, MessageFilter>,
-    order: Vec<(FlushStream, String)>,
+    order: Vec<String>,
     secrets: Vec<String>,
     filter_fallback: bool,
 }
@@ -48,22 +30,30 @@ impl FallbackStreamFilter {
         }
     }
 
-    pub(crate) fn filter_update(&mut self, update: &Value) -> Option<Value> {
-        let kind = update.get("sessionUpdate").and_then(Value::as_str)?;
-        let stream = match kind {
-            "agent_message_chunk" | "agent_message" => FlushStream::AgentMessage,
-            _ => return Some(redact_update(update, &self.secrets)),
+    pub(crate) fn filter_update(&mut self, update: &Value) -> Vec<Value> {
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+        let is_message = matches!(kind, Some("agent_message_chunk" | "agent_message"));
+        let id = message_id(update);
+        let continues = is_message && self.order.last().is_some_and(|last| last == id);
+        let held = (!continues).then(|| self.show_held_end()).flatten();
+        let filtered = if is_message {
+            self.filter_message(id, update)
+        } else {
+            Some(redact_update(update, &self.secrets))
         };
-        let id = message_id(update).to_owned();
+        held.into_iter().chain(filtered).collect()
+    }
+
+    fn filter_message(&mut self, id: &str, update: &Value) -> Option<Value> {
         if id.len() > MAX_MESSAGE_ID_BYTES {
             return None;
         }
-        if matches!(kind, "agent_message") {
-            self.reset_message(stream, &id);
+        if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message") {
+            self.reset_message(id);
         }
         let content = update.get("content")?;
         if content.is_null() {
-            self.reset_message(stream, &id);
+            self.reset_message(id);
             return Some(update.clone());
         }
         let text = if let Some(parts) = content.as_array() {
@@ -78,65 +68,74 @@ impl FallbackStreamFilter {
                 None => return Some(redact_update(update, &self.secrets)),
             }
         };
-        let key = stream.key(&id);
-        if !self.messages.contains_key(&key) && self.order.len() >= MAX_STREAM_MESSAGES {
+        if !self.messages.contains_key(id) && self.order.len() >= MAX_STREAM_MESSAGES {
             return None;
         }
-        let filtered = self.message_mut(stream, &id).push(&text);
+        let filtered = self.message_mut(id).push(&text);
         if filtered.is_empty() {
             return None;
         }
         let mut update = update.clone();
         if let Some(map) = update.as_object_mut() {
             let value = if content.is_array() {
-                serde_json::json!([{"type":"text","text":filtered}])
+                json!([{"type":"text","text":filtered}])
             } else {
-                serde_json::json!({"type":"text","text":filtered})
+                json!({"type":"text","text":filtered})
             };
             map.insert("content".to_owned(), value);
         }
         Some(update)
     }
 
-    pub(crate) fn flush(&mut self) -> Vec<(FlushStream, String, String)> {
-        let mut flushed = Vec::new();
-        for (stream, id) in std::mem::take(&mut self.order) {
-            if let Some(mut message) = self.messages.remove(&stream.key(&id)) {
-                let text = message.flush();
-                if !text.is_empty() {
-                    flushed.push((stream, id, text));
-                }
-            }
-        }
-        flushed
+    pub(crate) fn flush(&mut self) -> Vec<Value> {
+        std::mem::take(&mut self.order)
+            .into_iter()
+            .filter_map(|id| {
+                let text = self.messages.remove(&id)?.flush();
+                message_part(&id, &text)
+            })
+            .collect()
     }
 
-    fn reset_message(&mut self, stream: FlushStream, id: &str) {
-        let key = stream.key(id);
-        self.messages.remove(&key);
-        self.order
-            .retain(|(ordered_stream, ordered_id)| ordered_stream.key(ordered_id) != key);
+    fn show_held_end(&mut self) -> Option<Value> {
+        let id = self.order.last()?;
+        let text = self.messages.get_mut(id)?.show_held_end();
+        message_part(id, &text)
     }
 
-    fn message_mut(&mut self, stream: FlushStream, id: &str) -> &mut MessageFilter {
-        let key = stream.key(id);
-        if !self.messages.contains_key(&key) {
-            self.order
-                .retain(|(ordered_stream, ordered_id)| ordered_stream.key(ordered_id) != key);
-            self.order.push((stream, id.to_owned()));
-            self.messages.insert(
-                key.clone(),
-                MessageFilter::new(self.secrets.clone(), self.filter_fallback),
-            );
+    fn reset_message(&mut self, id: &str) {
+        self.messages.remove(id);
+        self.order.retain(|ordered| ordered != id);
+    }
+
+    fn message_mut(&mut self, id: &str) -> &mut MessageFilter {
+        if !self.messages.contains_key(id) {
+            self.order.push(id.to_owned());
         }
         self.messages
-            .entry(key)
+            .entry(id.to_owned())
             .or_insert_with(|| MessageFilter::new(self.secrets.clone(), self.filter_fallback))
     }
 }
 
+fn message_part(id: &str, text: &str) -> Option<Value> {
+    if text.is_empty() {
+        return None;
+    }
+    let message_id = (!id.is_empty()).then(|| ("messageId".to_owned(), json!(id)));
+    let update: serde_json::Map<_, _> = [
+        ("sessionUpdate".to_owned(), json!("agent_message_chunk")),
+        ("content".to_owned(), json!({"type": "text", "text": text})),
+    ]
+    .into_iter()
+    .chain(message_id)
+    .collect();
+    Some(update.into())
+}
+
 struct MessageFilter {
     redaction_pending: String,
+    shown: usize,
     pending: String,
     in_block: bool,
     secrets: Vec<String>,
@@ -147,6 +146,7 @@ impl MessageFilter {
     fn new(secrets: Vec<String>, filter_fallback: bool) -> Self {
         Self {
             redaction_pending: String::new(),
+            shown: 0,
             pending: String::new(),
             in_block: false,
             secrets,
@@ -160,6 +160,7 @@ impl MessageFilter {
             while let Some(start) = self.redaction_pending.find(secret) {
                 self.redaction_pending
                     .replace_range(start..start + secret.len(), "[redacted delegation secret]");
+                self.shown = self.shown.min(start);
             }
         }
         let keep = self
@@ -170,7 +171,8 @@ impl MessageFilter {
             .unwrap_or(0);
         let safe = self.redaction_pending.len() - keep;
         let released = self.redaction_pending.drain(..safe).collect::<String>();
-        self.pending.push_str(&released);
+        self.pending.push_str(&released[self.shown.min(safe)..]);
+        self.shown = self.shown.saturating_sub(safe);
         if !self.filter_fallback {
             return std::mem::take(&mut self.pending);
         }
@@ -218,9 +220,22 @@ impl MessageFilter {
         output
     }
 
+    fn show_held_end(&mut self) -> String {
+        if self.redaction_pending.len() > LONGEST_SHOWN_SECRET_START {
+            return String::new();
+        }
+        self.pending.push_str(&self.redaction_pending[self.shown..]);
+        self.shown = self.redaction_pending.len();
+        if self.in_block {
+            return String::new();
+        }
+        std::mem::take(&mut self.pending)
+    }
+
     fn flush(&mut self) -> String {
         let released = std::mem::take(&mut self.redaction_pending);
-        self.pending.push_str(&released);
+        self.pending.push_str(&released[self.shown..]);
+        self.shown = 0;
         if !self.filter_fallback {
             return std::mem::take(&mut self.pending);
         }

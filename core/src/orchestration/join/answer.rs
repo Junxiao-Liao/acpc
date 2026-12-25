@@ -118,14 +118,11 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
                         .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
                     filter.filter_update(&redacted)
                 } else {
-                    Some(redacted.clone())
+                    vec![redacted.clone()]
                 };
-                if let Some(filtered) = filtered {
-                    publish_active(
-                        &sender_owned,
-                        scoped_with_meta(&scope_owned, &meta, filtered),
-                    )
-                    .await?;
+                for shown in filtered {
+                    publish_active(&sender_owned, scoped_with_meta(&scope_owned, &meta, shown))
+                        .await?;
                 }
             }
             let mut collector = collector_ref
@@ -404,23 +401,8 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
                 .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
             filter.flush()
         };
-        for (stream, message_id, text) in flushed {
-            let message_id = (!message_id.is_empty())
-                .then(|| ("messageId".to_owned(), serde_json::json!(message_id)));
-            let update: serde_json::Map<_, _> = [
-                (
-                    "sessionUpdate".to_owned(),
-                    serde_json::json!(stream.update_kind()),
-                ),
-                (
-                    "content".to_owned(),
-                    serde_json::json!({"type":"text","text":text}),
-                ),
-            ]
-            .into_iter()
-            .chain(message_id)
-            .collect();
-            publish_active(sender, scoped_with_meta(scope, flush_meta, update.into())).await?;
+        for update in flushed {
+            publish_active(sender, scoped_with_meta(scope, flush_meta, update)).await?;
         }
     }
     let mut guard = collector
