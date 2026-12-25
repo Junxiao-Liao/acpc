@@ -1,8 +1,14 @@
 use acpc_e2e::hosted_support::HostedHost;
-use acpc_e2e::orchestration_support::research::QUESTION;
+use acpc_e2e::orchestration_support::research::{FACT, PAGE, QUESTION};
+use acpc_protocol::orchestration::{
+    PassageOrigin, QuestionState, ResearchActivityKind, ResearchEndReason, ResearchPart,
+    ResearchPassage, ResearchQuestion, ResearchStep, ResearchUpdate,
+};
 
-use super::hosted_bridge_push_and_projects::spawn_post;
+use super::hosted_bridge_push_and_projects::{snapshot_at_head, spawn_post, work_event};
 use super::support::*;
+
+const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
 
 async fn sent_to_client(
     host: &HostedHost,
@@ -80,5 +86,109 @@ async fn only_a_client_that_can_research_is_asked_to() -> anyhow::Result<()> {
             json!({"type":"submit_prompt","request_id":null,"text":text,"research":research})
         );
     }
+    Ok(())
+}
+
+fn passage(id: &str, title: &str) -> ResearchPart {
+    ResearchPart::Passage(ResearchPassage {
+        id: id.into(),
+        url: PAGE.into(),
+        title: title.into(),
+        excerpt: FACT.into(),
+        origin: PassageOrigin::ToolOutput,
+    })
+}
+
+fn plan(state: QuestionState) -> ResearchPart {
+    ResearchPart::Plan {
+        questions: vec![ResearchQuestion {
+            text: QUESTION.into(),
+            state,
+        }],
+    }
+}
+
+fn updates_in_state(snapshot: &Value) -> Vec<Value> {
+    snapshot["state"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|event| event.get("update").cloned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_long_research_keeps_its_plan_and_passages_until_it_ends() -> anyhow::Result<()> {
+    let root = TempDir::new()?;
+    let (host, token) = HostedHost::start_and_login(root.path()).await?;
+    let (bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
+    let turn_id = Uuid::new_v4();
+    let update = |part: ResearchPart| ResearchUpdate { turn_id, part }.to_update();
+    let part = |part: ResearchPart| {
+        (
+            "orchestration_update",
+            json!({"session_id":id,"update":update(part)}),
+        )
+    };
+    let step = |step: ResearchStep| ResearchPart::Step { step };
+    let mut last = 0;
+    let mut send = async |events: Vec<(&str, Value)>| -> anyhow::Result<i64> {
+        for (kind, rest) in events {
+            last += 1;
+            bridge.send_json(&work_event(id, last, kind, &rest)).await?;
+        }
+        Ok(last)
+    };
+    let answer =
+        json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"."}});
+    let window = vec![("agent_update", json!({"update":answer})); EVENTS_KEPT_BY_THE_HOST];
+
+    send(vec![
+        (
+            "prompt_submitted",
+            json!({"turn_id":turn_id,"text":QUESTION,"research":{"depth":"deep"}}),
+        ),
+        part(step(ResearchStep::Research)),
+        part(plan(QuestionState::Open)),
+        part(ResearchPart::Activity {
+            id: "a1".into(),
+            kind: ResearchActivityKind::Page,
+            text: PAGE.into(),
+            worker: None,
+        }),
+        part(passage("p1", "First title")),
+        part(passage("p2", "Other page")),
+        part(passage("p1", "Better title")),
+        part(plan(QuestionState::Answered)),
+        part(step(ResearchStep::Check)),
+    ])
+    .await?;
+    let head = send(window.clone()).await?;
+    let snapshot = snapshot_at_head(&host, &token, id, head).await?;
+    let kept = [
+        passage("p2", "Other page"),
+        passage("p1", "Better title"),
+        plan(QuestionState::Answered),
+        step(ResearchStep::Check),
+    ];
+    assert_eq!(updates_in_state(&snapshot), kept.map(update));
+    let prompt = &snapshot["state"][0];
+    assert_eq!(prompt["research"], json!({"depth":"deep"}), "{prompt}");
+
+    send(vec![
+        part(ResearchPart::End {
+            reason: ResearchEndReason::Completed,
+            message: None,
+            searches: 0,
+            pages: 1,
+            passages: 2,
+            elapsed_ms: 1,
+        }),
+        ("prompt_finished", json!({"turn_id":turn_id})),
+    ])
+    .await?;
+    let head = send(window).await?;
+    let snapshot = snapshot_at_head(&host, &token, id, head).await?;
+    assert_eq!(snapshot["state"], json!([]));
     Ok(())
 }
