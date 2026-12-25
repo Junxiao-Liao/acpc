@@ -23,6 +23,7 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
         };
         action
     } else if connect.loading {
+        move_in_connect_lists(&mut connect, key.code);
         UiAction::None
     } else if let Some((_, status)) = &connect.login {
         if key.code == KeyCode::Enter && login_finished(status) {
@@ -174,9 +175,18 @@ fn selection_delta(code: KeyCode) -> Option<isize> {
     }
 }
 
+fn move_in_connect_lists(connect: &mut ConnectScreen, code: KeyCode) -> bool {
+    match (code, selection_delta(code)) {
+        (_, Some(delta)) => move_selection(connect, delta),
+        (KeyCode::Left, None) => connect.active_pane = ConnectPane::Configured,
+        (KeyCode::Right, None) => connect.active_pane = ConnectPane::Registry,
+        _ => return false,
+    }
+    true
+}
+
 fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
-    if let Some(delta) = selection_delta(key.code) {
-        move_selection(connect, delta);
+    if move_in_connect_lists(connect, key.code) {
         return UiAction::None;
     }
     match key.code {
@@ -184,8 +194,6 @@ fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiActi
         KeyCode::Char('p') => return probe_selected_client(connect),
         KeyCode::Char('l') => return login_selected_client(connect),
         KeyCode::Enter => return activate_selected_row(connect),
-        KeyCode::Left => connect.active_pane = ConnectPane::Configured,
-        KeyCode::Right => connect.active_pane = ConnectPane::Registry,
         KeyCode::Char('/') => {
             connect.active_pane = ConnectPane::Registry;
             connect.filtering = true;

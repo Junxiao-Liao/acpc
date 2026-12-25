@@ -106,7 +106,6 @@ async fn exercise_themes_and_connect_tabs(pty: &PtySessionHandle) -> anyhow::Res
 
     type_line(pty, "/connect").await?;
     wait_screen(pty, "● Configured", 5).await?;
-    settle(300).await;
     pty.write(RIGHT)?;
     wait_screen(pty, "● ACP Registry", 4).await?;
     pty.write(LEFT)?;
