@@ -73,6 +73,10 @@ async fn open_inner(
     Ok((connection, delegation))
 }
 
+pub(crate) async fn describe_subagent_tools(endpoint: &str) -> anyhow::Result<serde_json::Value> {
+    crate::orchestration::ipc_bridge::describe_tools(endpoint).await
+}
+
 pub(crate) async fn invoke_subagent_once(
     endpoint: &str,
     invocation: &crate::orchestration::control::WorkerInvocation,

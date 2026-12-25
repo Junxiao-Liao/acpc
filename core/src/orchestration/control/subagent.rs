@@ -26,6 +26,7 @@ impl SubagentControl {
                         policy_watcher_epoch: 0,
                     }),
                     state_changed: Notify::new(),
+                    candidates_to_choose_from: StdMutex::new(Vec::new()),
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
                 }),
@@ -102,6 +103,7 @@ impl SubagentControl {
         sender: ProjectionSender,
     ) -> Uuid {
         let generation = Uuid::new_v4();
+        self.owner.shared.offer_candidates(&config.active, tier);
         let broker = sender.broker.clone();
         let mut state = self.owner.shared.state.lock().await;
         state.shutting_down = false;

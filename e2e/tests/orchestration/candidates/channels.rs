@@ -1,0 +1,245 @@
+use std::path::Path;
+
+use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step, WorkerCommandStep, finish, text};
+use acpc_e2e::orchestration_support::surface::surface_request;
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_capability_scenario, read_jsonl, wait_until_workers_reported,
+};
+use serde_json::{Value, json};
+
+use super::support::{
+    FINAL, LARGE, OTHER, RANKED_LIST, SMALL, delegate, join_and_finish, ranked_workers,
+    refused_delegate, row, run_lead, save_candidates, script, seed_answering_workers, started,
+    started_assignments,
+};
+
+struct Channel {
+    mcp_http: bool,
+    mcp_stdio: bool,
+    argument: &'static str,
+}
+
+fn batch() -> Value {
+    json!([
+        {"label":"beta","task":"beta task","candidate":LARGE},
+        {"label":"gamma","task":"gamma task","candidate":OTHER},
+    ])
+}
+
+fn release_and_wait(gate: &Path) -> Vec<Step> {
+    let mut steps = vec![Step::WriteFile {
+        path: gate.display().to_string(),
+        content: "release".into(),
+    }];
+    steps.extend(wait_until_workers_reported(
+        gate,
+        &["alpha task", "beta task", "gamma task"],
+    ));
+    steps
+}
+
+fn assert_schema_offers_the_candidates(tools: &Value) {
+    let schema = &tools["response"]["result"]["tools"][0]["inputSchema"];
+    let names = json!([SMALL, LARGE, OTHER]);
+    assert_eq!(schema["properties"]["candidate"]["enum"], names);
+    assert_eq!(
+        schema["properties"]["tasks"]["items"]["properties"]["candidate"]["enum"],
+        names
+    );
+    let validator = jsonschema::draft202012::new(schema).expect("delegate schema");
+    for accepted in [
+        json!({"task":"look","candidate":SMALL}),
+        json!({"resume_handle":"abc"}),
+        json!({"tasks":batch()}),
+    ] {
+        assert!(validator.is_valid(&accepted), "{accepted}");
+    }
+    for refused in [
+        json!({"task":"look"}),
+        json!({"task":"look","candidate":"worker"}),
+        json!({"tasks":[{"task":"look"}]}),
+        json!({"tasks":batch(),"candidate":SMALL}),
+    ] {
+        assert!(!validator.is_valid(&refused), "{refused}");
+    }
+}
+
+async fn candidates_run_what_they_were_given(
+    channel: Channel,
+    prompts: impl FnOnce(&Path) -> Vec<PromptScript>,
+) -> anyhow::Result<Vec<Value>> {
+    let world = AcpcWorld::new();
+    let gate = world.workspace.join("worker-gate");
+    let (mut lead, lead_log, lead_records) = orchestration_capability_scenario(
+        &world,
+        "lead",
+        FakeVersion::V1,
+        true,
+        channel.mcp_http,
+        channel.mcp_stdio,
+    );
+    if !channel.mcp_http && !channel.mcp_stdio {
+        lead.expect_delegation_env = None;
+    }
+    lead.prompts = prompts(&gate);
+    lead.prompts.push(join_and_finish());
+    world.seed_fake_harness_as("lead", &lead, true);
+    let worker_logs = seed_answering_workers(&world, &gate);
+    save_candidates(&world, Vec::new(), ranked_workers()).await?;
+    let completed = run_lead(&world).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, FINAL);
+    assert_logs_clean(&[lead_log]);
+    assert_logs_clean(&worker_logs);
+    assert_eq!(
+        started_assignments(&world).await?,
+        [
+            started("alpha", "worker", Some("small"), 1),
+            started("beta", "worker", Some("large"), 1),
+            started("gamma", "other", None, 1),
+        ]
+    );
+    let rows = read_jsonl(&lead_records);
+    let told = row(&rows, "session_new")["system_text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(told.contains(RANKED_LIST), "{told}");
+    assert!(told.contains(channel.argument), "{told}");
+    let mut finished: Vec<(&str, &str)> = row(&rows, "join")["outcomes"]
+        .as_array()
+        .expect("outcomes")
+        .iter()
+        .map(|outcome| {
+            (
+                outcome["label"].as_str().unwrap_or_default(),
+                outcome["candidate"].as_str().unwrap_or_default(),
+            )
+        })
+        .collect();
+    finished.sort_unstable();
+    assert_eq!(
+        finished,
+        [("alpha", SMALL), ("beta", LARGE), ("gamma", OTHER)]
+    );
+    Ok(rows)
+}
+
+async fn over_mcp(mcp_stdio: bool) -> anyhow::Result<()> {
+    let channel = Channel {
+        mcp_http: !mcp_stdio,
+        mcp_stdio,
+        argument: "in the `candidate` argument of `delegate`:",
+    };
+    let rows = candidates_run_what_they_were_given(channel, |gate| {
+        let mut steps = vec![
+            surface_request("tools/list", "tools"),
+            refused_delegate(json!({"label":"alpha","task":"alpha task"}), "refused"),
+            delegate(
+                json!({"label":"alpha","task":"alpha task","candidate":SMALL}),
+                "alpha",
+            ),
+            delegate(json!({"tasks":batch()}), "batch"),
+        ];
+        steps.extend(release_and_wait(gate));
+        steps.push(finish());
+        vec![script(steps)]
+    })
+    .await?;
+    assert_schema_offers_the_candidates(row(&rows, "tools"));
+    let refused = row(&rows, "refused")["text"].as_str().unwrap_or_default();
+    assert!(refused.contains("Nothing was started"), "{refused}");
+    assert!(refused.contains(RANKED_LIST), "{refused}");
+    let alpha: Value = serde_json::from_str(row(&rows, "alpha")["text"].as_str().unwrap_or(""))?;
+    assert_eq!(alpha["delegated"][0]["candidate"], SMALL);
+    Ok(())
+}
+
+#[tokio::test]
+async fn http_tools_run_the_named_candidates() -> anyhow::Result<()> {
+    over_mcp(false).await
+}
+
+#[tokio::test]
+async fn stdio_tools_run_the_named_candidates() -> anyhow::Result<()> {
+    over_mcp(true).await
+}
+
+fn shell(args: &[&str], record_as: &str) -> WorkerCommandStep {
+    WorkerCommandStep {
+        args: args.iter().map(|argument| (*argument).to_owned()).collect(),
+        record_as: Some(record_as.into()),
+        ..WorkerCommandStep::default()
+    }
+}
+
+#[tokio::test]
+async fn shell_commands_run_the_named_candidates() -> anyhow::Result<()> {
+    let channel = Channel {
+        mcp_http: false,
+        mcp_stdio: false,
+        argument: "with `--candidate '<name>'`",
+    };
+    candidates_run_what_they_were_given(channel, |gate| {
+        let alpha = ["delegate", "--task", "alpha task", "--label", "alpha"];
+        let mut steps = vec![
+            Step::WorkerCommand(WorkerCommandStep {
+                expect_success: false,
+                expect_stderr_contains: Some(RANKED_LIST.into()),
+                ..shell(&alpha, "refused")
+            }),
+            Step::WorkerCommand(shell(
+                &[&alpha[..], &["--candidate", SMALL]].concat(),
+                "alpha",
+            )),
+            Step::WorkerCommand(shell(
+                &["delegate", "--tasks-json", &batch().to_string()],
+                "batch",
+            )),
+        ];
+        steps.extend(release_and_wait(gate));
+        steps.push(finish());
+        vec![script(steps)]
+    })
+    .await?;
+    Ok(())
+}
+
+fn block(action: &Value) -> Step {
+    text(format!("```acpc-delegate\n{action}\n```"))
+}
+
+#[tokio::test]
+async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
+    let channel = Channel {
+        mcp_http: false,
+        mcp_stdio: false,
+        argument: "with `--candidate '<name>'`",
+    };
+    candidates_run_what_they_were_given(channel, |gate| {
+        let mut last = vec![Step::ExpectPromptContains {
+            text: "\"ok\":true".into(),
+        }];
+        last.extend(release_and_wait(gate));
+        last.push(finish());
+        vec![
+            script(vec![
+                block(&json!({"action":"delegate","label":"alpha","task":"alpha task"})),
+                finish(),
+            ]),
+            script(vec![
+                Step::ExpectPromptContains {
+                    text: "Nothing was started".into(),
+                },
+                block(&json!({"actions":[
+                    {"action":"delegate","label":"alpha","task":"alpha task","candidate":SMALL},
+                    {"action":"delegate","tasks":batch()},
+                ]})),
+                finish(),
+            ]),
+            script(last),
+        ]
+    })
+    .await?;
+    Ok(())
+}

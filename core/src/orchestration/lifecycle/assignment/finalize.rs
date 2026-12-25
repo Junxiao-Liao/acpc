@@ -78,6 +78,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
             SubagentOutcome {
                 handle: request.projection_id.to_owned(),
                 label: request.worker.to_owned(),
+                candidate: request.launch.candidate.clone(),
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,

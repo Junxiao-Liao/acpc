@@ -1,6 +1,7 @@
 use super::{
-    Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint, JoinSnapshot,
-    JoinState, ParentLink, SubagentOutcome, Tier, Uuid, WorkerInvocation, operations,
+    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint,
+    JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier, TierCandidate, Uuid,
+    WorkerInvocation, operations,
 };
 
 impl ControlShared {
@@ -87,6 +88,20 @@ impl ControlShared {
 
     pub(crate) fn parent(&self) -> Option<ParentLink> {
         self.parent.lock().ok().and_then(|parent| parent.clone())
+    }
+
+    pub(super) fn offer_candidates(&self, active: &ActiveOrchestration, tier: Tier) {
+        if let Ok(mut current) = self.candidates_to_choose_from.lock() {
+            active
+                .candidates_to_choose_from(active.tier_below(tier))
+                .clone_into(&mut current);
+        }
+    }
+
+    pub(crate) fn offered_candidates(&self) -> Vec<TierCandidate> {
+        self.candidates_to_choose_from
+            .lock()
+            .map_or_default(|candidates| candidates.clone())
     }
 
     pub(crate) fn notify_changed(&self) {

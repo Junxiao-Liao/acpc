@@ -21,8 +21,8 @@ pub(crate) use transport::{
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
 pub use control::{SessionDelegation, WorkerInvocation};
-pub(crate) use delegated::invoke_subagent_once;
 pub use delegated::open_delegated_connection;
+pub(crate) use delegated::{describe_subagent_tools, invoke_subagent_once};
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, TurnRequest,
     consumer_subscription_warning, orchestrate_turn,

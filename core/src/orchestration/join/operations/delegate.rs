@@ -12,11 +12,13 @@ struct PreparedAssignment {
     resume_record: Option<SubagentAssignmentRecord>,
     native_resume: bool,
     timeout_secs: u64,
+    launch: AssignmentLaunch,
 }
 
 struct PlannedAssignment {
     spec: AssignmentSpec,
     record: SubagentAssignmentRecord,
+    launch: AssignmentLaunch,
     cancellation: tokio_util::sync::CancellationToken,
 }
 
@@ -39,15 +41,12 @@ pub(crate) async fn delegate_subagents(
                 .to_owned(),
         );
     }
-    let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active)
-        .await
-        .map_err(|error| format!("{error:#}"))?;
     let mut prepared = Vec::with_capacity(tasks.len());
     let mut resume_handles = HashSet::new();
     for item in tasks {
         prepared.push(prepare_assignment(&shared, &active, item, &mut resume_handles).await?);
     }
-    let claimed = claim_assignments(&shared, &active, prepared, &launch).await?;
+    let claimed = claim_assignments(&shared, &active, prepared).await?;
     let records = claimed
         .planned
         .iter()
@@ -69,13 +68,14 @@ pub(crate) async fn delegate_subagents(
         delegated.push(acpc_protocol::orchestration::SubagentDescriptor {
             handle: planned.spec.handle.clone(),
             label: planned.spec.worker.clone(),
+            candidate: planned.launch.candidate.clone(),
             state: AssignmentLifecycle::Starting,
         });
         spawn_assignment_task(
             Arc::clone(&shared),
             active.clone(),
             planned.spec,
-            launch.clone(),
+            planned.launch,
             planned.cancellation,
         );
     }
@@ -135,6 +135,12 @@ async fn prepare_assignment(
         }
         None => None,
     };
+    let launch = crate::orchestration::assignment::resolve_downstream_assignment(
+        active,
+        item.candidate.as_deref(),
+        resume_record.as_ref(),
+    )
+    .await?;
     let (task, stored_task) = match (resume_record.as_ref(), guidance) {
         (Some(record), guidance) => {
             let task = match guidance {
@@ -154,6 +160,7 @@ async fn prepare_assignment(
         resume_record,
         native_resume: item.native_resume,
         timeout_secs,
+        launch,
     })
 }
 
@@ -161,7 +168,6 @@ async fn claim_assignments(
     shared: &ControlShared,
     active: &ActiveContext,
     prepared: Vec<PreparedAssignment>,
-    launch: &AssignmentLaunch,
 ) -> Result<ClaimedAssignments, String> {
     let mut state = shared.state.lock().await;
     if state.active.as_ref().is_none_or(|current| {
@@ -219,7 +225,7 @@ async fn claim_assignments(
     let mut planned = Vec::with_capacity(prepared.len());
     let mut replaced_entries = Vec::new();
     for item in prepared {
-        let (assignment, replaced) = plan_assignment(&mut state, active, launch, item, timestamp);
+        let (assignment, replaced) = plan_assignment(&mut state, active, item, timestamp);
         planned.push(assignment);
         if let Some(replaced) = replaced {
             replaced_entries.push(replaced);
@@ -234,10 +240,10 @@ async fn claim_assignments(
 fn plan_assignment(
     state: &mut ControlState,
     active: &ActiveContext,
-    launch: &AssignmentLaunch,
     item: PreparedAssignment,
     timestamp: i64,
 ) -> (PlannedAssignment, Option<(String, AssignmentEntry)>) {
+    let launch = item.launch;
     state.next_spawn_seq += 1;
     let spawn_seq = state.next_spawn_seq;
     let mut resume_record = item.resume_record;
@@ -268,6 +274,7 @@ fn plan_assignment(
         AssignmentEntry {
             handle: handle.clone(),
             worker: worker.clone(),
+            candidate: launch.candidate.clone(),
             parent_scope: active.scope.clone(),
             generation: active.generation,
             state: AssignmentLifecycle::Starting,
@@ -312,6 +319,7 @@ fn plan_assignment(
             timeout_secs: item.timeout_secs,
         },
         record,
+        launch,
         cancellation,
     };
     (planned, previous.map(|entry| (handle, entry)))

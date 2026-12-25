@@ -7,7 +7,7 @@ use interprocess::local_socket::{ConnectOptions, ListenerOptions, Name};
 use interprocess::local_socket::{GenericFilePath, ToFsName};
 #[cfg(not(unix))]
 use interprocess::local_socket::{GenericNamespaced, ToNsName};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -16,9 +16,11 @@ use crate::orchestration::control::{ControlShared, WorkerInvocation};
 #[cfg(unix)]
 use crate::orchestration::temp_artifacts::socket_artifact_directories;
 use crate::orchestration::temp_artifacts::{SOCKET_DIRECTORY_PREFIX, write_pid_marker};
+use crate::orchestration::tool_definitions::delegation_tool_definitions;
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
 pub(crate) const TOKEN_ENV: &str = "ACPC_SUBAGENT_TOKEN";
+const DESCRIBE_TOOLS: &str = "describe_tools";
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
 #[derive(Clone)]
@@ -53,51 +55,34 @@ pub(crate) async fn invoke_once(
     endpoint: &str,
     invocation: &WorkerInvocation,
 ) -> anyhow::Result<String> {
-    invoke_once_impl(endpoint, invocation).await
+    send_request(endpoint, invocation_request(invocation)?).await
 }
 
-pub(crate) fn invocation_request(invocation: &WorkerInvocation, token: &str) -> Value {
-    let mut request = serde_json::Map::new();
-    request.insert("token".to_owned(), json!(token));
-    match invocation {
-        WorkerInvocation::Delegate { tasks } => {
-            request.insert("action".to_owned(), json!("delegate"));
-            if tasks.len() == 1 {
-                if let Some(task) = tasks.first() {
-                    if let Some(label) = task.label.as_ref() {
-                        request.insert("label".to_owned(), json!(label));
-                    }
-                    if let Some(text) = task.task.as_ref() {
-                        request.insert("task".to_owned(), json!(text));
-                    }
-                    if let Some(handle) = task.resume_handle.as_ref() {
-                        request.insert("resume_handle".to_owned(), json!(handle));
-                    }
-                    if let Some(timeout) = task.timeout_secs {
-                        request.insert("timeout_secs".to_owned(), json!(timeout));
-                    }
-                    if task.native_resume {
-                        request.insert("native_resume".to_owned(), json!(true));
-                    }
-                }
-            } else {
-                request.insert("tasks".to_owned(), json!(tasks));
-            }
-        }
-        WorkerInvocation::ResolveReview { ticket, response } => {
-            request.insert("action".to_owned(), json!("resolve_review"));
-            request.insert("ticket".to_owned(), json!(ticket));
-            request.insert(
-                "response".to_owned(),
-                serde_json::to_value(response).unwrap_or(Value::Null),
-            );
-        }
-        WorkerInvocation::Cancel { handle } => {
-            request.insert("action".to_owned(), json!("cancel"));
-            request.insert("handle".to_owned(), json!(handle));
-        }
-    }
-    Value::Object(request)
+pub(crate) async fn describe_tools(endpoint: &str) -> anyhow::Result<Value> {
+    let request = Map::from_iter([("action".to_owned(), json!(DESCRIBE_TOOLS))]);
+    Ok(serde_json::from_str(
+        &send_request(endpoint, request).await?,
+    )?)
+}
+
+fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<String, Value>> {
+    let (action, arguments) = match invocation {
+        WorkerInvocation::Delegate { tasks } => (
+            "delegate",
+            match tasks.as_slice() {
+                [task] => json!(task),
+                tasks => json!({ "tasks": tasks }),
+            },
+        ),
+        WorkerInvocation::ResolveReview { ticket, response } => (
+            "resolve_review",
+            json!({"ticket": ticket, "response": response}),
+        ),
+        WorkerInvocation::Cancel { handle } => ("cancel", json!({ "handle": handle })),
+    };
+    let mut request: Map<String, Value> = serde_json::from_value(arguments)?;
+    request.insert("action".to_owned(), json!(action));
+    Ok(request)
 }
 
 async fn handle_connection(
@@ -162,6 +147,11 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    if action == DESCRIBE_TOOLS {
+        return delegation_tool_definitions(&shared.offered_candidates())
+            .map(|definitions| definitions.to_string())
+            .map_err(|error| format!("{error:#}"));
+    }
     let mut arguments = request.as_object().cloned().unwrap_or_default();
     arguments.remove("token");
     arguments.remove("action");
@@ -286,23 +276,23 @@ pub(crate) async fn start_listener(
     Ok((endpoint.clone(), task))
 }
 
-async fn invoke_once_impl(endpoint: &str, invocation: &WorkerInvocation) -> anyhow::Result<String> {
+async fn send_request(endpoint: &str, request: Map<String, Value>) -> anyhow::Result<String> {
     let name = endpoint_name(endpoint)?;
     let options = ConnectOptions::new().name(name);
     let stream = options
         .connect_tokio()
         .await
         .map_err(|error| anyhow::anyhow!("subagent control socket is unavailable: {error}"))?;
-    invoke_stream(stream, invocation).await
+    exchange(stream, request).await
 }
 
-async fn invoke_stream(
+async fn exchange(
     stream: impl tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin,
-    invocation: &WorkerInvocation,
+    mut request: Map<String, Value>,
 ) -> anyhow::Result<String> {
     let token = std::env::var(TOKEN_ENV).unwrap_or_default();
+    request.insert("token".to_owned(), json!(token));
     let (read, mut write) = tokio::io::split(stream);
-    let request = invocation_request(invocation, &token);
     write
         .write_all(serde_json::to_string(&request)?.as_bytes())
         .await?;

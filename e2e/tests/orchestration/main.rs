@@ -5,6 +5,7 @@
     reason = "a panic is how an E2E scenario reports a failed expectation"
 )]
 
+pub mod candidates;
 pub mod channels;
 pub mod failures;
 pub mod fallback;

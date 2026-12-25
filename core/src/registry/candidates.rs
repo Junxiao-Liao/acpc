@@ -64,6 +64,12 @@ impl TierCandidate {
             && self.effort == other.effort
     }
 
+    fn may_have_run(&self, harness_id: &str, model: Option<&str>, effort: Option<&str>) -> bool {
+        self.harness_id == harness_id
+            && (self.model_id.is_none() || self.model_id.as_deref() == model)
+            && (self.effort.is_none() || self.effort.as_deref() == effort)
+    }
+
     pub(crate) fn trimmed(&self) -> Self {
         Self {
             harness_id: self.harness_id.trim().to_owned(),
@@ -138,6 +144,26 @@ impl TierSetup {
     pub fn revision(&self) -> anyhow::Result<String> {
         Ok(hex::encode(Sha256::digest(serde_json::to_vec(self)?)))
     }
+}
+
+pub(crate) fn candidate_that_ran<'a>(
+    candidates: &'a [TierCandidate],
+    harness_id: &str,
+    model: Option<&str>,
+    effort: Option<&str>,
+) -> Option<&'a TierCandidate> {
+    let of_harness = || {
+        candidates
+            .iter()
+            .filter(|candidate| candidate.harness_id == harness_id)
+    };
+    of_harness()
+        .filter(|candidate| candidate.may_have_run(harness_id, model, effort))
+        .max_by_key(|candidate| (candidate.model_id.is_some(), candidate.effort.is_some()))
+        .or_else(|| match (model, of_harness().count()) {
+            (None, 1) => of_harness().next(),
+            _ => None,
+        })
 }
 
 pub fn validate_tier_candidates(candidates: &[TierCandidate]) -> anyhow::Result<()> {

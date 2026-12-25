@@ -114,6 +114,9 @@ pub(crate) fn session_result_fields(shared: &Shared) -> Value {
 
 pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let model = params.get("modelId").and_then(Value::as_str).unwrap_or("");
+    if shared.scenario.record_config_options {
+        shared.record("set_config", &json!({"config":"model","value":model}));
+    }
     if !shared.scenario.controls.models.is_empty()
         && !shared
             .scenario

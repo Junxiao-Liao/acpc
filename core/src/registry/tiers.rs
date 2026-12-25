@@ -102,6 +102,13 @@ impl ActiveOrchestration {
         }
     }
 
+    pub fn candidates_to_choose_from(&self, tier: Tier) -> &[TierCandidate] {
+        match self.candidates(tier) {
+            [] | [_] => &[],
+            several => several,
+        }
+    }
+
     pub fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<&TierCandidate>> {
         let candidates = self.candidates(tier);
         ensure!(

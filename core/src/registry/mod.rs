@@ -15,6 +15,7 @@ mod candidates;
 mod settings;
 mod tiers;
 
+pub(crate) use candidates::candidate_that_ran;
 pub use candidates::{
     ConcurrencyLimit, DEFAULT_INTELLIGENCE_RANK, HarnessDefaults, MAX_INTELLIGENCE_RANK,
     TierCandidate, TierSetup, validate_concurrency_limits, validate_tier_candidates,

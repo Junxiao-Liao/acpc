@@ -1,6 +1,7 @@
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy};
+use crate::registry::TierCandidate;
 
 pub(crate) fn delegation_server_instructions() -> anyhow::Result<String> {
     let copy = delegation_tool_copy()?;
@@ -10,10 +11,10 @@ pub(crate) fn delegation_server_instructions() -> anyhow::Result<String> {
         .ok_or_else(|| anyhow::anyhow!("delegate tool definition is missing server instructions"))
 }
 
-pub(crate) fn delegation_tool_definitions() -> anyhow::Result<Value> {
+pub(crate) fn delegation_tool_definitions(candidates: &[TierCandidate]) -> anyhow::Result<Value> {
     let copy = delegation_tool_copy()?;
     Ok(json!([
-        delegate_tool_definition(&copy.delegate),
+        delegate_tool_definition(&copy.delegate, candidates),
         resolve_review_tool_definition(&copy.resolve_review),
         cancel_tool_definition(&copy.cancel),
     ]))
@@ -25,56 +26,72 @@ fn param_description<'a>(copy: &'a ToolCopy, name: &str) -> &'a str {
         .map_or("", |param| param.description.as_str())
 }
 
-fn assignment_properties(delegate: &ToolCopy) -> Value {
+fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> Map<String, Value> {
     let label = param_description(delegate, "label");
     let task = param_description(delegate, "task");
+    let candidate = param_description(delegate, "candidate");
     let resume_handle = param_description(delegate, "resume_handle");
     let timeout_secs = param_description(delegate, "timeout_secs");
     let native_resume = param_description(delegate, "native_resume");
-    json!({
-        "label":{"type":"string","minLength":1,"maxLength":32,"description":label},
-        "task":{"type":"string","minLength":1,"maxLength":16384,"description":task},
-        "resume_handle":{"type":"string","minLength":1,"maxLength":128,"description":resume_handle},
-        "timeout_secs":{"type":"integer","minimum":1,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs},
-        "native_resume":{"type":"boolean","description":native_resume}
-    })
+    let names: Vec<String> = candidates.iter().map(TierCandidate::name).collect();
+    [
+        ("label", json!({"type":"string","minLength":1,"maxLength":32,"description":label})),
+        ("task", json!({"type":"string","minLength":1,"maxLength":16384,"description":task})),
+        ("candidate", json!({"type":"string","enum":names,"description":candidate})),
+        ("resume_handle", json!({"type":"string","minLength":1,"maxLength":128,"description":resume_handle})),
+        ("timeout_secs", json!({"type":"integer","minimum":1,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
+        ("native_resume", json!({"type":"boolean","description":native_resume})),
+    ]
+    .into_iter()
+    .filter(|(name, _)| *name != "candidate" || !candidates.is_empty())
+    .map(|(name, schema)| (name.to_owned(), schema))
+    .collect()
 }
 
-fn delegate_tool_definition(delegate: &ToolCopy) -> Value {
-    let properties = assignment_properties(delegate);
-    let tasks = param_description(delegate, "tasks");
+fn delegate_tool_definition(delegate: &ToolCopy, candidates: &[TierCandidate]) -> Value {
+    let assignment = assignment_properties(delegate, candidates);
+    let new_assignment = if candidates.is_empty() {
+        json!({"required":["task"]})
+    } else {
+        json!({"required":["task","candidate"]})
+    };
+    let resumed_assignment = json!({"required":["resume_handle"]});
+    let not_in_a_batch: Vec<Value> = [
+        "task",
+        "label",
+        "resume_handle",
+        "timeout_secs",
+        "native_resume",
+        "candidate",
+    ]
+    .into_iter()
+    .filter(|name| assignment.contains_key(*name))
+    .map(|name| json!({"required":[name,"tasks"]}))
+    .collect();
+    let mut properties = assignment.clone();
+    properties.insert(
+        "tasks".to_owned(),
+        json!({
+            "type":"array",
+            "minItems":1,
+            "maxItems":8,
+            "items":{
+                "type":"object",
+                "properties":assignment,
+                "anyOf":[new_assignment,resumed_assignment],
+                "additionalProperties":false
+            },
+            "description":param_description(delegate, "tasks")
+        }),
+    );
     json!({
         "name":delegate.tool.name,
         "description":delegate.tool.description,
         "inputSchema":{
             "type":"object",
-            "properties":{
-                "label":properties.get("label").cloned().unwrap_or(Value::Null),
-                "task":properties.get("task").cloned().unwrap_or(Value::Null),
-                "resume_handle":properties.get("resume_handle").cloned().unwrap_or(Value::Null),
-                "timeout_secs":properties.get("timeout_secs").cloned().unwrap_or(Value::Null),
-                "native_resume":properties.get("native_resume").cloned().unwrap_or(Value::Null),
-                "tasks":{
-                    "type":"array",
-                    "minItems":1,
-                    "maxItems":8,
-                    "items":{
-                        "type":"object",
-                        "properties":properties,
-                        "anyOf":[{"required":["task"]},{"required":["resume_handle"]}],
-                        "additionalProperties":false
-                    },
-                    "description":tasks
-                }
-            },
-            "anyOf":[{"required":["task"]},{"required":["resume_handle"]},{"required":["tasks"]}],
-            "not":{"anyOf":[
-                {"required":["task","tasks"]},
-                {"required":["label","tasks"]},
-                {"required":["resume_handle","tasks"]},
-                {"required":["timeout_secs","tasks"]},
-                {"required":["native_resume","tasks"]}
-            ]},
+            "properties":properties,
+            "anyOf":[new_assignment,resumed_assignment,{"required":["tasks"]}],
+            "not":{"anyOf":not_in_a_batch},
             "additionalProperties":false
         }
     })

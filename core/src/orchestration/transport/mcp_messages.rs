@@ -21,7 +21,7 @@ pub(crate) trait DelegationServer: Sync {
 
 impl DelegationServer for Arc<ControlShared> {
     async fn tool_definitions(&self) -> anyhow::Result<Value> {
-        delegation_tool_definitions()
+        delegation_tool_definitions(&self.offered_candidates())
     }
 
     async fn invoke_tool(&self, invocation: WorkerInvocation) -> Result<String, String> {

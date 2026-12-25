@@ -27,7 +27,7 @@ use crate::orchestration::mcp_http::start_http;
 use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
-use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
+use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
 
 mod policy_reviews;
 mod review_router;
@@ -111,6 +111,7 @@ pub(crate) async fn configure_session_delegation(
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
     let delegates = tier != Tier::Worker;
+    control.owner.shared.offer_candidates(active, tier);
     if delegates
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await

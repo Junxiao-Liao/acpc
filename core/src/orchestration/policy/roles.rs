@@ -1,5 +1,6 @@
 use acpc_protocol::orchestration::Tier;
 
+use super::candidates::choose_candidate_rule;
 use crate::prompts;
 use crate::registry::{ActiveOrchestration, DelegationPolicy};
 
@@ -40,14 +41,18 @@ pub(crate) fn role_prompt(
         "delegation/common_rules.md",
         prompts::COMMON_DELEGATION_RULES,
     )?;
-    prompts::render(
+    let role = prompts::render(
         source,
         template,
         &[
             ("common_rules", &common_rules),
             ("channel_rules", &channel_rules),
         ],
-    )
+    )?;
+    match active.candidates_to_choose_from(active.tier_below(tier)) {
+        [] => Ok(role),
+        candidates => Ok(role + &choose_candidate_rule(candidates, channel)?),
+    }
 }
 
 fn channel_instructions(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {

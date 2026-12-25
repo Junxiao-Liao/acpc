@@ -1,6 +1,6 @@
 _version = 1
-"worker_process.resume_flags_require_json" = "resume and timeout flags require direct delegate arguments; use JSON fields instead"
-"worker_process.usage" = "usage: acpc-worker delegate [--task <task>] [--label <slug>] [--resume-handle <handle>] [--timeout-secs <seconds>] [--native-resume]\n       acpc-worker delegate (--tasks-json <json> | --stdin)\n       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n       acpc-worker cancel <handle>"
+"worker_process.resume_flags_require_json" = "candidate, resume and timeout flags require direct delegate arguments; use JSON fields instead"
+"worker_process.usage" = "usage: acpc-worker delegate [--task <task>] [--label <slug>] [--candidate <name>] [--resume-handle <handle>] [--timeout-secs <seconds>] [--native-resume]\n       acpc-worker delegate (--tasks-json <json> | --stdin)\n       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n       acpc-worker cancel <handle>"
 "worker_process.token_not_configured" = "ACPC_SUBAGENT_TOKEN is not configured"
 "worker_process.socket_not_configured" = "ACPC_SUBAGENT_SOCK is not configured"
 "worker_process.label_requires_task" = "label is only valid with 'task', not 'tasks'"

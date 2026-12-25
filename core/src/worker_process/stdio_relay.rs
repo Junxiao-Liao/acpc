@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Stdin, Stdout};
 use tokio::sync::Mutex;
 
+use super::shell_command::control_socket;
 use crate::orchestration::mcp_messages::{DelegationServer, handle_mcp_message};
-use crate::orchestration::tool_definitions::delegation_tool_definitions;
-use crate::orchestration::{WorkerInvocation, invoke_subagent_once};
+use crate::orchestration::{WorkerInvocation, describe_subagent_tools, invoke_subagent_once};
 
 const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
 
@@ -14,12 +14,11 @@ struct ParentSession;
 
 impl DelegationServer for ParentSession {
     async fn tool_definitions(&self) -> anyhow::Result<Value> {
-        delegation_tool_definitions()
+        describe_subagent_tools(&control_socket()?).await
     }
 
     async fn invoke_tool(&self, invocation: WorkerInvocation) -> Result<String, String> {
-        let endpoint = std::env::var("ACPC_SUBAGENT_SOCK")
-            .map_err(|_| "ACPC_SUBAGENT_SOCK is not configured".to_owned())?;
+        let endpoint = control_socket().map_err(|error| error.to_string())?;
         invoke_subagent_once(&endpoint, &invocation)
             .await
             .map_err(|error| error.to_string())

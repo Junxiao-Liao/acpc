@@ -95,6 +95,8 @@ impl SubagentFailureClass {
 pub struct SubagentDescriptor {
     pub handle: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<String>,
     pub state: AssignmentLifecycle,
 }
 
@@ -103,6 +105,8 @@ pub struct SubagentDescriptor {
 pub struct SubagentOutcome {
     pub handle: String,
     pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<String>,
     pub status: AssignmentOutcomeStatus,
     pub report: String,
     pub elapsed_ms: u64,

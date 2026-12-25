@@ -13,6 +13,7 @@ use crate::orchestration::fallback::{
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
+use crate::registry::{TierCandidate, candidate_that_ran};
 use crate::session::{PromptSteering, Session};
 
 const MAX_FALLBACK_ROUNDS: usize = 12;
@@ -96,6 +97,9 @@ pub(crate) async fn seed_recovered_outcomes(
     if records.is_empty() {
         return;
     }
+    let candidates = runtime
+        .active
+        .candidates_to_choose_from(runtime.active.tier_below(Tier::Lead));
     let mut seeded = false;
     let shared = control.shared();
     let mut state = shared.state.lock().await;
@@ -107,7 +111,14 @@ pub(crate) async fn seed_recovered_outcomes(
         {
             continue;
         }
-        let entry = recovered_entry(record, root_scope, generation, sender);
+        let candidate = candidate_that_ran(
+            candidates,
+            &record.harness_id,
+            record.model_id.as_deref(),
+            record.effort.as_deref(),
+        )
+        .map(TierCandidate::name);
+        let entry = recovered_entry(record, candidate, root_scope, generation, sender);
         state.assignments.insert(entry.handle.clone(), entry);
         seeded = true;
     }
@@ -119,6 +130,7 @@ pub(crate) async fn seed_recovered_outcomes(
 
 fn recovered_entry(
     record: SubagentAssignmentRecord,
+    candidate: Option<String>,
     root_scope: &str,
     generation: uuid::Uuid,
     sender: &ProjectionSender,
@@ -157,6 +169,7 @@ fn recovered_entry(
     AssignmentEntry {
         handle: record.handle.clone(),
         worker: record.worker_name.clone(),
+        candidate: candidate.clone(),
         parent_scope: root_scope.to_owned(),
         generation,
         state: lifecycle,
@@ -164,6 +177,7 @@ fn recovered_entry(
         outcome: Some(acpc_protocol::orchestration::SubagentOutcome {
             handle: record.handle.clone(),
             label: record.worker_name.clone(),
+            candidate,
             status,
             report: record.last_summary.unwrap_or_default(),
             elapsed_ms,

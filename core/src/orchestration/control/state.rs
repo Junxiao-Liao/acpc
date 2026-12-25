@@ -2,7 +2,7 @@ use super::{
     ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap, DelegatedTask,
     DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify, PathBuf, ProjectionSender,
     Registry, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview, Tier,
-    Uuid,
+    TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -32,6 +32,7 @@ pub(crate) struct AssignmentLaunch {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub tier: Tier,
+    pub candidate: Option<String>,
 }
 
 #[derive(Clone)]
@@ -63,6 +64,7 @@ impl From<DelegationOperation> for WorkerInvocation {
 pub(crate) struct AssignmentEntry {
     pub handle: String,
     pub worker: String,
+    pub candidate: Option<String>,
     pub parent_scope: String,
     pub generation: Uuid,
     pub state: AssignmentLifecycle,
@@ -86,6 +88,7 @@ impl AssignmentEntry {
         SubagentDescriptor {
             handle: self.handle.clone(),
             label: self.worker.clone(),
+            candidate: self.candidate.clone(),
             state: self.state,
         }
     }
@@ -124,6 +127,7 @@ pub(crate) struct ControlShared {
     pub token: String,
     pub state: Mutex<ControlState>,
     pub state_changed: Notify,
+    pub(crate) candidates_to_choose_from: StdMutex<Vec<TierCandidate>>,
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
 }

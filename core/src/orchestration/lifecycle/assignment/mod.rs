@@ -28,7 +28,6 @@ use crate::orchestration::projection::{
     subagent,
 };
 use crate::orchestration::worker_names::child_meta;
-use crate::tier_preferences::resolve_candidate;
 
 const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
 
@@ -75,30 +74,12 @@ pub(crate) struct StartupFailure {
     pub cancelled: bool,
 }
 
+mod candidate_choice;
 mod execute;
 mod finalize;
 mod open;
 
+pub(crate) use candidate_choice::*;
 pub(crate) use execute::*;
 pub(crate) use finalize::*;
 pub(crate) use open::*;
-
-pub(crate) async fn resolve_downstream_assignment(
-    active: &ActiveContext,
-) -> anyhow::Result<AssignmentLaunch> {
-    let tier = active.config.active.tier_below(active.tier);
-    let candidate = active
-        .config
-        .active
-        .candidates(tier)
-        .first()
-        .ok_or_else(|| anyhow::anyhow!("the {} tier has no candidate", tier.as_str()))?;
-    let harness = active.config.registry.harness(&candidate.harness_id)?;
-    let resolved = resolve_candidate(&active.config.store, harness, candidate).await;
-    Ok(AssignmentLaunch {
-        harness_id: candidate.harness_id.clone(),
-        model_id: resolved.model_id,
-        effort: resolved.effort,
-        tier,
-    })
-}
