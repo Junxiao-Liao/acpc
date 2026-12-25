@@ -48,6 +48,11 @@ export function useHarnessModels(harnesses: Harness[], onSaved: () => Promise<vo
         await api.saveHarness(item.id, { ...launchConfig(item), default_model: model }),
       )
       await onSaved()
+      setEdited(({ [item.id]: typed, ...others }) =>
+        typed === undefined || emptyToNull(typed) === model
+          ? others
+          : { ...others, [item.id]: typed },
+      )
       setStatus(STRINGS.settings.tiers.defaultModelSaved(item.id))
     } catch (error) {
       setStatus(errorMessage(error, STRINGS.settings.tiers.defaultModelNotSaved(item.id)))

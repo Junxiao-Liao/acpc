@@ -250,3 +250,15 @@ test('an emptied task timeout keeps the last valid one', async ({ page }) => {
   await expect(page.getByText('Saved.')).toBeVisible()
   expect((await saves(page))[0].setup.delegation_timeout_secs).toBe(90)
 })
+
+test('a saved default model does not hide later changes', async ({ page }) => {
+  await openTiers(page, [candidate('beta')])
+  await page.getByRole('button', { name: '3 · Models' }).click()
+  const model = page.getByLabel('Default model of alpha')
+  await model.fill('alpha-large')
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click()
+  await expect(page.getByText('alpha: saved')).toBeVisible()
+  await expect(model).toHaveValue('alpha-large')
+  await page.getByRole('button', { name: 'Load models' }).first().click()
+  await expect(model).toHaveValue('alpha-changed-elsewhere')
+})
