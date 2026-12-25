@@ -96,8 +96,9 @@ fn written_mark(
 ) -> (Range<usize>, String) {
     let Range { start, end } = mark.place.clone();
     let mut text = match &mark.content {
-        MarkContent::Number => {
-            format!("\\[{}\\]", body.get(start + 1..end - 1).unwrap_or_default())
+        MarkContent::Unreadable => {
+            let inside = body.get(start..end).unwrap_or_default();
+            format!("({})", inside.trim_matches(['[', ']', '\\']))
         }
         MarkContent::Passages(_) => citations
             .iter()

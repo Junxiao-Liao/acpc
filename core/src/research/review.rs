@@ -52,6 +52,7 @@ impl ReportDraft {
             .map_or(body, |(_, rest)| rest.trim_start())
             .to_owned();
         let text = CitedText::read(&body);
+        let title = title.replace('[', "(").replace(']', ")");
         Self { title, body, text }
     }
 
@@ -292,7 +293,7 @@ fn problems_in(draft: &ReportDraft, saved: &[ResearchPassage]) -> Vec<String> {
         let statement = mark.statement.and_then(|index| text.statements.get(index));
         let after =
             statement.map_or_default(|statement| format!(" (after {})", place(&statement.text)));
-        if matches!(mark.content, MarkContent::Number) {
+        if matches!(mark.content, MarkContent::Unreadable) {
             problems.push(format!("{} is not a passage id", written(&mark.place)));
         }
         problems.extend(

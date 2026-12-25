@@ -25,7 +25,7 @@ pub(super) struct Mark {
 
 pub(super) enum MarkContent {
     Passages(Vec<String>),
-    Number,
+    Unreadable,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -45,7 +45,7 @@ impl Mark {
     pub(super) fn passages(&self) -> &[String] {
         match &self.content {
             MarkContent::Passages(ids) => ids,
-            MarkContent::Number => &[],
+            MarkContent::Unreadable => &[],
         }
     }
 }
@@ -127,7 +127,8 @@ fn is_inline(tag: TagEnd) -> bool {
 }
 
 #[derive(Default)]
-struct Block {
+struct CitedBlocks {
+    statements: Vec<Statement>,
     heading: String,
     table_head: String,
     text: String,
@@ -135,17 +136,32 @@ struct Block {
     last_statement: Option<usize>,
 }
 
-impl Block {
-    fn start(&mut self) {
+impl CitedBlocks {
+    fn start_block(&mut self) {
         self.text.clear();
         self.cited_until = 0;
         self.last_statement = None;
     }
 
+    fn cite(&mut self, passages: &[String]) -> Option<usize> {
+        if let Some(statement) = self.cited_statement() {
+            self.last_statement = Some(self.statements.len());
+            self.statements.push(statement);
+        }
+        let index = self.last_statement?;
+        let known = &mut self.statements.get_mut(index)?.passages;
+        for id in passages {
+            if !known.contains(id) {
+                known.push(id.clone());
+            }
+        }
+        Some(index)
+    }
+
     fn follow_tag(&mut self, event: &Event<'_>) {
         match event {
-            Event::End(TagEnd::Heading(_)) => self.heading = std::mem::take(&mut self.text),
-            Event::End(TagEnd::TableHead) => self.table_head = std::mem::take(&mut self.text),
+            Event::End(TagEnd::Heading(_)) => self.heading.clone_from(&self.text),
+            Event::End(TagEnd::TableHead) => self.table_head.clone_from(&self.text),
             Event::End(TagEnd::Table) => self.table_head.clear(),
             Event::End(TagEnd::TableCell) => {
                 self.text.push_str(CELL_BORDER);
@@ -162,7 +178,7 @@ impl Block {
             _ => true,
         };
         if !same_block {
-            self.start();
+            self.start_block();
         }
     }
 
@@ -211,41 +227,33 @@ impl Block {
 }
 
 fn statements_before(marks: &mut [Mark], events: &[(Event<'_>, Range<usize>)]) -> Vec<Statement> {
-    let mut statements: Vec<Statement> = Vec::new();
-    let mut block = Block::default();
+    let mut blocks = CitedBlocks::default();
     let mut waiting = marks
         .iter_mut()
         .filter(|mark| !mark.passages().is_empty())
         .peekable();
     let mut mark_end = 0;
     for (event, place) in events {
-        block.follow_tag(event);
-        let begins_mark = |mark: &&mut Mark| {
-            mark.place.start == place.start
-                && matches!(event, Event::Text(_) | Event::Start(Tag::Link { .. }))
-        };
+        blocks.follow_tag(event);
         while waiting
-            .next_if(|mark| mark.place.start < place.start)
+            .next_if(|mark| mark.place.end <= place.start)
             .is_some()
         {}
+        let begins_mark = |mark: &&mut Mark| {
+            mark.place.contains(&place.start)
+                && matches!(event, Event::Text(_) | Event::Start(Tag::Link { .. }))
+        };
         if let Some(mark) = waiting.next_if(begins_mark) {
             mark_end = mark.place.end;
-            if let Some(statement) = block.cited_statement() {
-                block.last_statement = Some(statements.len());
-                statements.push(statement);
-            }
-            mark.statement = block.last_statement;
-            if let Some(statement) = mark.statement.and_then(|index| statements.get_mut(index)) {
-                let new_ids = |id: &&String| !statement.passages.contains(id);
-                let added: Vec<String> = mark.passages().iter().filter(new_ids).cloned().collect();
-                statement.passages.extend(added);
-            }
+            mark.statement = blocks.cite(mark.passages());
         }
-        if place.start >= mark_end && !matches!(event, Event::End(_)) {
-            block.text.push_str(shown(event));
+        if !matches!(event, Event::End(_)) {
+            let in_mark = mark_end.saturating_sub(place.start);
+            let text = shown(event).get(in_mark..).unwrap_or_default();
+            blocks.text.push_str(text);
         }
     }
-    statements
+    blocks.statements
 }
 
 fn quotes_in(text: &str) -> Vec<Range<usize>> {
@@ -320,11 +328,26 @@ fn marks_outside_code(body: &str, events: &[(Event<'_>, Range<usize>)]) -> Vec<M
         .map(|(_, place)| place)
         .collect();
     body.match_indices('[')
-        .filter(|(start, _)| {
-            !code.iter().any(|place| place.contains(start)) && !is_escaped(body, *start)
-        })
+        .filter(|(start, _)| !code.iter().any(|place| place.contains(start)))
         .filter_map(|(start, _)| mark_at(body, start))
         .collect()
+}
+
+fn mark_at(body: &str, bracket: usize) -> Option<Mark> {
+    let rest = body.get(bracket + 1..)?;
+    let length = rest.find([']', '[', '\n'])?;
+    if !rest.get(length..)?.starts_with(']') {
+        return None;
+    }
+    let inside = rest
+        .get(..length)
+        .filter(|inside| inside.len() <= MARK_LIMIT_BYTES)?;
+    let start = bracket - usize::from(is_escaped(body, bracket));
+    Some(Mark {
+        place: start..bracket + length + 2,
+        content: mark_content(inside)?,
+        statement: None,
+    })
 }
 
 fn is_escaped(body: &str, at: usize) -> bool {
@@ -334,32 +357,20 @@ fn is_escaped(body: &str, at: usize) -> bool {
     })
 }
 
-fn mark_at(body: &str, start: usize) -> Option<Mark> {
-    let rest = body.get(start + 1..)?;
-    let length = rest.find([']', '[', '\n'])?;
-    let inside = rest
-        .get(..length)
-        .filter(|inside| inside.len() <= MARK_LIMIT_BYTES)?;
-    if !rest.get(length..)?.starts_with(']') {
-        return None;
-    }
+fn mark_content(inside: &str) -> Option<MarkContent> {
     let words: Vec<&str> = inside
-        .split([',', ';', ' '])
+        .split([',', ';', ' ', '\\'])
         .filter(|word| !word.is_empty())
         .collect();
     let all_words = |test: fn(&str) -> bool| !words.is_empty() && words.iter().copied().all(test);
-    let content = if all_words(is_passage_id) {
-        MarkContent::Passages(words.iter().map(|id| id.to_ascii_lowercase()).collect())
-    } else if all_words(is_source_number) {
-        MarkContent::Number
-    } else {
-        return None;
-    };
-    Some(Mark {
-        place: start..start + length + 2,
-        content,
-        statement: None,
-    })
+    if all_words(is_passage_id) {
+        let ids = words.iter().map(|id| id.to_ascii_lowercase()).collect();
+        return Some(MarkContent::Passages(ids));
+    }
+    let names_a_passage = inside
+        .split(|ch: char| !ch.is_alphanumeric())
+        .any(|word| word.starts_with('p') && is_passage_id(word));
+    (names_a_passage || all_words(is_source_number)).then_some(MarkContent::Unreadable)
 }
 
 fn is_passage_id(word: &str) -> bool {
@@ -367,6 +378,7 @@ fn is_passage_id(word: &str) -> bool {
 }
 
 fn is_source_number(word: &str) -> bool {
+    let word = word.strip_prefix('^').unwrap_or(word);
     is_number(word.strip_suffix(['?', '!']).unwrap_or(word))
 }
 

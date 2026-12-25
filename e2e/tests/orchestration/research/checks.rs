@@ -161,7 +161,7 @@ fn draft_with_problems() -> String {
     [
         "# Height of the tower",
         "",
-        "It is tall [p1](see above), very [P2; p3] tall [p9]. See [the site](https://example.com/more).",
+        "It is tall [p1](see above), very [P2; p3] tall [p9]. See [the site](https://example.com/more) and [p1-p3].",
         "",
         "He said that \u{201c}the tower is four hundred metres\u{201d} tall [p1].",
         "Others say \u{201e}The tower \u{2026} metres tall\u{201c}, \"not quoted words\" and \u{ab} the TOWER is \u{bb} [p1].",
@@ -170,7 +170,7 @@ fn draft_with_problems() -> String {
         "|---|---|",
         "| Tower | 330 [p3] |",
         "",
-        "The list says [3?] and `[p1]`, escaped \\[p1\\], https://example.com/bare.",
+        "The list says [3], \\[3?\\] and `[p1]`, escaped \\[p1\\], https://example.com/bare.",
         "",
         "```",
         "[p1]",
@@ -186,7 +186,7 @@ fn marked_draft_with_problems() -> String {
     [
         "# Height of the tower",
         "",
-        "It is tall [1?] (see above), very [1?][2?] tall. See the site.",
+        "It is tall [1?] (see above), very [1?][2?] tall. See the site and (p1-p3).",
         "",
         "He said that \u{201c}the tower is four hundred metres\u{201d} tall [1!].",
         "Others say \u{201e}The tower \u{2026} metres tall\u{201c}, \"not quoted words\" and \u{ab} the TOWER is \u{bb} [1?].",
@@ -195,7 +195,7 @@ fn marked_draft_with_problems() -> String {
         "|---|---|",
         "| Tower | 330 [2?] |",
         "",
-        "The list says \\[3?\\] and `[p1]`, escaped \\[p1\\], https://example.com/bare.",
+        "The list says (3), (3?) and `[p1]`, escaped [1?], https://example.com/bare.",
         "",
         "```",
         "[p1]",
@@ -243,7 +243,9 @@ async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
         refused[1],
         refusal(&[
             "[p9] is not a saved passage (after \"tall\")",
-            "[3?] is not a passage id",
+            "[p1-p3] is not a passage id",
+            "[3] is not a passage id",
+            "\\[3?\\] is not a passage id",
             "no passage cited there has the quoted words \"the tower is four hundred metres\"",
             "remove the link \"[the site](https://example.com/more)\"",
             "remove the link \"[note]: https://example.com/note\"",
@@ -253,7 +255,7 @@ async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
     );
     assert_eq!(completed.stdout, marked_draft_with_problems());
     let events = events(&world, &completed).await;
-    assert_eq!(parts(&events, "report")[0]["uncited_paragraphs"], 1);
+    assert_eq!(parts(&events, "report")[0]["uncited_paragraphs"], 0);
     let cited: Vec<_> = citations(&events)
         .into_iter()
         .map(|citation| {
@@ -275,6 +277,7 @@ async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
             citation(1, "p1", "not_supported"),
             citation(1, "p1", "not_checked"),
             citation(2, "p3", "not_checked"),
+            citation(1, "p1", "not_checked"),
         ]
     );
     assert_eq!(
@@ -390,15 +393,15 @@ async fn a_final_answer_becomes_the_report_when_nothing_was_published() {
     let (_, completed) = lead_alone(vec![
         page_opened("open", PAGE, FACT),
         save(PAGE, FACT),
-        text("It is 330 metres tall [p1]."),
+        text("# Height [1]\n\nIt is 330 metres tall [p1]."),
         finish(),
     ])
     .await;
     assert!(completed.success(), "{}", completed.stderr);
     assert!(
-        completed.stdout.starts_with(&format!(
-            "# {QUESTION}\n\n*No citation was checked.*\n\nIt is 330 metres tall [1].\n"
-        )),
+        completed.stdout.starts_with(
+            "# Height (1)\n\n*No citation was checked.*\n\nIt is 330 metres tall [1].\n"
+        ),
         "{}",
         completed.stdout
     );
