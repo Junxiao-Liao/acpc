@@ -18,17 +18,14 @@ use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::{PromptSteering, Session};
 
+mod delivery;
 mod dispatch;
 mod step;
 
-use dispatch::{
-    capped_events, capped_updates, essential_update, follow_lead_updates, output_updates,
-    usage_for, write_orchestration_events,
-};
+use delivery::{TurnUpdates, projection_channel};
+use dispatch::{follow_lead_updates, output_updates, usage_for, write_orchestration_events};
 
 pub const MAX_TURN_EVENTS: usize = 32768;
-const MAX_ESSENTIAL_OVERFLOW_EVENTS: usize = 512;
-const PROJECTION_CHANNEL_CAPACITY: usize = 4096;
 
 #[derive(Clone, Copy)]
 pub struct OrchestrationConfig<'a> {
@@ -88,28 +85,6 @@ pub struct OrchestrationSession {
     slots: Option<AgentSlots>,
 }
 
-struct ProjectionBudget {
-    count: usize,
-    essential_overflow: usize,
-    truncation_notice_sent: bool,
-}
-
-impl ProjectionBudget {
-    fn admit(&mut self, update: &OrchestrationUpdate) -> bool {
-        if self.count < MAX_TURN_EVENTS {
-            self.count += 1;
-            return true;
-        }
-        if essential_update(&update.update)
-            && self.essential_overflow < MAX_ESSENTIAL_OVERFLOW_EVENTS
-        {
-            self.essential_overflow += 1;
-            return true;
-        }
-        false
-    }
-}
-
 pub async fn orchestrate_turn(
     lead: &mut Session,
     request: TurnRequest<'_>,
@@ -136,7 +111,7 @@ impl OrchestrationSession {
             cancellation,
         } = request;
         validate_config(config)?;
-        let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
+        let (tx, receiver) = projection_channel();
         let turn_cancellation = cancellation.child_token();
         let sender = ProjectionSender {
             tx,
@@ -146,17 +121,11 @@ impl OrchestrationSession {
         let prepared = self.prepare_root(lead, config, text, root_scope).await?;
         let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, root_scope);
-        let mut budget = ProjectionBudget {
-            count: 0,
-            essential_overflow: 0,
-            truncation_notice_sent: false,
-        };
-        let cycle = run_root(lead, prepared, root_scope, sender, None);
-        let turn_over = CancellationToken::new();
+        let mut updates = TurnUpdates::new(receiver, usage);
+        let cycle = updates.until_the_end_of(run_root(lead, prepared, root_scope, sender, None));
         let delivery = async {
             let mut failure = None;
-            while let Some(event) = next_projection(&mut receiver, &turn_over).await {
-                let updates = capped_updates(event, usage, &mut budget);
+            while let Some(updates) = updates.next().await {
                 if failure.is_none()
                     && let Err(error) = output_updates(updates, &mut output).await
                 {
@@ -166,7 +135,7 @@ impl OrchestrationSession {
             }
             failure
         };
-        let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
+        let (result, failure) = tokio::join!(cycle, delivery);
         let result = failure.map_or(result, Err);
         if result.is_ok()
             && let Some(instructions) = new_instructions
@@ -192,7 +161,7 @@ impl OrchestrationSession {
             steering,
         } = request;
         validate_config(config)?;
-        let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
+        let (tx, receiver) = projection_channel();
         let turn_cancellation = cancellation.child_token();
         let sender = ProjectionSender {
             tx,
@@ -203,22 +172,14 @@ impl OrchestrationSession {
         let prepared = self.prepare_root(lead, config, text, &root_scope).await?;
         let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, &root_scope);
-        let mut budget = ProjectionBudget {
-            count: 0,
-            essential_overflow: 0,
-            truncation_notice_sent: false,
-        };
-        let cycle = run_root(lead, prepared, &root_scope, sender, steering);
-        let turn_over = CancellationToken::new();
+        let mut updates = TurnUpdates::new(receiver, usage);
+        let cycle =
+            updates.until_the_end_of(run_root(lead, prepared, &root_scope, sender, steering));
         let delivery = async {
             let mut failure = None;
-            while let Some(event) = next_projection(&mut receiver, &turn_over).await {
-                let events = follow_lead_updates(
-                    capped_events(event, usage, &mut budget),
-                    &root_scope,
-                    &mut follow_lead_update,
-                )
-                .await;
+            while let Some(updates) = updates.next().await {
+                let events =
+                    follow_lead_updates(updates, &root_scope, &mut follow_lead_update).await;
                 if failure.is_none()
                     && let Err(error) =
                         write_orchestration_events(store, logical_session_id, events).await
@@ -229,7 +190,7 @@ impl OrchestrationSession {
             }
             failure
         };
-        let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
+        let (result, failure) = tokio::join!(cycle, delivery);
         let result = failure.map_or(result, Err);
         if result.is_ok()
             && let Some(instructions) = new_instructions
@@ -243,26 +204,6 @@ impl OrchestrationSession {
         if let Some(control) = self.control {
             control.shutdown_children().await;
         }
-    }
-}
-
-async fn announce_end(
-    turn: impl Future<Output = anyhow::Result<()>>,
-    turn_over: &CancellationToken,
-) -> anyhow::Result<()> {
-    let result = turn.await;
-    turn_over.cancel();
-    result
-}
-
-async fn next_projection(
-    receiver: &mut tokio::sync::mpsc::Receiver<ProjectionMessage>,
-    turn_over: &CancellationToken,
-) -> Option<ProjectionMessage> {
-    tokio::select! {
-        biased;
-        event = receiver.recv() => event,
-        _ = turn_over.cancelled() => receiver.try_recv().ok(),
     }
 }
 

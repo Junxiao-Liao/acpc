@@ -1,6 +1,9 @@
+use acpc_protocol::events::Event;
+
+use super::delivery::ProjectionBudget;
 use super::{
-    LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionBudget,
-    ProjectionMessage, UsageRollup, expand_message, t,
+    LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionMessage, UsageRollup,
+    expand_message, t,
 };
 
 pub(super) fn essential_update(update: &serde_json::Value) -> bool {
@@ -49,40 +52,26 @@ pub(super) fn capped_updates(
     admitted
 }
 
-pub(super) fn capped_events(
-    event: ProjectionMessage,
-    usage: &mut UsageRollup,
-    budget: &mut ProjectionBudget,
-) -> Vec<acpc_protocol::events::Event> {
-    capped_updates(event, usage, budget)
-        .into_iter()
-        .map(|update| acpc_protocol::events::Event::OrchestrationUpdate {
-            session_id: update.session_id,
-            update: update.update,
-        })
-        .collect()
-}
-
 pub(super) async fn follow_lead_updates(
-    events: Vec<acpc_protocol::events::Event>,
+    updates: Vec<OrchestrationUpdate>,
     root_scope: &str,
     follow: &mut impl AsyncFnMut(serde_json::Value) -> Vec<serde_json::Value>,
-) -> Vec<acpc_protocol::events::Event> {
-    let mut followed = Vec::with_capacity(events.len());
-    for event in events {
-        match event {
-            acpc_protocol::events::Event::OrchestrationUpdate { session_id, update }
-                if session_id == root_scope =>
-            {
-                followed.extend(follow(update).await.into_iter().map(|update| {
-                    acpc_protocol::events::Event::OrchestrationUpdate {
-                        session_id: session_id.clone(),
-                        update,
-                    }
-                }));
-            }
-            other => followed.push(other),
-        }
+) -> Vec<Event> {
+    let mut followed = Vec::with_capacity(updates.len());
+    for OrchestrationUpdate { session_id, update } in updates {
+        let updates = if session_id == root_scope {
+            follow(update).await
+        } else {
+            vec![update]
+        };
+        followed.extend(
+            updates
+                .into_iter()
+                .map(|update| Event::OrchestrationUpdate {
+                    session_id: session_id.clone(),
+                    update,
+                }),
+        );
     }
     followed
 }
@@ -90,7 +79,7 @@ pub(super) async fn follow_lead_updates(
 pub(super) async fn write_orchestration_events(
     store: &LocalEventStore,
     logical_session_id: uuid::Uuid,
-    events: Vec<acpc_protocol::events::Event>,
+    events: Vec<Event>,
 ) -> anyhow::Result<()> {
     for event in events {
         store.enqueue_update(logical_session_id, event).await?;
