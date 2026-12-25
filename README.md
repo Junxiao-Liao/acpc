@@ -96,7 +96,7 @@ The workers pane is visible in multi-tier orchestration and hidden in solo mode.
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
 | `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults, including `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
-| `acpc config <handoff\|add-dir\|clear-dirs>` | Configure mid-session handoff summarization and extra workspace directories |
+| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
@@ -121,6 +121,8 @@ Interactive sessions are unaffected: the TUI and plain terminal keep the approva
 ## Local history retention
 
 While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the newest 200, sessions created more than 90 days ago, and then the oldest sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
+
+`acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` change them for the terminal and desktop apps that share the data directory. A limit of `0` switches that rule off, so setting all three to `0` keeps all history. New limits apply from the next daily check.
 
 ## Diagnostics
 

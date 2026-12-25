@@ -366,4 +366,16 @@ pub(crate) enum ConfigCommand {
     },
     #[command(about = t!(cli::ABOUT_CONFIG_CLEAR_DIRS).into_owned())]
     ClearDirs,
+    #[command(about = t!(cli::ABOUT_CONFIG_STORAGE).into_owned())]
+    Storage(HistoryLimitArguments),
+}
+
+#[derive(Args)]
+pub(crate) struct HistoryLimitArguments {
+    #[arg(long, value_name = "COUNT", help = t!(cli::HELP_STORAGE_MAX_SESSIONS).into_owned())]
+    pub max_sessions: Option<u64>,
+    #[arg(long, value_name = "DAYS", help = t!(cli::HELP_STORAGE_MAX_AGE_DAYS).into_owned())]
+    pub max_age_days: Option<u64>,
+    #[arg(long, value_name = "MIB", help = t!(cli::HELP_STORAGE_MAX_DB_MIB).into_owned())]
+    pub max_db_mib: Option<u64>,
 }

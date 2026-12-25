@@ -83,6 +83,10 @@ pub(crate) const HELP_HANDOFF_CLEAR: &str = "cli.help_handoff_clear";
 pub(crate) const ABOUT_CONFIG_ADD_DIR: &str = "cli.about_config_add_dir";
 pub(crate) const HELP_ADD_DIR_PATH: &str = "cli.help_add_dir_path";
 pub(crate) const ABOUT_CONFIG_CLEAR_DIRS: &str = "cli.about_config_clear_dirs";
+pub(crate) const ABOUT_CONFIG_STORAGE: &str = "cli.about_config_storage";
+pub(crate) const HELP_STORAGE_MAX_SESSIONS: &str = "cli.help_storage_max_sessions";
+pub(crate) const HELP_STORAGE_MAX_AGE_DAYS: &str = "cli.help_storage_max_age_days";
+pub(crate) const HELP_STORAGE_MAX_DB_MIB: &str = "cli.help_storage_max_db_mib";
 
 pub(crate) const NO_HARNESS_CONFIGURED: &str = "cli.no_harness_configured";
 pub(crate) const NO_HARNESSES_CONFIGURED: &str = "cli.no_harnesses_configured";
@@ -141,6 +145,11 @@ pub(crate) const CONFIG_SUMMARIZE_WITH_REQUIRED: &str = "cli.config.summarize_wi
 pub(crate) const CONFIG_HANDOFF_UPDATED: &str = "cli.config.handoff_updated";
 pub(crate) const CONFIG_DIR_ADDED: &str = "cli.config.dir_added";
 pub(crate) const CONFIG_DIRS_CLEARED: &str = "cli.config.dirs_cleared";
+pub(crate) const CONFIG_STORAGE_UPDATED: &str = "cli.config.storage_updated";
+pub(crate) const CONFIG_STORAGE_MAX_SESSIONS: &str = "cli.config.storage_max_sessions";
+pub(crate) const CONFIG_STORAGE_MAX_AGE_DAYS: &str = "cli.config.storage_max_age_days";
+pub(crate) const CONFIG_STORAGE_MAX_DB_MIB: &str = "cli.config.storage_max_db_mib";
+pub(crate) const CONFIG_STORAGE_NO_LIMIT: &str = "cli.config.storage_no_limit";
 pub(crate) const SESSIONS_NONE: &str = "cli.sessions.none";
 
 pub(crate) const UPDATE_NO_PREBUILT_ASSET: &str = "cli.update.no_prebuilt_asset";
