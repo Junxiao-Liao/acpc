@@ -43,6 +43,9 @@ pub(super) enum ResearchMessage {
         worker: Option<String>,
         update: Value,
     },
+    KeepDraft {
+        answer: String,
+    },
     LeadAnswered {
         answer: String,
         reply: oneshot::Sender<AfterAnswer>,
@@ -110,6 +113,10 @@ impl ResearchHandle {
             })
             .await;
         }
+    }
+
+    pub(crate) async fn keep_draft(&self, answer: String) {
+        self.send(ResearchMessage::KeepDraft { answer }).await;
     }
 
     pub(super) async fn lead_answered(&self, answer: &str) -> AfterAnswer {

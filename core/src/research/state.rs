@@ -94,6 +94,10 @@ impl ResearchState {
                     })
                     .into_iter()
                     .collect(),
+                ResearchMessage::KeepDraft { answer } => {
+                    self.review.keep_draft(&answer, &self.question);
+                    Vec::new()
+                }
                 ResearchMessage::LeadAnswered { answer, reply } => {
                     let mut parts = self.look_again_for_origins();
                     let next = self.lead_answered(answer);

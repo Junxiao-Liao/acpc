@@ -5,7 +5,7 @@ use acpc_e2e::orchestration_support::research::*;
 
 const REPORT: &str = "The tower stands in Paris [p1].";
 
-fn channel(world: &AcpcWorld, mcp_http: bool, mcp_stdio: bool) -> Scenario {
+pub(super) fn channel(world: &AcpcWorld, mcp_http: bool, mcp_stdio: bool) -> Scenario {
     let (mut scenario, _, _) = orchestration_capability_scenario(
         world,
         "lead",
@@ -21,7 +21,7 @@ fn channel(world: &AcpcWorld, mcp_http: bool, mcp_stdio: bool) -> Scenario {
     scenario
 }
 
-fn worker_command(args: &[&str], record_as: &str) -> Step {
+pub(super) fn worker_command(args: &[&str], record_as: &str) -> Step {
     Step::WorkerCommand(WorkerCommandStep {
         args: args.iter().map(|arg| (*arg).to_owned()).collect(),
         record_as: Some(record_as.into()),
@@ -265,6 +265,40 @@ async fn a_harness_without_tools_can_save_as_many_passages_as_the_others() {
 
     let completed = research(&world, &["--allow-web"]).await;
 
+    assert_report(&completed);
+}
+
+#[tokio::test]
+async fn a_report_beside_an_operation_is_not_lost() {
+    let world = AcpcWorld::new();
+    let mut agent = channel(&world, false, false);
+    let mut save = passage(PAGE, FACT);
+    save["action"] = json!("save_passage");
+    let answered = json!({
+        "action":"set_plan",
+        "questions":[{"text":"Where is it?","state":"answered"}],
+    });
+    research_lead(
+        &mut agent,
+        vec![
+            script(vec![
+                page_opened("open", PAGE, FACT),
+                block(&save),
+                finish(),
+            ]),
+            script(vec![
+                text(format!("# The tower\n\n{REPORT}\n\n")),
+                block(&answered),
+                finish(),
+            ]),
+            script(vec![text("The report is above."), finish()]),
+        ],
+    );
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &["--allow-web"]).await;
+
+    assert_logs_clean(&[role_paths(&world, "lead").0]);
     assert_report(&completed);
 }
 

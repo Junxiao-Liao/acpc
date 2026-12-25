@@ -5,6 +5,7 @@ use super::{
     ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, bounded_report,
     child_meta, classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error,
     error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
+    text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
@@ -270,6 +271,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
     let seat = child.control.shared().research_seat().cloned();
+    let lead_seat = seat.as_ref().filter(|seat| seat.role == ResearchRole::Lead);
     let watched_tools = seat
         .as_ref()
         .and_then(|seat| seat.watching_tools_of(&child.worker_name));
@@ -304,6 +306,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             },
         ))
         .await?;
+        if let Some(seat) = lead_seat {
+            let draft = text_beside_operations(&answer.text);
+            seat.handle.keep_draft(draft).await;
+        }
         if child.fallback_enabled
             && let Some(results) =
                 answer_operations(&child.control, &answer.text, &mut round, round_limit).await?
@@ -324,7 +330,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
-        let Some(seat) = seat.as_ref().filter(|seat| seat.role == ResearchRole::Lead) else {
+        let Some(seat) = lead_seat else {
             return answer.into_non_empty_text();
         };
         let lead = ResearchLead {

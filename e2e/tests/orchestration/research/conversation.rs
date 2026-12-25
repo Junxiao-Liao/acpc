@@ -3,6 +3,7 @@ use acpc_e2e::fake_acp_spec::FakeOptionSpec;
 use acpc_e2e::interactive::wait_for_file;
 use acpc_e2e::process::CliSession;
 
+use super::channels::{channel, worker_command};
 use acpc_e2e::orchestration_support::research::*;
 
 const REPORT_LINE: &str = "It is 330 metres tall [1].";
@@ -185,6 +186,39 @@ async fn text_typed_during_research_reaches_its_lead() -> anyhow::Result<()> {
         .map(|event| event["text"].as_str().unwrap_or_default())
         .collect();
     assert_eq!(steered, [ADDED, "Count the antenna too"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_typed_while_the_report_is_answered_does_not_replace_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut agent = channel(&world, false, false);
+    let (reached, typed) = (world.path("reached"), world.path("typed"));
+    let written = script(vec![
+        page_opened("open", PAGE, FACT),
+        worker_command(&["save-passage", &passage(PAGE, FACT).to_string()], "saved"),
+        mark(&reached),
+        wait_file(&typed),
+        text("# Height of the tower\n\nIt is 330 metres tall [p1]."),
+        finish(),
+    ]);
+    let nothing_new = script(vec![
+        Step::ExpectPromptContains { text: ADDED.into() },
+        text("It already counts only the tower."),
+        finish(),
+    ]);
+    research_lead(&mut agent, vec![written, nothing_new]);
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    session.send_line(COMMAND).await?;
+    wait_for_file(&reached, 20).await?;
+    session.send_line(ADDED).await?;
+    session.wait_stderr("Added to the research", 1, 10).await?;
+    std::fs::write(&typed, "typed")?;
+    session.wait_stdout(REPORT_LINE, 1, 20).await?;
+    finished_events(&world, session).await?;
     Ok(())
 }
 

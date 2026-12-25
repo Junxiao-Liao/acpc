@@ -21,7 +21,7 @@ use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
 };
 use crate::orchestration::fallback::{
-    FallbackDirective, error_prompt, parse_fallback, results_prompt,
+    FallbackDirective, error_prompt, parse_fallback, results_prompt, text_beside_operations,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::messages::bounded_report;

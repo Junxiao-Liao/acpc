@@ -33,7 +33,7 @@ pub(super) enum AfterAnswer {
 #[derive(Default)]
 pub(super) struct ReportReview {
     accepted: Option<ReportDraft>,
-    refused: Option<ReportDraft>,
+    not_accepted: Option<ReportDraft>,
     refusals: usize,
     publishes_with_tool: bool,
     waits_for_check: bool,
@@ -102,10 +102,10 @@ impl ReportReview {
         let draft = if self.waits_for_check {
             None
         } else if self.publishes_with_tool {
-            self.refused.take()
+            self.not_accepted.take()
         } else {
             self.draft_in(answer, question)
-                .or_else(|| self.refused.take())
+                .or_else(|| self.not_accepted.take())
         };
         if let Some(draft) = draft
             && let Err(prompt) = self.offer(draft, saved)
@@ -120,6 +120,14 @@ impl ReportReview {
             self.after_check()
         } else {
             AfterAnswer::Check(tasks)
+        }
+    }
+
+    pub(super) fn keep_draft(&mut self, answer: &str, question: &str) {
+        let draft = ReportDraft::from_answer(answer, question);
+        let is_report = titled_report(answer).is_some() && draft.cites_something();
+        if is_report && !self.publishes_with_tool {
+            self.not_accepted = Some(draft);
         }
     }
 
@@ -145,7 +153,7 @@ impl ReportReview {
     }
 
     pub(super) fn written(&self, saved: &[ResearchPassage]) -> Option<WrittenReport> {
-        let draft = self.accepted.as_ref().or(self.refused.as_ref())?;
+        let draft = self.accepted.as_ref().or(self.not_accepted.as_ref())?;
         Some(write_report(draft, saved, |statement, passage| {
             self.judgement(statement, passage, saved)
         }))
@@ -161,12 +169,12 @@ impl ReportReview {
         let problems = problems_in(&draft, saved);
         if !problems.is_empty() && self.refusals < REFUSAL_LIMIT {
             self.refusals += 1;
-            self.refused = Some(draft);
+            self.not_accepted = Some(draft);
             return Err(
                 report_refused(&listed(&problems)).unwrap_or_else(|error| format!("{error:#}"))
             );
         }
-        self.refused = None;
+        self.not_accepted = None;
         self.accepted = Some(draft);
         self.waits_for_check = true;
         Ok(())
@@ -176,7 +184,7 @@ impl ReportReview {
         let draft = ReportDraft::from_answer(answer, question);
         let is_report = draft.cites_something()
             || self.accepted.is_none()
-                && (self.refused.is_none() || titled_report(answer).is_some());
+                && (self.not_accepted.is_none() || titled_report(answer).is_some());
         (is_report && !answer.trim().is_empty()).then_some(draft)
     }
 
