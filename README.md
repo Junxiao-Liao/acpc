@@ -78,23 +78,25 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client persists the default lead and hands off a live session |
+| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client hands off a live session and makes the client the default lead once the switch has worked |
 | `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/theme [name]` | Switch the terminal color theme |
-| `/resume` (`/sessions`) | Open the session picker and resume a previous session |
-| `/new` (`/clear`) | Start a new session |
+| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |
+| `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
 | `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, unable to connect, refused or closed by the host |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |
-| `/tree` (`/rewind`) | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
+| `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Show commands and keybindings |
 
 The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
 
-The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes, each labelled with its source. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
+The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes, which are labelled with its name, and offers the values of `/theme` and `/copy`. An unknown command is not sent to the agent. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
-In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
+In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts; `Down` comes back to the text you had begun.
+
+While an answer runs, the input line says what `Enter` does. With harnesses that take a message into the running turn the message is added to it, with the others the answer is stopped and the message is sent next. Messages that still wait stand below the answer.
 
 The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, no key answers a waiting approval.
 
@@ -112,7 +114,7 @@ The workers pane appears with the first worker. Workers that need an approval co
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
 | `acpc fusion <show\|set>` | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
-| `acpc sessions` | List recent local sessions |
+| `acpc sessions` | List recent local sessions, the last used first |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
@@ -120,7 +122,7 @@ Install, update, and uninstall operations render concise stage and byte-progress
 
 ## Tiers
 
-With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session.
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup, and an open session follows it from its next message on; the options `--worker` and `--worker-candidate` choose the workers of a single session.
 
 A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one.
 
