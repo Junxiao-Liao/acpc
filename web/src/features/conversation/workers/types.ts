@@ -1,12 +1,5 @@
-export type WorkerStatus = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'cancelled'
-export type WorkerMessage = { direction: 'dispatch' | 'report'; text: string }
-export type WorkerActivity = {
-  id: string
-  kind: 'tool' | 'output' | 'thought' | 'plan'
-  title: string
-  status?: string
-  text?: string
-}
+import type { WorkerStatus } from '../timeline/workerStatus'
+
 export type WorkerUsage = {
   used?: number
   size?: number
@@ -24,22 +17,18 @@ export type WorkerNode = {
   status: WorkerStatus
   stopReason?: string
   awaitedSlot?: string
-  turn: number
   task: string
   summary: string
+  said?: { id: string; text: string }
+  runningTools: readonly { id: string; title: string }[]
   cwd?: string
   harness?: string
   model?: string
   effort?: string
   usage: WorkerUsage
-  messages: WorkerMessage[]
-  activities: WorkerActivity[]
-  currentTool?: string
-  currentToolId?: string
   approvalIds: string[]
-  toolCount: number
   firstSeq: number
-  lastSeq: number
+  turnBegan: boolean
   startedAtMs?: number
   endedAtMs?: number
 }

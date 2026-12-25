@@ -1,6 +1,6 @@
-import { STRINGS } from '../../strings'
+import { STRINGS } from '../../../strings'
+import { record } from '../timeline/values'
 import type { SessionEvent } from '../types'
-import { record } from './activityProjection'
 
 type UsageCost = { amount: number; currency: string }
 type ScopeUsage = {
@@ -81,7 +81,7 @@ function scopeLabel(scope: ScopeUsage): string {
     : tier
 }
 
-export function projectUsage(events: SessionEvent[], logicalId?: string): SessionUsage {
+export function projectUsage(events: readonly SessionEvent[], logicalId?: string): SessionUsage {
   const scopes = new Map<string, ScopeUsage>()
   for (const event of events) applyUsageEvent(scopes, event, logicalId)
   const root = [...scopes.values()].find((scope) => scope.root)

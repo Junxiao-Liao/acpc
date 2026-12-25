@@ -1,8 +1,7 @@
-import { record } from '../../../hosted/projection/activityProjection'
 import { STRINGS } from '../../../strings'
+import { type Fields, identifier, record } from '../timeline/values'
+import { workerStatusIn } from '../timeline/workerStatus'
 import type { SessionEvent } from '../types'
-
-import { firstLine } from './text'
 import { endTurn, openTurn, startTurn } from './turns'
 import type { WorkerNode } from './types'
 import {
@@ -14,17 +13,11 @@ import {
   applyUsage,
   awaitedSlot,
   emptyWorker,
+  firstLine,
   metadata,
-  statusFrom,
 } from './updates'
 
-function nonEmptyText(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined
-}
-
-function firstText(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === 'string')
-}
+const textOf = (value: unknown): string | undefined => identifier(value) ?? undefined
 
 function pairPeer(a: string, b: string, target: string | undefined): string | undefined {
   if (target === undefined) return undefined
@@ -34,11 +27,11 @@ function pairPeer(a: string, b: string, target: string | undefined): string | un
 }
 
 function sessionMessageScope(
-  update: Record<string, unknown>,
+  update: Fields,
   rootId: string,
   workers?: ReadonlyMap<string, WorkerNode>,
 ): string | undefined {
-  const parent = nonEmptyText(update.parent_session_id)
+  const parent = textOf(update.parent_session_id)
   const sender = typeof update.senderSessionId === 'string' ? update.senderSessionId : ''
   const recipient = typeof update.recipientSessionId === 'string' ? update.recipientSessionId : ''
   const peer = pairPeer(sender, recipient, parent) ?? pairPeer(sender, recipient, rootId)
@@ -50,14 +43,14 @@ function sessionMessageScope(
 
 function workerScope(
   event: SessionEvent,
-  update: Record<string, unknown>,
+  update: Fields,
   rootId: string,
   workers?: ReadonlyMap<string, WorkerNode>,
 ): string | undefined {
-  const scope = nonEmptyText(event.session_id)
+  const scope = textOf(event.session_id)
   if (scope === undefined) return undefined
   if (update.sessionUpdate === 'subagent_update') {
-    return nonEmptyText(update.sessionId) ?? nonEmptyText(update.subagentId)
+    return textOf(update.sessionId) ?? textOf(update.subagentId)
   }
   if (update.sessionUpdate === 'session_message') {
     return sessionMessageScope(update, rootId, workers)
@@ -99,7 +92,7 @@ function applyPermissionEvent(
   event: SessionEvent,
   dirty?: Set<string>,
 ) {
-  if (event.kind === 'permission_resolved') {
+  if (event.kind === 'permission_resolved' || event.kind === 'permission_withdrawn') {
     resolveWorkerPermission(workers, event.decision_id, dirty)
     return
   }
@@ -124,21 +117,20 @@ function isTerminalStatus(status: WorkerNode['status']): boolean {
   return status === 'done' || status === 'failed' || status === 'cancelled'
 }
 
-function applySubagentUpdate(worker: WorkerNode, update: Record<string, unknown>) {
-  const title = nonEmptyText(update.title)
+function applySubagentUpdate(worker: WorkerNode, update: Fields, at: number | undefined) {
+  const title = textOf(update.title)
   if (title !== undefined) worker.title = title
   const state = record(update.state)
   const previous = worker.status
-  worker.stopReason = firstText(state?.stopReason, update.stopReason)
-  const stateName = firstText(state?.state, update.status)
-  worker.status = statusFrom(stateName, worker.stopReason)
+  const { status, stopReason } = workerStatusIn(update)
+  worker.stopReason = stopReason
+  worker.status = status
   worker.awaitedSlot = worker.status === 'queued' ? awaitedSlot(state) : undefined
   if (isTerminalStatus(previous) && !isTerminalStatus(worker.status)) openTurn(worker)
-  if (worker.status === 'running' || worker.status === 'waiting') startTurn(worker)
+  if (worker.status === 'running' || worker.status === 'waiting') startTurn(worker, at)
   if (isTerminalStatus(worker.status)) {
-    worker.currentTool = undefined
-    worker.currentToolId = undefined
-    if (previous !== worker.status) endTurn(worker)
+    worker.runningTools = []
+    if (previous !== worker.status) endTurn(worker, at)
   }
   if (worker.summary === '' && worker.task !== '') worker.summary = firstLine(worker.task)
 }
@@ -160,27 +152,25 @@ export function applyWorkerEvent(
   const worker = workers.get(id) ?? emptyWorker(id, event.seq)
   workers.set(id, worker)
   dirty?.add(id)
-  worker.lastSeq = event.seq
   metadata(worker, update)
   switch (update.sessionUpdate) {
     case 'subagent_update':
-      applySubagentUpdate(worker, update)
+      applySubagentUpdate(worker, update, event.receivedAt)
       break
     case 'session_message':
       applySessionMessage(worker, update)
       break
     case 'agent_message':
     case 'agent_message_chunk':
-      applyText(worker, 'output', update)
-      break
     case 'agent_thought':
     case 'agent_thought_chunk':
-      applyText(worker, 'thought', update)
+      applyText(worker, update)
       break
     case 'tool_call':
     case 'tool_call_update':
       applyTool(worker, update)
       break
+    case 'plan':
     case 'plan_update':
       applyPlan(worker, update)
       break

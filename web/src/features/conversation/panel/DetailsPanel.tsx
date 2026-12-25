@@ -1,9 +1,9 @@
-import { SessionUsage } from '../../../hosted/conversation/SessionUsage'
 import { STRINGS } from '../../../strings'
 import { PanelPage } from '../../frame/SidePanel'
 import type { SessionEvent } from '../types'
 import type { WorkerTreeRow } from '../workers'
 import { type Fact, Facts } from './Facts'
+import { SessionUsage } from './SessionUsage'
 import { WorkerList } from './WorkerList'
 
 export function DetailsPanel({
@@ -16,7 +16,7 @@ export function DetailsPanel({
 }: {
   logicalId: string
   facts: readonly Fact[]
-  events: SessionEvent[]
+  events: readonly SessionEvent[]
   workerRows: readonly WorkerTreeRow[]
   onOpenWorker: (workerId: string) => void
   onClose: () => void

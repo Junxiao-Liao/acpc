@@ -1,30 +1,22 @@
-import { record } from '../../../hosted/projection/activityProjection'
 import { STRINGS } from '../../../strings'
+import { settled, toolStatus } from '../timeline/toolCall'
+import { messageText, planOf } from '../timeline/updateText'
+import { type Fields, firstText, identifier, record } from '../timeline/values'
+import type { WorkerNode } from './types'
 
-import { bounded, firstLine, textValue } from './text'
-import type { WorkerActivity, WorkerMessage, WorkerNode, WorkerStatus } from './types'
+const MAX_SAID_CHARS = 2048
 
-const MAX_WORKER_MESSAGES = 64
-const MAX_WORKER_ACTIVITIES = 96
-const MAX_WORKER_LOG_CHARS = 240 * 1024
-
-export function statusFrom(state: unknown, stopReason: unknown): WorkerStatus {
-  if (state === 'running') return 'running'
-  if (state === 'queued') return 'queued'
-  if (state === 'waiting' || state === 'pending') return 'waiting'
-  if (stopReason === 'cancelled') return 'cancelled'
-  if (stopReason === 'end_turn' || stopReason === 'completed' || stopReason === 'done')
-    return 'done'
-  if (typeof stopReason === 'string' && stopReason !== '') return 'failed'
-  return state === 'idle' ? 'done' : 'waiting'
+export const firstLine = (text: string, length = 160): string => {
+  const line = text.split('\n').find((part) => part.trim() !== '') ?? ''
+  return [...line.trim()].slice(0, length).join('')
 }
 
-export function awaitedSlot(state: Record<string, unknown> | null): string | undefined {
+export function awaitedSlot(state: Fields | null): string | undefined {
   const limit = record(state?.limit)
-  const harness = nonEmptyString(limit?.harnessId)
-  if (harness === undefined || typeof limit?.maxConcurrent !== 'number') return undefined
-  const model = nonEmptyString(limit.modelId)
-  const agents = model === undefined ? harness : STRINGS.chat.workers.actor(harness, model)
+  const harness = identifier(limit?.harnessId)
+  if (harness === null || typeof limit?.maxConcurrent !== 'number') return undefined
+  const model = identifier(limit.modelId)
+  const agents = model === null ? harness : STRINGS.chat.workers.actor(harness, model)
   return STRINGS.chat.workers.awaitsSlot(agents, limit.maxConcurrent)
 }
 
@@ -37,288 +29,106 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
     name: id,
     title: id,
     status: 'running',
-    turn: 0,
     task: '',
     summary: '',
+    runningTools: [],
     usage: { costCurrency: STRINGS.common.workers.defaultCostCurrency, partialCost: false },
-    messages: [],
-    activities: [],
     approvalIds: [],
-    toolCount: 0,
     firstSeq: seq,
-    lastSeq: seq,
+    turnBegan: false,
   }
 }
 
-function firstString(...values: unknown[]): string | undefined {
-  return values.find((value): value is string => typeof value === 'string')
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === 'string' && value !== '' ? value : undefined
-}
-
-export function metadata(worker: WorkerNode, update: Record<string, unknown>) {
-  const parent = firstString(update.parent_session_id)
-  if (parent !== undefined) worker.parentId = parent
+export function metadata(worker: WorkerNode, update: Fields) {
+  worker.parentId = identifier(update.parent_session_id) ?? worker.parentId
   if (typeof update.spawn_seq === 'number') worker.spawnSeq = update.spawn_seq
-  const tier = nonEmptyString(update.tier)
-  if (tier !== undefined) worker.tier = tier
-  const name = nonEmptyString(update.worker_name)
-  if (name !== undefined) {
+  worker.tier = identifier(update.tier) ?? worker.tier
+  const name = identifier(update.worker_name)
+  if (name !== null) {
     worker.name = name
     worker.title = name
   }
-  if (typeof update.cwd === 'string') worker.cwd = update.cwd
-  const harness = firstString(update.harness_id, update.harness)
-  if (harness !== undefined) worker.harness = harness
-  const model = firstString(update.model_id, update.model)
-  if (model !== undefined) worker.model = model
-  const effort = firstString(update.effort, update.thought_level)
-  if (effort !== undefined) worker.effort = effort
+  worker.cwd = firstText(update.cwd) ?? worker.cwd
+  worker.harness = firstText(update.harness_id, update.harness) ?? worker.harness
+  worker.model = firstText(update.model_id, update.model) ?? worker.model
+  worker.effort = firstText(update.effort, update.thought_level) ?? worker.effort
 }
 
-type WorkerActivityInput = Omit<WorkerActivity, 'title' | 'status' | 'text'> & {
-  title?: string
-  status?: string
-  text?: string
-}
-
-function logChars(worker: WorkerNode): number {
-  return (
-    worker.messages.reduce((total, message) => total + message.text.length, 0) +
-    worker.activities.reduce((total, activity) => total + (activity.text?.length ?? 0), 0)
-  )
-}
-
-function enforceLogBudget(worker: WorkerNode) {
-  while (logChars(worker) > MAX_WORKER_LOG_CHARS) {
-    const activityIndex = worker.activities.findIndex(
-      (activity) => activity.text !== undefined && activity.text !== '',
-    )
-    if (activityIndex !== -1) {
-      const removed = worker.activities.splice(activityIndex, 1)[0]
-      if (removed?.kind === 'tool') worker.toolCount = Math.max(0, worker.toolCount - 1)
-      continue
-    }
-    if (worker.messages.length <= 1) break
-    worker.messages.shift()
-  }
-}
-
-function pushMessage(worker: WorkerNode, direction: WorkerMessage['direction'], text: string) {
-  const clean = bounded(text)
-  if (clean === '') return
-  worker.messages.push({ direction, text: clean })
-  if (worker.messages.length > MAX_WORKER_MESSAGES)
-    worker.messages.splice(0, worker.messages.length - MAX_WORKER_MESSAGES)
-  enforceLogBudget(worker)
-}
-
-function upsertActivity(worker: WorkerNode, activity: WorkerActivityInput, replace = false) {
-  const index = worker.activities.findIndex((item) => item.id === activity.id)
-  if (index === -1) {
-    worker.activities.push({
-      ...activity,
-      title: activity.title ?? STRINGS.chat.workers.defaultActivityTitle,
-    })
-  } else {
-    const previous = worker.activities[index]
-    const text =
-      activity.text === undefined
-        ? undefined
-        : replace
-          ? activity.text
-          : bounded(`${previous.text ?? ''}${activity.text}`)
-    worker.activities[index] = {
-      ...previous,
-      id: activity.id,
-      kind: activity.kind,
-      title: activity.title ?? previous.title,
-      status: activity.status ?? previous.status,
-      text: text ?? previous.text,
-    }
-  }
-  if (worker.activities.length > MAX_WORKER_ACTIVITIES) {
-    const removed = worker.activities.splice(0, worker.activities.length - MAX_WORKER_ACTIVITIES)
-    worker.toolCount = Math.max(
-      0,
-      worker.toolCount - removed.filter((activity) => activity.kind === 'tool').length,
-    )
-  }
-  enforceLogBudget(worker)
-}
-
-function refreshCurrentTool(worker: WorkerNode) {
-  const active = [...worker.activities]
-    .reverse()
-    .find(
-      (item) =>
-        item.kind === 'tool' &&
-        (item.status === undefined || item.status === 'in_progress' || item.status === 'paused'),
-    )
-  worker.currentTool = active?.title
-  worker.currentToolId = active?.id.slice('tool:'.length)
-}
-
-function matchesCurrentTool(worker: WorkerNode, callId: string, displayTitle: string): boolean {
-  return (
-    worker.currentToolId === callId ||
-    (worker.currentToolId === undefined && worker.currentTool === displayTitle)
-  )
-}
-
-function removeToolActivity(
-  worker: WorkerNode,
-  callId: string,
-  displayTitle: string,
-  existingActivity: WorkerActivity | undefined,
-) {
-  if (existingActivity !== undefined) {
-    worker.activities = worker.activities.filter((item) => item.id !== `tool:${callId}`)
-    worker.toolCount = Math.max(0, worker.toolCount - 1)
-  }
-  if (matchesCurrentTool(worker, callId, displayTitle)) refreshCurrentTool(worker)
-}
-
-export function applyTool(worker: WorkerNode, update: Record<string, unknown>) {
-  const callId = firstString(update.toolCallId, update.id)
-  if (callId === undefined) return
-  const existingActivity = worker.activities.find((item) => item.id === `tool:${callId}`)
+export function applyTool(worker: WorkerNode, update: Fields) {
+  const id = identifier(update.toolCallId ?? update.id)
+  if (id === null) return
+  const known = worker.runningTools.find((tool) => tool.id === id)
+  const others = worker.runningTools.filter((tool) => tool.id !== id)
+  const named = Object.hasOwn(update, 'status')
+  const over =
+    update.deleted === true ||
+    update.status === 'deleted' ||
+    (named && settled(toolStatus(update.status)))
   const title =
-    (typeof update.title === 'string' && update.title.trim() !== '' ? update.title : undefined) ??
-    firstString(update.name)
-  const displayTitle = title ?? existingActivity?.title ?? STRINGS.chat.workers.toolCall
-  const status = firstString(update.status)
-  if (status === 'deleted' || update.deleted === true) {
-    removeToolActivity(worker, callId, displayTitle, existingActivity)
-    return
-  }
-  upsertActivity(
-    worker,
-    {
-      id: `tool:${callId}`,
-      kind: 'tool',
-      ...(title !== undefined ? { title } : {}),
-      ...(status !== undefined ? { status } : {}),
-    },
-    true,
-  )
-  if (existingActivity === undefined) worker.toolCount += 1
-  if (status === 'in_progress' || status === 'paused' || status === undefined) {
-    worker.currentTool = displayTitle
-    worker.currentToolId = callId
-  } else if (matchesCurrentTool(worker, callId, displayTitle)) {
-    refreshCurrentTool(worker)
-  }
+    firstText(update.title, update.name) ?? known?.title ?? STRINGS.chat.workers.toolCall
+  worker.runningTools = over ? others : [...others, { id, title }]
 }
 
-export function applyText(
-  worker: WorkerNode,
-  kind: 'output' | 'thought',
-  update: Record<string, unknown>,
-) {
-  const full = update.sessionUpdate === 'agent_message' || update.sessionUpdate === 'agent_thought'
-  const text = bounded(textValue(update.content))
-  const messageId =
-    typeof update.messageId === 'string' && update.messageId !== '' ? update.messageId : 'anonymous'
-  if (update.content === null) {
-    worker.activities = worker.activities.filter((item) => item.id !== `${kind}:${messageId}`)
-    return
-  }
-  if (text === '') return
-  upsertActivity(
-    worker,
-    {
-      id: `${kind}:${messageId}`,
-      kind,
-      title: kind === 'thought' ? STRINGS.chat.workers.thinking : STRINGS.chat.workers.output,
-      text,
-    },
-    full,
-  )
+export function applyText(worker: WorkerNode, update: Fields) {
+  const kind = String(update.sessionUpdate)
+  const whole = kind === 'agent_message' || kind === 'agent_thought'
+  const text = messageText(whole, update.content)
+  if (text === null || text === '') return
+  const id = `${kind.replace('_chunk', '')}:${identifier(update.messageId) ?? ''}`
+  const before = !whole && worker.said?.id === id ? worker.said.text : ''
+  worker.said = { id, text: `${before}${text}`.slice(0, MAX_SAID_CHARS) }
 }
 
-export function applyPlan(worker: WorkerNode, update: Record<string, unknown>) {
-  const plan = record(update.plan)
-  if (plan === null) return
-  let text = typeof plan.content === 'string' ? plan.content : ''
-  if (text === '' && Array.isArray(plan.entries)) {
-    text = plan.entries
-      .map((entry) => {
-        const item = record(entry)
-        const content = typeof item?.content === 'string' ? item.content : ''
-        const status = typeof item?.status === 'string' ? item.status : 'pending'
-        return content === '' ? '' : STRINGS.chat.workers.statusContent(status, content)
-      })
-      .filter((line) => line !== '')
-      .join('\n')
-  }
-  if (text !== '')
-    upsertActivity(
-      worker,
-      { id: 'plan', kind: 'plan', title: STRINGS.chat.workers.plan, text: bounded(text) },
-      true,
-    )
+export function applyPlan(worker: WorkerNode, update: Fields) {
+  const plan = planOf(update)
+  const current = plan?.entries.find(({ status }) => status === 'working')
+  if (current !== undefined) worker.said = { id: 'plan', text: current.text }
 }
 
-export function applyUsage(worker: WorkerNode, update: Record<string, unknown>) {
+export function applyUsage(worker: WorkerNode, update: Fields) {
   if (typeof update.used === 'number') worker.usage.used = update.used
   if (typeof update.size === 'number') worker.usage.size = update.size
-  if (Object.hasOwn(update, 'cost')) {
-    if (update.cost === null) {
-      worker.usage.costAmount = undefined
-    } else {
-      const cost = record(update.cost)
-      if (typeof cost?.amount === 'number' && typeof cost.currency === 'string') {
-        worker.usage.costAmount = cost.amount
-        worker.usage.costCurrency = cost.currency
-      }
-    }
+  if (update.cost === null) worker.usage.costAmount = undefined
+  const cost = record(update.cost)
+  if (typeof cost?.amount === 'number' && typeof cost.currency === 'string') {
+    worker.usage.costAmount = cost.amount
+    worker.usage.costCurrency = cost.currency
   }
   worker.usage.partialCost = update.partial_cost === true
 }
 
-function readConfigOptions(update: Record<string, unknown>): unknown[] {
-  if (Array.isArray(update.configOptions)) return update.configOptions
-  if (Array.isArray(update.config_options)) return update.config_options
-  return [update.configOption ?? update.config_option]
-}
+const optionsIn = (update: Fields): readonly unknown[] =>
+  [update.configOptions, update.config_options].find(Array.isArray) ?? [
+    update.configOption ?? update.config_option,
+  ]
 
-export function applyControls(worker: WorkerNode, update: Record<string, unknown>) {
-  const direct = firstString(update.currentModelId, update.current_model_id, update.modelId)
-  if (direct !== undefined) worker.model = direct
-  const models = record(update.models)
-  if (typeof models?.currentModelId === 'string') worker.model = models.currentModelId
-  for (const value of readConfigOptions(update)) {
-    const option = record(value)
+export function applyControls(worker: WorkerNode, update: Fields) {
+  worker.model =
+    firstText(
+      record(update.models)?.currentModelId,
+      update.currentModelId,
+      update.current_model_id,
+      update.modelId,
+    ) ?? worker.model
+  for (const option of optionsIn(update).map(record)) {
     if (option?.category !== 'thought_level') continue
     const kind = record(option.kind)
-    const current = firstString(
-      option.currentValue,
-      option.current_value,
-      kind?.current_value,
-      kind?.currentValue,
-    )
-    if (current !== undefined) worker.effort = current
+    worker.effort =
+      firstText(
+        option.currentValue,
+        option.current_value,
+        kind?.current_value,
+        kind?.currentValue,
+      ) ?? worker.effort
   }
 }
 
-export function applySessionMessage(worker: WorkerNode, update: Record<string, unknown>) {
-  const text = bounded(textValue(update.content))
+export function applySessionMessage(worker: WorkerNode, update: Fields) {
+  const text = messageText(true, update.content) ?? ''
   if (text === '') return
-  const sender = typeof update.senderSessionId === 'string' ? update.senderSessionId : ''
-  const recipient = typeof update.recipientSessionId === 'string' ? update.recipientSessionId : ''
-  const dispatched =
-    recipient === worker.id && (worker.parentId === '' || sender === worker.parentId)
-  if (dispatched) {
-    worker.task = text
-    worker.summary = firstLine(text)
-    pushMessage(worker, 'dispatch', text)
-    return
-  }
-  if (sender === worker.id) {
-    worker.summary = firstLine(text)
-    pushMessage(worker, 'report', text)
-  }
+  const received =
+    update.recipientSessionId === worker.id &&
+    (worker.parentId === '' || update.senderSessionId === worker.parentId)
+  if (received) worker.task = text
+  if (received || update.senderSessionId === worker.id) worker.summary = firstLine(text)
 }

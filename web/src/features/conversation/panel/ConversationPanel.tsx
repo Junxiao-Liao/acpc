@@ -20,13 +20,15 @@ export function ConversationPanel({
   conversationId,
   facts,
   events,
+  everyEvent,
   workers,
   workerRows,
 }: {
   panel: ConversationPanelState
   conversationId: string
   facts: readonly Fact[]
-  events: SessionEvent[]
+  events: readonly SessionEvent[]
+  everyEvent: readonly SessionEvent[]
   workers: readonly WorkerNode[]
   workerRows: readonly WorkerTreeRow[]
 }) {
@@ -41,6 +43,8 @@ export function ConversationPanel({
       ) : worker !== undefined ? (
         <WorkerPanel
           key={worker.id}
+          rootId={conversationId}
+          events={everyEvent}
           worker={worker}
           workers={workers}
           onOpenWorker={openWorker}

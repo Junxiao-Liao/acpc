@@ -1,8 +1,7 @@
 import { useMemo } from 'react'
-
-import { STRINGS } from '../../strings'
-import { projectUsage } from '../projection/usageProjection'
-import type { SessionEvent } from '../types'
+import type { SessionEvent } from '../../../hosted/types'
+import { STRINGS } from '../../../strings'
+import { projectUsage } from './usageProjection'
 
 const ROW = 'flex items-baseline justify-between gap-4'
 
@@ -25,7 +24,13 @@ function ContextMeter({ used, size }: { used: number; size?: number }) {
   )
 }
 
-export function SessionUsage({ events, logicalId }: { events: SessionEvent[]; logicalId: string }) {
+export function SessionUsage({
+  events,
+  logicalId,
+}: {
+  events: readonly SessionEvent[]
+  logicalId: string
+}) {
   const { context, cost, shares } = useMemo(
     () => projectUsage(events, logicalId),
     [events, logicalId],

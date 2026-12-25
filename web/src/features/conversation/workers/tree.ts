@@ -1,7 +1,7 @@
-import { formatActor } from '../../../hosted/projection/activityProjection'
 import { joinParts, STRINGS } from '../../../strings'
-import { firstLine } from './text'
+import type { WorkerStatus } from '../timeline/workerStatus'
 import type { WorkerNode, WorkerTreeRow } from './types'
+import { firstLine } from './updates'
 
 export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): WorkerTreeRow[] {
   const byId = new Map(workers.map((worker) => [worker.id, worker]))
@@ -43,23 +43,20 @@ export function workerActive(worker: WorkerNode): boolean {
   return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
-function latestWorkerActivity(worker: WorkerNode): string {
+export const workerStatusLabel = (status: WorkerStatus): string => STRINGS.common.status[status]
+
+export const workerModel = (worker: WorkerNode): string =>
+  joinParts([worker.harness, worker.model], STRINGS.common.separators.slash)
+
+export function workerActivity(worker: WorkerNode): string {
   if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
   if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
-  if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
-    return firstLine(worker.summary, 120)
-  if (worker.currentTool !== undefined) return worker.currentTool
-  for (let index = worker.activities.length - 1; index >= 0; index -= 1) {
-    const text = worker.activities[index].text
-    if (text !== undefined && text.trim() !== '') return firstLine(text, 120)
-  }
-  return worker.summary !== '' ? worker.summary : firstLine(worker.task, 120)
-}
-
-export function workerDetails(worker: WorkerNode): string {
-  const actor = formatActor(worker.harness, worker.model) ?? ''
-  const activity = latestWorkerActivity(worker)
-  return activity.startsWith(actor) ? activity : joinParts([activity, actor])
+  const ended = worker.status === 'failed' || worker.status === 'cancelled'
+  if (ended && worker.summary !== '') return worker.summary
+  const tool = worker.runningTools[worker.runningTools.length - 1]?.title
+  if (tool !== undefined) return tool
+  const said = workerActive(worker) ? firstLine(worker.said?.text ?? '') : ''
+  return said === '' ? worker.summary : said
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
