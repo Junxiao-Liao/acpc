@@ -24,6 +24,25 @@ test('the search takes every letter typed right after it was opened', async ({ p
   await expect(message).toBeFocused()
 })
 
+test.describe('on a tablet with a keyboard', () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true })
+
+  test('the search and the model menu take every letter', async ({ page }) => {
+    await openHostedPage(page)
+    await expect(modelButton(page)).toBeVisible()
+    await expect(page.getByLabel('Message')).not.toBeFocused()
+    await page.keyboard.press('Control+k')
+    await page.keyboard.type('timetables')
+    const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox')
+    await expect(search).toHaveValue('timetables')
+    await page.keyboard.press('Escape')
+    await expect(search).toHaveCount(0)
+    await modelButton(page).press('Enter')
+    await page.keyboard.type('sonnet')
+    await expect(modelSearch(page)).toHaveValue('sonnet')
+  })
+})
+
 for (const { name, open } of [
   { name: 'a new chat', open: (page: Page) => openHostedPage(page) },
   { name: 'a new session', open: (page: Page) => openDesktopPage(page) },

@@ -29,10 +29,12 @@ export const movedByTab = (): boolean => lastKey === 'Tab'
 
 export const usedKeyboard = (): boolean => lastKey !== ''
 
+export const expectsTyping = (): boolean => !coarsePointer() || usedKeyboard()
+
 export function useFocusOnMount<Target extends HTMLElement>(): RefObject<Target | null> {
   const target = useRef<Target>(null)
   useEffect(() => {
-    if (!coarsePointer()) target.current?.focus({ preventScroll: true })
+    if (expectsTyping()) target.current?.focus({ preventScroll: true })
   }, [])
   return target
 }

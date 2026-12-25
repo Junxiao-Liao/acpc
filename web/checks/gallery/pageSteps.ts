@@ -150,10 +150,12 @@ export const choose =
   (page) =>
     page.getByRole('menuitem', { name }).click()
 
-export const typeInFocus =
+export const searchModels =
   (text: string): Prepare =>
-  (page) =>
-    page.keyboard.type(text)
+  async (page) => {
+    await openModels(page)
+    await page.getByPlaceholder('Search models').fill(text)
+  }
 
 const previewShown: Prepare = (page) =>
   page.frameLocator('iframe').locator('body > *').first().waitFor()

@@ -1,6 +1,6 @@
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 
-import { coarsePointer } from '../../../interface/focus'
+import { expectsTyping } from '../../../interface/focus'
 import { watchOpenedAgain } from '../../navigation/useRoute'
 
 export function useFocusWhenOpened(
@@ -10,7 +10,7 @@ export function useFocusWhenOpened(
   const focusedBefore = useRef<Element | null>(null)
   const waiting = useRef(true)
   const focus = useCallback(() => {
-    if (!resting && !coarsePointer()) field.current?.focus({ preventScroll: true })
+    if (!resting && expectsTyping()) field.current?.focus({ preventScroll: true })
   }, [field, resting])
 
   useLayoutEffect(() => {
