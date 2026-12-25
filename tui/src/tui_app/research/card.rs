@@ -229,10 +229,13 @@ fn finished_card(run: &ResearchRun, report: &Report, full: bool, width: usize) -
 }
 
 pub(super) fn result_summary(run: &ResearchRun, width: usize) -> Vec<RenderedLine> {
-    let reached_limit = run
-        .end
-        .as_ref()
-        .is_some_and(|end| end.reason == ResearchEndReason::TimeLimit);
+    let ended_early = run.end.as_ref().and_then(|end| match end.reason {
+        ResearchEndReason::TimeLimit => Some((strings::TIME_LIMIT, warn_style())),
+        ResearchEndReason::Stopped => Some((strings::STOPPED, text_muted_style())),
+        ResearchEndReason::Completed
+        | ResearchEndReason::NoWebAccess
+        | ResearchEndReason::Failed => None,
+    });
     let counted = |state, label| {
         let count = run.citations_in_state(state);
         let all = run.citations().len();
@@ -241,7 +244,7 @@ pub(super) fn result_summary(run: &ResearchRun, width: usize) -> Vec<RenderedLin
     let facts = [
         Some((source_count(run.cited_sources()), text_muted_style())),
         run.time_label().map(|time| (time, text_muted_style())),
-        reached_limit.then(|| (t!(strings::TIME_LIMIT).into_owned(), warn_style())),
+        ended_early.map(|(label, style)| (t!(label).into_owned(), style)),
         counted(CitationState::NotSupported, strings::NOT_SUPPORTED)
             .map(|text| (text, warn_style())),
         counted(CitationState::NotChecked, strings::NOT_CHECKED)

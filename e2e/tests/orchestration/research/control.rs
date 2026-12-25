@@ -41,6 +41,13 @@ const MOMENTS: [Moment; 8] = [
 ];
 
 impl Moment {
+    fn comes_after_the_report(self) -> bool {
+        matches!(
+            self,
+            Self::ReportIsPublished | Self::CitationsAreChecked | Self::CitationsAreRepaired
+        )
+    }
+
     fn sessions_opened_before(self) -> Option<usize> {
         match self {
             Self::LeadOpens => Some(1),
@@ -192,7 +199,7 @@ fn as_completed(outcome: CliOutcome) -> Completed {
 }
 
 #[tokio::test]
-async fn stopping_at_any_moment_leaves_nothing_behind() -> anyhow::Result<()> {
+async fn stopping_at_any_moment_leaves_only_a_published_report() -> anyhow::Result<()> {
     for moment in MOMENTS {
         let running = run_until(moment).await?;
         running.session.interrupt();
@@ -205,7 +212,14 @@ async fn stopping_at_any_moment_leaves_nothing_behind() -> anyhow::Result<()> {
         }
         let completed = as_completed(running.session.wait_exit(20).await?);
         assert_eq!(completed.code, Some(1), "{}", completed.stderr);
-        assert!(completed.stdout.is_empty(), "{}", completed.stdout);
+        let published = moment.comes_after_the_report();
+        assert_eq!(completed.stdout.is_empty(), !published);
+        assert_eq!(
+            completed.stdout.contains("It is 330 metres tall [1"),
+            published,
+            "{}",
+            completed.stdout
+        );
         assert!(
             completed.stderr.contains("Error: Research stopped"),
             "{}",
@@ -217,7 +231,7 @@ async fn stopping_at_any_moment_leaves_nothing_behind() -> anyhow::Result<()> {
         assert_ledger_is_closed(&running.world.data_dir).await?;
         let events = events(&running.world, &completed).await;
         assert_eq!(parts(&events, "end")[0]["reason"], "stopped");
-        assert!(parts(&events, "report").is_empty());
+        assert_eq!(parts(&events, "report").len(), usize::from(published));
         assert_eq!(
             events.last().expect("events")["kind"],
             "prompt_cancelled",

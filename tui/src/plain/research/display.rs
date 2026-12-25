@@ -77,7 +77,9 @@ fn worker_progress(update: &Value) -> Option<String> {
 pub(super) fn shown_report(end: ResearchEnd) -> anyhow::Result<Option<String>> {
     if let Some(report) = end.report {
         write_answer_text(&visible_text(&format!("{report}\n")))?;
-        return Ok(None);
+        if end.reason != ResearchEndReason::Stopped {
+            return Ok(None);
+        }
     }
     Ok(Some(match end.reason {
         ResearchEndReason::Stopped => t!(strings::STOPPED).into_owned(),

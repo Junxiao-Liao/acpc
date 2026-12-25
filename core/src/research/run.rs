@@ -244,14 +244,12 @@ impl ResearchTurn<'_> {
             message,
             report: None,
         };
-        if self.cancellation.is_cancelled() {
-            return without_report(ResearchEndReason::Stopped, None);
-        }
-        if let Some(reason) = &state.no_web_access {
+        let stopped = self.cancellation.is_cancelled();
+        if !stopped && let Some(reason) = &state.no_web_access {
             return without_report(ResearchEndReason::NoWebAccess, Some(reason.clone()));
         }
-        let done =
-            matches!(&outcome, Ok(outcome) if outcome.status == AssignmentOutcomeStatus::Done);
+        let done = !stopped
+            && matches!(&outcome, Ok(outcome) if outcome.status == AssignmentOutcomeStatus::Done);
         let nothing_read = state.passages.is_empty() && !state.seen.web_was_read();
         if done && nothing_read {
             let answer = state.final_answer.as_deref().map(str::trim);
@@ -267,7 +265,9 @@ impl ResearchTurn<'_> {
                 &outcome,
                 Ok(outcome) if outcome.failure_class == Some(SubagentFailureClass::Timeout)
             );
-        let reason = if time_was_up {
+        let reason = if stopped {
+            ResearchEndReason::Stopped
+        } else if time_was_up {
             ResearchEndReason::TimeLimit
         } else {
             ResearchEndReason::Completed
@@ -278,7 +278,7 @@ impl ResearchTurn<'_> {
                 message: None,
                 report: Some(report),
             },
-            _ if time_was_up => without_report(reason, None),
+            _ if stopped || time_was_up => without_report(reason, None),
             _ => without_report(ResearchEndReason::Failed, Some(failure_reason(outcome))),
         }
     }

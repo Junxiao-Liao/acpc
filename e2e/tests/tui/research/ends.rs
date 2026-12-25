@@ -49,6 +49,36 @@ async fn a_stopped_research_goes_on_from_its_card() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_research_stopped_while_it_checks_keeps_its_report() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    agent.prompts = vec![script(vec![Step::WaitCancel, finish()])];
+    research_lead(
+        &mut agent,
+        vec![script(vec![
+            page_opened("open", PAGE, FACT),
+            save(PAGE, FACT),
+            publish("It is 330 metres tall [p1]."),
+            finish(),
+        ])],
+    );
+    let pty = start_tui(&world, &agent).await?;
+    send(&pty, COMMAND).await?;
+    wait_screen(&pty, "Checking the citations", 20).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "✓ Height of the tower", 20).await?;
+    for part in [
+        "Research stopped",
+        "1 of 1 citations not checked",
+        "Enter opens the report",
+    ] {
+        assert_screen(&pty, part);
+    }
+    assert_screen_absent(&pty, "--continue");
+    close(&world, pty).await
+}
+
+#[tokio::test]
 async fn a_research_without_a_report_says_why() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
