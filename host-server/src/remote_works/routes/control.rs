@@ -7,11 +7,11 @@ use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::remote_works::strings::REMOTE_PEER_NO_MODE_CONTROL;
 use crate::strings::{INVALID_MODE_ID, INVALID_THOUGHT_LEVEL};
+use crate::{ApiError, DetailedError};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,7 +32,7 @@ pub(super) async fn set_model(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ModelBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
@@ -56,13 +56,13 @@ pub(super) async fn set_effort(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<EffortBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
     if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL).into());
     }
     let reply = auth
         .remote_works
@@ -90,13 +90,13 @@ pub(super) async fn set_mode(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ModeBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let mode_id = body.mode_id.trim().to_owned();
     if mode_id.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID).into());
     }
     let summary = auth.remote_works.summary(&owner, id).await?;
     let hosted = summary.origin == acpc_protocol::remote_work::RemoteWorkOrigin::Hosted;
@@ -106,10 +106,7 @@ pub(super) async fn set_mode(
             .iter()
             .any(|cap| cap == "set_mode")
     {
-        return Err(ApiError(
-            StatusCode::NOT_IMPLEMENTED,
-            REMOTE_PEER_NO_MODE_CONTROL,
-        ));
+        return Err(ApiError(StatusCode::NOT_IMPLEMENTED, REMOTE_PEER_NO_MODE_CONTROL).into());
     }
     let reply = auth
         .remote_works

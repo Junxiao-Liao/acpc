@@ -27,9 +27,9 @@ use super::strings::{
 use super::strings::{
     INVALID_REMOTE_COMMAND, REMOTE_WORK_DISCONNECTED, REMOTE_WORK_NOT_FOUND, REMOTE_WORK_TIMED_OUT,
 };
-use crate::ApiError;
 #[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
+use crate::{ApiError, DetailedError};
 
 const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -37,7 +37,7 @@ enum Target {
     Bridged(
         Arc<BridgedState>,
         Uuid,
-        oneshot::Receiver<Result<Value, ApiError>>,
+        oneshot::Receiver<Result<Value, DetailedError>>,
     ),
     #[cfg(target_os = "linux")]
     Hosted(LiveSession),
@@ -49,7 +49,7 @@ impl RemoteWorks {
         owner: &str,
         id: Uuid,
         command: BridgeServerMessage,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         let target = {
             let works = self.inner.works.lock().await;
             let entry = works
@@ -68,7 +68,7 @@ impl RemoteWorks {
         id: Uuid,
         target: Target,
         command: BridgeServerMessage,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         match target {
             Target::Bridged(state, request_id, rx) => {
                 bridge_rpc(state, request_id, rx, command).await
@@ -84,7 +84,7 @@ impl RemoteWorks {
         _: Uuid,
         target: Target,
         command: BridgeServerMessage,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         let Target::Bridged(state, request_id, rx) = target;
         bridge_rpc(state, request_id, rx, command).await
     }
@@ -136,19 +136,19 @@ async fn bridged_target(
 async fn bridge_rpc(
     state: Arc<BridgedState>,
     request_id: Uuid,
-    rx: oneshot::Receiver<Result<Value, ApiError>>,
+    rx: oneshot::Receiver<Result<Value, DetailedError>>,
     command: BridgeServerMessage,
-) -> Result<Value, ApiError> {
+) -> Result<Value, DetailedError> {
     if state.outbound.send(command).await.is_err() {
         state.pending.lock().await.remove(&request_id);
-        return Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED));
+        return Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into());
     }
     match timeout(BRIDGE_RPC_TIMEOUT, rx).await {
         Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED)),
+        Ok(Err(_)) => Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into()),
         Err(_) => {
             state.pending.lock().await.remove(&request_id);
-            Err(ApiError(StatusCode::GATEWAY_TIMEOUT, REMOTE_WORK_TIMED_OUT))
+            Err(ApiError(StatusCode::GATEWAY_TIMEOUT, REMOTE_WORK_TIMED_OUT).into())
         }
     }
 }
@@ -177,20 +177,18 @@ impl RemoteWorks {
         id: Uuid,
         session: LiveSession,
         command: BridgeServerMessage,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         match command {
             BridgeServerMessage::SubmitPrompt { text, .. } => {
-                let turn_id = session
-                    .submit(text)
-                    .await
-                    .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
+                let turn_id = session.submit(text).await.map_err(|error| {
+                    DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
+                })?;
                 Ok(json!({"turn_id": turn_id}))
             }
             BridgeServerMessage::CancelTurn { turn_id, .. } => {
-                let requested = session
-                    .cancel(turn_id)
-                    .await
-                    .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, CANCEL_FAILED))?;
+                let requested = session.cancel(turn_id).await.map_err(|error| {
+                    DetailedError::because(StatusCode::INTERNAL_SERVER_ERROR, CANCEL_FAILED, error)
+                })?;
                 Ok(json!({"requested": requested}))
             }
             BridgeServerMessage::ResolvePermission {
@@ -224,8 +222,9 @@ impl RemoteWorks {
             BridgeServerMessage::SwitchHarness { .. } => Err(ApiError(
                 StatusCode::NOT_IMPLEMENTED,
                 HOSTED_WORK_HARNESS_SWITCHING_UNAVAILABLE,
-            )),
-            _ => Err(ApiError(StatusCode::BAD_REQUEST, INVALID_COMMAND)),
+            )
+            .into()),
+            _ => Err(ApiError(StatusCode::BAD_REQUEST, INVALID_COMMAND).into()),
         }
     }
 
@@ -236,17 +235,16 @@ impl RemoteWorks {
         session: &LiveSession,
         model_id: &str,
         tier: Option<&str>,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         if tier.is_some_and(|value| value != "lead") {
-            return Err(ApiError(
-                StatusCode::NOT_IMPLEMENTED,
-                SINGLE_TIER_MODEL_CONTROL,
-            ));
+            return Err(ApiError(StatusCode::NOT_IMPLEMENTED, SINGLE_TIER_MODEL_CONTROL).into());
         }
         session
             .set_model(model_id.to_owned())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, MODEL_CHANGE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, MODEL_CHANGE_REJECTED, error)
+            })?;
         self.update_hosted_controls(owner, id, session.controls().await)
             .await?;
         Ok(json!({"model": model_id}))
@@ -259,17 +257,16 @@ impl RemoteWorks {
         session: &LiveSession,
         thought_level: &str,
         tier: Option<&str>,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         if tier.is_some_and(|value| value != "lead") {
-            return Err(ApiError(
-                StatusCode::NOT_IMPLEMENTED,
-                SINGLE_TIER_EFFORT_CONTROL,
-            ));
+            return Err(ApiError(StatusCode::NOT_IMPLEMENTED, SINGLE_TIER_EFFORT_CONTROL).into());
         }
         session
             .set_thought_level(thought_level.to_owned())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_CHANGE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, THOUGHT_LEVEL_CHANGE_REJECTED, error)
+            })?;
         self.update_hosted_controls(owner, id, session.controls().await)
             .await?;
         Ok(json!({"thought_level": thought_level}))
@@ -281,11 +278,13 @@ impl RemoteWorks {
         id: Uuid,
         session: &LiveSession,
         mode_id: &str,
-    ) -> Result<Value, ApiError> {
+    ) -> Result<Value, DetailedError> {
         session
             .set_mode(mode_id.to_owned())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_CHANGE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, MODE_CHANGE_REJECTED, error)
+            })?;
         let active_mode = session.active_mode().await.unwrap_or(mode_id.to_owned());
         self.update_hosted_controls(owner, id, session.controls().await)
             .await?;
@@ -298,12 +297,14 @@ async fn hosted_resolve_permission(
     session: &LiveSession,
     decision_id: Uuid,
     decision: PermissionDecision,
-) -> Result<Value, ApiError> {
+) -> Result<Value, DetailedError> {
     let status = session
         .broker()
         .resolve(decision_id, decision)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_FAILED))?;
+        .map_err(|error| {
+            DetailedError::because(StatusCode::INTERNAL_SERVER_ERROR, DECISION_FAILED, error)
+        })?;
     Ok(json!({"status": status}))
 }
 
@@ -312,20 +313,27 @@ async fn hosted_resolve_form(
     session: &LiveSession,
     decision_id: Uuid,
     decision: FormDecision,
-) -> Result<Value, ApiError> {
+) -> Result<Value, DetailedError> {
     let status = session
         .broker()
         .resolve_form(decision_id, decision)
         .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, FORM_FAILED))?;
+        .map_err(|error| {
+            DetailedError::because(StatusCode::INTERNAL_SERVER_ERROR, FORM_FAILED, error)
+        })?;
     Ok(json!({"status": status}))
 }
 
 #[cfg(target_os = "linux")]
-async fn hosted_get_form(session: &LiveSession, decision_id: Uuid) -> Result<Value, ApiError> {
+async fn hosted_get_form(session: &LiveSession, decision_id: Uuid) -> Result<Value, DetailedError> {
     match session.broker().form(decision_id).await {
-        Some(form) => Ok(serde_json::to_value(form)
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, FORM_ENCODING_FAILED))?),
-        None => Err(ApiError(StatusCode::NOT_FOUND, FORM_UNAVAILABLE)),
+        Some(form) => Ok(serde_json::to_value(form).map_err(|error| {
+            DetailedError::because(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                FORM_ENCODING_FAILED,
+                error,
+            )
+        })?),
+        None => Err(ApiError(StatusCode::NOT_FOUND, FORM_UNAVAILABLE).into()),
     }
 }

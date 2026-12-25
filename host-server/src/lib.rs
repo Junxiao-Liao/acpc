@@ -88,11 +88,46 @@ impl IntoResponse for ApiError {
     }
 }
 
+#[cfg(feature = "hosted")]
+const LONGEST_REASON: usize = 300;
+
+#[derive(Clone)]
 pub struct DetailedError(pub StatusCode, pub String);
 
 impl DetailedError {
     pub fn message(status: StatusCode, text: impl Into<String>) -> Self {
         Self(status, localized_text(&text.into()))
+    }
+}
+
+#[cfg(feature = "hosted")]
+impl DetailedError {
+    pub(crate) fn because(
+        status: StatusCode,
+        failure: &str,
+        reason: impl std::fmt::Display,
+    ) -> Self {
+        let reason = reason.to_string();
+        let failure = localized_text(failure);
+        acpc_core::diagnostics::log_error(
+            "host",
+            &failure,
+            &reason,
+            &acpc_core::diagnostics::LogFields::new(),
+        );
+        let reason: String = acpc_core::diagnostics::redact_secrets(&reason)
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default()
+            .chars()
+            .take(LONGEST_REASON)
+            .collect();
+        if reason.is_empty() {
+            return Self(status, failure);
+        }
+        let text = rust_i18n::t!(strings::FAILED_BECAUSE, failure = failure, reason = reason);
+        Self(status, text.into_owned())
     }
 }
 

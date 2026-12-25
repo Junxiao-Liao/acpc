@@ -5,7 +5,6 @@ use axum::http::StatusCode;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN, HOSTED_COMPACTION_FAILED, HOSTED_COMPACTION_NO_PROGRESS,
@@ -13,6 +12,7 @@ use crate::cloud_catalog::strings::{
 };
 use crate::hosted_runtime::HostedRuntime;
 use crate::hosted_runtime::{ModelBudget, Target};
+use crate::{ApiError, DetailedError};
 
 const COMPACTION_SUMMARIZE: &str = include_str!("../../../prompts/cloud/compaction_summarize.md");
 
@@ -27,7 +27,7 @@ pub(crate) struct SummarizeRequest<'a> {
     pub shutdown: &'a CancellationToken,
 }
 
-pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, ApiError> {
+pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, DetailedError> {
     let SummarizeRequest {
         runtime,
         target,
@@ -42,13 +42,11 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, A
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
-        ));
+        )
+        .into());
     }
     if exchanges.is_empty() {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            HOSTED_COMPACTION_NO_PROGRESS,
-        ));
+        return Err(ApiError(StatusCode::CONFLICT, HOSTED_COMPACTION_NO_PROGRESS).into());
     }
     let quoted: Vec<_> = exchanges
         .iter()
@@ -79,7 +77,7 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, A
     let mut session = runtime
         .start_target(target, model, None, false)
         .await
-        .map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_RUNTIME_FAILED))?;
+        .map_err(|error| compaction_failed(HOSTED_COMPACTION_RUNTIME_FAILED, &error))?;
     if let Some(effort) = effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
@@ -103,18 +101,22 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, A
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,
-        ));
+        )
+        .into());
     }
-    let outcome =
-        result.map_err(|_| ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED))?;
+    let outcome = result.map_err(|error| compaction_failed(HOSTED_COMPACTION_FAILED, &error))?;
     if outcome != acpc_core::turn_queue::TurnOutcome::Finished {
-        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED));
+        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED).into());
     }
     let answer = Arc::into_inner(answer)
         .and_then(|answer| answer.into_inner().ok())
         .map_or_else(String::new, AnswerCollector::into_text);
     if answer.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED));
+        return Err(ApiError(StatusCode::BAD_GATEWAY, HOSTED_COMPACTION_FAILED).into());
     }
     Ok(answer)
+}
+
+fn compaction_failed(failure: &str, error: &anyhow::Error) -> DetailedError {
+    DetailedError::because(StatusCode::BAD_GATEWAY, failure, format!("{error:#}"))
 }

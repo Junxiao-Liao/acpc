@@ -4,18 +4,17 @@ use std::sync::{Arc, Mutex};
 use acpc_core::orchestration::AnswerCollector;
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::prepare::{PreparePromptRequest, prepare_prompt};
-use super::runtime_error;
-use super::server_shutdown_error;
-use crate::ApiError;
+use super::{server_shutdown_error, turn_failed};
 use crate::cloud_catalog::chat_turns::context;
 use crate::cloud_catalog::store::{CloudCatalog, TurnCommitMeta};
 use crate::cloud_catalog::strings::{
-    HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_RUNTIME_UNAVAILABLE,
+    HOSTED_CHAT_ANSWER_EMPTY, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_RUNTIME_UNAVAILABLE,
     REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use crate::cloud_catalog::turn::{DurableTurn, TurnIdentity, TurnProgress};
@@ -23,6 +22,7 @@ use crate::cloud_catalog::turn_admission::{TurnAdmission, TurnPermit};
 use crate::hosted_auth::HostedAuth;
 use crate::hosted_runtime::{HostedRuntime, WorkspaceLease};
 use crate::mutation::commit;
+use crate::{ApiError, DetailedError};
 
 const MAX_CAPTURED_ACTIVITY_UPDATES: usize = 64;
 
@@ -42,7 +42,7 @@ pub(crate) struct DurableTurnRequest {
 
 pub(crate) async fn execute_durable_turn(
     request: DurableTurnRequest,
-) -> Result<DurableTurn, ApiError> {
+) -> Result<DurableTurn, DetailedError> {
     let DurableTurnRequest {
         auth,
         catalog,
@@ -59,7 +59,7 @@ pub(crate) async fn execute_durable_turn(
     Box::pin(commit(async move {
         let _permit = permit;
         if shutdown.is_cancelled() {
-            return Err(server_shutdown_error());
+            return Err(server_shutdown_error().into());
         }
         let runtime = auth
             .runtime
@@ -73,7 +73,8 @@ pub(crate) async fn execute_durable_turn(
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
-            ));
+            )
+            .into());
         }
         let lease = runtime.acquire_workspace(id).await?;
         let snapshot = context::turn_snapshot(&catalog, &runtime, &owner, id, after_seq).await?;
@@ -106,7 +107,7 @@ pub(crate) async fn execute_durable_turn(
         })
         .await?;
         if text.trim().is_empty() {
-            return Err(runtime_error());
+            return Err(turn_failed(t!(HOSTED_CHAT_ANSWER_EMPTY)));
         }
         if let Some(progress) = &progress {
             progress("saving", Some(&text));
@@ -232,7 +233,7 @@ struct PromptRun<'a> {
     controls: TurnControls<'a>,
 }
 
-async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), ApiError> {
+async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), DetailedError> {
     let PromptRun {
         runtime,
         target,
@@ -246,7 +247,7 @@ async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), 
     let mut session = runtime
         .start_target(target, model, lease, false)
         .await
-        .map_err(|_| runtime_error())?;
+        .map_err(|error| turn_failed(format!("{error:#}")))?;
     if let Some(effort) = controls.effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
@@ -296,19 +297,19 @@ async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), 
     let cancelled = shutdown.is_cancelled();
     session.shutdown().await;
     if cancelled {
-        return Err(server_shutdown_error());
+        return Err(server_shutdown_error().into());
     }
-    let outcome = result.map_err(|_| runtime_error())?;
+    let outcome = result.map_err(|error| turn_failed(format!("{error:#}")))?;
     if outcome != acpc_core::turn_queue::TurnOutcome::Finished {
-        return Err(runtime_error());
+        return Err(turn_failed(""));
     }
     let answer = Arc::into_inner(answer)
-        .ok_or_else(runtime_error)?
+        .ok_or_else(|| turn_failed(""))?
         .into_inner()
-        .map_err(|_| runtime_error())?;
+        .map_err(turn_failed)?;
     let captured = Arc::into_inner(activities)
-        .ok_or_else(runtime_error)?
+        .ok_or_else(|| turn_failed(""))?
         .into_inner()
-        .map_err(|_| runtime_error())?;
+        .map_err(turn_failed)?;
     Ok((answer.into_text(), captured, native_id))
 }

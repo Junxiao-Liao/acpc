@@ -25,13 +25,22 @@ async fn cloud_failed_attempt_is_not_committed() -> anyhow::Result<()> {
     )
     .await?;
     ensure!(status == StatusCode::BAD_GATEWAY, "{status} {failure}");
+    let reason = failure.as_str().unwrap_or_default();
+    ensure!(
+        reason.starts_with("hosted chat turn failed: ")
+            && reason.contains("exited with code 9")
+            && !reason.contains('\n'),
+        "{failure}"
+    );
     ensure!(
         current_head(host, &chat, token).await? == fail_head,
         "failed turn partially committed"
     );
     let (status, attempt) = attempt(host, &chat, token, failed_id).await?;
     ensure!(
-        status == StatusCode::OK && attempt.get("status") == Some(&json!("failed")),
+        status == StatusCode::OK
+            && attempt.get("status") == Some(&json!("failed"))
+            && attempt.get("error") == Some(&failure),
         "{status} {attempt}"
     );
     Ok(())

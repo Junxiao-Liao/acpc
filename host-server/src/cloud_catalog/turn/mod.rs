@@ -1,3 +1,4 @@
+use std::fmt::Display;
 use std::sync::Arc;
 
 use acpc_protocol::events::SessionEvent;
@@ -12,9 +13,9 @@ use super::strings::{
     HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN, HOSTED_CHAT_TURN_FAILED, INVALID_CHAT_TURN,
 };
 use super::turn_admission::TurnAdmission;
-use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
+use crate::{ApiError, DetailedError};
 
 mod execute;
 mod prepare;
@@ -58,12 +59,12 @@ pub(super) async fn submit(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<TurnInput>, JsonRejection>,
-) -> Result<Json<Vec<SessionEvent>>, ApiError> {
+) -> Result<Json<Vec<SessionEvent>>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.text.trim().is_empty() || body.after_seq < 0 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN).into());
     }
     let committed = Box::pin(super::chat_turns::attempts::submit_attempt(
         super::chat_turns::attempts::AttemptInput {
@@ -81,8 +82,8 @@ pub(super) async fn submit(
     Ok(Json(committed.events))
 }
 
-pub(super) fn runtime_error() -> ApiError {
-    ApiError(StatusCode::BAD_GATEWAY, HOSTED_CHAT_TURN_FAILED)
+fn turn_failed(reason: impl Display) -> DetailedError {
+    DetailedError::because(StatusCode::BAD_GATEWAY, HOSTED_CHAT_TURN_FAILED, reason)
 }
 
 pub(super) fn server_shutdown_error() -> ApiError {

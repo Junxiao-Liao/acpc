@@ -40,3 +40,43 @@ async fn only_a_removed_work_tells_its_bridge_to_stop() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_refused_command_says_why() -> anyhow::Result<()> {
+    let root = TempDir::new()?;
+    let (host, token) = HostedHost::start_and_login(root.path()).await?;
+    let (mut bridge, work) = register_bridge(&host, &token).await?;
+    let path = format!("/api/works/{work}/model");
+    let change = json!({"model_id":"beta"});
+    for (payload, shown) in [
+        (
+            json!({"error":"wait until the current turn ends"}),
+            "remote work command rejected: wait until the current turn ends",
+        ),
+        (json!({}), "remote work command rejected"),
+    ] {
+        let answer = async {
+            let command = bridge.next_message().await?;
+            assert_eq!(command["type"], "set_model", "{command}");
+            bridge
+                .send_json(&json!({
+                    "type":"response",
+                    "request_id":command["request_id"],
+                    "ok":false,
+                    "payload":payload,
+                }))
+                .await
+        };
+        let (answered, response) = tokio::join!(
+            answer,
+            host.api_json(Method::POST, &path, &token, Some(&change))
+        );
+        answered?;
+        let (status, body) = response?;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert_eq!(body, shown);
+    }
+    let stopped = host.interrupt().await?;
+    assert!(stopped.success(), "{}", stopped.stderr);
+    Ok(())
+}
