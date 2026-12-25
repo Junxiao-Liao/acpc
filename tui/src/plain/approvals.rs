@@ -1,4 +1,5 @@
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
+use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
@@ -19,6 +20,7 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use super::research::queue_research;
 use super::turn_bridge::TurnBridgeFrontEnd;
 use crate::approval_lines::approval_lines;
 use crate::bridge::controller::handle_bridge_command;
@@ -30,6 +32,8 @@ use crate::terminal_bridge_commands::recv_bridge;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
+
+const ALLOW_WEB_COMMAND: &str = "/allow-web-for-this-research";
 
 #[derive(Clone, Copy)]
 pub(crate) struct TurnInput<'a> {
@@ -170,7 +174,7 @@ async fn handle_input_line(
     }
     if matches!(
         line,
-        "/approve" | "/deny" | "/always-this-session" | "/cancel"
+        "/approve" | "/deny" | "/always-this-session" | ALLOW_WEB_COMMAND | "/cancel"
     ) {
         match current {
             Some(BrokerCard::Permission(card)) => {
@@ -178,6 +182,13 @@ async fn handle_input_line(
                     "/approve" => PermissionDecision::Approve,
                     "/deny" => PermissionDecision::Deny,
                     "/always-this-session" => PermissionDecision::AlwaysThisSession,
+                    ALLOW_WEB_COMMAND if card.web_for_research => {
+                        PermissionDecision::AlwaysThisSession
+                    }
+                    ALLOW_WEB_COMMAND => {
+                        write_stderr_line(t!(cli::PLAIN_DECISION_UNAVAILABLE));
+                        return Ok(());
+                    }
                     _ => PermissionDecision::Cancel,
                 };
                 match broker.resolve(card.decision_id, decision).await? {
@@ -272,7 +283,7 @@ impl TurnDecisions<'_> {
                     self.handle_bridge_command(command, context).await;
                 }
                 line = lines.next_line(), if self.accepts_input() => {
-                    self.handle_input(line?).await?;
+                    self.handle_input(turn, line?).await?;
                 }
             }
         }
@@ -295,9 +306,27 @@ impl TurnDecisions<'_> {
         !self.input_ended && !self.input_locked && self.requests.switch.is_none()
     }
 
-    async fn handle_input(&mut self, line: Option<String>) -> anyhow::Result<()> {
+    async fn handle_input(
+        &mut self,
+        turn: &QueuedTurn,
+        line: Option<String>,
+    ) -> anyhow::Result<()> {
+        let stops_research = turn.research.is_some() && self.current.is_none();
         match line {
+            Some(line) if line == "/cancel" && stops_research => {
+                self.input.queue.cancel_active(turn.id).await?;
+            }
             Some(line) => {
+                if let Some(command) = parse_research_command(&line) {
+                    let TurnInput {
+                        store,
+                        logical_session_id,
+                        queue,
+                        ..
+                    } = self.input;
+                    queue_research(store, logical_session_id, queue, command).await;
+                    return Ok(());
+                }
                 handle_input_line(
                     self.input.broker,
                     self.input.queue,
@@ -357,6 +386,7 @@ fn show_approval(card: &PermissionCard, session_cwd: &Path) {
         subject = lines.next().unwrap_or_default()
     );
     let always = match &card.always_applies_to {
+        _ if card.web_for_research => ALLOW_WEB_COMMAND.to_owned(),
         Some(scope) => format!("/always-this-session ({scope})"),
         None => "/always-this-session".to_owned(),
     };

@@ -1,8 +1,8 @@
 use super::{
     ApprovalOpening, ApprovalPolicy, DecisionBroker, DecisionState, Event, GRANT_LIMIT, LEAD_ACTOR,
     PENDING_LIMIT, PendingDecision, PermissionDecision, PermissionRequest, RoutedPermissionReview,
-    Value, bounded_detail, duplicate_rpc, log_broker_event, next_sequence, oneshot, parse_request,
-    pending_count, push_resolved, reply, t,
+    SessionGrantKey, Uuid, Value, bounded_detail, duplicate_rpc, log_broker_event, next_sequence,
+    oneshot, parse_request, pending_count, push_resolved, reply, t,
 };
 
 pub(super) struct PreparedPermission {
@@ -31,6 +31,9 @@ pub(super) fn prepare_permission_open(
         );
         return Err(ApprovalOpening::Reply(reply(rpc_id, None)));
     };
+    if broker.may_offer_web_for_research(state) {
+        request.offer_web_for_research();
+    }
     if let Some(origin) = &broker.origin {
         request.card.origin = Some(origin.clone());
     } else if broker.scope != broker.logical_session_id {
@@ -69,6 +72,26 @@ pub(super) struct PermissionCall<'a> {
 }
 
 impl DecisionBroker {
+    fn may_offer_web_for_research(&self, state: &DecisionState) -> bool {
+        self.research_run.is_some_and(|run| {
+            matches!(
+                state.policy,
+                ApprovalPolicy::Manual | ApprovalPolicy::AllowEdits
+            ) || state
+                .grants
+                .contains(&(run, SessionGrantKey::PublicWebPages))
+        })
+    }
+
+    pub(super) fn grant_for(&self, request: &PermissionRequest) -> Option<(Uuid, SessionGrantKey)> {
+        let key = request.grant_key.clone()?;
+        let scope = match key {
+            SessionGrantKey::PublicWebPages => self.research_run?,
+            _ => self.scope,
+        };
+        Some((scope, key))
+    }
+
     pub(super) async fn route_permission_review(
         &self,
         state: tokio::sync::MutexGuard<'_, DecisionState>,
@@ -220,10 +243,14 @@ impl DecisionBroker {
             }
         };
         let decision_id = request.card.decision_id;
+        let grant = self.grant_for(&request);
         let (sender, response) = oneshot::channel();
         let mut state = self.state.lock().await;
         state.opening_rpc.remove(&(self.scope, rpc_key));
         let sequence = next_sequence(&mut state);
+        let granted_meanwhile = grant
+            .as_ref()
+            .is_some_and(|grant| state.grants.contains(grant));
         state.pending.insert(
             decision_id,
             PendingDecision {
@@ -233,7 +260,7 @@ impl DecisionBroker {
                 allow_once: request.allow_once,
                 reject_once: request.reject_once,
                 allow_always: request.allow_always,
-                grant_key: request.grant_key,
+                grant,
                 workspace_edit: request.workspace_edit,
                 native_auto: self.native_auto(),
                 response: sender,
@@ -244,6 +271,10 @@ impl DecisionBroker {
             },
         );
         let _ = self.notifications.send(event);
+        drop(state);
+        if granted_meanwhile {
+            Box::pin(self.resolve(decision_id, PermissionDecision::Approve)).await?;
+        }
         Ok(ApprovalOpening::Pending { response })
     }
 }

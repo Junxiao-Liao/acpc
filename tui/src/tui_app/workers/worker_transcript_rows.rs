@@ -113,6 +113,9 @@ pub(crate) fn mirror_worker_stream_row(
     kind: &str,
     update: &Value,
 ) {
+    if state.is_research_agent(session_id) {
+        return;
+    }
     match kind {
         "agent_thought_chunk" => mirror_thought(state, session_id, update, TextWrite::Append),
         "agent_thought" => mirror_thought(state, session_id, update, TextWrite::Replace),

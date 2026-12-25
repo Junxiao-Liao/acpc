@@ -7,7 +7,7 @@ use acpc_core::model_effort::persist_remembered_thought_level;
 use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
@@ -54,8 +54,12 @@ impl BridgeFrontEnd for PlainBridgeFrontEnd<'_> {
         self.context.adopt_candidate(tier, candidate);
     }
 
-    async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {
-        self.queue.submit(text).await
+    async fn submit_prompt(
+        &mut self,
+        text: String,
+        research: Option<ResearchRequest>,
+    ) -> anyhow::Result<Uuid> {
+        self.queue.submit_prompt(text, research).await
     }
 
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool> {

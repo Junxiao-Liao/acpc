@@ -34,7 +34,6 @@ impl DecisionBroker {
             let Some(pending) = state.pending.get(&id) else {
                 return Ok(DecisionAcknowledgment::Unknown);
             };
-            let pending_scope = pending.scope;
             let prepared = match decision {
                 PermissionDecision::Approve => {
                     let option = pending
@@ -51,13 +50,13 @@ impl DecisionBroker {
                         .allow_always
                         .clone()
                         .or_else(|| pending.allow_once.clone());
-                    let (Some(option), Some(key)) = (option, pending.grant_key.clone()) else {
+                    let (Some(option), Some(grant)) = (option, pending.grant.clone()) else {
                         return Ok(DecisionAcknowledgment::Invalid);
                     };
                     if state.grants.len() >= GRANT_LIMIT {
                         return Ok(DecisionAcknowledgment::Invalid);
                     }
-                    (Some(option), Some((pending_scope, key)))
+                    (Some(option), Some(grant))
                 }
                 PermissionDecision::Deny => (pending.reject_once.clone(), None),
                 PermissionDecision::Cancel => (None, None),
@@ -88,9 +87,7 @@ impl DecisionBroker {
         let Some(pending) = state.pending.remove(&id) else {
             return Ok(DecisionAcknowledgment::AlreadyResolved);
         };
-        if let Some((scope, key)) = grant {
-            state.grants.insert((scope, key));
-        }
+        let also_allowed = grant.map_or_default(|grant| state.add_grant(grant));
         push_resolved(&mut state, id);
         crate::diagnostics::log(
             crate::diagnostics::LogLevel::Info,
@@ -111,6 +108,10 @@ impl DecisionBroker {
         let _ = pending
             .response
             .send(reply(&pending.rpc_id, option.as_deref()));
+        drop(state);
+        for id in also_allowed {
+            Box::pin(self.resolve(id, PermissionDecision::Approve)).await?;
+        }
         Ok(DecisionAcknowledgment::Resolved)
     }
 

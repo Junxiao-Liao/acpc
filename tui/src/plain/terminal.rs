@@ -1,9 +1,11 @@
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::OrchestrationConfig;
+use acpc_core::research::parse_research_command;
 use acpc_core::{LocalEventStore, Session};
 use uuid::Uuid;
 
 use super::interactive_session::InteractiveSession;
+use super::research::run_oneshot_research;
 use crate::cli::terminal_output::write_answer_text;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
@@ -17,6 +19,16 @@ pub(crate) async fn run_plain_or_oneshot(
     context: &mut TerminalSessionContext,
 ) -> anyhow::Result<()> {
     if let Some(prompt) = prompt {
+        if let Some(command) = parse_research_command(&prompt) {
+            return Box::pin(run_oneshot_research(
+                session,
+                store,
+                logical_session_id,
+                command,
+                context,
+            ))
+            .await;
+        }
         return run_oneshot(session, store, logical_session_id, &prompt, context).await;
     }
     InteractiveSession::open(session, store, logical_session_id, context)

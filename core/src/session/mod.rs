@@ -31,6 +31,7 @@ use strings::{
 
 mod strings;
 
+mod announced_tools;
 mod cancel;
 mod prompt;
 pub(crate) use prompt::SteeringChannels;

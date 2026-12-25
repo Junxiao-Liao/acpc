@@ -3,12 +3,13 @@ use std::sync::atomic::AtomicUsize;
 use super::{
     ActiveContext, Arc, AssignmentExecution, AssignmentLaunch, AssignmentOutcomeStatus,
     AssignmentSpec, AtomicBool, ControlShared, Duration, FinalizeAssignmentRequest, Instant,
-    OpenedAssignment, Ordering, StartupFailure, SubagentFailureClass, WorkingTurn, bounded_report,
-    classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
-    publish_state, publish_task, run_assignment, start_timeout_watch,
+    OpenedAssignment, Ordering, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
+    bounded_report, classify_subagent_error, finalize_assignment, open_assignment,
+    opening_projection, publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
 use crate::orchestration::projection::queued_state;
+use crate::research::ResearchRole;
 
 const STARTUP_TIME_LIMIT: Duration = Duration::from_secs(60);
 
@@ -65,20 +66,26 @@ async fn start_assignment(
         opening: opening.clone(),
         ticket,
         cancellation: cancellation.clone(),
-        clock: WorkClock::new(),
+        clock: match active.research_seat_for(launch.tier) {
+            Some(seat) if seat.role == ResearchRole::Lead => seat.handle.clock,
+            _ => WorkClock::new(),
+        },
         open_decisions: AtomicUsize::new(0),
     });
+    let mut time_limits = TimeLimits::new(cancellation.clone(), active.sender.cancellation.clone());
+    if let Some(research) = active.led_research() {
+        time_limits.end_assignment_after(research.new_work_over());
+    }
     let was_queued = queued.is_some();
     if let Some(queued) = queued {
         turn.wait_to_start(queued).await;
     }
     let started = Instant::now();
-    let (timeout_hit, timeout_task) = start_timeout_watch(
-        spec.timeout_secs,
-        &turn.clock,
-        cancellation.clone(),
-        active.sender.cancellation.clone(),
+    time_limits.end_assignment_after(
+        turn.clock
+            .time_used_up(Duration::from_secs(spec.timeout_secs)),
     );
+    let timeout_hit = Arc::clone(&time_limits.hit);
     let (opened, startup_timed_out) = if was_queued && cancellation.is_cancelled() {
         (Err(StartupFailure::cancelled()), false)
     } else {
@@ -89,7 +96,7 @@ async fn start_assignment(
     };
     match opened {
         Err(failure) => {
-            timeout_task.abort();
+            drop(time_limits);
             turn.finish();
             finish_startup_failure(StartupFailureContext {
                 shared: &shared,
@@ -117,7 +124,6 @@ async fn start_assignment(
                 turn,
             }))
             .await;
-            timeout_task.abort();
         }
     }
 }

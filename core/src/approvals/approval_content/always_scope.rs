@@ -9,7 +9,7 @@ const PLAIN_ALWAYS_WORDS: [&str; 12] = [
 pub(in crate::approvals) fn always_applies_to(
     grant: &SessionGrantKey,
     harness_option: Option<&str>,
-) -> String {
+) -> Option<String> {
     let scope = match grant {
         SessionGrantKey::McpTool { server, tool } => format!("{server} · {tool}"),
         SessionGrantKey::CommandPrefix {
@@ -20,12 +20,13 @@ pub(in crate::approvals) fn always_applies_to(
             None => format!("{executable} …"),
         },
         SessionGrantKey::ToolKind { tool_name, .. } => tool_name.clone(),
+        SessionGrantKey::PublicWebPages => return None,
     };
     let harness_scope = harness_option.filter(|name| says_more_than_always(name));
-    limited_line(&match harness_scope {
+    Some(limited_line(&match harness_scope {
         Some(harness_scope) => format!("{scope} · {harness_scope}"),
         None => scope,
-    })
+    }))
 }
 
 fn says_more_than_always(name: &str) -> bool {

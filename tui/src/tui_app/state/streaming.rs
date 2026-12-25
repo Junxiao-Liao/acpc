@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use uuid::Uuid;
+
+use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::state::core::{TerminalStream, TranscriptItem, WorkerStreaming, WorkersFocus};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
@@ -28,6 +31,7 @@ pub(crate) struct StreamingState {
     pub binding_start_index: usize,
     pub transcript_version: u64,
     pub workers: BTreeMap<WorkerKey, WorkerNode>,
+    pub research_runs: BTreeMap<Uuid, ResearchRun>,
     pub worker_selected: Option<WorkerKey>,
     pub workers_focus: WorkersFocus,
     pub workers_scroll: usize,

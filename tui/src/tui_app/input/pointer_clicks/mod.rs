@@ -20,6 +20,7 @@ use crate::tui_app::pointer_connect_clicks::{
 use crate::tui_app::pointer_tiers_clicks::{dispatch_tiers_click, is_tiers_target};
 use crate::tui_app::question_form::FormAction;
 use crate::tui_app::render_approval::approval_choices;
+use crate::tui_app::research_view::{open_research, show_research_pane, toggle_research_source};
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_submit};
@@ -75,6 +76,9 @@ pub(crate) fn dispatch_click(
         | HitTarget::StreamingThought(_)
         | HitTarget::ToolCard(_)
         | HitTarget::WorkerInspector(_)
+        | HitTarget::Research(_)
+        | HitTarget::ResearchPane(_)
+        | HitTarget::ResearchSource(_)
         | HitTarget::CopyCodeBlock(_) => {
             click_transcript_item(state, target, metrics);
             UiAction::None
@@ -192,6 +196,9 @@ fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &Ren
             toggle_transcript_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
         }
         HitTarget::WorkerInspector(session_id) => open_worker_inspector(state, session_id),
+        HitTarget::Research(turn_id) => open_research(state, *turn_id),
+        HitTarget::ResearchPane(pane) => show_research_pane(state, *pane),
+        HitTarget::ResearchSource(index) => toggle_research_source(state, *index),
         HitTarget::CopyCodeBlock(idx) => copy_code_block(state, *idx, metrics),
         _ => {}
     }

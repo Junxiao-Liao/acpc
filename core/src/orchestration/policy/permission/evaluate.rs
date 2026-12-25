@@ -1,6 +1,6 @@
 use super::reroute::{
-    is_delegation_command, is_delegation_mcp_tool_call, mcp_prefixed_parts, server_strings,
-    tool_name_strings,
+    calls_own_server, is_delegation_command, mcp_prefixed_parts, server_strings,
+    title_names_own_server, tool_name_strings,
 };
 use crate::orchestration::shell_syntax::shell_join;
 use acpc_protocol::negotiation::Version;
@@ -38,7 +38,8 @@ pub(crate) fn permission_policy_action(
             return PermissionPolicyAction::Allow;
         }
         if let PermissionSubject::ToolCall(tool_call) = subject
-            && is_delegation_mcp_tool_call(tool_call, params)
+            && (calls_own_server(tool_call, params)
+                || (title_names_own_server(tool_call) && has_no_other_purpose(tool_call)))
         {
             return PermissionPolicyAction::Allow;
         }
@@ -49,16 +50,21 @@ pub(crate) fn permission_policy_action(
     PermissionPolicyAction::None
 }
 
-pub(crate) fn steering_reply(rpc_id: &Value, option: Option<&str>) -> Value {
+fn has_no_other_purpose(tool_call: &Value) -> bool {
+    let kind = tool_call.get("kind").and_then(Value::as_str);
+    kind.is_none_or(|kind| kind.eq_ignore_ascii_case("other")) && command_text(tool_call).is_none()
+}
+
+pub(crate) const COORDINATOR_REASON: &str =
+    "Coordinator tier: delegate workspace edits to your downstream subagent.";
+
+pub(crate) fn steering_reply(rpc_id: &Value, option: Option<&str>, reason: &str) -> Value {
     let mut response = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),
     };
     if let Some(map) = response.as_object_mut() {
-        map.insert(
-            "_meta".to_owned(),
-            json!({"reason":"Coordinator tier: delegate workspace edits to your downstream subagent."}),
-        );
+        map.insert("_meta".to_owned(), json!({"reason":reason}));
     }
     acpc_protocol::rpc::result(rpc_id, &response)
 }

@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
 
 use acpc_protocol::events::{Event, SessionEvent, merge_subagent_event};
+use acpc_protocol::orchestration::RESEARCH_UPDATE;
 use anyhow::ensure;
 use serde_json::Value;
 use uuid::Uuid;
 
 const MAX_SPARSE_STATE: usize = 256;
 const MAX_TERMINAL_SUBAGENTS: usize = 64;
+const RESEARCH_PARTS: [&str; 5] = ["plan", "passage", "step", "report", "end"];
 
 #[derive(Default)]
 pub struct SparseState {
@@ -118,8 +120,16 @@ impl SparseState {
         self.events.values().cloned().collect()
     }
 
+    fn is_over_limit(&self) -> bool {
+        let without_research = || {
+            let events = self.events.values();
+            events.filter(|event| research_key(event).is_none()).count()
+        };
+        self.events.len() > MAX_SPARSE_STATE && without_research() > MAX_SPARSE_STATE
+    }
+
     fn compact_terminal_subagents(&mut self) {
-        if self.events.len() <= MAX_SPARSE_STATE {
+        if !self.is_over_limit() {
             return;
         }
         let finished = self
@@ -130,7 +140,7 @@ impl SparseState {
             .collect::<Vec<_>>();
         let excess = finished.len().saturating_sub(MAX_TERMINAL_SUBAGENTS);
         for (index, (seq, worker)) in finished.into_iter().enumerate() {
-            if index >= excess && self.events.len() <= MAX_SPARSE_STATE {
+            if index >= excess && !self.is_over_limit() {
                 break;
             }
             self.events.remove(&seq);
@@ -184,6 +194,13 @@ impl SparseState {
                 });
                 self.events.insert(event.seq, event);
             }
+            Some(RESEARCH_UPDATE) => {
+                if let Some(key) = research_key(&event) {
+                    self.events
+                        .retain(|_, existing| research_key(existing) != Some(key));
+                    self.events.insert(event.seq, event);
+                }
+            }
             _ => {}
         }
     }
@@ -198,8 +215,21 @@ fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
         Event::PromptSubmitted { turn_id, .. }
         | Event::PromptFinished { turn_id }
         | Event::PromptFailed { turn_id, .. } => *turn_id,
-        _ => None,
+        _ => research_key(event).and_then(|(turn_id, ..)| Uuid::parse_str(turn_id).ok()),
     }
+}
+
+fn research_key(event: &SessionEvent) -> Option<(&str, &str, &str)> {
+    let Event::OrchestrationUpdate { update, .. } = &event.event else {
+        return None;
+    };
+    let text = |field: &str| update.get(field).and_then(Value::as_str);
+    if text("sessionUpdate") != Some(RESEARCH_UPDATE) {
+        return None;
+    }
+    let part = text("part").filter(|part| RESEARCH_PARTS.contains(part))?;
+    let passage = if part == "passage" { text("id")? } else { "" };
+    Some((text("turn_id")?, part, passage))
 }
 
 fn terminal_subagent_event(event: &SessionEvent) -> bool {

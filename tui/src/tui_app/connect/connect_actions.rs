@@ -12,13 +12,14 @@ use crate::tui_app::session_ops::{
     spawn_start_session,
 };
 use crate::tui_app::state::TuiState;
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 pub(crate) fn spawn_connect_current(
     store: &LocalEventStore,
     local_cwd: &Path,
     state: &mut TuiState,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
-    initial_prompt: Option<String>,
+    initial_prompt: Option<SubmittedPrompt>,
 ) -> bool {
     let model_id = None;
     if let Some(id) = state.session.logical_session_id {

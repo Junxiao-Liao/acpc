@@ -381,7 +381,14 @@ pub(crate) fn worker_tree_keys(
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
-    visit_worker_children(root_session_id, &children, &mut seen, &mut out);
+    let sessions: BTreeSet<&str> = workers.keys().map(|key| key.2.as_str()).collect();
+    let other_roots = children
+        .keys()
+        .map(String::as_str)
+        .filter(|parent| *parent != root_session_id && !sessions.contains(parent));
+    for root in std::iter::once(root_session_id).chain(other_roots) {
+        visit_worker_children(root, &children, &mut seen, &mut out);
+    }
     for key in workers.keys() {
         if !seen.contains(key) {
             visit_worker_key(key, &children, &mut seen, &mut out);

@@ -3,41 +3,65 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+#[derive(Clone, Copy)]
+struct ClockReading {
+    before: Duration,
+    running_since: Option<Instant>,
+}
+
+impl ClockReading {
+    fn worked(&self) -> Duration {
+        let running = self
+            .running_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        self.before + running
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct WorkClock {
-    paused: watch::Sender<bool>,
+    reading: watch::Sender<ClockReading>,
 }
 
 impl WorkClock {
     pub(crate) fn new() -> Self {
         Self {
-            paused: watch::Sender::new(false),
+            reading: watch::Sender::new(ClockReading {
+                before: Duration::ZERO,
+                running_since: Some(Instant::now()),
+            }),
         }
     }
 
+    pub(crate) fn worked(&self) -> Duration {
+        self.reading.borrow().worked()
+    }
+
     pub(crate) fn set_paused(&self, paused: bool) {
-        self.paused.send_if_modified(|current| {
-            let changed = *current != paused;
-            *current = paused;
+        self.reading.send_if_modified(|current| {
+            let changed = current.running_since.is_none() != paused;
+            if changed {
+                *current = ClockReading {
+                    before: current.worked(),
+                    running_since: (!paused).then(Instant::now),
+                };
+            }
             changed
         });
     }
 
     pub(crate) fn time_used_up(&self, limit: Duration) -> impl Future<Output = ()> + use<> {
-        wait_for_working_time(limit, self.paused.subscribe())
+        wait_for_working_time(limit + self.worked(), self.reading.subscribe())
     }
 }
 
-async fn wait_for_working_time(limit: Duration, mut paused: watch::Receiver<bool>) {
-    let mut left = limit;
+async fn wait_for_working_time(limit: Duration, mut reading: watch::Receiver<ClockReading>) {
     loop {
-        let is_paused = *paused.borrow_and_update();
-        let since = Instant::now();
+        let current = *reading.borrow_and_update();
+        let left = limit.saturating_sub(current.worked());
         tokio::select! {
-            _ = tokio::time::sleep(left), if !is_paused => return,
-            changed = paused.changed() => {
-                if !is_paused {
-                    left = left.saturating_sub(since.elapsed());
-                }
+            _ = tokio::time::sleep(left), if current.running_since.is_some() => return,
+            changed = reading.changed() => {
                 if changed.is_err() {
                     return std::future::pending().await;
                 }

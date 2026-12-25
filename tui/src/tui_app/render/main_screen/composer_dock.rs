@@ -8,7 +8,7 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use crate::strings::{app, approvals};
+use crate::strings::{app, approvals, research};
 use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::editor::RenderedComposer;
 use crate::tui_app::render::popups::file_popup::render_file_popup;
@@ -81,6 +81,8 @@ fn composer_placeholder(state: &TuiState) -> Cow<'static, str> {
         t!(app::PLACEHOLDER_START)
     } else if state.approval_has_focus() {
         t!(approvals::COMPOSER_PLACEHOLDER)
+    } else if state.research_takes_text() {
+        t!(research::PLACEHOLDER_ADD)
     } else if state.session.active_turn.is_some() {
         t!(app::PLACEHOLDER_QUEUE)
     } else {

@@ -7,4 +7,5 @@ pub(crate) mod connect;
 pub(crate) mod forms;
 pub(crate) mod help;
 pub(crate) mod overlays;
+pub(crate) mod research;
 pub(crate) mod tiers;

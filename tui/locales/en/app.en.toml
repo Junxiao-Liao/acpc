@@ -50,6 +50,7 @@ _version = 1
 "app.handoff_switched" = "Switched %{from} → %{to} (%{kind} handoff)"
 "app.handoff_kind_summarized" = "summarized"
 "app.handoff_kind_digest" = "digest"
+"app.prompt_waits" = "Queued"
 "app.steering_input" = "Steering input into the active turn..."
 "app.cancelling_turn" = "Cancelling turn..."
 "app.turn_cancelled" = "Turn cancelled."

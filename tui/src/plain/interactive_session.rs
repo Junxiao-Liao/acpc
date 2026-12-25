@@ -2,6 +2,7 @@ use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
+use acpc_core::research::{parse_research_command, prompt_with_reports};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
     LocalEventStore, LostSession, Session, harness_was_lost, record_harness_loss,
@@ -23,6 +24,7 @@ use super::control_commands::{
     handle_detail_command, handle_effort_command, handle_export_command, handle_model_command,
 };
 use super::orchestrated_turn::OrchestratedTurn;
+use super::research::{QueuedResearch, queue_research};
 use crate::bridge::controller::handle_bridge_command;
 use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
@@ -178,6 +180,26 @@ impl<'a> InteractiveSession<'a> {
             queue: &self.queue,
             broker: &self.broker,
             controls: &controls,
+        };
+        if let Some(request) = &turn.research {
+            let research = QueuedResearch {
+                session: self.session,
+                context: self.context,
+                turn,
+                request,
+                input,
+            };
+            return Box::pin(research.run(channels)).await;
+        }
+        let turn = &QueuedTurn {
+            text: prompt_with_reports(
+                self.store,
+                self.logical_session_id,
+                Some(turn.id),
+                &turn.text,
+            )
+            .await,
+            ..turn.clone()
         };
         let Some(active) = self.context.orchestration.as_ref() else {
             let mut text = TerminalText::default();
@@ -336,19 +358,17 @@ impl<'a> InteractiveSession<'a> {
         if line.starts_with("/switch ") {
             self.switch_harness(&line).await;
         } else if let Some(argument) = slash_command_argument(&line, "/model") {
-            if self.reopened_for_command().await {
-                self.change_model(argument).await;
-            }
+            self.change_model(argument).await;
         } else if let Some(argument) = slash_command_argument(&line, "/effort") {
-            if self.reopened_for_command().await {
-                self.change_effort(argument).await;
-            }
+            self.change_effort(argument).await;
         } else if let Some(argument) = slash_command_argument(&line, "/detail") {
             handle_detail_command(self.context, argument);
         } else if let Some(argument) = slash_command_argument(&line, "/export") {
             handle_export_command(self.store, self.logical_session_id, argument).await;
         } else if line == "/login" {
             handle_login_command(self.store, self.context).await;
+        } else if let Some(command) = parse_research_command(&line) {
+            queue_research(self.store, self.logical_session_id, &self.queue, command).await;
         } else if line.starts_with('/') {
             write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         } else {
@@ -357,6 +377,9 @@ impl<'a> InteractiveSession<'a> {
     }
 
     async fn change_model(&mut self, argument: &str) {
+        if !self.reopened_for_command().await {
+            return;
+        }
         let (tier, rest) = split_tier_prefix(argument);
         if let Some(tier) = tier {
             handle_tier_model_command(self.store, self.context, tier, rest).await;
@@ -366,6 +389,9 @@ impl<'a> InteractiveSession<'a> {
     }
 
     async fn change_effort(&mut self, argument: &str) {
+        if !self.reopened_for_command().await {
+            return;
+        }
         let (tier, rest) = split_tier_prefix(argument);
         if let Some(tier) = tier {
             handle_tier_effort_command(self.store, self.context, tier, rest).await;

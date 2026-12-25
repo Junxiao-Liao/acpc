@@ -78,7 +78,8 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             node.finished_at = Some(Instant::now());
         }
     }
-    if is_new {
+    let in_transcript = !state.is_research_agent(child_id);
+    if is_new && in_transcript {
         state
             .streaming
             .transcript
@@ -86,7 +87,9 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     }
     if node_terminal_transition {
         flush_worker_streaming(state, child_id);
-        push_worker_finished_row(state, &key, child_id);
+        if in_transcript {
+            push_worker_finished_row(state, &key, child_id);
+        }
     }
     state.bump_transcript();
 }
@@ -192,7 +195,7 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         .rev()
         .take(8)
         .any(|item| matches!(item, TranscriptItem::System(existing) if existing == &row));
-    if !duplicate {
+    if !duplicate && !state.is_research_agent(session_id) {
         state.streaming.transcript.push(TranscriptItem::System(row));
     }
     state.bump_transcript();
@@ -260,6 +263,10 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     } else {
         actor
     };
+    if state.is_research_agent(worker_id) {
+        state.bump_transcript();
+        return;
+    }
     if dispatched {
         state
             .streaming

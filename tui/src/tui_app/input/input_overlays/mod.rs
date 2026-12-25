@@ -10,6 +10,7 @@ use crate::tui_app::form_input::handle_form_key;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
+use crate::tui_app::research_view::handle_research_view_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_input::handle_tiers_key;
 use crate::tui_app::tree_overlay::handle_tree_key;
@@ -95,6 +96,10 @@ fn handle_open_overlay_key(
         Overlay::Tree(tree) => handle_tree_key(tree, key, keep_overlay),
         Overlay::WorkerInspector { worker, scroll } => {
             handle_worker_inspector_key(state, worker, scroll, key.code, metrics);
+            UiAction::None
+        }
+        Overlay::Research(view) => {
+            handle_research_view_key(state, view, key.code, metrics);
             UiAction::None
         }
         Overlay::Bridge(bridge) => handle_bridge_key(bridge, key, keep_overlay),

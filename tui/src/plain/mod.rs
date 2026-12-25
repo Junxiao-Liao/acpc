@@ -10,6 +10,7 @@ pub(crate) mod native_session;
 pub(crate) mod orchestrated_turn;
 pub(crate) mod orchestration_output;
 pub(crate) mod replay;
+mod research;
 pub(crate) mod session;
 pub(crate) mod session_output;
 pub(crate) mod terminal;

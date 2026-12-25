@@ -5,7 +5,7 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 
 pub(crate) fn last_assistant_message(state: &TuiState) -> Option<String> {
     for item in state.streaming.transcript.iter().rev() {
-        if let TranscriptItem::Assistant { text, .. } = item {
+        if let Some(text) = answer_text(state, item) {
             let trimmed = text.trim_end();
             if !trimmed.is_empty() {
                 return Some(trimmed.to_owned());
@@ -18,9 +18,20 @@ pub(crate) fn last_assistant_message(state: &TuiState) -> Option<String> {
     None
 }
 
+fn answer_text<'a>(state: &'a TuiState, item: &'a TranscriptItem) -> Option<&'a str> {
+    match item {
+        TranscriptItem::Assistant { text, .. } => Some(text),
+        TranscriptItem::Research(turn_id) => {
+            let run = state.streaming.research_runs.get(turn_id)?;
+            run.report.as_ref().map(|report| report.text.as_str())
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn last_code_block(state: &TuiState) -> Option<String> {
     for item in state.streaming.transcript.iter().rev() {
-        if let TranscriptItem::Assistant { text, .. } = item
+        if let Some(text) = answer_text(state, item)
             && let Some(block) = extract_last_fence(text)
         {
             return Some(block);
@@ -69,7 +80,10 @@ pub(crate) fn transcript_text(state: &TuiState, count: Option<usize>, turn_only:
     };
     let mut out = String::new();
     for item in items {
-        render_item_text(item, &mut out, turn_only || state.streaming.full_detail);
+        match (item, answer_text(state, item)) {
+            (TranscriptItem::Research(_), Some(report)) => push_block(&mut out, report),
+            _ => render_item_text(item, &mut out, turn_only || state.streaming.full_detail),
+        }
     }
     if turn_only && !state.streaming.streaming_assistant.is_empty() {
         push_block(&mut out, &state.streaming.streaming_assistant);
@@ -163,7 +177,7 @@ fn render_item_text(item: &TranscriptItem, out: &mut String, include_detail: boo
             }
             out.push('\n');
         }
-        TranscriptItem::WorkerAnchor(_) => {}
+        TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => {}
         TranscriptItem::System(text) => {
             push_block(out, &format!("· {}", text.trim_end()));
         }

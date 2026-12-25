@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use acpc_protocol::remote_work::{
+    BridgeClientMessage, BridgeServerMessage, DEEP_RESEARCH_CAPABILITY,
+};
 use anyhow::anyhow;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
@@ -326,6 +328,7 @@ fn register_message(registration: &BridgeRegistration) -> BridgeClientMessage {
             "set_mode".to_owned(),
             "tiered_controls".to_owned(),
             "file_search".to_owned(),
+            DEEP_RESEARCH_CAPABILITY.to_owned(),
         ],
     }
 }

@@ -50,17 +50,27 @@ pub async fn register_bridge(
     host: &acpc_e2e::hosted_support::HostedHost,
     token: &str,
 ) -> anyhow::Result<(BridgeSocket, Uuid)> {
+    register_bridge_that_offers(host, token, &[]).await
+}
+
+pub async fn register_bridge_that_offers(
+    host: &acpc_e2e::hosted_support::HostedHost,
+    token: &str,
+    capabilities: &[&str],
+) -> anyhow::Result<(BridgeSocket, Uuid)> {
     let id = Uuid::new_v4();
     let mut bridge = BridgeSocket::connect(host, token).await?;
-    bridge
-        .send_json(&json!({
-            "type":"register",
-            "id":id,
-            "title":"Bridged work",
-            "harness":"local",
-            "cwd":"/work",
-        }))
-        .await?;
+    let mut registration = json!({
+        "type":"register",
+        "id":id,
+        "title":"Bridged work",
+        "harness":"local",
+        "cwd":"/work",
+    });
+    if !capabilities.is_empty() {
+        registration["capabilities"] = json!(capabilities);
+    }
+    bridge.send_json(&registration).await?;
     let registered = bridge.next_message().await?;
     ensure!(registered["type"] == "registered", "{registered}");
     Ok((bridge, id))

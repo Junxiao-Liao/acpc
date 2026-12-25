@@ -8,12 +8,17 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::tiers_state::TiersScreen;
 
+pub(crate) struct DecisionSubject {
+    pub text: String,
+    pub web_for_research: bool,
+}
+
 #[derive(Default)]
 pub(crate) struct OverlayState {
     pub overlay: Option<Overlay>,
     pub approvals: PendingApprovals,
     pub pending_forms: Vec<ElicitationCard>,
-    pub decision_subjects: HashMap<Uuid, String>,
+    pub decision_subjects: HashMap<Uuid, DecisionSubject>,
     pub form_minimized: bool,
     pub hidden_form: Option<FormState>,
     pub closed_tiers: Option<Box<TiersScreen>>,

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::assignments::is_false;
+use super::research::{ResearchOperation, parse_research_operation};
 
 pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
 pub const DELEGATION_BATCH_LIMIT: usize = 8;
@@ -57,6 +58,7 @@ pub enum DelegationOperation {
     Cancel {
         handle: String,
     },
+    Research(ResearchOperation),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -73,6 +75,9 @@ pub fn parse_delegation_operation(
     operation: &str,
     arguments: &Value,
 ) -> Result<DelegationOperation, String> {
+    if let Some(research) = parse_research_operation(operation, arguments) {
+        return research.map(DelegationOperation::Research);
+    }
     match operation {
         "delegate" => parse_delegate(operation, arguments),
         "resolve_subagent_review" | "resolve_review" => parse_review(operation, arguments),
@@ -121,7 +126,10 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
             );
         }
     };
-    if !matches!(action.as_str(), "delegate" | "resolve_review" | "cancel") {
+    if !matches!(
+        action.as_str(),
+        "delegate" | "resolve_review" | "cancel" | "set_plan" | "save_passage"
+    ) {
         return Err(format!(
             "unknown action '{}'; use delegate, resolve_review, or cancel",
             bounded_operation(&action)
@@ -309,7 +317,7 @@ fn validate_label(label: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
-fn operation_object<'a>(
+pub(super) fn operation_object<'a>(
     operation: &str,
     value: &'a Value,
 ) -> Result<&'a Map<String, Value>, String> {
@@ -318,7 +326,7 @@ fn operation_object<'a>(
         .ok_or_else(|| format!("{operation} arguments must be an object"))
 }
 
-fn reject_unknown_keys(
+pub(super) fn reject_unknown_keys(
     object: &Map<String, Value>,
     allowed: &[&str],
     operation: &str,
@@ -379,7 +387,7 @@ fn optional_bool(
     }
 }
 
-fn required_string(
+pub(super) fn required_string(
     object: &Map<String, Value>,
     operation: &str,
     key: &str,
@@ -394,7 +402,7 @@ fn valid_identifier(value: &str) -> bool {
     valid_text(value, 128)
 }
 
-fn valid_text(value: &str, limit_bytes: usize) -> bool {
+pub(super) fn valid_text(value: &str, limit_bytes: usize) -> bool {
     !value.trim().is_empty() && value.len() <= limit_bytes && !value.chars().any(char::is_control)
 }
 

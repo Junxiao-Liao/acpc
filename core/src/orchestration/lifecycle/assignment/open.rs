@@ -3,6 +3,7 @@ use super::{
     OpenedAssignment, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure,
     SubagentFailureClass, Tier, WorkingTurn, publish, scoped_with_meta, session_message, subagent,
 };
+use acpc_protocol::approval_mode::ApprovalPolicy;
 
 #[derive(Clone)]
 pub(crate) struct OpeningProjection {
@@ -82,10 +83,12 @@ pub(crate) async fn open_assignment(
         native_session_id.as_deref(),
     )
     .await;
-    child.control.shared().set_parent(ParentLink {
-        control: Arc::clone(&shared),
-        assignment_handle: opening_projection.projection_id.clone(),
-    });
+    if !active.is_research_run() {
+        child.control.shared().set_parent(ParentLink {
+            control: Arc::clone(&shared),
+            assignment_handle: opening_projection.projection_id.clone(),
+        });
+    }
     if let Some(native) = child.native.as_mut() {
         native.working_turn = Some(Arc::clone(turn));
     }
@@ -183,6 +186,7 @@ async fn open_child_with_resume(
                 effort: launch.effort.as_deref(),
                 projection_id: opening.projection_id.clone(),
                 tier: opening.tier,
+                research_seat: active.research_seat_for(opening.tier),
                 worker_name: opening.worker.clone(),
                 spawn_seq: spec.spawn_seq,
                 parent_scope: active.scope.clone(),
@@ -279,7 +283,11 @@ async fn apply_opening_mode(
     let Some(broker) = active.sender.broker.as_ref() else {
         return Ok(());
     };
-    let policy = broker.policy().await;
+    let policy = if child.control.shared().checks_citations() {
+        ApprovalPolicy::Manual
+    } else {
+        broker.policy().await
+    };
     match child.native.as_mut() {
         Some(native) => native.set_mode(policy.as_str()).await.map(|_| ()),
         None => Ok(()),

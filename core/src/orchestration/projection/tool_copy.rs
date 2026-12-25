@@ -84,6 +84,49 @@ fn cancel_copy() -> anyhow::Result<ToolCopy> {
     )
 }
 
+pub(crate) fn set_plan_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/set_plan.toml",
+        include_str!("../../../prompts/tools/set_plan.toml"),
+        "set_plan",
+        &["questions", "text", "state"],
+        false,
+    )
+}
+
+pub(crate) fn save_passage_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/save_passage.toml",
+        include_str!("../../../prompts/tools/save_passage.toml"),
+        "save_passage",
+        &["url", "title", "excerpt"],
+        true,
+    )
+}
+
+pub(crate) fn publish_report_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/publish_report.toml",
+        include_str!("../../../prompts/tools/publish_report.toml"),
+        "publish_report",
+        &["title", "body", "no_web_access"],
+        false,
+    )
+}
+
+pub(crate) fn server_instructions(copy: ToolCopy) -> anyhow::Result<String> {
+    let name = copy.tool.name;
+    copy.server
+        .map(|server| server.instructions)
+        .ok_or_else(|| anyhow::anyhow!("{name} tool definition is missing server instructions"))
+}
+
 fn load_copy(
     cell: &OnceLock<Result<ToolCopy, String>>,
     source: &'static str,

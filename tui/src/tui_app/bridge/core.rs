@@ -3,7 +3,7 @@ use std::path::Path;
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::{LocalEventStore, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use uuid::Uuid;
@@ -67,8 +67,12 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
             .await;
     }
 
-    async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {
-        self.active.live.submit(text).await
+    async fn submit_prompt(
+        &mut self,
+        text: String,
+        research: Option<ResearchRequest>,
+    ) -> anyhow::Result<Uuid> {
+        self.active.live.submit_prompt(text, research).await
     }
 
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool> {

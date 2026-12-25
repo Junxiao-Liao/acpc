@@ -17,6 +17,7 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 pub(crate) struct ActiveSession {
     pub live: LiveSession,
@@ -40,7 +41,7 @@ pub(crate) enum SessionBgResult {
         op_id: u64,
         outcome: Result<Box<StartedOutcome>, String>,
         notice: String,
-        initial_prompt: Option<String>,
+        initial_prompt: Option<SubmittedPrompt>,
     },
     Switched {
         op_id: u64,
@@ -56,7 +57,7 @@ pub(crate) struct StartSessionRequest {
     pub model_id: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
     pub notice: String,
-    pub initial_prompt: Option<String>,
+    pub initial_prompt: Option<SubmittedPrompt>,
 }
 
 async fn started_outcome(
@@ -118,7 +119,7 @@ pub(crate) struct ResumeSessionRequest {
     pub logical_session_id: Uuid,
     pub model_override: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
-    pub initial_prompt: Option<String>,
+    pub initial_prompt: Option<SubmittedPrompt>,
 }
 
 pub(crate) struct ForkSessionRequest {
@@ -128,7 +129,7 @@ pub(crate) struct ForkSessionRequest {
     pub up_to_seq: Option<i64>,
     pub local_cwd: PathBuf,
     pub orchestration: Option<ActiveOrchestration>,
-    pub initial_prompt: Option<String>,
+    pub initial_prompt: Option<SubmittedPrompt>,
 }
 
 pub(crate) fn spawn_resume_session(

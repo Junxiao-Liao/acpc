@@ -49,6 +49,7 @@ pub(crate) const USAGE_CTX: &str = "app.usage_ctx";
 pub(crate) const HANDOFF_SWITCHED: &str = "app.handoff_switched";
 pub(crate) const HANDOFF_KIND_SUMMARIZED: &str = "app.handoff_kind_summarized";
 pub(crate) const HANDOFF_KIND_DIGEST: &str = "app.handoff_kind_digest";
+pub(crate) const PROMPT_WAITS: &str = "app.prompt_waits";
 pub(crate) const STEERING_INPUT: &str = "app.steering_input";
 pub(crate) const CANCELLING_TURN: &str = "app.cancelling_turn";
 pub(crate) const TURN_CANCELLED: &str = "app.turn_cancelled";

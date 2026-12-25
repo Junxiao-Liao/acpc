@@ -14,6 +14,7 @@ use crate::tui_app::session_ops::{
     ForkSessionRequest, ResumeSessionRequest, spawn_fork_session, spawn_resume_session,
 };
 use crate::tui_app::state::ToastKind;
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::tree_overlay::open_tree_overlay;
 
 pub(super) async fn cancel_turn(ctx: &mut IdleActionContext<'_>) {
@@ -22,7 +23,7 @@ pub(super) async fn cancel_turn(ctx: &mut IdleActionContext<'_>) {
     }
 }
 
-pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, text: String) {
+pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: SubmittedPrompt) {
     let IdleActionContext {
         store,
         local_cwd,
@@ -32,18 +33,21 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, text: String)
         ..
     } = ctx;
     if state.pending_op_holds_prompts() {
-        state.session.queued_launch_prompts.push(text);
+        state.session.queued_launch_prompts.push(prompt);
         state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
     } else if let Some(active) = ctx.active.as_ref() {
-        if let Err(error) = active.live.submit(text.clone()).await {
-            state.composer.editor.set_text(text);
+        let submitted = prompt
+            .clone()
+            .submit(&active.live, store, active.logical_session_id);
+        if let Err(error) = submitted.await {
+            state.composer.editor.set_text(prompt.into_text());
             state.set_toast(
                 t!(app::PROMPT_ERROR, error = error).into_owned(),
                 ToastKind::Error,
             );
         }
-    } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(text.clone())) {
-        state.composer.editor.set_text(text);
+    } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(prompt.clone())) {
+        state.composer.editor.set_text(prompt.into_text());
         open_connect(store, bg_tx, state, false);
         state.set_toast(t!(app::CONNECT_HARNESS_FIRST).into_owned(), ToastKind::Info);
     }

@@ -2,8 +2,9 @@ use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
-use crate::orchestration::delegated::open_delegated_connection;
+use crate::orchestration::delegated::open_connection_with_control;
 use crate::orchestration::policy::DelegationChannel;
+use crate::research::ResearchSeat;
 use crate::session::Session;
 use acpc_protocol::orchestration::Tier;
 
@@ -33,6 +34,7 @@ pub(crate) struct ChildOpenRequest<'a> {
     pub effort: Option<&'a str>,
     pub projection_id: String,
     pub tier: Tier,
+    pub research_seat: Option<ResearchSeat>,
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
@@ -49,6 +51,7 @@ impl ChildSession {
             effort,
             projection_id,
             tier,
+            research_seat,
             worker_name,
             spawn_seq,
             parent_scope,
@@ -57,15 +60,22 @@ impl ChildSession {
         } = request;
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let (connection, mut delegation) =
-            open_delegated_connection(&harness, &config.local_cwd, &config.active, tier, true)
-                .await?;
-        if let Some(brief) =
-            crate::orchestration::session_brief::session_context_brief(config).await
+        let control = control_with_seat(research_seat);
+        let (connection, mut delegation) = open_connection_with_control(
+            control.clone(),
+            &harness,
+            &config.local_cwd,
+            &config.active,
+            tier,
+            true,
+        )
+        .await?;
+        if !control.shared().checks_citations()
+            && let Some(brief) =
+                crate::orchestration::session_brief::session_context_brief(config).await
         {
             append_session_brief(&mut delegation, &brief);
         }
-        let control = delegation.control();
         let native_resumed = native_resume_session_id.is_some();
         let resume_context_injected = !native_resumed
             && recovery_context.is_some()
@@ -92,7 +102,7 @@ impl ChildSession {
                     return Err(error);
                 }
             };
-        let fallback_enabled = tier != Tier::Worker
+        let fallback_enabled = control.shared().offers_tools(tier)
             && native
                 .delegation
                 .as_ref()
@@ -163,6 +173,14 @@ impl ChildSession {
         }
         self.control.shutdown_children().await;
     }
+}
+
+fn control_with_seat(seat: Option<ResearchSeat>) -> SubagentControl {
+    let control = SubagentControl::new();
+    if let Some(seat) = seat {
+        control.shared().take_research_seat(seat);
+    }
+    control
 }
 
 fn append_session_brief(

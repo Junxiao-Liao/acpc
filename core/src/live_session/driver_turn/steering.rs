@@ -20,7 +20,7 @@ impl<'a> SteeringFlow<'a> {
         }
     }
 
-    pub(super) async fn new_input(
+    async fn new_input(
         &mut self,
         turn: &crate::turn_queue::QueuedTurn,
         steering_supported: bool,
@@ -32,7 +32,7 @@ impl<'a> SteeringFlow<'a> {
         if steering_supported {
             return self.forward_waiting().await;
         }
-        if self.queue.waiting_front().await.is_none() {
+        if self.queue.waiting_texts().await.is_empty() {
             return Ok(());
         }
         if self.queue.cancel_active(turn.id).await? {
@@ -41,7 +41,19 @@ impl<'a> SteeringFlow<'a> {
         Ok(())
     }
 
-    pub(super) async fn accepted(
+    async fn follow(
+        &mut self,
+        turn: &crate::turn_queue::QueuedTurn,
+        outcome: SteerOutcome,
+    ) -> anyhow::Result<()> {
+        match outcome {
+            SteerOutcome::Accepted(text) => self.accepted(turn, &text).await,
+            SteerOutcome::Idle(_text) => Ok(()),
+            SteerOutcome::Rejected(_text) => self.rejected(turn).await,
+        }
+    }
+
+    async fn accepted(
         &mut self,
         turn: &crate::turn_queue::QueuedTurn,
         text: &str,
@@ -54,10 +66,7 @@ impl<'a> SteeringFlow<'a> {
         self.forward_waiting().await
     }
 
-    pub(super) async fn rejected(
-        &mut self,
-        turn: &crate::turn_queue::QueuedTurn,
-    ) -> anyhow::Result<()> {
+    async fn rejected(&mut self, turn: &crate::turn_queue::QueuedTurn) -> anyhow::Result<()> {
         if !self.interrupting
             && !turn.cancellation.is_cancelled()
             && self.queue.cancel_active(turn.id).await?
@@ -97,9 +106,25 @@ pub(super) struct TurnWaitContext<'a> {
     pub(super) input: &'a DriverInput,
     pub(super) turn: &'a crate::turn_queue::QueuedTurn,
     pub(super) prompt_cancellation: tokio_util::sync::CancellationToken,
-    pub(super) steering_supported: bool,
-    pub(super) steer_outcome_rx: mpsc::UnboundedReceiver<SteerOutcome>,
-    pub(super) steering: SteeringFlow<'a>,
+    pub(super) steering: Option<TurnSteering<'a>>,
+}
+
+pub(super) struct TurnSteering<'a> {
+    pub(super) supported: bool,
+    pub(super) outcomes: mpsc::UnboundedReceiver<SteerOutcome>,
+    pub(super) flow: SteeringFlow<'a>,
+}
+
+impl TurnSteering<'_> {
+    async fn next_outcome(steering: &mut Option<Self>) -> SteerOutcome {
+        if let Some(steering) = steering
+            && steering.supported
+            && let Some(outcome) = steering.outcomes.recv().await
+        {
+            return outcome;
+        }
+        std::future::pending().await
+    }
 }
 
 pub(super) async fn wait_orchestrated<F>(
@@ -115,7 +140,7 @@ where
     .await
 }
 
-pub(super) async fn wait_solo<F>(
+pub(super) async fn wait_for_outcome<F>(
     prompt: std::pin::Pin<&mut F>,
     context: TurnWaitContext<'_>,
 ) -> anyhow::Result<TurnOutcome>
@@ -154,7 +179,7 @@ where
         WriterFailed(String),
         WriterRecovered,
         NewInput,
-        Steering(Option<SteerOutcome>),
+        Steering(SteerOutcome),
     }
     loop {
         let selected = tokio::select! {
@@ -171,7 +196,7 @@ where
             }
             result = &mut run => Wait::Completed(result),
             _ = context.input.shared.notify.notified() => Wait::NewInput,
-            outcome = context.steer_outcome_rx.recv(), if context.steering_supported => Wait::Steering(outcome),
+            outcome = TurnSteering::next_outcome(&mut context.steering) => Wait::Steering(outcome),
         };
         match selected {
             Wait::Completed(result) => break map_outcome(result),
@@ -186,19 +211,18 @@ where
             }
             Wait::WriterRecovered => {}
             Wait::NewInput => {
-                context
-                    .steering
-                    .new_input(context.turn, context.steering_supported, orchestrated)
-                    .await?;
+                if let Some(steering) = &mut context.steering {
+                    steering
+                        .flow
+                        .new_input(context.turn, steering.supported, orchestrated)
+                        .await?;
+                }
             }
-            Wait::Steering(Some(SteerOutcome::Accepted(text))) => {
-                context.steering.accepted(context.turn, &text).await?;
+            Wait::Steering(outcome) => {
+                if let Some(steering) = &mut context.steering {
+                    steering.flow.follow(context.turn, outcome).await?;
+                }
             }
-            Wait::Steering(Some(SteerOutcome::Idle(_text))) => {}
-            Wait::Steering(Some(SteerOutcome::Rejected(_text))) => {
-                context.steering.rejected(context.turn).await?;
-            }
-            Wait::Steering(None) => {}
         }
     }
 }

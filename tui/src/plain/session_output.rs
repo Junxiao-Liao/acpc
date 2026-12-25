@@ -1,6 +1,7 @@
 use std::io;
 
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::research::prompt_with_reports;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
@@ -19,6 +20,7 @@ pub(crate) async fn prompt(
     mut display_update: impl FnMut(Value) -> io::Result<()>,
     broker: Option<&DecisionBroker>,
 ) -> anyhow::Result<()> {
+    let told = prompt_with_reports(store, logical_session_id, None, text).await;
     store
         .append(
             logical_session_id,
@@ -27,6 +29,7 @@ pub(crate) async fn prompt(
                 turn_id: None,
                 source_turn_id: None,
                 steered: false,
+                research: None,
             },
         )
         .await?;
@@ -35,7 +38,7 @@ pub(crate) async fn prompt(
         crate::orchestration_output::spawn_posture_supervisor(broker, cancellation.clone())
     });
     let outcome = Box::pin(session.prompt_controlled(
-        text,
+        &told,
         broker,
         cancellation,
         async |update| -> anyhow::Result<()> {

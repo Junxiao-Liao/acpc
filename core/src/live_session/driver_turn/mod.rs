@@ -15,17 +15,19 @@ use crate::driver_error::DriverError;
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
+use crate::research::prompt_with_reports;
 use crate::session::{PromptSteering, Session, SteerOutcome};
-use crate::turn_queue::{TurnOutcome, TurnQueue};
+use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
 mod errors;
 mod mode;
 mod orchestrated;
+mod research;
 mod solo;
 mod steering;
 
 pub(super) use mode::follow_lead_update;
-use steering::{SteeringFlow, TurnWaitContext, wait_orchestrated, wait_solo};
+use steering::{SteeringFlow, TurnSteering, TurnWaitContext, wait_for_outcome, wait_orchestrated};
 
 pub(super) struct OrchestrationPlan {
     registry: Registry,
@@ -67,34 +69,18 @@ pub(super) async fn orchestration_plan(
 pub(super) async fn execute_turn(
     session: &mut Session,
     input: &DriverInput,
-    turn: crate::turn_queue::QueuedTurn,
+    turn: QueuedTurn,
     orch_session: &mut Option<OrchestrationSession>,
     last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
-    let planned = orchestration_plan(input).await;
-    let execution = match planned {
-        Err(error) => Err(error),
-        Ok(Some(plan)) => {
-            Box::pin(orchestrated::execute_orchestrated_turn(
-                session,
-                input,
-                &turn,
-                plan,
-                orch_session,
-                last_orch,
+    let execution = match &turn.research {
+        Some(request) => {
+            Box::pin(research::execute_research_turn(
+                session, input, &turn, request,
             ))
             .await
         }
-        Ok(None) => {
-            Box::pin(solo::execute_solo_turn(
-                session,
-                input,
-                &turn,
-                orch_session,
-                last_orch,
-            ))
-            .await
-        }
+        None => execute_lead_turn(session, input, &turn, orch_session, last_orch).await,
     };
 
     let (outcome, error) = match execution {
@@ -113,7 +99,7 @@ pub(super) async fn execute_turn(
         mode::apply_deferred_mode(session, input).await;
     }
     *input.shared.controls.write().await = session.controls().clone();
-    if outcome != TurnOutcome::Finished {
+    if outcome != TurnOutcome::Finished && turn.research.is_none() {
         if let Some(orchestration) = mem::take(orch_session) {
             orchestration.shutdown().await;
         }
@@ -125,5 +111,49 @@ pub(super) async fn execute_turn(
         Err(error)
     } else {
         Ok(())
+    }
+}
+
+async fn execute_lead_turn(
+    session: &mut Session,
+    input: &DriverInput,
+    turn: &QueuedTurn,
+    orch_session: &mut Option<OrchestrationSession>,
+    last_orch: &mut Option<ActiveOrchestration>,
+) -> anyhow::Result<TurnOutcome> {
+    let plan = orchestration_plan(input).await?;
+    let text = prompt_with_reports(
+        &input.store,
+        input.logical_session_id,
+        Some(turn.id),
+        &turn.text,
+    )
+    .await;
+    let turn = QueuedTurn {
+        text,
+        ..turn.clone()
+    };
+    match plan {
+        Some(plan) => {
+            Box::pin(orchestrated::execute_orchestrated_turn(
+                session,
+                input,
+                &turn,
+                plan,
+                orch_session,
+                last_orch,
+            ))
+            .await
+        }
+        None => {
+            Box::pin(solo::execute_solo_turn(
+                session,
+                input,
+                &turn,
+                orch_session,
+                last_orch,
+            ))
+            .await
+        }
     }
 }

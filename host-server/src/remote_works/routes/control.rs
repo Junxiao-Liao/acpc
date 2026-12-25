@@ -100,12 +100,7 @@ pub(super) async fn set_mode(
     }
     let summary = auth.remote_works.summary(&owner, id).await?;
     let hosted = summary.origin == acpc_protocol::remote_work::RemoteWorkOrigin::Hosted;
-    if !hosted
-        && !summary
-            .bridge_capabilities
-            .iter()
-            .any(|cap| cap == "set_mode")
-    {
+    if !hosted && !summary.offers("set_mode") {
         return Err(ApiError(
             StatusCode::NOT_IMPLEMENTED,
             REMOTE_PEER_NO_MODE_CONTROL,

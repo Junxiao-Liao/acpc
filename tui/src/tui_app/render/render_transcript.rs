@@ -9,6 +9,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
+use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
 use crate::tui_app::state::{RenderMetrics, TranscriptCache, TranscriptItem, TuiState};
 use crate::tui_app::theme::{active_theme, text_faint_color};
@@ -174,6 +175,9 @@ fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_area: Rect) 
     if let Some(session_id) = &line.worker_session {
         hit_map.push_target(row_area, HitTarget::WorkerInspector(session_id.clone()));
     }
+    if let Some(turn_id) = line.research {
+        hit_map.push_target(row_area, HitTarget::Research(turn_id));
+    }
     if let Some(block_idx) = line.copy_block
         && let Some((copy_span, leading_spans)) = line.line.spans.split_last()
     {
@@ -219,19 +223,25 @@ fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tran
         || cache.shows_actors != state.session.orchestration.is_some()
     {
         refresh_transcript_cache(state, wrap_width, cache);
-    } else if cache.running_worker_times != running_worker_times(state) {
+    } else if cache.running_times != running_times(state) {
         compose_cached_items(state, wrap_width, cache);
     }
 }
 
-fn running_worker_times(state: &TuiState) -> Vec<String> {
-    state
+fn running_times(state: &TuiState) -> Vec<String> {
+    let workers = state
         .streaming
         .workers
         .values()
         .filter(|worker| !worker.status.terminal())
-        .map(WorkerNode::elapsed_label)
-        .collect()
+        .map(WorkerNode::elapsed_label);
+    let research = state
+        .streaming
+        .research_runs
+        .values()
+        .filter(|run| run.end.is_none())
+        .filter_map(ResearchRun::time_label);
+    workers.chain(research).collect()
 }
 
 pub(super) fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usize, usize) {
@@ -304,7 +314,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
 }
 
 fn compose_cached_items(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
-    cache.running_worker_times = running_worker_times(state);
+    cache.running_times = running_times(state);
     (cache.lines, cache.code_blocks) =
         compose_transcript(state, wrap_width, &cache.item_lines, &cache.item_blocks);
 }

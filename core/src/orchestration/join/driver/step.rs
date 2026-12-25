@@ -3,6 +3,35 @@ use super::{
     PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
 
+pub(crate) async fn runtime_orchestration(
+    config: OrchestrationConfig<'_>,
+    logical_session_id: &str,
+    slots: AgentSlots,
+) -> RuntimeOrchestration {
+    let settings = config.store.load_settings().await.ok();
+    if let Some(settings) = &settings {
+        slots.set_limits(settings.concurrency_limits.clone());
+    }
+    let delegation_timeout_secs = settings
+        .map_or_else(
+            crate::registry::default_delegation_timeout_secs,
+            |settings| settings.delegation_timeout_secs,
+        )
+        .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
+    RuntimeOrchestration {
+        registry: config.registry.clone(),
+        store: config.store.clone(),
+        local_cwd: config.local_cwd.to_path_buf(),
+        logical_session_id: logical_session_id.to_owned(),
+        active: config.active.clone(),
+        delegation_timeout_secs,
+        approval_mode: config.approval_mode.map(str::to_owned),
+        root_scope: logical_session_id.to_owned(),
+        slots,
+        research: None,
+    }
+}
+
 impl OrchestrationSession {
     pub(super) async fn prepare_root(
         &mut self,
@@ -17,27 +46,7 @@ impl OrchestrationSession {
             .slots
             .get_or_insert_with(|| AgentSlots::start(config.store.clone()))
             .clone();
-        let settings = config.store.load_settings().await.ok();
-        if let Some(settings) = &settings {
-            slots.set_limits(settings.concurrency_limits.clone());
-        }
-        let delegation_timeout_secs = settings
-            .map_or_else(
-                crate::registry::default_delegation_timeout_secs,
-                |settings| settings.delegation_timeout_secs,
-            )
-            .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
-        let runtime = RuntimeOrchestration {
-            registry: config.registry.clone(),
-            store: config.store.clone(),
-            local_cwd: config.local_cwd.to_path_buf(),
-            logical_session_id: root_scope.to_owned(),
-            active: config.active.clone(),
-            delegation_timeout_secs,
-            approval_mode: config.approval_mode.map(str::to_owned),
-            root_scope: root_scope.to_owned(),
-            slots,
-        };
+        let runtime = runtime_orchestration(config, root_scope, slots).await;
         if let Some(delegation) = lead.delegation.as_mut() {
             delegation.delegation_policy = config.active.delegation_policy;
         }

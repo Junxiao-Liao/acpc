@@ -1,6 +1,6 @@
 use super::{
     ActiveOrchestration, DriverInput, Event, OrchestrationSession, Session, SteeringFlow,
-    TurnOutcome, TurnWaitContext, follow_lead_update, mem, mpsc, wait_solo,
+    TurnOutcome, TurnSteering, TurnWaitContext, follow_lead_update, mem, mpsc, wait_for_outcome,
 };
 
 pub(super) async fn execute_solo_turn(
@@ -45,9 +45,11 @@ pub(super) async fn execute_solo_turn(
         input,
         turn,
         prompt_cancellation,
-        steering_supported,
-        steer_outcome_rx,
-        steering: SteeringFlow::new(&input.queue, steer_request_tx),
+        steering: Some(TurnSteering {
+            supported: steering_supported,
+            outcomes: steer_outcome_rx,
+            flow: SteeringFlow::new(&input.queue, steer_request_tx),
+        }),
     };
-    wait_solo(prompt, context).await
+    wait_for_outcome(prompt, context).await
 }

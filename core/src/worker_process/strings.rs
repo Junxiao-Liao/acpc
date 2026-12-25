@@ -7,3 +7,4 @@ pub(super) const MALFORMED_DELEGATE_JSON: &str = "worker_process.malformed_deleg
 pub(super) const DELEGATE_JSON_SHAPE: &str = "worker_process.delegate_json_shape";
 pub(super) const DELEGATE_ACTION_INVALID: &str = "worker_process.delegate_action_invalid";
 pub(super) const MALFORMED_REVIEW_JSON: &str = "worker_process.malformed_review_json";
+pub(super) const MALFORMED_RESEARCH_JSON: &str = "worker_process.malformed_research_json";

@@ -240,7 +240,7 @@ impl LocalEventStore {
         Ok(nearest.unwrap_or(1))
     }
 
-    async fn fold_range<T>(
+    pub(crate) async fn fold_range<T>(
         &self,
         logical_session_id: Uuid,
         after_seq: i64,

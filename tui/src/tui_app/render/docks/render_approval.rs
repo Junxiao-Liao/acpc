@@ -234,7 +234,7 @@ fn button_rows(
             text_muted_style()
         };
         Button {
-            text: format!(" {} ", choice_label(decision, interaction.has_focus)),
+            text: format!(" {} ", choice_label(card, decision, interaction.has_focus)),
             style,
             choice: Some(index),
         }
@@ -291,9 +291,16 @@ pub(crate) fn approval_choices(card: &PermissionCard) -> Vec<PermissionDecision>
     .collect()
 }
 
-fn choice_label(decision: PermissionDecision, has_focus: bool) -> Cow<'static, str> {
+fn choice_label(
+    card: &PermissionCard,
+    decision: PermissionDecision,
+    has_focus: bool,
+) -> Cow<'static, str> {
     match decision {
         PermissionDecision::Approve => t!(approvals::ALLOW_ONCE),
+        PermissionDecision::AlwaysThisSession if card.web_for_research => {
+            t!(approvals::WEB_FOR_RESEARCH)
+        }
         PermissionDecision::AlwaysThisSession => t!(approvals::ALWAYS),
         PermissionDecision::Deny => t!(approvals::DENY),
         PermissionDecision::Cancel if has_focus => t!(approvals::CANCEL_WITH_KEY),

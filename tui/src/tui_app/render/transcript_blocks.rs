@@ -47,7 +47,7 @@ pub(crate) fn wrap_block(
             });
             (lines, Vec::new())
         }
-        TranscriptItem::WorkerAnchor(_) => (Vec::new(), Vec::new()),
+        TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::System(text) => (system_lines(text, wrap_width), Vec::new()),
     }
 }

@@ -1,0 +1,12 @@
+[tool]
+name = "set_plan"
+description = "Set the questions of this research run. Replaces the whole plan; the user sees it."
+
+[params.questions]
+description = "All questions in reading order."
+
+[params.text]
+description = "One question that can be answered from sources."
+
+[params.state]
+description = "open, answered, or unanswered when no source answers it."

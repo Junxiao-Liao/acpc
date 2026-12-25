@@ -2,17 +2,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
 use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::admission::{Admission, Shared};
 use super::strings::{
-    ACTION_MODE, ACTION_MODEL, ACTION_THOUGHT_LEVEL, MODE_ID_EMPTY, SESSION_ACTIVE_OR_QUEUED,
-    SESSION_CANNOT_ACCEPT_PROMPTS, SESSION_CANNOT_CHANGE_ACTION, SESSION_CANNOT_SWITCH,
-    SESSION_CLOSED_DURING_ACTION_UPDATE, SESSION_CLOSED_DURING_SWITCH, SESSION_NOT_LOCAL,
+    ACTION_MODE, ACTION_MODEL, ACTION_THOUGHT_LEVEL, MODE_ID_EMPTY, RESEARCH_NEEDS_LOCAL_SESSION,
+    SESSION_ACTIVE_OR_QUEUED, SESSION_CANNOT_ACCEPT_PROMPTS, SESSION_CANNOT_CHANGE_ACTION,
+    SESSION_CANNOT_SWITCH, SESSION_CLOSED_DURING_ACTION_UPDATE, SESSION_CLOSED_DURING_SWITCH,
+    SESSION_NOT_LOCAL,
 };
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
@@ -23,22 +25,6 @@ use crate::local_events::{LocalEventStore, SessionLease};
 use crate::registry::{ActiveOrchestration, Registry, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
-
-pub(crate) struct Admission {
-    pub closed: bool,
-    pub switching: bool,
-}
-
-#[derive(Clone)]
-pub(crate) struct Shared {
-    pub admission: Arc<Mutex<Admission>>,
-    pub notify: Arc<Notify>,
-    pub cancellation: CancellationToken,
-    pub controls: Arc<RwLock<SessionControls>>,
-    pub desired_mode: Arc<Mutex<Option<String>>>,
-    pub desired_mode_pending: Arc<Mutex<bool>>,
-    pub failure: Arc<Mutex<Option<String>>>,
-}
 
 struct Inner {
     queue: TurnQueue,
@@ -205,6 +191,26 @@ impl LiveSession {
     }
 
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
+        self.submit_prompt(text, None).await
+    }
+
+    pub async fn submit_prompt(
+        &self,
+        text: String,
+        research: Option<ResearchRequest>,
+    ) -> anyhow::Result<Uuid> {
+        anyhow::ensure!(
+            research.is_none() || self.inner.switch_requests.is_some(),
+            t!(RESEARCH_NEEDS_LOCAL_SESSION).to_string()
+        );
+        self.admit(self.inner.queue.submit_prompt(text, research))
+            .await
+    }
+
+    async fn admit(
+        &self,
+        submission: impl Future<Output = anyhow::Result<Uuid>>,
+    ) -> anyhow::Result<Uuid> {
         let mut admission = self.inner.shared.admission.lock().await;
         if self.inner.shared.cancellation.is_cancelled() || self.driver_finished().await {
             admission.closed = true;
@@ -214,7 +220,7 @@ impl LiveSession {
             !admission.closed && !admission.switching,
             t!(SESSION_CANNOT_ACCEPT_PROMPTS).to_string()
         );
-        let id = self.inner.queue.submit(text).await?;
+        let id = submission.await?;
         drop(admission);
         self.inner.shared.notify.notify_one();
         Ok(id)

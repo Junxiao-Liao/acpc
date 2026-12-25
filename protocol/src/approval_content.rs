@@ -64,6 +64,10 @@ impl ApprovalContent {
                         .as_ref()
                         .is_none_or(|action| heading.to_lowercase().contains(action.as_str()))
             }
+            Self::Arguments {
+                tool: None,
+                arguments,
+            } => arguments.omitted_characters == 0 && mentions_every_value(heading, arguments),
             _ => false,
         }
     }
@@ -142,6 +146,15 @@ pub fn mentions_path(text: &str, path: &str) -> bool {
             let before = text[..start].chars().next_back();
             let after = text[start + path.len()..].chars().next();
             !before.into_iter().chain(after).any(belongs_to_a_path)
+        })
+}
+
+fn mentions_every_value(heading: &str, arguments: &ApprovalText) -> bool {
+    let mut lines = arguments.text.lines().peekable();
+    lines.peek().is_some()
+        && lines.all(|line| {
+            line.split_once(": ")
+                .is_some_and(|(_, value)| mentions_path(heading, value.trim()))
         })
 }
 

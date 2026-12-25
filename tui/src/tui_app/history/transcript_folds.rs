@@ -4,6 +4,7 @@ use ratatui::text::Span;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::research_card::research_card;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 use crate::tui_app::theme::{accent_style, text_muted_color, text_muted_style};
@@ -34,6 +35,10 @@ pub(crate) fn append_transcript_items(
         match group {
             [TranscriptItem::WorkerAnchor(_), ..] => {
                 append_worker_anchors(lines, state, group, wrap_width);
+            }
+            [TranscriptItem::Research(turn_id), ..] => {
+                let card = research_card(state, *turn_id, wrap_width);
+                append_block(lines, code_blocks, &card.lines, &card.code_blocks);
             }
             [TranscriptItem::Thought { .. }, ..] if !full_detail => {
                 let key = range.start;

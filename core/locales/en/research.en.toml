@@ -1,0 +1,11 @@
+_version = 1
+
+"research.no_citation_checked" = "No citation was checked."
+"research.no_citation" = "This report cites no source."
+"research.not_checked_mark" = "? not checked against its source"
+"research.not_supported_mark" = "! not supported by its source"
+"research.quote_not_in_passage" = "The quoted words are not in the saved passage."
+"research.sources_heading" = "Sources"
+"research.no_page_read" = "No web page was read."
+"research.run_failed" = "The research could not be finished."
+"research.no_earlier_run" = "There is no earlier research in this conversation."

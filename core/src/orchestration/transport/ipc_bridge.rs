@@ -16,10 +16,10 @@ use crate::orchestration::control::{ControlShared, WorkerInvocation};
 #[cfg(unix)]
 use crate::orchestration::temp_artifacts::socket_artifact_directories;
 use crate::orchestration::temp_artifacts::{SOCKET_DIRECTORY_PREFIX, write_pid_marker};
-use crate::orchestration::tool_definitions::delegation_tool_definitions;
 
 pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
 pub(crate) const TOKEN_ENV: &str = "ACPC_SUBAGENT_TOKEN";
+const DESCRIBE_SERVER: &str = "describe_server";
 const DESCRIBE_TOOLS: &str = "describe_tools";
 const MAX_REQUEST_BYTES: usize = 256 * 1024;
 
@@ -58,11 +58,18 @@ pub(crate) async fn invoke_once(
     send_request(endpoint, invocation_request(invocation)?).await
 }
 
+pub(crate) async fn describe_server(endpoint: &str) -> anyhow::Result<String> {
+    send_request(endpoint, action_request(DESCRIBE_SERVER)).await
+}
+
 pub(crate) async fn describe_tools(endpoint: &str) -> anyhow::Result<Value> {
-    let request = Map::from_iter([("action".to_owned(), json!(DESCRIBE_TOOLS))]);
     Ok(serde_json::from_str(
-        &send_request(endpoint, request).await?,
+        &send_request(endpoint, action_request(DESCRIBE_TOOLS)).await?,
     )?)
+}
+
+fn action_request(action: &str) -> Map<String, Value> {
+    Map::from_iter([("action".to_owned(), json!(action))])
 }
 
 fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<String, Value>> {
@@ -79,6 +86,7 @@ fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<Strin
             json!({"ticket": ticket, "response": response}),
         ),
         WorkerInvocation::Cancel { handle } => ("cancel", json!({ "handle": handle })),
+        WorkerInvocation::Research(operation) => (operation.action(), json!(operation)),
     };
     let mut request: Map<String, Value> = serde_json::from_value(arguments)?;
     request.insert("action".to_owned(), json!(action));
@@ -147,10 +155,13 @@ async fn handle_request(shared: &Arc<ControlShared>, request: Value) -> Result<S
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    if action == DESCRIBE_TOOLS {
-        return delegation_tool_definitions(&shared.offered_candidates())
-            .map(|definitions| definitions.to_string())
-            .map_err(|error| format!("{error:#}"));
+    let description = match action.as_str() {
+        DESCRIBE_SERVER => Some(shared.server_instructions()),
+        DESCRIBE_TOOLS => Some(shared.tool_definitions().map(|tools| tools.to_string())),
+        _ => None,
+    };
+    if let Some(description) = description {
+        return description.map_err(|error| format!("{error:#}"));
     }
     let mut arguments = request.as_object().cloned().unwrap_or_default();
     arguments.remove("token");

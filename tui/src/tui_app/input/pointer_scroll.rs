@@ -8,7 +8,9 @@ pub(super) fn scroll_zone_by(
     delta: isize,
     metrics: &RenderMetrics,
 ) {
-    let max_scroll = metrics.hit_map.scrollbar_for_zone(zone).map_or_else(
+    let scrollbar = metrics.hit_map.scrollbar_for_zone(zone);
+    let shown_offset = scrollbar.map(|scrollbar| scrollbar.offset);
+    let max_scroll = scrollbar.map_or_else(
         || match zone {
             ScrollZone::Transcript => metrics
                 .total_lines
@@ -68,6 +70,10 @@ pub(super) fn scroll_zone_by(
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = apply(picker.scroll);
             }
+            Some(Overlay::Research(view)) => {
+                view.scroll = apply(shown_offset.unwrap_or(view.scroll));
+                view.follows_selection = false;
+            }
             _ => {}
         },
     }
@@ -114,6 +120,10 @@ pub(super) fn set_zone_scroll(
             }
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = clamped;
+            }
+            Some(Overlay::Research(view)) => {
+                view.scroll = clamped;
+                view.follows_selection = false;
             }
             _ => {}
         },

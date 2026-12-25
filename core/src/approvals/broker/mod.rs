@@ -30,6 +30,7 @@ pub struct DecisionBroker {
     pub(crate) logical_session_id: Uuid,
     pub(crate) scope: Uuid,
     pub(crate) origin: Option<String>,
+    pub(crate) research_run: Option<Uuid>,
     pub(crate) review_router: Option<Arc<dyn DecisionReviewRouter>>,
     pub(crate) state: Arc<Mutex<DecisionState>>,
     pub(crate) notifications: broadcast::Sender<SessionEvent>,
@@ -46,6 +47,7 @@ impl DecisionBroker {
             logical_session_id: session_id,
             scope: session_id,
             origin: None,
+            research_run: None,
             review_router: None,
             state: Arc::new(Mutex::new(DecisionState {
                 pending: BTreeMap::new(),
@@ -87,6 +89,14 @@ impl DecisionBroker {
         Self {
             origin: Some(origin.into()),
             ..scoped
+        }
+    }
+
+    pub(crate) fn for_research(self, run: Uuid) -> Self {
+        let research_run = self.posture.is_none().then_some(run);
+        Self {
+            research_run,
+            ..self
         }
     }
 
