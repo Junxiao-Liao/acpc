@@ -29,7 +29,6 @@ pub mod turn_queue;
 pub mod workspace_files;
 
 mod native_connection;
-mod stdio;
 
 pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
@@ -53,6 +52,8 @@ pub use registry::{
     validate_profile_name,
 };
 pub use session::Session;
-pub use stdio::connect_process;
+pub use session_recovery::{
+    LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
+};
 pub use tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, clear_placeholder_default_model};
-pub use transport::connect;
+pub use transport::{connect, connect_process};

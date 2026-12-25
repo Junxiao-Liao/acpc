@@ -8,7 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::fake_acp_session::dispatch;
-use crate::fake_acp_spec::{Scenario, Step};
+use crate::fake_acp_spec::{SaveOnStop, Scenario, Step};
 use crate::fake_acp_steps::write_stderr_line;
 
 pub struct StepContext {
@@ -344,7 +344,12 @@ pub async fn run(scenario: Scenario) {
     loop {
         line.clear();
         match reader.read_line(&mut line).await {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => {
+                if let Some(save) = shared.scenario.save_on_stop.as_ref() {
+                    save_before_exit(save).await;
+                }
+                return;
+            }
             Ok(_) => {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
@@ -379,6 +384,14 @@ async fn run_startup_step(step: Step) {
         }
         _ => {}
     }
+}
+
+async fn save_before_exit(save: &SaveOnStop) {
+    if save.needs_termination_signal {
+        crate::process_control::termination_signal().await;
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(save.save_ms)).await;
+    let _ = std::fs::write(&save.file, "saved");
 }
 
 #[cfg(unix)]

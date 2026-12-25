@@ -6,7 +6,12 @@ use tokio::task::JoinHandle;
 
 use crate::diagnostics::StderrCapture;
 use crate::registry::Harness;
-use crate::stdio::connect_stdio;
+use stdio::connect_stdio;
+
+pub use stdio::connect_process;
+
+mod process_tree;
+mod stdio;
 
 pub(crate) const CHANNEL_CAPACITY: usize = 64;
 pub(crate) const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;

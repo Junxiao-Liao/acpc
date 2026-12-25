@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use anyhow::Context;
 use futures_util::{SinkExt, StreamExt};
@@ -11,8 +12,11 @@ use serde_json::Value;
 use tokio::io::AsyncReadExt;
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
+use tokio::time::timeout;
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
+use super::process_tree::{own_process_tree, request_termination};
+use super::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::driver_error::DriverError;
 use crate::strings::stdio::{
@@ -20,7 +24,9 @@ use crate::strings::stdio::{
     PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED, STDERR_CAPTURE_TIMED_OUT,
     STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE, WRITE_INPUT_FAILED,
 };
-use crate::transport::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
+
+const CLOSED_INPUT_GRACE: Duration = Duration::from_millis(500);
+const TERMINATION_GRACE: Duration = Duration::from_millis(1500);
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
     "ACPC_BRIDGE_TOKEN",
@@ -57,7 +63,7 @@ pub fn connect_process(
     let command_label = format!("{program:?}", program = process.as_std().get_program());
     let mut wrapped = CommandWrap::from(process);
     wrapped.wrap(KillOnDrop);
-    apply_process_tree_wrappers(&mut wrapped);
+    own_process_tree(&mut wrapped);
     let mut child = wrapped.spawn().context(t!(SPAWN_FAILED).to_string())?;
     let stdin = child
         .stdin()
@@ -97,25 +103,6 @@ pub fn connect_process(
         shutdown,
     })
 }
-
-#[cfg(unix)]
-fn apply_process_tree_wrappers(wrapped: &mut CommandWrap) {
-    use process_wrap::tokio::ProcessGroup;
-
-    wrapped.wrap(ProcessGroup::leader());
-}
-
-#[cfg(windows)]
-fn apply_process_tree_wrappers(wrapped: &mut CommandWrap) {
-    use process_wrap::tokio::{CreationFlags, JobObject};
-    use windows::Win32::System::Threading::CREATE_NO_WINDOW;
-
-    wrapped.wrap(CreationFlags(CREATE_NO_WINDOW));
-    wrapped.wrap(JobObject);
-}
-
-#[cfg(not(any(unix, windows)))]
-fn apply_process_tree_wrappers(_wrapped: &mut CommandWrap) {}
 
 async fn drain_stderr(stderr: ChildStderr, capture: StderrCapture) {
     let mut reader = tokio::io::BufReader::new(stderr);
@@ -185,7 +172,7 @@ async fn supervise_process(parts: Supervision) {
     let Supervision {
         mut child,
         stdin,
-        stdout,
+        mut stdout,
         outgoing,
         incoming,
         stderr_capture,
@@ -193,7 +180,7 @@ async fn supervise_process(parts: Supervision) {
         drain,
     } = parts;
     let end = {
-        let reader = read_frames(stdout, &incoming, &stderr_capture);
+        let reader = read_frames(&mut stdout, &incoming, &stderr_capture);
         let writer = write_frames(stdin, outgoing);
         tokio::pin!(reader, writer);
         tokio::select! {
@@ -207,6 +194,9 @@ async fn supervise_process(parts: Supervision) {
     let end_error = end.into_error();
     let exited_before_kill = child.try_wait().ok().flatten();
     let process_exited_before_kill = exited_before_kill.is_some();
+    if !failed && !output_closed && !process_exited_before_kill {
+        wait_for_voluntary_exit(child.as_mut(), &mut stdout).await;
+    }
     let _ = child.start_kill();
     let status = child.wait().await.ok();
     let spontaneous_status = if output_closed || failed {
@@ -241,10 +231,7 @@ async fn supervise_process(parts: Supervision) {
     if let Some(error) = terminal {
         let _ = incoming.try_send(Err(error));
     }
-    if tokio::time::timeout(std::time::Duration::from_secs(2), drain)
-        .await
-        .is_err()
-    {
+    if timeout(Duration::from_secs(2), drain).await.is_err() {
         stderr_capture.push_line(&t!(STDERR_CAPTURE_TIMED_OUT));
     }
     let exited_with_error = exit_code.is_some_and(|code| code != 0);
@@ -263,6 +250,22 @@ async fn supervise_process(parts: Supervision) {
                 "stderr_tail": tail,
             })),
         );
+    }
+}
+
+async fn wait_for_voluntary_exit(child: &mut dyn ChildWrapper, stdout: &mut ChildStdout) {
+    let exit = async {
+        if timeout(CLOSED_INPUT_GRACE, child.wait()).await.is_err() && request_termination(child) {
+            let _ = timeout(TERMINATION_GRACE, child.wait()).await;
+        }
+    };
+    let discard_output = async {
+        let _ = tokio::io::copy(stdout, &mut tokio::io::sink()).await;
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        () = exit => {}
+        () = discard_output => {}
     }
 }
 
@@ -296,7 +299,7 @@ async fn write_frames(
 }
 
 async fn read_frames(
-    stdout: ChildStdout,
+    stdout: &mut ChildStdout,
     incoming: &mpsc::Sender<anyhow::Result<Value>>,
     stderr_capture: &StderrCapture,
 ) -> anyhow::Result<()> {

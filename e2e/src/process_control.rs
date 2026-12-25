@@ -27,6 +27,23 @@ fn apply_process_tree_wrappers(wrapped: &mut CommandWrap) {
 #[cfg(not(any(unix, windows)))]
 fn apply_process_tree_wrappers(_wrapped: &mut CommandWrap) {}
 
+#[cfg(unix)]
+pub(crate) async fn termination_signal() {
+    use tokio::signal::unix::{SignalKind, signal};
+
+    match signal(SignalKind::terminate()) {
+        Ok(mut terminate) => {
+            terminate.recv().await;
+        }
+        Err(_) => std::future::pending().await,
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) async fn termination_signal() {
+    std::future::pending().await
+}
+
 fn system_for(pid: u32) -> System {
     let pid = Pid::from_u32(pid);
     let mut system = System::new();

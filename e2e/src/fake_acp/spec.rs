@@ -462,6 +462,15 @@ pub struct Scenario {
     pub steer: SteerConfig,
     pub controls: FakeControlSpec,
     pub prompt_count_file: Option<String>,
+    pub save_on_stop: Option<SaveOnStop>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SaveOnStop {
+    pub file: String,
+    pub save_ms: u64,
+    pub needs_termination_signal: bool,
 }
 
 impl Default for Scenario {
@@ -505,6 +514,7 @@ impl Default for Scenario {
             steer: SteerConfig::default(),
             controls: FakeControlSpec::default(),
             prompt_count_file: None,
+            save_on_stop: None,
         }
     }
 }
