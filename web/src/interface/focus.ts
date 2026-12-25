@@ -27,6 +27,8 @@ export function watchLastKey(): () => void {
 
 export const movedByTab = (): boolean => lastKey === 'Tab'
 
+export const usedKeyboard = (): boolean => lastKey !== ''
+
 export function useFocusOnMount<Target extends HTMLElement>(): RefObject<Target | null> {
   const target = useRef<Target>(null)
   useEffect(() => {

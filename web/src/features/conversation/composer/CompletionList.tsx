@@ -50,7 +50,7 @@ export function CompletionOption({
       ref={(element) => {
         if (selected) element?.scrollIntoView({ block: 'nearest' })
       }}
-      className="flex min-h-9 w-full items-baseline gap-3 rounded-control px-2.5 py-2 text-left aria-selected:bg-surface-hover touch:min-h-11"
+      className="flex min-h-9 w-full items-baseline gap-3 rounded-control px-2.5 py-2 text-left aria-selected:bg-surface-selected touch:min-h-11"
       onMouseMove={selected ? undefined : onPoint}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onChoose}

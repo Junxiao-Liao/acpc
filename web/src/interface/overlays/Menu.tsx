@@ -1,14 +1,22 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Check, ChevronRight, type LucideIcon } from 'lucide-react'
-import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react'
+import {
+  type FocusEventHandler,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+  useRef,
+} from 'react'
 
 import { classNames } from '../classNames'
+import { usedKeyboard } from '../focus'
 import { Icon } from '../Icon'
 import { POPUP_LABEL, POPUP_MOTION, POPUP_ROW, POPUP_SURFACE } from './popupStyles'
 
 type Placement = {
   side?: 'top' | 'bottom' | 'left' | 'right'
   align?: 'start' | 'center' | 'end'
+  wide?: boolean
 }
 
 type FocusTarget = RefObject<HTMLElement | null>
@@ -21,6 +29,7 @@ const focusWentElsewhere = (popup: HTMLElement | null): boolean => {
 function MenuPopup({
   side,
   align,
+  wide = false,
   focusAfter,
   children,
 }: Placement & { focusAfter?: FocusTarget; children: ReactNode }) {
@@ -34,6 +43,7 @@ function MenuPopup({
         align={align}
         sideOffset={6}
         collisionPadding={8}
+        collisionAvoidance={{ align: 'shift' }}
         className="z-50"
       >
         <BaseMenu.Popup
@@ -42,7 +52,8 @@ function MenuPopup({
           className={classNames(
             POPUP_SURFACE,
             POPUP_MOTION,
-            'max-h-(--available-height) min-w-52 max-w-80 overflow-y-auto p-1.5',
+            'max-h-(--available-height) min-w-52 overflow-y-auto p-1.5',
+            wide ? 'w-(--anchor-width)' : 'max-w-80',
           )}
         >
           {children}
@@ -56,13 +67,14 @@ export function Menu({
   trigger,
   side = 'bottom',
   align = 'start',
+  wide,
   focusAfter,
   children,
 }: Placement & { trigger: ReactElement; focusAfter?: FocusTarget; children: ReactNode }) {
   return (
     <BaseMenu.Root modal={false}>
       <BaseMenu.Trigger render={trigger} />
-      <MenuPopup side={side} align={align} focusAfter={focusAfter}>
+      <MenuPopup side={side} align={align} wide={wide} focusAfter={focusAfter}>
         {children}
       </MenuPopup>
     </BaseMenu.Root>
@@ -98,7 +110,6 @@ export function MenuItem({
       onClick={onSelect}
       className={classNames(
         POPUP_ROW,
-        current && 'bg-surface-selected',
         danger && 'text-danger data-highlighted:bg-danger-soft',
         !danger && '[&>svg]:text-text-secondary',
       )}
@@ -107,6 +118,11 @@ export function MenuItem({
       {icon !== undefined && <Icon icon={icon} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {detail !== undefined && <span className="text-meta text-text-tertiary">{detail}</span>}
+      {current && (
+        <span className="text-accent">
+          <Icon icon={Check} />
+        </span>
+      )}
     </BaseMenu.Item>
   )
 }
@@ -177,6 +193,15 @@ type MenuChoice<Value extends string> = {
   danger?: boolean
 }
 
+function useStartOnChecked(): FocusEventHandler<HTMLElement> {
+  const started = useRef(false)
+  return ({ currentTarget }) => {
+    if (!started.current && usedKeyboard())
+      currentTarget.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+    started.current = true
+  }
+}
+
 export function MenuChoices<Value extends string>({
   value,
   choices,
@@ -187,7 +212,11 @@ export function MenuChoices<Value extends string>({
   onChange: (value: Value) => void
 }) {
   return (
-    <BaseMenu.RadioGroup value={value ?? ''} onValueChange={(next) => onChange(next as Value)}>
+    <BaseMenu.RadioGroup
+      onFocus={useStartOnChecked()}
+      value={value ?? ''}
+      onValueChange={(next) => onChange(next as Value)}
+    >
       {choices.map((choice) => (
         <BaseMenu.RadioItem
           key={choice.value}
@@ -227,7 +256,7 @@ export function Submenu({
       <BaseMenu.SubmenuTrigger
         className={classNames(
           POPUP_ROW,
-          'data-popup-open:bg-surface-hover [&>svg]:text-text-secondary',
+          'data-popup-open:bg-surface-selected [&>svg]:text-text-secondary',
         )}
       >
         {icon !== undefined && <Icon icon={icon} />}

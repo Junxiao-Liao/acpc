@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 
 import { openHostedPage } from '../gallery/hostedPage'
 import { CHAT_IDS } from '../gallery/samples/catalog'
@@ -23,4 +23,16 @@ test('a chat that is gone says so and offers a new one', async ({ page }) => {
   await expect(page.getByLabel('Message')).toBeFocused()
   await page.goto(`/#/chat/${CHAT_IDS.empty}`)
   await expect(page.getByLabel('Message')).toBeVisible()
+})
+
+test('the account menu lines up with its button', async ({ page }) => {
+  await openHostedPage(page)
+  const button = page.getByRole('button', { name: /^Account/ })
+  await button.click()
+  const place = (target: Locator) =>
+    target.evaluate((element) => {
+      const { left, width } = element.getBoundingClientRect()
+      return { left: Math.round(left), width: Math.round(width) }
+    })
+  await expect.poll(async () => place(page.getByRole('menu'))).toEqual(await place(button))
 })

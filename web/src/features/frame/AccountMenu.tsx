@@ -56,6 +56,7 @@ export function AccountMenu({
     <Menu
       side="top"
       align="start"
+      wide={!rail}
       trigger={
         <button
           type="button"

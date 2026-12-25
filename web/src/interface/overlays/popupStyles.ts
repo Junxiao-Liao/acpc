@@ -5,7 +5,7 @@ export const POPUP_MOTION =
   'origin-(--transform-origin) transition-[opacity,scale] data-ending-style:scale-98 data-ending-style:opacity-0 data-starting-style:scale-98 data-starting-style:opacity-0'
 
 export const POPUP_ROW =
-  'flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-control px-2.5 py-1.5 outline-none data-disabled:opacity-45 data-highlighted:bg-surface-hover touch:min-h-11'
+  'flex min-h-9 cursor-default select-none items-center gap-2.5 rounded-control px-2.5 py-1.5 outline-none data-disabled:opacity-45 data-highlighted:bg-surface-selected touch:min-h-11'
 
 export const POPUP_LABEL = 'px-2.5 pt-2 pb-1 text-note font-medium text-text-tertiary'
 
