@@ -29,7 +29,7 @@ use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
-use crate::research::{ResearchHandle, ResearchSeat, research_instructions};
+use crate::research::{ResearchHandle, ResearchRole, ResearchSeat, research_instructions};
 
 mod policy_reviews;
 mod review_router;
@@ -112,22 +112,22 @@ pub(crate) async fn configure_session_delegation(
 ) -> anyhow::Result<SessionDelegation> {
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
-    let delegates = tier != Tier::Worker || control.owner.shared.research_seat().is_some();
+    let has_tools = control.owner.shared.offers_tools(tier);
     control.owner.shared.offer_candidates(active, tier);
-    if delegates
+    if has_tools
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await
     {
         servers.push(http_server_config(&url, control.token()));
         channel = DelegationChannel::Mcp;
-    } else if delegates
+    } else if has_tools
         && capabilities.mcp_stdio
         && control.start_ipc().await.is_ok()
         && let Some(config) = stdio_server_config(version, &control)
     {
         servers.push(config);
         channel = DelegationChannel::Mcp;
-    } else if delegates && control.start_ipc().await.is_ok() {
+    } else if has_tools && control.start_ipc().await.is_ok() {
         channel = DelegationChannel::Ipc;
     }
     let instructions = delegation_instructions(&control, tier, active, channel)?;

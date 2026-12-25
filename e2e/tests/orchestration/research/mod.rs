@@ -1,4 +1,5 @@
 pub mod channels;
+pub mod checker;
 pub mod checks;
 pub mod control;
 pub mod limits;

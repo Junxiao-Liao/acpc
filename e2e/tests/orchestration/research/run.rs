@@ -13,6 +13,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
         reporting_lead("It is 330 metres tall [p1].\n\nNobody cited this."),
     );
     researcher(&mut agent, WORKER_QUESTION, finding_researcher());
+    checker(&mut agent, "1 yes");
     world.seed_fake_harness_as("lead", &agent, true);
     connect(&world.data_dir)
         .await?
@@ -25,7 +26,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     let (log, _, _) = role_paths(&world, "lead");
     assert_logs_clean(&[log]);
     let report = format!(
-        "# Height of the tower\n\n*No citation was checked.*\n\nIt is 330 metres tall [1].\n\nNobody cited this.\n\n## Sources\n\n1. [The tower]({PAGE})"
+        "# Height of the tower\n\nIt is 330 metres tall [1].\n\nNobody cited this.\n\n## Sources\n\n1. [The tower]({PAGE})"
     );
     assert_eq!(completed.stdout, format!("{report}\n"));
     for line in [
@@ -33,6 +34,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
         "○ How is it measured?",
         "✓ How is it measured?",
         "The tower · https://example.com/tower",
+        "citation-check-1",
         "1 source · 0:0",
     ] {
         assert!(
@@ -63,17 +65,14 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     assert_eq!(activity.len(), 1);
     assert_eq!(activity[0]["kind"], "page");
     assert_eq!(activity[0]["text"], PAGE);
-    let steps: Vec<_> = parts(&events, "step")
-        .into_iter()
-        .map(|step| step["step"].clone())
-        .collect();
-    assert_eq!(steps, ["research", "write"]);
+    assert_eq!(steps(&events), ["research", "write", "check"]);
     let published = parts(&events, "report");
     assert_eq!(published.len(), 1);
     assert_eq!(
         published[0]["citations"],
-        json!([{"source":1,"passage":"p1","state":"not_checked"}])
+        json!([{"source":1,"passage":"p1","state":"supported"}])
     );
+    assert_eq!(published[0]["checked_by"], json!({"harness":"lead"}));
     assert_eq!(published[0]["uncited_paragraphs"], 1);
     let answer = events
         .iter()
@@ -98,7 +97,10 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
 async fn a_session_with_tiers_researches_with_its_worker_candidates_only() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let second_protocol = |name: &str| {
-        orchestration_capability_scenario(&world, name, FakeVersion::V2, true, true, false).0
+        let mut scenario =
+            orchestration_capability_scenario(&world, name, FakeVersion::V2, true, true, false).0;
+        checker(&mut scenario, "1 yes");
+        scenario
     };
     let mut lead = second_protocol("lead");
     let mut scripts = reporting_lead("It is 330 metres tall [p1].");
@@ -144,6 +146,7 @@ async fn a_session_with_tiers_researches_with_its_worker_candidates_only() -> an
     assert_eq!(
         started_assignments(&world).await?,
         [
+            started("citation-check-1", "other", None, 1),
             started("research", "lead", None, 1),
             started("worker-1", "other", None, 1),
         ]

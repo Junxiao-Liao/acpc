@@ -34,6 +34,7 @@ pub(crate) struct ChildOpenRequest<'a> {
     pub effort: Option<&'a str>,
     pub projection_id: String,
     pub tier: Tier,
+    pub research_seat: Option<ResearchSeat>,
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
@@ -50,6 +51,7 @@ impl ChildSession {
             effort,
             projection_id,
             tier,
+            research_seat,
             worker_name,
             spawn_seq,
             parent_scope,
@@ -58,7 +60,7 @@ impl ChildSession {
         } = request;
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let control = control_for_child(config, tier);
+        let control = control_with_seat(research_seat);
         let (connection, mut delegation) = open_connection_with_control(
             control.clone(),
             &harness,
@@ -68,8 +70,9 @@ impl ChildSession {
             true,
         )
         .await?;
-        if let Some(brief) =
-            crate::orchestration::session_brief::session_context_brief(config).await
+        if !control.shared().checks_citations()
+            && let Some(brief) =
+                crate::orchestration::session_brief::session_context_brief(config).await
         {
             append_session_brief(&mut delegation, &brief);
         }
@@ -99,7 +102,7 @@ impl ChildSession {
                     return Err(error);
                 }
             };
-        let fallback_enabled = (tier != Tier::Worker || config.research.is_some())
+        let fallback_enabled = control.shared().offers_tools(tier)
             && native
                 .delegation
                 .as_ref()
@@ -172,12 +175,10 @@ impl ChildSession {
     }
 }
 
-fn control_for_child(config: &RuntimeOrchestration, tier: Tier) -> SubagentControl {
+fn control_with_seat(seat: Option<ResearchSeat>) -> SubagentControl {
     let control = SubagentControl::new();
-    if let Some(research) = config.research.clone() {
-        control
-            .shared()
-            .take_research_seat(ResearchSeat::new(research, tier));
+    if let Some(seat) = seat {
+        control.shared().take_research_seat(seat);
     }
     control
 }

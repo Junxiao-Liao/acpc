@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::RESEARCH_SCOPE;
 use super::limits::ResearchLimits;
-use super::report::{WrittenReport, draft_from_answer, write_report};
+use super::report::WrittenReport;
 use super::seat::ResearchHandle;
 use super::state::{ResearchProgress, ResearchState};
 use super::strings::{NO_PAGE_READ, RUN_FAILED};
@@ -93,7 +93,7 @@ pub async fn run_research(
         };
         tokio::join!(
             lead,
-            ResearchState::new(handle.limits).follow(inbox, &progress)
+            ResearchState::new(handle.limits, turn.question).follow(inbox, &progress)
         )
     });
     let delivery = async {
@@ -195,7 +195,9 @@ impl ResearchTurn<'_> {
         if done && nothing_read {
             let answer = state.final_answer.as_deref().map(str::trim);
             let sentence = answer
-                .filter(|answer| state.published.is_none() && answer.len() <= REASON_LIMIT_BYTES)
+                .filter(|answer| {
+                    !state.review.publishes_with_tool() && answer.len() <= REASON_LIMIT_BYTES
+                })
                 .map_or_else(|| t!(NO_PAGE_READ).to_string(), str::to_owned);
             return without_report(ResearchEndReason::NoWebAccess, Some(sentence));
         }
@@ -209,16 +211,11 @@ impl ResearchTurn<'_> {
         } else {
             ResearchEndReason::Completed
         };
-        let answered = state
-            .final_answer
-            .as_deref()
-            .map(|answer| draft_from_answer(answer, self.question));
-        let draft = state.published.as_ref().or(answered.as_ref());
-        match draft {
-            Some(draft) if !nothing_read => Ending {
+        match state.review.written(&state.passages) {
+            Some(report) if !nothing_read => Ending {
                 reason,
                 message: None,
-                report: Some(write_report(&draft.title, &draft.body, &state.passages)),
+                report: Some(report),
             },
             _ if time_was_up => without_report(reason, None),
             _ => without_report(ResearchEndReason::Failed, Some(failure_reason(outcome))),
@@ -253,6 +250,7 @@ impl ResearchTurn<'_> {
                     message_id,
                     citations: report.citations,
                     uncited_paragraphs: report.uncited_paragraphs,
+                    checked_by: state.review.checked_by.clone(),
                 }))
                 .await?;
                 Some(report.markdown)

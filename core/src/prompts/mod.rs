@@ -90,6 +90,12 @@ pub(crate) const SESSION_CONTEXT_BRIEF: &str =
 
 pub(crate) const RESEARCH_LEAD: &str = include_str!("../../prompts/research/lead.md");
 pub(crate) const RESEARCHER: &str = include_str!("../../prompts/research/researcher.md");
+pub(crate) const RESEARCH_CHECKER: &str = include_str!("../../prompts/research/checker.md");
+pub(crate) const RESEARCH_CHECK_TASK: &str = include_str!("../../prompts/research/check_task.md");
+pub(crate) const RESEARCH_REPORT_REFUSED: &str =
+    include_str!("../../prompts/research/report_refused.md");
+pub(crate) const RESEARCH_REPAIR: &str = include_str!("../../prompts/research/repair.md");
+pub(crate) const RESEARCH_NO_TOOLS: &str = include_str!("../../prompts/research/no_tools.md");
 pub(crate) const RESEARCH_NO_EDITS: &str = include_str!("../../prompts/research/no_edits.md");
 pub(crate) const RESEARCH_TIME_NEARLY_UP: &str =
     include_str!("../../prompts/research/time_nearly_up.md");

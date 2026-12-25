@@ -1,6 +1,13 @@
 pub const REPORT_LIMIT_BYTES: usize = 8 * 1024;
 const TRUNCATION_MARKER: &str = "\n[report truncated]";
 
+pub fn complete_lines(report: &str) -> &str {
+    match report.strip_suffix(TRUNCATION_MARKER) {
+        Some(cut) => cut.rsplit_once('\n').map_or("", |(complete, _)| complete),
+        None => report,
+    }
+}
+
 pub fn bounded_report(text: &str) -> String {
     let sanitized = text
         .chars()

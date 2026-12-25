@@ -10,7 +10,7 @@ use crate::orchestration::permission::{
 };
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
-use crate::research::no_edits;
+use crate::research::{no_edits, no_tools};
 use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
 
 pub(crate) fn delegation_permission_reply(
@@ -20,8 +20,14 @@ pub(crate) fn delegation_permission_reply(
     params: &Value,
 ) -> Option<Value> {
     let delegation = delegation?;
-    let researches = delegation.control.shared().research_seat().is_some();
-    let has_own_tools = delegation.tier != Tier::Worker || researches;
+    let shared = delegation.control.shared();
+    let researches = shared.research_seat().is_some();
+    if shared.checks_citations() {
+        let reason = no_tools().unwrap_or_else(|error| format!("{error:#}"));
+        let option = permission_option(params, "reject_once");
+        return Some(steering_reply(rpc_id, option.as_deref(), &reason));
+    }
+    let has_own_tools = shared.offers_tools(delegation.tier);
     let policy = LeadPermissionPolicy {
         coordinator: researches
             || (delegation.tier == Tier::Lead

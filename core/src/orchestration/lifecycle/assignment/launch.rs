@@ -9,6 +9,7 @@ use super::{
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
 use crate::orchestration::projection::queued_state;
+use crate::research::ResearchRole;
 
 const STARTUP_TIME_LIMIT: Duration = Duration::from_secs(60);
 
@@ -65,8 +66,8 @@ async fn start_assignment(
         opening: opening.clone(),
         ticket,
         cancellation: cancellation.clone(),
-        clock: match active.config.research.as_ref() {
-            Some(research) if active.starts_research_lead() => research.clock.clone(),
+        clock: match active.research_seat_for(launch.tier) {
+            Some(seat) if seat.role == ResearchRole::Lead => seat.handle.clock,
             _ => WorkClock::new(),
         },
         open_decisions: AtomicUsize::new(0),

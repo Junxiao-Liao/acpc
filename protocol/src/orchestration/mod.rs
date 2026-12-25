@@ -20,8 +20,9 @@ pub use research::{
     ResearchQuestion, ResearchRequest,
 };
 pub use research_updates::{
-    CitationState, PassageOrigin, RESEARCH_UPDATE, ResearchActivityKind, ResearchCitation,
-    ResearchEndReason, ResearchPart, ResearchPassage, ResearchStep, ResearchUpdate,
+    CheckingAgent, CitationState, PassageOrigin, RESEARCH_UPDATE, ResearchActivityKind,
+    ResearchCitation, ResearchEndReason, ResearchPart, ResearchPassage, ResearchStep,
+    ResearchUpdate,
 };
 pub use updates::{
     CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, ReviewResolutionOutput,

@@ -1,7 +1,8 @@
 use super::{
     ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
     ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, ResearchOperation,
-    ResearchSeat, SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation, operations,
+    ResearchRole, ResearchSeat, SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation,
+    operations,
 };
 use crate::orchestration::redaction::redact_text;
 
@@ -104,6 +105,16 @@ impl ControlShared {
 
     pub(crate) fn research_seat(&self) -> Option<&ResearchSeat> {
         self.research.get()
+    }
+
+    pub(crate) fn checks_citations(&self) -> bool {
+        self.research_seat()
+            .is_some_and(|seat| seat.role == ResearchRole::Checker)
+    }
+
+    pub(crate) fn offers_tools(&self, tier: Tier) -> bool {
+        let researches = self.research_seat().is_some() && !self.checks_citations();
+        researches || tier != Tier::Worker
     }
 
     async fn research(&self, operation: ResearchOperation) -> Result<String, String> {

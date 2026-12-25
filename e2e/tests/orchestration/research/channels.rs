@@ -17,6 +17,7 @@ fn channel(world: &AcpcWorld, mcp_http: bool, mcp_stdio: bool) -> Scenario {
     if !mcp_http && !mcp_stdio {
         scenario.expect_delegation_env = None;
     }
+    checker(&mut scenario, "1 yes");
     scenario
 }
 
@@ -51,7 +52,7 @@ fn assert_report(completed: &Completed) {
     assert_eq!(
         completed.stdout,
         format!(
-            "# The tower\n\n*No citation was checked.*\n\nThe tower stands in Paris [1].\n\n## Sources\n\n1. [The tower]({PAGE})\n"
+            "# The tower\n\nThe tower stands in Paris [1].\n\n## Sources\n\n1. [The tower]({PAGE})\n"
         )
     );
 }
@@ -245,6 +246,9 @@ async fn a_harness_without_tools_can_save_as_many_passages_as_the_others() {
             script(vec![block(&save), finish()])
         })
         .collect();
+    scripts[0]
+        .steps
+        .insert(0, page_opened("open", PAGE, "Fact number 1."));
     scripts.push(script(vec![
         text(format!("# The tower\n\n{REPORT}")),
         finish(),

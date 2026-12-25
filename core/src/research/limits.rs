@@ -11,6 +11,7 @@ pub(crate) struct ResearchLimits {
     pub workers_at_once: usize,
     pub workers_in_total: usize,
     pub passages: usize,
+    pub checks_at_once: usize,
     pub new_work: Duration,
     pub end: Duration,
 }
@@ -23,6 +24,7 @@ impl ResearchLimits {
                 workers_at_once: 3,
                 workers_in_total: 8,
                 passages: 60,
+                checks_at_once: 2,
                 new_work: Duration::from_mins(12),
                 end: Duration::from_mins(20),
             },
@@ -31,6 +33,7 @@ impl ResearchLimits {
                 workers_at_once: 6,
                 workers_in_total: 24,
                 passages: 120,
+                checks_at_once: 4,
                 new_work: Duration::from_mins(40),
                 end: Duration::from_hours(1),
             },

@@ -219,7 +219,7 @@ fn text_leaves(value: &Value) -> Vec<&str> {
     }
 }
 
-fn web_addresses(text: &str) -> impl Iterator<Item = &str> {
+pub(super) fn web_addresses(text: &str) -> impl Iterator<Item = &str> {
     addresses_in(text)
         .filter(|address| address.starts_with("https://") || address.starts_with("http://"))
         .map(without_surrounding_text)
@@ -245,17 +245,19 @@ fn without_surrounding_text(address: &str) -> &str {
         .trim_end_matches(['.', ',', ';'])
 }
 
-fn comparable(text: &str) -> String {
+pub(super) fn comparable(text: &str) -> String {
     text.split_whitespace()
         .map(|word| {
             word.chars()
                 .map(|ch| match ch {
                     '\u{201c}' | '\u{201d}' | '\u{201e}' | '\u{00ab}' | '\u{00bb}' => '"',
                     '\u{2018}' | '\u{2019}' | '\u{201a}' => '\'',
+                    '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
                     other => other,
                 })
                 .flat_map(char::to_lowercase)
                 .collect::<String>()
+                .replace('\u{2026}', "...")
         })
         .collect::<Vec<_>>()
         .join(" ")

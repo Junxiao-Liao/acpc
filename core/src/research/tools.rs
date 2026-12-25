@@ -17,6 +17,7 @@ pub(crate) fn research_server_instructions() -> anyhow::Result<String> {
 pub(crate) fn research_tool_definitions(seat: &ResearchSeat) -> anyhow::Result<Vec<Value>> {
     let save_passage = save_passage_definition(&save_passage_copy()?);
     match seat.role {
+        ResearchRole::Checker => Ok(Vec::new()),
         ResearchRole::Researcher => Ok(vec![save_passage]),
         ResearchRole::Lead => Ok(vec![
             set_plan_definition(&set_plan_copy()?, seat.handle.limits.questions),

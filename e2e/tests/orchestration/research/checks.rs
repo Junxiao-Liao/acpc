@@ -93,51 +93,47 @@ async fn a_passage_is_traced_to_what_the_tools_of_the_harness_showed() {
     assert_eq!((&end["searches"], &end["pages"]), (&json!(1), &json!(2)));
 }
 
-#[tokio::test]
-async fn numbers_belong_to_sources_and_only_real_passages_are_cited() {
-    let second = "https://example.com/paris_(city)";
-    let body = [
+const SECOND_PAGE: &str = "https://example.com/paris_(city)";
+
+fn draft_with_problems() -> String {
+    [
         "# Height of the tower",
         "",
-        "It is tall [p1](see above), very [P2; p3] tall [p9].",
+        "It is tall [p1](see above), very [P2; p3] tall [p9]. See [the site](https://example.com/more).",
+        "",
+        "He said that \u{201c}the tower is four hundred metres\u{201d} tall [p1].",
+        "Others say \u{201e}The tower \u{2026} metres tall\u{201c}, \"not quoted words\" and \u{ab} the TOWER is \u{bb} [p1].",
         "",
         "| Name | Height |",
         "|---|---|",
         "| Tower | 330 [p3] |",
         "",
-        "The list says [3] and `[p1]`, escaped \\[p1\\].",
+        "The list says [3?] and `[p1]`, escaped \\[p1\\], https://example.com/bare.",
         "",
         "```",
         "[p1]",
         "```",
+        "",
+        "[note]: https://example.com/note",
+        "[p2]: https://example.com/definition",
     ]
-    .join("\n");
-    let (world, completed) = lead_alone(vec![
-        page_opened("open", PAGE, FACT),
-        save(PAGE, FACT),
-        save(&format!("{PAGE}#top"), "Another fact."),
-        call(
-            "save_passage",
-            json!({"url":second,"title":"Paris\u{7} [city]","excerpt":"Paris"}),
-            "saved",
-        ),
-        publish(&body),
-        finish(),
-    ])
-    .await;
-    assert!(completed.success(), "{}", completed.stderr);
-    let report = [
+    .join("\n")
+}
+
+fn marked_draft_with_problems() -> String {
+    [
         "# Height of the tower",
         "",
-        "*No citation was checked.*",
+        "It is tall [1?] (see above), very [1?][2?] tall. See the site.",
         "",
-        "It is tall [1] (see above), very [1][2] tall.",
+        "He said that \u{201c}the tower is four hundred metres\u{201d} tall [1!].",
+        "Others say \u{201e}The tower \u{2026} metres tall\u{201c}, \"not quoted words\" and \u{ab} the TOWER is \u{bb} [1?].",
         "",
         "| Name | Height |",
         "|---|---|",
-        "| Tower | 330 [2] |",
+        "| Tower | 330 [2?] |",
         "",
-        "The list says \\[3\\] and `[p1]`, escaped \\[p1\\].",
+        "The list says \\[3?\\] and `[p1]`, escaped \\[p1\\], https://example.com/bare.",
         "",
         "```",
         "[p1]",
@@ -148,24 +144,114 @@ async fn numbers_belong_to_sources_and_only_real_passages_are_cited() {
         "1. [The tower](https://example.com/tower)",
         "2. [Paris \\[city\\]](<https://example.com/paris_(city)>)",
         "",
+        "*? not checked against its source \u{b7} ! not supported by its source*",
+        "",
     ]
-    .join("\n");
-    assert_eq!(completed.stdout, report);
+    .join("\n")
+}
+
+#[tokio::test]
+async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
+    let body = draft_with_problems();
+    let (world, completed) = lead_alone(vec![
+        page_opened("open", PAGE, FACT),
+        save(PAGE, FACT),
+        save(&format!("{PAGE}#top"), "Another fact."),
+        call(
+            "save_passage",
+            json!({"url":SECOND_PAGE,"title":"Paris\u{7} [city]","excerpt":"Paris"}),
+            "saved",
+        ),
+        publish_in_vain("It is 330 metres tall."),
+        publish_in_vain(&body),
+        publish_in_vain(&body),
+        publish(&body),
+        finish(),
+    ])
+    .await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let refusal = |problems: &[&str]| {
+        let problems = problems.iter().map(|problem| format!("- {problem}"));
+        prompt_file("research/report_refused.md")
+            .replace("{{problems}}", &problems.collect::<Vec<_>>().join("\n"))
+    };
+    let refused = answers(&records(&world, "lead"), "refused");
+    assert_eq!(refused[0], refusal(&["no statement cites a passage"]));
+    assert_eq!(
+        refused[1],
+        refusal(&[
+            "[p9] is not a saved passage (after \"tall\")",
+            "[3?] is not a passage id",
+            "no passage cited there has the quoted words \"the tower is four hundred metres\"",
+            "remove the link \"[the site](https://example.com/more)\"",
+            "remove the link \"[note]: https://example.com/note\"",
+            "remove the link \"[p2]: https://example.com/definition\"",
+            "remove the link \"https://example.com/bare\"",
+        ])
+    );
+    assert_eq!(completed.stdout, marked_draft_with_problems());
     let events = events(&world, &completed).await;
-    let cited: Vec<_> = parts(&events, "report")[0]["citations"]
-        .as_array()
-        .expect("citations")
-        .iter()
-        .map(|citation| (citation["source"].clone(), citation["passage"].clone()))
+    assert_eq!(parts(&events, "report")[0]["uncited_paragraphs"], 1);
+    let cited: Vec<_> = citations(&events)
+        .into_iter()
+        .map(|citation| {
+            (
+                citation["source"].clone(),
+                citation["passage"].clone(),
+                citation["state"].clone(),
+            )
+        })
         .collect();
+    let citation =
+        |source: usize, passage: &str, state: &str| (json!(source), json!(passage), json!(state));
     assert_eq!(
         cited,
         [
-            (json!(1), json!("p1")),
-            (json!(1), json!("p2")),
-            (json!(2), json!("p3")),
-            (json!(2), json!("p3")),
+            citation(1, "p1", "not_checked"),
+            citation(1, "p2", "not_checked"),
+            citation(2, "p3", "not_checked"),
+            citation(1, "p1", "not_supported"),
+            citation(1, "p1", "not_checked"),
+            citation(2, "p3", "not_checked"),
         ]
+    );
+    assert_eq!(
+        citations(&events)[3]["reason"],
+        "The quoted words are not in the saved passage."
+    );
+}
+
+#[tokio::test]
+async fn a_lead_that_gives_up_after_a_refusal_is_asked_again() {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    let ends_its_turn = || script(vec![text("I cannot publish it."), finish()]);
+    let mut first = ends_its_turn();
+    first.steps.splice(
+        0..0,
+        [
+            page_opened("open", PAGE, FACT),
+            save(PAGE, FACT),
+            publish_in_vain("It is 330 metres tall [p2]."),
+        ],
+    );
+    let mut last = ends_its_turn();
+    last.steps.insert(
+        0,
+        Step::ExpectPromptContains {
+            text: "- [p2] is not a saved passage (after \"It is 330 metres tall\")".into(),
+        },
+    );
+    research_lead(&mut agent, vec![first, ends_its_turn(), last]);
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &["--allow-web"]).await;
+
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_logs_clean(&[role_paths(&world, "lead").0]);
+    assert_eq!(
+        completed.stdout,
+        "# Height of the tower\n\n*This report cites no source.*\n\nIt is 330 metres tall.\n"
     );
 }
 

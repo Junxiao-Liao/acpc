@@ -207,6 +207,53 @@ async fn research_sessions_use_their_own_tools_but_change_no_files() {
 }
 
 #[tokio::test]
+async fn an_agent_that_checks_citations_uses_no_tool() {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    research_lead(
+        &mut agent,
+        vec![script(vec![
+            page_opened("open", PAGE, FACT),
+            save(PAGE, FACT),
+            publish("It is 330 metres tall [p1]."),
+            finish(),
+        ])],
+    );
+    let no_tools = prompt_file("research/no_tools.md");
+    let run = json!({"title":"Run a command","kind":"execute","rawInput":{"command":"ls"}});
+    let answer = vec![
+        asks("page", fetch(PAGE), false, Some(no_tools.trim())),
+        asks("run", run, false, Some(no_tools.trim())),
+        text("1 yes"),
+        finish(),
+    ];
+    agent.prompts = vec![script(answer)];
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &["--dangerously-allow-all"]).await;
+
+    assert_logs_clean(&[role_paths(&world, "lead").0]);
+    assert!(completed.success(), "{}", completed.stderr);
+    assert!(completed.stdout.contains("It is 330 metres tall [1].\n"));
+    let checker = records(&world, "lead")
+        .into_iter()
+        .filter(|row| row["kind"] == "session_new")
+        .find(|row| {
+            row["system_text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("You check citations."))
+        })
+        .expect("session of the checker");
+    assert_eq!(checker["mcp_servers"], json!([]), "{checker}");
+    let told = checker["system_text"].as_str().expect("system prompt");
+    assert_eq!(
+        told.trim(),
+        prompt_file("research/checker.md").trim(),
+        "{told}"
+    );
+}
+
+#[tokio::test]
 async fn denied_web_requests_end_the_run_with_the_name_of_the_flag() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");

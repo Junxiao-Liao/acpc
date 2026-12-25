@@ -82,7 +82,7 @@ pub(crate) async fn open_assignment(
         native_session_id.as_deref(),
     )
     .await;
-    if !active.starts_research_lead() {
+    if !active.is_research_run() {
         child.control.shared().set_parent(ParentLink {
             control: Arc::clone(&shared),
             assignment_handle: opening_projection.projection_id.clone(),
@@ -185,6 +185,7 @@ async fn open_child_with_resume(
                 effort: launch.effort.as_deref(),
                 projection_id: opening.projection_id.clone(),
                 tier: opening.tier,
+                research_seat: active.research_seat_for(opening.tier),
                 worker_name: opening.worker.clone(),
                 spawn_seq: spec.spawn_seq,
                 parent_scope: active.scope.clone(),

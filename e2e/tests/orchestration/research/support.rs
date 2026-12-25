@@ -22,9 +22,50 @@ pub fn script(steps: Vec<Step>) -> PromptScript {
 }
 
 pub fn harness(world: &AcpcWorld, name: &str) -> Scenario {
-    let (scenario, _, _) =
+    let (mut scenario, _, _) =
         orchestration_capability_scenario(world, name, FakeVersion::V1, true, true, false);
+    checker(&mut scenario, "I cannot decide this.");
     scenario
+}
+
+pub fn checker(scenario: &mut Scenario, answer: &str) {
+    scenario.prompts = vec![script(vec![text(answer), finish()])];
+}
+
+pub type CheckedStatement<'a> = (&'a str, &'a str, &'a [&'a str]);
+
+pub fn check_task(passages: &[(&str, &str)], statements: &[CheckedStatement<'_>]) -> String {
+    let passages: serde_json::Map<String, Value> = passages
+        .iter()
+        .map(|(id, excerpt)| ((*id).to_owned(), json!(excerpt)))
+        .collect();
+    let statements: Vec<Value> = statements
+        .iter()
+        .zip(1..)
+        .map(|((context, text, passages), number)| {
+            json!({"number":number,"context":context,"text":text,"passages":passages})
+        })
+        .collect();
+    let payload = json!({"passages":passages,"statements":statements}).to_string();
+    prompt_file("research/check_task.md")
+        .trim()
+        .replace("{{payload}}", &payload)
+}
+
+pub fn answer_check(scenario: &mut Scenario, task: &str, steps: Vec<Step>) {
+    scenario
+        .prompts_by_task
+        .insert(task.to_owned(), vec![script(steps)]);
+}
+
+pub fn check_tasks(world: &AcpcWorld, role: &str) -> Vec<String> {
+    records(world, role)
+        .into_iter()
+        .filter(|row| row["kind"] == "prompt")
+        .filter_map(|row| row["text"].as_str().map(str::to_owned))
+        .filter(|text| text.starts_with("Check these statements."))
+        .map(|text| text.trim().to_owned())
+        .collect()
 }
 
 pub fn call(tool: &str, arguments: Value, record_as: &str) -> Step {
@@ -80,12 +121,16 @@ pub fn save(url: &str, excerpt: &str) -> Step {
     call("save_passage", passage(url, excerpt), "saved")
 }
 
+fn report(body: &str) -> Value {
+    json!({"title":"Height of the tower","body":body})
+}
+
 pub fn publish(body: &str) -> Step {
-    call(
-        "publish_report",
-        json!({"title":"Height of the tower","body":body}),
-        "published",
-    )
+    call("publish_report", report(body), "published")
+}
+
+pub fn publish_in_vain(body: &str) -> Step {
+    refused_call("publish_report", report(body), "refused")
 }
 
 pub fn delegate(task: &str) -> Step {
@@ -168,6 +213,20 @@ pub fn answers(rows: &[Value], kind: &str) -> Vec<Value> {
 pub async fn events(world: &AcpcWorld, completed: &Completed) -> Vec<Value> {
     let session = completed.session_id().expect("session id on stderr");
     world.replay_events(&session, None).await
+}
+
+pub fn steps(events: &[Value]) -> Vec<Value> {
+    parts(events, "step")
+        .into_iter()
+        .map(|step| step["step"].clone())
+        .collect()
+}
+
+pub fn citations(events: &[Value]) -> Vec<Value> {
+    parts(events, "report")[0]["citations"]
+        .as_array()
+        .expect("citations")
+        .clone()
 }
 
 pub fn parts<'a>(events: &'a [Value], part: &str) -> Vec<&'a Value> {

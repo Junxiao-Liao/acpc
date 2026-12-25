@@ -35,6 +35,8 @@ pub enum ResearchPart {
         message_id: String,
         citations: Vec<ResearchCitation>,
         uncited_paragraphs: usize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checked_by: Option<CheckingAgent>,
     },
     End {
         reason: ResearchEndReason,
@@ -76,6 +78,8 @@ pub enum ResearchActivityKind {
 pub enum ResearchStep {
     Research,
     Write,
+    Check,
+    Repair,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,12 +87,23 @@ pub struct ResearchCitation {
     pub source: usize,
     pub passage: String,
     pub state: CitationState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CitationState {
+    Supported,
+    NotSupported,
     NotChecked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckingAgent {
+    pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

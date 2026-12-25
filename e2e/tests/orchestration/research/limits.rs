@@ -215,14 +215,25 @@ async fn a_run_without_a_report_says_that_the_time_was_up() {
 async fn a_limit_of_one_agent_does_not_block_a_run() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    research_lead(&mut agent, reporting_lead("It is 330 metres tall [p1]."));
+    let mut lead = reporting_lead("It is 330 metres tall [p1].");
+    let repair = publish("It is about 330 metres tall [p1].");
+    lead.push(script(vec![repair, finish()]));
+    research_lead(&mut agent, lead);
     researcher(&mut agent, WORKER_QUESTION, finding_researcher());
+    checker(&mut agent, "1 no");
     world.seed_fake_harness_as("lead", &agent, true);
     save_limits(&world, vec![limit("lead", None, 1)]).await?;
 
     let completed = research(&world, &["--allow-web"]).await;
 
     assert!(completed.success(), "{}", completed.stderr);
+    assert!(
+        completed
+            .stdout
+            .contains("It is about 330 metres tall [1!]."),
+        "{}",
+        completed.stdout
+    );
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     Ok(())
 }

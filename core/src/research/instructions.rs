@@ -15,6 +15,9 @@ pub(crate) fn research_instructions(
 ) -> anyhow::Result<String> {
     match seat.role {
         ResearchRole::Lead => lead_instructions(seat, active, channel, command),
+        ResearchRole::Checker => {
+            prompts::render_static("research/checker.md", prompts::RESEARCH_CHECKER)
+        }
         ResearchRole::Researcher => prompts::render(
             "research/researcher.md",
             prompts::RESEARCHER,
@@ -25,6 +28,10 @@ pub(crate) fn research_instructions(
 
 pub(crate) fn no_edits() -> anyhow::Result<String> {
     trimmed("research/no_edits.md", prompts::RESEARCH_NO_EDITS)
+}
+
+pub(crate) fn no_tools() -> anyhow::Result<String> {
+    trimmed("research/no_tools.md", prompts::RESEARCH_NO_TOOLS)
 }
 
 pub(crate) fn time_nearly_up() -> anyhow::Result<String> {
@@ -38,6 +45,30 @@ pub(super) fn open_page_first() -> anyhow::Result<String> {
     trimmed(
         "research/open_page_first.md",
         prompts::RESEARCH_OPEN_PAGE_FIRST,
+    )
+}
+
+pub(super) fn check_task(payload: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/check_task.md",
+        prompts::RESEARCH_CHECK_TASK,
+        &[("payload", payload)],
+    )
+}
+
+pub(super) fn report_refused(problems: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/report_refused.md",
+        prompts::RESEARCH_REPORT_REFUSED,
+        &[("problems", problems)],
+    )
+}
+
+pub(super) fn repair_report(problems: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/repair.md",
+        prompts::RESEARCH_REPAIR,
+        &[("problems", problems)],
     )
 }
 

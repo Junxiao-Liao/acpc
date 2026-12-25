@@ -10,7 +10,9 @@ impl ControlShared {
         let delegation = || server_instructions(delegation_tool_copy()?.delegate);
         match self.research_seat().map(|seat| seat.role) {
             None => delegation(),
-            Some(ResearchRole::Researcher) => research_server_instructions(),
+            Some(ResearchRole::Researcher | ResearchRole::Checker) => {
+                research_server_instructions()
+            }
             Some(ResearchRole::Lead) => Ok(format!(
                 "{}\n{}",
                 delegation()?,
@@ -22,7 +24,7 @@ impl ControlShared {
     pub(crate) fn tool_definitions(&self) -> anyhow::Result<Value> {
         let seat = self.research_seat();
         let mut tools = match seat {
-            Some(seat) if seat.role == ResearchRole::Researcher => Vec::new(),
+            Some(seat) if seat.role != ResearchRole::Lead => Vec::new(),
             _ => delegation_tool_definitions(&self.offered_candidates())?,
         };
         if let Some(seat) = seat {

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::instructions::open_page_first;
 use super::limits::ResearchLimits;
+use super::review::{AfterAnswer, ReportDraft, ReportReview};
 use super::seat::ResearchMessage;
 use super::seen::{SeenByTools, page_address};
 use crate::orchestration::projection::{ProjectionSender, publish, scoped};
@@ -26,31 +27,28 @@ impl ResearchProgress {
     }
 }
 
-pub(super) struct ReportDraft {
-    pub title: String,
-    pub body: String,
-}
-
 pub(super) struct ResearchState {
     limits: ResearchLimits,
     questions: Vec<ResearchQuestion>,
     pub(super) passages: Vec<ResearchPassage>,
     pub(super) seen: SeenByTools,
     step: ResearchStep,
-    pub(super) published: Option<ReportDraft>,
+    question: String,
+    pub(super) review: ReportReview,
     pub(super) final_answer: Option<String>,
     pub(super) no_web_access: Option<String>,
 }
 
 impl ResearchState {
-    pub(super) fn new(limits: ResearchLimits) -> Self {
+    pub(super) fn new(limits: ResearchLimits, question: &str) -> Self {
         Self {
             limits,
             questions: Vec::new(),
             passages: Vec::new(),
             seen: SeenByTools::default(),
             step: ResearchStep::Research,
-            published: None,
+            question: question.to_owned(),
+            review: ReportReview::default(),
             final_answer: None,
             no_web_access: None,
         }
@@ -84,11 +82,22 @@ impl ResearchState {
                     })
                     .into_iter()
                     .collect(),
-                ResearchMessage::FinalAnswer { text, reply } => {
-                    self.final_answer = Some(text).filter(|text| !text.trim().is_empty());
-                    let reported = self.published.is_some() || self.no_web_access.is_some();
-                    let _ = reply.send(reported);
+                ResearchMessage::LeadAnswered { answer, reply } => {
+                    let mut parts = self.look_again_for_origins();
+                    let next = self.lead_answered(answer);
+                    parts.extend(self.enter_review(&next));
+                    let _ = reply.send(next);
+                    parts
+                }
+                ResearchMessage::Checked { statements, by } => {
+                    self.review.add_checked(statements, by);
                     Vec::new()
+                }
+                ResearchMessage::CheckOver { reply } => {
+                    let next = self.review.after_check();
+                    let step = self.enter_review(&next);
+                    let _ = reply.send(next);
+                    step.into_iter().collect()
                 }
             };
             for part in parts {
@@ -113,14 +122,18 @@ impl ResearchState {
                 excerpt,
             } => self.save_passage(url, title, excerpt),
             ResearchOperation::PublishReport { title, body } => {
-                self.published = Some(ReportDraft { title, body });
+                self.review
+                    .publish(ReportDraft::new(title, &body), &self.passages)?;
                 self.no_web_access = None;
-                let mut parts = self.look_again_for_origins();
-                parts.extend(self.enter(ResearchStep::Write));
-                Ok((accepted(), parts))
+                Ok((
+                    accepted(),
+                    self.enter_work(ResearchStep::Write).into_iter().collect(),
+                ))
             }
             ResearchOperation::NoWebAccess { reason } => {
-                self.published = None;
+                if self.review.has_accepted_report() {
+                    return Err("a report is already published; it stays as it is".to_owned());
+                }
                 self.no_web_access = Some(reason);
                 Ok((accepted(), Vec::new()))
             }
@@ -148,7 +161,7 @@ impl ResearchState {
             ResearchStep::Write
         };
         let mut parts = vec![ResearchPart::Plan { questions }];
-        parts.extend(self.enter(step));
+        parts.extend(self.enter_work(step));
         Ok((accepted(), parts))
     }
 
@@ -212,6 +225,37 @@ impl ResearchState {
                 better_origin(passage, origin).then(|| ResearchPart::Passage(passage.clone()))
             })
             .collect()
+    }
+
+    fn lead_answered(&mut self, answer: String) -> AfterAnswer {
+        let next = if self.no_web_access.is_some() {
+            AfterAnswer::Over { reported: true }
+        } else {
+            self.review.lead_answered(
+                &answer,
+                &self.question,
+                &self.passages,
+                self.limits.checks_at_once,
+            )
+        };
+        self.final_answer = Some(answer).filter(|answer| !answer.trim().is_empty());
+        next
+    }
+
+    fn enter_review(&mut self, next: &AfterAnswer) -> Option<ResearchPart> {
+        match next {
+            AfterAnswer::Check(_) => self.enter(ResearchStep::Check),
+            AfterAnswer::Continue(_) if self.review.repair_requested() => {
+                self.enter(ResearchStep::Repair)
+            }
+            AfterAnswer::Continue(_) | AfterAnswer::Over { .. } => None,
+        }
+    }
+
+    fn enter_work(&mut self, step: ResearchStep) -> Option<ResearchPart> {
+        matches!(self.step, ResearchStep::Research | ResearchStep::Write)
+            .then(|| self.enter(step))
+            .flatten()
     }
 
     fn enter(&mut self, step: ResearchStep) -> Option<ResearchPart> {

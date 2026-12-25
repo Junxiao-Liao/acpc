@@ -1,10 +1,12 @@
 use std::time::Duration;
 
-use acpc_protocol::orchestration::{ResearchOperation, Tier};
+use acpc_protocol::orchestration::{CheckingAgent, ResearchOperation};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
+use super::checker::CheckedStatement;
 use super::limits::ResearchLimits;
+use super::review::AfterAnswer;
 use crate::orchestration::concurrency::WorkClock;
 
 const MESSAGE_CAPACITY: usize = 256;
@@ -13,6 +15,7 @@ const MESSAGE_CAPACITY: usize = 256;
 pub(crate) enum ResearchRole {
     Lead,
     Researcher,
+    Checker,
 }
 
 #[derive(Clone)]
@@ -37,25 +40,38 @@ pub(super) enum ResearchMessage {
         worker: Option<String>,
         update: Value,
     },
-    FinalAnswer {
-        text: String,
-        reply: oneshot::Sender<bool>,
+    LeadAnswered {
+        answer: String,
+        reply: oneshot::Sender<AfterAnswer>,
+    },
+    Checked {
+        statements: Vec<CheckedStatement>,
+        by: CheckingAgent,
+    },
+    CheckOver {
+        reply: oneshot::Sender<AfterAnswer>,
     },
     RunOver,
 }
 
 impl ResearchSeat {
-    pub(crate) fn new(handle: ResearchHandle, tier: Tier) -> Self {
-        let role = match tier {
-            Tier::Lead | Tier::Middle => ResearchRole::Lead,
-            Tier::Worker => ResearchRole::Researcher,
-        };
-        Self { handle, role }
+    pub(crate) fn watching_tools_of<'a>(
+        &self,
+        agent: &'a str,
+    ) -> Option<(ResearchHandle, Option<&'a str>)> {
+        match self.role {
+            ResearchRole::Lead => Some((self.handle.clone(), None)),
+            ResearchRole::Researcher => Some((self.handle.clone(), Some(agent))),
+            ResearchRole::Checker => None,
+        }
     }
 
     pub(crate) fn may(&self, operation: &ResearchOperation) -> bool {
-        self.role == ResearchRole::Lead
-            || matches!(operation, ResearchOperation::SavePassage { .. })
+        match self.role {
+            ResearchRole::Lead => true,
+            ResearchRole::Researcher => matches!(operation, ResearchOperation::SavePassage { .. }),
+            ResearchRole::Checker => false,
+        }
     }
 }
 
@@ -92,14 +108,29 @@ impl ResearchHandle {
         }
     }
 
-    pub(crate) async fn reported_before(&self, final_answer: &str) -> bool {
+    pub(super) async fn lead_answered(&self, answer: &str) -> AfterAnswer {
+        let answer = answer.to_owned();
+        self.ask(|reply| ResearchMessage::LeadAnswered { answer, reply })
+            .await
+    }
+
+    pub(super) async fn checked(&self, statements: Vec<CheckedStatement>, by: CheckingAgent) {
+        self.send(ResearchMessage::Checked { statements, by }).await;
+    }
+
+    pub(super) async fn check_over(&self) -> AfterAnswer {
+        self.ask(|reply| ResearchMessage::CheckOver { reply }).await
+    }
+
+    async fn ask(
+        &self,
+        question: impl FnOnce(oneshot::Sender<AfterAnswer>) -> ResearchMessage,
+    ) -> AfterAnswer {
         let (reply, answered) = oneshot::channel();
-        self.send(ResearchMessage::FinalAnswer {
-            text: final_answer.to_owned(),
-            reply,
-        })
-        .await;
-        answered.await.unwrap_or(false)
+        self.send(question(reply)).await;
+        answered
+            .await
+            .unwrap_or(AfterAnswer::Over { reported: false })
     }
 
     pub(super) async fn run_over(&self) {

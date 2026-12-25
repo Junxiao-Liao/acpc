@@ -1,9 +1,9 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
     CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle, ResearchOperation, ResearchSeat,
-    ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview, Tier,
-    TierCandidate, Uuid,
+    OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle, ResearchOperation, ResearchRole,
+    ResearchSeat, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview,
+    Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -30,8 +30,18 @@ pub(crate) struct ActiveContext {
 }
 
 impl ActiveContext {
-    pub(crate) fn starts_research_lead(&self) -> bool {
+    pub(crate) fn is_research_run(&self) -> bool {
         self.tier == Tier::Lead && self.config.research.is_some()
+    }
+
+    pub(crate) fn research_seat_for(&self, child: Tier) -> Option<ResearchSeat> {
+        let role = match (self.tier, child) {
+            (_, Tier::Lead | Tier::Middle) => ResearchRole::Lead,
+            (Tier::Lead, Tier::Worker) => ResearchRole::Checker,
+            (Tier::Middle | Tier::Worker, Tier::Worker) => ResearchRole::Researcher,
+        };
+        let handle = self.config.research.clone()?;
+        Some(ResearchSeat { handle, role })
     }
 
     pub(crate) fn led_research(&self) -> Option<&ResearchHandle> {

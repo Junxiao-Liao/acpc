@@ -8,6 +8,8 @@ use super::{
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
+use crate::research::{ResearchLead, ResearchRole};
+use std::ops::ControlFlow;
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
@@ -257,20 +259,27 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
     let meta = child_meta(child);
-    let review_router = parent_review_router(active, child, parent_control, assignment_handle);
+    let review_router = parent_review_router(
+        active,
+        child,
+        Arc::clone(&parent_control),
+        assignment_handle,
+    );
     let native = child
         .native
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-    let research = active.config.research.as_ref();
-    let researcher = (!active.starts_research_lead()).then_some(child.worker_name.as_str());
+    let seat = child.control.shared().research_seat().cloned();
+    let watched_tools = seat
+        .as_ref()
+        .and_then(|seat| seat.watching_tools_of(&child.worker_name));
     let mut join_progress = JoinProgress::default();
     let mut applied_policy = match assignment_sender.broker.as_ref() {
         Some(broker) => Some(broker.policy().await),
         None => None,
     };
-    let round_limit = research.map_or(MAX_CHILD_FALLBACK_ROUNDS, |research| {
-        research.limits.passages
+    let round_limit = seat.as_ref().map_or(MAX_CHILD_FALLBACK_ROUNDS, |seat| {
+        seat.handle.limits.passages
     });
     let mut round = 0usize;
     loop {
@@ -291,7 +300,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 fallback_enabled: child.fallback_enabled,
                 review_router: review_router.clone(),
                 steering: None,
-                research: research.map(|research| (research.clone(), researcher)),
+                research: watched_tools.clone(),
             },
         ))
         .await?;
@@ -315,13 +324,20 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
-        if let Some(research) = research
-            && active.starts_research_lead()
-            && research.reported_before(&answer.text).await
-        {
-            return Ok(answer.text);
+        let Some(seat) = seat.as_ref().filter(|seat| seat.role == ResearchRole::Lead) else {
+            return answer.into_non_empty_text();
+        };
+        let lead = ResearchLead {
+            run: &parent_control,
+            active,
+            turn,
+            harness_id: &child.harness_id,
+            model_id: child.model_id.as_deref(),
+        };
+        match Box::pin(lead.answered(&seat.handle, answer)).await? {
+            ControlFlow::Continue(next) => prompt = next,
+            ControlFlow::Break(text) => return Ok(text),
         }
-        return answer.into_non_empty_text();
     }
 }
 
@@ -353,7 +369,7 @@ fn parent_review_router(
     parent_control: Arc<ControlShared>,
     assignment_handle: &str,
 ) -> Option<Arc<dyn DecisionReviewRouter>> {
-    if active.starts_research_lead() {
+    if active.is_research_run() {
         return None;
     }
     Some(Arc::new(ParentReviewRouter {
