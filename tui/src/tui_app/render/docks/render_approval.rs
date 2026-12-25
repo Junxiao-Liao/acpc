@@ -25,6 +25,8 @@ use crate::tui_app::ui_chrome::{
 
 const SIDE_MARGIN: usize = 1;
 const CONTINUED_LINE_INDENT: usize = 4;
+const SCOPE_ROWS_ABOVE_BUTTONS: usize = 2;
+const CONTENT_ROWS_IN_VIEW: usize = 3;
 
 pub(crate) struct ApprovalInteraction {
     pub selected: usize,
@@ -71,9 +73,22 @@ impl ApprovalCard {
         }
     }
 
+    pub(crate) fn within(mut self, available_rows: u16) -> Self {
+        let scope_rows = self.always_scope.len();
+        let needed_rows =
+            self.rows_around_content() + scope_rows + self.content.len().min(CONTENT_ROWS_IN_VIEW);
+        if scope_rows > SCOPE_ROWS_ABOVE_BUTTONS || needed_rows > usize::from(available_rows) {
+            self.content.append(&mut self.always_scope);
+        }
+        self
+    }
+
+    fn rows_around_content(&self) -> usize {
+        1 + self.heading.len() + self.buttons.len()
+    }
+
     pub(crate) fn height(&self) -> u16 {
-        (1 + self.heading.len() + self.content.len() + self.always_scope.len() + self.buttons.len())
-            as u16
+        (self.rows_around_content() + self.content.len() + self.always_scope.len()) as u16
     }
 
     pub(crate) fn render(

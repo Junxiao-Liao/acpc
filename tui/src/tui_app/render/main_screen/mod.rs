@@ -24,7 +24,7 @@ use crate::tui_app::worker_display::{active_actor_label, worker_actor_label};
 
 const FIXED_ROWS: u16 = 4;
 const TRANSCRIPT_ROWS: u16 = 4;
-const SMALLEST_CARD_ROWS: u16 = 6;
+const SMALLEST_CARD_ROWS: u16 = 7;
 const DRAFT_ROWS_UNDER_A_CARD: usize = 3;
 
 pub(super) fn render_main_screen(
@@ -53,15 +53,15 @@ pub(super) fn render_main_screen(
         scroll: state.overlay.approvals.scroll,
         scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),
     };
-    let approval_card = current_approval_card(state, &interaction, area.width);
     let free_rows = area.height.saturating_sub(FIXED_ROWS + composer_rows);
-    let approval_height = approval_card.as_ref().map_or(0, |card| {
-        card.height().min(
-            free_rows
-                .saturating_sub(TRANSCRIPT_ROWS)
-                .max(SMALLEST_CARD_ROWS.min(free_rows)),
-        )
-    });
+    let card_rows = free_rows
+        .saturating_sub(TRANSCRIPT_ROWS)
+        .max(SMALLEST_CARD_ROWS.min(free_rows));
+    let approval_card =
+        current_approval_card(state, &interaction, area.width).map(|card| card.within(card_rows));
+    let approval_height = approval_card
+        .as_ref()
+        .map_or(0, |card| card.height().min(card_rows));
     let [
         header_area,
         header_rule_area,

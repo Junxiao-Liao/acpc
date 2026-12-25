@@ -101,6 +101,51 @@ async fn a_card_names_each_file_and_what_happens_to_it() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_long_explanation_of_always_leaves_room_for_the_command() -> anyhow::Result<()> {
+    for size in [NARROW, (40, 12)] {
+        see_the_command_beside_a_long_explanation(size).await?;
+    }
+    Ok(())
+}
+
+async fn see_the_command_beside_a_long_explanation(size: (u16, u16)) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let command = "cargo test --package command-line --features everything";
+    let always = "and all other commands of the same kind in this folder ".repeat(12);
+    let options = standard_permission_options()
+        .into_iter()
+        .map(|option| PermissionOptionSpec {
+            name: match option.kind.as_str() {
+                "allow_always" => format!("Always {always}everywhere"),
+                _ => option.name,
+            },
+            ..option
+        })
+        .collect();
+    let step = PermissionStep {
+        options,
+        ..permission("test", command_call("Run the tests", command), Some("once"))
+    };
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![Step::Permission(step), text("answered"), finish()],
+        )],
+    );
+    let pty = open(&world, size, &[])?;
+    send(&pty, "go").await?;
+    wait_screen(&pty, LAST_BUTTON, 10).await?;
+    assert_screen(&pty, "$ cargo test --package");
+    assert_screen(&pty, "↓ ");
+    press(&pty, END).await?;
+    wait_screen(&pty, "everywhere", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answered", 8).await?;
+    close(pty, &world).await
+}
+
+#[tokio::test]
 async fn a_change_longer_than_the_card_says_how_much_is_hidden() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let added = (1..=40)

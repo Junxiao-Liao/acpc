@@ -1,6 +1,7 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
 pub use acpc_e2e::fake_acp_spec::{
-    AttachScript, PermissionStep, PromptScript, Scenario, Step, finish, text,
+    AttachScript, PermissionOptionSpec, PermissionStep, PromptScript, Scenario, Step, finish,
+    standard_permission_options, text,
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
