@@ -135,6 +135,7 @@ _version = 1
 "app.approval_needed" = " Approval needed · %{origin}"
 "app.approval_allow_once" = "Allow once"
 "app.approval_always" = "Always"
+"app.approval_web_for_research" = "Allow web reading for this research"
 "app.approval_deny" = "Deny"
 "app.thinking_actor" = "Thought · %{actor}"
 "app.thinking" = "Thought"

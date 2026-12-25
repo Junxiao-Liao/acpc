@@ -134,6 +134,7 @@ pub(crate) const APPROVAL_NEEDED_WAITING: &str = "app.approval_needed_waiting";
 pub(crate) const APPROVAL_NEEDED: &str = "app.approval_needed";
 pub(crate) const APPROVAL_ALLOW_ONCE: &str = "app.approval_allow_once";
 pub(crate) const APPROVAL_ALWAYS: &str = "app.approval_always";
+pub(crate) const APPROVAL_WEB_FOR_RESEARCH: &str = "app.approval_web_for_research";
 pub(crate) const APPROVAL_DENY: &str = "app.approval_deny";
 pub(crate) const THINKING_ACTOR: &str = "app.thinking_actor";
 pub(crate) const THINKING: &str = "app.thinking";

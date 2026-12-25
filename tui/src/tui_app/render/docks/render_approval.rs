@@ -24,7 +24,7 @@ pub(crate) fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
     let rows = wrap_source_plain(&clean, width.saturating_sub(2).max(8) as usize)
         .len()
         .clamp(1, 3) as u16;
-    rows + 3
+    rows + 2 + choice_rows(card, width)
 }
 
 #[derive(Clone, Copy)]
@@ -80,11 +80,13 @@ pub(crate) fn render_approval_card(
     if content_rows.is_empty() {
         content_rows.push(Line::raw(""));
     }
+    let button_rows = choice_rows(card, area.width).min(area.height.saturating_sub(2));
+    let buttons_top = area.bottom().saturating_sub(button_rows);
     let content_area = Rect::new(
         area.x,
         area.y + 1,
         area.width,
-        area.height.saturating_sub(2),
+        area.height.saturating_sub(1 + button_rows),
     );
     let view_h = content_area.height as usize;
     let total_rows = content_rows.len();
@@ -104,35 +106,66 @@ pub(crate) fn render_approval_card(
         hit_map.push_scrollbar(ScrollZone::Approval, sb);
     }
 
-    let choices = approval_choices(card);
+    let choices = choice_texts(card, interaction.selected.is_some());
     let selected = interaction
         .selected
         .map(|index| index.min(choices.len().saturating_sub(1)));
-    let mut button_spans = vec![Span::raw(" ")];
-    let mut col = area.x + 1;
-    let btn_y = area.bottom().saturating_sub(1);
-    for (idx, (key, label)) in choices.iter().enumerate() {
+    let buttons = choice_buttons(&choices, area.width);
+    for (idx, (button, text)) in buttons.into_iter().zip(choices).enumerate() {
         let style = if selected == Some(idx) {
             filled_style(accent_color())
         } else {
             text_muted_style()
         };
-        let text = if selected.is_none() && *key == "Esc" {
-            format!(" {label} ")
-        } else {
-            format!(" [{key}] {label} ")
-        };
-        let w = text.width() as u16;
-        hit_map.push_target(Rect::new(col, btn_y, w, 1), HitTarget::ApprovalChoice(idx));
-        button_spans.push(Span::styled(text, style));
-        button_spans.push(Span::raw(" "));
-        col = col.saturating_add(w + 1);
+        let place = Rect::new(
+            area.x + button.x,
+            buttons_top + button.y,
+            button.width,
+            button.height,
+        );
+        frame.render_widget(Paragraph::new(Span::styled(text, style)), place);
+        hit_map.push_target(place, HitTarget::ApprovalChoice(idx));
     }
-    frame.render_widget(
-        Paragraph::new(Line::from(button_spans)),
-        Rect::new(area.x, btn_y, area.width, 1),
-    );
     preserve_inner_spaces(frame, area);
+}
+
+fn choice_texts(card: &PermissionCard, esc_cancels: bool) -> Vec<String> {
+    approval_choices(card)
+        .into_iter()
+        .map(|(key, label)| {
+            if key == "Esc" && !esc_cancels {
+                format!(" {label} ")
+            } else {
+                format!(" [{key}] {label} ")
+            }
+        })
+        .collect()
+}
+
+fn choice_buttons(texts: &[String], width: u16) -> Vec<Rect> {
+    let mut place = Rect::new(1, 0, 0, 1);
+    texts
+        .iter()
+        .map(|text| {
+            let wanted = text.width() as u16;
+            if place.x > 1 && place.x + wanted > width {
+                place.x = 1;
+                place.y += 1;
+            }
+            let button = Rect {
+                width: wanted.min(width.saturating_sub(place.x)),
+                ..place
+            };
+            place.x += wanted + 1;
+            button
+        })
+        .collect()
+}
+
+fn choice_rows(card: &PermissionCard, width: u16) -> u16 {
+    choice_buttons(&choice_texts(card, true), width)
+        .last()
+        .map_or(1, |button| button.y + 1)
 }
 
 pub(crate) fn approval_choices(
@@ -143,7 +176,12 @@ pub(crate) fn approval_choices(
         list.push(("y", t!(app::APPROVAL_ALLOW_ONCE)));
     }
     if card.can_always_this_session {
-        list.push(("a", t!(app::APPROVAL_ALWAYS)));
+        let label = if card.web_for_research {
+            app::APPROVAL_WEB_FOR_RESEARCH
+        } else {
+            app::APPROVAL_ALWAYS
+        };
+        list.push(("a", t!(label)));
     }
     if card.can_deny {
         list.push(("n", t!(app::APPROVAL_DENY)));
