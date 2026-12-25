@@ -35,6 +35,7 @@ export type SessionControls = {
   current_model?: string
   model_config_id?: string
   config_options: SessionConfigOption[]
+  takes_input_during_turn?: boolean
   commands: SessionCommand[]
 }
 export type WorkspaceFileMatch = { path: string; deprioritized?: boolean }

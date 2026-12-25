@@ -15,7 +15,6 @@ _version = 1
 "approvals.cancel" = "Cancel"
 "approvals.cancel_with_key" = "Esc Cancel"
 "approvals.return_to_card" = "Esc answer"
-"approvals.composer_placeholder" = "Type a message"
 "approvals.record.allowed_once" = "Allowed once"
 "approvals.record.always_allowed" = "Always allowed"
 "approvals.record.web_for_research" = "Web reading allowed for this research"

@@ -84,13 +84,17 @@ pub struct Session {
 
 impl Session {
     pub(crate) fn new(peer: Peer, negotiated: Negotiated, native_id: String, forms: bool) -> Self {
+        let controls = SessionControls {
+            takes_input_during_turn: negotiated.capabilities.supports_mid_turn_input(),
+            ..SessionControls::default()
+        };
         Self {
             peer,
             negotiated,
             native_id,
             scope: Uuid::new_v4(),
             forms,
-            controls: SessionControls::default(),
+            controls,
             delegation: None,
             chosen_mode: None,
             first_prompt_note: None,

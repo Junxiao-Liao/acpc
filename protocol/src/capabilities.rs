@@ -90,6 +90,8 @@ pub struct SessionControls {
     pub commands: Vec<SessionCommand>,
     #[serde(default)]
     pub mode_uses_v1_rpc: bool,
+    #[serde(default)]
+    pub takes_input_during_turn: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

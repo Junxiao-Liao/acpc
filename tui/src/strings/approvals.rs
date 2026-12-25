@@ -13,7 +13,6 @@ pub(crate) const DENY: &str = "approvals.deny";
 pub(crate) const CANCEL: &str = "approvals.cancel";
 pub(crate) const CANCEL_WITH_KEY: &str = "approvals.cancel_with_key";
 pub(crate) const RETURN_TO_CARD: &str = "approvals.return_to_card";
-pub(crate) const COMPOSER_PLACEHOLDER: &str = "approvals.composer_placeholder";
 pub(crate) const RECORD_ALLOWED_ONCE: &str = "approvals.record.allowed_once";
 pub(crate) const RECORD_ALWAYS_ALLOWED: &str = "approvals.record.always_allowed";
 pub(crate) const RECORD_WEB_FOR_RESEARCH: &str = "approvals.record.web_for_research";
