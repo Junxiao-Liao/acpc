@@ -101,14 +101,13 @@ pub async fn fork_session_events(
     let events = prefix_events(store, point.session, point.up_to_seq).await?;
     let started: HashSet<Uuid> = events
         .iter()
-        .filter_map(|(_, event)| match event {
+        .filter_map(|event| match event {
             Event::PromptSubmitted { turn_id, .. } => *turn_id,
             _ => None,
         })
         .collect();
     let copied: Vec<Event> = events
         .into_iter()
-        .map(|(_, event)| event)
         .filter(|event| match event {
             Event::SessionCreated | Event::HarnessBound { .. } | Event::HandoffCompiled { .. } => {
                 false
@@ -145,7 +144,7 @@ async fn prefix_events(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     up_to_seq: i64,
-) -> anyhow::Result<Vec<(i64, Event)>> {
+) -> anyhow::Result<Vec<Event>> {
     let mut db = store.db();
     let rows = orm::SessionEventRow::filter(
         orm::SessionEventRow::fields()
@@ -156,13 +155,10 @@ async fn prefix_events(
     .order_by(orm::SessionEventRow::fields().seq().asc())
     .exec(&mut db)
     .await?;
-    let mut events = Vec::new();
-    for row in rows {
-        if let Ok(event) = serde_json::from_str::<Event>(&row.payload) {
-            events.push((row.seq, event));
-        }
-    }
-    Ok(events)
+    let events = rows
+        .iter()
+        .filter_map(|row| serde_json::from_str(&row.payload).ok());
+    Ok(events.collect())
 }
 
 #[derive(Debug, Clone)]
@@ -176,31 +172,43 @@ pub async fn turn_index(
     store: &LocalEventStore,
     logical_session_id: Uuid,
 ) -> anyhow::Result<Vec<TurnMark>> {
-    let events = prefix_events(store, logical_session_id, i64::MAX).await?;
-    let mut turns: Vec<TurnMark> = Vec::new();
-    for (seq, event) in events {
-        match event {
-            Event::PromptSubmitted {
+    let head = store.head(logical_session_id).await?;
+    let mut db = store.db();
+    let rows = orm::SessionEventRow::filter(
+        orm::SessionEventRow::fields()
+            .logical_session_id()
+            .eq(logical_session_id.to_string())
+            .and(
+                orm::SessionEventRow::fields()
+                    .kind()
+                    .eq("prompt_submitted".to_owned()),
+            ),
+    )
+    .order_by(orm::SessionEventRow::fields().seq().asc())
+    .exec(&mut db)
+    .await?;
+    let first_line = |text: &str| text.trim().lines().next().unwrap_or("").to_owned();
+    let starts: Vec<(i64, String)> = rows
+        .into_iter()
+        .filter_map(|row| match serde_json::from_str(&row.payload) {
+            Ok(Event::PromptSubmitted {
                 text,
                 steered: false,
                 ..
-            } => {
-                let first_line = text.lines().next().unwrap_or("").trim();
-                turns.push(TurnMark {
-                    seq,
-                    end_seq: seq,
-                    preview: first_line.chars().take(80).collect(),
-                });
-            }
-            Event::PromptQueued { .. } => {}
-            _ => {
-                if let Some(turn) = turns.last_mut() {
-                    turn.end_seq = seq;
-                }
-            }
-        }
-    }
-    Ok(turns)
+            }) => Some((row.seq, first_line(&text).chars().take(80).collect())),
+            _ => None,
+        })
+        .collect();
+    let next_starts = starts.iter().skip(1).map(|(seq, _)| *seq);
+    let ends: Vec<i64> = next_starts.map(|seq| seq - 1).chain([head]).collect();
+    let turns = starts.into_iter().zip(ends);
+    Ok(turns
+        .map(|((seq, preview), end_seq)| TurnMark {
+            seq,
+            end_seq,
+            preview,
+        })
+        .collect())
 }
 
 pub async fn compile_verbatim_prefix(
@@ -208,11 +216,7 @@ pub async fn compile_verbatim_prefix(
     point: ForkPoint,
     budget_chars: usize,
 ) -> anyhow::Result<String> {
-    let events: Vec<Event> = prefix_events(store, point.session, point.up_to_seq)
-        .await?
-        .into_iter()
-        .map(|(_, event)| event)
-        .collect();
+    let events = prefix_events(store, point.session, point.up_to_seq).await?;
     Ok(render_verbatim(&events, budget_chars))
 }
 
