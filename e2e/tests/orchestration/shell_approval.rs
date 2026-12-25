@@ -4,7 +4,7 @@ use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario,
 };
 
-const APPROVED: [&str; 8] = [
+const APPROVED: [&str; 9] = [
     "acpc-worker delegate --task 'read the parser'",
     "acpc-worker delegate 'read the parser' --label parser",
     "acpc-worker delegate --task 'read the parser' --timeout-secs 300",
@@ -13,9 +13,10 @@ const APPROVED: [&str; 8] = [
     "acpc-worker delegate --stdin --label parser",
     "acpc-worker resolve-review ticket --stdin",
     "acpc-worker cancel abc",
+    "acpc-worker delegate --task 'it'\\''s issue #12:\n read a; b & c'",
 ];
 
-const ASKED: [&str; 7] = [
+const ASKED: [&str; 9] = [
     "acpc-worker delegate",
     "acpc-worker delegate --task 'read the parser' && make deploy",
     "acpc-worker delegate --task 'read the parser' --exec make",
@@ -23,6 +24,8 @@ const ASKED: [&str; 7] = [
     "acpc-worker delegate --stdin --timeout-secs 60",
     "acpc-worker cancel abc def",
     "acpc-worker deploy",
+    "acpc-worker delegate look # '\nmake deploy # '",
+    "acpc-worker delegate 'look\\'' ; make deploy #'",
 ];
 
 fn permission(index: usize, command: &str, approved: bool) -> Step {

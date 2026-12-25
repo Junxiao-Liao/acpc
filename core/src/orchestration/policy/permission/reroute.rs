@@ -1,4 +1,4 @@
-use crate::orchestration::shell_syntax::{has_outside_single_quotes, shell_words};
+use crate::orchestration::shell_syntax::{could_run_several_commands, shell_words};
 use crate::orchestration::tool_call::DELEGATION_TOOLS;
 use serde_json::Value;
 
@@ -199,13 +199,7 @@ fn title_tool_name(title: &str) -> Option<String> {
 }
 
 pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {
-    let special = |ch: char| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '\n' | '\r');
-    let could_run_more = if cfg!(windows) {
-        actual.contains(special)
-    } else {
-        has_outside_single_quotes(actual, special)
-    };
-    if could_run_more {
+    if could_run_several_commands(actual) {
         return false;
     }
     let Some(actual) = shell_words(actual) else {

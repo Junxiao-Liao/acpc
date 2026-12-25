@@ -96,17 +96,28 @@ pub(crate) fn shell_has_operators(input: &str) -> bool {
     false
 }
 
-pub(crate) fn has_outside_single_quotes(input: &str, wanted: impl Fn(char) -> bool) -> bool {
+pub(crate) fn could_run_several_commands(input: &str) -> bool {
+    let joins_commands =
+        |ch: char| matches!(ch, ';' | '&' | '|' | '`' | '$' | '<' | '>' | '\n' | '\r');
+    if cfg!(windows) {
+        return input.contains(joins_commands);
+    }
+    let has_several_lines = input.contains(['\n', '\r']);
+    let special = |ch: char| joins_commands(ch) || (ch == '#' && has_several_lines);
     let mut in_single = false;
     let mut in_double = false;
     let mut chars = input.chars();
     while let Some(ch) = chars.next() {
         if in_single {
+            let end_depends_on_the_shell = ch == '\\' && chars.as_str().starts_with('\'');
+            if end_depends_on_the_shell {
+                return true;
+            }
             in_single = ch != '\'';
             continue;
         }
         let escaped = if ch == '\\' { chars.next() } else { None };
-        if wanted(ch) || escaped.is_some_and(&wanted) {
+        if special(ch) || escaped.is_some_and(special) {
             return true;
         }
         match ch {
