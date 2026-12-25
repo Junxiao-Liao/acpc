@@ -138,7 +138,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     .await?;
     ensure!(
         outcome == TurnOutcome::Finished,
-        "orchestration turn cancelled"
+        "the agent's turn was cancelled"
     );
     finish_answer(AnswerFinish {
         sender,
