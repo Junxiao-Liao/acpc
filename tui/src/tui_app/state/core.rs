@@ -232,7 +232,6 @@ impl TuiState {
         label: impl Into<String>,
         store: &LocalEventStore,
         results: &mpsc::UnboundedSender<SessionBgResult>,
-        initial_prompt: Option<SubmittedPrompt>,
     ) -> LaunchOp {
         let (op_id, cancel) = self.start_pending_op(kind, label);
         LaunchOp {
@@ -244,7 +243,6 @@ impl TuiState {
                 .orchestration
                 .clone()
                 .filter(|_| self.session.tiers_named_on_command_line),
-            initial_prompt,
             results: results.clone(),
         }
     }

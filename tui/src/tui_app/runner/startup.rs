@@ -148,7 +148,6 @@ fn resume_requested_session(
         t!(app::OP_RESUMING),
         &launch.store,
         sess_tx,
-        None,
     );
     spawn_resume_session(op, id, launch.model_override.clone());
 }
@@ -164,7 +163,6 @@ fn connect_initial_harness(
         t!(connect::CONNECTING_TO, id = harness),
         &launch.store,
         sess_tx,
-        None,
     );
     let notice = t!(connect::CONNECTED_NOTICE, id = harness).into_owned();
     let harness_id = launch

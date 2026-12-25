@@ -132,7 +132,7 @@ async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> any
     pty.write_str("first request\r")?;
     wait_screen(&pty, "Connecting", 5).await?;
     pty.write_str("second request\r")?;
-    wait_screen(&pty, "1 queued", 5).await?;
+    wait_screen(&pty, "2 queued", 5).await?;
     pty.write_str("/new\r")?;
     wait_screen_clear(&pty, &["Connecting"], 5).await?;
     for text in ["first request", "second request"] {

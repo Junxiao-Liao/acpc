@@ -18,7 +18,6 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 pub(crate) struct ActiveSession {
     pub live: LiveSession,
@@ -61,7 +60,6 @@ pub(crate) enum SessionBgResult {
     Launch {
         op_id: u64,
         end: LaunchEnd,
-        initial_prompt: Option<SubmittedPrompt>,
     },
     Switched {
         op_id: u64,
@@ -76,7 +74,6 @@ pub(crate) struct LaunchOp {
     pub cancel: CancellationToken,
     pub store: LocalEventStore,
     pub named_tiers: Option<ActiveOrchestration>,
-    pub initial_prompt: Option<SubmittedPrompt>,
     pub results: mpsc::UnboundedSender<SessionBgResult>,
 }
 
@@ -93,7 +90,6 @@ fn spawn_launch<Launch>(
         cancel,
         store,
         named_tiers,
-        initial_prompt,
         results,
     } = op;
     tokio::spawn(async move {
@@ -116,11 +112,7 @@ fn spawn_launch<Launch>(
             Some(Err(error)) => LaunchEnd::Failed(error.into()),
             None => LaunchEnd::Cancelled,
         };
-        let _ = results.send(SessionBgResult::Launch {
-            op_id,
-            end,
-            initial_prompt,
-        });
+        let _ = results.send(SessionBgResult::Launch { op_id, end });
     });
 }
 

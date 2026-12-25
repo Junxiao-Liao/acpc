@@ -42,7 +42,9 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
                 ToastKind::Error,
             );
         }
-    } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(prompt.clone())) {
+    } else if spawn_connect_current(store, local_cwd, state, sess_tx) {
+        state.session.queued_launch_prompts.push(prompt);
+    } else {
         state.composer.editor.set_text(prompt.into_text());
         open_connect(store, bg_tx, state, false);
         state.set_toast(t!(app::CONNECT_HARNESS_FIRST).into_owned(), ToastKind::Info);
@@ -84,7 +86,6 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         t!(app::OP_RESUMING),
         ctx.store,
         ctx.sess_tx,
-        None,
     );
     spawn_resume_session(op, id, None);
 }
@@ -93,7 +94,7 @@ pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {
     if replace_with_disconnected_new(ctx.active, ctx.bridge, ctx.state).await
         && ctx.bridge_config.is_some()
     {
-        spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx, None);
+        spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
     }
 }
 
@@ -113,7 +114,6 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
         t!(app::OP_FORKING),
         ctx.store,
         ctx.sess_tx,
-        None,
     );
     spawn_fork_session(op, source, up_to_seq, cwd);
 }
