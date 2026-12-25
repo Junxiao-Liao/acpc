@@ -129,17 +129,18 @@ fn show_result(end: ResearchEnd, posture: &HeadlessPosture) -> anyhow::Result<()
     let reason = match end.reason {
         ResearchEndReason::Stopped => t!(strings::STOPPED).into_owned(),
         ResearchEndReason::TimeLimit => t!(strings::TIME_LIMIT).into_owned(),
-        ResearchEndReason::NoWebAccess if !posture.allow_web && !posture.allow_all => t!(
-            strings::WEB_NOT_ALLOWED,
-            reason = end.message.unwrap_or_default()
-        )
-        .into_owned(),
         ResearchEndReason::Completed
         | ResearchEndReason::NoWebAccess
         | ResearchEndReason::Failed => end.message.unwrap_or_default(),
     };
-    let reason = visible_text(&reason);
-    anyhow::bail!(reason)
+    let web_not_allowed =
+        !posture.allow_web && !posture.allow_all && end.reason != ResearchEndReason::Failed;
+    let reason = if web_not_allowed {
+        t!(strings::WEB_NOT_ALLOWED, reason = reason).into_owned()
+    } else {
+        reason
+    };
+    anyhow::bail!(visible_text(&reason))
 }
 
 async fn stop_when_interrupted(cancellation: CancellationToken) {

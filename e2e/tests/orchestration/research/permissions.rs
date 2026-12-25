@@ -245,3 +245,30 @@ async fn denied_web_requests_end_the_run_with_the_name_of_the_flag() {
     assert_eq!(end["message"], "The page was blocked.");
     assert!(parts(&events, "report").is_empty());
 }
+
+#[tokio::test]
+async fn a_run_stopped_by_too_many_denied_web_requests_names_the_flag_too() {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    let mut steps: Vec<Step> = (1..=20)
+        .map(|number| asks(&format!("page-{number}"), fetch(PAGE), false, None))
+        .collect();
+    steps.extend([Step::WaitCancel, finish()]);
+    research_lead(&mut agent, vec![script(steps)]);
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &[]).await;
+
+    assert_eq!(completed.code, Some(1));
+    for line in [
+        "20 permission denials hit the circuit breaker",
+        "Error: Research stopped",
+        "Add --allow-web to allow them.",
+    ] {
+        assert!(
+            completed.stderr.contains(line),
+            "{line}: {}",
+            completed.stderr
+        );
+    }
+}
