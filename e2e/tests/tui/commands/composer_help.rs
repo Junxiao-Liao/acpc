@@ -23,6 +23,24 @@ async fn an_unknown_command_is_not_sent_to_the_agent() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_command_of_the_harness_can_be_the_first_message() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = generic_echo_scenario(&world);
+    scenario.controls.available_commands = vec![json!({"name": "review", "description": "Review"})];
+    scenario.controls.announce_commands_after_ms = Some(300);
+    seed_python_trio(&world, &scenario)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "/review the diff").await?;
+    wait_screen(&pty, "echo(model-alpha): /review the diff", 10).await?;
+    type_line(&pty, "/zzz now").await?;
+    wait_screen(&pty, "No command /zzz · /main:zzz sends it to main", 5).await?;
+    exit_success(pty, "command as first message TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_command_offers_the_values_it_takes() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_python_trio(&world, &generic_echo_scenario(&world))?;

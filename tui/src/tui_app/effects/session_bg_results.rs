@@ -11,6 +11,7 @@ use crate::remote_bridge::LiveBridge;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
+use crate::tui_app::composer_commands::unknown_command_message;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
@@ -133,18 +134,30 @@ async fn submit_waiting_prompts(
     store: &LocalEventStore,
     state: &mut TuiState,
 ) {
+    if state.session.awaits_commands_of_harness() {
+        return;
+    }
     let queued = std::mem::take(&mut state.session.queued_launch_prompts);
     let mut waiting = join_messages(queued).into_iter();
     while let Some(prompt) = waiting.next() {
-        let submitted = prompt
-            .clone()
-            .submit(&started.live, store, started.logical_session_id);
-        if let Err(error) = submitted.await {
+        let refusal = if prompt.is_unknown_to(&state.session.controls) {
+            let message = unknown_command_message(prompt.text(), &state.session.harness);
+            Some((message, ToastKind::RefusedInput))
+        } else {
+            let submitted = prompt
+                .clone()
+                .submit(&started.live, store, started.logical_session_id);
+            let failure = |error| {
+                (
+                    t!(app::PROMPT_ERROR, error = error).into_owned(),
+                    ToastKind::Error,
+                )
+            };
+            submitted.await.err().map(failure)
+        };
+        if let Some((message, kind)) = refusal {
             state.return_prompts_to_composer(std::iter::once(prompt).chain(waiting));
-            state.set_toast(
-                t!(app::PROMPT_ERROR, error = error).into_owned(),
-                ToastKind::Error,
-            );
+            state.set_toast(message, kind);
             return;
         }
     }

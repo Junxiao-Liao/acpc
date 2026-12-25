@@ -314,6 +314,14 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             &json!({"sessionUpdate": "state_update", "state": "idle"}),
         );
     }
+    if let Some(delay) = shared.scenario.controls.announce_commands_after_ms {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        let commands = &shared.scenario.controls.available_commands;
+        shared.notify(
+            &session_id,
+            &json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
+        );
+    }
 }
 
 async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {

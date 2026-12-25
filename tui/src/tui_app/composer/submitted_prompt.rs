@@ -1,10 +1,14 @@
 use acpc_core::research::{ResearchCommand, parse_research_command};
 use acpc_core::{LiveSession, LocalEventStore};
+use acpc_protocol::capabilities::SessionControls;
 use uuid::Uuid;
+
+use crate::tui_app::commands::is_unknown_command;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SubmittedPrompt {
     Message(String),
+    TypedCommand(String),
     Research(String),
 }
 
@@ -28,14 +32,18 @@ pub(crate) fn join_messages(prompts: Vec<SubmittedPrompt>) -> Vec<SubmittedPromp
 impl SubmittedPrompt {
     pub(crate) fn text(&self) -> &str {
         match self {
-            Self::Message(text) | Self::Research(text) => text,
+            Self::Message(text) | Self::TypedCommand(text) | Self::Research(text) => text,
         }
     }
 
     pub(crate) fn into_text(self) -> String {
         match self {
-            Self::Message(text) | Self::Research(text) => text,
+            Self::Message(text) | Self::TypedCommand(text) | Self::Research(text) => text,
         }
+    }
+
+    pub(crate) fn is_unknown_to(&self, controls: &SessionControls) -> bool {
+        matches!(self, Self::TypedCommand(line) if is_unknown_command(line, controls))
     }
 
     pub(crate) async fn submit(
@@ -45,7 +53,7 @@ impl SubmittedPrompt {
         logical_session_id: Uuid,
     ) -> anyhow::Result<()> {
         let text = match self {
-            Self::Message(text) => text,
+            Self::Message(text) | Self::TypedCommand(text) => text,
             Self::Research(line) => {
                 let command = parse_research_command(&line).unwrap_or(ResearchCommand::Incomplete);
                 if let Some((request, question)) =

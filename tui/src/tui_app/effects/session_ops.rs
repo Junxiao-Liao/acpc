@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::local_events::lineage::ForkPoint;
@@ -18,6 +19,8 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
+
+const COMMANDS_ARRIVE_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) struct ActiveSession {
     pub live: LiveSession,
@@ -343,6 +346,7 @@ pub(crate) async fn finalize_active(
         }
     }
     state.session.session_connected = true;
+    state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);
     let live = LiveSession::start_local_with_policy(
         launched.session,
         store.clone(),

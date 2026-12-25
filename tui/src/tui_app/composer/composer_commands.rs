@@ -72,9 +72,8 @@ fn refuse_line(state: &mut TuiState, line: &str, message: String) -> UiAction {
     UiAction::None
 }
 
-fn refuse_unknown_command(state: &mut TuiState, line: &str) -> UiAction {
+pub(crate) fn unknown_command_message(line: &str, harness: &str) -> String {
     let command = line.split_whitespace().next().unwrap_or(line);
-    let harness = state.session.harness.as_str();
     let message = if harness.is_empty() {
         t!(commands::UNKNOWN_COMMAND, command = command)
     } else {
@@ -85,8 +84,7 @@ fn refuse_unknown_command(state: &mut TuiState, line: &str) -> UiAction {
             name = command.trim_start_matches('/')
         )
     };
-    let message = message.into_owned();
-    refuse_line(state, line, message)
+    message.into_owned()
 }
 
 fn dispatch_research(state: &mut TuiState, line: &str) -> UiAction {
@@ -148,7 +146,13 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
         return UiAction::SubmitPrompt(SubmittedPrompt::Message(scoped));
     }
     if is_unknown_command(trimmed, &state.session.controls) {
-        return refuse_unknown_command(state, trimmed);
+        let is_starting = !state.session.session_connected && !state.session.harness.is_empty();
+        if is_starting {
+            state.scroll_transcript_bottom();
+            return UiAction::SubmitPrompt(SubmittedPrompt::TypedCommand(trimmed.to_owned()));
+        }
+        let message = unknown_command_message(trimmed, &state.session.harness);
+        return refuse_line(state, trimmed, message);
     }
     let mut parts = trimmed.splitn(2, char::is_whitespace);
     let token = parts.next().unwrap_or("");

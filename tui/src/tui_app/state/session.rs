@@ -30,12 +30,22 @@ pub(crate) struct SessionState {
     pub cancelling_turn: bool,
     pub waiting_prompts: Vec<(Uuid, String)>,
     pub queued_launch_prompts: Vec<SubmittedPrompt>,
+    pub commands_expected_until: Option<Instant>,
 }
 
 impl SessionState {
     pub(crate) fn enter_mode(&mut self, mode_id: String) {
         self.approval_mode = mode_id;
         self.next_mode = None;
+    }
+
+    pub(crate) fn awaits_commands_of_harness(&self) -> bool {
+        let is_unknown = |prompt: &SubmittedPrompt| prompt.is_unknown_to(&self.controls);
+        self.controls.commands.is_empty()
+            && self.queued_launch_prompts.iter().any(is_unknown)
+            && self
+                .commands_expected_until
+                .is_some_and(|until| Instant::now() < until)
     }
 
     pub(crate) fn texts_waiting_for_a_turn(&self) -> impl Iterator<Item = &str> {

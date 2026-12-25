@@ -106,7 +106,8 @@ pub(crate) fn session_result_fields(shared: &Shared) -> Value {
     if !config_options.is_empty() {
         result["configOptions"] = json!(config_options);
     }
-    if !shared.scenario.controls.available_commands.is_empty() {
+    let controls = &shared.scenario.controls;
+    if !controls.available_commands.is_empty() && controls.announce_commands_after_ms.is_none() {
         result["availableCommands"] = json!(shared.scenario.controls.available_commands);
     }
     result
