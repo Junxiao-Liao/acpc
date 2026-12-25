@@ -1,8 +1,6 @@
 import { ApprovalModeMenu } from '../../features/models/ApprovalModeMenu'
 import { ModelMenu } from '../../features/models/ModelMenu'
-import type { useHostedConversationView } from './useHostedConversationView'
-
-type HostedConversation = ReturnType<typeof useHostedConversationView>
+import type { HostedConversation } from './useHostedConversationView'
 
 function currentEffort(hosted: HostedConversation): string | undefined {
   if (hosted.optimisticEffort !== undefined) return hosted.optimisticEffort

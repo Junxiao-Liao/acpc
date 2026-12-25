@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
+import { urgentEvent, validEvent } from '../../../../features/conversation/timeline/historyPages'
 import { STRINGS } from '../../../../strings'
 import { fetchAttempt, fetchEvents, HostedError } from '../../../catalog/api'
-import { urgentEvent, validSessionEvent } from '../../../projection/conversationValidation'
 import type { SessionEvent } from '../../../types'
 import type { ConversationActionContext } from '../conversationActionTypes'
 
@@ -24,7 +24,7 @@ function collectBatchEvents(
   for (const event of batch) {
     if (typeof event.turn_id === 'string' && isTerminalTurnEvent(event))
       completedTurns.add(event.turn_id)
-    if (!validSessionEvent(id, event) || event.seq <= cursor) continue
+    if (!validEvent(id, event) || event.seq <= cursor) continue
     if (event.seq !== expected) break
     accepted.push(event)
     expected += 1
@@ -43,7 +43,7 @@ export function useConversationAttemptRecovery(context: ConversationActionContex
     (batch: SessionEvent[]) => {
       const { accepted, completedTurns } = collectBatchEvents(id, batch, cursorRef.current)
       if (accepted.length > 0 && timeline.apply(accepted)) {
-        eventsRef.current = timeline.snapshot().events
+        eventsRef.current = timeline.snapshot().liveEvents
         cursorRef.current = timeline.cursor()
         publishRef.current(accepted.some(urgentEvent))
       }

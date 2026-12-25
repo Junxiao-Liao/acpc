@@ -1,6 +1,7 @@
-import type { PermissionDecision, PermissionStatus } from '../hosted/auth/permissions'
-import type { FormDecision, FormView } from '../hosted/projection/formProjection'
+import type { PermissionDecision, PermissionStatus } from '../features/decisions/permissions'
+import type { FormDecision, FormView } from '../features/decisions/questionFields'
 import type {
+  HistoryPage,
   ModelSearchResult,
   SessionConfigChoice,
   SessionControls,
@@ -20,15 +21,6 @@ export type Summary = {
   working?: boolean
   title?: string
   harness?: string
-}
-export type HistoryPage = {
-  version: number
-  logical_session_id: string
-  head: number
-  floor: number
-  before: number | null
-  state: SessionEvent[]
-  events: SessionEvent[]
 }
 export type HarnessLoginConfig = { command: string; args: string[] }
 export type Harness = {
@@ -254,4 +246,4 @@ export function requireData<T>(reply: Reply<T>): T {
   return reply.data
 }
 
-export type { SessionEvent, SessionModel }
+export type { HistoryPage, SessionEvent, SessionModel }

@@ -83,10 +83,10 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
           setDraft={start.setDraft}
           onSend={start.send}
           sending={start.sending}
-          disabled={harnesses === null}
+          canSend={harnesses !== null}
           focusOnOpen
           placeholder={STRINGS.home.placeholder}
-          note={start.notice === '' ? undefined : start.notice}
+          problem={start.notice === '' ? undefined : start.notice}
           tools={
             folder !== null && (
               <FolderMenu

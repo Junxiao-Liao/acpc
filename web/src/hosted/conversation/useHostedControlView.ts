@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useMemo, useState } from 'react'
-import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
+import type { ComposerBuiltinCommand } from '../../features/conversation/composer/composerTypes'
 import { projectSlashState } from '../../features/conversation/slashCommands'
 import { fetchWorkFiles } from '../catalog/api'
 import { liveControlValues, modeControl, thoughtLevelControl } from '../controls/modelEffort'
@@ -9,7 +9,7 @@ import type { Conversation as Selection, SessionControls, SessionEvent } from '.
 type HostedControlViewOptions = {
   selection: Selection
   closed: boolean
-  liveEvents: SessionEvent[]
+  liveEvents: readonly SessionEvent[]
   secretControls: SessionControls | null
   setModelControlSignal: Dispatch<SetStateAction<number>>
 }
@@ -133,6 +133,7 @@ export function useHostedControlView({
     currentMode,
     builtinCommands,
     handleBuiltinCommand,
+    openModelControl,
     canSearchFiles,
     searchSessionFiles,
   }

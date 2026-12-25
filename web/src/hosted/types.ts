@@ -1,3 +1,7 @@
+import type { HistoryPage, SessionEvent } from '../features/conversation/types'
+
+export type { HistoryPage, SessionEvent }
+
 export type Identity = { email: string }
 export type Metadata = { id: string; title: string; created_at_ms: number }
 export type Project = Metadata & {
@@ -71,20 +75,7 @@ export type Conversation = {
   controls?: SessionControls
   bridge_capabilities?: string[]
   expires_at_ms?: number
-}
-export type SessionEvent = {
-  logical_session_id: string
-  seq: number
-  kind: string
-  text?: unknown
-  update?: unknown
-  session_id?: unknown
-  card?: unknown
-  decision_id?: unknown
-  turn_id?: unknown
-  source_turn_id?: unknown
-  harness_id?: unknown
-  model_id?: unknown
+  offline?: boolean
 }
 
 export type AttemptPreview = {
@@ -127,16 +118,6 @@ export type AttentionItem = {
   type: string
   origin?: string | null
   expires_at_ms?: number | null
-}
-
-export type HistoryPage = {
-  version: number
-  logical_session_id: string
-  head: number
-  floor: number
-  before: number | null
-  state: SessionEvent[]
-  events: SessionEvent[]
 }
 
 export type BridgeSnapshot = {

@@ -43,7 +43,7 @@ export function openConversationEventStream({
     } catch {
       return
     }
-    if (apply(parsed) === 'gap') {
+    if (apply({ ...parsed, receivedAt: Date.now() }) === 'gap') {
       stream.close()
       if (streamRef.current === stream) streamRef.current = null
       readyRef.current = false

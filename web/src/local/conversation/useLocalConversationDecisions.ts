@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { pendingPermissions } from '../../hosted/auth/permissions'
-import { pendingForms } from '../../hosted/projection/formProjection'
+import { pendingPermissions } from '../../features/decisions/permissions'
+import { pendingForms } from '../../features/decisions/questionFields'
 import { STRINGS } from '../../strings'
 import type { SessionEvent } from '../api'
 
@@ -34,7 +34,7 @@ function notifyPendingItems(
 export function useLocalConversationDecisions(
   active: boolean,
   id: string,
-  liveEvents: SessionEvent[],
+  liveEvents: readonly SessionEvent[],
 ) {
   const notifiedIds = useRef<Set<string>>(new Set())
   const projectedApprovals = useMemo(

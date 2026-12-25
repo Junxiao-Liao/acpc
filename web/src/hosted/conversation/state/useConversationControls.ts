@@ -1,7 +1,6 @@
 import { useCallback, useEffect } from 'react'
 import { STRINGS } from '../../../strings'
 import { fetchCloudHistory, fetchSecretControls, HostedError } from '../../catalog/api'
-import { validHistoryPage } from '../../projection/conversationValidation'
 import type { Conversation } from '../../types'
 import type { ConversationState } from './useConversationState'
 
@@ -22,7 +21,7 @@ async function fetchOlderCloudPage(
   try {
     const page = await fetchCloudHistory(id, before, signal)
     if (signal.aborted) return
-    const valid = validHistoryPage(page, id) && page.before === before && page.head === before - 1
+    const valid = page.before === before && page.head === before - 1
     if (!valid || !state.timeline.prepend(page)) {
       state.setNotice(STRINGS.errors.hosted.verifyOlderConversationHistory)
       return

@@ -8,7 +8,12 @@ export function StartingTemporaryChat() {
     <ConversationFrame
       label={STRINGS.frame.temporary}
       title={STRINGS.frame.temporary}
-      intro={<Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.home.temporaryNote} />}
+      intro={
+        <Greeting
+          title={STRINGS.home.temporaryGreeting}
+          note={STRINGS.home.temporaryNote(undefined)}
+        />
+      }
       footer={
         <Composer
           draft=""

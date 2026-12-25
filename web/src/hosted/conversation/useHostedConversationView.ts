@@ -1,60 +1,66 @@
-import { useEffect, useState } from 'react'
-import { useConversationPanel } from '../../features/conversation/panel/useConversationPanel'
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
-import {
-  useProjectedWorkers,
-  useWorkerTreeRows,
-} from '../../features/conversation/useProjectedWorkers'
+import { useEffect, useMemo, useState } from 'react'
+import { useConversationParts } from '../../features/conversation/useConversationParts'
+import { draftKey } from '../../features/conversation/useDraft'
+import { pendingPermissions } from '../../features/decisions/permissions'
+import { pendingForms } from '../../features/decisions/questionFields'
 import { useHosted } from '../auth/store'
 import type { Conversation as Selection } from '../types'
+import { hostedQuestions } from './hostedQuestions'
 import { useConversation } from './state/useConversation'
 import { useHostedControlView } from './useHostedControlView'
-import { useHostedConversationDecisions } from './useHostedConversationDecisions'
-import { useHostedConversationScroll } from './useHostedConversationScroll'
 import { useHostedSecretExpiry } from './useHostedSecretExpiry'
 
 export function useHostedConversationView(selection: Selection, onClosed: (id: string) => void) {
   const view = useConversation(selection, onClosed)
+  const { liveEvents, everyEvent, rows, ready, closed } = view
   const identity = useHosted((state) => state.identity)
-  const draftId = draftKey(identity?.email ?? 'hosted', selection.kind, selection.id)
-  const [draft, setDraft] = useDraft(draftId)
-  const panel = useConversationPanel(draftId)
+  const setIdentity = useHosted((state) => state.setIdentity)
+  const conversationKey = draftKey(identity?.email ?? 'hosted', selection.kind, selection.id)
+  const parts = useConversationParts({
+    conversationKey,
+    id: selection.id,
+    ready,
+    liveEvents,
+    everyEvent,
+    rows,
+  })
   const [modelControlSignal, setModelControlSignal] = useState(0)
-  const scroll = useHostedConversationScroll(draftId, view.ready, view.rows, view.preview)
   const expiresAt = useHostedSecretExpiry({ selection, identityEmail: identity?.email, onClosed })
 
-  const closePanel = panel.close
+  const closePanel = parts.panel.close
   useEffect(() => {
-    if (view.closed) closePanel()
-  }, [view.closed, closePanel])
+    if (closed) closePanel()
+  }, [closed, closePanel])
 
-  const interactive = (selection.kind === 'secret' || selection.kind === 'work') && !view.closed
-  const decisions = useHostedConversationDecisions(interactive, view.liveEvents)
-  const workers = useProjectedWorkers(view.workerEvents)
-  const workerRows = useWorkerTreeRows(workers, selection.id)
-  const canSwitch = selection.kind === 'work' && selection.origin === 'local'
+  const interactive = selection.kind !== 'cloud' && !closed
+  const decided = interactive ? liveEvents : null
+  const approvals = useMemo(() => (decided === null ? [] : pendingPermissions(decided)), [decided])
+  const forms = useMemo(() => (decided === null ? [] : pendingForms(decided)), [decided])
+  const questions = useMemo(
+    () => hostedQuestions(selection, () => setIdentity(null)),
+    [selection, setIdentity],
+  )
   const controls = useHostedControlView({
     selection,
-    closed: view.closed,
-    liveEvents: view.liveEvents,
+    closed,
+    liveEvents,
     secretControls: view.secretControls,
     setModelControlSignal,
   })
 
   return {
     view,
-    draftId,
-    draft,
-    setDraft,
-    panel,
+    conversationKey,
     expiresAt,
     modelControlSignal,
-    ...scroll,
     interactive,
-    ...decisions,
-    workers,
-    workerRows,
-    canSwitch,
+    approvals,
+    forms,
+    questions,
+    canSwitch: selection.kind === 'work' && selection.origin === 'local',
+    ...parts,
     ...controls,
   }
 }
+
+export type HostedConversation = ReturnType<typeof useHostedConversationView>

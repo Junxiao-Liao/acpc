@@ -1,36 +1,35 @@
 import { GhostIcon } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { ConversationActions } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
 import { FolderDetail } from '../../features/conversation/FolderDetail'
-import { jumpControl, olderControl } from '../../features/conversation/historyControls'
 import { ConversationPanel } from '../../features/conversation/panel/ConversationPanel'
 import type { Fact } from '../../features/conversation/panel/Facts'
-import { TurnStatus } from '../../features/conversation/transcript/TurnStatus'
+import type { Row } from '../../features/conversation/timeline/rows'
+import { nothingAsked } from '../../features/conversation/timeline/turnState'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
 import { Greeting } from '../../features/home/Greeting'
 import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
 import { CloudModelMenu } from '../controls/CloudModelMenu'
-import { nothingAsked } from '../projection/turnProjection'
 import type { Conversation as Selection } from '../types'
-import { ConversationFooter } from './ConversationFooter'
 import { ConversationMenu, LeaveDialog } from './ConversationMenu'
-import { ReplyPreview } from './ReplyPreview'
+import { HostedFooter } from './HostedFooter'
+import { PreviewedReply } from './PreviewedReply'
 import { SessionControlMenus } from './SessionControlMenus'
 import { SwitchHarnessDialog } from './SwitchHarnessDialog'
-import { useHostedConversationView } from './useHostedConversationView'
+import { type HostedConversation, useHostedConversationView } from './useHostedConversationView'
 
 const SETTLED_PREVIEWS = new Set(['idle', 'saved', 'failed', 'unknown'])
 
-const shownEnd = (time: number) =>
-  STRINGS.chat.conversation.ends(
-    new Date(time).toLocaleTimeString(STRINGS.common.locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-    }),
-  )
+const shownEnd = (time: number | null): string | undefined =>
+  time === null
+    ? undefined
+    : new Date(time).toLocaleTimeString(STRINGS.common.locale, {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
 
 function conversationFacts(selection: Selection, harness: string | undefined): Fact[] {
   return [
@@ -39,37 +38,43 @@ function conversationFacts(selection: Selection, harness: string | undefined): F
   ]
 }
 
+const lastAsked = (rows: readonly Row[]): string | undefined => {
+  const prompt = rows.findLast((row) => row.kind === 'prompt')
+  return prompt?.kind === 'prompt' ? prompt.text : undefined
+}
+
 function HeaderDetail({
   selection,
+  starting,
   expiresAt,
 }: {
   selection: Selection
+  starting: boolean
   expiresAt: number | null
 }) {
   if (selection.kind === 'secret')
-    return (
+    return starting ? null : (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
         <Icon icon={GhostIcon} />
-        {expiresAt !== null && shownEnd(expiresAt)}
+        {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
       </span>
     )
   return <FolderDetail folder={selection.cwd} />
 }
 
-function StartGreeting({ temporary }: { temporary: boolean }) {
+function StartGreeting({ temporary, expiresAt }: { temporary: boolean; expiresAt: number | null }) {
   return temporary ? (
-    <Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.home.temporaryNote} />
+    <Greeting
+      title={STRINGS.home.temporaryGreeting}
+      note={STRINGS.home.temporaryNote(shownEnd(expiresAt))}
+    />
   ) : (
     <Greeting title={STRINGS.home.greeting} />
   )
 }
 
-function isWorking({
-  view,
-  interactive,
-  activeTurn,
-}: ReturnType<typeof useHostedConversationView>) {
-  if (interactive) return activeTurn
+function isWorking({ view, interactive, turns }: HostedConversation) {
+  if (interactive) return turns.active !== null
   return view.sending || (view.preview !== null && !SETTLED_PREVIEWS.has(view.preview.status))
 }
 
@@ -89,11 +94,13 @@ export default function Conversation({
   const hosted = useHostedConversationView(selection, onClosed)
   const { view, panel, turns } = hosted
   const [asking, setAsking] = useState<'leave' | 'switch' | null>(null)
+  const [modelSignal, setModelSignal] = useState(0)
   const working = isWorking(hosted)
   useReportedActivity(selection.id, working)
 
   const starting =
     selection.kind !== 'cloud' &&
+    selection.offline !== true &&
     view.ready &&
     view.rows.length === 0 &&
     !view.canLoadOlder &&
@@ -104,6 +111,7 @@ export default function Conversation({
       <CloudModelMenu
         chatId={selection.id}
         idle={!working}
+        openSignal={modelSignal}
         refreshKey={view.sending}
         onSwitch={view.switchCloudTarget}
       />
@@ -111,11 +119,34 @@ export default function Conversation({
       <SessionControlMenus hosted={hosted} harness={harness} />
     )
 
+  const context = useMemo(
+    () => ({
+      folder: selection.cwd,
+      openWorker: panel.openWorker,
+      preview: panel.openArtifact,
+      sendAgain: view.closed ? undefined : (text: string) => void view.send(text),
+      changeModel:
+        selection.kind === 'cloud'
+          ? () => setModelSignal((current) => current + 1)
+          : hosted.openModelControl,
+    }),
+    [
+      selection,
+      panel.openWorker,
+      panel.openArtifact,
+      view.closed,
+      view.send,
+      hosted.openModelControl,
+    ],
+  )
+
   return (
     <>
       <ConversationShell
         title={selection.title}
-        detail={<HeaderDetail selection={selection} expiresAt={hosted.expiresAt} />}
+        detail={
+          <HeaderDetail selection={selection} starting={starting} expiresAt={hosted.expiresAt} />
+        }
         menu={
           <ConversationMenu
             selection={selection}
@@ -126,21 +157,27 @@ export default function Conversation({
           />
         }
         actions={<ConversationActions panel={panel} workerRows={hosted.workerRows} />}
-        intro={starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
-        scrollRef={hosted.scrollRef}
-        onScroll={hosted.onScroll}
+        intro={
+          starting ? (
+            <StartGreeting temporary={selection.kind === 'secret'} expiresAt={hosted.expiresAt} />
+          ) : undefined
+        }
+        context={context}
+        scroll={hosted.scroll}
+        history={view}
         panel={
           <ConversationPanel
             panel={panel}
             conversationId={selection.id}
             facts={conversationFacts(selection, harness)}
             events={view.liveEvents}
+            everyEvent={view.everyEvent}
             workers={hosted.workers}
             workerRows={hosted.workerRows}
           />
         }
         footer={
-          <ConversationFooter
+          <HostedFooter
             selection={selection}
             hosted={hosted}
             control={control}
@@ -150,25 +187,20 @@ export default function Conversation({
           />
         }
         loading={!view.ready && view.rows.length === 0 && view.notice === null}
-        older={olderControl(view, hosted)}
         historyStart={
           view.earlierHistoryUnavailable
             ? STRINGS.chat.conversation.earlierHistoryUnavailable
             : undefined
         }
-        events={view.events}
+        asking={hosted.approvals.length + hosted.forms.length > 0}
         rows={view.rows}
+        turns={selection.kind === 'cloud' ? undefined : turns}
         workers={hosted.workers}
-        onOpenWorker={panel.openWorker}
-        onPreview={panel.openArtifact}
         afterTranscript={
-          selection.kind === 'cloud' ? (
-            <ReplyPreview preview={view.preview} />
-          ) : (
-            <TurnStatus turns={turns} />
+          selection.kind === 'cloud' && (
+            <PreviewedReply preview={view.preview} asked={lastAsked(view.rows)} />
           )
         }
-        jump={jumpControl(view, hosted)}
       />
       {asking === 'switch' && (
         <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => setAsking(null)} />

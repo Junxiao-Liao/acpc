@@ -62,5 +62,18 @@ export function useConversationLifecycleActions(context: ConversationActionConte
     [closed, id, kind, lifetimeRef, onClosed, setIdentity, setNotice],
   )
 
-  return { stopTurn }
+  const withdrawMessage = useCallback(
+    async (turnId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || kind === 'cloud') return false
+      const cancel = kind === 'work' ? cancelWorkTurn : cancelSecretTurn
+      return await cancel(id, turnId, signal).then(
+        ({ requested }) => requested === true,
+        () => false,
+      )
+    },
+    [id, kind, lifetimeRef],
+  )
+
+  return { stopTurn, withdrawMessage }
 }

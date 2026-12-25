@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { getDraft } from '../../features/conversation/useDraft'
-import type { PermissionDecision } from '../../hosted/auth/permissions'
+import type { PermissionDecision } from '../../features/decisions/permissions'
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { replyError } from '../api'
@@ -27,7 +27,6 @@ async function ensureSessionActive(
   setNotice: (value: string) => void,
 ): Promise<boolean> {
   if (active) return true
-  setNotice(STRINGS.works.localConversation.resumingBeforeSend)
   const resumed = await onResume()
   if (!resumed) setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
   return resumed
@@ -39,7 +38,7 @@ function canSendLocalMessage(
   busy: boolean,
   original: string,
 ): api is NonNullable<typeof window.acpcLocal> {
-  return api !== undefined && !sending && !busy && original.trim() !== '' && original.length <= 3000
+  return api !== undefined && !sending && !busy && original.trim() !== ''
 }
 
 export function useLocalConversationActions({
@@ -99,7 +98,7 @@ export function useLocalConversationActions({
     [active, id, setNotice],
   )
 
-  const stopTurn = useCallback(
+  const cancelTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
       const api = window.acpcLocal
       if (api === undefined || !active) return false
@@ -117,11 +116,10 @@ export function useLocalConversationActions({
     const api = window.acpcLocal
     if (api === undefined || !active || actionBusy) return
     setActionBusy(true)
-    setNotice(STRINGS.works.localConversation.switchingHarness(switchTarget))
+    setNotice('')
     try {
       const reply = await api.switchHarness(id, switchTarget)
       if (reply.status >= 200 && reply.status < 300) {
-        setNotice(STRINGS.works.localConversation.switchedHarness(switchTarget))
         await refreshControls()
       } else {
         setNotice(replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget))
@@ -148,7 +146,7 @@ export function useLocalConversationActions({
     actionBusy,
     send,
     decidePermission,
-    stopTurn,
+    cancelTurn,
     switchHarness,
     connectBridge,
     disconnectBridge,

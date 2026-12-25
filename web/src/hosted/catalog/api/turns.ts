@@ -1,5 +1,5 @@
-import type { PermissionDecision, PermissionStatus } from '../../auth/permissions'
-import type { FormDecision, FormView } from '../../projection/formProjection'
+import type { PermissionDecision, PermissionStatus } from '../../../features/decisions/permissions'
+import type { FormDecision, FormView } from '../../../features/decisions/questionFields'
 import type {
   AttemptPreview,
   ModelSearchResult,

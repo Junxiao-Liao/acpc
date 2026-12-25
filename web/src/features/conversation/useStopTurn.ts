@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import type { ActiveTurn } from '../../hosted/projection/turnProjection'
+import type { ActiveTurn } from './timeline/turnState'
 
 export type StopTurn = { stopping: boolean; stop: () => void }
 

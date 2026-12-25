@@ -4,5 +4,6 @@
 @import "./styles/tokens.css";
 @import "./styles/base.css";
 @import "./styles/markdown.css" layer(components);
-@import "./styles/conversation.css" layer(earlier);
+@import "./styles/conversation.css" layer(components);
+@import "./styles/earlier.css" layer(earlier);
 @import "./styles/panels.css" layer(earlier);

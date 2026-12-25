@@ -138,10 +138,9 @@ export default function ProjectPage({
               draft={chat.draft.trim() === chat.sentText ? '' : chat.draft}
               setDraft={chat.setDraft}
               onSend={chat.send}
-              disabled={false}
               sending={chat.sentText !== null}
               placeholder={STRINGS.projects.newChatIn(project.title)}
-              note={chat.notice === '' ? undefined : chat.notice}
+              problem={chat.notice === '' ? undefined : chat.notice}
               control={modelMenu}
             />
             <ProjectChats entries={entries} more={more} />

@@ -1,38 +1,29 @@
-import { useMemo } from 'react'
-import type { TimelineRow } from '../../../features/conversation/transcript/timeline'
-import type { PermissionDecision } from '../../auth/permissions'
+import type { TimelineSnapshot } from '../../../features/conversation/timeline/timeline'
+import type { PermissionDecision } from '../../../features/decisions/permissions'
+import { STRINGS } from '../../../strings'
 import { useHosted } from '../../auth/store'
-import type {
-  AttemptPreview,
-  Conversation,
-  ModelSearchResult,
-  SessionControls,
-  SessionEvent,
-} from '../../types'
+import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'
 import { useConversationActions } from './actions/useConversationActions'
 import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
 
-export type ConversationView = {
-  events: SessionEvent[]
-  liveEvents: SessionEvent[]
-  workerEvents: readonly SessionEvent[]
-  rows: readonly TimelineRow[]
+export type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
   ready: boolean
   notice: string | null
+  reconnecting: boolean
   closed: boolean
   sending: boolean
   preview: AttemptPreview | null
   earlierHistoryUnavailable: boolean
   canLoadOlder: boolean
   loadingOlder: boolean
-  atLatest: boolean
   loadOlder: () => void
   returnToLatest: () => void
   send: (text: string) => Promise<boolean>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
+  withdrawMessage: (turnId: string) => Promise<boolean>
   switchHarness: (harness: string) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
@@ -58,17 +49,7 @@ export function useConversation(
     state,
     setIdentity,
   })
-  const {
-    send,
-    decidePermission,
-    stopTurn,
-    switchHarness,
-    searchModels,
-    selectModel,
-    selectEffort,
-    selectMode,
-    switchCloudTarget,
-  } = useConversationActions({
+  const actions = useConversationActions({
     kind,
     id,
     closed: state.closed,
@@ -88,36 +69,22 @@ export function useConversation(
     onClosed,
   })
 
-  const liveEvents = useMemo(
-    () => [...state.controlEvents, ...state.events],
-    [state.controlEvents, state.events],
-  )
+  const reconnecting = state.notice === STRINGS.chat.conversation.reconnecting
 
   return {
-    events: state.events,
-    liveEvents,
-    workerEvents: state.workerEvents,
-    rows: state.rows,
+    ...state.snapshot,
     ready: state.ready,
-    notice: state.notice,
+    notice: reconnecting ? null : state.notice,
+    reconnecting,
     closed: state.closed,
     sending: state.sending,
     preview: state.preview,
     earlierHistoryUnavailable: state.earlierHistoryUnavailable,
     canLoadOlder: state.canLoadOlder,
     loadingOlder: state.loadingOlder,
-    atLatest: state.atLatest,
     loadOlder,
     returnToLatest,
-    send,
-    decidePermission,
-    stopTurn,
-    switchHarness,
-    searchModels,
-    selectModel,
-    selectEffort,
-    selectMode,
-    switchCloudTarget,
+    ...actions,
     secretControls,
   }
 }

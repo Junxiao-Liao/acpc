@@ -124,8 +124,8 @@ export function useConversationTurnActions(context: ConversationActionContext) {
     ],
   )
 
-  const { stopTurn } = useConversationLifecycleActions(context)
+  const { stopTurn, withdrawMessage } = useConversationLifecycleActions(context)
   const { switchHarness, switchCloudTarget } = useConversationTargetActions(context)
 
-  return { send, stopTurn, switchHarness, switchCloudTarget }
+  return { send, stopTurn, withdrawMessage, switchHarness, switchCloudTarget }
 }

@@ -4,6 +4,7 @@ import { COMMON_STRINGS } from './common'
 import { ERROR_STRINGS } from './errors'
 import { FRAME_STRINGS, HOME_STRINGS, PROJECT_STRINGS, SESSION_LIST_STRINGS } from './frame'
 import { SETTINGS_STRINGS } from './settings'
+import { STEP_STRINGS } from './steps'
 import { WORK_STRINGS } from './works'
 
 export { joinParts, pluralize } from './common'
@@ -18,6 +19,7 @@ export const STRINGS = {
   projects: PROJECT_STRINGS,
   sessions: SESSION_LIST_STRINGS,
   settings: SETTINGS_STRINGS,
+  steps: STEP_STRINGS,
   works: WORK_STRINGS,
 } as const
 

@@ -1,42 +1,17 @@
-import { projectionEvents } from '../../../../features/conversation/transcript/timeline'
 import type { ConversationState } from '../useConversationState'
 
 type StreamPublisherOptions = {
   alive: () => boolean
-  state: Pick<
-    ConversationState,
-    | 'eventsRef'
-    | 'timeline'
-    | 'setEvents'
-    | 'setControlEvents'
-    | 'setWorkerEvents'
-    | 'setRows'
-    | 'setAtLatest'
-  >
+  state: Pick<ConversationState, 'timeline' | 'setSnapshot'>
 }
 
 export function createConversationStreamPublisher({ alive, state }: StreamPublisherOptions) {
-  const {
-    eventsRef,
-    timeline,
-    setEvents,
-    setControlEvents,
-    setWorkerEvents,
-    setRows,
-    setAtLatest,
-  } = state
+  const { timeline, setSnapshot } = state
   let frame: number | null = null
 
   const flush = () => {
     frame = null
-    if (alive()) {
-      const snapshot = timeline.snapshot()
-      setEvents([...eventsRef.current])
-      setRows(snapshot.rows)
-      setControlEvents(snapshot.controlEvents)
-      setWorkerEvents(projectionEvents(snapshot))
-      setAtLatest(snapshot.atLatest)
-    }
+    if (alive()) setSnapshot(timeline.snapshot())
   }
 
   const publish = (urgent = false) => {

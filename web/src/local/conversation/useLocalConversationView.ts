@@ -1,16 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useConversationPanel } from '../../features/conversation/panel/useConversationPanel'
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
-import {
-  useProjectedWorkers,
-  useWorkerTreeRows,
-} from '../../features/conversation/useProjectedWorkers'
-import { projectSecretTurns } from '../../hosted/projection/turnProjection'
+import { useConversationParts } from '../../features/conversation/useConversationParts'
+import { draftKey } from '../../features/conversation/useDraft'
 import type { Harness } from '../api'
+import { localQuestions } from './localQuestions'
 import { useLocalConversationActions } from './useLocalConversationActions'
 import { useLocalConversationControlView } from './useLocalConversationControlView'
 import { useLocalConversationDecisions } from './useLocalConversationDecisions'
-import { useLocalConversationScroll } from './useLocalConversationScroll'
 import { useLocalEvents } from './useLocalEvents'
 import { useLocalSessionControls } from './useLocalSessionControls'
 
@@ -33,18 +28,14 @@ export function useLocalConversationView({
 }: LocalConversationViewOptions) {
   const events = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
-  const [draft, setDraft] = useDraft(draftId)
-  const panel = useConversationPanel(draftId)
+  const parts = useConversationParts({ ...events, conversationKey: draftId, id })
+  const { draft, setDraft } = parts
   const [notice, setNotice] = useState('')
   const [showBridge, setShowBridge] = useState(false)
   const [modelControlSignal, setModelControlSignal] = useState(0)
   const [bridged, setBridged] = useState(false)
-  const { showJump, setShowJump, scrollRef, stickRef, prependHeightRef, saveScroll } =
-    useLocalConversationScroll(draftId, events.ready, events.rows)
   const { approvals, forms } = useLocalConversationDecisions(active, id, events.liveEvents)
-  const turns = useMemo(() => projectSecretTurns(events.liveEvents), [events.liveEvents])
-  const workers = useProjectedWorkers(events.workerEvents)
-  const workerRows = useWorkerTreeRows(workers, id)
+  const questions = useMemo(() => localQuestions(id), [id])
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -94,27 +85,19 @@ export function useLocalConversationView({
 
   return {
     ...events,
-    draft,
-    setDraft,
-    panel,
+    ...parts,
+    questions,
     notice,
     showBridge,
     setShowBridge,
     modelControlSignal,
-    showJump,
-    setShowJump,
     bridged,
-    scrollRef,
-    stickRef,
-    prependHeightRef,
-    saveScroll,
     approvals,
     forms,
-    turns,
-    workers,
-    workerRows,
     controlsState,
     actions,
     ...controlView,
   }
 }
+
+export type LocalConversationState = ReturnType<typeof useLocalConversationView>

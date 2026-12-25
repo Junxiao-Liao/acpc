@@ -1,15 +1,13 @@
 import { ApprovalModeMenu } from '../../features/models/ApprovalModeMenu'
 import { ModelMenu } from '../../features/models/ModelMenu'
-import type { useLocalConversationView } from './useLocalConversationView'
-
-type LocalConversation = ReturnType<typeof useLocalConversationView>
+import type { LocalConversationState } from './useLocalConversationView'
 
 export function LocalControlMenus({
   view,
   busy,
   harness,
 }: {
-  view: LocalConversation
+  view: LocalConversationState
   busy: boolean
   harness?: string
 }) {

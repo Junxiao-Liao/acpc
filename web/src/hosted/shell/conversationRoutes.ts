@@ -19,4 +19,5 @@ export const workConversation = (work: RemoteWorkSummary): Conversation => ({
   cwd: work.cwd,
   controls: work.controls,
   bridge_capabilities: work.bridge_capabilities,
+  offline: !work.active,
 })

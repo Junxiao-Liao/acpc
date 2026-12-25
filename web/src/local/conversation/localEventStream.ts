@@ -1,9 +1,8 @@
 import type { RefObject } from 'react'
 
-import type { createTimeline } from '../../features/conversation/transcript/timeline'
+import { urgentEvent } from '../../features/conversation/timeline/historyPages'
+import type { Timeline } from '../../features/conversation/timeline/timeline'
 import type { SessionEvent } from '../api'
-
-type Timeline = ReturnType<typeof createTimeline>
 
 export type LocalEventStreamRefs = {
   failedRef: RefObject<boolean>
@@ -17,10 +16,6 @@ type LocalEventStreamOptions = LocalEventStreamRefs & {
   id: string
   timeline: Timeline
   setStatus: (next: { failed?: boolean; loadingOlder?: boolean; ready?: boolean }) => void
-}
-
-function urgent(event: SessionEvent): boolean {
-  return event.kind === 'permission_requested' || event.kind === 'elicitation_requested'
 }
 
 export function openLocalEventStream({
@@ -64,8 +59,8 @@ export function openLocalEventStream({
   }
 
   const queueLive = (event: SessionEvent) => {
-    queuedRef.current.push(event)
-    if (urgent(event)) {
+    queuedRef.current.push({ ...event, receivedAt: Date.now() })
+    if (urgentEvent(event)) {
       if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
       flushQueued()
     } else if (frameRef.current === null) {

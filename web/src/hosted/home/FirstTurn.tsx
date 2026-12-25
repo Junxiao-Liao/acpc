@@ -1,5 +1,5 @@
 import { UserMessage } from '../../features/conversation/transcript/Messages'
-import { ReplyPreview } from '../conversation/ReplyPreview'
+import { PreviewedReply } from '../conversation/PreviewedReply'
 import type { AttemptPreview } from '../types'
 
 export default function FirstTurn({
@@ -12,7 +12,7 @@ export default function FirstTurn({
   return (
     <>
       <UserMessage text={text} />
-      <ReplyPreview preview={preview ?? { status: 'starting' }} />
+      <PreviewedReply preview={preview ?? { status: 'starting' }} />
     </>
   )
 }

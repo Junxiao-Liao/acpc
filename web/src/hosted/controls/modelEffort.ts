@@ -1,5 +1,5 @@
+import { record } from '../../features/conversation/timeline/values'
 import { STRINGS } from '../../strings'
-import { record } from '../projection/activityProjection'
 import type { SessionConfigChoice, SessionControls, SessionEvent } from '../types'
 
 export type ThoughtLevelControl = {

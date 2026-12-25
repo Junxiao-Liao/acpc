@@ -10,11 +10,13 @@ export function CloudModelMenu({
   chatId,
   idle,
   refreshKey,
+  openSignal,
   onSwitch,
 }: {
   chatId: string
   idle: boolean
   refreshKey: unknown
+  openSignal?: number
   onSwitch: (harness: string, model: string) => Promise<boolean>
 }) {
   const [targets, setTargets] = useState<TargetsResponse | null>(null)
@@ -68,6 +70,7 @@ export function CloudModelMenu({
       }}
       confirmText={STRINGS.chat.modelSearch.switchKeepsTranscript}
       problem={problem ?? (idle ? undefined : STRINGS.chat.modelSearch.waitForTurn)}
+      openSignal={openSignal}
       onOpen={() => void load()}
       onChoose={async ({ harness, id }) => {
         if (!idle) return false

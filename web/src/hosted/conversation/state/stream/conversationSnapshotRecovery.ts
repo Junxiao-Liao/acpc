@@ -1,9 +1,9 @@
 import { STRINGS } from '../../../../strings'
 import { fetchWorkSnapshot, HostedError } from '../../../catalog/api'
-import { validBridgeSnapshot } from '../../../projection/conversationValidation'
 import type { BridgeSnapshot, Conversation } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
 import type { ConversationState } from '../useConversationState'
+import { validBridgeSnapshot } from './bridgeSnapshot'
 
 type SnapshotRecoveryOptions = {
   kind: Conversation['kind']

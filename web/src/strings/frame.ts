@@ -41,7 +41,10 @@ export const HOME_STRINGS = {
   greeting: 'What should we work on?',
   greetingInFolder: (folder: string) => `What should we do in ${folder}?`,
   temporaryGreeting: 'Temporary chat',
-  temporaryNote: 'Not saved. It ends after a while or when you close it.',
+  temporaryNote: (end: string | undefined) =>
+    end === undefined
+      ? 'Not saved. It ends after a while or when you close it.'
+      : `Not saved. It ends at ${end} or when you close it.`,
   placeholder: 'Ask anything',
   project: 'Project',
   noProject: 'No project',

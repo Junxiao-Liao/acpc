@@ -37,8 +37,8 @@ export function createConversationStreamRecovery({
     closedRef,
     streamRef,
     probeRef,
-    setEvents,
-    setRows,
+    timeline,
+    setSnapshot,
     setReady,
     setNotice,
     setClosed,
@@ -50,8 +50,8 @@ export function createConversationStreamRecovery({
     streamRef.current?.close()
     streamRef.current = null
     eventsRef.current = []
-    setEvents([])
-    setRows([])
+    timeline.clear()
+    setSnapshot(timeline.snapshot())
     closedRef.current = true
     setClosed(true)
     setReady(false)

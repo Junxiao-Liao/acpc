@@ -70,11 +70,10 @@ export function NewChat({
             draft={draft.trim() === sentText ? '' : draft}
             setDraft={setDraft}
             onSend={send}
-            disabled={false}
             sending={waiting}
             focusOnOpen
             placeholder={STRINGS.home.placeholder}
-            note={notice === '' ? undefined : notice}
+            problem={notice === '' ? undefined : notice}
             tools={
               <ProjectMenu projects={projects} projectId={projectId} onChange={setProjectId} />
             }

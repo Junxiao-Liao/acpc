@@ -38,9 +38,6 @@ export const WORK_STRINGS = {
     approvalNotificationTitle: 'acpc needs an approval',
     formNotificationTitle: 'acpc has a question',
     notificationBody: 'Open acpc to answer.',
-    resumingBeforeSend: 'Continuing the session',
-    switchingHarness: (harness: string) => `Changing to ${harness}`,
-    switchedHarness: (harness: string) => `Now with ${harness}`,
     switchHarness: 'Change harness',
     switch: 'Change',
     resume: 'Continue session',
@@ -61,8 +58,5 @@ export const WORK_STRINGS = {
   },
   controls: {
     resumeToSearchModels: 'Continue the session to choose a model.',
-    modelChanged: (model: string) => `Model changed to ${model}.`,
-    effortChanged: (effort: string) => `Effort changed to ${effort}.`,
-    modeChanged: (mode: string) => `Mode changed to ${mode}.`,
   },
 } as const

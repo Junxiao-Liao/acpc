@@ -1,10 +1,9 @@
-import { ArrowDown } from 'lucide-react'
-import { type ReactNode, type RefObject, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 
-import { IconButton } from '../../interface/actions/IconButton'
 import { classNames } from '../../interface/classNames'
-import { STRINGS } from '../../strings'
 import { PageHeader } from '../frame/PageHeader'
+import { JumpButton } from './JumpButton'
+import type { ConversationScroll } from './useConversationScroll'
 
 export type ConversationFrameProps = {
   label: string
@@ -13,9 +12,8 @@ export type ConversationFrameProps = {
   menu?: ReactNode
   actions?: ReactNode
   intro?: ReactNode
-  scrollRef?: RefObject<HTMLDivElement | null>
-  onScroll?: () => void
-  jump?: { atLatest: boolean; go: () => void }
+  scroll?: ConversationScroll
+  jump?: { label: string; go: () => void }
   footer: ReactNode
   below?: ReactNode
   panel?: ReactNode
@@ -31,8 +29,7 @@ export function ConversationFrame({
   menu,
   actions,
   intro,
-  scrollRef,
-  onScroll,
+  scroll,
   jump,
   footer,
   below,
@@ -49,35 +46,25 @@ export function ConversationFrame({
         </PageHeader>
         <div className={classNames('relative min-h-0', starting ? 'flex-[2] shrink-0' : 'flex-1')}>
           <div
-            ref={scrollRef}
+            ref={scroll?.areaRef}
             className="transcript-scroll flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
             onScroll={(event) => {
               setScrolled(event.currentTarget.scrollTop > 0)
-              onScroll?.()
+              scroll?.onScroll()
             }}
+            onClickCapture={scroll?.onClick}
           >
-            {starting ? (
-              <div className={classNames(COLUMN, 'mt-auto pt-6 pb-7 text-center')}>{intro}</div>
-            ) : (
-              <div className={classNames(COLUMN, 'px-4 pt-3 pb-8')}>{children}</div>
-            )}
-          </div>
-          {jump !== undefined && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-              <IconButton
-                icon={ArrowDown}
-                label={
-                  jump.atLatest
-                    ? STRINGS.chat.history.jumpToLatest
-                    : STRINGS.chat.history.returnToLatest
-                }
-                variant="secondary"
-                round
-                onClick={jump.go}
-                className="pointer-events-auto shadow-float"
-              />
+            <div
+              ref={scroll?.contentRef}
+              className={classNames(
+                COLUMN,
+                starting ? 'mt-auto pt-6 pb-7 text-center' : 'px-4 pt-4 pb-6',
+              )}
+            >
+              {starting ? intro : children}
             </div>
-          )}
+          </div>
+          {jump !== undefined && <JumpButton {...jump} />}
         </div>
         <div
           className={classNames(
