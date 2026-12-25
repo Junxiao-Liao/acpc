@@ -185,6 +185,8 @@ export const CHAT_STRINGS = {
     languageCode: (language: string) => `${language} code`,
     label: (languageLabel: string, ordinal: number) => `${languageLabel} ${ordinal}`,
     previewTitle: 'Artifact preview',
+    preview: 'Preview',
+    source: 'Source',
     svgUnavailableHtml: '<p>SVG preview unavailable.</p>',
     previewUnavailableHtml: '<p>Preview unavailable.</p>',
     emptyCsvHtml: '<p>Empty CSV.</p>',
