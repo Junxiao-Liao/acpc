@@ -47,6 +47,7 @@ test('a local session is shared, steered from the server and stopped again', asy
     const [registered] = server.received('register')
     expect(registered.title).toBe('')
     expect(String(registered.computer)).not.toBe('')
+    expect(registered.capabilities).toContain('deep_research')
     await expect.poll(() => JSON.stringify(server.received('event'))).toContain('echo: warm up')
 
     server.send({ type: 'submit_prompt', request_id: 'request-1', text: 'from the phone' })

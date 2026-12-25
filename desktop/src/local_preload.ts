@@ -118,7 +118,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   attention: () => request('attention', []),
   form: (id: string, decisionId: string) => request('form', [id, decisionId]),
   decisions: (id: string) => request('decisions', [id]),
-  prompt: (id: string, text: string) => request('prompt', [id, text]),
+  prompt: (id: string, text: string, research?: unknown) =>
+    request('prompt', research === undefined ? [id, text] : [id, text, research]),
   cancelTurn: (id: string, turnId: string) => request('cancelTurn', [id, turnId]),
   resolvePermission: (id: string, decisionId: string, decision: unknown) =>
     request('resolvePermission', [id, decisionId, decision]),

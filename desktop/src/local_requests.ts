@@ -54,6 +54,25 @@ const sessionTextField =
     return ['POST', `/api/sessions/${args[0]}${suffix}`, { [field]: args[1].trim() }]
   }
 
+function researchRequest(value: unknown): Record<string, unknown> | null {
+  if (!isRecord(value) || (value.depth !== 'standard' && value.depth !== 'deep')) return null
+  if (value.continues === undefined) return { depth: value.depth }
+  return isUuid(value.continues) ? { depth: value.depth, continues: value.continues } : null
+}
+
+const buildPrompt: RequestBuilder = (args) => {
+  const [id, text, asked] = args
+  if (args.length < 2 || args.length > 3 || !isUuid(id)) return null
+  if (!isTrimmedBoundedString(text, PROMPT_LIMIT)) return null
+  const research = args.length === 3 ? researchRequest(asked) : undefined
+  if (research === null) return null
+  return [
+    'POST',
+    `/api/sessions/${id}/prompts`,
+    research === undefined ? { text } : { text, research },
+  ]
+}
+
 const buildProbeHarness: RequestBuilder = (args) => {
   if (args.length < 1 || args.length > 2 || !isRecord(args[0])) return null
   const body =
@@ -137,10 +156,7 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
       ? ['GET', `/api/sessions/${args[0]}/forms/${args[1]}`]
       : null,
   decisions: sessionAction('GET', '/decisions'),
-  prompt: (args) =>
-    args.length === 2 && isUuid(args[0]) && isTrimmedBoundedString(args[1], PROMPT_LIMIT)
-      ? ['POST', `/api/sessions/${args[0]}/prompts`, { text: args[1] }]
-      : null,
+  prompt: buildPrompt,
   cancelTurn: (args) =>
     args.length === 2 && isUuid(args[0]) && isUuid(args[1])
       ? ['POST', `/api/sessions/${args[0]}/turns/${args[1]}/cancel`]

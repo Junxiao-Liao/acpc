@@ -4,6 +4,7 @@ export type BridgeCommand = {
   type?: unknown
   request_id?: unknown
   text?: unknown
+  research?: unknown
   turn_id?: unknown
   decision_id?: unknown
   decision?: unknown
@@ -43,7 +44,10 @@ function clampFileSearchLimit(rawLimit: unknown): number {
 
 const BRIDGE_COMMAND_HANDLERS: Record<string, BridgeCommandHandler> = {
   submit_prompt: (sidecar, sessionId, message) =>
-    sidecar.request('POST', `/api/sessions/${sessionId}/prompts`, { text: message.text }),
+    sidecar.request('POST', `/api/sessions/${sessionId}/prompts`, {
+      text: message.text,
+      ...(message.research === undefined ? {} : { research: message.research }),
+    }),
   cancel_turn: (sidecar, sessionId, message) =>
     sidecar.request('POST', `/api/sessions/${sessionId}/turns/${String(message.turn_id)}/cancel`),
   resolve_permission: (sidecar, sessionId, message) =>

@@ -258,7 +258,7 @@ export function openLocalBridge({
         computer: hostname(),
         cwd,
         controls,
-        capabilities: ['set_mode', 'tiered_controls', 'file_search'],
+        capabilities: ['set_mode', 'tiered_controls', 'file_search', 'deep_research'],
       })
     })()
   }
