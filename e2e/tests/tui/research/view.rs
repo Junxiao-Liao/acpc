@@ -123,7 +123,8 @@ async fn full_detail_shows_the_report_in_the_conversation() -> anyhow::Result<()
 }
 
 #[tokio::test]
-async fn a_long_first_paragraph_ends_with_a_mark() -> anyhow::Result<()> {
+async fn a_long_first_paragraph_ends_with_a_mark_and_code_has_no_dead_button() -> anyhow::Result<()>
+{
     let world = AcpcWorld::new();
     let mut agent = attachable(&world);
     checker(&mut agent, "1 yes");
@@ -149,6 +150,8 @@ async fn a_long_first_paragraph_ends_with_a_mark() -> anyhow::Result<()> {
         assert!(screen.lines().any(is_marked), "{screen}");
         pty.write(ENTER)?;
         wait_screen(&pty, "measure tower", 5).await?;
+        assert_screen(&pty, "┌─ sh");
+        assert_screen_absent(&pty, "[copy]");
         close(&world, pty).await?;
     }
     Ok(())

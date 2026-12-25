@@ -86,7 +86,15 @@ pub(super) fn fact_lines(
 }
 
 pub(super) fn plain_lines(lines: Vec<RenderedLine>) -> Vec<Line<'static>> {
-    lines.into_iter().map(|line| line.line).collect()
+    lines
+        .into_iter()
+        .map(|mut line| {
+            if line.copy_block.is_some() {
+                line.line.spans.pop();
+            }
+            line.line
+        })
+        .collect()
 }
 
 fn mark_of_row(mark: &str, color: Color, row: usize) -> Span<'static> {
