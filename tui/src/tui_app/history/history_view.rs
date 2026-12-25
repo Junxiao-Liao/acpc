@@ -178,6 +178,5 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.last_seq = 0;
     state.session.session_connected = false;
     state.session.session_history.clear();
-    state.session.queued_launch_prompts.clear();
     state.bump_transcript();
 }

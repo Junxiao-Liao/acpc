@@ -9,6 +9,7 @@ pub(crate) enum DriverError {
     ProtocolViolation(String),
     Cancelled(String),
     TurnTimeout(String),
+    LoginRequired(String),
     Transient(String),
 }
 
@@ -37,6 +38,10 @@ impl DriverError {
         anyhow::Error::new(Self::TurnTimeout(message.into()))
     }
 
+    pub(crate) fn login_required(message: impl Into<String>) -> anyhow::Error {
+        anyhow::Error::new(Self::LoginRequired(message.into()))
+    }
+
     pub(crate) fn transient(message: impl Into<String>) -> anyhow::Error {
         anyhow::Error::new(Self::Transient(message.into()))
     }
@@ -60,6 +65,7 @@ impl DriverError {
             Self::ProtocolViolation(_) => Self::ProtocolViolation(message),
             Self::Cancelled(_) => Self::Cancelled(message),
             Self::TurnTimeout(_) => Self::TurnTimeout(message),
+            Self::LoginRequired(_) => Self::LoginRequired(message),
             Self::Transient(_) => Self::Transient(message),
         }
     }
@@ -74,6 +80,7 @@ impl Display for DriverError {
             | Self::ProtocolViolation(message)
             | Self::Cancelled(message)
             | Self::TurnTimeout(message)
+            | Self::LoginRequired(message)
             | Self::Transient(message) => formatter.write_str(message),
         }
     }
@@ -85,6 +92,13 @@ pub(crate) fn classify_driver_error(error: &anyhow::Error) -> Option<&DriverErro
     error
         .chain()
         .find_map(|cause| cause.downcast_ref::<DriverError>())
+}
+
+pub fn login_required(error: &anyhow::Error) -> bool {
+    matches!(
+        classify_driver_error(error),
+        Some(DriverError::LoginRequired(_))
+    )
 }
 
 pub(crate) fn is_fatal_driver_error(error: &anyhow::Error) -> bool {

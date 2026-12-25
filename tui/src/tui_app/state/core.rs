@@ -2,10 +2,12 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use acpc_core::LocalEventStore;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::SessionEvent;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use rust_i18n::t;
@@ -13,6 +15,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
@@ -221,6 +224,25 @@ impl TuiState {
             cancel: cancel.clone(),
         });
         (id, cancel)
+    }
+
+    pub(crate) fn start_launch(
+        &mut self,
+        kind: PendingOpKind,
+        label: impl Into<String>,
+        store: &LocalEventStore,
+        results: &mpsc::UnboundedSender<SessionBgResult>,
+        initial_prompt: Option<SubmittedPrompt>,
+    ) -> LaunchOp {
+        let (op_id, cancel) = self.start_pending_op(kind, label);
+        LaunchOp {
+            op_id,
+            cancel,
+            store: store.clone(),
+            orchestration: self.session.orchestration.clone(),
+            initial_prompt,
+            results: results.clone(),
+        }
     }
 
     pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {

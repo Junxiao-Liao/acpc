@@ -3,7 +3,7 @@ use super::support::*;
 
 const TOGGLE_FORM: &[u8] = b"\x06";
 const OPEN_FORM: &str = "Ctrl+F hide";
-const HIDDEN_FORM_BADGE: &str = "[form 1]";
+const HIDDEN_FORM: &str = "Ctrl+F answer";
 
 fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
     let mut scenario = base_scenario(world);
@@ -32,7 +32,7 @@ fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
 }
 
 async fn reopen_with_typed_answer(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, HIDDEN_FORM_BADGE, 5).await?;
+    wait_screen(pty, HIDDEN_FORM, 5).await?;
     wait_screen_clear(pty, &[OPEN_FORM], 5).await?;
     settle(400).await;
     assert!(

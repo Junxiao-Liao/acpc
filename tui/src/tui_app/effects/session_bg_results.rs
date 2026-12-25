@@ -12,7 +12,7 @@ use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, StartedOutcome, finalize_active,
+    ActiveSession, LaunchEnd, LaunchFailure, SessionBgResult, StartedOutcome, finalize_active,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
@@ -32,15 +32,14 @@ pub(crate) async fn apply_session_bg_result(
     mut ctx: SessionBgContext<'_>,
 ) {
     match result {
-        SessionBgResult::Started {
+        SessionBgResult::Launch {
             op_id,
-            outcome,
-            notice,
+            end,
             initial_prompt,
         } => {
             let current = ctx.state.finish_pending_op(op_id);
-            match outcome {
-                Ok(launched) if current => {
+            match end {
+                LaunchEnd::Started(launched, notice) if current => {
                     Box::pin(adopt_launched_session(
                         &mut ctx,
                         *launched,
@@ -49,10 +48,13 @@ pub(crate) async fn apply_session_bg_result(
                     ))
                     .await;
                 }
-                Ok(launched) => {
+                LaunchEnd::Started(launched, _) => {
                     discard_launched_session(ctx.state, *launched, initial_prompt).await;
                 }
-                Err(error) => report_launch_failure(&mut ctx, &error, initial_prompt),
+                LaunchEnd::Failed(failure) => {
+                    report_launch_failure(&mut ctx, &failure, initial_prompt);
+                }
+                LaunchEnd::Cancelled => return_launch_prompts(ctx.state, initial_prompt),
             }
         }
         SessionBgResult::Switched {
@@ -114,11 +116,15 @@ async fn adopt_launched_session(
         old.shutdown().await;
     }
     let started = finalize_active(launched, ctx.store, ctx.state).await;
+    let has_prompt =
+        initial_prompt.is_some() || !ctx.state.session.queued_launch_prompts.is_empty();
     submit_waiting_prompts(&started, ctx.store, ctx.state, initial_prompt).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);
     ctx.state.overlay.overlay = None;
-    ctx.state.set_toast(notice, ToastKind::Success);
+    if !has_prompt {
+        ctx.state.set_toast(notice, ToastKind::Success);
+    }
 }
 
 pub(crate) async fn release_held_prompts(
@@ -179,11 +185,16 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
 
 fn report_launch_failure(
     ctx: &mut SessionBgContext<'_>,
-    error: &str,
+    failure: &LaunchFailure,
     initial_prompt: Option<SubmittedPrompt>,
 ) {
     return_launch_prompts(ctx.state, initial_prompt);
-    let message = t!(app::LAUNCH_FAILED, error = error).into_owned();
+    let failed = t!(app::LAUNCH_FAILED, error = failure.message);
+    let message = if failure.login_required {
+        format!("{failed}\n{}", t!(app::LOGIN_FROM_CONNECT))
+    } else {
+        failed.into_owned()
+    };
     ctx.state.set_toast(message.clone(), ToastKind::Error);
     if ctx.active.is_none() && ctx.state.session.harness.is_empty() {
         let snapshot = ctx.state.session.cached_setup.clone().unwrap_or_default();

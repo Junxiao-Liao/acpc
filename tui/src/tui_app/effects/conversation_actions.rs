@@ -6,13 +6,9 @@ use super::actions::{IdleActionContext, open_connect};
 use crate::strings::app;
 use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
-use crate::tui_app::history_actions::{
-    busy_active, busy_toast, replace_with_disconnected_new, shutdown_replacement,
-};
+use crate::tui_app::history_actions::{busy_active, busy_toast, replace_with_disconnected_new};
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::{
-    ForkSessionRequest, ResumeSessionRequest, spawn_fork_session, spawn_resume_session,
-};
+use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
 use crate::tui_app::state::ToastKind;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::tree_overlay::open_tree_overlay;
@@ -75,28 +71,27 @@ pub(super) fn open_sessions_overlay(ctx: &mut IdleActionContext<'_>) {
 }
 
 pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
+    if ctx
+        .active
+        .as_ref()
+        .is_some_and(|active| active.logical_session_id == id)
+    {
+        ctx.state.overlay.overlay = None;
+        return;
+    }
     if busy_active(ctx.active).await {
         busy_toast(ctx.state);
         return;
     }
-    shutdown_replacement(ctx.active, ctx.bridge).await;
     ctx.state.return_queued_prompts();
-    let (op_id, cancel) = ctx.state.start_pending_op(
+    let op = ctx.state.start_launch(
         PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING).into_owned(),
+        t!(app::OP_RESUMING),
+        ctx.store,
+        ctx.sess_tx,
+        None,
     );
-    spawn_resume_session(
-        ResumeSessionRequest {
-            op_id,
-            store: ctx.store.clone(),
-            logical_session_id: id,
-            model_override: None,
-            orchestration: ctx.state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        ctx.sess_tx.clone(),
-    );
+    spawn_resume_session(op, id, None);
 }
 
 pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {
@@ -118,24 +113,14 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
         return;
     }
     let cwd = ctx.state.session.local_cwd.clone();
-    shutdown_replacement(ctx.active, ctx.bridge).await;
-    let (op_id, cancel) = ctx.state.start_pending_op(
+    let op = ctx.state.start_launch(
         PendingOpKind::ResumingSession,
-        t!(app::OP_FORKING).into_owned(),
+        t!(app::OP_FORKING),
+        ctx.store,
+        ctx.sess_tx,
+        None,
     );
-    spawn_fork_session(
-        ForkSessionRequest {
-            op_id,
-            store: ctx.store.clone(),
-            source_session_id: source,
-            up_to_seq,
-            local_cwd: cwd,
-            orchestration: ctx.state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        ctx.sess_tx.clone(),
-    );
+    spawn_fork_session(op, source, up_to_seq, cwd);
 }
 
 pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {

@@ -11,10 +11,7 @@ use crate::tui_app::background::{
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::{
-    ResumeSessionRequest, SessionBgResult, StartSessionRequest, spawn_resume_session,
-    spawn_start_session,
-};
+use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
@@ -150,22 +147,14 @@ fn resume_requested_session(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     state.session.logical_session_id = Some(id);
-    let (op_id, cancel) = state.start_pending_op(
+    let op = state.start_launch(
         PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING).into_owned(),
+        t!(app::OP_RESUMING),
+        &launch.store,
+        sess_tx,
+        None,
     );
-    spawn_resume_session(
-        ResumeSessionRequest {
-            op_id,
-            store: launch.store.clone(),
-            logical_session_id: id,
-            model_override: launch.model_override.clone(),
-            orchestration: state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        sess_tx.clone(),
-    );
+    spawn_resume_session(op, id, launch.model_override.clone());
 }
 
 fn connect_initial_harness(
@@ -174,25 +163,18 @@ fn connect_initial_harness(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     let harness = state.session.harness.clone();
-    let (op_id, cancel) = state.start_pending_op(
+    let op = state.start_launch(
         PendingOpKind::ConnectingSession,
-        t!(connect::CONNECTING_TO, id = harness).into_owned(),
+        t!(connect::CONNECTING_TO, id = harness),
+        &launch.store,
+        sess_tx,
+        None,
     );
-    spawn_start_session(
-        launch.store.clone(),
-        StartSessionRequest {
-            op_id,
-            local_cwd: launch.local_cwd.clone(),
-            notice: t!(connect::CONNECTED_NOTICE, id = harness).into_owned(),
-            harness_id: launch
-                .harness_override
-                .clone()
-                .or_else(|| (!harness.is_empty()).then_some(harness)),
-            model_id: state.session.controls.current_model.clone(),
-            orchestration: state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        sess_tx.clone(),
-    );
+    let notice = t!(connect::CONNECTED_NOTICE, id = harness).into_owned();
+    let harness_id = launch
+        .harness_override
+        .clone()
+        .or_else(|| (!harness.is_empty()).then_some(harness));
+    let model_id = state.session.controls.current_model.clone();
+    spawn_start_session(op, launch.local_cwd.clone(), harness_id, model_id, notice);
 }

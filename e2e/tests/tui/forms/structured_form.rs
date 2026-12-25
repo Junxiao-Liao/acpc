@@ -49,9 +49,9 @@ async fn structured_form() -> anyhow::Result<()> {
     pty.write_str("form test\r")?;
     wait_screen(&pty, "Deployment details", 8).await?;
     pty.write(b"\x06")?;
-    wait_screen(&pty, "[form 1]", 5).await?;
+    wait_screen(&pty, "Ctrl+F answer", 5).await?;
     pty.write(b"\x06")?;
-    wait_screen(&pty, "Deployment details", 5).await?;
+    wait_screen(&pty, "Ctrl+F hide", 5).await?;
     let screen = pty.screen_text();
     for needle in ["Service*", "Replicas*", "Enabled*", "Tier*"] {
         assert!(

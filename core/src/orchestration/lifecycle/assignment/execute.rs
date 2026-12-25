@@ -133,7 +133,9 @@ pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureC
         Some(DriverError::ProtocolViolation(_)) | Some(DriverError::HistoryWriteFailed(_)) => {
             SubagentFailureClass::FatalError
         }
-        Some(DriverError::Transient(_)) | None => SubagentFailureClass::TransientCrash,
+        Some(DriverError::LoginRequired(_) | DriverError::Transient(_)) | None => {
+            SubagentFailureClass::TransientCrash
+        }
     }
 }
 

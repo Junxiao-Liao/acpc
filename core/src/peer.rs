@@ -17,6 +17,7 @@ use crate::strings::peer::{
 };
 use crate::transport::WireTransport;
 
+const AUTHENTICATION_REQUIRED: i64 = -32000;
 const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(30);
 const TIME_FOR_STDERR_TO_ARRIVE: Duration = Duration::from_millis(50);
 
@@ -132,7 +133,11 @@ impl Peer {
                                     "data": error.data,
                                 })),
                             );
-                            DriverError::transient(rendered)
+                            if asks_for_login(&error) {
+                                DriverError::login_required(rendered)
+                            } else {
+                                DriverError::transient(rendered)
+                            }
                         });
                     }
                     RpcMessage::Response { .. } => {}
@@ -169,6 +174,14 @@ impl Peer {
         drop(outgoing);
         let _ = shutdown.await;
     }
+}
+
+fn asks_for_login(error: &RpcError) -> bool {
+    let message = error.message.to_ascii_lowercase();
+    error.code == AUTHENTICATION_REQUIRED
+        && ["auth", "login", "log in", "sign in"]
+            .iter()
+            .any(|word| message.contains(word))
 }
 
 pub fn format_rpc_error(error: &RpcError) -> String {
