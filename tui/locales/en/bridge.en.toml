@@ -28,6 +28,7 @@ _version = 1
 "cloud.otp_verify_failed" = "OTP verification failed (%{status})"
 "cloud.signed_in" = "Signed in as %{email}"
 "cloud.no_native_jwt" = "host did not issue a native JWT"
+"cloud.command_failed" = "Error: %{error}"
 "cloud.request_failed" = "remote request failed (%{status})"
 "bridge.dock_title" = "Remote-Control Bridge"
 "bridge.dock_hint" = "↑↓ move · ←→ cursor/buttons · Enter submit · Esc close"

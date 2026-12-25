@@ -27,6 +27,7 @@ pub(crate) const CLOUD_CODE_PROMPT: &str = "cloud.code_prompt";
 pub(crate) const CLOUD_OTP_VERIFY_FAILED: &str = "cloud.otp_verify_failed";
 pub(crate) const CLOUD_SIGNED_IN: &str = "cloud.signed_in";
 pub(crate) const CLOUD_NO_NATIVE_JWT: &str = "cloud.no_native_jwt";
+pub(crate) const CLOUD_COMMAND_FAILED: &str = "cloud.command_failed";
 pub(crate) const CLOUD_REQUEST_FAILED: &str = "cloud.request_failed";
 pub(crate) const DOCK_TITLE: &str = "bridge.dock_title";
 pub(crate) const DOCK_HINT: &str = "bridge.dock_hint";

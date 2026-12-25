@@ -1,4 +1,4 @@
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, IsTerminal};
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -72,11 +72,18 @@ pub(crate) async fn run_remote_cloud(
     write_stdout_line(&t!(bridge::CLOUD_COMMANDS_HINT))?;
     let mut active_chat = None;
     let stdin = io::stdin();
+    let someone_is_typing = stdin.is_terminal();
     for line in stdin.lock().lines() {
         let line = line?;
         let trimmed = line.trim();
         if !trimmed.is_empty() {
-            run_cloud_command(&host, &mut active_chat, parse_cloud_command(trimmed)).await?;
+            let command = parse_cloud_command(trimmed);
+            if let Err(error) = run_cloud_command(&host, &mut active_chat, command).await {
+                if !someone_is_typing || error.is::<io::Error>() {
+                    return Err(error);
+                }
+                write_stderr_line(&t!(bridge::CLOUD_COMMAND_FAILED, error = error));
+            }
         }
     }
     Ok(())
