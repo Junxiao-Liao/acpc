@@ -14,6 +14,7 @@ pub(crate) struct ComposerState {
     pub slash_popup_dismissed: Option<String>,
     pub history: Vec<String>,
     pub history_index: Option<usize>,
+    pub draft_before_history: String,
     pub history_store: Option<LocalEventStore>,
     pub file_index: Option<Arc<WorkspaceFileIndex>>,
     pub file_index_loading: bool,
