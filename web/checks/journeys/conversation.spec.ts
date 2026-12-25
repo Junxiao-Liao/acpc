@@ -147,6 +147,16 @@ test('steps, changes and long code open in place', async ({ page }) => {
   await expect.poll(async () => (await code.boundingBox())?.height ?? 0).toBeGreaterThan(folded)
 })
 
+test('a failed reply says why and can be asked for again', async ({ page }) => {
+  const host = await openSession(page, SESSION_IDS.failed)
+  await host.replyWith('prompt', { turn_id: 'turn-9' })
+  await expect(transcript(page).getByText('The harness ended before it answered')).toBeVisible()
+  await transcript(page).getByRole('button', { name: 'Try again' }).click()
+  await expect
+    .poll(() => host.callsOf('prompt'))
+    .toEqual([[SESSION_IDS.failed, 'Compare the two timetables and list what differs.']])
+})
+
 test('a message over the limit stays in the box and says why', async ({ page }) => {
   const host = await openSession(page, SESSION_IDS.repair)
   await host.replyWith('prompt', { turn_id: 'turn-9' })

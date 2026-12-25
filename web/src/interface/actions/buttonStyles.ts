@@ -1,5 +1,5 @@
 export const BUTTON_BASE =
-  'inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap rounded-control font-medium transition-colors disabled:opacity-50'
+  'inline-flex select-none items-center justify-center rounded-control font-medium transition-colors disabled:opacity-50'
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
 
@@ -11,6 +11,7 @@ export const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
 }
 
 export const BUTTON_SIZES = {
-  small: 'h-8 gap-1.5 px-2.5 text-meta touch:h-11 touch:px-3.5',
-  medium: 'h-9 gap-2 px-3.5 text-interface touch:h-11',
+  small: 'h-8 shrink-0 whitespace-nowrap gap-1.5 px-2.5 text-meta touch:h-11 touch:px-3.5',
+  medium: 'h-9 shrink-0 whitespace-nowrap gap-2 px-3.5 text-interface touch:h-11',
+  wrapping: 'min-h-9 max-w-full gap-2 px-3.5 py-1.5 text-interface wrap-anywhere touch:min-h-11',
 }

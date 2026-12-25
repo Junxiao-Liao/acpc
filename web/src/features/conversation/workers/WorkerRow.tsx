@@ -1,5 +1,8 @@
+import { Check } from 'lucide-react'
+
 import { classNames } from '../../../interface/classNames'
 import { type DotState, StatusDot } from '../../../interface/feedback/StatusDot'
+import { Icon } from '../../../interface/Icon'
 import { ListRow } from '../../../interface/layout/ListRow'
 import { joinParts } from '../../../strings'
 import { useClock } from '../panel/useClock'
@@ -13,20 +16,33 @@ import {
   workerStatusLabel,
 } from '.'
 
-const DOTS: Record<WorkerStatus, DotState> = {
+const DOTS: Record<Exclude<WorkerStatus, 'done'>, DotState> = {
   running: 'working',
   queued: 'offline',
   waiting: 'offline',
-  done: 'online',
   failed: 'failed',
   cancelled: 'offline',
+}
+
+function WorkerMark({ status, asks = false }: { status: WorkerStatus; asks?: boolean }) {
+  return (
+    <span className="grid w-4 shrink-0 place-items-center">
+      {asks ? (
+        <StatusDot state="waiting" />
+      ) : status === 'done' ? (
+        <Icon icon={Check} className="text-success" />
+      ) : (
+        <StatusDot state={DOTS[status]} />
+      )}
+    </span>
+  )
 }
 
 function WorkerState({ status, elapsed = '' }: { status: WorkerStatus; elapsed?: string }) {
   return (
     <span
       className={classNames(
-        'min-w-16 shrink-0 text-meta tabular-nums',
+        'shrink-0 text-right text-meta tabular-nums md:min-w-28',
         status === 'failed' ? 'text-danger' : 'text-text-tertiary',
       )}
     >
@@ -49,7 +65,7 @@ export function WorkerWithoutConversation({
 }) {
   return (
     <div className="flex min-h-9 items-center gap-3 px-2.5 py-1.5">
-      <StatusDot state={DOTS[status]} />
+      <WorkerMark status={status} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <WorkerState status={status} />
     </div>
@@ -69,9 +85,7 @@ export function WorkerRow({
     <ListRow
       title={worker.title}
       detail={detail ?? workerActivity(worker)}
-      leading={
-        <StatusDot state={worker.approvalIds.length > 0 ? 'waiting' : DOTS[worker.status]} />
-      }
+      leading={<WorkerMark status={worker.status} asks={worker.approvalIds.length > 0} />}
       trailing={
         <>
           {detail === undefined && (

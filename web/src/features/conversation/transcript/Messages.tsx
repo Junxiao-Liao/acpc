@@ -11,9 +11,9 @@ const timeOf = (at: number): string =>
 
 const REVEALED_BY = {
   message:
-    '-mb-2 opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 touch:hidden',
-  turn: 'opacity-0 group-focus-within/turn:opacity-100 group-hover/turn:opacity-100 touch:opacity-100',
-  always: '',
+    '-mr-1.5 -mb-2 opacity-0 group-focus-within/message:opacity-100 group-hover/message:opacity-100 touch:hidden',
+  turn: '-ml-1.5 opacity-0 group-focus-within/turn:opacity-100 group-hover/turn:opacity-100 touch:-ml-3.5 touch:opacity-100',
+  always: '-ml-1.5 touch:-ml-3.5',
 }
 
 export function MessageActions({

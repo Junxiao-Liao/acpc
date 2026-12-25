@@ -42,7 +42,7 @@ export function DecisionCard({
             <p className="text-text-secondary wrap-anywhere">{detail}</p>
           )}
         </div>
-        <div className="-mt-0.5 -mr-1.5 flex shrink-0 items-center text-meta text-text-tertiary">
+        <div className="-mt-0.5 -mr-1.5 flex shrink-0 items-center text-meta text-text-tertiary touch:-mt-2.5 touch:-mr-3">
           {total > 1 && (
             <>
               <IconButton

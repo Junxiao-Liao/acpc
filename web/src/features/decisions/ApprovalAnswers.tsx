@@ -46,8 +46,8 @@ export function ApprovalAnswers({
       {card.canAlways && (
         <Button
           data-answer
+          size="wrapping"
           disabled={busy}
-          className="h-auto min-h-9 max-w-full shrink py-1.5 whitespace-normal wrap-anywhere touch:h-auto touch:min-h-11"
           onClick={() => choose('always_this_session')}
         >
           {always}

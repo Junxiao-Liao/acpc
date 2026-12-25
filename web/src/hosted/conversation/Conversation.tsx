@@ -56,7 +56,12 @@ function HeaderDetail({
     return starting ? null : (
       <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
         <Icon icon={GhostIcon} />
-        {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
+        <span className="max-md:hidden">
+          {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
+        </span>
+        <span className="md:hidden">
+          {STRINGS.chat.conversation.temporaryUntilShort(shownEnd(expiresAt))}
+        </span>
       </span>
     )
   return <FolderDetail folder={selection.cwd} />

@@ -38,7 +38,7 @@ export function OutputText({
 
 export function CopyCorner({ text }: { text: string }) {
   return (
-    <div className="absolute top-1 right-1 rounded-small bg-surface opacity-0 transition-opacity group-focus-within/block:opacity-100 group-hover/block:opacity-100 touch:opacity-100">
+    <div className="absolute top-1 right-1 rounded-small opacity-0 transition-opacity group-focus-within/block:opacity-100 group-hover/block:opacity-100 touch:opacity-100">
       <CopyButton text={text} />
     </div>
   )

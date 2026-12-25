@@ -116,7 +116,7 @@ export function Composer(props: ComposerProps) {
         className={classNames(
           'relative rounded-composer border transition-colors',
           rests ? BOX.resting : classNames(BOX[tone], 'shadow-composer'),
-          rests && 'flex items-end',
+          rests && 'flex items-center',
         )}
       >
         {completionKind === 'slash' && (
@@ -147,7 +147,7 @@ export function Composer(props: ComposerProps) {
           placeholder={placeholder}
           className={classNames(
             'block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 text-conversation leading-6 outline-none disabled:text-text-tertiary touch:text-[1rem]',
-            rests ? 'min-w-0 flex-1 pt-3 pb-2.5' : 'pt-3.5 pb-1',
+            rests ? 'min-w-0 flex-1 py-2' : 'pt-3.5 pb-1',
           )}
           {...completing}
           onChange={(event) => {
