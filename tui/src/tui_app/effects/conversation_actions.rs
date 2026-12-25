@@ -3,7 +3,6 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::actions::{IdleActionContext, open_connect};
-use super::session_bg_results::return_queued_prompts;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
@@ -32,7 +31,10 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, text: String)
         state,
         ..
     } = ctx;
-    if let Some(active) = ctx.active.as_ref() {
+    if state.pending_op_holds_prompts() {
+        state.session.queued_launch_prompts.push(text);
+        state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
+    } else if let Some(active) = ctx.active.as_ref() {
         if let Err(error) = active.live.submit(text.clone()).await {
             state.composer.editor.set_text(text);
             state.set_toast(
@@ -40,9 +42,6 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, text: String)
                 ToastKind::Error,
             );
         }
-    } else if state.pending_op_blocks_launch() {
-        state.session.queued_launch_prompts.push(text);
-        state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
     } else if !spawn_connect_current(store, local_cwd, state, sess_tx, Some(text.clone())) {
         state.composer.editor.set_text(text);
         open_connect(store, bg_tx, state, false);
@@ -82,7 +81,7 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         return;
     }
     shutdown_replacement(ctx.active, ctx.bridge, ctx.state).await;
-    return_queued_prompts(ctx.state);
+    ctx.state.return_queued_prompts();
     let (op_id, cancel) = ctx.state.start_pending_op(
         PendingOpKind::ResumingSession,
         t!(app::OP_RESUMING).into_owned(),

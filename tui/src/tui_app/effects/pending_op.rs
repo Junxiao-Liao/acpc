@@ -42,6 +42,10 @@ impl PendingOpKind {
     pub(crate) fn blocks_launch(&self) -> bool {
         matches!(self, Self::ConnectingSession | Self::ResumingSession)
     }
+
+    pub(crate) fn changes_live_session(&self) -> bool {
+        matches!(self, Self::ApplyingFusion | Self::SwitchingHarness)
+    }
 }
 
 pub(crate) struct PendingOp {

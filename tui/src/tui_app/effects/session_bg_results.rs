@@ -59,14 +59,16 @@ pub(crate) async fn apply_session_bg_result(
             target,
             outcome,
         } => {
-            let current = ctx.state.finish_pending_op(op_id);
+            ctx.state.finish_pending_op(op_id);
             match outcome {
                 Ok(()) => apply_switched_harness(&mut ctx, &target).await,
-                Err(_) if !current => {}
-                Err(error) => ctx.state.set_toast(
-                    t!(app::SWITCH_FAILED, error = error).into_owned(),
-                    ToastKind::Error,
-                ),
+                Err(error) => {
+                    ctx.state.return_queued_prompts();
+                    ctx.state.set_toast(
+                        t!(app::SWITCH_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
+                }
             }
         }
     }
@@ -78,19 +80,7 @@ fn return_launch_prompts(state: &mut TuiState, initial_prompt: Option<String>) {
     } else {
         std::mem::take(&mut state.session.queued_launch_prompts)
     };
-    return_prompts_to_composer(state, initial_prompt.into_iter().chain(queued));
-}
-
-pub(super) fn return_queued_prompts(state: &mut TuiState) {
-    let queued = std::mem::take(&mut state.session.queued_launch_prompts);
-    return_prompts_to_composer(state, queued.into_iter());
-}
-
-fn return_prompts_to_composer(state: &mut TuiState, prompts: impl Iterator<Item = String>) {
-    let unsent = prompts.collect::<Vec<_>>().join("\n\n");
-    if !unsent.is_empty() {
-        state.composer.editor.insert_before_draft(&unsent);
-    }
+    state.return_prompts_to_composer(initial_prompt.into_iter().chain(queued));
 }
 
 async fn discard_launched_session(
@@ -131,6 +121,13 @@ async fn adopt_launched_session(
     ctx.state.set_toast(notice, ToastKind::Success);
 }
 
+pub(crate) async fn release_held_prompts(active: Option<&ActiveSession>, state: &mut TuiState) {
+    match active {
+        Some(active) => submit_waiting_prompts(active, state, None).await,
+        None => state.return_queued_prompts(),
+    }
+}
+
 async fn submit_waiting_prompts(
     started: &ActiveSession,
     state: &mut TuiState,
@@ -140,7 +137,7 @@ async fn submit_waiting_prompts(
     let mut waiting = initial_prompt.into_iter().chain(queued);
     while let Some(text) = waiting.next() {
         if let Err(error) = started.live.submit(text.clone()).await {
-            return_prompts_to_composer(state, std::iter::once(text).chain(waiting));
+            state.return_prompts_to_composer(std::iter::once(text).chain(waiting));
             state.set_toast(
                 t!(app::PROMPT_ERROR, error = error).into_owned(),
                 ToastKind::Error,

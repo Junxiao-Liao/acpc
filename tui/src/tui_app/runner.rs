@@ -33,7 +33,9 @@ use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
-use crate::tui_app::session_bg_results::{SessionBgContext, apply_session_bg_result};
+use crate::tui_app::session_bg_results::{
+    SessionBgContext, apply_session_bg_result, release_held_prompts,
+};
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
@@ -125,6 +127,7 @@ impl AppEventLoop {
                 self.dirty = true;
             }
             self.detach_stopped_driver().await;
+            self.release_held_prompts().await;
             if self.state.prune_expired_toast() {
                 self.dirty = true;
             }
@@ -199,6 +202,14 @@ impl AppEventLoop {
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;
+    }
+
+    async fn release_held_prompts(&mut self) {
+        let held = !self.state.session.queued_launch_prompts.is_empty();
+        if held && !self.state.pending_op_holds_prompts() {
+            release_held_prompts(self.active.as_ref(), &mut self.state).await;
+            self.dirty = true;
+        }
     }
 
     fn redraw_if_needed(&mut self, terminal: &mut AppTerminal) -> anyhow::Result<()> {

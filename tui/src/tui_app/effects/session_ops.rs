@@ -309,11 +309,13 @@ pub(crate) fn spawn_switch_harness(
             };
             reply_bridge(&reply, request_id, ok, payload).await;
         }
-        let _ = tx.send(SessionBgResult::Switched {
-            op_id,
-            target,
-            outcome,
-        });
+        if outcome.is_ok() || !cancel.is_cancelled() {
+            let _ = tx.send(SessionBgResult::Switched {
+                op_id,
+                target,
+                outcome,
+            });
+        }
     });
 }
 

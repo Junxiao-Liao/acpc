@@ -78,6 +78,7 @@ fn applied_message(switched_to: Option<String>) -> String {
 }
 
 fn show_tiers_error(state: &mut TuiState, message: String) {
+    state.return_queued_prompts();
     if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
         screen.status = message;
         screen.status_is_error = true;

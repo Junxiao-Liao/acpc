@@ -195,7 +195,7 @@ impl TuiState {
         if let Some(prev) = self
             .notifications
             .pending_op
-            .take_if(|op| !op.kind.saves_settings())
+            .take_if(|op| !op.kind.saves_settings() && !op.kind.changes_live_session())
         {
             prev.cancel.cancel();
         }
@@ -217,10 +217,25 @@ impl TuiState {
     }
 
     pub(crate) fn pending_op_blocks_launch(&self) -> bool {
-        self.notifications
-            .pending_op
-            .as_ref()
-            .is_some_and(|op| op.kind.blocks_launch())
+        self.pending_op_kind()
+            .is_some_and(PendingOpKind::blocks_launch)
+    }
+
+    pub(crate) fn pending_op_holds_prompts(&self) -> bool {
+        self.pending_op_kind()
+            .is_some_and(|kind| kind.blocks_launch() || kind.changes_live_session())
+    }
+
+    pub(crate) fn return_queued_prompts(&mut self) {
+        let queued = std::mem::take(&mut self.session.queued_launch_prompts);
+        self.return_prompts_to_composer(queued);
+    }
+
+    pub(crate) fn return_prompts_to_composer(&mut self, prompts: impl IntoIterator<Item = String>) {
+        let unsent = prompts.into_iter().collect::<Vec<_>>().join("\n\n");
+        if !unsent.is_empty() {
+            self.composer.editor.insert_before_draft(&unsent);
+        }
     }
 
     pub(crate) fn finish_pending_op(&mut self, op_id: u64) -> bool {
@@ -245,6 +260,7 @@ impl TuiState {
             return false;
         };
         op.cancel.cancel();
+        self.return_queued_prompts();
         self.set_toast(
             t!(app::OP_CANCELLED, label = op.label).into_owned(),
             ToastKind::Info,
