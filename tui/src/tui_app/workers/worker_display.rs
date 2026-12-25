@@ -291,9 +291,15 @@ pub(crate) fn compact_label(text: &str, width: usize) -> String {
 }
 
 impl TuiState {
+    pub(crate) fn delegates_work(&self) -> bool {
+        let mut workers = self.streaming.workers.values();
+        self.session.orchestration.is_some()
+            || workers.any(|worker| !self.is_research_agent(&worker.session_id))
+    }
+
     pub(crate) fn workers_pane_visible(&self) -> bool {
-        let has_workers = self.session.orchestration.is_some() || self.research_is_active();
-        has_workers && !self.streaming.workers.is_empty()
+        let shows_workers = self.delegates_work() || self.research_is_active();
+        shows_workers && !self.streaming.workers.is_empty()
     }
 
     pub(crate) fn focus_workers_badge(&mut self) {

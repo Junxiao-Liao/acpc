@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use acpc_core::{ActiveOrchestration, LocalEventStore, LocalSettings, TierMode};
+use acpc_core::{LocalEventStore, LocalSettings};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::SessionEvent;
 use ratatui::buffer::Buffer;
@@ -249,20 +249,7 @@ impl TuiState {
 
     pub(crate) fn follow_saved_tiers(&mut self, settings: &LocalSettings) {
         if !self.session.tiers_named_on_command_line {
-            self.adopt_tiers(settings.active_orchestration());
-        }
-    }
-
-    pub(crate) fn adopt_tiers(&mut self, orchestration: Option<ActiveOrchestration>) {
-        let mode_of = |active: &Option<ActiveOrchestration>| {
-            active
-                .as_ref()
-                .map_or(TierMode::Solo, ActiveOrchestration::tier_mode)
-        };
-        let mode_changed = mode_of(&self.session.orchestration) != mode_of(&orchestration);
-        self.session.orchestration = orchestration;
-        if mode_changed {
-            self.clear_worker_tree();
+            self.session.orchestration = settings.active_orchestration();
         }
     }
 

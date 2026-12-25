@@ -67,7 +67,7 @@ pub(crate) fn end_compact_rows(lines: &mut Vec<RenderedLine>) {
 }
 
 fn orchestrated_actor<'a>(state: &TuiState, actor: Option<&'a str>) -> Option<&'a str> {
-    actor.filter(|actor| state.session.orchestration.is_some() && !actor.is_empty())
+    actor.filter(|actor| state.delegates_work() && !actor.is_empty())
 }
 
 pub(super) fn faint_style() -> Style {

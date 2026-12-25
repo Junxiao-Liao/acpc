@@ -38,14 +38,13 @@ pub(super) fn apply_fusion_applied(
     if apply.apply_to_session {
         state.session.tiers_named_on_command_line = false;
     }
-    state.adopt_tiers(orchestration);
+    state.session.orchestration = orchestration;
     let has_live = controls.is_some();
     if let Some(controls) = controls {
         state.session.controls = controls;
     }
     if let Some(target) = switched_to.clone() {
         state.session.harness = target;
-        state.clear_worker_tree();
     } else if !has_live
         && (apply.apply_to_session || !state.session.session_connected)
         && let Some(lead) = apply.setup.lead_harness.clone()

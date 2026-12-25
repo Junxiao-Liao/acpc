@@ -223,7 +223,7 @@ fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tran
     } else if cache.version != state.streaming.transcript_version
         || cache.wrap_width != wrap_width
         || cache.full_detail != state.streaming.full_detail
-        || cache.shows_actors != state.session.orchestration.is_some()
+        || cache.shows_actors != state.delegates_work()
     {
         refresh_transcript_cache(state, wrap_width, cache);
     } else if cache.running_times != running_times(state) {
@@ -282,7 +282,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     let suffix_start = transcript.len().saturating_sub(suffix);
     let reusable = cache.wrap_width == wrap_width
         && cache.full_detail == state.streaming.full_detail
-        && cache.shows_actors == state.session.orchestration.is_some()
+        && cache.shows_actors == state.delegates_work()
         && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
         && cache.focused_transcript_item == state.streaming.focused_transcript_item;
     for (index, item) in transcript.iter().enumerate() {
@@ -307,7 +307,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     cache.version = state.streaming.transcript_version;
     cache.wrap_width = wrap_width;
     cache.full_detail = state.streaming.full_detail;
-    cache.shows_actors = state.session.orchestration.is_some();
+    cache.shows_actors = state.delegates_work();
     cache.expanded_tool_cards = state.streaming.expanded_tool_cards.clone();
     cache.focused_transcript_item = state.streaming.focused_transcript_item.clone();
     cache.items = transcript.clone();

@@ -54,7 +54,7 @@ pub(crate) fn append_transcript_items(
                     state.streaming.focused_transcript_item,
                     Some(FocusedTranscriptItem::Thought(row)) if range.contains(&row)
                 );
-                let show_actor = state.session.orchestration.is_some();
+                let show_actor = state.delegates_work();
                 let style = if focused {
                     accent_style().add_modifier(Modifier::BOLD)
                 } else {

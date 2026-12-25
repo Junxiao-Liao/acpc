@@ -60,7 +60,8 @@ async fn the_same_report_from_a_second_assignment_is_shown_again() -> anyhow::Re
     let screen = pty.screen_text();
     let reports = screen
         .lines()
-        .filter(|line| line.trim().trim_end_matches('┃').trim() == "REPORT-DONE")
+        .filter_map(|line| line.split(['┃', '│']).next())
+        .filter(|row| row.trim() == "REPORT-DONE")
         .count();
     assert_eq!(reports, 2, "a worker report is missing:\n{screen}");
     exit_tui(&pty).await?;

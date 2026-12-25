@@ -332,7 +332,7 @@ pub(crate) async fn finalize_active(
         .clone()
         .filter(|_| state.session.tiers_named_on_command_line);
     let logical_session_id = launched.logical_session_id;
-    state.adopt_tiers(launched.orchestration);
+    state.session.orchestration = launched.orchestration;
     let controls = launched.session.controls().clone();
     state.session.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);

@@ -200,7 +200,6 @@ async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
         }
     }
     ctx.state.session.harness = target.to_owned();
-    ctx.state.clear_worker_tree();
     show_setup_status(
         ctx.state,
         t!(app::SWITCHED_TO, target = target).into_owned(),

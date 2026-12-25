@@ -197,7 +197,7 @@ fn append_live_thought(
 ) {
     let expanded =
         state.streaming.full_detail || state.streaming.expanded_streaming_thoughts.contains(key);
-    let show_actor = state.session.orchestration.is_some();
+    let show_actor = state.delegates_work();
     let actor = actor.filter(|actor| show_actor && !actor.is_empty());
     let mut label = match actor {
         Some(actor) => t!(app::THINKING_STREAMING_ACTOR, actor = actor).into_owned(),

@@ -1,21 +1,17 @@
 use super::support::*;
 
-async fn choose_two_tiers(world: &AcpcWorld) -> anyhow::Result<()> {
-    let saved = world
-        .run(
-            &[
-                "fusion",
-                "set",
-                "--mode",
-                "2-tier",
-                "--worker-candidate",
-                "harness=worker",
-                "--allow-automated-workers",
-                "true",
-            ],
-            15,
-        )
-        .await;
+const TWO_TIERS: [&str; 6] = [
+    "--mode",
+    "2-tier",
+    "--worker-candidate",
+    "harness=worker",
+    "--allow-automated-workers",
+    "true",
+];
+
+async fn save_tiers(world: &AcpcWorld, choice: &[&str]) -> anyhow::Result<()> {
+    let arguments = [&["fusion", "set"], choice].concat();
+    let saved = world.run(&arguments, 15).await;
     ensure!(saved.success(), "{}", saved.stderr);
     Ok(())
 }
@@ -49,12 +45,23 @@ async fn tiers_chosen_elsewhere_reach_the_open_session() -> anyhow::Result<()> {
     type_prompt(&pty, "first task").await?;
     wait_screen(&pty, "I work alone.", 10).await?;
 
-    choose_two_tiers(&world).await?;
+    save_tiers(&world, &TWO_TIERS).await?;
     lead.prompts = lead_scripts_single("tidy the build", "lead-final: tidied");
+    lead.prompts
+        .push(script(vec![text("I am alone again."), finish()]));
     world.write_harness_scenario("lead", &lead);
     type_prompt(&pty, "second task").await?;
     wait_screen(&pty, "lead-final: tidied", 20).await?;
     wait_screen(&pty, "[Workers 1]", 5).await?;
+
+    save_tiers(&world, &["--mode", "1-tier"]).await?;
+    type_prompt(&pty, "third task").await?;
+    wait_screen(&pty, "I am alone again.", 20).await?;
+    settle(500).await;
+    assert_screen(&pty, "✓ worker tool  helper");
+    assert_screen(&pty, "[Workers 1]");
+    assert_screen(&pty, "✓ Worker · helper · tidy the build");
+    assert_screen_absent(&pty, "worker unavailable");
     exit_success(pty, "tiers from elsewhere TUI").await?;
 
     assert_eq!(
