@@ -321,22 +321,7 @@ async fn outcome_of_lead(
         .delegated
         .first()
         .ok_or_else(|| anyhow::anyhow!("the research lead was not started"))?;
-    loop {
-        let changed = control.state_changed.notified();
-        tokio::pin!(changed);
-        changed.as_mut().enable();
-        let outcome = control
-            .state
-            .lock()
-            .await
-            .assignments
-            .get(&lead.handle)
-            .and_then(|entry| entry.outcome.clone());
-        if let Some(outcome) = outcome {
-            return Ok(outcome);
-        }
-        changed.await;
-    }
+    Ok(control.outcome_of(&lead.handle).await)
 }
 
 fn failure_reason(outcome: anyhow::Result<SubagentOutcome>) -> String {

@@ -163,6 +163,25 @@ impl ControlShared {
         self.notify_changed();
     }
 
+    pub(crate) async fn outcome_of(&self, handle: &str) -> SubagentOutcome {
+        loop {
+            let changed = self.state_changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            let outcome = self
+                .state
+                .lock()
+                .await
+                .assignments
+                .get(handle)
+                .and_then(|entry| entry.outcome.clone());
+            if let Some(outcome) = outcome {
+                return outcome;
+            }
+            changed.await;
+        }
+    }
+
     pub(crate) async fn set_assignment_state(&self, handle: &str, lifecycle: AssignmentLifecycle) {
         let changed = {
             let mut state = self.state.lock().await;
