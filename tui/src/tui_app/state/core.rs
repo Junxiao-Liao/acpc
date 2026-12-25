@@ -13,6 +13,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::ToastKind;
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]

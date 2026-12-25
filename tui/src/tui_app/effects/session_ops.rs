@@ -465,6 +465,7 @@ pub(crate) async fn open_pending_form_from_broker(
         return;
     };
     let decision_id = first.decision_id;
+    let form_from_card = FormState::from_card(first);
     state.overlay.form_minimized = false;
     if state.overlay.reveal_hidden_form(decision_id) {
         return;
@@ -479,5 +480,5 @@ pub(crate) async fn open_pending_form_from_broker(
         }
         return;
     }
-    state.overlay.overlay = Some(Overlay::Form(FormState::from_card(first)));
+    state.overlay.overlay = Some(Overlay::Form(form_from_card));
 }
