@@ -22,12 +22,13 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
         &world,
         lead_scripts_single("approval worker", "lead-final: results synthesis"),
     );
-    let mut steps = vec![Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
+    let ask = Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
         id: "worker-permission".into(),
         title: "worker mutating tool".into(),
         expect_outcome: Some("selected".into()),
         ..acpc_e2e::fake_acp_spec::PermissionStep::default()
-    })];
+    });
+    let mut steps = vec![text("I have to ask first."), ask];
     steps.extend(worker_success_steps(0));
     let worker = worker_scenario(&world, steps);
     let main = main_scenario(&world);
@@ -61,6 +62,13 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "lead-final:", 8).await?;
     wait_screen(&pty, COMPOSER, 8).await?;
+    let screen = pty.screen_text();
+    ensure!(
+        screen
+            .lines()
+            .any(|line| char_prefix(line, 74).trim() == "I have to ask first."),
+        "the message goes on behind the question:\n{screen}"
+    );
     exit_success(pty, "A5 approval TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

@@ -1,4 +1,5 @@
 use acpc_core::TierCandidate;
+use acpc_protocol::approvals::PermissionCard;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
@@ -264,10 +265,19 @@ pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
 }
 
 pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
-    state.overlay.approvals.cards.iter().any(|card| {
-        card.origin
-            .as_deref()
-            .is_some_and(|origin| origin.contains(&node.name) || origin.contains(&node.session_id))
+    state
+        .overlay
+        .approvals
+        .cards
+        .iter()
+        .any(|card| is_asked_by(card, node))
+}
+
+pub(crate) fn is_asked_by(card: &PermissionCard, node: &WorkerNode) -> bool {
+    card.origin.as_deref().is_some_and(|origin| {
+        origin
+            .split(" · ")
+            .any(|part| part == node.name || part == node.session_id)
     })
 }
 

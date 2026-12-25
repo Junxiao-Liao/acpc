@@ -1,3 +1,5 @@
+use acpc_e2e::fake_acp_spec::PermissionStep;
+
 use super::support::*;
 
 const PLAN: [(&str, &str); 3] = [
@@ -157,6 +159,42 @@ async fn a_turn_without_an_answer_says_so() -> anyhow::Result<()> {
     wait_screen(&pty, "Hello.", 10).await?;
     assert_eq!(pty.screen_text().matches("No answer").count(), 1);
     exit_success(pty, "silent turn TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn text_after_a_question_is_a_message_of_its_own() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let steps = vec![
+        text("I have to ask first."),
+        Step::Permission(PermissionStep {
+            id: "run".into(),
+            title: "Run the tests".into(),
+            expect_outcome: Some("selected".into()),
+            ..PermissionStep::default()
+        }),
+        text("The tests ran."),
+        finish(),
+    ];
+    let scenario = answers(&world, vec![prompt("run the tests", steps)]);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "run the tests").await?;
+    wait_screen(&pty, "Approval needed", 10).await?;
+    settle(500).await;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "The tests ran.", 10).await?;
+    let screen = pty.screen_text();
+    let rows: Vec<&str> = screen.lines().map(str::trim).collect();
+    let row = |text: &str| rows.iter().position(|row| row.starts_with(text));
+    let order = ["I have to ask first.", "· Allowed once", "The tests ran."].map(row);
+    assert!(
+        order.iter().all(Option::is_some) && order.is_sorted(),
+        "{screen}"
+    );
+    exit_success(pty, "question TUI").await?;
     world.assert_clean_fixture();
     Ok(())
 }

@@ -12,6 +12,8 @@ use crate::tui_app::research_runs::{apply_report_message, end_research_turn, sta
 use crate::tui_app::state::overlay::DecisionSubject;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
+use crate::tui_app::worker_display::is_asked_by;
+use crate::tui_app::worker_transcript_rows::flush_worker_streaming;
 
 const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
 
@@ -206,6 +208,7 @@ fn request_permission(state: &mut TuiState, card: &PermissionCard, live: bool) {
         text,
         web_for_research: card.web_for_research,
     };
+    end_message_of_asker(state, card);
     state
         .overlay
         .decision_subjects
@@ -213,6 +216,22 @@ fn request_permission(state: &mut TuiState, card: &PermissionCard, live: bool) {
     if live {
         state.overlay.approvals.add(card.clone());
         state.bump_transcript();
+    }
+}
+
+fn end_message_of_asker(state: &mut TuiState, card: &PermissionCard) {
+    let askers: Vec<String> = state
+        .streaming
+        .workers
+        .values()
+        .filter(|node| is_asked_by(card, node))
+        .map(|node| node.session_id.clone())
+        .collect();
+    if askers.is_empty() {
+        state.flush_streaming();
+    }
+    for session_id in askers {
+        flush_worker_streaming(state, &session_id);
     }
 }
 

@@ -289,7 +289,8 @@ class Timeline {
     if (
       event.kind === 'prompt_finished' ||
       event.kind === 'prompt_failed' ||
-      event.kind === 'prompt_cancelled'
+      event.kind === 'prompt_cancelled' ||
+      event.kind === 'permission_requested'
     ) {
       this.anonymousKey = null
       return
