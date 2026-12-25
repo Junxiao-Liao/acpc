@@ -23,18 +23,18 @@ pub(super) fn handle_question_key(form: &mut QuestionForm, key: KeyEvent) -> Opt
             Some(input) => {
                 input.handle_key(key);
             }
-            None => return handle_option_key(form, key),
+            None => handle_option_key(form, key),
         },
     }
     None
 }
 
-fn handle_option_key(form: &mut QuestionForm, key: KeyEvent) -> Option<FormAction> {
+fn handle_option_key(form: &mut QuestionForm, key: KeyEvent) {
     if key
         .modifiers
         .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
     {
-        return None;
+        return;
     }
     match key.code {
         KeyCode::Home => form.move_to(0),
@@ -42,11 +42,10 @@ fn handle_option_key(form: &mut QuestionForm, key: KeyEvent) -> Option<FormActio
         KeyCode::Char('n' | 'N') => form.focus = QuestionFocus::Note,
         KeyCode::Char(' ') => form.mark_option_under_cursor(),
         KeyCode::Char(digit @ '1'..='9') => {
-            return form.activate_row(digit as usize - '1' as usize);
+            form.activate_row(digit as usize - '1' as usize);
         }
         _ => {}
     }
-    None
 }
 
 fn handle_review_key(form: &mut QuestionForm, code: KeyCode) -> Option<FormAction> {

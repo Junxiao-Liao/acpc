@@ -151,7 +151,7 @@ Interactive sessions are unaffected by the posture: the TUI and plain terminal k
 
 An approval shows what will run or change: the command, the changed lines, the arguments of the tool or the paths. `←`/`→` choose an answer, `Enter` gives it, and `↑`/`↓` scroll a long request. Letters always go to your message and never answer; while a message is being written, `Esc` returns to the approval and keeps the message. Your answers stay in the conversation as one line each.
 
-Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses, `Tab` and `Shift+Tab` change the question, and `n` adds a note. `Ctrl+F` hides the questions and brings them back with everything entered so far. When a message is being written, they wait behind `Ctrl+F` instead of taking the keyboard.
+Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses, a number marks its answer without sending it, `Tab` and `Shift+Tab` change the question, and `n` adds a note. `Ctrl+F` hides the questions and brings them back with everything entered so far. When a message is being written, they wait behind `Ctrl+F` instead of taking the keyboard.
 
 ## Local history retention
 

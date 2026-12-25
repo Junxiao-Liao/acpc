@@ -258,6 +258,21 @@ async fn a_key_that_is_held_down_never_submits_a_form() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_number_marks_an_answer_and_enter_sends_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_one_question(&world);
+    let pty = ask(&world, NARROW).await?;
+    wait_screen(&pty, "Keep the old sessions?", 10).await?;
+    settle(300).await;
+    press(&pty, b"1", "▸ 1 ● delete").await?;
+    press(&pty, b"2", "▸ 2 ● keep").await?;
+    settle(400).await;
+    assert!(pty.screen_text().contains("▸ 2 ● keep"));
+    pty.write(ENTER)?;
+    finish_session(pty, &world).await
+}
+
+#[tokio::test]
 async fn a_form_without_fields_is_accepted_or_declined() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_form(
