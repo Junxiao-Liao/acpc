@@ -46,9 +46,9 @@ impl Answer {
         }
         match self.failure_context {
             Some(context) => {
-                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
+                anyhow::bail!("the agent's answer was empty; harness reported: {context}")
             }
-            None => anyhow::bail!("orchestration answer was empty"),
+            None => anyhow::bail!("the agent's answer was empty"),
         }
     }
 }
