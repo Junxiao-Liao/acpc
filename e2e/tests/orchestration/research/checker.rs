@@ -362,7 +362,7 @@ async fn a_statement_is_checked_with_what_stands_before_it() {
 async fn answers_that_came_before_the_time_limit_count() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    let texts: Vec<String> = (1..=25)
+    let texts: Vec<String> = (1..=15)
         .map(|number| format!("Part {number} is tall"))
         .collect();
     let body: Vec<_> = texts.iter().map(|text| format!("{text} [p1].")).collect();
@@ -376,11 +376,11 @@ async fn answers_that_came_before_the_time_limit_count() {
             .collect();
         check_task(&[("p1", FACT)], &statements)
     };
-    let answers: Vec<_> = (1..=20).map(|number| format!("{number} yes")).collect();
-    answer_check(&mut agent, &task(&texts[..20]), says(&answers.join("\n")));
+    let answers: Vec<_> = (1..=10).map(|number| format!("{number} yes")).collect();
+    answer_check(&mut agent, &task(&texts[..10]), says(&answers.join("\n")));
     answer_check(
         &mut agent,
-        &task(&texts[20..]),
+        &task(&texts[10..]),
         vec![text("1 yes\n"), Step::WaitCancel, finish()],
     );
     world.seed_fake_harness_as("lead", &agent, true);
@@ -393,12 +393,12 @@ async fn answers_that_came_before_the_time_limit_count() {
     let events = events(&world, &completed).await;
     assert_eq!(parts(&events, "end")[0]["reason"], "time_limit");
     let states = states(&events);
-    assert!(states[..20].iter().all(|state| state == "supported"));
-    assert!(states[20..].iter().all(|state| state == "not_checked"));
+    assert!(states[..10].iter().all(|state| state == "supported"));
+    assert!(states[10..].iter().all(|state| state == "not_checked"));
     assert!(
         completed
             .stdout
-            .contains("Part 20 is tall [1].\n\nPart 21 is tall [1?].")
+            .contains("Part 10 is tall [1].\n\nPart 11 is tall [1?].")
     );
 }
 

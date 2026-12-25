@@ -37,7 +37,7 @@ pub type CheckedStatement<'a> = (&'a str, &'a str, &'a [&'a str]);
 pub fn check_task(passages: &[(&str, &str)], statements: &[CheckedStatement<'_>]) -> String {
     let passages: serde_json::Map<String, Value> = passages
         .iter()
-        .map(|(id, excerpt)| ((*id).to_owned(), json!(excerpt)))
+        .map(|(id, excerpt)| ((*id).to_owned(), json!({"address":PAGE,"text":excerpt})))
         .collect();
     let statements: Vec<Value> = statements
         .iter()

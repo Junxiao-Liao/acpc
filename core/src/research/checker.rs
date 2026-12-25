@@ -17,9 +17,9 @@ use crate::orchestration::control::{ActiveContext, AssignmentLaunch, ControlShar
 use crate::orchestration::messages::complete_lines;
 use crate::orchestration::operations::{PreparedAssignment, start_assignments};
 
-const CHECK_LIMIT_SECS: u64 = 300;
+const CHECK_LIMIT_SECS: u64 = 600;
 const TASK_LIMIT_BYTES: usize = 48 * 1024;
-const FEWEST_STATEMENTS_FOR_A_TASK: usize = 20;
+const FEWEST_STATEMENTS_FOR_A_TASK: usize = 10;
 const REASON_LIMIT_BYTES: usize = 200;
 
 pub(super) struct StatementToCheck {
@@ -72,14 +72,17 @@ pub(super) fn check_tasks(
 }
 
 fn task_text(statements: &[StatementToCheck], saved: &[ResearchPassage]) -> Option<String> {
-    let passages: BTreeMap<&str, &str> = saved
+    let passages: BTreeMap<&str, Value> = saved
         .iter()
         .filter(|passage| {
             statements
                 .iter()
                 .any(|statement| statement.passages.contains(&passage.id))
         })
-        .map(|passage| (passage.id.as_str(), passage.excerpt.as_str()))
+        .map(|passage| {
+            let shown = json!({"address": passage.url, "text": passage.excerpt});
+            (passage.id.as_str(), shown)
+        })
         .collect();
     let numbered: Vec<Value> = statements
         .iter()
