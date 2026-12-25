@@ -129,7 +129,6 @@ pub(crate) fn spawn_writer(
     db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
     shared: Arc<WriteShared>,
-    _changes: watch::Sender<()>,
 ) -> mpsc::Sender<Write> {
     let (sender, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     tokio::spawn(async move {
@@ -171,7 +170,7 @@ async fn run_writer(
     loop {
         let deadline = staged.as_ref().map(|current| current.deadline);
         match recv_next_write(&mut receiver, deadline).await {
-            NextWrite::Deadline => context.flush_on_deadline(&mut staged).await,
+            NextWrite::Deadline => context.flush_staged_slot(&mut staged).await,
             NextWrite::Write(None) => {
                 context.flush_staged_slot(&mut staged).await;
                 return Ok(());
@@ -207,10 +206,6 @@ async fn recv_next_write(
 }
 
 impl WriterContext {
-    async fn flush_on_deadline(&mut self, staged: &mut Option<StagedEvents>) {
-        self.flush_staged_slot(staged).await;
-    }
-
     async fn flush_staged_slot(&mut self, staged: &mut Option<StagedEvents>) {
         if let Some(current) = staged.take() {
             let _ = self.flush_staged(current).await;

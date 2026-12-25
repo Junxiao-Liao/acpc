@@ -75,12 +75,8 @@ impl LocalEventStore {
         let (changes, _) = tokio::sync::watch::channel(());
         let writer = Arc::new(Mutex::new(()));
         let write_shared = Arc::new(WriteShared::new());
-        let writer_tx = writer::spawn_writer(
-            db.clone(),
-            Arc::clone(&writer),
-            Arc::clone(&write_shared),
-            changes.clone(),
-        );
+        let writer_tx =
+            writer::spawn_writer(db.clone(), Arc::clone(&writer), Arc::clone(&write_shared));
         Self {
             db,
             writer,
