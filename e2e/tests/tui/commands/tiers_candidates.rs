@@ -1,6 +1,6 @@
 use acpc_core::{ConcurrencyLimit, TierCandidate, TierMode, TierSetup};
 use acpc_e2e::db_fixtures::open_store;
-use acpc_e2e::tui_support::focused_row_text;
+use acpc_e2e::tui_support::{focused_row_text, press_and_wait_for_marked_row};
 
 use super::support::*;
 
@@ -64,8 +64,7 @@ async fn open_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
 
 async fn press(pty: &PtySessionHandle, key: &[u8], times: usize) -> anyhow::Result<()> {
     for _ in 0..times {
-        pty.write(key)?;
-        settle(60).await;
+        press_and_wait_for_marked_row(pty, key).await?;
     }
     Ok(())
 }
@@ -91,6 +90,7 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     wait_screen(&pty, "Remove candidate", 3).await?;
     press(&pty, UP, 1).await?;
     press(&pty, RIGHT, 3).await?;
+    wait_screen(&pty, "8/10", 5).await?;
     let row = focused_row_text(&pty.screen_text(), "Intelligence").unwrap_or_default();
     assert!(
         row.contains("8/10"),

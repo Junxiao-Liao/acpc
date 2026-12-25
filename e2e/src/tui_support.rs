@@ -15,6 +15,7 @@ pub const UP: &[u8] = b"\x1b[A";
 pub const DOWN: &[u8] = b"\x1b[B";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
+const KEY_DRAWN_WITHIN: Duration = Duration::from_secs(1);
 const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
@@ -29,6 +30,31 @@ pub fn focused_row_text(screen: &str, label: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn marked_rows(screen: &str) -> Vec<String> {
+    screen
+        .lines()
+        .filter(|line| line.contains('▸'))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub async fn press_and_wait_for_marked_row(
+    pty: &PtySessionHandle,
+    key: &[u8],
+) -> anyhow::Result<()> {
+    let before = marked_rows(&pty.screen_text());
+    pty.write(key)?;
+    let drawn_by = Instant::now() + KEY_DRAWN_WITHIN;
+    while Instant::now() < drawn_by {
+        settle(20).await;
+        let now = marked_rows(&pty.screen_text());
+        if now != before && now.len() >= before.len() {
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub async fn focus_row_down(
     pty: &PtySessionHandle,
     label: &str,
@@ -38,8 +64,7 @@ pub async fn focus_row_down(
         if let Some(row) = focused_row_text(&pty.screen_text(), label) {
             return Ok(row);
         }
-        pty.write(DOWN)?;
-        settle(60).await;
+        press_and_wait_for_marked_row(pty, DOWN).await?;
     }
     if let Some(row) = focused_row_text(&pty.screen_text(), label) {
         return Ok(row);
