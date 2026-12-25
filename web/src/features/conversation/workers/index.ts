@@ -1,8 +1,9 @@
+export { workerMark, workerStatusLabel } from './marks'
 export { createWorkerProjector } from './projection'
 export {
-  latestWorkerActivity,
   workerActive,
   workerAttention,
+  workerDetails,
   workerElapsedLabel,
   workerTreeRows,
   workerUsageLabel,

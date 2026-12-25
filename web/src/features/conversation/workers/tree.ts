@@ -1,3 +1,4 @@
+import { formatActor } from '../../../hosted/projection/activityProjection'
 import { joinParts, STRINGS } from '../../../strings'
 import { firstLine } from './text'
 import type { WorkerNode, WorkerTreeRow } from './types'
@@ -42,7 +43,7 @@ export function workerActive(worker: WorkerNode): boolean {
   return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
-export function latestWorkerActivity(worker: WorkerNode): string {
+function latestWorkerActivity(worker: WorkerNode): string {
   if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
   if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
   if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
@@ -53,6 +54,12 @@ export function latestWorkerActivity(worker: WorkerNode): string {
     if (text !== undefined && text.trim() !== '') return firstLine(text, 120)
   }
   return worker.summary !== '' ? worker.summary : firstLine(worker.task, 120)
+}
+
+export function workerDetails(worker: WorkerNode): string {
+  const actor = formatActor(worker.harness, worker.model) ?? ''
+  const activity = latestWorkerActivity(worker)
+  return activity.startsWith(actor) ? activity : joinParts([activity, actor])
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
