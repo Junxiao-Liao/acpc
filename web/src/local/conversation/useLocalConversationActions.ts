@@ -2,23 +2,18 @@ import { useCallback, useState } from 'react'
 import { getDraft } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../features/decisions/permissions'
 import { STRINGS } from '../../strings'
-import type { Harness } from '../api'
 import { replyError } from '../api'
-import { useLocalBridgeActions } from './useLocalBridgeActions'
 
 type LocalConversationActionsOptions = {
   id: string
   active: boolean
   busy: boolean
-  harnesses: Harness[]
   draft: string
   draftId: string
   setDraft: (value: string) => void
   setNotice: (value: string) => void
   onResume: () => Promise<boolean>
   refreshControls: () => Promise<void>
-  harnessSlug: string | undefined
-  setBridged: (value: boolean) => void
 }
 
 async function ensureSessionActive(
@@ -45,15 +40,12 @@ export function useLocalConversationActions({
   id,
   active,
   busy,
-  harnesses,
   draft,
   draftId,
   setDraft,
   setNotice,
   onResume,
   refreshControls,
-  harnessSlug,
-  setBridged,
 }: LocalConversationActionsOptions) {
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
@@ -131,16 +123,6 @@ export function useLocalConversationActions({
     }
   }
 
-  const { connectBridge, disconnectBridge } = useLocalBridgeActions({
-    id,
-    active,
-    actionBusy,
-    harness: harnessSlug ?? harnesses[0]?.id ?? 'local',
-    setNotice,
-    setActionBusy,
-    setBridged,
-  })
-
   return {
     sending,
     actionBusy,
@@ -148,7 +130,5 @@ export function useLocalConversationActions({
     decidePermission,
     cancelTurn,
     switchHarness,
-    connectBridge,
-    disconnectBridge,
   }
 }

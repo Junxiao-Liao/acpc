@@ -130,6 +130,12 @@ const openProjectModels: Prepare = async (page) => {
   await page.getByRole('option').first().waitFor()
 }
 
+const refuseRemoteControl: Prepare = async (page) => {
+  await press(/^Remote control/)(page)
+  await page.getByRole('button', { name: 'Connect' }).click()
+  await page.getByText('The server does not accept this token.').waitFor()
+}
+
 const chat = (id: string) => `#/chat/${id}`
 const session = (id: string) => `#/session/${id}`
 
@@ -199,6 +205,16 @@ const DESKTOP: GalleryState[] = [
   desktop('question', session(SESSION_IDS.question)),
   desktop('failed', session(SESSION_IDS.failed)),
   desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/)),
+  desktop('remote-control-refused', session(SESSION_IDS.repair), refuseRemoteControl),
+  desktop('remote-control-on', session(SESSION_IDS.repair), press(/^Remote control/), {
+    remote: 'on',
+  }),
+  desktop('remote-control-reconnecting', session(SESSION_IDS.repair), nothing, {
+    remote: 'reconnecting',
+  }),
+  desktop('remote-control-stopped', session(SESSION_IDS.repair), press(/^Remote control/), {
+    remote: 'refused',
+  }),
   desktop('settings', '#/settings'),
   desktop('harnesses', '#/settings/harnesses'),
   desktop('tiers', '#/settings/tiers'),

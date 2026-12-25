@@ -30,7 +30,14 @@ export const DESKTOP_PAGE = 'http://localhost:4174/desktop-local.html'
 
 type Card = { decision_id: string }
 
-export type DesktopState = { noHarness?: boolean; noSessions?: boolean; hostFails?: boolean }
+export type DesktopState = {
+  noHarness?: boolean
+  noSessions?: boolean
+  hostFails?: boolean
+  remote?: 'on' | 'reconnecting' | 'refused'
+}
+
+export const REMOTE_ADDRESS = 'https://acpc.example.com'
 
 const CONVERSATIONS = {
   [SESSION_IDS.repair]: repairConversation(SESSION_IDS.repair),
@@ -71,6 +78,8 @@ function samples(state: DesktopState) {
     hostFails: state.hostFails === true,
     conversations: CONVERSATIONS,
     decisions: openDecisions,
+    remote: state.remote === undefined ? null : { state: state.remote, address: REMOTE_ADDRESS },
+    account: { address: REMOTE_ADDRESS, hasToken: true },
     lists: {
       harnesses: state.noHarness === true ? [] : HARNESSES,
       registryCatalog: REGISTRY,
@@ -110,7 +119,11 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
       events: () => reply([]),
       decisions: (id: string) => reply(sample.decisions[id] ?? []),
       subscribeSession: () => () => {},
-      bridgeStatus: () => Promise.resolve(false),
+      bridgeStatus: () => Promise.resolve(sample.remote),
+      bridgeAccount: () => Promise.resolve(sample.account),
+      bridgeConnect: () =>
+        Promise.resolve({ ok: false, error: 'The server does not accept this token.' }),
+      watchBridge: () => () => {},
       notify: () => Promise.resolve(true),
       workspaceFolder: () => Promise.resolve('/home/reader/import'),
       openOtherFolder: () => Promise.resolve(true),

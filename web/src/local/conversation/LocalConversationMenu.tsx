@@ -1,8 +1,6 @@
-import { ArrowLeftRight, Info, Play, Smartphone, Square } from 'lucide-react'
+import { ArrowLeftRight, Info, Play, Square } from 'lucide-react'
 
-import { Button } from '../../interface/actions/Button'
-import { StatusDot } from '../../interface/feedback/StatusDot'
-import { Menu, MenuItem, MenuSeparator, Submenu } from '../../interface/overlays/Menu'
+import { MenuItem, MenuSeparator, Submenu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import type { useLocalConversationView } from './useLocalConversationView'
@@ -57,35 +55,5 @@ export function LocalConversationMenu({
         </MenuItem>
       )}
     </>
-  )
-}
-
-export function RemoteControlButton({ view }: { view: LocalConversation }) {
-  if (!view.bridged)
-    return (
-      <Button
-        variant="ghost"
-        size="small"
-        icon={Smartphone}
-        disabled={view.actions.actionBusy}
-        onClick={() => view.setShowBridge(true)}
-      >
-        <span className="max-md:sr-only">{STRINGS.works.localConversation.remoteControl}</span>
-      </Button>
-    )
-  return (
-    <Menu
-      align="end"
-      trigger={
-        <Button variant="ghost" size="small" icon={Smartphone}>
-          <span className="max-md:sr-only">{STRINGS.works.localConversation.remoteControlOn}</span>
-          <StatusDot state="online" />
-        </Button>
-      }
-    >
-      <MenuItem icon={Square} onSelect={() => void view.actions.disconnectBridge()}>
-        {STRINGS.works.localConversation.stopRemoteControl}
-      </MenuItem>
-    </Menu>
   )
 }

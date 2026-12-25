@@ -89,6 +89,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(isolation.acpcLauncher).toBe(true)
     expect(isolation.keys).toEqual([
       'attention',
+      'bridgeAccount',
       'bridgeConnect',
       'bridgeDisconnect',
       'bridgeStatus',
@@ -130,6 +131,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'switchHarness',
       'syncRegistry',
       'tierSetup',
+      'watchBridge',
       'workspaceFolder',
     ])
     expect(isolation.functions).toBe(true)

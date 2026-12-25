@@ -98,6 +98,8 @@ In the composer, typing `@` at the start or after whitespace completes workspace
 
 In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
 
+`Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The desktop app remembers the address, and the token only where the operating system can encrypt it.
+
 The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, `Enter` and `Esc` do not answer a waiting approval; its letter keys still do.
 
 ## CLI commands

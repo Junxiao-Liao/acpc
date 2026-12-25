@@ -141,4 +141,15 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   bridgeDisconnect: (sessionId: string) =>
     ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
   bridgeStatus: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-status', sessionId),
+  bridgeAccount: () => ipcRenderer.invoke('local-acpc-bridge-account'),
+  watchBridge: (sessionId: string, onChange: (status: unknown) => void) => {
+    const handle = (_event: unknown, value: unknown) => {
+      const message = value as { sessionId?: unknown; status?: unknown } | null
+      if (message?.sessionId === sessionId) onChange(message.status)
+    }
+    ipcRenderer.on('local-acpc-bridge-change', handle)
+    return () => {
+      ipcRenderer.off('local-acpc-bridge-change', handle)
+    }
+  },
 })

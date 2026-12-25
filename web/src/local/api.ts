@@ -146,6 +146,10 @@ export type LoginStatus =
   | { state: 'succeeded'; message: string }
   | { state: 'failed'; message: string }
 export type LoginPoll = { attempt_id: string; status: LoginStatus }
+export type BridgeState =
+  'connecting' | 'on' | 'reconnecting' | 'ended' | 'refused' | 'not_accepted' | 'unreachable'
+export type BridgeStatus = { state: BridgeState; address: string }
+export type BridgeAccount = { address: string; hasToken: boolean }
 export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
   registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
@@ -213,7 +217,9 @@ export type LocalApi = {
     token: string,
   ) => Promise<{ ok: boolean; error: string | null }>
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
-  bridgeStatus: (sessionId: string) => Promise<boolean>
+  bridgeStatus: (sessionId: string) => Promise<BridgeStatus | null>
+  bridgeAccount: () => Promise<BridgeAccount | null>
+  watchBridge: (sessionId: string, onChange: (status: BridgeStatus | null) => void) => () => void
 }
 
 declare global {

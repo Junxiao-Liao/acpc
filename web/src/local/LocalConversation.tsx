@@ -11,10 +11,11 @@ import { routeAddress } from '../features/navigation/routes'
 import { STRINGS } from '../strings'
 import type { Harness, Summary } from './api'
 import { LocalControlMenus } from './conversation/LocalControlMenus'
-import { LocalConversationMenu, RemoteControlButton } from './conversation/LocalConversationMenu'
+import { LocalConversationMenu } from './conversation/LocalConversationMenu'
 import { LocalFooter } from './conversation/LocalFooter'
-import { RemoteControlDialog } from './conversation/RemoteControlDialog'
 import { useLocalConversationView } from './conversation/useLocalConversationView'
+import { RemoteControlButton } from './remoteControl/RemoteControlButton'
+import { RemoteControlDialog } from './remoteControl/RemoteControlDialog'
 
 const SIGN_IN_ADDRESS = routeAddress({ page: 'settings', section: 'harnesses' })
 
@@ -46,7 +47,6 @@ export default function LocalConversation({
     active,
     busy,
     harnessSlug: session?.harness,
-    harnesses,
     onResume,
   })
   useReportedActivity(id, active && view.turns.active !== null)
@@ -88,7 +88,7 @@ export default function LocalConversation({
         }
         actions={
           <>
-            {active && <RemoteControlButton view={view} />}
+            {active && <RemoteControlButton id={id} remote={view.remote} />}
             <ConversationActions panel={panel} workerRows={view.workerRows} />
           </>
         }
@@ -128,12 +128,7 @@ export default function LocalConversation({
         turns={view.turns}
         workers={view.workers}
       />
-      {view.showBridge && active && (
-        <RemoteControlDialog
-          onConnect={view.actions.connectBridge}
-          onClose={() => view.setShowBridge(false)}
-        />
-      )}
+      {view.remote.asking && active && <RemoteControlDialog remote={view.remote} />}
     </>
   )
 }

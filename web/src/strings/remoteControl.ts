@@ -1,0 +1,21 @@
+export const REMOTE_CONTROL_STRINGS = {
+  name: 'Remote control',
+  on: 'Remote control on',
+  connecting: 'Connecting',
+  reconnecting: 'Reconnecting',
+  interrupted: 'Remote control stopped',
+  purpose: 'Follow and steer this session from your phone or another browser.',
+  address: 'Server address',
+  addressExample: 'https://acpc.example.com',
+  token: 'Access token',
+  remembered: 'Saved',
+  connect: 'Connect',
+  stop: 'Stop remote control',
+  copyLink: 'Copy link to this session',
+  problems: {
+    refused: 'The server no longer accepts this token.',
+    not_accepted: 'The server did not accept this session.',
+    unreachable: 'The server did not answer.',
+    ended: 'It was stopped on the server.',
+  },
+} as const

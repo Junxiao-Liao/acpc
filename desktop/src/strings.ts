@@ -44,9 +44,7 @@ export const STRINGS = {
     localHostUnreachable: 'Local host unreachable.',
     invalidBridgeRequest: 'Invalid bridge request.',
     invalidSession: 'Invalid session.',
-    openRemoteBridgeFailed: 'Could not open remote bridge.',
     startupAborted: 'local startup aborted',
-    bridgeTitle: (name: string) => `Desktop ${name}`,
   },
   sidecar: {
     startupTimedOut: 'host startup timed out',
@@ -59,9 +57,16 @@ export const STRINGS = {
     unexpectedRedirect: 'unexpected redirect',
   },
   bridge: {
-    hostMustBeHttps: 'Bridge host must be an HTTPS origin.',
-    bearerTokenRequired: 'A valid bearer token is required.',
-    fallbackTitle: (harness: string) => `Desktop ${harness || 'local'}`,
+    hostMustBeHttps: 'Enter the https address of the server, without a path.',
+    bearerTokenRequired: 'Enter the access token.',
+    problems: {
+      connecting: 'The server did not answer.',
+      reconnecting: 'The server did not answer.',
+      unreachable: 'The server did not answer. Check the address.',
+      refused: 'The server does not accept this token.',
+      not_accepted: 'The server did not accept this session.',
+      ended: 'Remote control was stopped.',
+    },
     requestFailed: 'sidecar request failed',
   },
   build: {

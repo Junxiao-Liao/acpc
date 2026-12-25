@@ -4,7 +4,7 @@ import type { BrowserWindow as BrowserWindowType, IpcMainInvokeEvent, Session } 
 import { app, BrowserWindow, dialog, ipcMain, Notification, session } from 'electron'
 
 import { ORIGIN, PAGE, serveLocalAssets } from './local_assets'
-import { openLocalBridge } from './local_bridge'
+import { createLocalBridges } from './local_bridges'
 import { localRequest } from './local_requests'
 import type { Sidecar, SidecarPaths } from './local_sidecar'
 import { launchSidecar } from './local_sidecar'
@@ -19,10 +19,6 @@ type LocalEntry = {
   sidecar: Sidecar
   workspace: string
   stopping: Promise<void> | null
-}
-
-type BridgeHandle = {
-  close: () => void
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -60,11 +56,6 @@ function createLocalWindow(localSession: Session): BrowserWindowType {
 
 const withoutHash = (address: string): string => address.split('#', 1)[0]
 
-function resolveBridgeTitle(harness: unknown, sessionId: string): string {
-  const label = typeof harness === 'string' && harness !== '' ? harness : sessionId.slice(0, 8)
-  return STRINGS.localMode.bridgeTitle(label)
-}
-
 export function installLocalMode(launcherForEvent: LauncherForEvent): {
   close: () => Promise<void>
 } {
@@ -72,7 +63,10 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
     data: null,
     workspace: app.getPath('home'),
   }
-  const bridges = new Map<string, BridgeHandle>()
+  const bridges = createLocalBridges((sessionId, status) => {
+    if (local !== null && !local.window.isDestroyed())
+      local.window.webContents.send('local-acpc-bridge-change', { sessionId, status })
+  })
   const streams = new Map<string, () => void>()
   let closing = false
   let startup: AbortController | null = null
@@ -92,8 +86,7 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
   }
 
   function closeAllBridges() {
-    for (const bridge of bridges.values()) bridge.close()
-    bridges.clear()
+    bridges.closeAll()
     for (const stop of streams.values()) stop()
     streams.clear()
   }
@@ -271,53 +264,36 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
     return false
   })
 
-  function disconnectBridge(sessionId: string): boolean {
-    const existing = bridges.get(sessionId)
-    if (existing === undefined) return false
-    existing.close()
-    bridges.delete(sessionId)
-    return true
-  }
-
   ipcMain.handle('local-acpc-bridge-connect', async (event, value: unknown) => {
     if (!isLocalWindowEvent(event)) return { ok: false, error: STRINGS.localMode.forbidden }
     const payload = record(value)
     if (payload === null) return { ok: false, error: STRINGS.localMode.invalidBridgeRequest }
     const { sessionId, harness, hostOrigin, token } = payload
     if (typeof sessionId !== 'string') return { ok: false, error: STRINGS.localMode.invalidSession }
-    disconnectBridge(sessionId)
     const entry = local
     if (entry === null) return { ok: false, error: STRINGS.localMode.forbidden }
-    try {
-      const bridge = openLocalBridge({
-        sidecar: entry.sidecar,
-        sessionId,
-        title: resolveBridgeTitle(harness, sessionId),
-        harness,
-        cwd: entry.workspace,
-        hostOrigin,
-        token,
-        onClose: () => {
-          if (bridges.get(sessionId) === bridge) bridges.delete(sessionId)
-        },
-      })
-      bridges.set(sessionId, bridge)
-      return { ok: true, error: null }
-    } catch (error) {
-      const detail =
-        error instanceof Error ? error.message : STRINGS.localMode.openRemoteBridgeFailed
-      return { ok: false, error: detail }
-    }
+    return bridges.connect({
+      sidecar: entry.sidecar,
+      workspace: entry.workspace,
+      sessionId,
+      harness,
+      hostOrigin,
+      token,
+    })
   })
 
   ipcMain.handle('local-acpc-bridge-status', async (event, sessionId: unknown) => {
-    if (!isLocalWindowEvent(event) || typeof sessionId !== 'string') return false
-    return bridges.has(sessionId)
+    if (!isLocalWindowEvent(event) || typeof sessionId !== 'string') return null
+    return bridges.status(sessionId)
   })
+
+  ipcMain.handle('local-acpc-bridge-account', async (event) =>
+    isLocalWindowEvent(event) ? bridges.account() : null,
+  )
 
   ipcMain.handle('local-acpc-bridge-disconnect', async (event, sessionId: unknown) => {
     if (!isLocalWindowEvent(event) || typeof sessionId !== 'string') return false
-    return disconnectBridge(sessionId)
+    return bridges.disconnect(sessionId)
   })
 
   async function close() {

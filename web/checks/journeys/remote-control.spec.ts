@@ -1,0 +1,77 @@
+import { expect, type Page, test } from '@playwright/test'
+
+import { openDesktopPage, REMOTE_ADDRESS } from '../gallery/desktopPage'
+import { SESSION_IDS } from '../gallery/samples/desktop'
+
+type SharingWindow = {
+  acpcLocal: Record<string, unknown>
+  sharingCalls: unknown[][]
+  sharingChanged: (status: unknown) => void
+}
+
+async function openSharedSession(page: Page) {
+  await openDesktopPage(page, {}, '#/sessions')
+  await page.evaluate(() => {
+    const sharing = window as unknown as SharingWindow
+    sharing.sharingCalls = []
+    sharing.acpcLocal.watchBridge = (_id: string, changed: (status: unknown) => void) => {
+      sharing.sharingChanged = changed
+      return () => {}
+    }
+    for (const name of ['bridgeConnect', 'bridgeDisconnect'])
+      sharing.acpcLocal[name] = (...values: unknown[]) => {
+        sharing.sharingCalls.push([name, ...values])
+        return Promise.resolve({ ok: true })
+      }
+  })
+  await page.evaluate((id) => {
+    location.hash = `#/session/${id}`
+  }, SESSION_IDS.repair)
+  return {
+    calls: () => page.evaluate(() => (window as unknown as SharingWindow).sharingCalls),
+    becomes: (state: string | null) =>
+      page.evaluate(
+        ([next, address]) =>
+          (window as unknown as SharingWindow).sharingChanged(
+            next === null ? null : { state: next, address },
+          ),
+        [state, REMOTE_ADDRESS],
+      ),
+  }
+}
+
+test('a session is shared with the remembered account, shows its state and can be stopped', async ({
+  page,
+}) => {
+  const host = await openSharedSession(page)
+  await page.getByRole('button', { name: 'Remote control', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Remote control' })
+  await expect(dialog.getByLabel('Server address')).toHaveValue(REMOTE_ADDRESS)
+  await expect(dialog.getByLabel('Access token')).toHaveAttribute('placeholder', 'Saved')
+  await dialog.getByRole('button', { name: 'Connect' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await host.calls()).toEqual([
+    ['bridgeConnect', SESSION_IDS.repair, 'codex', REMOTE_ADDRESS, ''],
+  ])
+
+  await host.becomes('on')
+  await page.getByRole('button', { name: 'Remote control on' }).click()
+  await expect(page.getByRole('link', { name: 'acpc.example.com' })).toHaveAttribute(
+    'href',
+    `${REMOTE_ADDRESS}/#/session/${SESSION_IDS.repair}`,
+  )
+  await host.becomes('reconnecting')
+  await expect(page.getByRole('button', { name: 'Reconnecting' })).toBeVisible()
+  await page.getByRole('button', { name: 'Stop remote control' }).click()
+  await host.becomes(null)
+  await expect(page.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
+  expect((await host.calls()).at(-1)).toEqual(['bridgeDisconnect', SESSION_IDS.repair])
+})
+
+test('sharing that the server ended says why when it is opened again', async ({ page }) => {
+  const host = await openSharedSession(page)
+  await expect(page.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
+  await host.becomes('refused')
+  await page.getByRole('button', { name: 'Remote control stopped' }).click()
+  await expect(page.getByText('The server no longer accepts this token.')).toBeVisible()
+})

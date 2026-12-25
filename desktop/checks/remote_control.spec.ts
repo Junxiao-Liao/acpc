@@ -1,0 +1,77 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
+import { expect, test } from '@playwright/test'
+import { ECHO, startSession, transcript } from './echo_session'
+import { type LocalApp, withLocalApp } from './local_app'
+import { openRemoteControlServer, TOKEN } from './remote_control_fixture'
+
+test.setTimeout(120_000)
+
+async function withSharingServer(
+  use: (
+    server: Awaited<ReturnType<typeof openRemoteControlServer>>,
+    opened: LocalApp,
+  ) => Promise<void>,
+) {
+  const server = await openRemoteControlServer()
+  try {
+    await withLocalApp(
+      () => ECHO,
+      (opened) => use(server, opened),
+      {
+        env: { NODE_EXTRA_CA_CERTS: server.certPath },
+      },
+    )
+  } finally {
+    await server.close()
+  }
+}
+
+test('a local session is shared, steered from the server and stopped again', async () => {
+  await withSharingServer(async (server, { local, root }) => {
+    await startSession(local)
+    const open = local.getByRole('button', { name: 'Remote control', exact: true })
+    await open.click()
+    const dialog = local.getByRole('dialog', { name: 'Remote control' })
+    await dialog.getByLabel('Server address').fill(server.address)
+    await dialog.getByLabel('Access token').fill('a-wrong-access-token')
+    await dialog.getByRole('button', { name: 'Connect' }).click()
+    await expect(dialog.getByText('The server does not accept this token.')).toBeVisible()
+    await dialog.getByLabel('Access token').fill(TOKEN)
+    await dialog.getByRole('button', { name: 'Connect' }).click()
+    await expect(dialog).toHaveCount(0)
+    const on = local.getByRole('button', { name: 'Remote control on' })
+    await expect(on).toBeVisible()
+
+    const [registered] = server.received('register')
+    expect(registered.title).toBe('')
+    expect(String(registered.computer)).not.toBe('')
+    await expect.poll(() => JSON.stringify(server.received('event'))).toContain('echo: warm up')
+
+    server.send({ type: 'submit_prompt', request_id: 'request-1', text: 'from the phone' })
+    await expect(transcript(local)).toContainText('echo: from the phone', { timeout: 15_000 })
+    await expect
+      .poll(() => server.received('response').at(0))
+      .toMatchObject({ request_id: 'request-1', ok: true })
+
+    server.drop()
+    await expect.poll(() => server.received('register').length, { timeout: 15_000 }).toBe(2)
+    await expect(on).toBeVisible()
+    await on.click()
+    await local.getByRole('button', { name: 'Stop remote control' }).click()
+    await expect(open).toBeVisible()
+
+    await open.click()
+    await expect(dialog.getByLabel('Server address')).toHaveValue(server.address)
+    await expect(dialog.getByLabel('Access token')).toHaveAttribute('placeholder', 'Saved')
+    await dialog.getByRole('button', { name: 'Connect' }).click()
+    await expect(on).toBeVisible()
+    const stored = path.join(root, 'electron-data', 'remote-control.json')
+    expect(fs.readFileSync(stored, 'utf8')).not.toContain(TOKEN)
+
+    server.refuseFromNow()
+    await local.getByRole('button', { name: 'Remote control stopped' }).click()
+    await expect(dialog.getByText('The server no longer accepts this token.')).toBeVisible()
+  })
+})

@@ -42,13 +42,6 @@ export const WORK_STRINGS = {
     switch: 'Change',
     resume: 'Continue session',
     stopSession: 'Stop session',
-    remoteControl: 'Remote control',
-    remoteControlOn: 'Remote control on',
-    stopRemoteControl: 'Stop remote control',
-    connect: 'Connect',
-    serverAddress: 'Server address',
-    serverAddressPlaceholder: 'https://acpc.example.com',
-    accessToken: 'Access token',
     reconnecting: 'acpc does not answer. Trying again.',
   },
   localStart: {

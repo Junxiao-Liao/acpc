@@ -1,3 +1,6 @@
+import { hostname } from 'node:os'
+
+import { type BridgeProblem, bridgeProblem } from './bridge_problem'
 import type { BridgeCommand } from './local_bridge_commands'
 import {
   CONTROLS_REFRESHING_COMMANDS,
@@ -5,7 +8,6 @@ import {
   fetchBridgeControls,
 } from './local_bridge_commands'
 import type { Sidecar } from './local_sidecar'
-import { remoteOrigin } from './remote_origin'
 import { STRINGS } from './strings'
 
 type BridgeWebSocket = {
@@ -23,6 +25,8 @@ const NodeWebSocket = WebSocket as unknown as {
   new (url: string, options?: { headers?: Record<string, string> }): BridgeWebSocket
   OPEN: number
 }
+
+export type BridgeState = 'connecting' | 'on' | 'reconnecting' | 'ended' | BridgeProblem
 
 type RegisteredMessage = {
   work_id?: unknown
@@ -47,33 +51,25 @@ function isBridgeSuccess(status: number): boolean {
 type OpenLocalBridgeOptions = {
   sidecar: Sidecar
   sessionId: string
-  title?: unknown
-  harness?: unknown
-  cwd?: unknown
-  hostOrigin: unknown
-  token: unknown
-  onClose?: () => void
+  harness: string
+  cwd: string
+  origin: string
+  token: string
+  onState: (state: BridgeState) => void
 }
+
+const KEEPS_TRYING: readonly BridgeState[] = ['connecting', 'on', 'reconnecting']
 
 export function openLocalBridge({
   sidecar,
   sessionId,
-  title,
   harness,
   cwd,
-  hostOrigin,
+  origin,
   token,
-  onClose,
+  onState,
 }: OpenLocalBridgeOptions): { close: () => void } {
-  const origin = remoteOrigin(hostOrigin)
-  if (origin === null) throw new Error(STRINGS.bridge.hostMustBeHttps)
-  if (typeof token !== 'string' || token.trim().length < 8)
-    throw new Error(STRINGS.bridge.bearerTokenRequired)
-
   const wsUrl = `${origin.replace(/^https:/, 'wss:')}/api/remote-works/connect`
-  const bridgeTitle = typeof title === 'string' ? title : ''
-  const bridgeHarness = typeof harness === 'string' ? harness : ''
-  const bridgeCwd = typeof cwd === 'string' ? cwd : ''
   let closed = false
   let cursor = 0
   let streamStop: (() => void) | null = null
@@ -83,6 +79,14 @@ export function openLocalBridge({
   let ws: BridgeWebSocket | null = null
   let reconnectAttempts = 0
   let socketGeneration = 0
+  let state: BridgeState = 'connecting'
+
+  const enter = (next: BridgeState) => {
+    if (closed || next === state) return
+    state = next
+    onState(next)
+    if (!KEEPS_TRYING.includes(next)) close()
+  }
 
   const sendJson = (payload: unknown) => {
     const socket = ws
@@ -180,12 +184,24 @@ export function openLocalBridge({
     try {
       socket.close()
     } catch {}
+    void explainDrop()
+  }
+
+  const explainDrop = async () => {
+    const problem = await bridgeProblem(origin, token)
+    if (closed) return
+    if (problem === 'refused' || state === 'connecting') {
+      enter(problem)
+      return
+    }
+    enter('reconnecting')
     scheduleReconnect()
   }
 
   const handleRegistered = (message: RegisteredMessage) => {
     if (message.work_id !== sessionId) return
     reconnectAttempts = 0
+    enter('on')
     cursor =
       typeof message.resume_seq === 'number' &&
       Number.isInteger(message.resume_seq) &&
@@ -237,9 +253,10 @@ export function openLocalBridge({
       sendJson({
         type: 'register',
         id: sessionId,
-        title: bridgeTitle || STRINGS.bridge.fallbackTitle(bridgeHarness),
-        harness: bridgeHarness || 'local',
-        cwd: bridgeCwd || '.',
+        title: '',
+        harness,
+        computer: hostname(),
+        cwd,
         controls,
         capabilities: ['set_mode', 'tiered_controls', 'file_search'],
       })
@@ -253,6 +270,10 @@ export function openLocalBridge({
       if (ws === socket) handleRegistered(message)
       return
     }
+    if (message.type === 'close') {
+      if (ws === socket) enter('ended')
+      return
+    }
     if (message.request_id) handleCommand(message)
   }
 
@@ -261,7 +282,7 @@ export function openLocalBridge({
     let socket: BridgeWebSocket
     try {
       socket = new NodeWebSocket(wsUrl, {
-        headers: { Authorization: `Bearer ${token.trim()}` },
+        headers: { Authorization: `Bearer ${token}` },
       })
     } catch {
       scheduleReconnect()
@@ -280,7 +301,6 @@ export function openLocalBridge({
   const close = () => {
     if (closed) return
     closed = true
-    if (typeof onClose === 'function') onClose()
     stopStream()
     if (streamRetryTimer !== null) {
       clearTimeout(streamRetryTimer)
