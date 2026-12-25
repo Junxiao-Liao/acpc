@@ -247,6 +247,57 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
 const BRACKETS: &str = "org/größe:v1[effort=low,fast]";
 const QUOTES: &str = "模型 \"new\" 'x'";
 
+async fn two_named_models_run(mcp_http: bool, mut steps: Vec<Step>) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, _) =
+        orchestration_capability_scenario(&world, "lead", FakeVersion::V1, true, mcp_http, false);
+    if !mcp_http {
+        lead.expect_delegation_env = None;
+    }
+    steps.push(finish());
+    lead.prompts = vec![script(steps), script(vec![text(FINAL), finish()])];
+    lead.repeat_last_prompt = true;
+    world.seed_fake_harness_as("lead", &lead, true);
+    let (mut worker, worker_log, _) =
+        orchestration_capability_scenario(&world, "worker", FakeVersion::V1, false, false, false);
+    worker.controls.models = [BRACKETS, QUOTES].map(model).to_vec();
+    worker.controls.current_model = BRACKETS.into();
+    worker.prompts = vec![script(vec![text("answered"), finish()])];
+    world.seed_fake_harness_as("worker", &worker, false);
+    let candidates = [BRACKETS, QUOTES].map(|model| format!("harness=worker,model={model}"));
+    let saved = world
+        .run(
+            &[
+                "fusion",
+                "set",
+                "--mode",
+                "2-tier",
+                "--lead",
+                "lead",
+                "--worker-candidate",
+                &candidates[0],
+                "--worker-candidate",
+                &candidates[1],
+                "--allow-automated-workers",
+                "true",
+            ],
+            15,
+        )
+        .await;
+    assert!(saved.success(), "{}", saved.stderr);
+    let completed = run_lead(&world).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(
+        started_assignments(&world).await?,
+        [
+            started("alpha", "worker", Some(BRACKETS), 1),
+            started("beta", "worker", Some(QUOTES), 1),
+        ]
+    );
+    assert_logs_clean(&[lead_log, worker_log]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn every_channel_understands_names_with_special_characters() -> anyhow::Result<()> {
     let names = [BRACKETS, QUOTES].map(|model| format!("worker/{model}"));
@@ -292,66 +343,8 @@ async fn every_channel_understands_names_with_special_characters() -> anyhow::Re
             ]}))],
         ),
     ];
-    for (mcp_http, mut steps) in channels {
-        let world = AcpcWorld::new();
-        let (mut lead, lead_log, _) = orchestration_capability_scenario(
-            &world,
-            "lead",
-            FakeVersion::V1,
-            true,
-            mcp_http,
-            false,
-        );
-        if !mcp_http {
-            lead.expect_delegation_env = None;
-        }
-        steps.push(finish());
-        lead.prompts = vec![script(steps), script(vec![text(FINAL), finish()])];
-        lead.repeat_last_prompt = true;
-        world.seed_fake_harness_as("lead", &lead, true);
-        let (mut worker, worker_log, _) = orchestration_capability_scenario(
-            &world,
-            "worker",
-            FakeVersion::V1,
-            false,
-            false,
-            false,
-        );
-        worker.controls.models = [BRACKETS, QUOTES].map(model).to_vec();
-        worker.controls.current_model = BRACKETS.into();
-        worker.prompts = vec![script(vec![text("answered"), finish()])];
-        world.seed_fake_harness_as("worker", &worker, false);
-        let candidates = [BRACKETS, QUOTES].map(|model| format!("harness=worker,model={model}"));
-        let saved = world
-            .run(
-                &[
-                    "fusion",
-                    "set",
-                    "--mode",
-                    "2-tier",
-                    "--lead",
-                    "lead",
-                    "--worker-candidate",
-                    &candidates[0],
-                    "--worker-candidate",
-                    &candidates[1],
-                    "--allow-automated-workers",
-                    "true",
-                ],
-                15,
-            )
-            .await;
-        assert!(saved.success(), "{}", saved.stderr);
-        let completed = run_lead(&world).await;
-        assert!(completed.success(), "{}", completed.stderr);
-        assert_eq!(
-            started_assignments(&world).await?,
-            [
-                started("alpha", "worker", Some(BRACKETS), 1),
-                started("beta", "worker", Some(QUOTES), 1),
-            ]
-        );
-        assert_logs_clean(&[lead_log, worker_log]);
+    for (mcp_http, steps) in channels {
+        two_named_models_run(mcp_http, steps).await?;
     }
     Ok(())
 }
