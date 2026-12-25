@@ -121,7 +121,7 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
             configured_tier_effort(state, acpc_protocol::orchestration::Tier::Worker, harness);
         parts.push(compact_endpoint(harness, model, effort));
     }
-    Some(parts.join("->"))
+    Some(parts.join("→"))
 }
 
 pub(super) fn render_header(

@@ -472,7 +472,7 @@ impl TuiState {
             parts.push(cost);
         }
         if !parts.is_empty() {
-            self.notifications.usage_summary = parts.join(" · ");
+            self.notifications.usage_summary = parts.join("  ");
         }
     }
 }
