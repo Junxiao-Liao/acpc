@@ -126,7 +126,6 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   await page.getByLabel('Email address').fill(email)
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.getByLabel('Verification code').fill('123456')
-  await page.getByRole('button', { name: 'Continue' }).click()
   await page.getByRole('link', { name: 'Projects', exact: true }).click()
   await page.getByRole('link', { name: /Station notes/ }).click()
   await page

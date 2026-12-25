@@ -1,12 +1,24 @@
-import { type SyntheticEvent, useState } from 'react'
+import { useState } from 'react'
+
+import { CodeField } from '../../features/signIn/CodeField'
+import { ResendButton } from '../../features/signIn/ResendButton'
+import { useResendWait } from '../../features/signIn/useResendWait'
 import { Button } from '../../interface/actions/Button'
 import { TextField } from '../../interface/fields/TextField'
 import { STRINGS } from '../../strings'
 import { HostedError, requestCode, verifyCode } from '../catalog/api'
-import { CodeField } from './CodeField'
 import { SignInFrame } from './SignInFrame'
 import { useHosted } from './store'
-import { useResendWait } from './useResendWait'
+
+const TEXT = STRINGS.auth
+
+function Problem({ text }: { text: string | null }) {
+  return (
+    <p role="alert" className="mt-3 text-center text-danger empty:hidden">
+      {text}
+    </p>
+  )
+}
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -17,77 +29,62 @@ export function SignIn() {
   const [error, setError] = useState<string | null>(null)
   const [wait, startWait] = useResendWait()
 
-  const sendCode = async (event: SyntheticEvent) => {
-    event.preventDefault()
+  const attempt = async (work: () => Promise<void>, problem: (failure: unknown) => string) => {
     if (pending) return
     setPending(true)
     setError(null)
     try {
-      await requestCode(email)
-      setCode('')
-      setStage('code')
-      startWait()
-    } catch {
-      setError(STRINGS.auth.errors.sendCode)
-    } finally {
-      setPending(false)
-    }
-  }
-
-  const verify = async (event: SyntheticEvent) => {
-    event.preventDefault()
-    if (pending) return
-    setPending(true)
-    setError(null)
-    try {
-      const identity = await verifyCode(email, code)
-      setCode('')
-      setIdentity(identity)
+      await work()
     } catch (failure) {
-      setCode('')
-      if (failure instanceof HostedError && failure.status === 401)
-        setError(STRINGS.auth.errors.invalidOrExpiredCode)
-      else setError(STRINGS.auth.errors.verifyCode)
+      setError(problem(failure))
     } finally {
+      setCode('')
       setPending(false)
     }
   }
 
-  const startOver = () => {
-    setCode('')
-    setError(null)
-    setStage('email')
-  }
+  const sendCode = () =>
+    attempt(
+      async () => {
+        await requestCode(email)
+        setStage('code')
+        startWait()
+      },
+      () => TEXT.errors.sendCode,
+    )
 
-  const problem = error !== null && (
-    <p role="alert" className="mt-3 text-danger">
-      {error}
-    </p>
-  )
+  const verify = (typed: string) =>
+    attempt(
+      async () => setIdentity(await verifyCode(email, typed)),
+      (failure) =>
+        failure instanceof HostedError && failure.status === 401
+          ? TEXT.errors.invalidOrExpiredCode
+          : TEXT.errors.verifyCode,
+    )
 
   if (stage === 'code')
     return (
-      <SignInFrame title={STRINGS.auth.checkEmail}>
-        <p className="-mt-5 mb-7 text-center text-text-secondary wrap-anywhere">
-          {STRINGS.auth.codeSentTo(email)}
-        </p>
-        <form onSubmit={(event) => void verify(event)}>
-          <CodeField value={code} onChange={setCode} />
-          {problem}
-          <Button type="submit" variant="primary" working={pending} className="mt-4 h-10 w-full">
-            {STRINGS.auth.verifyCode}
-          </Button>
-          <div className="mt-3 flex justify-center gap-1">
+      <SignInFrame title={TEXT.checkEmail} detail={TEXT.codeSentTo(email)}>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <CodeField
+            value={code}
+            onChange={setCode}
+            onComplete={(typed) => void verify(typed)}
+            disabled={pending}
+          />
+          <Problem text={error} />
+          <div className="mt-6 flex justify-center gap-1">
+            <ResendButton wait={wait} disabled={pending} onSend={() => void sendCode()} />
             <Button
               variant="ghost"
               size="small"
-              disabled={pending || wait > 0}
-              onClick={(event) => void sendCode(event)}
+              disabled={pending}
+              onClick={() => {
+                setError(null)
+                setStage('email')
+              }}
             >
-              {wait > 0 ? STRINGS.auth.resendIn(wait) : STRINGS.auth.resendCode}
-            </Button>
-            <Button variant="ghost" size="small" onClick={startOver} disabled={pending}>
-              {STRINGS.auth.changeEmail}
+              {TEXT.changeEmail}
             </Button>
           </div>
         </form>
@@ -95,22 +92,30 @@ export function SignIn() {
     )
 
   return (
-    <SignInFrame title={STRINGS.auth.signIn}>
-      <form onSubmit={(event) => void sendCode(event)}>
+    <SignInFrame title={TEXT.signIn}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void sendCode()
+        }}
+        className="flex flex-col gap-3"
+      >
         <TextField
-          label={STRINGS.auth.emailAddress}
+          label={TEXT.emailAddress}
+          hideLabel
           type="email"
           autoComplete="email"
+          placeholder={TEXT.emailAddress}
           autoFocus
           required
           value={email}
           onChange={(event) => setEmail(event.currentTarget.value)}
-          className="h-10"
+          className="h-11 text-center"
         />
-        {problem}
-        <Button type="submit" variant="primary" working={pending} className="mt-4 h-10 w-full">
-          {STRINGS.auth.sendCode}
+        <Button type="submit" variant="primary" working={pending} className="h-11 w-full">
+          {TEXT.sendCode}
         </Button>
+        <Problem text={error} />
       </form>
     </SignInFrame>
   )

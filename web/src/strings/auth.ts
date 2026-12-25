@@ -5,7 +5,6 @@ export const AUTH_STRINGS = {
   emailAddress: 'Email address',
   sendCode: 'Send code',
   verificationCode: 'Verification code',
-  verifyCode: 'Continue',
   resendCode: 'Send again',
   resendIn: (seconds: number) => `Send again in ${seconds}s`,
   changeEmail: 'Other address',
