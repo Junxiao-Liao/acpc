@@ -5,7 +5,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, prompt_file,
-    read_jsonl, simple_join_worker,
+    read_jsonl, simple_join_worker, wait_until_workers_reported,
 };
 use serde_json::{Value, json};
 
@@ -19,7 +19,7 @@ fn tasks_json() -> String {
 
 fn ipc_lead_steps(gate: &std::path::Path) -> Vec<Step> {
     let tasks = tasks_json();
-    vec![
+    let mut steps = vec![
         Step::Permission(PermissionStep {
             id: "delegation-permission".into(),
             title: "Run delegation helper".into(),
@@ -79,11 +79,15 @@ fn ipc_lead_steps(gate: &std::path::Path) -> Vec<Step> {
             path: gate.display().to_string(),
             content: "release".into(),
         },
+    ];
+    steps.extend(wait_until_workers_reported(gate, &["alpha task"]));
+    steps.extend([
         Step::Text {
             text: "Delegation started.\n".into(),
         },
         Step::Finish { stop_reason: None },
-    ]
+    ]);
+    steps
 }
 
 fn ipc_join_prompt() -> PromptScript {
