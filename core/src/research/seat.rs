@@ -1,9 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_protocol::orchestration::{CheckingAgent, ResearchOperation};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
+use super::added_text::AddedText;
 use super::checker::CheckedStatement;
 use super::limits::ResearchLimits;
 use super::review::AfterAnswer;
@@ -29,6 +31,7 @@ pub(crate) struct ResearchHandle {
     messages: mpsc::Sender<ResearchMessage>,
     pub clock: WorkClock,
     pub limits: ResearchLimits,
+    pub added_text: Arc<AddedText>,
 }
 
 pub(super) enum ResearchMessage {
@@ -82,6 +85,7 @@ impl ResearchHandle {
             messages,
             clock: WorkClock::new(),
             limits,
+            added_text: Arc::default(),
         };
         (handle, inbox)
     }

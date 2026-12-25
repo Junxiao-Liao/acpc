@@ -2,6 +2,7 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
 
 use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::orchestration::ResearchRequest;
 use anyhow::ensure;
 use rust_i18n::t;
 use tokio::sync::{Mutex, broadcast};
@@ -60,6 +61,18 @@ impl TurnQueue {
     }
 
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
+        self.add(text, None).await
+    }
+
+    pub async fn submit_research(
+        &self,
+        question: String,
+        request: ResearchRequest,
+    ) -> anyhow::Result<Uuid> {
+        self.add(question, Some(request)).await
+    }
+
+    async fn add(&self, text: String, research: Option<ResearchRequest>) -> anyhow::Result<Uuid> {
         ensure!(
             !text.trim().is_empty(),
             t!(QUEUED_PROMPT_WHITESPACE).to_string()
@@ -84,7 +97,7 @@ impl TurnQueue {
                 Event::PromptQueued {
                     turn_id: id,
                     text: text.clone(),
-                    research: None,
+                    research: research.clone(),
                 },
             )
             .await?;
@@ -92,6 +105,7 @@ impl TurnQueue {
         state.waiting.push_back(QueuedTurn {
             id,
             text,
+            research,
             cancellation: CancellationToken::new(),
         });
         let _ = self.events.send(committed);
@@ -104,6 +118,7 @@ impl TurnQueue {
             .await
             .waiting
             .iter()
+            .take_while(|turn| turn.research.is_none())
             .map(|turn| turn.text.clone())
             .collect()
     }
@@ -130,7 +145,7 @@ impl TurnQueue {
             let Some(next) = state.waiting.front().cloned() else {
                 return Ok(false);
             };
-            if next.text != expected_text {
+            if next.text != expected_text || next.research.is_some() {
                 return Ok(false);
             }
             next
@@ -186,7 +201,7 @@ impl TurnQueue {
                     turn_id: Some(next.id),
                     source_turn_id: Some(next.id),
                     steered: false,
-                    research: None,
+                    research: next.research.clone(),
                 },
             )
             .await?;
@@ -233,14 +248,7 @@ impl TurnQueue {
             };
             (active, outcome)
         };
-        let event = match outcome {
-            TurnOutcome::Finished => Event::PromptFinished { turn_id: Some(id) },
-            TurnOutcome::Cancelled => Event::PromptCancelled { turn_id: id },
-            TurnOutcome::Failed => Event::PromptFailed {
-                turn_id: Some(id),
-                reason,
-            },
-        };
+        let event = outcome.event(id, reason);
         let committed = match self.store.append(self.session_id, event).await {
             Ok(committed) => committed,
             Err(error) => {

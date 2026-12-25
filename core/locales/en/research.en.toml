@@ -8,3 +8,4 @@ _version = 1
 "research.sources_heading" = "Sources"
 "research.no_page_read" = "No web page was read."
 "research.run_failed" = "The research could not be finished."
+"research.no_earlier_run" = "There is no earlier research in this conversation."

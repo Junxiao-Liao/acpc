@@ -51,6 +51,7 @@ _version = 1
 "live_session.action_mode" = "mode"
 "live_session.session_cannot_accept_prompts" = "session cannot accept prompts"
 "live_session.session_not_local" = "session is not local"
+"live_session.research_needs_local_session" = "Deep research works in conversations with a folder on this computer."
 "live_session.session_cannot_switch" = "session cannot switch harnesses"
 "live_session.session_active_or_queued" = "session has active or queued prompts"
 "live_session.session_closed_during_switch" = "session closed during switch"

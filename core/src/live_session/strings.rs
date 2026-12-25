@@ -21,3 +21,4 @@ pub(super) const INVALID_SWITCH_SOURCE_TARGET: &str = "live_session.invalid_swit
 pub(super) const SWITCH_TIMED_OUT: &str = "live_session.switch_timed_out";
 pub(super) const SWITCH_CANCELLED: &str = "live_session.switch_cancelled";
 pub(super) const SESSION_RECOVERY_UNAVAILABLE: &str = "live_session.session_recovery_unavailable";
+pub(super) const RESEARCH_NEEDS_LOCAL_SESSION: &str = "live_session.research_needs_local_session";

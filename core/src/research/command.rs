@@ -1,15 +1,41 @@
 use acpc_protocol::orchestration::{ResearchDepth, ResearchRequest};
+use uuid::Uuid;
+
+use super::earlier_run::continue_research;
+use crate::local_events::LocalEventStore;
 
 pub const RESEARCH_COMMAND: &str = "/deep-research";
 const DEEP_FLAG: &str = "--deep";
+const CONTINUE_FLAG: &str = "--continue";
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResearchCommand {
     Start {
         request: ResearchRequest,
         question: String,
     },
+    Continue {
+        instruction: String,
+    },
     Incomplete,
+}
+
+impl ResearchCommand {
+    pub async fn request(
+        self,
+        store: &LocalEventStore,
+        logical_session_id: Uuid,
+    ) -> anyhow::Result<Option<(ResearchRequest, String)>> {
+        match self {
+            Self::Start { request, question } => Ok(Some((request, question))),
+            Self::Continue { instruction } => {
+                continue_research(store, logical_session_id, instruction)
+                    .await
+                    .map(Some)
+            }
+            Self::Incomplete => Ok(None),
+        }
+    }
 }
 
 pub fn parse_research_command(text: &str) -> Option<ResearchCommand> {
@@ -19,6 +45,11 @@ pub fn parse_research_command(text: &str) -> Option<ResearchCommand> {
     }
     let rest = rest.trim();
     let (first, others) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+    if first == CONTINUE_FLAG {
+        return Some(ResearchCommand::Continue {
+            instruction: others.trim().to_owned(),
+        });
+    }
     let (depth, question) = if first == DEEP_FLAG {
         (ResearchDepth::Deep, others.trim())
     } else {

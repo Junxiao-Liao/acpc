@@ -111,6 +111,10 @@ pub(crate) const RESEARCH_SAVE_WITH_TEXT: &str =
     include_str!("../../prompts/research/save_with_text.md");
 pub(crate) const RESEARCH_REPORT_AS_ANSWER: &str =
     include_str!("../../prompts/research/report_as_answer.md");
+pub(crate) const RESEARCH_ADDED_BY_USER: &str =
+    include_str!("../../prompts/research/added_by_user.md");
+pub(crate) const RESEARCH_CONTINUE_RUN: &str =
+    include_str!("../../prompts/research/continue_run.md");
 pub(crate) const RESEARCH_REPORT_FOR_LEAD: &str =
     include_str!("../../prompts/research/report_for_lead.md");
 pub(crate) const RESEARCH_REPORT_CUT: &str = include_str!("../../prompts/research/report_cut.md");

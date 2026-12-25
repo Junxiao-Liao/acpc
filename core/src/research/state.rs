@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use acpc_protocol::orchestration::{
     PassageOrigin, QuestionState, ResearchOperation, ResearchPart, ResearchPassage,
     ResearchQuestion, ResearchStep, ResearchUpdate,
@@ -6,6 +8,8 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use super::added_text::AddedText;
+use super::earlier_run::EarlierRun;
 use super::instructions::open_page_first;
 use super::limits::ResearchLimits;
 use super::review::{AfterAnswer, ReportDraft, ReportReview};
@@ -29,6 +33,7 @@ impl ResearchProgress {
 
 pub(super) struct ResearchState {
     limits: ResearchLimits,
+    added_text: Arc<AddedText>,
     questions: Vec<ResearchQuestion>,
     pub(super) passages: Vec<ResearchPassage>,
     pub(super) seen: SeenByTools,
@@ -40,14 +45,19 @@ pub(super) struct ResearchState {
 }
 
 impl ResearchState {
-    pub(super) fn new(limits: ResearchLimits, question: &str) -> Self {
+    pub(super) fn new(
+        limits: ResearchLimits,
+        added_text: Arc<AddedText>,
+        earlier: EarlierRun,
+    ) -> Self {
         Self {
             limits,
-            questions: Vec::new(),
-            passages: Vec::new(),
+            added_text,
+            questions: earlier.questions,
+            passages: earlier.passages,
             seen: SeenByTools::default(),
             step: ResearchStep::Research,
-            question: question.to_owned(),
+            question: earlier.request,
             review: ReportReview::default(),
             final_answer: None,
             no_web_access: None,
@@ -59,7 +69,9 @@ impl ResearchState {
         mut inbox: mpsc::Receiver<ResearchMessage>,
         progress: &ResearchProgress,
     ) -> Self {
-        progress.show(ResearchPart::Step { step: self.step }).await;
+        for part in self.start() {
+            progress.show(part).await;
+        }
         while let Some(message) = inbox.recv().await {
             let parts = match message {
                 ResearchMessage::RunOver => break,
@@ -104,10 +116,21 @@ impl ResearchState {
                 progress.show(part).await;
             }
         }
+        self.added_text.close();
         for part in self.look_again_for_origins() {
             progress.show(part).await;
         }
         self
+    }
+
+    fn start(&self) -> Vec<ResearchPart> {
+        let plan = (!self.questions.is_empty()).then(|| ResearchPart::Plan {
+            questions: self.questions.clone(),
+        });
+        plan.into_iter()
+            .chain(self.passages.iter().cloned().map(ResearchPart::Passage))
+            .chain([ResearchPart::Step { step: self.step }])
+            .collect()
     }
 
     fn apply(
@@ -228,6 +251,9 @@ impl ResearchState {
     }
 
     fn lead_answered(&mut self, answer: String) -> AfterAnswer {
+        if let Some(text) = self.added_text.take_or_close() {
+            return AfterAnswer::Continue(text);
+        }
         let next = if self.no_web_access.is_some() {
             AfterAnswer::Over { reported: true }
         } else {
@@ -239,6 +265,9 @@ impl ResearchState {
             )
         };
         self.final_answer = Some(answer).filter(|answer| !answer.trim().is_empty());
+        if matches!(next, AfterAnswer::Continue(_)) && !self.review.repair_requested() {
+            self.added_text.reopen();
+        }
         next
     }
 

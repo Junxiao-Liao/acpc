@@ -5,6 +5,7 @@ use super::{
     operations,
 };
 use crate::orchestration::redaction::redact_text;
+use crate::research::AddedText;
 
 impl ControlShared {
     pub(crate) fn invoke(
@@ -60,6 +61,7 @@ impl ControlShared {
                 }
                 WorkerInvocation::Research(operation) => shared.research(operation).await,
             };
+            let result = shared.with_added_text(result);
             if let Err(error) = result.as_ref() {
                 crate::diagnostics::log(
                     crate::diagnostics::LogLevel::Warn,
@@ -115,6 +117,20 @@ impl ControlShared {
     pub(crate) fn offers_tools(&self, tier: Tier) -> bool {
         let researches = self.research_seat().is_some() && !self.checks_citations();
         researches || tier != Tier::Worker
+    }
+
+    pub(crate) fn added_text(&self) -> Option<&AddedText> {
+        self.research_seat()
+            .filter(|seat| seat.role == ResearchRole::Lead)
+            .map(|seat| seat.handle.added_text.as_ref())
+    }
+
+    fn with_added_text(&self, result: Result<String, String>) -> Result<String, String> {
+        let Some(text) = self.added_text().and_then(AddedText::take) else {
+            return result;
+        };
+        let with_text = |result: String| format!("{result}\n\n{text}");
+        result.map(with_text).map_err(with_text)
     }
 
     async fn research(&self, operation: ResearchOperation) -> Result<String, String> {

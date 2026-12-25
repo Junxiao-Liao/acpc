@@ -72,6 +72,22 @@ pub(super) fn repair_report(problems: &str) -> anyhow::Result<String> {
     )
 }
 
+pub(super) fn added_by_user(text: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/added_by_user.md",
+        prompts::RESEARCH_ADDED_BY_USER,
+        &[("text", text)],
+    )
+}
+
+pub(super) fn continue_run(payload: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/continue_run.md",
+        prompts::RESEARCH_CONTINUE_RUN,
+        &[("payload", payload)],
+    )
+}
+
 pub(super) fn report_for_lead(report: &str, text: &str) -> anyhow::Result<String> {
     prompts::render(
         "research/report_for_lead.md",

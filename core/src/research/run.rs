@@ -12,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::RESEARCH_SCOPE;
+use super::added_text::take_from_queue;
 use super::conversation::REPORT_MESSAGE_PREFIX;
+use super::earlier_run::EarlierRun;
 use super::limits::ResearchLimits;
 use super::report::WrittenReport;
 use super::seat::ResearchHandle;
@@ -30,7 +32,9 @@ use crate::orchestration::operations::{PreparedAssignment, start_assignments};
 use crate::orchestration::projection::{OrchestrationUpdate, ProjectionSender};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
+use crate::session::Session;
 use crate::tier_preferences::resolve_candidate;
+use crate::turn_queue::{TurnOutcome, TurnQueue};
 
 const LEAD_LABEL: &str = "research";
 const REASON_LIMIT_BYTES: usize = 300;
@@ -48,12 +52,39 @@ pub struct ResearchTurn<'a> {
     pub broker: Option<DecisionBroker>,
     pub approval_mode: Option<&'a str>,
     pub cancellation: CancellationToken,
+    pub queue: Option<&'a TurnQueue>,
 }
 
 pub struct ResearchEnd {
     pub reason: ResearchEndReason,
     pub message: Option<String>,
     pub report: Option<String>,
+}
+
+pub fn turn_outcome(result: &anyhow::Result<ResearchEnd>) -> (TurnOutcome, Option<String>) {
+    match result {
+        Ok(end) => match end.reason {
+            ResearchEndReason::Completed
+            | ResearchEndReason::TimeLimit
+            | ResearchEndReason::NoWebAccess => (TurnOutcome::Finished, None),
+            ResearchEndReason::Stopped => (TurnOutcome::Cancelled, None),
+            ResearchEndReason::Failed => (TurnOutcome::Failed, end.message.clone()),
+        },
+        Err(error) => (TurnOutcome::Failed, Some(format!("{error:#}"))),
+    }
+}
+
+pub fn research_lead(session: &Session, harness_id: &str) -> TierCandidate {
+    let controls = session.controls();
+    let effort = controls
+        .thought_level_option()
+        .and_then(|option| option.current_value_str())
+        .map(str::to_owned);
+    TierCandidate {
+        model_id: controls.current_model.clone(),
+        effort,
+        ..TierCandidate::new(harness_id.to_owned())
+    }
 }
 
 pub fn research_delegation(
@@ -71,6 +102,8 @@ pub async fn run_research(
     turn: ResearchTurn<'_>,
     mut output: impl AsyncFnMut(Event) -> anyhow::Result<()>,
 ) -> anyhow::Result<ResearchEnd> {
+    let earlier = turn.earlier_run().await?;
+    let task = turn.task(&earlier)?;
     let (handle, inbox) = ResearchHandle::new(ResearchLimits::of(turn.request.depth));
     let (tx, receiver) = projection_channel();
     let cancellation = turn.cancellation.child_token();
@@ -89,16 +122,14 @@ pub async fn run_research(
     };
     let mut usage = UsageRollup::new(turn.scope());
     let mut updates = TurnUpdates::new(receiver, &mut usage);
+    let state = ResearchState::new(handle.limits, Arc::clone(&handle.added_text), earlier);
     let research = updates.until_the_end_of(async {
         let lead = async {
-            let outcome = Box::pin(lead_research(&turn, &handle, sender)).await;
+            let outcome = Box::pin(lead_research(&turn, &handle, task, sender)).await;
             handle.run_over().await;
             outcome
         };
-        tokio::join!(
-            lead,
-            ResearchState::new(handle.limits, turn.question).follow(inbox, &progress)
-        )
+        tokio::join!(lead, state.follow(inbox, &progress))
     });
     let delivery = async {
         let mut failure = None;
@@ -115,7 +146,18 @@ pub async fn run_research(
         }
         failure
     };
-    let ((outcome, state), failure) = tokio::join!(research, delivery);
+    let over = CancellationToken::new();
+    let run = async {
+        let ended = tokio::join!(research, delivery);
+        over.cancel();
+        ended
+    };
+    let taking_text = async {
+        if let Some(queue) = turn.queue {
+            take_from_queue(queue, turn.turn_id, &handle.added_text, &over).await;
+        }
+    };
+    let (((outcome, state), failure), ()) = tokio::join!(run, taking_text);
     turn.store
         .settle_research_assignments(&turn.session_id())
         .await?;
@@ -146,6 +188,21 @@ impl ResearchTurn<'_> {
         Event::OrchestrationUpdate {
             session_id: self.session_id(),
             update: ResearchUpdate { turn_id, part }.to_update(),
+        }
+    }
+
+    async fn earlier_run(&self) -> anyhow::Result<EarlierRun> {
+        match self.request.continues {
+            Some(earlier) => EarlierRun::load(self.store, self.logical_session_id, earlier).await,
+            None => Ok(EarlierRun::none(self.question)),
+        }
+    }
+
+    fn task(&self, earlier: &EarlierRun) -> anyhow::Result<String> {
+        if self.request.continues.is_some() {
+            earlier.task(self.question)
+        } else {
+            Ok(self.question.to_owned())
         }
     }
 
@@ -281,12 +338,13 @@ impl ResearchTurn<'_> {
 async fn lead_research(
     turn: &ResearchTurn<'_>,
     research: &ResearchHandle,
+    task: String,
     sender: ProjectionSender,
 ) -> anyhow::Result<SubagentOutcome> {
     let launch = turn.lead_launch().await?;
     let task = PreparedAssignment::new(
         LEAD_LABEL.to_owned(),
-        turn.question.to_owned(),
+        task,
         research.limits.end.as_secs(),
         launch,
     );

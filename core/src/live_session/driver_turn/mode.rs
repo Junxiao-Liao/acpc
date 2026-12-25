@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 
 use super::{DriverInput, Event, MODE_CHANGE_FAILED, Session, t};
 use crate::approvals::DecisionBroker;
-use crate::live_session::handle::Shared;
+use crate::live_session::admission::Shared;
 
 pub(in crate::live_session) async fn follow_lead_update(
     shared: &Shared,
