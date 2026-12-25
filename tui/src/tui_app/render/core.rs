@@ -123,6 +123,22 @@ pub(crate) fn truncate_width(text: &str, width: usize) -> String {
     out
 }
 
+pub(crate) fn keep_end(text: &str, width: usize) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let mut start = text.len();
+    let mut used = 1usize;
+    for (index, ch) in text.char_indices().rev() {
+        used += unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0);
+        if used > width {
+            break;
+        }
+        start = index;
+    }
+    format!("…{}", &text[start..])
+}
+
 fn lead_preference<'a>(
     state: &'a TuiState,
     harness: &str,

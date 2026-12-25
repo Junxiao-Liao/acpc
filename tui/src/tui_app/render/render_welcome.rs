@@ -7,6 +7,7 @@ use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
+use super::keep_end;
 use crate::strings::app;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -31,7 +32,11 @@ pub(super) fn render_welcome(
     } else {
         format!("{} ({model})", state.session.harness)
     };
-    let cwd = state.session.local_cwd.display().to_string();
+    let workspace_label = t!(app::WELCOME_WORKSPACE);
+    let cwd = keep_end(
+        &state.session.local_cwd.display().to_string(),
+        (area.width as usize).saturating_sub(workspace_label.width()),
+    );
     let quick_items = ["/connect", "/tiers", "/resume", "/help"];
     let mut quick_spans = vec![Span::raw("  ")];
     let mut chip_cols = Vec::new();

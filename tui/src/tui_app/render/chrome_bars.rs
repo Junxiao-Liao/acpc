@@ -11,7 +11,7 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 
 use super::core::{
     compact_endpoint, configured_lead_effort, configured_lead_model, harness_default_model,
-    spinner_frame, truncate_width,
+    keep_end, spinner_frame, truncate_width,
 };
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{app, bridge, forms};
@@ -153,7 +153,7 @@ pub(super) fn render_header(
     let left_width = width
         .saturating_sub(right_render_w + 2)
         .max(min_left.min(width));
-    let workspace = truncate_width(
+    let workspace = keep_end(
         &state.session.local_cwd.display().to_string(),
         left_width.saturating_sub(8),
     );
