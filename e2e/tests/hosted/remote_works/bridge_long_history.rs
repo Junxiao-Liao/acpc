@@ -7,14 +7,14 @@ const FINISHED_WORKERS: usize = 320;
 const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
 const STATE_LIMIT: usize = 256;
 
-fn worker_update(worker: &str, update: Value) -> Value {
+fn worker_update(worker: &str, update: &Value) -> Value {
     json!({"kind":"orchestration_update","session_id":worker,"update":update})
 }
 
-fn worker_state(worker: &str, state: Value) -> Value {
+fn worker_state(worker: &str, state: &Value) -> Value {
     worker_update(
         worker,
-        json!({
+        &json!({
             "sessionUpdate":"subagent_update",
             "sessionId":worker,
             "title":worker,
@@ -26,16 +26,16 @@ fn worker_state(worker: &str, state: Value) -> Value {
 fn finished_worker(index: usize) -> [Value; 4] {
     let worker = format!("worker-{index}");
     [
-        worker_state(&worker, json!({"state":"running"})),
+        worker_state(&worker, &json!({"state":"running"})),
         worker_update(
             &worker,
-            json!({"sessionUpdate":"current_model_update","currentModelId":"model"}),
+            &json!({"sessionUpdate":"current_model_update","currentModelId":"model"}),
         ),
         worker_update(
             &worker,
-            json!({"sessionUpdate":"usage_update","used":1,"size":100}),
+            &json!({"sessionUpdate":"usage_update","used":1,"size":100}),
         ),
-        worker_state(&worker, json!({"state":"idle","stopReason":"end_turn"})),
+        worker_state(&worker, &json!({"state":"idle","stopReason":"end_turn"})),
     ]
 }
 
@@ -55,10 +55,10 @@ async fn a_bridge_keeps_working_after_hundreds_of_workers() -> anyhow::Result<()
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (bridge, id) = register_bridge(&host, &token).await?;
 
-    let still_running = worker_state("still-running", json!({"state":"running"}));
+    let still_running = worker_state("still-running", &json!({"state":"running"}));
     let filler = worker_update(
         "still-running",
-        json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"."}}),
+        &json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"."}}),
     );
     let events = std::iter::once(still_running)
         .chain((0..FINISHED_WORKERS).flat_map(finished_worker))
