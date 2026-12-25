@@ -11,5 +11,6 @@ pub(crate) const INTELLIGENCE_OUT_OF_RANGE: &str = "registry.intelligence_out_of
 pub(crate) const CANDIDATE_LISTED_TWICE: &str = "registry.candidate_listed_twice";
 pub(crate) const CONCURRENCY_LIMIT_TOO_LOW: &str = "registry.concurrency_limit_too_low";
 pub(crate) const CONCURRENCY_LIMIT_LISTED_TWICE: &str = "registry.concurrency_limit_listed_twice";
+pub(crate) const DELEGATION_TIMEOUT_OUT_OF_RANGE: &str = "registry.delegation_timeout_out_of_range";
 pub(crate) const TIER_SETUP_CHANGED: &str = "registry.tier_setup_changed";
 pub(crate) const TIER_HAS_SEVERAL_CANDIDATES: &str = "registry.tier_has_several_candidates";

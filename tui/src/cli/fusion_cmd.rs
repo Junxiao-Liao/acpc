@@ -256,9 +256,6 @@ fn assign_delegation(
         settings.delegation_policy = parse_delegation_policy(value)?;
     }
     if let Some(value) = arguments.delegation_timeout_secs {
-        if !(1..=acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS).contains(&value) {
-            bail!(t!(cli::INVALID_DELEGATION_TIMEOUT, value = value).to_string());
-        }
         settings.delegation_timeout_secs = value;
     }
     if let Some(include) = arguments.include_session_brief {

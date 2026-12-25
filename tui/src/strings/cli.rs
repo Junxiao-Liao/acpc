@@ -74,7 +74,6 @@ pub(crate) const HELP_FUSION_ALLOW_AUTOMATED_WORKERS: &str =
     "cli.help_fusion_allow_automated_workers";
 pub(crate) const HELP_FUSION_DELEGATION_POLICY: &str = "cli.help_fusion_delegation_policy";
 pub(crate) const HELP_FUSION_DELEGATION_TIMEOUT: &str = "cli.help_fusion_delegation_timeout";
-pub(crate) const INVALID_DELEGATION_TIMEOUT: &str = "cli.invalid_delegation_timeout";
 pub(crate) const HELP_FUSION_INCLUDE_SESSION_BRIEF: &str = "cli.help_fusion_include_session_brief";
 pub(crate) const ABOUT_CONFIG_HANDOFF: &str = "cli.about_config_handoff";
 pub(crate) const HELP_HANDOFF_SUMMARIZE_WITH: &str = "cli.help_handoff_summarize_with";

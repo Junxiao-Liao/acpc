@@ -108,7 +108,6 @@ Examples:
 "cli.invalid_allow_exec_rule" = "invalid --allow-exec rule '%{spec}'; use executable or executable:sub1,sub2"
 "cli.automated_workers_require_flag" = "automated workers require --allow-automated-workers"
 "cli.invalid_delegation_policy" = "invalid delegation policy '%{value}'; use optional or required"
-"cli.invalid_delegation_timeout" = "invalid delegation timeout %{value}; use 1-86400 seconds"
 "cli.workspace_not_utf8" = "workspace path is not valid UTF-8"
 "cli.no_saved_session" = "no saved session exists for this workspace"
 "cli.unknown_logical_session" = "unknown logical session"

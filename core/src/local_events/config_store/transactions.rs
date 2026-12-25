@@ -1,6 +1,7 @@
 use anyhow::ensure;
+use rust_i18n::t;
 
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{DELEGATION_MAX_TIMEOUT_SECS, Tier};
 
 use super::remembered_choices::write_tier_model_preference;
 use super::{nullable_text, tier_setup};
@@ -9,6 +10,7 @@ use crate::local_events::orm;
 use crate::registry::{
     DelegationPolicy, HandoffPolicy, Harness, LocalSettings, StorageSettings, TierMode,
 };
+use crate::strings::registry::DELEGATION_TIMEOUT_OUT_OF_RANGE;
 
 pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<LocalSettings> {
     let tier_mode = TierMode::parse(&row.tier_mode)
@@ -179,6 +181,9 @@ pub(super) async fn save_settings_tx(
     previous: &LocalSettings,
     settings: &LocalSettings,
 ) -> anyhow::Result<()> {
+    if previous.delegation_timeout_secs != settings.delegation_timeout_secs {
+        validate_delegation_timeout(settings.delegation_timeout_secs)?;
+    }
     save_settings_row(executor, settings).await?;
     if let Some(harness) = settings.lead_harness.as_deref() {
         write_tier_model_preference(
@@ -212,6 +217,18 @@ pub(super) async fn save_settings_tx(
     if previous.additional_directories != settings.additional_directories {
         save_additional_directories(executor, &settings.additional_directories).await?;
     }
+    Ok(())
+}
+
+fn validate_delegation_timeout(seconds: u64) -> anyhow::Result<()> {
+    ensure!(
+        (1..=DELEGATION_MAX_TIMEOUT_SECS).contains(&seconds),
+        t!(
+            DELEGATION_TIMEOUT_OUT_OF_RANGE,
+            max = DELEGATION_MAX_TIMEOUT_SECS
+        )
+        .to_string()
+    );
     Ok(())
 }
 

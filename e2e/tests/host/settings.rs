@@ -418,6 +418,11 @@ async fn a_save_keeps_what_the_client_leaves_out_and_checks_what_it_sends() -> a
     wanted["delegation_policy"] = json!("coordinator");
     assert_eq!(changed["setup"], wanted);
 
+    for seconds in [0, 86_401] {
+        let timeout = json!({"delegation_timeout_secs":seconds});
+        save_setup(&client, &timeout, &changed["revision"], 400).await?;
+        require(client.put_json("/api/settings", timeout).await?, 400);
+    }
     require(
         client
             .put_json("/api/settings", json!({"theme":"dark"}))
