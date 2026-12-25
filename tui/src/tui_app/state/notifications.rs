@@ -1,7 +1,21 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use crate::remote_bridge::BridgeStatus;
 use crate::tui_app::background::PendingOp;
-use crate::tui_app::state::core::Toast;
+use crate::tui_app::state::{TranscriptItem, TuiState};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ToastKind {
+    Info,
+    Success,
+    Error,
+}
+
+pub(crate) struct Toast {
+    pub message: String,
+    pub kind: ToastKind,
+    pub expires_at: Instant,
+}
 
 pub(crate) struct NotificationState {
     pub notice: String,
@@ -28,5 +42,75 @@ impl Default for NotificationState {
             bridge_auth_failed: false,
             usage_summary: String::new(),
         }
+    }
+}
+
+impl NotificationState {
+    pub(crate) fn show_bridge_status(&mut self, status: Option<BridgeStatus>) -> bool {
+        let shown = (
+            self.bridge_active,
+            self.bridge_reconnecting,
+            self.bridge_auth_failed,
+        );
+        let current = (
+            status == Some(BridgeStatus::Connected),
+            status == Some(BridgeStatus::Reconnecting),
+            status == Some(BridgeStatus::AuthFailed),
+        );
+        (
+            self.bridge_active,
+            self.bridge_reconnecting,
+            self.bridge_auth_failed,
+        ) = current;
+        shown != current
+    }
+}
+
+pub(crate) fn on_one_line(message: &str) -> String {
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+impl TuiState {
+    pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
+        let message = message.into();
+        if kind == ToastKind::Error {
+            self.keep_error_in_transcript(&message);
+        }
+        self.notifications.toast = Some(Toast {
+            message: on_one_line(&message),
+            kind,
+            expires_at: Instant::now() + Duration::from_secs(4),
+        });
+    }
+
+    pub(crate) fn show_lasting_error(&mut self, message: &str) {
+        self.keep_error_in_transcript(message);
+        self.notifications.notice = on_one_line(message);
+    }
+
+    fn keep_error_in_transcript(&mut self, message: &str) {
+        let already_last = matches!(
+            self.streaming.transcript.last(),
+            Some(TranscriptItem::System(last)) if last == message
+        );
+        if !already_last {
+            self.streaming
+                .transcript
+                .push(TranscriptItem::System(message.to_owned()));
+            self.bump_transcript();
+        }
+    }
+
+    pub(crate) fn prune_expired_toast(&mut self) -> bool {
+        if self
+            .notifications
+            .toast
+            .as_ref()
+            .is_some_and(|toast| Instant::now() >= toast.expires_at)
+        {
+            self.notifications.toast = None;
+            return true;
+        }
+        false
     }
 }

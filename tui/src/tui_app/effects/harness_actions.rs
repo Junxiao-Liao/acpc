@@ -1,5 +1,6 @@
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{Harness, LocalEventStore};
+use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
 use super::actions::IdleActionContext;
@@ -10,7 +11,7 @@ use crate::tui_app::background::{
 };
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{SwitchHarnessRequest, spawn_switch_harness};
-use crate::tui_app::state::ToastKind;
+use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(super) fn sync_registry(ctx: &mut IdleActionContext<'_>) {
     let (op_id, cancel) = ctx.state.start_pending_op(
@@ -68,12 +69,11 @@ pub(super) fn delete_harness(ctx: &mut IdleActionContext<'_>, id: String) {
 }
 
 pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String) {
-    if let Some(cached) = ctx.state.session.cached_setup.as_mut() {
-        cached.settings.lead_harness = Some(id.clone());
-    }
+    let default_model = cache_lead_harness(ctx.state, &id);
     spawn_save_lead_harness(ctx.store.clone(), id.clone());
     let Some(active) = ctx.active.as_ref() else {
         ctx.state.session.harness = id;
+        ctx.state.session.controls.current_model = default_model;
         return;
     };
     if ctx.state.session.harness == id {
@@ -90,7 +90,6 @@ pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String
             live: active.live.clone(),
             local_cwd: ctx.local_cwd.to_path_buf(),
             target: id,
-            post_model: None,
             bridge_reply: None,
         },
         cancel,
@@ -98,10 +97,30 @@ pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String
     );
 }
 
+fn cache_lead_harness(state: &mut TuiState, id: &str) -> Option<String> {
+    let cached = state.session.cached_setup.as_mut()?;
+    let remembered_model = cached
+        .tier_preferences
+        .get(&(Tier::Lead, id.to_owned()))
+        .and_then(|preference| preference.model_id.clone());
+    cached.settings.lead_harness = Some(id.to_owned());
+    cached.settings.lead_model = remembered_model.clone();
+    remembered_model.or_else(|| {
+        cached
+            .harnesses
+            .iter()
+            .find(|(known, _)| known == id)
+            .and_then(|(_, harness)| harness.default_model().map(str::to_owned))
+    })
+}
+
 fn spawn_save_lead_harness(store: LocalEventStore, id: String) {
     tokio::spawn(async move {
-        if let Ok(mut settings) = store.load_settings().await {
+        if let Ok(mut settings) = store.load_settings().await
+            && let Ok(preference) = store.get_tier_preferences(Tier::Lead, &id).await
+        {
             settings.lead_harness = Some(id);
+            settings.lead_model = preference.model_id;
             let _ = store.save_settings(&settings).await;
         }
     });

@@ -18,6 +18,8 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
+const MAX_VISIBLE_COMMANDS: usize = 16;
+
 struct SlashRow<'a> {
     item: &'a SlashMatch,
     label: String,
@@ -154,6 +156,7 @@ pub(crate) fn render_slash_popup(
         matches.len(),
         focused,
         detail_rows.len(),
+        MAX_VISIBLE_COMMANDS,
         |start, visible| {
             usize::from(
                 section_start.is_some_and(|index| index >= start && index < start + visible),

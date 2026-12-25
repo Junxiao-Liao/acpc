@@ -12,7 +12,7 @@ use crate::tui_app::state::{RenderMetrics, TuiState};
 use approval_keys::handle_approval_key;
 use completion_popup_keys::{handle_file_popup_key, handle_slash_popup_key};
 use composer_keys::{handle_alt_key, handle_composer_key, handle_control_key};
-use focused_pane_keys::{handle_tool_card_key, handle_workers_key};
+use focused_pane_keys::{handle_transcript_item_key, handle_workers_key};
 use interrupt_keys::handle_interrupt_key;
 
 pub(super) fn handle_key_impl(
@@ -39,7 +39,7 @@ pub(super) fn handle_key_impl(
     if key.modifiers.contains(KeyModifiers::ALT) {
         return handle_alt_key(state, key);
     }
-    handle_tool_card_key(state, key)
+    handle_transcript_item_key(state, key)
         .or_else(|| handle_workers_key(state, key))
         .or_else(|| handle_slash_popup_key(state, key))
         .or_else(|| handle_file_popup_key(state, key))

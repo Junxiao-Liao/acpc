@@ -3,13 +3,19 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::tui_app::state::core::{TerminalStream, TranscriptItem, WorkerStreaming, WorkersFocus};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) enum FocusedTranscriptItem {
+    Thought(usize),
+    ToolCard(String),
+}
+
 #[derive(Default)]
 pub(crate) struct StreamingState {
     pub transcript: Vec<TranscriptItem>,
     pub expanded_transcript_folds: BTreeSet<usize>,
     pub expanded_streaming_thoughts: BTreeSet<String>,
     pub expanded_tool_cards: BTreeSet<String>,
-    pub focused_tool_card: Option<String>,
+    pub focused_transcript_item: Option<FocusedTranscriptItem>,
     pub full_detail: bool,
     pub streaming_assistant: String,
     pub streaming_thought: String,

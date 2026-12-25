@@ -18,8 +18,6 @@ use crate::tui_app::session_ops::{
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
-const PROMPT_HISTORY_LIMIT: usize = 100;
-
 pub(super) struct StartupOutcome {
     pub(super) state: TuiState,
     pub(super) bridge_config: Option<(String, String)>,
@@ -34,7 +32,7 @@ pub(super) async fn start_app(
     let mut state = TuiState::new(launch.local_cwd.clone());
     state.composer.history_store = Some(store.clone());
     if let Ok(prompts) = store
-        .load_prompt_history(&launch.local_cwd.to_string_lossy(), PROMPT_HISTORY_LIMIT)
+        .load_prompt_history(&launch.local_cwd.to_string_lossy())
         .await
     {
         state.composer.history = prompts;
@@ -52,8 +50,7 @@ pub(super) async fn start_app(
     state.session.harness = initial_harness(launch, &snapshot);
     state.session.controls.current_model = initial_model(launch, &snapshot, &state.session.harness);
     if let Some(error) = startup_error {
-        state.notifications.notice =
-            t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
+        state.show_lasting_error(&t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error));
     }
     let requested_bridge = launch.bridge_host.clone().zip(launch.bridge_token.clone());
     let bridge_config = match requested_bridge {
@@ -141,8 +138,7 @@ async fn open_resume_picker(store: &LocalEventStore, state: &mut TuiState) {
             });
         }
         Err(error) => {
-            state.notifications.notice =
-                t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
+            state.show_lasting_error(&t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error));
         }
     }
 }

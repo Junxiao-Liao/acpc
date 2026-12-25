@@ -49,7 +49,11 @@ pub(super) fn handle_sessions_key(
         .filter(|item| session_matches(item, picker.query.value()))
         .count()
         + 1;
-    if move_list_selection(picker.selected, picker.scroll, key.code, visible) {
+    let moves_filter_cursor =
+        matches!(key.code, KeyCode::Home | KeyCode::End) && !picker.query.is_empty();
+    if !moves_filter_cursor
+        && move_list_selection(picker.selected, picker.scroll, key.code, visible)
+    {
         return UiAction::None;
     }
     if key.code == KeyCode::Enter {

@@ -13,6 +13,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -52,28 +53,17 @@ pub(crate) enum TranscriptItem {
     System(String),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToastKind {
-    Info,
-    Success,
-    Error,
-}
-
-pub(crate) struct Toast {
-    pub message: String,
-    pub kind: ToastKind,
-    pub expires_at: Instant,
-}
-
 #[derive(Default)]
 pub(crate) struct TranscriptCache {
     pub version: u64,
     pub wrap_width: usize,
     pub full_detail: bool,
+    pub shows_actors: bool,
+    pub running_worker_times: Vec<String>,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
-    pub focused_tool_card: Option<String>,
+    pub focused_transcript_item: Option<FocusedTranscriptItem>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
@@ -197,33 +187,16 @@ impl TuiState {
             self.streaming.transcript_version.wrapping_add(1).max(1);
     }
 
-    pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
-        self.notifications.toast = Some(Toast {
-            message: message.into(),
-            kind,
-            expires_at: Instant::now() + Duration::from_secs(4),
-        });
-    }
-
-    pub(crate) fn prune_expired_toast(&mut self) -> bool {
-        if self
-            .notifications
-            .toast
-            .as_ref()
-            .is_some_and(|toast| Instant::now() >= toast.expires_at)
-        {
-            self.notifications.toast = None;
-            return true;
-        }
-        false
-    }
-
     pub(crate) fn start_pending_op(
         &mut self,
         kind: PendingOpKind,
         label: impl Into<String>,
     ) -> (u64, tokio_util::sync::CancellationToken) {
-        if let Some(prev) = self.notifications.pending_op.take() {
+        if let Some(prev) = self
+            .notifications
+            .pending_op
+            .take_if(|op| !op.kind.saves_settings() && !op.kind.changes_live_session())
+        {
             prev.cancel.cancel();
         }
         let id = self.notifications.next_op_id;
@@ -244,10 +217,25 @@ impl TuiState {
     }
 
     pub(crate) fn pending_op_blocks_launch(&self) -> bool {
-        self.notifications
-            .pending_op
-            .as_ref()
-            .is_some_and(|op| op.kind.blocks_launch())
+        self.pending_op_kind()
+            .is_some_and(PendingOpKind::blocks_launch)
+    }
+
+    pub(crate) fn pending_op_holds_prompts(&self) -> bool {
+        self.pending_op_kind()
+            .is_some_and(|kind| kind.blocks_launch() || kind.changes_live_session())
+    }
+
+    pub(crate) fn return_queued_prompts(&mut self) {
+        let queued = std::mem::take(&mut self.session.queued_launch_prompts);
+        self.return_prompts_to_composer(queued);
+    }
+
+    pub(crate) fn return_prompts_to_composer(&mut self, prompts: impl IntoIterator<Item = String>) {
+        let unsent = prompts.into_iter().collect::<Vec<_>>().join("\n\n");
+        if !unsent.is_empty() {
+            self.composer.editor.insert_before_draft(&unsent);
+        }
     }
 
     pub(crate) fn finish_pending_op(&mut self, op_id: u64) -> bool {
@@ -264,23 +252,20 @@ impl TuiState {
     }
 
     pub(crate) fn cancel_pending_op(&mut self) -> bool {
-        if self
+        let Some(op) = self
             .notifications
             .pending_op
-            .as_ref()
-            .is_some_and(|op| matches!(op.kind, PendingOpKind::LoadingSetup))
-        {
+            .take_if(|op| op.kind.can_be_cancelled())
+        else {
             return false;
-        }
-        if let Some(op) = self.notifications.pending_op.take() {
-            op.cancel.cancel();
-            self.set_toast(
-                t!(app::OP_CANCELLED, label = op.label).into_owned(),
-                ToastKind::Info,
-            );
-            return true;
-        }
-        false
+        };
+        op.cancel.cancel();
+        self.return_queued_prompts();
+        self.set_toast(
+            t!(app::OP_CANCELLED, label = op.label).into_owned(),
+            ToastKind::Info,
+        );
+        true
     }
 
     pub(crate) fn approval_in_grace(&self) -> bool {
@@ -303,7 +288,7 @@ impl TuiState {
         self.streaming.expanded_transcript_folds.clear();
         self.streaming.expanded_streaming_thoughts.clear();
         self.streaming.expanded_tool_cards.clear();
-        self.streaming.focused_tool_card = None;
+        self.streaming.focused_transcript_item = None;
         self.streaming.streaming_assistant.clear();
         self.streaming.streaming_thought.clear();
         self.streaming.streaming_actor = None;
@@ -340,6 +325,7 @@ impl TuiState {
         self.streaming.worker_selected = None;
         self.streaming.workers_focus = WorkersFocus::None;
         self.streaming.workers_scroll = 0;
+        self.bump_transcript();
     }
 
     pub(crate) fn push_system(&mut self, text: impl Into<String>) {
@@ -363,19 +349,39 @@ impl TuiState {
             return;
         }
         self.streaming.transcript.remove(index);
-        self.streaming.expanded_transcript_folds.clear();
+        let row_after_removal = |row: usize| if row > index { row - 1 } else { row };
         self.streaming
             .message_positions
-            .retain(|_, position| *position != index);
-        for position in self.streaming.message_positions.values_mut() {
-            if *position > index {
-                *position -= 1;
-            }
+            .retain(|_, row| *row != index);
+        self.session
+            .queued_prompt_rows
+            .retain(|_, row| *row != index);
+        for row in self
+            .streaming
+            .message_positions
+            .values_mut()
+            .chain(self.session.queued_prompt_rows.values_mut())
+        {
+            *row = row_after_removal(*row);
         }
-        if self.streaming.binding_start_index > index {
-            self.streaming.binding_start_index =
-                self.streaming.binding_start_index.saturating_sub(1);
-        }
+        self.streaming.expanded_transcript_folds =
+            std::mem::take(&mut self.streaming.expanded_transcript_folds)
+                .into_iter()
+                .filter(|row| *row != index)
+                .map(row_after_removal)
+                .collect();
+        self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
+        self.streaming.focused_transcript_item = self
+            .streaming
+            .focused_transcript_item
+            .take()
+            .filter(|focused| *focused != FocusedTranscriptItem::Thought(index))
+            .map(|focused| match focused {
+                FocusedTranscriptItem::Thought(row) => {
+                    FocusedTranscriptItem::Thought(row_after_removal(row))
+                }
+                tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
+            });
         self.bump_transcript();
     }
 
@@ -456,7 +462,7 @@ impl TuiState {
             parts.push(cost);
         }
         if !parts.is_empty() {
-            self.notifications.usage_summary = parts.join(" · ");
+            self.notifications.usage_summary = parts.join("  ");
         }
     }
 }

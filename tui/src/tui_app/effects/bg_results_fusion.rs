@@ -58,7 +58,7 @@ pub(super) fn apply_fusion_applied(
     mark_tiers_saved(state, &apply);
     match model_error {
         Some(error) => show_tiers_error(state, model_error_message(switched_to, &error)),
-        None => close_applied_tiers(state, switched_to),
+        None => state.set_toast(applied_message(switched_to), ToastKind::Success),
     }
 }
 
@@ -70,18 +70,15 @@ fn model_error_message(switched_to: Option<String>, error: &str) -> String {
     .into_owned()
 }
 
-fn close_applied_tiers(state: &mut TuiState, switched_to: Option<String>) {
-    let message = match switched_to {
+fn applied_message(switched_to: Option<String>) -> String {
+    match switched_to {
         Some(target) => t!(app::SWITCHED_TO, target = target).into_owned(),
         None => t!(app::TIERS_UPDATED).into_owned(),
-    };
-    if matches!(state.overlay.overlay.as_ref(), Some(Overlay::Tiers(_))) {
-        state.overlay.overlay = None;
     }
-    state.set_toast(message, ToastKind::Success);
 }
 
 fn show_tiers_error(state: &mut TuiState, message: String) {
+    state.return_queued_prompts();
     if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
         screen.status = message;
         screen.status_is_error = true;

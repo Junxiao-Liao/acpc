@@ -6,7 +6,7 @@ use rust_i18n::t;
 
 use super::bg_results_setup::show_setup_status;
 use crate::strings::app;
-use crate::tui_app::background::SetupSnapshot;
+use crate::tui_app::background::{PendingOpKind, SetupSnapshot};
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -240,6 +240,17 @@ fn replace_picker_models(picker: &mut ModelPickerState, models: &[SessionModel])
     .position(|model| model.id == highlighted);
     if let Some(position) = position {
         picker.selected = position;
+    }
+}
+
+pub(super) fn stop_waiting_for_probe(state: &mut TuiState) {
+    let probing = matches!(
+        state.pending_op_kind(),
+        Some(PendingOpKind::ProbingHarness(_))
+    );
+    if !probing && let Some(Overlay::ModelPicker(picker)) = state.overlay.overlay.as_mut() {
+        picker.loading = false;
+        picker.probing_model = None;
     }
 }
 

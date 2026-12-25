@@ -1,5 +1,7 @@
 use super::support::*;
 
+const ROWS_FOR_EVERY_ECHO: u16 = 140;
+
 const EDITING_STAGES: [(&str, &[&[u8]], &str); 15] = [
     (
         "ctrl+backspace word",
@@ -208,7 +210,7 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = generic_echo_scenario(&world.fixture_log);
     seed_python_trio(&world, &scenario).await?;
-    let pty = spawn_tui(&world, 80)?;
+    let pty = spawn_tui(&world, ROWS_FOR_EVERY_ECHO)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
     let mut completed = 0usize;
@@ -227,7 +229,7 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
         "kitty disambiguate escape codes were not enabled"
     );
     assert!(
-        output.contains("\x1b[<u"),
+        output.contains("\x1b[<1u"),
         "kitty keyboard enhancement flags were not popped on exit"
     );
     assert_eq!(completed, 15, "not all echo stages completed");

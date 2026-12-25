@@ -1,7 +1,7 @@
 pub(crate) use super::tiers_screen_impl::{mark_tiers_saved, step_cycle, step_delegation_timeout};
 use std::collections::BTreeMap;
 
-use acpc_core::{DelegationPolicy, Harness, TierMode};
+use acpc_core::{DelegationPolicy, Harness, TierMode, TierPreferenceValues};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
 
@@ -118,6 +118,7 @@ pub(crate) struct TiersScreen {
     pub harness_model_effort_options: BTreeMap<String, BTreeMap<String, Vec<SessionConfigChoice>>>,
     pub harness_model_efforts: BTreeMap<String, BTreeMap<String, String>>,
     pub harness_current_effort: BTreeMap<String, String>,
+    pub tier_preferences: BTreeMap<(Tier, String), TierPreferenceValues>,
     pub draft: TiersDraft,
     pub saved_draft: Option<TiersDraft>,
     pub focused: usize,

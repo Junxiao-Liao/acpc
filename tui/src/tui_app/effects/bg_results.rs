@@ -6,7 +6,7 @@ use acpc_protocol::local_sessions::LocalSessionSummary;
 use rust_i18n::t;
 
 use super::bg_results_fusion::apply_fusion_applied;
-use super::bg_results_probe::apply_harness_probed;
+use super::bg_results_probe::{apply_harness_probed, stop_waiting_for_probe};
 use super::bg_results_setup::{apply_registry_synced, apply_setup_loaded};
 use crate::strings::app;
 use crate::tui_app::background::BgResult;
@@ -33,6 +33,8 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         } => {
             if state.finish_pending_op(op_id) {
                 apply_harness_probed(state, &label, harness_id.as_deref(), in_form, outcome);
+            } else {
+                stop_waiting_for_probe(state);
             }
         }
         BgResult::SetupLoaded { op_id, snapshot } => {
@@ -43,9 +45,8 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         }
         BgResult::SessionsLoaded { sessions } => apply_sessions_loaded(state, sessions),
         BgResult::FusionApplied { op_id, outcome } => {
-            if state.finish_pending_op(op_id) {
-                apply_fusion_applied(state, outcome);
-            }
+            state.finish_pending_op(op_id);
+            apply_fusion_applied(state, outcome);
         }
         BgResult::HarnessSaved {
             op_id,

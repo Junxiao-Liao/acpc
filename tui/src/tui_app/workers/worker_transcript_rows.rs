@@ -1,6 +1,8 @@
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
-use crate::tui_app::state_updates::{apply_terminal_event, link_terminal_calls, message_text};
+use crate::tui_app::state_updates::{
+    apply_terminal_event, link_terminal_calls, message_text, remove_tool_call,
+};
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
     patch_text_field, replace_bounded,
@@ -11,6 +13,26 @@ use serde_json::Value;
 
 pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
     format!("{session_id}\u{1f}{item_id}")
+}
+
+pub(super) fn dispatch_prefix(actor: &str) -> String {
+    format!("→ {actor} · ")
+}
+
+pub(super) fn already_reported_since_dispatch(state: &TuiState, actor: &str, report: &str) -> bool {
+    let dispatch = dispatch_prefix(actor);
+    state
+        .streaming
+        .transcript
+        .iter()
+        .rev()
+        .take_while(
+            |item| !matches!(item, TranscriptItem::System(text) if text.starts_with(&dispatch)),
+        )
+        .any(|item| {
+            matches!(item, TranscriptItem::Assistant { text, actor: row_actor }
+                if text == report && row_actor.as_deref() == Some(actor))
+        })
 }
 
 pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {
@@ -98,7 +120,9 @@ pub(crate) fn mirror_worker_stream_row(
         "agent_message" => mirror_message(state, session_id, update, TextWrite::Replace),
         "tool_call" | "tool_call_update" => mirror_tool_call(state, session_id, update),
         "terminal_update" | "terminal_output_chunk" => {
-            apply_terminal_event(state, session_id, update);
+            if !apply_terminal_event(state, session_id, update) {
+                mirror_tool_content_chunk(state, session_id, update);
+            }
         }
         "tool_call_content_chunk" => mirror_tool_content_chunk(state, session_id, update),
         _ => {}
@@ -169,13 +193,14 @@ fn mirror_message(state: &mut TuiState, session_id: &str, update: &Value, write:
 }
 
 fn retract_message(state: &mut TuiState, session_id: &str, id: &str) {
-    let clears_buffer = state
+    if let Some(buffer) = state
         .streaming
         .worker_streaming
-        .get(session_id)
-        .is_some_and(|buffer| id.is_empty() || buffer.message_id.as_deref() == Some(id));
-    if clears_buffer {
-        state.streaming.worker_streaming.remove(session_id);
+        .get_mut(session_id)
+        .filter(|buffer| id.is_empty() || buffer.message_id.as_deref() == Some(id))
+    {
+        buffer.assistant.clear();
+        buffer.message_id = None;
     }
     if id.is_empty() {
         return;
@@ -224,31 +249,13 @@ fn named_row_actor(state: &TuiState, session_id: &str) -> Option<String> {
     Some(worker_row_actor(state, session_id)).filter(|actor| !actor.is_empty())
 }
 
-fn is_tool_row(item: &TranscriptItem, scoped_call_id: &str) -> bool {
-    matches!(item, TranscriptItem::Tool { call_id, .. } if call_id == scoped_call_id)
-}
-
 fn tool_row_mut<'a>(
     state: &'a mut TuiState,
     scoped_call_id: &str,
 ) -> Option<&'a mut TranscriptItem> {
-    state
-        .streaming
-        .transcript
-        .iter_mut()
-        .rev()
-        .find(|item| is_tool_row(item, scoped_call_id))
-}
-
-fn remove_tool_row(state: &mut TuiState, scoped_call_id: &str) {
-    state
-        .streaming
-        .transcript
-        .retain(|item| !is_tool_row(item, scoped_call_id));
-    state.streaming.expanded_tool_cards.remove(scoped_call_id);
-    if state.streaming.focused_tool_card.as_deref() == Some(scoped_call_id) {
-        state.streaming.focused_tool_card = None;
-    }
+    state.streaming.transcript.iter_mut().rev().find(
+        |item| matches!(item, TranscriptItem::Tool { call_id, .. } if call_id == scoped_call_id),
+    )
 }
 
 fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
@@ -265,7 +272,7 @@ fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
         || update.get("deleted").and_then(Value::as_bool) == Some(true);
     let scoped = scoped_stream_key(session_id, call_id);
     if removed && !call_id.is_empty() {
-        remove_tool_row(state, &scoped);
+        remove_tool_call(state, &scoped);
         return;
     }
     let mut patch = patch_from_update(update);

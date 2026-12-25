@@ -115,6 +115,11 @@ pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, 
     };
 }
 
+pub(super) fn approval_fits_its_card(state: &TuiState, metrics: &RenderMetrics) -> bool {
+    let (max_scroll, _, _) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
+    max_scroll == 0
+}
+
 pub(super) fn scroll_approval_page(
     state: &mut TuiState,
     metrics: &RenderMetrics,

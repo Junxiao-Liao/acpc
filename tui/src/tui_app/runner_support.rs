@@ -8,6 +8,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 use uuid::Uuid;
 
+use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::TuiState;
@@ -70,5 +71,21 @@ pub(super) async fn next_decision_event(
     match subscription {
         Some((_, subscription)) => subscription.recv().await,
         None => std::future::pending().await,
+    }
+}
+
+pub(super) enum BridgeActivity {
+    Command(BridgeCommand),
+    StatusChanged,
+}
+
+pub(super) async fn next_bridge_activity(bridge: &mut Option<LiveBridge>) -> BridgeActivity {
+    let Some(live) = bridge else {
+        return std::future::pending().await;
+    };
+    tokio::select! {
+        Some(command) = live.commands.recv() => BridgeActivity::Command(command),
+        Ok(()) = live.status.changed() => BridgeActivity::StatusChanged,
+        else => std::future::pending().await,
     }
 }

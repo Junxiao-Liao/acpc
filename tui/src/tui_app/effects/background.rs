@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use acpc_core::{
     DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
@@ -16,47 +15,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::strings::app;
 
+pub(crate) use super::pending_op::{PendingOp, PendingOpKind};
 pub(crate) use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
 };
-
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) enum PendingOpKind {
-    LoadingSetup,
-    SyncingRegistry,
-    ProbingHarness(String),
-    SavingHarness,
-    DeletingHarness,
-    ApplyingFusion,
-    ConnectingSession,
-    ResumingSession,
-    SwitchingHarness,
-}
-
-impl PendingOpKind {
-    pub(crate) fn uses_scoped_indicator(&self) -> bool {
-        matches!(
-            self,
-            Self::LoadingSetup
-                | Self::SyncingRegistry
-                | Self::ProbingHarness(_)
-                | Self::SavingHarness
-                | Self::ApplyingFusion
-        )
-    }
-
-    pub(crate) fn blocks_launch(&self) -> bool {
-        matches!(self, Self::ConnectingSession | Self::ResumingSession)
-    }
-}
-
-pub(crate) struct PendingOp {
-    pub id: u64,
-    pub kind: PendingOpKind,
-    pub label: String,
-    pub started_at: Instant,
-    pub cancel: CancellationToken,
-}
 
 #[derive(Clone, Default)]
 pub(crate) struct SetupSnapshot {
@@ -381,6 +343,9 @@ pub(crate) fn spawn_save_harness(
                     }
                 }
             }
+        }
+        if cancel.is_cancelled() {
+            return;
         }
         if let Some(old_id) = original_id
             && old_id != id
