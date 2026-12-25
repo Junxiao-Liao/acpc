@@ -1,8 +1,9 @@
 use super::{
     ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
-    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier,
-    TierCandidate, Uuid, WorkerInvocation, operations,
+    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, ResearchOperation,
+    ResearchSeat, SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation, operations,
 };
+use crate::orchestration::redaction::redact_text;
 
 impl ControlShared {
     pub(crate) fn invoke(
@@ -15,6 +16,7 @@ impl ControlShared {
                 WorkerInvocation::Delegate { .. } => "delegate",
                 WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
                 WorkerInvocation::Cancel { .. } => "cancel_subagent",
+                WorkerInvocation::Research(operation) => operation.action(),
             };
             crate::diagnostics::log(
                 crate::diagnostics::LogLevel::Info,
@@ -31,7 +33,7 @@ impl ControlShared {
             let Some(active) = active else {
                 return Err("subagent delegation is not active for the current turn".to_owned());
             };
-            if active.tier == Tier::Worker {
+            if active.tier == Tier::Worker && !matches!(invocation, WorkerInvocation::Research(_)) {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
             let result = match invocation {
@@ -55,6 +57,7 @@ impl ControlShared {
                 WorkerInvocation::Cancel { handle } => {
                     operations::cancel_subagent(Arc::clone(&shared), active, handle).await
                 }
+                WorkerInvocation::Research(operation) => shared.research(operation).await,
             };
             if let Err(error) = result.as_ref() {
                 crate::diagnostics::log(
@@ -93,6 +96,24 @@ impl ControlShared {
 
     pub(crate) fn parent(&self) -> Option<ParentLink> {
         self.parent.lock().ok().and_then(|parent| parent.clone())
+    }
+
+    pub(crate) fn take_research_seat(&self, seat: ResearchSeat) {
+        let _ = self.research.set(seat);
+    }
+
+    pub(crate) fn research_seat(&self) -> Option<&ResearchSeat> {
+        self.research.get()
+    }
+
+    async fn research(&self, operation: ResearchOperation) -> Result<String, String> {
+        let seat = self
+            .research_seat()
+            .filter(|seat| seat.may(&operation))
+            .ok_or_else(|| format!("Unknown tool: {}", operation.action()))?;
+        let secrets = [self.token.clone(), self.endpoint().location];
+        let operation = operation.map_text(|text| redact_text(text, &secrets));
+        seat.handle.apply(operation).await
     }
 
     pub(super) fn offer_candidates(&self, active: &ActiveOrchestration, tier: Tier) {

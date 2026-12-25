@@ -46,16 +46,16 @@ pub(crate) fn permission_policy_action(
     PermissionPolicyAction::None
 }
 
-pub(crate) fn steering_reply(rpc_id: &Value, option: Option<&str>) -> Value {
+pub(crate) const COORDINATOR_REASON: &str =
+    "Coordinator tier: delegate workspace edits to your downstream subagent.";
+
+pub(crate) fn steering_reply(rpc_id: &Value, option: Option<&str>, reason: &str) -> Value {
     let mut response = match option {
         Some(option) => json!({"outcome":{"outcome":"selected","optionId":option}}),
         None => json!({"outcome":{"outcome":"cancelled"}}),
     };
     if let Some(map) = response.as_object_mut() {
-        map.insert(
-            "_meta".to_owned(),
-            json!({"reason":"Coordinator tier: delegate workspace edits to your downstream subagent."}),
-        );
+        map.insert("_meta".to_owned(), json!({"reason":reason}));
     }
     acpc_protocol::rpc::result(rpc_id, &response)
 }

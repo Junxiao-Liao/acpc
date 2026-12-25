@@ -51,7 +51,7 @@ pub(crate) fn candidate_problem(
     Ok(text.trim_end().to_owned())
 }
 
-pub(super) fn choose_candidate_rule(
+pub(crate) fn choose_candidate_rule(
     candidates: &[TierCandidate],
     channel: DelegationChannel,
 ) -> anyhow::Result<String> {

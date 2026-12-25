@@ -1,0 +1,15 @@
+[server]
+instructions = "Save each passage you want to cite and use its id. acpc checks every citation against the saved passage."
+
+[tool]
+name = "save_passage"
+description = "Save one passage of a page you opened. Returns its id for citations."
+
+[params.url]
+description = "Address of the page the text was read on."
+
+[params.title]
+description = "Title of the page."
+
+[params.excerpt]
+description = "The passage, copied word for word."

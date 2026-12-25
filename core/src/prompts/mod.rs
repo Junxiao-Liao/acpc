@@ -88,6 +88,24 @@ pub(crate) const RECOVERY_COMPACT_NOTICE: &str =
 pub(crate) const SESSION_CONTEXT_BRIEF: &str =
     include_str!("../../prompts/delegation/session_context_brief.md");
 
+pub(crate) const RESEARCH_LEAD: &str = include_str!("../../prompts/research/lead.md");
+pub(crate) const RESEARCHER: &str = include_str!("../../prompts/research/researcher.md");
+pub(crate) const RESEARCH_NO_EDITS: &str = include_str!("../../prompts/research/no_edits.md");
+pub(crate) const RESEARCH_TIME_NEARLY_UP: &str =
+    include_str!("../../prompts/research/time_nearly_up.md");
+pub(crate) const RESEARCH_OPEN_PAGE_FIRST: &str =
+    include_str!("../../prompts/research/open_page_first.md");
+pub(crate) const RESEARCH_PLAN_WITH_SHELL: &str =
+    include_str!("../../prompts/research/plan_with_shell.md");
+pub(crate) const RESEARCH_PLAN_WITH_TEXT: &str =
+    include_str!("../../prompts/research/plan_with_text.md");
+pub(crate) const RESEARCH_SAVE_WITH_SHELL: &str =
+    include_str!("../../prompts/research/save_with_shell.md");
+pub(crate) const RESEARCH_SAVE_WITH_TEXT: &str =
+    include_str!("../../prompts/research/save_with_text.md");
+pub(crate) const RESEARCH_REPORT_AS_ANSWER: &str =
+    include_str!("../../prompts/research/report_as_answer.md");
+
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");
 pub(crate) const HANDOFF_NEXT_STEP: &str = include_str!("../../prompts/handoff/next_step.md");

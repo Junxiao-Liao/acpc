@@ -241,6 +241,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
                 fallback_enabled,
                 review_router: None,
                 steering: steering.as_deref_mut(),
+                research: None,
             },
         ))
         .await?;

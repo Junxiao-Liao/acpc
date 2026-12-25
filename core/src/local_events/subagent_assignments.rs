@@ -1,9 +1,12 @@
+use std::collections::HashSet;
+
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::SubagentFailureClass;
 use anyhow::anyhow;
 
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::orm;
+use crate::research::RESEARCH_SCOPE;
 
 pub(crate) const STATUS_RUNNING: &str = "running";
 pub(crate) const STATUS_COMPLETED: &str = "completed";
@@ -197,16 +200,18 @@ impl LocalEventStore {
         let handles = handles.to_vec();
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
-            let timestamp = now_ms()?;
-            for handle in handles {
-                toasty::sql::statement(
-                    "UPDATE subagent_assignments SET outcome_consumed = 1, updated_at_ms = ?1 WHERE handle = ?2",
-                )
-                .bind(timestamp)
-                .bind(handle)
-                .exec(&mut transaction)
-                .await?;
-            }
+            mark_outcomes_consumed_tx(&mut transaction, &handles).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub(crate) async fn settle_research_assignments(&self, session_id: &str) -> anyhow::Result<()> {
+        let session_id = session_id.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            settle_research_assignments_tx(&mut transaction, &session_id).await?;
             transaction.commit().await?;
             Ok(())
         })
@@ -279,6 +284,59 @@ pub(crate) async fn orphan_running_assignments_tx(
         orphaned.push(record);
     }
     Ok(orphaned)
+}
+
+pub(crate) async fn settle_research_assignments_tx(
+    executor: &mut dyn toasty::Executor,
+    session_id: &str,
+) -> anyhow::Result<Vec<String>> {
+    let rows = toasty::sql::query(
+        "SELECT handle, parent_scope FROM subagent_assignments WHERE session_id = ?1",
+    )
+    .bind(session_id)
+    .exec(&mut *executor)
+    .await?;
+    let assignments = rows
+        .iter()
+        .map(|row| {
+            let mut fields = row
+                .as_record()
+                .into_iter()
+                .flat_map(|record| record.fields.iter())
+                .filter_map(crate::db::value_as_string);
+            fields.next().zip(fields.next())
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| anyhow!("stored assignment handle is not text"))?;
+    let leads: HashSet<&str> = assignments
+        .iter()
+        .filter(|(_, scope)| scope.starts_with(RESEARCH_SCOPE))
+        .map(|(handle, _)| handle.as_str())
+        .collect();
+    let handles: Vec<String> = assignments
+        .iter()
+        .filter(|(handle, scope)| leads.contains(handle.as_str()) || leads.contains(scope.as_str()))
+        .map(|(handle, _)| handle.clone())
+        .collect();
+    mark_outcomes_consumed_tx(executor, &handles).await?;
+    Ok(handles)
+}
+
+async fn mark_outcomes_consumed_tx(
+    executor: &mut dyn toasty::Executor,
+    handles: &[String],
+) -> anyhow::Result<()> {
+    let timestamp = now_ms()?;
+    for handle in handles {
+        toasty::sql::statement(
+            "UPDATE subagent_assignments SET outcome_consumed = 1, updated_at_ms = ?1 WHERE handle = ?2 AND outcome_consumed = 0",
+        )
+        .bind(timestamp)
+        .bind(handle.clone())
+        .exec(&mut *executor)
+        .await?;
+    }
+    Ok(())
 }
 
 pub(crate) async fn assignment_by_handle(

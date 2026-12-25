@@ -16,7 +16,25 @@ pub async fn open_delegated_connection(
     tier: Tier,
     forms: bool,
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
-    let control = SubagentControl::new();
+    open_connection_with_control(
+        SubagentControl::new(),
+        harness,
+        local_cwd,
+        active,
+        tier,
+        forms,
+    )
+    .await
+}
+
+pub(crate) async fn open_connection_with_control(
+    control: SubagentControl,
+    harness: &Harness,
+    local_cwd: &Path,
+    active: &ActiveOrchestration,
+    tier: Tier,
+    forms: bool,
+) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
     let redaction_control = control.clone();
     let result = open_inner(control, harness, local_cwd, active, tier, forms).await;
     result.map_err(|error| {
@@ -71,6 +89,10 @@ async fn open_inner(
     );
     let connection = NativeConnection::launch(&injected, local_cwd, forms).await?;
     Ok((connection, delegation))
+}
+
+pub(crate) async fn describe_subagent_server(endpoint: &str) -> anyhow::Result<String> {
+    crate::orchestration::ipc_bridge::describe_server(endpoint).await
 }
 
 pub(crate) async fn describe_subagent_tools(endpoint: &str) -> anyhow::Result<serde_json::Value> {

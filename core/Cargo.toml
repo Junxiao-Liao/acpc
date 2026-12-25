@@ -20,6 +20,7 @@ ignore.workspace = true
 interprocess.workspace = true
 jsonc-parser.workspace = true
 process-wrap.workspace = true
+pulldown-cmark.workspace = true
 reqwest.workspace = true
 rust-i18n.workspace = true
 serde.workspace = true

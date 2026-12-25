@@ -56,6 +56,7 @@ dependencies = [
  "interprocess",
  "jsonc-parser",
  "process-wrap",
+ "pulldown-cmark",
  "reqwest",
  "rust-i18n",
  "serde",

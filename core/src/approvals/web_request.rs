@@ -64,7 +64,7 @@ fn named_addresses(name: &str, value: &Value) -> Vec<String> {
     }
 }
 
-fn addresses_in(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn addresses_in(text: &str) -> impl Iterator<Item = &str> {
     let ends_address = |ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | '<' | '>' | '`');
     let in_scheme = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.');
     text.match_indices("://").filter_map(move |(middle, _)| {

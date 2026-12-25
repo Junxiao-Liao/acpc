@@ -1,6 +1,7 @@
 mod assignments;
 mod requests;
 mod research;
+mod research_updates;
 mod updates;
 
 pub use assignments::{
@@ -12,7 +13,16 @@ pub use requests::{
     DELEGATION_TASK_LIMIT_BYTES, DelegatedTask, DelegationOperation, ReviewResponse,
     parse_delegation_operation, parse_fallback_operations,
 };
-pub use research::{ResearchDepth, ResearchRequest};
+pub use research::{
+    NO_WEB_ACCESS_LIMIT_BYTES, QuestionState, RESEARCH_EXCERPT_LIMIT_BYTES,
+    RESEARCH_QUESTION_LIMIT, RESEARCH_QUESTION_LIMIT_BYTES, RESEARCH_REPORT_LIMIT_BYTES,
+    RESEARCH_TITLE_LIMIT_BYTES, RESEARCH_URL_LIMIT_BYTES, ResearchDepth, ResearchOperation,
+    ResearchQuestion, ResearchRequest,
+};
+pub use research_updates::{
+    CitationState, PassageOrigin, RESEARCH_UPDATE, ResearchActivityKind, ResearchCitation,
+    ResearchEndReason, ResearchPart, ResearchPassage, ResearchStep, ResearchUpdate,
+};
 pub use updates::{
     CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, ReviewResolutionOutput,
     ReviewResolutionStatus, SubagentReview, SubagentReviewKind,

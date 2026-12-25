@@ -1,0 +1,118 @@
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::research::ResearchQuestion;
+
+pub const RESEARCH_UPDATE: &str = "research_update";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResearchUpdate {
+    pub turn_id: Uuid,
+    #[serde(flatten)]
+    pub part: ResearchPart,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "part", rename_all = "snake_case")]
+pub enum ResearchPart {
+    Plan {
+        questions: Vec<ResearchQuestion>,
+    },
+    Passage(ResearchPassage),
+    Activity {
+        id: String,
+        kind: ResearchActivityKind,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        worker: Option<String>,
+    },
+    Step {
+        step: ResearchStep,
+    },
+    Report {
+        title: String,
+        message_id: String,
+        citations: Vec<ResearchCitation>,
+        uncited_paragraphs: usize,
+    },
+    End {
+        reason: ResearchEndReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        message: Option<String>,
+        searches: usize,
+        pages: usize,
+        passages: usize,
+        elapsed_ms: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResearchPassage {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub excerpt: String,
+    pub origin: PassageOrigin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassageOrigin {
+    ToolOutput,
+    ToolUrl,
+    Unseen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchActivityKind {
+    Search,
+    Page,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchStep {
+    Research,
+    Write,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResearchCitation {
+    pub source: usize,
+    pub passage: String,
+    pub state: CitationState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CitationState {
+    NotChecked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResearchEndReason {
+    Completed,
+    TimeLimit,
+    NoWebAccess,
+    Stopped,
+    Failed,
+}
+
+impl ResearchUpdate {
+    pub fn to_update(&self) -> Value {
+        let mut update = json!(self);
+        if let Some(fields) = update.as_object_mut() {
+            fields.insert("sessionUpdate".to_owned(), json!(RESEARCH_UPDATE));
+        }
+        update
+    }
+
+    pub fn from_update(update: &Value) -> Option<Self> {
+        (update.get("sessionUpdate").and_then(Value::as_str) == Some(RESEARCH_UPDATE))
+            .then(|| Self::deserialize(update).ok())
+            .flatten()
+    }
+}

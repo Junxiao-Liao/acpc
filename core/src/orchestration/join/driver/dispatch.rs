@@ -17,7 +17,8 @@ pub(super) fn essential_update(update: &serde_json::Value) -> bool {
                 | "available_commands_update"
                 | "current_model_update"
                 | "current_mode_update"
-                | "config_option_update",
+                | "config_option_update"
+                | acpc_protocol::orchestration::RESEARCH_UPDATE,
         )
     )
 }

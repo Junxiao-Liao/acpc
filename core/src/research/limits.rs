@@ -1,0 +1,52 @@
+use std::time::Duration;
+
+use acpc_protocol::orchestration::ResearchDepth;
+
+const NEW_WORK_SECS_ENV: &str = "ACPC_RESEARCH_NEW_WORK_SECS";
+const END_SECS_ENV: &str = "ACPC_RESEARCH_END_SECS";
+
+#[derive(Clone, Copy)]
+pub(crate) struct ResearchLimits {
+    pub questions: usize,
+    pub workers_at_once: usize,
+    pub workers_in_total: usize,
+    pub passages: usize,
+    pub new_work: Duration,
+    pub end: Duration,
+}
+
+impl ResearchLimits {
+    pub(super) fn of(depth: ResearchDepth) -> Self {
+        let limits = match depth {
+            ResearchDepth::Standard => Self {
+                questions: 6,
+                workers_at_once: 3,
+                workers_in_total: 8,
+                passages: 60,
+                new_work: Duration::from_mins(12),
+                end: Duration::from_mins(20),
+            },
+            ResearchDepth::Deep => Self {
+                questions: 12,
+                workers_at_once: 6,
+                workers_in_total: 24,
+                passages: 120,
+                new_work: Duration::from_mins(40),
+                end: Duration::from_hours(1),
+            },
+        };
+        Self {
+            new_work: seconds_from_environment(NEW_WORK_SECS_ENV).unwrap_or(limits.new_work),
+            end: seconds_from_environment(END_SECS_ENV).unwrap_or(limits.end),
+            ..limits
+        }
+    }
+}
+
+fn seconds_from_environment(name: &str) -> Option<Duration> {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
+}

@@ -8,9 +8,10 @@ use crate::orchestration::assignment::{
     AssignmentStart, offered_candidates, resolve_downstream_assignment, spawn_assignment,
 };
 use crate::orchestration::policy::queue_note;
+use crate::research::{ResearchHandle, time_nearly_up};
 use acpc_protocol::orchestration::SubagentDescriptor;
 
-struct PreparedAssignment {
+pub(crate) struct PreparedAssignment {
     requested_label: Option<String>,
     task: String,
     stored_task: String,
@@ -18,6 +19,25 @@ struct PreparedAssignment {
     native_resume: bool,
     timeout_secs: u64,
     launch: AssignmentLaunch,
+}
+
+impl PreparedAssignment {
+    pub(crate) fn new(
+        label: String,
+        task: String,
+        timeout_secs: u64,
+        launch: AssignmentLaunch,
+    ) -> Self {
+        Self {
+            requested_label: Some(label),
+            stored_task: task.clone(),
+            task,
+            resume_record: None,
+            native_resume: false,
+            timeout_secs,
+            launch,
+        }
+    }
 }
 
 struct PlannedAssignment {
@@ -51,7 +71,15 @@ pub(crate) async fn delegate_subagents(
     for item in tasks {
         prepared.push(prepare_assignment(&shared, &active, item, &mut resume_handles).await?);
     }
-    let claimed = claim_assignments(&shared, &active, prepared).await?;
+    output(start_assignments(&shared, &active, prepared).await?)
+}
+
+pub(crate) async fn start_assignments(
+    shared: &Arc<ControlShared>,
+    active: &ActiveContext,
+    prepared: Vec<PreparedAssignment>,
+) -> Result<DelegateOutput, String> {
+    let claimed = claim_assignments(shared, active, prepared).await?;
     let records = claimed
         .planned
         .iter()
@@ -63,14 +91,14 @@ pub(crate) async fn delegate_subagents(
         .upsert_subagent_assignments(records)
         .await
     {
-        rollback_claimed(&shared, claimed).await;
+        rollback_claimed(shared, claimed).await;
         return Err(format!(
             "subagent assignment ledger unavailable; delegation was not started: {error:#}"
         ));
     }
-    let started = start_or_queue(&shared, &active, claimed.planned).await?;
+    let started = start_or_queue(shared, active, claimed.planned).await?;
     shared.notify_changed();
-    output(started)
+    Ok(started)
 }
 
 async fn start_or_queue(
@@ -152,6 +180,10 @@ async fn prepare_assignment(
         .timeout_secs
         .unwrap_or(active.config.delegation_timeout_secs)
         .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
+    let timeout_secs = match active.led_research() {
+        Some(research) => timeout_secs.min(time_for_new_research(research)?),
+        None => timeout_secs,
+    };
     let resume_record = match item.resume_handle.as_deref() {
         Some(handle) => {
             let record = active
@@ -207,6 +239,13 @@ async fn prepare_assignment(
     })
 }
 
+fn time_for_new_research(research: &ResearchHandle) -> Result<u64, String> {
+    match research.seconds_left_for_new_work() {
+        0 => Err(time_nearly_up().unwrap_or_else(|error| format!("{error:#}"))),
+        seconds => Ok(seconds),
+    }
+}
+
 async fn claim_assignments(
     shared: &ControlShared,
     active: &ActiveContext,
@@ -243,9 +282,19 @@ async fn claim_assignments(
                 && entry.live()
         })
         .count();
-    if live + prepared.len() > MAX_CHILDREN {
+    let research = active.led_research().map(|research| research.limits);
+    let at_once = research.map_or(MAX_CHILDREN, |limits| limits.workers_at_once);
+    if live + prepared.len() > at_once {
         return Err(format!(
-            "active child limit reached ({live}/{MAX_CHILDREN}); wait for running children to finish or cancel an unneeded child before delegating more"
+            "active child limit reached ({live}/{at_once}); wait for running children to finish or cancel an unneeded child before delegating more"
+        ));
+    }
+    if let Some(in_total) = research.map(|limits| limits.workers_in_total)
+        && state.next_spawn_seq + prepared.len() as u64 > in_total as u64
+    {
+        return Err(format!(
+            "worker limit of this research reached ({}/{in_total}); continue with the results you have",
+            state.next_spawn_seq
         ));
     }
     let unconsumed = state

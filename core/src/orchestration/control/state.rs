@@ -1,8 +1,9 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
     CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
-    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
+    OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle, ResearchOperation, ResearchSeat,
+    ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview, Tier,
+    TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -16,6 +17,7 @@ pub(crate) struct RuntimeOrchestration {
     pub approval_mode: Option<String>,
     pub root_scope: String,
     pub slots: AgentSlots,
+    pub research: Option<ResearchHandle>,
 }
 
 #[derive(Clone)]
@@ -25,6 +27,19 @@ pub(crate) struct ActiveContext {
     pub scope: String,
     pub tier: Tier,
     pub generation: Uuid,
+}
+
+impl ActiveContext {
+    pub(crate) fn starts_research_lead(&self) -> bool {
+        self.tier == Tier::Lead && self.config.research.is_some()
+    }
+
+    pub(crate) fn led_research(&self) -> Option<&ResearchHandle> {
+        self.config
+            .research
+            .as_ref()
+            .filter(|_| self.tier == Tier::Middle)
+    }
 }
 
 #[derive(Clone)]
@@ -57,6 +72,7 @@ pub enum WorkerInvocation {
     Cancel {
         handle: String,
     },
+    Research(ResearchOperation),
 }
 
 impl From<DelegationOperation> for WorkerInvocation {
@@ -67,6 +83,7 @@ impl From<DelegationOperation> for WorkerInvocation {
                 Self::ResolveReview { ticket, response }
             }
             DelegationOperation::Cancel { handle } => Self::Cancel { handle },
+            DelegationOperation::Research(operation) => Self::Research(operation),
         }
     }
 }
@@ -150,6 +167,7 @@ pub(crate) struct ControlShared {
     pub(crate) candidates_to_choose_from: StdMutex<Vec<TierCandidate>>,
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
+    pub(crate) research: OnceLock<ResearchSeat>,
 }
 
 #[derive(Clone)]

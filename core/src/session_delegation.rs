@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 
 use crate::orchestration::control::SessionDelegation;
 use crate::orchestration::permission::{
-    LeadPermissionPolicy, PermissionPolicyAction, permission_policy_action, steering_reply,
+    COORDINATOR_REASON, LeadPermissionPolicy, PermissionPolicyAction, permission_policy_action,
+    steering_reply,
 };
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
+use crate::research::no_edits;
 use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
 
 pub(crate) fn delegation_permission_reply(
@@ -18,18 +20,20 @@ pub(crate) fn delegation_permission_reply(
     params: &Value,
 ) -> Option<Value> {
     let delegation = delegation?;
+    let researches = delegation.control.shared().research_seat().is_some();
+    let has_own_tools = delegation.tier != Tier::Worker || researches;
     let policy = LeadPermissionPolicy {
-        coordinator: delegation.tier == Tier::Lead
-            && delegation.delegation_policy == DelegationPolicy::Coordinator,
-        delegation_commands: if delegation.tier != Tier::Worker
+        coordinator: researches
+            || (delegation.tier == Tier::Lead
+                && delegation.delegation_policy == DelegationPolicy::Coordinator),
+        delegation_commands: if has_own_tools
             && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
         {
             vec![delegation.control.command_hint()]
         } else {
             Vec::new()
         },
-        delegation_token: (delegation.tier != Tier::Worker)
-            .then(|| delegation.control.token().to_owned()),
+        delegation_token: has_own_tools.then(|| delegation.control.token().to_owned()),
     };
     match permission_policy_action(params, version, &policy) {
         PermissionPolicyAction::Allow => {
@@ -40,10 +44,14 @@ pub(crate) fn delegation_permission_reply(
                 acpc_protocol::rpc::result(rpc_id, &json!({"outcome":{"outcome":"cancelled"}}))
             })
         }
-        PermissionPolicyAction::Deny => Some(steering_reply(
-            rpc_id,
-            permission_option(params, "reject_once").as_deref(),
-        )),
+        PermissionPolicyAction::Deny => {
+            let reason = if researches { no_edits().ok() } else { None };
+            Some(steering_reply(
+                rpc_id,
+                permission_option(params, "reject_once").as_deref(),
+                reason.as_deref().unwrap_or(COORDINATOR_REASON),
+            ))
+        }
         PermissionPolicyAction::None => None,
     }
 }

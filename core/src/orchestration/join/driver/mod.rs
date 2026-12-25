@@ -22,8 +22,9 @@ mod delivery;
 mod dispatch;
 mod step;
 
-use delivery::{TurnUpdates, projection_channel};
+pub(crate) use delivery::{TurnUpdates, projection_channel};
 use dispatch::{follow_lead_updates, output_updates, usage_for, write_orchestration_events};
+pub(crate) use step::runtime_orchestration;
 
 pub const MAX_TURN_EVENTS: usize = 32768;
 

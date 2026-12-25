@@ -149,7 +149,7 @@ pub(super) fn tool_name_strings(tool_call: &Value, params: &Value) -> Vec<String
     names
 }
 
-pub(super) fn is_delegation_mcp_tool_call(tool_call: &Value, params: &Value) -> bool {
+pub(crate) fn is_delegation_mcp_tool_call(tool_call: &Value, params: &Value) -> bool {
     if server_strings(tool_call, params)
         .iter()
         .any(|server| is_builtin_subagent_server(server))

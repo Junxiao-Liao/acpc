@@ -1,0 +1,12 @@
+[tool]
+name = "publish_report"
+description = "Publish the complete report. acpc checks the citations; end your turn after it is accepted."
+
+[params.title]
+description = "Short title."
+
+[params.body]
+description = "The report in Markdown with passage ids in square brackets after the statements they support."
+
+[params.no_web_access]
+description = "Only when web access is missing: one sentence that says what failed, instead of title and body."

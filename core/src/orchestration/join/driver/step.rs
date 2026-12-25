@@ -3,7 +3,7 @@ use super::{
     PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
 
-async fn runtime_orchestration(
+pub(crate) async fn runtime_orchestration(
     config: OrchestrationConfig<'_>,
     logical_session_id: &str,
     slots: AgentSlots,
@@ -28,6 +28,7 @@ async fn runtime_orchestration(
         approval_mode: config.approval_mode.map(str::to_owned),
         root_scope: logical_session_id.to_owned(),
         slots,
+        research: None,
     }
 }
 

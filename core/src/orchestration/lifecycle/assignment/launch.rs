@@ -65,7 +65,10 @@ async fn start_assignment(
         opening: opening.clone(),
         ticket,
         cancellation: cancellation.clone(),
-        clock: WorkClock::new(),
+        clock: match active.config.research.as_ref() {
+            Some(research) if active.starts_research_lead() => research.clock.clone(),
+            _ => WorkClock::new(),
+        },
         open_decisions: AtomicUsize::new(0),
     });
     let was_queued = queued.is_some();

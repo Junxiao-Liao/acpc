@@ -1,26 +1,47 @@
 use serde_json::{Map, Value, json};
 
-use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy};
+use crate::orchestration::control::ControlShared;
+use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy, server_instructions};
 use crate::registry::TierCandidate;
+use crate::research::{ResearchRole, research_server_instructions, research_tool_definitions};
 
-pub(crate) fn delegation_server_instructions() -> anyhow::Result<String> {
-    let copy = delegation_tool_copy()?;
-    copy.delegate
-        .server
-        .map(|server| server.instructions)
-        .ok_or_else(|| anyhow::anyhow!("delegate tool definition is missing server instructions"))
+impl ControlShared {
+    pub(crate) fn server_instructions(&self) -> anyhow::Result<String> {
+        let delegation = || server_instructions(delegation_tool_copy()?.delegate);
+        match self.research_seat().map(|seat| seat.role) {
+            None => delegation(),
+            Some(ResearchRole::Researcher) => research_server_instructions(),
+            Some(ResearchRole::Lead) => Ok(format!(
+                "{}\n{}",
+                delegation()?,
+                research_server_instructions()?
+            )),
+        }
+    }
+
+    pub(crate) fn tool_definitions(&self) -> anyhow::Result<Value> {
+        let seat = self.research_seat();
+        let mut tools = match seat {
+            Some(seat) if seat.role == ResearchRole::Researcher => Vec::new(),
+            _ => delegation_tool_definitions(&self.offered_candidates())?,
+        };
+        if let Some(seat) = seat {
+            tools.extend(research_tool_definitions(seat)?);
+        }
+        Ok(Value::Array(tools))
+    }
 }
 
-pub(crate) fn delegation_tool_definitions(candidates: &[TierCandidate]) -> anyhow::Result<Value> {
+fn delegation_tool_definitions(candidates: &[TierCandidate]) -> anyhow::Result<Vec<Value>> {
     let copy = delegation_tool_copy()?;
-    Ok(json!([
+    Ok(vec![
         delegate_tool_definition(&copy.delegate, candidates),
         resolve_review_tool_definition(&copy.resolve_review),
         cancel_tool_definition(&copy.cancel),
-    ]))
+    ])
 }
 
-fn param_description<'a>(copy: &'a ToolCopy, name: &str) -> &'a str {
+pub(crate) fn param_description<'a>(copy: &'a ToolCopy, name: &str) -> &'a str {
     copy.params
         .get(name)
         .map_or("", |param| param.description.as_str())

@@ -46,6 +46,7 @@ pub(crate) async fn invoke_batch(
             WorkerInvocation::Delegate { tasks } => format!("delegate:{}", tasks.len()),
             WorkerInvocation::Cancel { handle } => format!("cancel:{handle}"),
             WorkerInvocation::ResolveReview { ticket, .. } => format!("resolve_review:{ticket}"),
+            WorkerInvocation::Research(operation) => operation.action().to_owned(),
         };
         match shared.invoke(action).await {
             Ok(text) => outcomes.push((label, text, true)),

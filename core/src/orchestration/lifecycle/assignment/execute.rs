@@ -2,10 +2,11 @@ use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
     ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
     FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
-    ParentReviewRouter, ProjectionSender, SubagentFailureClass, Tier, WorkingTurn, bounded_report,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, bounded_report,
     child_meta, classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error,
     error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
 };
+use crate::approvals::review_routing::DecisionReviewRouter;
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
@@ -255,18 +256,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
     let meta = child_meta(child);
+    let review_router = parent_review_router(active, child, parent_control, assignment_handle);
     let native = child
         .native
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-    let review_router: std::sync::Arc<dyn crate::approvals::review_routing::DecisionReviewRouter> =
-        std::sync::Arc::new(ParentReviewRouter {
-            shared: parent_control,
-            assignment_handle: assignment_handle.to_owned(),
-            parent_scope: active.scope.clone(),
-            generation: active.generation,
-            worker: child.worker_name.clone(),
-        });
+    let research = active.config.research.as_ref();
+    let researcher = (!active.starts_research_lead()).then_some(child.worker_name.as_str());
     let mut join_progress = JoinProgress::default();
     let mut applied_policy = match assignment_sender.broker.as_ref() {
         Some(broker) => Some(broker.policy().await),
@@ -289,12 +285,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 meta: &meta,
                 secrets: secrets.clone(),
                 fallback_enabled: child.fallback_enabled,
-                review_router: Some(std::sync::Arc::clone(&review_router)),
+                review_router: review_router.clone(),
                 steering: None,
+                research: research.map(|research| (research.clone(), researcher)),
             },
         ))
         .await?;
-        if child.tier != Tier::Worker && child.fallback_enabled {
+        if child.fallback_enabled {
             match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;
@@ -335,8 +332,32 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
+        if let Some(research) = research
+            && active.starts_research_lead()
+            && research.reported_before(&answer.text).await
+        {
+            return Ok(answer.text);
+        }
         return answer.into_non_empty_text();
     }
+}
+
+fn parent_review_router(
+    active: &ActiveContext,
+    child: &ChildSession,
+    parent_control: Arc<ControlShared>,
+    assignment_handle: &str,
+) -> Option<Arc<dyn DecisionReviewRouter>> {
+    if active.starts_research_lead() {
+        return None;
+    }
+    Some(Arc::new(ParentReviewRouter {
+        shared: parent_control,
+        assignment_handle: assignment_handle.to_owned(),
+        parent_scope: active.scope.clone(),
+        generation: active.generation,
+        worker: child.worker_name.clone(),
+    }))
 }
 
 async fn refresh_policy_mode(

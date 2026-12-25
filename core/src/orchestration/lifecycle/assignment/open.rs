@@ -82,10 +82,12 @@ pub(crate) async fn open_assignment(
         native_session_id.as_deref(),
     )
     .await;
-    child.control.shared().set_parent(ParentLink {
-        control: Arc::clone(&shared),
-        assignment_handle: opening_projection.projection_id.clone(),
-    });
+    if !active.starts_research_lead() {
+        child.control.shared().set_parent(ParentLink {
+            control: Arc::clone(&shared),
+            assignment_handle: opening_projection.projection_id.clone(),
+        });
+    }
     if let Some(native) = child.native.as_mut() {
         native.working_turn = Some(Arc::clone(turn));
     }

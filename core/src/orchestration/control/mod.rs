@@ -1,12 +1,12 @@
 use acpc_protocol::orchestration::Tier;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 
 use acpc_protocol::negotiation::{Capabilities, Version};
 use acpc_protocol::orchestration::{
-    AssignmentLifecycle, DelegatedTask, DelegationOperation, ReviewResponse, SubagentDescriptor,
-    SubagentOutcome, SubagentReview,
+    AssignmentLifecycle, DelegatedTask, DelegationOperation, ResearchOperation, ReviewResponse,
+    SubagentDescriptor, SubagentOutcome, SubagentReview,
 };
 use serde_json::{Value, json};
 use tokio::sync::{Mutex, Notify, oneshot};
@@ -29,6 +29,7 @@ use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
+use crate::research::{ResearchHandle, ResearchSeat, research_instructions};
 
 mod policy_reviews;
 mod review_router;
@@ -111,7 +112,7 @@ pub(crate) async fn configure_session_delegation(
 ) -> anyhow::Result<SessionDelegation> {
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
-    let delegates = tier != Tier::Worker;
+    let delegates = tier != Tier::Worker || control.owner.shared.research_seat().is_some();
     control.owner.shared.offer_candidates(active, tier);
     if delegates
         && capabilities.mcp_http
@@ -154,5 +155,8 @@ fn delegation_instructions(
         DelegationChannel::Ipc => control.command_hint(),
         DelegationChannel::Mcp | DelegationChannel::Fallback => String::new(),
     };
-    role_prompt(tier, active, channel, &command)
+    match control.owner.shared.research_seat() {
+        Some(seat) => research_instructions(seat, active, channel, &command),
+        None => role_prompt(tier, active, channel, &command),
+    }
 }
