@@ -190,10 +190,19 @@ async fn run_into_the_end(steps: Vec<Step>) -> (Completed, Vec<Value>) {
 
 #[tokio::test]
 async fn a_report_published_before_the_time_limit_is_written() {
-    let (completed, events) = run_into_the_end(vec![publish("It is 330 metres tall [p1].")]).await;
-    assert!(completed.success(), "{}", completed.stderr);
-    assert!(completed.stdout.contains("It is 330 metres tall [1]."));
-    assert_eq!(parts(&events, "end")[0]["reason"], "time_limit");
+    for draft in [
+        publish("It is 330 metres tall [p1]."),
+        publish_in_vain("It is 330 metres tall [p1][p7]."),
+    ] {
+        let (completed, events) = run_into_the_end(vec![draft]).await;
+        assert!(completed.success(), "{}", completed.stderr);
+        assert!(
+            completed
+                .stdout
+                .contains("*No citation was checked.*\n\nIt is 330 metres tall [1].\n")
+        );
+        assert_eq!(parts(&events, "end")[0]["reason"], "time_limit");
+    }
 }
 
 #[tokio::test]
