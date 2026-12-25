@@ -360,7 +360,7 @@ pub(crate) fn wrap_name(name: &str, width: usize) -> Vec<String> {
         .fold(Vec::new(), |mut rows: Vec<String>, part| {
             match rows.last_mut() {
                 Some(row) if text_width(row) + text_width(part.trim_end()) <= width => {
-                    row.push_str(&part)
+                    row.push_str(&part);
                 }
                 _ => rows.push(part),
             }
