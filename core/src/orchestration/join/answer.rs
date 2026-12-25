@@ -85,7 +85,9 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         !sender.cancellation.is_cancelled(),
         "orchestration turn cancelled"
     );
+    let leads_research = matches!(research, Some((_, None)));
     let origin = match meta.worker_name.as_deref() {
+        Some(name) if leads_research => name.to_owned(),
         Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
         _ => meta.tier.label().to_owned(),
     };
