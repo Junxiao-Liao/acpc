@@ -171,7 +171,7 @@ impl Writer {
         loop {
             let deadline = self.staged.values().map(|staged| staged.deadline).min();
             match recv_next_write(&mut receiver, deadline).await {
-                NextWrite::Deadline => self.flush_due(Instant::now()).await,
+                NextWrite::Deadline => {}
                 NextWrite::Write(None) => {
                     self.flush_all().await;
                     return;
@@ -187,6 +187,7 @@ impl Writer {
                     let _ = reply.send(());
                 }
             }
+            self.flush_due(Instant::now()).await;
         }
     }
 
@@ -218,7 +219,6 @@ impl Writer {
         staged.events.push(event);
         if staged.events.len() >= COALESCED_BATCH_EVENTS {
             let _ = self.flush(logical_session_id).await;
-            self.flush_due(Instant::now()).await;
         }
     }
 
@@ -232,7 +232,8 @@ impl Writer {
             .into_iter()
             .map(EncodedEvent::new)
             .collect::<anyhow::Result<Vec<_>>>()?;
-        self.commit(logical_session_id, events).await
+        let first_seq = self.commit(logical_session_id, &events).await?;
+        Ok(self.publish(logical_session_id, first_seq, events))
     }
 
     async fn flush_due(&mut self, now: Instant) {
@@ -248,44 +249,49 @@ impl Writer {
     }
 
     async fn flush_all(&mut self) {
-        while let Some((logical_session_id, staged)) = self.staged.pop_first() {
-            let _ = self.commit(logical_session_id, staged.events).await;
+        for logical_session_id in self.staged.keys().copied().collect::<Vec<_>>() {
+            let _ = self.flush(logical_session_id).await;
         }
     }
 
     async fn flush(&mut self, logical_session_id: Uuid) -> anyhow::Result<()> {
-        if let Some(staged) = self.staged.remove(&logical_session_id) {
-            self.commit(logical_session_id, staged.events).await?;
+        let Some(staged) = self.staged.remove(&logical_session_id) else {
+            return Ok(());
+        };
+        match self.commit(logical_session_id, &staged.events).await {
+            Ok(first_seq) => {
+                self.publish(logical_session_id, first_seq, staged.events);
+                Ok(())
+            }
+            Err(error) => {
+                if transient_sqlite_error(&error) {
+                    let kept = StagedEvents {
+                        deadline: Instant::now() + COALESCED_BATCH_WINDOW,
+                        ..staged
+                    };
+                    self.staged.insert(logical_session_id, kept);
+                }
+                Err(error)
+            }
         }
-        Ok(())
     }
 
     async fn commit(
         &mut self,
         logical_session_id: Uuid,
-        events: Vec<EncodedEvent>,
-    ) -> anyhow::Result<Arc<[SessionEvent]>> {
+        events: &[EncodedEvent],
+    ) -> anyhow::Result<i64> {
         if let Some(message) = self.shared.poison_error(logical_session_id).await {
             bail!(message);
         }
         let writer_lock = Arc::clone(&self.writer_lock);
         let guard = writer_lock.lock().await;
         let result = self
-            .append_batch_recoverable(logical_session_id, &events)
+            .append_batch_recoverable(logical_session_id, events)
             .await;
         drop(guard);
-        match result {
-            Ok(first_seq) => {
-                self.shared.clear_failure(logical_session_id).await;
-                let committed = numbered_events(logical_session_id, first_seq, events);
-                if !committed.is_empty() {
-                    let _ = self
-                        .shared
-                        .broadcast_sender(logical_session_id)
-                        .send(Arc::clone(&committed));
-                }
-                Ok(committed)
-            }
+        match &result {
+            Ok(_) => self.shared.clear_failure(logical_session_id).await,
             Err(error) => {
                 crate::diagnostics::log_error(
                     "local_db",
@@ -296,11 +302,27 @@ impl Writer {
                         .details(serde_json::json!({"operation": "append_batch"})),
                 );
                 self.shared
-                    .fail(logical_session_id, &error, !transient_sqlite_error(&error))
+                    .fail(logical_session_id, error, !transient_sqlite_error(error))
                     .await;
-                Err(error)
             }
         }
+        result
+    }
+
+    fn publish(
+        &self,
+        logical_session_id: Uuid,
+        first_seq: i64,
+        events: Vec<EncodedEvent>,
+    ) -> Arc<[SessionEvent]> {
+        let committed = numbered_events(logical_session_id, first_seq, events);
+        if !committed.is_empty() {
+            let _ = self
+                .shared
+                .broadcast_sender(logical_session_id)
+                .send(Arc::clone(&committed));
+        }
+        committed
     }
 
     async fn append_batch_recoverable(
