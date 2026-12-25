@@ -67,6 +67,14 @@ export function useHostedControlView({
   const modelKey = `${selection.id}\0${liveControls.model ?? ''}\0${effectiveControls?.current_model ?? ''}`
   const [optimisticEffort, setOptimisticEffort] = useKeyedOptimisticValue(effortKey)
   const [optimisticModel, setOptimisticModel] = useKeyedOptimisticValue(modelKey)
+  const modelId = optimisticModel ?? liveControls.model ?? effectiveControls?.current_model
+  const currentModel =
+    modelId === undefined
+      ? undefined
+      : (effectiveControls?.models.find(({ id }) => id === modelId) ?? {
+          id: modelId,
+          name: undefined,
+        })
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const slashState = useMemo(
     () =>
@@ -121,7 +129,7 @@ export function useHostedControlView({
     liveControls,
     optimisticEffort,
     setOptimisticEffort,
-    optimisticModel,
+    currentModel,
     setOptimisticModel,
     controlEffortOptions,
     slashState,

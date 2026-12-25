@@ -5,6 +5,20 @@ export function pluralize(count: number, singular: string, plural = `${singular}
 const compactNumber = (value: number): string =>
   new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 
+function money(amount: number, currency: string): string {
+  const belowOneCent = amount !== 0 && Math.abs(amount) < 0.01
+  const format = (style: Intl.NumberFormatOptions) =>
+    new Intl.NumberFormat('en-GB', {
+      ...style,
+      ...(belowOneCent ? { maximumSignificantDigits: 2 } : {}),
+    }).format(amount)
+  try {
+    return format({ style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+  } catch {
+    return `${format({ maximumFractionDigits: 2 })} ${currency}`
+  }
+}
+
 const NAME_LENGTH = 48
 
 export function quoted(name: string): string {
@@ -59,8 +73,8 @@ export const COMMON_STRINGS = {
           : `${Math.floor(seconds / 3600)}h`,
     contextUsageLabel: (used: number, size?: number) =>
       size === undefined ? compactNumber(used) : `${compactNumber(used)} of ${compactNumber(size)}`,
-    costUsageLabel: (partial: boolean, amount: string, currency: string) =>
-      `${partial ? '~' : ''}${amount} ${currency}`,
+    costUsageLabel: (partial: boolean, amount: number, currency: string) =>
+      `${partial ? '~' : ''}${money(amount, currency)}`,
   },
   separators: {
     colon: ': ',

@@ -1,4 +1,5 @@
 import { Check } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { classNames } from '../../../interface/classNames'
 import { type DotState, StatusDot } from '../../../interface/feedback/StatusDot'
@@ -80,13 +81,13 @@ export function WorkerRow({
   onOpen,
 }: {
   worker: WorkerNode
-  detail?: string
+  detail?: ReactNode
   onOpen: (workerId: string) => void
 }) {
   return (
     <ListRow
       title={worker.title}
-      detail={(detail ?? workerActivity(worker)) || undefined}
+      detail={detail ?? (workerActivity(worker) || undefined)}
       leading={<WorkerMark status={worker.status} asks={workerAsks(worker)} />}
       trailing={
         <>

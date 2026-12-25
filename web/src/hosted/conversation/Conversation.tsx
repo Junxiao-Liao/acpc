@@ -12,10 +12,11 @@ import { nothingAsked } from '../../features/conversation/timeline/turnState'
 import { useStopTurn } from '../../features/conversation/useStopTurn'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
 import { Greeting } from '../../features/home/Greeting'
-import { harnessName } from '../../features/models/agentNames'
+import { type Agent, harnessName, modelName } from '../../features/models/agentNames'
 import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
 import { CloudModelMenu } from '../controls/CloudModelMenu'
+import { useChatTargets } from '../controls/useChatTargets'
 import type { Conversation as Selection } from '../types'
 import { ConversationMenu, LeaveDialog } from './ConversationMenu'
 import { HostedFooter } from './HostedFooter'
@@ -35,9 +36,10 @@ const shownEnd = (time: number | null): string | undefined =>
         minute: '2-digit',
       })
 
-function conversationFacts(selection: Selection, harness: string | undefined): Fact[] {
+function conversationFacts(selection: Selection, { harness, model, givenName }: Agent): Fact[] {
   return [
     { label: STRINGS.chat.details.harness, value: harness && harnessName(harness) },
+    { label: STRINGS.chat.details.model, value: model && modelName(model, givenName) },
     { label: STRINGS.chat.details.computer, value: selection.computer },
     { label: STRINGS.chat.details.folder, value: selection.cwd, code: true },
   ]
@@ -124,14 +126,17 @@ export default function Conversation({
     view.rows.length === 0 &&
     !view.canLoadOlder &&
     nothingAsked(turns)
-  const harness = hosted.slashState.harness ?? selection.harness
+  const chatTargets = useChatTargets(
+    selection.kind === 'cloud' ? selection.id : undefined,
+    view.sending,
+  )
+  const harness = hosted.slashState.harness ?? selection.harness ?? chatTargets.targets?.harness
   const control =
     selection.kind === 'cloud' ? (
       <CloudModelMenu
-        chatId={selection.id}
+        chatTargets={chatTargets}
         idle={!working}
         openSignal={modelSignal}
-        refreshKey={view.sending}
         onSwitch={view.switchCloudTarget}
       />
     ) : (
@@ -203,7 +208,11 @@ export default function Conversation({
           <ConversationPanel
             panel={panel}
             conversationId={selection.id}
-            facts={conversationFacts(selection, harness)}
+            facts={conversationFacts(selection, {
+              harness,
+              model: hosted.currentModel?.id ?? chatTargets.targets?.model,
+              givenName: hosted.currentModel?.name,
+            })}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
             rows={view.rows}

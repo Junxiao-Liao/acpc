@@ -57,6 +57,7 @@ export default function LocalConversation({
   const { panel } = view
   const harness = view.slashState.harness ?? session?.harness
   const model = view.liveControls.model ?? view.controlsState.controls?.current_model
+  const givenName = view.controlsState.controls?.models.find(({ id }) => id === model)?.name
   const starting =
     view.ready && view.rows.length === 0 && !view.canLoadOlder && nothingAsked(view.turns)
 
@@ -123,10 +124,7 @@ export default function LocalConversation({
             conversationId={id}
             facts={[
               { label: STRINGS.chat.details.harness, value: harness && harnessName(harness) },
-              {
-                label: STRINGS.chat.details.model,
-                value: active || model === undefined ? undefined : modelName(model),
-              },
+              { label: STRINGS.chat.details.model, value: model && modelName(model, givenName) },
               { label: STRINGS.chat.details.folder, value: session?.cwd, code: true },
             ]}
             events={view.liveEvents}

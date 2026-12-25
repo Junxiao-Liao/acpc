@@ -72,7 +72,7 @@ export function workerUsageLabel(worker: WorkerNode): string {
     parts.push(
       STRINGS.common.workers.costUsageLabel(
         worker.usage.partialCost,
-        worker.usage.costAmount.toFixed(4),
+        worker.usage.costAmount,
         worker.usage.costCurrency,
       ),
     )

@@ -1,9 +1,19 @@
-import { STRINGS } from '../../../strings'
-import type { WorkerTreeRow } from '../workers'
-import { workerUsageLabel } from '../workers'
+import { joinParts, STRINGS } from '../../../strings'
+import { type WorkerNode, type WorkerTreeRow, workerModel, workerUsageLabel } from '../workers'
 import { WorkerRow } from '../workers/WorkerRow'
 
 const INDENT_REM = 1.125
+
+function WorkerFacts({ worker }: { worker: WorkerNode }) {
+  return (
+    <>
+      {worker.failure !== undefined && <span className="block truncate">{worker.failure}</span>}
+      <span className="block truncate">
+        {joinParts([workerModel(worker), workerUsageLabel(worker)])}
+      </span>
+    </>
+  )
+}
 
 export function WorkerList({
   rows,
@@ -18,7 +28,11 @@ export function WorkerList({
       <ol>
         {rows.map(({ id, depth, worker }) => (
           <li key={id} style={{ paddingInlineStart: `${depth * INDENT_REM}rem` }}>
-            <WorkerRow worker={worker} detail={workerUsageLabel(worker)} onOpen={onOpenWorker} />
+            <WorkerRow
+              worker={worker}
+              detail={<WorkerFacts worker={worker} />}
+              onOpen={onOpenWorker}
+            />
           </li>
         ))}
       </ol>

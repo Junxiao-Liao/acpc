@@ -28,7 +28,7 @@ function costAfter(usage: Record<string, unknown>, before: string | null): strin
     return usage.cost === null ? null : before
   return STRINGS.common.workers.costUsageLabel(
     usage.partial_cost === true,
-    cost.amount.toFixed(4),
+    cost.amount,
     cost.currency,
   )
 }

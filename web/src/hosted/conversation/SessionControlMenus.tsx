@@ -17,16 +17,10 @@ export function SessionControlMenus({
 }: {
   hosted: HostedConversation
   offline: boolean
-  harness?: string
+  harness?: string | null
 }) {
   const { view } = hosted
   if (!hosted.canControlSession || view.closed) return null
-  const model =
-    hosted.optimisticModel ??
-    hosted.liveControls.model ??
-    hosted.effectiveControls?.current_model ??
-    null
-  const name = hosted.effectiveControls?.models.find(({ id }) => id === model)?.name
   return (
     <>
       {hosted.supportsMode && hosted.controlModeOptions.length > 0 && (
@@ -43,7 +37,11 @@ export function SessionControlMenus({
       )}
       <ModelMenu
         source={{ kind: 'search', harness: harness ?? '', search: view.searchModels }}
-        current={{ harness, model, givenName: name }}
+        current={{
+          harness,
+          model: hosted.currentModel?.id,
+          givenName: hosted.currentModel?.name,
+        }}
         effort={{
           current: currentEffort(hosted),
           options: hosted.controlEffortOptions,
