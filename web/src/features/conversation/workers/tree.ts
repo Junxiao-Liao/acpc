@@ -1,5 +1,5 @@
 import { joinParts, STRINGS } from '../../../strings'
-import type { WorkerStatus } from '../timeline/workerStatus'
+import { agentName } from '../../models/agentNames'
 import type { WorkerNode, WorkerTreeRow } from './types'
 import { firstLine } from './updates'
 
@@ -33,24 +33,22 @@ export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): 
   return rows
 }
 
-export function workerAttention(worker: WorkerNode): boolean {
-  return (
-    worker.status === 'failed' || worker.status === 'cancelled' || worker.approvalIds.length > 0
-  )
-}
+export const workerAttention = (worker: WorkerNode): boolean =>
+  worker.status === 'failed' || workerAsks(worker)
 
 export function workerActive(worker: WorkerNode): boolean {
   return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
-export const workerStatusLabel = (status: WorkerStatus): string => STRINGS.common.status[status]
+export const workerAsks = ({ approvalIds }: WorkerNode): boolean => approvalIds.length > 0
 
-export const workerModel = (worker: WorkerNode): string =>
-  joinParts([worker.harness, worker.model], STRINGS.common.separators.slash)
+export const workerStateLabel = (worker: WorkerNode): string =>
+  workerAsks(worker) ? STRINGS.frame.states.waiting : STRINGS.common.status[worker.status]
+
+export const workerModel = (worker: WorkerNode): string => agentName(worker) ?? ''
 
 export function workerActivity(worker: WorkerNode): string {
-  if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
-  if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
+  if (worker.atOnce !== undefined) return STRINGS.chat.workers.waitsForPlace(worker.atOnce)
   const ended = worker.status === 'failed' || worker.status === 'cancelled'
   if (ended && worker.summary !== '') return worker.summary
   const tool = worker.runningTools[worker.runningTools.length - 1]?.title

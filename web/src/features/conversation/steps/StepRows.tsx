@@ -73,7 +73,7 @@ export const ToolStepRow = memo(function ToolStepRow({
   const { folder } = useConversationContext()
   const detailed = hasStepDetail(call)
   return (
-    <li className="min-w-0">
+    <li className="min-w-0" data-step={call.id}>
       <RowButton
         icon={STEP_ICONS[stepText(call, folder).kind]}
         open={open}

@@ -13,6 +13,7 @@ type Worker = {
   model: string
   state: Record<string, unknown>
   task: string
+  runs?: { command: string; output: string }
 }
 
 const WORKERS: Worker[] = [
@@ -53,6 +54,11 @@ const WORKERS: Worker[] = [
     model: 'gpt-5.5-mini',
     state: { state: 'idle', stopReason: 'error' },
     task: 'Read the backups of November.',
+    runs: {
+      command: 'tar -tzf backups/november.tar.gz',
+      output:
+        'backups/november/station-codes.csv\ntar: Unexpected EOF in archive\ntar: Error is not recoverable: exiting now',
+    },
   },
   {
     name: 'second-look',
@@ -63,10 +69,14 @@ const WORKERS: Worker[] = [
   },
 ]
 
+const runStatus = ({ state, runs }: Worker): string =>
+  state.state === 'running' ? 'in_progress' : runs === undefined ? 'completed' : 'failed'
+
 const text = (value: string) => [{ type: 'text', text: value }]
 
 function workerSteps(root: string, worker: Worker, index: number): SampleStep[] {
   const id = `worker-${worker.name}`
+  const command = worker.runs?.command ?? 'cargo test --test import'
   const scoped = (session: string, update: Record<string, unknown>): SampleStep => ({
     kind: 'orchestration_update',
     session_id: session,
@@ -117,10 +127,17 @@ function workerSteps(root: string, worker: Worker, index: number): SampleStep[] 
           scoped(id, {
             sessionUpdate: 'tool_call',
             toolCallId: `${id}-run`,
-            title: 'cargo test --test import',
+            title: command,
             kind: 'execute',
-            rawInput: { command: 'cargo test --test import' },
-            status: worker.state.state === 'running' ? 'in_progress' : 'completed',
+            rawInput: { command },
+            status: runStatus(worker),
+            ...(worker.runs === undefined
+              ? {}
+              : {
+                  content: [
+                    { type: 'content', content: { type: 'text', text: worker.runs.output } },
+                  ],
+                }),
           }),
           scoped(id, {
             sessionUpdate: 'usage_update',

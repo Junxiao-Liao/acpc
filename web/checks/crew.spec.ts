@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
-import { openDetails, openTemporaryChat } from './support/actions'
+import { openTemporaryChat } from './support/actions'
 import { mockTemporaryChat, sessionEvent } from './support/api'
 import { openWorkerRows, workerHistory } from './support/workers'
 
@@ -68,20 +68,22 @@ test('the answer stays free of worker output, and the details show the worker tr
   const transcript = page.getByRole('list', { name: 'Transcript' })
   await expect(transcript.getByText('Lead root reply')).toBeVisible()
   await expect(transcript.getByText('worker hidden stream')).toHaveCount(0)
-  await expect(transcript.getByText('Read crew files')).toHaveCount(0)
+  await expect(transcript.getByRole('listitem').filter({ hasText: 'helper' }).last()).toContainText(
+    'Read crew files',
+  )
   await expect(transcript.getByText('Lead review')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toContainText(
     'Worker · helper',
   )
   await expect(
-    page.getByRole('button', { name: '2 workers active, 1 waiting for you' }),
+    page.getByRole('button', { name: 'Workers: 2 running, 1 waiting for you' }),
   ).toBeVisible()
 
   const rows = await openWorkerRows(page)
   await expect(rows).toHaveCount(2)
   await expect(rows.nth(0)).toContainText('planner')
   await expect(rows.nth(1)).toContainText('helper')
-  await expect(rows.nth(1)).toContainText('approval required')
+  await expect(rows.nth(1)).toContainText('Waiting for you')
   await expect(rows.nth(1)).toContainText('40 of 1k')
   await expect(rows.nth(1)).toContainText('0.2000 USD')
 
@@ -89,8 +91,7 @@ test('the answer stays free of worker output, and the details show the worker tr
   await expect(total).toContainText('100 of 1k')
   await expect(total).toContainText('0.3000 USD')
   await expect(total).not.toContainText('0.5000 USD')
-  await expect(total.getByText('Worker · helper')).toBeVisible()
-  await expect(total.getByText('0.2000 USD')).toBeVisible()
+  await expect(total).not.toContainText('helper')
 })
 
 test('a worker opens beside the conversation and its name leads to the other workers', async ({
@@ -108,8 +109,7 @@ test('a worker opens beside the conversation and its name leads to the other wor
   await expect(itsConversation.getByText('worker hidden stream')).toBeVisible()
   await expect(itsConversation.getByText('worker report complete')).toBeVisible()
   await expect(itsConversation.getByText('Read crew files')).toBeVisible()
-  await expect(helperPanel).toContainText('model-alpha')
-  await expect(helperPanel).toContainText('medium')
+  await expect(helperPanel).toContainText('Model Alpha in lh · Medium')
   await page.keyboard.press('Escape')
   await expect(helperPanel).toHaveCount(0)
   await expect(helper).toBeFocused()
@@ -147,7 +147,9 @@ test('on a phone the panel stays open from page to page and closes with the back
   expect(page.url()).toBe(address)
 })
 
-test('an unknown lead cost is not replaced by the sum of the workers', async ({ page }) => {
+test('an unknown lead cost is not replaced by the sum of the workers, who keep their own', async ({
+  page,
+}) => {
   const events = [
     sessionEvent(ROOT, 1, { kind: 'prompt_submitted', text: 'Check usage rollup.' }),
     usage(2, ROOT, 102, 0.3, { tier: 'lead' }),
@@ -158,12 +160,12 @@ test('an unknown lead cost is not replaced by the sum of the workers', async ({ 
   await mockTemporaryChat(page, ROOT, () => events)
   await openTemporaryChat(page)
 
-  const total = (await openDetails(page)).getByRole('region', { name: 'Session usage' })
+  const rows = await openWorkerRows(page)
+  const total = page.getByRole('region', { name: 'Session usage' })
   await expect(total).toContainText('105 of 1k')
-  await expect(total).not.toContainText('0.3000 USD')
-  await expect(total).not.toContainText('0.6000 USD')
-  await expect(total.getByText('Middle · planner')).toBeVisible()
-  await expect(total.getByText('0.1000 USD')).toBeVisible()
-  await expect(total.getByText('Worker · helper')).toBeVisible()
-  await expect(total.getByText('0.2000 USD')).toBeVisible()
+  await expect(total).not.toContainText('USD')
+  await expect(rows.nth(0)).toContainText('planner')
+  await expect(rows.nth(0)).toContainText('0.1000 USD')
+  await expect(rows.nth(1)).toContainText('helper')
+  await expect(rows.nth(1)).toContainText('0.2000 USD')
 })

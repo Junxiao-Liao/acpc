@@ -16,7 +16,7 @@ export type WorkerNode = {
   title: string
   status: WorkerStatus
   stopReason?: string
-  awaitedSlot?: string
+  atOnce?: number
   task: string
   summary: string
   said?: { id: string; text: string }

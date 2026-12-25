@@ -52,7 +52,6 @@ export const COMMON_STRINGS = {
       `${partial ? '~' : ''}${amount} ${currency}`,
   },
   separators: {
-    slash: ' / ',
     colon: ': ',
     dot: ' · ',
   },

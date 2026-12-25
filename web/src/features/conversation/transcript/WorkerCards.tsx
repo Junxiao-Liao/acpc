@@ -48,7 +48,7 @@ export const WorkerCards = memo(function WorkerCards({ rows }: WorkerRows) {
   return (
     <section
       aria-label={STRINGS.chat.crew.title}
-      className="rounded-card border border-border bg-surface p-1.5"
+      className="@container rounded-card border border-border bg-surface p-1.5"
     >
       <ol>
         {shown.map((row) => (

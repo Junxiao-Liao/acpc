@@ -11,7 +11,7 @@ import {
   applyText,
   applyTool,
   applyUsage,
-  awaitedSlot,
+  awaitedLimit,
   emptyWorker,
   firstLine,
   metadata,
@@ -125,7 +125,7 @@ function applySubagentUpdate(worker: WorkerNode, update: Fields, at: number | un
   const { status, stopReason } = workerStatusIn(update)
   worker.stopReason = stopReason
   worker.status = status
-  worker.awaitedSlot = worker.status === 'queued' ? awaitedSlot(state) : undefined
+  worker.atOnce = worker.status === 'queued' ? awaitedLimit(state) : undefined
   if (isTerminalStatus(previous) && !isTerminalStatus(worker.status)) openTurn(worker)
   if (worker.status === 'running' || worker.status === 'waiting') startTurn(worker, at)
   if (isTerminalStatus(worker.status)) {

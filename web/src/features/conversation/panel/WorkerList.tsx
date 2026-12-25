@@ -1,6 +1,6 @@
-import { joinParts, STRINGS } from '../../../strings'
+import { STRINGS } from '../../../strings'
 import type { WorkerTreeRow } from '../workers'
-import { workerActivity, workerModel, workerUsageLabel } from '../workers'
+import { workerUsageLabel } from '../workers'
 import { WorkerRow } from '../workers/WorkerRow'
 
 const INDENT_REM = 1.125
@@ -18,15 +18,7 @@ export function WorkerList({
       <ol>
         {rows.map(({ id, depth, worker }) => (
           <li key={id} style={{ paddingInlineStart: `${depth * INDENT_REM}rem` }}>
-            <WorkerRow
-              worker={worker}
-              detail={joinParts([
-                workerActivity(worker),
-                workerModel(worker),
-                workerUsageLabel(worker),
-              ])}
-              onOpen={onOpenWorker}
-            />
+            <WorkerRow worker={worker} detail={workerUsageLabel(worker)} onOpen={onOpenWorker} />
           </li>
         ))}
       </ol>

@@ -4,16 +4,17 @@ import { classNames } from '../../../interface/classNames'
 import { type DotState, StatusDot } from '../../../interface/feedback/StatusDot'
 import { Icon } from '../../../interface/Icon'
 import { ListRow } from '../../../interface/layout/ListRow'
-import { joinParts } from '../../../strings'
+import { joinParts, STRINGS } from '../../../strings'
 import { useClock } from '../panel/useClock'
 import type { WorkerStatus } from '../timeline/workerStatus'
 import {
   type WorkerNode,
   workerActive,
   workerActivity,
+  workerAsks,
   workerElapsedLabel,
   workerModel,
-  workerStatusLabel,
+  workerStateLabel,
 } from '.'
 
 const DOTS: Record<Exclude<WorkerStatus, 'done'>, DotState> = {
@@ -38,24 +39,19 @@ export function WorkerMark({ status, asks = false }: { status: WorkerStatus; ask
   )
 }
 
-const STATE_COLUMN = 'shrink-0 text-right md:min-w-28'
+const STATE_COLUMN = 'shrink-0 text-right @xl:min-w-28'
 
-function WorkerState({ status, elapsed = '' }: { status: WorkerStatus; elapsed?: string }) {
-  return (
-    <span
-      className={classNames(
-        'text-meta tabular-nums',
-        status === 'failed' ? 'text-danger' : 'text-text-tertiary',
-      )}
-    >
-      {joinParts([workerStatusLabel(status), elapsed], ' ')}
-    </span>
-  )
-}
+const stateStyle = (status: WorkerStatus, asks: boolean): string =>
+  asks ? 'font-medium text-warning' : status === 'failed' ? 'text-danger' : 'text-text-tertiary'
 
 export function ElapsedState({ worker }: { worker: WorkerNode }) {
   const now = useClock(workerActive(worker))
-  return <WorkerState status={worker.status} elapsed={workerElapsedLabel(worker, now)} />
+  const asks = workerAsks(worker)
+  return (
+    <span className={classNames('text-meta tabular-nums', stateStyle(worker.status, asks))}>
+      {joinParts([workerStateLabel(worker), !asks && workerElapsedLabel(worker, now)], ' ')}
+    </span>
+  )
 }
 
 export function WorkerWithoutConversation({
@@ -70,7 +66,9 @@ export function WorkerWithoutConversation({
       <WorkerMark status={status} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span className={STATE_COLUMN}>
-        <WorkerState status={status} />
+        <span className={classNames('text-meta', stateStyle(status, false))}>
+          {STRINGS.common.status[status]}
+        </span>
       </span>
     </div>
   )
@@ -88,12 +86,12 @@ export function WorkerRow({
   return (
     <ListRow
       title={worker.title}
-      detail={detail ?? workerActivity(worker)}
-      leading={<WorkerMark status={worker.status} asks={worker.approvalIds.length > 0} />}
+      detail={(detail ?? workerActivity(worker)) || undefined}
+      leading={<WorkerMark status={worker.status} asks={workerAsks(worker)} />}
       trailing={
         <>
           {detail === undefined && (
-            <span className="max-w-2/5 truncate text-meta text-text-tertiary max-md:hidden">
+            <span className="max-w-2/5 truncate text-meta text-text-tertiary @max-xl:hidden">
               {workerModel(worker)}
             </span>
           )}

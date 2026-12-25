@@ -3,12 +3,55 @@ import { PanelRight, Users } from 'lucide-react'
 import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
 import { StatusDot } from '../../interface/feedback/StatusDot'
-import { STRINGS } from '../../strings'
+import { joinParts, STRINGS } from '../../strings'
 import type { SessionChanges } from './changes/sessionChanges'
 import type { ConversationPanelState } from './panel/useConversationPanel'
 import { LineCounts } from './steps/LineCounts'
-import type { WorkerTreeRow } from './workers'
-import { workerActive, workerAttention } from './workers'
+import type { WorkerNode, WorkerTreeRow } from './workers'
+import { workerActive, workerAsks } from './workers'
+
+const TEXT = STRINGS.chat.crew
+
+function WorkersButton({
+  workerRows,
+  onOpen,
+}: {
+  workerRows: readonly WorkerTreeRow[]
+  onOpen: () => void
+}) {
+  const count = (holds: (worker: WorkerNode) => boolean) =>
+    workerRows.filter(({ worker }) => holds(worker)).length
+  const running = count(({ status }) => status === 'running')
+  const waiting = count(workerAsks)
+  const failed = count(({ status }) => status === 'failed')
+  if (count(workerActive) + waiting + failed === 0) return null
+  const state = waiting > 0 ? 'waiting' : failed > 0 ? 'failed' : 'working'
+  return (
+    <Button
+      variant="ghost"
+      size="small"
+      icon={Users}
+      aria-label={joinParts(
+        [
+          TEXT.title,
+          joinParts(
+            [
+              running > 0 && TEXT.running(running),
+              waiting > 0 && TEXT.waiting(waiting),
+              failed > 0 && TEXT.failed(failed),
+            ],
+            ', ',
+          ),
+        ],
+        STRINGS.common.separators.colon,
+      )}
+      onClick={onOpen}
+    >
+      {running > 0 && running}
+      <StatusDot state={state} />
+    </Button>
+  )
+}
 
 export function ConversationActions({
   panel,
@@ -20,22 +63,9 @@ export function ConversationActions({
   changes: SessionChanges
 }) {
   const { added, removed } = changes
-  const active = workerRows.filter(({ worker }) => workerActive(worker)).length
-  const waiting = workerRows.filter(({ worker }) => workerAttention(worker)).length
   return (
     <>
-      {active + waiting > 0 && (
-        <Button
-          variant="ghost"
-          size="small"
-          icon={Users}
-          aria-label={STRINGS.chat.crew.activeSummary(active, waiting)}
-          onClick={panel.toggleDetails}
-        >
-          {Math.max(active, waiting)}
-          <StatusDot state={waiting > 0 ? 'waiting' : 'working'} />
-        </Button>
-      )}
+      <WorkersButton workerRows={workerRows} onOpen={panel.toggleDetails} />
       {added + removed > 0 && (
         <Button
           variant="ghost"

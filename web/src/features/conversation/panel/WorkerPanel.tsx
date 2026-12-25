@@ -6,13 +6,14 @@ import { Icon } from '../../../interface/Icon'
 import { MenuItem, MenuSeparator } from '../../../interface/overlays/Menu'
 import { joinParts, STRINGS } from '../../../strings'
 import { PanelPage } from '../../frame/SidePanel'
+import { agentInHarness, effortName } from '../../models/agentNames'
 import { useConversationContext } from '../ConversationContext'
 import { shortPath } from '../steps/callDetails'
 import { createWorkerConversation } from '../timeline/workerConversation'
 import { Transcript } from '../transcript/Transcript'
 import type { SessionEvent } from '../types'
 import type { WorkerNode, WorkerTreeRow } from '../workers'
-import { workerActive, workerModel, workerStatusLabel, workerUsageLabel } from '../workers'
+import { workerActive, workerAsks, workerStateLabel, workerUsageLabel } from '../workers'
 import { ElapsedState, WorkerMark } from '../workers/WorkerRow'
 import { WorkerEnd } from './WorkerEnd'
 
@@ -34,9 +35,9 @@ function WorkerMenu({
       {rows.map(({ id, worker: other }) => (
         <MenuItem
           key={id}
-          leading={<WorkerMark status={other.status} asks={other.approvalIds.length > 0} />}
+          leading={<WorkerMark status={other.status} asks={workerAsks(other)} />}
           current={id === worker.id}
-          detail={workerStatusLabel(other.status)}
+          detail={workerStateLabel(other)}
           onSelect={() => onOpenWorker(id)}
         >
           {other.title}
@@ -70,6 +71,7 @@ export function WorkerPanel({
     () => createWorkerConversation(rootId, worker.id),
     [rootId, worker.id],
   )
+  const rows = conversation(events)
   const ownFolder =
     worker.cwd === undefined || worker.cwd === folder ? '' : shortPath(worker.cwd, folder)
   return (
@@ -86,7 +88,7 @@ export function WorkerPanel({
       detail={<ElapsedState worker={worker} />}
       onClose={onClose}
     >
-      {worker.approvalIds.length > 0 && (
+      {workerAsks(worker) && (
         <div className="flex items-center gap-2.5 bg-warning-soft py-2 pr-2 pl-4 text-warning">
           <Icon icon={ShieldAlert} />
           <p className="min-w-0 flex-1 font-medium">{TEXT.waitsForYou}</p>
@@ -97,15 +99,20 @@ export function WorkerPanel({
       )}
       <div className="flex flex-col gap-4 px-4 py-5">
         <p className="text-meta text-text-tertiary wrap-anywhere">
-          {joinParts([workerModel(worker), worker.effort, workerUsageLabel(worker), ownFolder])}
+          {joinParts([
+            agentInHarness(worker),
+            worker.effort === undefined ? undefined : effortName(worker.effort),
+            workerUsageLabel(worker),
+            ownFolder,
+          ])}
         </p>
         <Transcript
           label={TEXT.conversation}
           asker={TEXT.task}
-          rows={conversation(events)}
+          rows={rows}
           active={worker.status === 'running'}
         />
-        <WorkerEnd worker={worker} active={workerActive(worker)} />
+        <WorkerEnd worker={worker} rows={rows} active={workerActive(worker)} />
       </div>
     </PanelPage>
   )

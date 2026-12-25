@@ -32,7 +32,7 @@ function heldStream(events: ReturnType<typeof sessionEvent>[]) {
   }
 }
 
-test('worker rows tell how each worker ended and keep the reason of a failure', async ({
+test('worker rows tell how each worker ended, and a failure leads to its failed step', async ({
   page,
 }) => {
   const initial = [
@@ -53,15 +53,26 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
       title: 'Read gamma files',
       status: 'in_progress',
     }),
-    message(8, ROOT, 'alpha-worker', ROOT, 'alpha failure details'),
-    worker(9, 'alpha-worker', 'alpha', 1, ended('error')),
-    worker(10, 'beta-worker', 'beta', 2, ended('cancelled')),
-    update(11, 'gamma-worker', {
+    update(8, 'alpha-worker', {
+      sessionUpdate: 'tool_call',
+      toolCallId: 'alpha-tool',
+      title: 'tar -tf alpha.tar',
+      kind: 'execute',
+      rawInput: { command: 'tar -tf alpha.tar' },
+      status: 'failed',
+      content: [
+        { type: 'content', content: { type: 'text', text: 'first line\nunexpected end of file' } },
+      ],
+    }),
+    message(9, ROOT, 'alpha-worker', ROOT, 'alpha failure details'),
+    worker(10, 'alpha-worker', 'alpha', 1, ended('error')),
+    worker(11, 'beta-worker', 'beta', 2, ended('cancelled')),
+    update(12, 'gamma-worker', {
       sessionUpdate: 'tool_call_update',
       toolCallId: 'gamma-tool',
       status: 'completed',
     }),
-    worker(12, 'gamma-worker', 'gamma', 3, ended('end_turn')),
+    worker(13, 'gamma-worker', 'gamma', 3, ended('end_turn')),
   ]
   const held = heldStream(followup)
   await mockTemporaryChat(page, ROOT, () => initial, held.stream)
@@ -70,13 +81,13 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
   const rows = await openWorkerRows(page)
   await expect(rows.nth(0)).toContainText('Running')
   await expect(rows.nth(1)).toContainText('Queued')
-  await expect(rows.nth(1)).toContainText('codex · 1 at once')
   await expect(rows.nth(1)).not.toContainText(/\d+[smh]$/)
   const anchors = page
     .getByRole('list', { name: 'Transcript' })
     .getByRole('region', { name: 'Workers' })
     .getByRole('listitem')
-  await expect(anchors.nth(1)).toContainText('Queued')
+  await expect(anchors.nth(1)).toContainText('Waiting for a free place · 1 at once')
+  await expect(page.getByRole('button', { name: 'Workers: 2 running', exact: true })).toBeVisible()
   await page.setViewportSize(PHONE)
   const row = await rows.nth(1).boundingBox()
   expect((row?.x ?? PHONE.width) + (row?.width ?? 0)).toBeLessThanOrEqual(PHONE.width)
@@ -85,23 +96,25 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
   held.release()
   await expect(rows.nth(0)).toContainText('alpha')
   await expect(rows.nth(0)).toContainText('Failed')
-  await expect(rows.nth(0)).toContainText('alpha failure details')
   await expect(rows.nth(1)).toContainText('beta')
   await expect(rows.nth(1)).toContainText('Cancelled')
   await expect(rows.nth(2)).toContainText('gamma')
   await expect(rows.nth(2)).toContainText('Done')
-  await expect(rows.nth(2)).toContainText('Inspect gamma.')
-  await expect(rows.nth(2)).not.toContainText('Read gamma files')
-  await expect(
-    page.getByRole('button', { name: '0 workers active, 2 waiting for you' }),
-  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Workers: 1 failed', exact: true })).toBeVisible()
 
   await expect(anchors.nth(0)).toContainText('alpha')
   await expect(anchors.nth(1)).toContainText('beta')
+  await expect(anchors.nth(2)).toContainText('Inspect gamma.')
+  await expect(anchors.nth(2)).not.toContainText('Read gamma files')
   await anchors.first().click()
   const alpha = page.getByLabel('Worker alpha')
   await expect(alpha).toContainText('Failed')
   await expect(alpha).toContainText('alpha failure details')
+  await expect(alpha.getByRole('alert')).toContainText('unexpected end of file')
+  await alpha.getByRole('button', { name: 'Show the failed step' }).click()
+  const failedStep = alpha.getByRole('button', { name: /tar -tf alpha.tar/ })
+  await expect(failedStep).toBeFocused()
+  await expect(failedStep).toHaveAttribute('aria-expanded', 'true')
   await alpha.getByRole('button', { name: 'Close' }).click()
   await expect(alpha).toHaveCount(0)
   await anchors.nth(2).click()

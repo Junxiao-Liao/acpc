@@ -1,7 +1,8 @@
 import { STRINGS } from '../../../strings'
+import { shownTool } from '../steps/toolNames'
 import { settled, toolStatus } from '../timeline/toolCall'
 import { messageText, planOf } from '../timeline/updateText'
-import { type Fields, firstText, identifier, record } from '../timeline/values'
+import { type Fields, firstNumber, firstText, identifier, record } from '../timeline/values'
 import type { WorkerNode } from './types'
 
 const MAX_SAID_CHARS = 2048
@@ -11,14 +12,8 @@ export const firstLine = (text: string, length = 160): string => {
   return [...line.trim()].slice(0, length).join('')
 }
 
-export function awaitedSlot(state: Fields | null): string | undefined {
-  const limit = record(state?.limit)
-  const harness = identifier(limit?.harnessId)
-  if (harness === null || typeof limit?.maxConcurrent !== 'number') return undefined
-  const model = identifier(limit.modelId)
-  const agents = model === null ? harness : STRINGS.chat.workers.actor(harness, model)
-  return STRINGS.chat.workers.awaitsSlot(agents, limit.maxConcurrent)
-}
+export const awaitedLimit = (state: Fields | null): number | undefined =>
+  firstNumber(record(state?.limit)?.maxConcurrent)
 
 export function emptyWorker(id: string, seq: number): WorkerNode {
   return {
@@ -66,7 +61,7 @@ export function applyTool(worker: WorkerNode, update: Fields) {
     (named && settled(toolStatus(update.status)))
   const title =
     firstText(update.title, update.name) ?? known?.title ?? STRINGS.chat.workers.toolCall
-  worker.runningTools = over ? others : [...others, { id, title }]
+  worker.runningTools = over ? others : [...others, { id, title: shownTool(title) }]
 }
 
 export function applyText(worker: WorkerNode, update: Fields) {

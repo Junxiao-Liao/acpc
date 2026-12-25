@@ -2,104 +2,44 @@ import { STRINGS } from '../../../strings'
 import { record } from '../timeline/values'
 import type { SessionEvent } from '../types'
 
-type UsageCost = { amount: number; currency: string }
-type ScopeUsage = {
-  scope: string
-  root: boolean
-  context?: { used: number; size?: number }
-  cost?: UsageCost
-  partialCost: boolean
-  tier: string
-  workerName?: string
-  spawnSeq: number
-}
-type SessionUsage = {
-  context: { used: number; size?: number } | null
-  cost: string | null
-  shares: { label: string; cost: string }[]
+type SessionUsage = { context: { used: number; size?: number } | null; cost: string | null }
+
+const UNKNOWN: SessionUsage = { context: null, cost: null }
+
+function usageOf(
+  { kind, session_id, update }: SessionEvent,
+  logicalId: string,
+): Record<string, unknown> | undefined {
+  if (kind !== 'agent_update' && kind !== 'orchestration_update') return undefined
+  const scope = typeof session_id === 'string' && session_id !== '' ? session_id : logicalId
+  const usage = scope === logicalId ? record(update) : null
+  return usage?.sessionUpdate === 'usage_update' ? usage : undefined
 }
 
-function costLabel(cost: UsageCost, partial: boolean): string {
-  return STRINGS.common.workers.costUsageLabel(partial, cost.amount.toFixed(4), cost.currency)
+function contextAfter({ used, size }: Record<string, unknown>, before: SessionUsage['context']) {
+  if (typeof used !== 'number') return before
+  return { used, size: typeof size === 'number' ? size : undefined }
 }
 
-function tierRank(tier: string): number {
-  if (tier === 'lead') return 0
-  if (tier === 'middle') return 1
-  if (tier === 'worker') return 2
-  return 3
+function costAfter(usage: Record<string, unknown>, before: string | null): string | null {
+  if (!Object.hasOwn(usage, 'cost')) return before
+  const cost = record(usage.cost)
+  if (typeof cost?.amount !== 'number' || typeof cost.currency !== 'string')
+    return usage.cost === null ? null : before
+  return STRINGS.common.workers.costUsageLabel(
+    usage.partial_cost === true,
+    cost.amount.toFixed(4),
+    cost.currency,
+  )
 }
 
-function applyUsageEvent(scopes: Map<string, ScopeUsage>, event: SessionEvent, logicalId?: string) {
-  if (event.kind !== 'agent_update' && event.kind !== 'orchestration_update') return
-  const update = record(event.update)
-  if (update?.sessionUpdate !== 'usage_update') return
-  const rootScope = logicalId ?? event.logical_session_id
-  const scope =
-    typeof event.session_id === 'string' && event.session_id !== '' ? event.session_id : rootScope
-  const current = scopes.get(scope) ?? {
-    scope,
-    root: scope === rootScope,
-    partialCost: false,
-    tier: scope === rootScope ? 'lead' : 'worker',
-    spawnSeq: 0,
-  }
-  applyContextUsage(current, update)
-  applyCostUsage(current, update)
-  current.partialCost = update.partial_cost === true
-  if (typeof update.tier === 'string' && update.tier !== '') current.tier = update.tier
-  if (typeof update.worker_name === 'string' && update.worker_name !== '')
-    current.workerName = update.worker_name
-  if (typeof update.spawn_seq === 'number') current.spawnSeq = update.spawn_seq
-  scopes.set(scope, current)
-}
-
-function applyContextUsage(current: ScopeUsage, update: Record<string, unknown>) {
-  if (typeof update.used !== 'number') return
-  current.context = {
-    used: update.used,
-    size: typeof update.size === 'number' ? update.size : undefined,
-  }
-}
-
-function applyCostUsage(current: ScopeUsage, update: Record<string, unknown>) {
-  if (!Object.hasOwn(update, 'cost')) return
-  if (update.cost === null) {
-    current.cost = undefined
-    return
-  }
-  const cost = record(update.cost)
-  if (typeof cost?.amount === 'number' && typeof cost.currency === 'string') {
-    current.cost = { amount: cost.amount, currency: cost.currency }
-  }
-}
-
-function scopeLabel(scope: ScopeUsage): string {
-  const tier = STRINGS.chat.usage.tierLabel(scope.tier)
-  return scope.workerName !== undefined && scope.tier !== 'lead'
-    ? STRINGS.chat.usage.workerScopeLabel(tier, scope.workerName)
-    : tier
-}
-
-export function projectUsage(events: readonly SessionEvent[], logicalId?: string): SessionUsage {
-  const scopes = new Map<string, ScopeUsage>()
-  for (const event of events) applyUsageEvent(scopes, event, logicalId)
-  const root = [...scopes.values()].find((scope) => scope.root)
-  const shares = [...scopes.values()]
-    .sort(
-      (a, b) =>
-        tierRank(a.tier) - tierRank(b.tier) ||
-        a.spawnSeq - b.spawnSeq ||
-        a.scope.localeCompare(b.scope),
-    )
-    .flatMap((scope) =>
-      scope.cost === undefined
-        ? []
-        : [{ label: scopeLabel(scope), cost: costLabel(scope.cost, scope.partialCost) }],
-    )
-  return {
-    context: root?.context ?? null,
-    cost: root?.cost === undefined ? null : costLabel(root.cost, root.partialCost),
-    shares: shares.length > 1 ? shares : [],
-  }
-}
+export const projectUsage = (events: readonly SessionEvent[], logicalId: string): SessionUsage =>
+  events.reduce((known, event) => {
+    const usage = usageOf(event, logicalId)
+    return usage === undefined
+      ? known
+      : {
+          context: contextAfter(usage, known.context),
+          cost: costAfter(usage, known.cost),
+        }
+  }, UNKNOWN)

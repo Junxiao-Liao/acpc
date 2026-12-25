@@ -2,10 +2,11 @@ export { createWorkerProjector } from './projection'
 export {
   workerActive,
   workerActivity,
+  workerAsks,
   workerAttention,
   workerElapsedLabel,
   workerModel,
-  workerStatusLabel,
+  workerStateLabel,
   workerTreeRows,
   workerUsageLabel,
 } from './tree'

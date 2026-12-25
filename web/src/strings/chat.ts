@@ -4,8 +4,9 @@ export const CHAT_STRINGS = {
   crew: {
     label: 'Workers of this conversation',
     title: 'Workers',
-    activeSummary: (active: number, waiting: number) =>
-      `${active} ${pluralize(active, 'worker')} active${waiting > 0 ? `, ${waiting} waiting for you` : ''}`,
+    running: (count: number) => `${count} running`,
+    waiting: (count: number) => `${count} waiting for you`,
+    failed: (count: number) => `${count} failed`,
   },
   changes: {
     title: 'Changes',
@@ -94,15 +95,13 @@ export const CHAT_STRINGS = {
     waitsForYou: 'Waiting for your approval',
     showRequest: 'Show',
     failed: 'This worker failed',
+    showFailedStep: 'Show the failed step',
     stopped: 'Stopped',
-    waitsForRoom: (agents: string) => `Waiting for a free place: ${agents}`,
     waits: 'Waiting to start',
   },
   workers: {
-    approvalRequired: 'approval required',
     toolCall: 'Tool call',
-    actor: (harness: string, model: string) => `${harness} / ${model}`,
-    awaitsSlot: (agents: string, max: number) => `${agents} · ${max} at once`,
+    waitsForPlace: (atOnce: number) => `Waiting for a free place · ${atOnce} at once`,
     permissionTier: (tier: string) =>
       tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : '',
     permissionOriginSuffix: (part: string) => ` · ${part}`,
@@ -266,8 +265,5 @@ export const CHAT_STRINGS = {
     sessionUsage: 'Session usage',
     context: 'Context',
     cost: 'Cost',
-    tierLabel: (tier: string) =>
-      tier === 'lead' ? 'Lead' : tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier,
-    workerScopeLabel: (tier: string, workerName: string) => `${tier} · ${workerName}`,
   },
 } as const
