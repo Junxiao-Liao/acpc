@@ -46,6 +46,11 @@ pub(crate) async fn delegate_subagents(
                 .to_owned(),
         );
     }
+    active
+        .config
+        .slots
+        .read_saved_limits(&active.config.store)
+        .await;
     let mut prepared = Vec::with_capacity(tasks.len());
     let mut resume_handles = HashSet::new();
     for item in tasks {

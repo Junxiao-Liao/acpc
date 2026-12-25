@@ -1,12 +1,15 @@
 use std::sync::Arc;
+use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::CountedAgent;
 use super::queue::{QueuePlace, TurnQueue};
 use crate::local_events::LocalEventStore;
 use crate::registry::ConcurrencyLimit;
+
+const SAVED_LIMITS_CHECK: Duration = Duration::from_secs(2);
 
 enum SlotMessage {
     Enter {
@@ -89,10 +92,12 @@ impl AgentSlots {
     pub(crate) fn start(store: LocalEventStore) -> Self {
         let (messages, received) = mpsc::unbounded_channel();
         let stop = CancellationToken::new();
-        tokio::spawn(serve_slots(messages.downgrade(), received));
+        let (agents_present, watched_agents) = watch::channel(false);
+        tokio::spawn(serve_slots(messages.downgrade(), received, agents_present));
         tokio::spawn(follow_saved_limits(
             store,
             messages.downgrade(),
+            watched_agents,
             stop.clone(),
         ));
         Self {
@@ -101,8 +106,10 @@ impl AgentSlots {
         }
     }
 
-    pub(crate) fn set_limits(&self, limits: Vec<ConcurrencyLimit>) {
-        let _ = self.messages.send(SlotMessage::SetLimits(limits));
+    pub(crate) async fn read_saved_limits(&self, store: &LocalEventStore) {
+        if let Ok(limits) = store.concurrency_limits().await {
+            let _ = self.messages.send(SlotMessage::SetLimits(limits));
+        }
     }
 
     pub(crate) async fn enter(
@@ -124,6 +131,7 @@ impl AgentSlots {
 async fn serve_slots(
     messages: mpsc::WeakUnboundedSender<SlotMessage>,
     mut received: mpsc::UnboundedReceiver<SlotMessage>,
+    agents_present: watch::Sender<bool>,
 ) {
     let mut queue = TurnQueue::default();
     while let Some(message) = received.recv().await {
@@ -148,12 +156,15 @@ async fn serve_slots(
                 let _ = reply.send(agents.iter().map(|agent| queue.free_slots(agent)).collect());
             }
         }
+        let present = !queue.is_empty();
+        agents_present.send_if_modified(|known| std::mem::replace(known, present) != present);
     }
 }
 
 async fn follow_saved_limits(
     store: LocalEventStore,
     messages: mpsc::WeakUnboundedSender<SlotMessage>,
+    mut agents_present: watch::Receiver<bool>,
     stop: CancellationToken,
 ) {
     let mut changes = store.watch();
@@ -161,11 +172,20 @@ async fn follow_saved_limits(
         tokio::select! {
             _ = stop.cancelled() => return,
             changed = changes.changed() => if changed.is_err() { return },
+            present = next_check(&mut agents_present) => if present.is_err() { return },
         }
-        if let Ok(settings) = store.load_settings().await
+        if let Ok(limits) = store.concurrency_limits().await
             && let Some(messages) = messages.upgrade()
         {
-            let _ = messages.send(SlotMessage::SetLimits(settings.concurrency_limits));
+            let _ = messages.send(SlotMessage::SetLimits(limits));
         }
     }
+}
+
+async fn next_check(
+    agents_present: &mut watch::Receiver<bool>,
+) -> Result<(), watch::error::RecvError> {
+    agents_present.wait_for(|present| *present).await?;
+    tokio::time::sleep(SAVED_LIMITS_CHECK).await;
+    Ok(())
 }

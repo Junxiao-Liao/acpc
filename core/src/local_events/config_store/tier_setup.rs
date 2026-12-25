@@ -35,6 +35,11 @@ impl LocalEventStore {
         tier_setup_of(&mut db, &settings).await
     }
 
+    pub(crate) async fn concurrency_limits(&self) -> anyhow::Result<Vec<ConcurrencyLimit>> {
+        let mut db = self.db();
+        load_concurrency_limits(&mut db).await
+    }
+
     pub async fn save_tier_setup(
         &self,
         setup: TierSetup,

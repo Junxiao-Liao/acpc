@@ -17,13 +17,12 @@ impl OrchestrationSession {
             .slots
             .get_or_insert_with(|| AgentSlots::start(config.store.clone()))
             .clone();
-        let settings = config.store.load_settings().await.ok();
-        if let Some(settings) = &settings {
-            slots.set_limits(settings.concurrency_limits.clone());
-        }
-        let delegation_timeout_secs = settings
+        let delegation_timeout_secs = config
+            .store
+            .load_settings()
+            .await
             .map_or_else(
-                crate::registry::default_delegation_timeout_secs,
+                |_| crate::registry::default_delegation_timeout_secs(),
                 |settings| settings.delegation_timeout_secs,
             )
             .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);

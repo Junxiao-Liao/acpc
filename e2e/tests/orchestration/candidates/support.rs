@@ -207,3 +207,18 @@ pub async fn auto_mode_session(world: &AcpcWorld) -> anyhow::Result<CliSession> 
     session.send_line(ROOT).await?;
     Ok(session)
 }
+
+pub fn meet(world: &AcpcWorld, own: &str, other: &str) -> PromptScript {
+    script(vec![
+        Step::WriteFile {
+            path: world.path(own).display().to_string(),
+            content: "here".into(),
+        },
+        Step::WaitFile {
+            path: world.path(other).display().to_string(),
+            timeout_ms: Some(10_000),
+        },
+        text("answered"),
+        finish(),
+    ])
+}

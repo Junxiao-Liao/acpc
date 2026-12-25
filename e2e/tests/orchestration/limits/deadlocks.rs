@@ -12,7 +12,7 @@ use acpc_e2e::orchestration_support::{
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
-    FINAL, auto_mode_session, candidate, delegate, join_and_finish, limit, save_candidates,
+    FINAL, auto_mode_session, candidate, delegate, join_and_finish, limit, meet, save_candidates,
     save_limits, script,
 };
 
@@ -376,21 +376,6 @@ async fn an_agent_cancelled_while_it_waits_to_go_on_keeps_no_slot() -> anyhow::R
     assert!(session.wait_exit(10).await?.success());
     assert_logs_clean(&[lead_log, worker_log]);
     Ok(())
-}
-
-fn meet(world: &AcpcWorld, own: &str, other: &str) -> PromptScript {
-    script(vec![
-        Step::WriteFile {
-            path: world.path(own).display().to_string(),
-            content: "here".into(),
-        },
-        Step::WaitFile {
-            path: world.path(other).display().to_string(),
-            timeout_ms: Some(10_000),
-        },
-        text("answered"),
-        finish(),
-    ])
 }
 
 #[tokio::test]

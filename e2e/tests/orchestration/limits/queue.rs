@@ -5,10 +5,11 @@ use acpc_e2e::fake_acp_spec::{FakeVersion, McpCallStep, Step, VarExtraction, fin
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, role_paths, wait_until_workers_reported,
 };
+use acpc_e2e::process::wait_for_path;
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
-    FINAL, LARGE, SMALL, candidate, delegate, join_and_finish, limit, offered_workers,
+    FINAL, LARGE, SMALL, candidate, delegate, join_and_finish, limit, meet, offered_workers,
     refused_delegate, row, run_lead, save_candidates, save_limits, script, seed_answering_workers,
 };
 
@@ -254,5 +255,67 @@ async fn a_queued_agent_can_be_cancelled_before_it_starts() -> anyhow::Result<()
         .filter(|row| row["kind"] == "session_new")
         .count();
     assert_eq!(started, 1, "the cancelled agent was started");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_limit_saved_by_another_process_lets_a_queued_agent_start() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    let labels = ["alpha", "beta"].map(|label| (label, "worker"));
+    lead.prompts = vec![
+        script(vec![
+            delegate(tasks(&labels), "delegated"),
+            Step::WaitFile {
+                path: world.path("both").display().to_string(),
+                timeout_ms: Some(20_000),
+            },
+            finish(),
+        ]),
+        join_and_finish(),
+    ];
+    let (mut worker, worker_log, _) =
+        orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    worker.prompts_by_task = [
+        (
+            "alpha task".to_owned(),
+            vec![meet(&world, "alpha-here", "beta-here")],
+        ),
+        (
+            "beta task".to_owned(),
+            vec![meet(&world, "beta-here", "alpha-here")],
+        ),
+    ]
+    .into();
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
+    save_limits(&world, vec![limit("worker", None, 1)]).await?;
+
+    let raise_limit = async {
+        wait_for_path(&world.path("alpha-here"), 20).await?;
+        let raised = world
+            .run(&["fusion", "set", "--limit", "harness=worker,max=2"], 15)
+            .await;
+        assert!(raised.success(), "{}", raised.stderr);
+        wait_for_path(&world.path("beta-here"), 10).await?;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        std::fs::write(world.path("both"), "here")?;
+        anyhow::Ok(())
+    };
+    let (completed, raised) = tokio::join!(run_lead(&world), raise_limit);
+    raised?;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, FINAL);
+    assert_logs_clean(&[lead_log, worker_log]);
+    let rows = read_jsonl(&lead_records);
+    assert_eq!(
+        states(row(&rows, "delegated")),
+        named(&[("alpha", "starting"), ("beta", "queued")])
+    );
+    for outcome in row(&rows, "join")["outcomes"].as_array().expect("outcomes") {
+        assert_eq!(outcome["status"], "done", "{outcome}");
+    }
     Ok(())
 }

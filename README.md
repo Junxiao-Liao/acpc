@@ -130,7 +130,7 @@ acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
   --limit harness=codex,max=2
 ```
 
-A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count.
+A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count. A changed limit reaches running sessions within a few seconds, also when another window or `acpc fusion set` saved it.
 
 Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
 

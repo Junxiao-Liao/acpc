@@ -68,6 +68,10 @@ impl TurnQueue {
         self.start_waiting_turns();
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.turns.is_empty()
+    }
+
     pub(super) fn set_limits(&mut self, limits: Vec<ConcurrencyLimit>) {
         self.limits = limits;
         self.start_waiting_turns();
