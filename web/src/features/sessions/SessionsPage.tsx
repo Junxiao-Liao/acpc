@@ -44,7 +44,7 @@ export function SessionsPage({
   )
   const connect: ReactNode = connectCommand !== undefined && (
     <div className="mt-4 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-text-secondary">
-      <span>{STRINGS.sessions.connect}</span>
+      <span className="text-center text-balance">{STRINGS.sessions.connect}</span>
       <span className="inline-flex items-center gap-1 rounded-control border border-border bg-surface py-0.5 pr-0.5 pl-2.5 font-mono text-meta text-text">
         {connectCommand}
         <CopyButton text={connectCommand} />

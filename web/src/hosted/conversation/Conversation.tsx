@@ -1,5 +1,5 @@
 import { GhostIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 
 import { ConversationActions } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
@@ -42,6 +42,11 @@ function conversationFacts(selection: Selection, harness: string | undefined): F
   ]
 }
 
+const placeOf = (selection: Selection): ReactNode =>
+  selection.kind === 'work' && selection.cwd !== undefined ? (
+    <SessionPlace selection={selection} folder={selection.cwd} />
+  ) : undefined
+
 const lastAsked = (rows: readonly Row[]): string | undefined => {
   const prompt = rows.findLast((row) => row.kind === 'prompt')
   return prompt?.kind === 'prompt' ? prompt.text : undefined
@@ -56,19 +61,18 @@ function HeaderDetail({
   starting: boolean
   expiresAt: number | null
 }) {
-  if (selection.kind === 'secret')
-    return starting ? null : (
-      <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
-        <Icon icon={GhostIcon} />
-        <span className="max-md:hidden">
-          {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
-        </span>
-        <span className="md:hidden">
-          {STRINGS.chat.conversation.temporaryUntilShort(shownEnd(expiresAt))}
-        </span>
+  if (selection.kind !== 'secret' || starting) return null
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
+      <Icon icon={GhostIcon} />
+      <span className="max-md:hidden">
+        {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
       </span>
-    )
-  return null
+      <span className="md:hidden">
+        {STRINGS.chat.conversation.temporaryUntilShort(shownEnd(expiresAt))}
+      </span>
+    </span>
+  )
 }
 
 function StartGreeting({ temporary, expiresAt }: { temporary: boolean; expiresAt: number | null }) {
@@ -164,7 +168,7 @@ export default function Conversation({
         detail={
           <HeaderDetail selection={selection} starting={starting} expiresAt={hosted.expiresAt} />
         }
-        place={<SessionPlace selection={selection} />}
+        place={placeOf(selection)}
         menu={
           <ConversationMenu
             selection={selection}

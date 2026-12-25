@@ -67,7 +67,13 @@ export function PageHeader({
             </Menu>
           )}
         </h1>
-        {placeBelow ? <div className="flex max-w-full px-2">{place}</div> : place}
+        {place !== undefined && (
+          <div
+            className={classNames('flex', placeBelow ? 'max-w-full px-2' : 'max-w-1/2 shrink-0')}
+          >
+            {place}
+          </div>
+        )}
         {detail}
       </div>
       {children !== undefined && <div className="flex shrink-0 items-center gap-1">{children}</div>}

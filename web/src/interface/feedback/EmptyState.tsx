@@ -22,7 +22,7 @@ export function EmptyState({
         </span>
       )}
       <h2 className="text-heading font-medium">{title}</h2>
-      {text !== undefined && <div className="mt-1.5 text-text-secondary">{text}</div>}
+      {text !== undefined && <div className="mt-1.5 text-balance text-text-secondary">{text}</div>}
       {action !== undefined && <div className="mt-5">{action}</div>}
     </div>
   )
