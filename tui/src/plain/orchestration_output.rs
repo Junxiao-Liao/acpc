@@ -14,6 +14,7 @@ use super::terminal::display_text;
 use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
+use crate::worker_queue::awaited_slot;
 
 pub(crate) async fn prompt(
     session: &mut Session,
@@ -161,6 +162,8 @@ fn state_line(update: &Value) -> Option<String> {
     let suffix = snapshot
         .get("stopReason")
         .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| awaited_slot(snapshot))
         .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
     Some(
         t!(

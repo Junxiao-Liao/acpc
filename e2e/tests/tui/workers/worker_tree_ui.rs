@@ -40,7 +40,7 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
     assert!(
         right
             .iter()
-            .any(|part| part.contains("Worker · helper") && row_pattern.is_match(part)),
+            .any(|part| part.contains("✓ helper") && row_pattern.is_match(part)),
         "right workers HUD row missing:\n{screen}"
     );
     assert!(
@@ -110,7 +110,7 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     let mut worker_row: Option<u16> = None;
     for (row, line) in screen.lines().enumerate() {
-        if char_suffix(line, 75).contains("Worker · hel") {
+        if char_suffix(line, 75).contains("✓ helper") {
             worker_row = Some(row as u16 + 1);
             break;
         }

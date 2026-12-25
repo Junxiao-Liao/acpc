@@ -21,7 +21,7 @@ use crate::tui_app::worker_tree::{
 pub(crate) fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
     match status {
         WorkerStatus::Running => tool_color(),
-        WorkerStatus::Waiting => text_muted_color(),
+        WorkerStatus::Queued | WorkerStatus::Waiting => text_muted_color(),
         WorkerStatus::Done => ok_color(),
         WorkerStatus::Failed => err_color(),
         WorkerStatus::Cancelled => warn_color(),
@@ -214,7 +214,9 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
             first_nonempty_line(&node.task),
             worker_actor_label(node, state),
         ]),
-        None => node.latest_activity_label(),
+        None => Some(node.latest_activity_label())
+            .filter(|activity| *activity != first_nonempty_line(&node.task))
+            .unwrap_or_default(),
     }
 }
 
@@ -263,7 +265,7 @@ pub(crate) fn compact_label(text: &str, width: usize) -> String {
 
 impl TuiState {
     pub(crate) fn workers_pane_visible(&self) -> bool {
-        self.session.orchestration.is_some()
+        self.session.orchestration.is_some() && !self.streaming.workers.is_empty()
     }
 
     pub(crate) fn focus_workers_badge(&mut self) {
@@ -310,16 +312,34 @@ impl TuiState {
             .map(WorkerNode::key)
     }
 
-    pub(crate) fn worker_tree_keys(&self) -> Vec<WorkerKey> {
-        let root = self
-            .session
+    pub(crate) fn workers_in_start_order(&self) -> Vec<WorkerKey> {
+        worker_tree_keys(&self.streaming.workers, &self.root_scope(), |_| 0)
+    }
+
+    pub(crate) fn workers_by_urgency(&self) -> Vec<WorkerKey> {
+        worker_tree_keys(
+            &self.streaming.workers,
+            &self.root_scope(),
+            |node| match node.status {
+                _ if worker_needs_approval(self, node) => 0,
+                WorkerStatus::Running => 1,
+                WorkerStatus::Queued => 2,
+                WorkerStatus::Waiting => 3,
+                WorkerStatus::Failed => 4,
+                WorkerStatus::Cancelled => 5,
+                WorkerStatus::Done => 6,
+            },
+        )
+    }
+
+    fn root_scope(&self) -> String {
+        self.session
             .logical_session_id
-            .map_or_default(|id| id.to_string());
-        worker_tree_keys(&self.streaming.workers, &root)
+            .map_or_default(|id| id.to_string())
     }
 
     pub(crate) fn move_worker_selection(&mut self, delta: isize) {
-        let keys = self.worker_tree_keys();
+        let keys = self.workers_by_urgency();
         if keys.is_empty() {
             self.streaming.worker_selected = None;
             return;
@@ -340,7 +360,7 @@ impl TuiState {
     }
 
     pub(crate) fn selected_worker_key(&mut self) -> Option<WorkerKey> {
-        let keys = self.worker_tree_keys();
+        let keys = self.workers_by_urgency();
         if keys.is_empty() {
             self.streaming.worker_selected = None;
             return None;

@@ -7,6 +7,7 @@ mod plain;
 mod strings;
 mod tui_app;
 mod update;
+mod worker_queue;
 
 use acpc_core::tier_preferences::remembered_candidate;
 use acpc_protocol::orchestration::Tier;

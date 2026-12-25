@@ -12,7 +12,7 @@ fn assert_worker_nested_below_middle(screen: &str) {
     let lines: Vec<&str> = screen.lines().collect();
     let hud_start = lines
         .iter()
-        .position(|line| line.trim() == "Workers")
+        .position(|line| line.trim().starts_with("Workers "))
         .unwrap_or(0);
     let hud_lines: Vec<(usize, &str)> = lines
         .iter()

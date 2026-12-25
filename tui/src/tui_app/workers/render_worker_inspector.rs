@@ -164,6 +164,7 @@ fn inspector_status_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>>
     if let Some(reason) = &node.stop_reason {
         meta.push(t!(app::META_STOP, reason = reason).into_owned());
     }
+    meta.extend(node.awaited_slot.clone());
     let elapsed = node.elapsed_label();
     if !elapsed.is_empty() {
         meta.push(t!(app::META_ELAPSED, elapsed = elapsed).into_owned());
