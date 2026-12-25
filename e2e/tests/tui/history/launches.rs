@@ -184,3 +184,28 @@ async fn a_harness_chosen_during_the_start_gets_the_message() -> anyhow::Result<
     wait_screen(&pty, "echo(model-alpha): fix the parser", 10).await?;
     close(pty).await
 }
+
+#[tokio::test]
+async fn leaving_a_screen_does_not_stop_the_start_behind_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.open_delay_ms = 6_000;
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("first request\r")?;
+    wait_screen(&pty, "◌ first request", 10).await?;
+    for (command, shown) in [
+        ("/resume", "Sessions"),
+        ("/tiers", "Lead"),
+        ("/help", "Wheel"),
+    ] {
+        pty.write_str(&format!("{command}\r"))?;
+        wait_screen(&pty, shown, 5).await?;
+        pty.write(ESC)?;
+        wait_screen_clear(&pty, &[shown], 5).await?;
+        wait_screen(&pty, "Connecting to 'main'", 5).await?;
+    }
+    wait_screen(&pty, "echo(model-alpha): first request", 15).await?;
+    close(pty).await
+}

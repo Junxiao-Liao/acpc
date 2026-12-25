@@ -305,6 +305,13 @@ impl TuiState {
         false
     }
 
+    pub(crate) fn cancel_pending_op_of_overlay(
+        &mut self,
+        belongs_to_overlay: impl FnOnce(&PendingOpKind) -> bool,
+    ) -> bool {
+        self.pending_op_kind().is_some_and(belongs_to_overlay) && self.cancel_pending_op()
+    }
+
     pub(crate) fn cancel_pending_op(&mut self) -> bool {
         let Some(op) = self
             .notifications
