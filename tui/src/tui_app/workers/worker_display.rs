@@ -177,18 +177,25 @@ pub(crate) fn worker_anchor_lines(
 fn worker_anchor_summary(state: &TuiState, node: &WorkerNode, width: usize) -> String {
     let title = format!("{} · {}", tier_label(&node.tier), node.name);
     let status = node.status.label().into_owned();
-    let parts = match worker_failure_reason(node) {
-        Some(reason) => vec![title, status, node.elapsed_label(), reason],
-        None => vec![
-            title,
-            worker_actor_label(node, state),
-            truncate_width(&first_nonempty_line(&node.task), width),
-            tool_count_label(node.tool_count),
-            node.elapsed_label(),
-            status,
-        ],
-    };
-    join_nonempty(parts)
+    if let Some(reason) = worker_failure_reason(node) {
+        return join_nonempty(vec![title, status, node.elapsed_label(), reason]);
+    }
+    let progress = join_nonempty(vec![
+        truncate_width(&first_nonempty_line(&node.task), width),
+        tool_count_label(node.tool_count),
+        node.elapsed_label(),
+        status,
+    ]);
+    let with_model = join_nonempty(vec![
+        title.clone(),
+        worker_actor_label(node, state),
+        progress.clone(),
+    ]);
+    if with_model.width() <= width {
+        with_model
+    } else {
+        join_nonempty(vec![title, progress])
+    }
 }
 
 fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
