@@ -21,7 +21,7 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 use std::{
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -280,6 +280,8 @@ impl HostedHost {
     }
 }
 
+const OTP_REQUEST_PATH: &str = "/api/auth/otp/request";
+
 pub async fn raw_request_at(
     address: SocketAddr,
     method: &str,
@@ -295,14 +297,32 @@ pub async fn otp_request(
     email: &str,
     headers: &[(&str, &str)],
 ) -> anyhow::Result<()> {
+    let body = json!({"email":email});
     let response = host
-        .raw_request(
-            "POST",
-            "/api/auth/otp/request",
-            headers,
-            Some(&json!({"email":email})),
-        )
+        .raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
         .await?;
+    ensure_accepted(&response)
+}
+
+pub async fn otp_request_from(
+    source: IpAddr,
+    host: &HostedHost,
+    email: &str,
+    headers: &[(&str, &str)],
+) -> anyhow::Result<()> {
+    let body = json!({"email":email});
+    let request = raw::roundtrip_from(
+        source,
+        host.address,
+        "POST",
+        OTP_REQUEST_PATH,
+        headers,
+        Some(&body),
+    );
+    ensure_accepted(&request.await?)
+}
+
+fn ensure_accepted(response: &RawResponse) -> anyhow::Result<()> {
     ensure!(
         response.status == StatusCode::ACCEPTED
             && response.body == Some(json!({"status":"accepted"})),

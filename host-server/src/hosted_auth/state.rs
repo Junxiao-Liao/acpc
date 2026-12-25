@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::hash::Hash;
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -8,7 +7,10 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-const ENTRY_CAP: usize = 4096;
+use super::attempts::{AttemptLimit, network_of};
+
+const CODE_LIFETIME: Duration = Duration::from_secs(5 * 60);
+const TIME_BETWEEN_CODES: Duration = Duration::from_secs(60);
 
 pub(crate) struct SessionRecord {
     pub subject: String,
@@ -27,25 +29,27 @@ struct ActiveSession {
     lifetime: watch::Sender<()>,
 }
 
-struct EmailIssue {
-    started: Instant,
-    count: u32,
-    last_issued: Option<Instant>,
-}
-
-#[derive(Clone, Copy)]
-struct RateEntry {
-    started: Instant,
-    count: u32,
-}
-
-#[derive(Default)]
 pub(crate) struct AuthState {
     challenges: HashMap<String, Challenge>,
     sessions: HashMap<Uuid, ActiveSession>,
-    issue_ips: HashMap<IpAddr, RateEntry>,
-    issue_emails: HashMap<String, EmailIssue>,
-    verify_ips: HashMap<IpAddr, RateEntry>,
+    requests_by_network: AttemptLimit<IpAddr>,
+    requests_by_email: AttemptLimit<String>,
+    verifications_by_network: AttemptLimit<IpAddr>,
+    last_codes: HashMap<String, Instant>,
+}
+
+impl Default for AuthState {
+    fn default() -> Self {
+        let minute = Duration::from_secs(60);
+        Self {
+            challenges: HashMap::new(),
+            sessions: HashMap::new(),
+            requests_by_network: AttemptLimit::new(10, minute),
+            requests_by_email: AttemptLimit::new(3, 15 * minute),
+            verifications_by_network: AttemptLimit::new(30, minute),
+            last_codes: HashMap::new(),
+        }
+    }
 }
 
 pub(crate) enum ChallengeInspection {
@@ -55,65 +59,19 @@ pub(crate) enum ChallengeInspection {
 }
 
 impl AuthState {
-    pub(crate) fn record_issue_ip(&mut self, ip: IpAddr, now: Instant) -> bool {
-        record_rate(&mut self.issue_ips, ip, 10, Duration::from_secs(60), now)
+    pub(crate) fn allow_code_request_from(&mut self, address: IpAddr, now: Instant) -> bool {
+        self.requests_by_network.allow(network_of(address), now)
     }
 
-    pub(crate) fn record_verify_ip(&mut self, ip: IpAddr, now: Instant) -> bool {
-        record_rate(&mut self.verify_ips, ip, 30, Duration::from_secs(60), now)
+    pub(crate) fn allow_code_request_for(&mut self, email: &str, now: Instant) -> bool {
+        self.last_codes
+            .retain(|_, sent| now.saturating_duration_since(*sent) < TIME_BETWEEN_CODES);
+        self.requests_by_email.allow(email.to_owned(), now) && !self.last_codes.contains_key(email)
     }
 
-    pub(crate) fn record_issue_email(&mut self, email: &str, now: Instant) -> bool {
-        let window = Duration::from_secs(15 * 60);
-        self.issue_emails
-            .retain(|_, entry| !expired(now, entry.started, window));
-        if let Some(entry) = self.issue_emails.get_mut(email) {
-            if expired(now, entry.started, window) {
-                entry.started = now;
-                entry.count = 0;
-            }
-            if entry.count >= 3 {
-                return false;
-            }
-            entry.count += 1;
-            return true;
-        }
-        if self.issue_emails.len() >= ENTRY_CAP {
-            let oldest = self
-                .issue_emails
-                .iter()
-                .min_by_key(|(_, entry)| entry.started)
-                .map(|(key, _)| key.clone());
-            let Some(oldest) = oldest else {
-                return false;
-            };
-            self.issue_emails.remove(&oldest);
-        }
-        self.issue_emails.insert(
-            email.to_owned(),
-            EmailIssue {
-                started: now,
-                count: 1,
-                last_issued: None,
-            },
-        );
-        true
-    }
-
-    pub(crate) fn reissue_ready(&self, email: &str, now: Instant) -> bool {
-        self.issue_emails
-            .get(email)
-            .and_then(|entry| entry.last_issued)
-            .is_none_or(|issued| {
-                now.checked_duration_since(issued)
-                    .is_none_or(|elapsed| elapsed >= Duration::from_secs(60))
-            })
-    }
-
-    pub(crate) fn mark_issued(&mut self, email: &str, now: Instant) {
-        if let Some(entry) = self.issue_emails.get_mut(email) {
-            entry.last_issued = Some(now);
-        }
+    pub(crate) fn allow_verification_from(&mut self, address: IpAddr, now: Instant) -> bool {
+        self.verifications_by_network
+            .allow(network_of(address), now)
     }
 
     pub(crate) fn cleanup_challenges(&mut self, now: Instant) {
@@ -121,16 +79,13 @@ impl AuthState {
             .retain(|_, challenge| challenge.expires_at > now);
     }
 
-    pub(crate) fn challenge_capacity_available(&self) -> bool {
-        self.challenges.len() < ENTRY_CAP
-    }
-
     pub(crate) fn insert_challenge(&mut self, email: String, digest: [u8; 32], now: Instant) {
+        self.last_codes.insert(email.clone(), now);
         self.challenges.insert(
             email,
             Challenge {
                 digest,
-                expires_at: now + Duration::from_secs(5 * 60),
+                expires_at: now + CODE_LIFETIME,
                 attempts: 0,
             },
         );
@@ -156,9 +111,6 @@ impl AuthState {
 
     pub(crate) fn insert_session(&mut self, record: SessionRecord, now: u64) -> bool {
         self.cleanup_sessions(now);
-        if self.sessions.len() >= ENTRY_CAP {
-            return false;
-        }
         match self.sessions.entry(record.jti) {
             Entry::Vacant(entry) => {
                 entry.insert(ActiveSession {
@@ -195,40 +147,4 @@ impl AuthState {
         self.sessions
             .retain(|_, session| session.record.expires_at > now);
     }
-}
-
-fn record_rate<K>(
-    entries: &mut HashMap<K, RateEntry>,
-    key: K,
-    limit: u32,
-    window: Duration,
-    now: Instant,
-) -> bool
-where
-    K: Eq + Hash,
-{
-    entries.retain(|_, entry| !expired(now, entry.started, window));
-    if let Some(entry) = entries.get_mut(&key) {
-        if entry.count >= limit {
-            return false;
-        }
-        entry.count += 1;
-        return true;
-    }
-    if entries.len() >= ENTRY_CAP {
-        return false;
-    }
-    entries.insert(
-        key,
-        RateEntry {
-            started: now,
-            count: 1,
-        },
-    );
-    true
-}
-
-fn expired(now: Instant, started: Instant, window: Duration) -> bool {
-    now.checked_duration_since(started)
-        .is_none_or(|elapsed| elapsed >= window)
 }

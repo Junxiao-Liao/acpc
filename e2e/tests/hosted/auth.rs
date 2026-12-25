@@ -1,11 +1,13 @@
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use acpc_e2e::hosted_support::{
     CAPPED_EMAIL, EMAIL, HostedFixture, HostedHost, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_USER,
-    extract_otp, native_auth, otp_request, otp_verify, raw_request_at,
+    extract_otp, native_auth, otp_request, otp_request_from, otp_verify, raw_request_at,
 };
 use anyhow::{Context, ensure};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use reqwest::StatusCode;
 use serde_json::json;
 use tempfile::TempDir;
@@ -88,6 +90,39 @@ async fn otp_resend_is_throttled() -> anyhow::Result<()> {
     let delivery = fixture.smtp.next_delivery().await?;
     assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
     otp_request(&host, EMAIL, BROWSER).await?;
+    fixture
+        .smtp
+        .expect_no_delivery(Duration::from_secs(1))
+        .await?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn many_addresses_neither_lock_out_a_new_one_nor_free_a_limited_one() -> anyhow::Result<()> {
+    const OTHER_ADDRESSES: u32 = 1_024;
+    let root = TempDir::new()?;
+    let (mut fixture, host) = boot(&root).await?;
+    let address =
+        |index: u32| IpAddr::V4(Ipv4Addr::from_bits(Ipv4Addr::LOCALHOST.to_bits() + index));
+    let limited = address(1);
+    let started = Instant::now();
+    for _ in 0..10 {
+        otp_request_from(limited, &host, "unknown@example.test", BROWSER).await?;
+    }
+    stream::iter(2..2 + OTHER_ADDRESSES)
+        .map(|index| otp_request_from(address(index), &host, "unknown@example.test", BROWSER))
+        .buffer_unordered(16)
+        .try_collect::<()>()
+        .await?;
+    otp_request_from(limited, &host, SECOND_EMAIL, BROWSER).await?;
+    otp_request_from(address(2 + OTHER_ADDRESSES), &host, EMAIL, BROWSER).await?;
+    assert!(
+        started.elapsed() < Duration::from_secs(60),
+        "the limits of the first requests had already ended"
+    );
+    let delivery = fixture.smtp.next_delivery().await?;
+    assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
     fixture
         .smtp
         .expect_no_delivery(Duration::from_secs(1))

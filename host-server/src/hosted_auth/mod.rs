@@ -1,3 +1,4 @@
+mod attempts;
 mod config;
 mod delivery;
 mod routes;
