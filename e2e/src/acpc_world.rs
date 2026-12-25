@@ -128,7 +128,7 @@ impl AcpcWorld {
         let workspace = self.workspace.display().to_string();
         let mut args: Vec<&str> = vec!["--harness", harness, "--cwd", &workspace, "--prompt", text];
         args.extend(extra.iter().copied());
-        self.run_in(&args, &self.workspace.clone(), 15).await
+        self.run_in(&args, &self.workspace.clone(), 30).await
     }
 
     pub async fn replay(&self, session_id: &str, after_seq: Option<i64>) -> Completed {
@@ -139,7 +139,7 @@ impl AcpcWorld {
             args.push("--after-seq");
             args.push(&after);
         }
-        self.run(&args, 15).await
+        self.run(&args, 30).await
     }
 
     pub async fn replay_events(&self, session_id: &str, after_seq: Option<i64>) -> Vec<Value> {

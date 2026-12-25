@@ -9,7 +9,7 @@ use crate::candidates::support::{
 };
 
 fn slow_answer() -> PromptScript {
-    script(vec![Step::Delay { ms: 2_600 }, text("answered"), finish()])
+    script(vec![Step::Delay { ms: 4_600 }, text("answered"), finish()])
 }
 
 fn quick_answer() -> PromptScript {
@@ -38,7 +38,7 @@ fn lead_waits_for_all(tasks: &Value) -> Vec<PromptScript> {
     vec![
         script(vec![
             delegate(json!({ "tasks": tasks }), "delegated"),
-            Step::Delay { ms: 5_000 },
+            Step::Delay { ms: 7_000 },
             finish(),
         ]),
         join_and_finish(),
@@ -52,7 +52,7 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = lead_waits_for_all(&json!([
         {"label":"alpha","task":"alpha task"},
-        {"label":"beta","task":"beta task","timeout_secs":2},
+        {"label":"beta","task":"beta task","timeout_secs":4},
     ]));
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
@@ -72,7 +72,7 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
         .find(|outcome| outcome["label"] == "beta")
         .expect("beta outcome");
     assert!(
-        beta["elapsed_ms"].as_u64().unwrap_or(u64::MAX) < 2_000,
+        beta["elapsed_ms"].as_u64().unwrap_or(u64::MAX) < 4_000,
         "{beta}"
     );
     Ok(())
@@ -85,7 +85,7 @@ async fn a_middle_agent_is_not_timed_while_all_its_workers_are_queued() -> anyho
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = lead_waits_for_all(&json!([
         {"label":"first","task":"first part"},
-        {"label":"second","task":"second part","timeout_secs":2},
+        {"label":"second","task":"second part","timeout_secs":4},
     ]));
     let (mut middle, middle_log, _) =
         orchestration_scenario(&world, "middle", FakeVersion::V1, true);

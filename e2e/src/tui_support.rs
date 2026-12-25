@@ -35,11 +35,12 @@ pub async fn focus_row_down(
     max_steps: usize,
 ) -> anyhow::Result<String> {
     for _ in 0..max_steps {
-        if let Some(row) = focused_row_text(&pty.screen_text(), label) {
+        let before = pty.screen_text();
+        if let Some(row) = focused_row_text(&before, label) {
             return Ok(row);
         }
         pty.write(DOWN)?;
-        settle(60).await;
+        wait_for_new_screen(pty, &before).await;
     }
     if let Some(row) = focused_row_text(&pty.screen_text(), label) {
         return Ok(row);
@@ -48,6 +49,16 @@ pub async fn focus_row_down(
         "row {label:?} did not receive focus after {max_steps} down steps\n{}",
         pty.diagnostic_report()
     )
+}
+
+async fn wait_for_new_screen(pty: &PtySessionHandle, before: &str) {
+    for _ in 0..50 {
+        settle(20).await;
+        if pty.screen_text() != before {
+            settle(20).await;
+            return;
+        }
+    }
 }
 
 pub async fn wait_screen(

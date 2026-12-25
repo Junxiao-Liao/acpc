@@ -97,7 +97,7 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "hello before the switch").await?;
-    wait_screen(&pty, COMPOSER, 10).await?;
+    wait_screen(&pty, "echo(model-alpha): hello before the switch", 10).await?;
 
     change_lead_harness(&pty, "refusing").await?;
     wait_screen(&pty, "Applying tier configuration", 5).await?;

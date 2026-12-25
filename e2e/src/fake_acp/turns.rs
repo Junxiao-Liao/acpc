@@ -254,9 +254,6 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             cancel_baseline,
         )
         .await;
-        if shared.scenario.validate_turn_serial {
-            shared.in_flight.fetch_sub(1, Ordering::SeqCst);
-        }
     });
 }
 
@@ -281,6 +278,9 @@ fn finish_turn(shared: &Shared, outcome: &AttachOutcome, context: &StepContext, 
         Step::Finish { stop_reason } => stop_reason.clone().unwrap_or_else(|| "end_turn".into()),
         _ => "end_turn".into(),
     };
+    if shared.scenario.validate_turn_serial && matches!(outcome, AttachOutcome::Prompt { .. }) {
+        shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
     match outcome {
         AttachOutcome::Respond(id) => {
             if let Some(id) = id {
