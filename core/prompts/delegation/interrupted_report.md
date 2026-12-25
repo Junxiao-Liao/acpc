@@ -1,4 +1,4 @@
 {{terminal_report}}
 
-## Partial progress before interruption
+## Done before it stopped
 {{progress_snapshot}}

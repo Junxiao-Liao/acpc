@@ -230,6 +230,7 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
             first_nonempty_line(&node.task),
             worker_actor_label(node, state),
         ]),
+        None if node.status.terminal() => String::new(),
         None => Some(node.latest_activity_label())
             .filter(|activity| *activity != first_nonempty_line(&node.task))
             .unwrap_or_default(),
@@ -237,7 +238,7 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
 }
 
 fn worker_failure_reason(node: &WorkerNode) -> Option<String> {
-    if !matches!(node.status, WorkerStatus::Failed | WorkerStatus::Cancelled) {
+    if node.status != WorkerStatus::Failed {
         return None;
     }
     [worker_error_detail(node), node.report.clone()]

@@ -4,8 +4,8 @@ use super::{
     ActiveContext, Arc, AssignmentExecution, AssignmentLaunch, AssignmentOutcomeStatus,
     AssignmentSpec, AtomicBool, ControlShared, Duration, FinalizeAssignmentRequest, Instant,
     OpenedAssignment, Ordering, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
-    bounded_report, classify_subagent_error, finalize_assignment, open_assignment,
-    opening_projection, publish_state, publish_task, run_assignment,
+    classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
+    publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
 use crate::orchestration::projection::queued_state;
@@ -161,22 +161,13 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
             || context.cancellation.is_cancelled()
             || context.active.sender.cancellation.is_cancelled());
     let detail = if runtime_timed_out {
-        format!(
-            "worker '{worker}' timed out after {} seconds",
-            context.spec.timeout_secs
-        )
+        format!("timed out after {} seconds", context.spec.timeout_secs)
     } else if cancelled {
         format!("worker '{worker}' cancelled")
     } else if context.startup_timed_out {
-        format!(
-            "child '{worker}' failed to start within 60s: {:#}",
-            context.failure.error
-        )
+        format!("failed to start within 60s: {:#}", context.failure.error)
     } else {
-        format!(
-            "child '{worker}' failed to start: {:#}",
-            context.failure.error
-        )
+        format!("failed to start: {:#}", context.failure.error)
     };
     let status = if cancelled {
         AssignmentOutcomeStatus::Cancelled
@@ -205,7 +196,7 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         elapsed_ms,
         status,
         failure_class,
-        report: bounded_report(&detail),
+        report: detail,
     })
     .await;
 }

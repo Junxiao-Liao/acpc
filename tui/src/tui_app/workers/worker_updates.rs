@@ -103,17 +103,15 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
         node.name.as_str()
     };
     let label = node.status.label();
-    let error = first_nonempty_line(&worker_error_detail(node));
-    let outcome = if error.is_empty() {
-        node.stop_reason
-            .clone()
-            .filter(|reason| node.status != WorkerStatus::Done && reason.as_str() != &*label)
-            .unwrap_or_default()
-    } else if node.report.contains(&error) {
-        String::new()
-    } else {
-        error
-    };
+    let outcome = node
+        .stop_reason
+        .clone()
+        .filter(|reason| {
+            node.status != WorkerStatus::Done
+                && reason.as_str() != &*label
+                && worker_error_detail(node).is_empty()
+        })
+        .unwrap_or_default();
     let row = join_nonempty(vec![
         format!("{actor} {label}"),
         node.elapsed_label(),
@@ -227,6 +225,7 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     let bounded = bounded_text(&text);
     let first_task = !node.messages.iter().any(|message| message.dispatched);
     let failed = terminal_stop_reason == Some("error");
+    let completed = matches!(terminal_stop_reason, None | Some("completed"));
     node.push_message(dispatched, &bounded);
     if dispatched {
         node.task = bounded.clone();
@@ -237,9 +236,17 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     } else {
         node.report = bounded.clone();
         if failed && node.error.is_empty() {
-            node.error = worker_failure_detail_from_report(&bounded, &node.name);
+            node.error = update
+                .get("failureReason")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || worker_failure_detail_from_report(&bounded, &node.name),
+                    bounded_text,
+                );
         }
-        node.summary = first_nonempty_line(&bounded);
+        if completed {
+            node.summary = first_nonempty_line(&bounded);
+        }
     }
     let actor = node.name.clone();
     let actor = if actor.is_empty() {
@@ -257,7 +264,7 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         }
     } else {
         flush_worker_streaming(state, worker_id);
-        if !failed && !already_shown_since_dispatch(state, worker_id, &actor, &text) {
+        if completed && !already_shown_since_dispatch(state, worker_id, &actor, &text) {
             state.push_message(String::new(), bounded, Some(actor));
         }
     }

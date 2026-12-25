@@ -1,4 +1,3 @@
-pub(crate) const STDERR_TAIL_LABEL: &str = "peer.stderr_tail_label";
 pub(crate) const ERROR_WITH_STDERR_TAIL: &str = "peer.error_with_stderr_tail";
 pub(crate) const REQUEST_ID_OVERFLOW: &str = "peer.request_id_overflow";
 pub(crate) const CONNECTION_CLOSED: &str = "peer.connection_closed";

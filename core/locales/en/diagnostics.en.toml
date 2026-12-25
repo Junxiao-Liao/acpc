@@ -1,4 +1,4 @@
 _version = 1
 
-"diagnostics.process_exited_with_code" = "[process exited with code %{code}]"
-"diagnostics.process_exited_without_status" = "[process exited without a status code]"
+"diagnostics.process_exited_with_code" = "[harness exited with code %{code}]"
+"diagnostics.process_exited_without_status" = "[harness exited without a status code]"

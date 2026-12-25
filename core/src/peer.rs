@@ -13,10 +13,11 @@ use crate::driver_error::{DriverError, enrich_driver_error};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
-    RPC_ERROR_DATA, STDERR_TAIL_LABEL, UNSERIALIZABLE_DATA,
+    RPC_ERROR_DATA, UNSERIALIZABLE_DATA,
 };
 use crate::transport::WireTransport;
 
+const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(30);
 const TIME_FOR_STDERR_TO_ARRIVE: Duration = Duration::from_millis(50);
 
 pub struct Peer {
@@ -49,9 +50,16 @@ impl Peer {
     }
 
     pub(crate) fn enrich(&self, error: anyhow::Error) -> anyhow::Error {
-        let tail = self.io.stderr.tail(crate::diagnostics::REPORT_TAIL_LINES);
         let rendered = format!("{error:#}");
-        if tail.trim().is_empty() || rendered.contains(t!(STDERR_TAIL_LABEL).as_ref()) {
+        let tail = self
+            .io
+            .stderr
+            .tail(crate::diagnostics::REPORT_TAIL_LINES)
+            .lines()
+            .filter(|line| !rendered.contains(line.trim_matches(['[', ']', ' '])))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if tail.is_empty() {
             return error;
         }
         let enriched = t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string();
@@ -106,7 +114,7 @@ impl Peer {
         params: Value,
         mut update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<Value> {
-        let result = timeout(Duration::from_secs(30), async {
+        let result = timeout(LONGEST_WAIT_FOR_AN_ANSWER, async {
             let id = self.start_request(method, params).await?;
             let expected_id = Value::from(id);
             loop {
@@ -143,7 +151,9 @@ impl Peer {
                 Err(self.enrich(error))
             }
             Err(_) => {
-                Err(self.enrich(DriverError::turn_timeout(t!(REQUEST_TIMED_OUT).to_string())))
+                let seconds = LONGEST_WAIT_FOR_AN_ANSWER.as_secs();
+                let reason = t!(REQUEST_TIMED_OUT, seconds = seconds).to_string();
+                Err(self.enrich(DriverError::turn_timeout(reason)))
             }
         }
     }

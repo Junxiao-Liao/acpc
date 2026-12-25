@@ -27,14 +27,21 @@ struct TerminalProjection {
 }
 
 pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'_>) {
-    let report = terminal_report(
-        request.shared,
-        request.active,
-        request.projection_id,
-        request.status,
-        std::mem::take(&mut request.report),
-    )
-    .await;
+    let secrets = [
+        request.shared.token.clone(),
+        request.shared.endpoint().location,
+    ];
+    let own_report = redact_text(
+        &bounded_report(&std::mem::take(&mut request.report)),
+        &secrets,
+    );
+    let progress = progress_before_stop(&request).await;
+    let report = match &progress {
+        Some(progress) => interrupted_report(&own_report, &redact_text(progress, &secrets)),
+        None => own_report.clone(),
+    };
+    let failure_reason =
+        (request.status == AssignmentOutcomeStatus::Failed).then_some(own_report.as_str());
     log_terminal(request.worker, request.status, request.elapsed_ms, &report);
     let projection = terminal_projection(&request);
     let terminal_reason = match request.status {
@@ -59,6 +66,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
         worker: request.worker,
         wire_cwd: &projection.wire_cwd,
         stop_reason: terminal_reason,
+        failure_reason,
         message: &report,
         elapsed_ms: Some(request.elapsed_ms),
     })
@@ -95,35 +103,22 @@ fn nobody_awaits_outcome(active: &ActiveContext, status: AssignmentOutcomeStatus
     status == AssignmentOutcomeStatus::Cancelled && active.sender.cancellation.is_cancelled()
 }
 
-async fn terminal_report(
-    shared: &Arc<ControlShared>,
-    active: &ActiveContext,
-    projection_id: &str,
-    status: AssignmentOutcomeStatus,
-    report: String,
-) -> String {
-    let progress_snapshot = if status == AssignmentOutcomeStatus::Done {
-        None
-    } else {
-        await_delivery(&active.sender).await;
-        crate::orchestration::recovery::compile_progress_snapshot(
-            &active.config.store,
-            &active.config.logical_session_id,
-            projection_id,
-        )
-        .await
-    };
-    let report = match progress_snapshot {
-        Some(snapshot) => {
-            match crate::orchestration::policy::interrupted_report(&report, &snapshot) {
-                Ok(rendered) => rendered,
-                Err(_) => report,
-            }
-        }
-        None => report,
-    };
-    let report = bounded_report(&report);
-    redact_text(&report, &[shared.token.clone(), shared.endpoint().location])
+async fn progress_before_stop(request: &FinalizeAssignmentRequest<'_>) -> Option<String> {
+    if request.status == AssignmentOutcomeStatus::Done {
+        return None;
+    }
+    await_delivery(&request.active.sender).await;
+    crate::orchestration::recovery::compile_progress_snapshot(
+        &request.active.config.store,
+        &request.active.config.logical_session_id,
+        request.projection_id,
+    )
+    .await
+}
+
+fn interrupted_report(report: &str, progress: &str) -> String {
+    crate::orchestration::policy::interrupted_report(report, progress)
+        .map_or_else(|_| report.to_owned(), |report| bounded_report(&report))
 }
 
 fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, report: &str) {
@@ -234,6 +229,7 @@ pub(crate) struct TerminalPublication<'a> {
     pub worker: &'a str,
     pub wire_cwd: &'a str,
     pub stop_reason: &'a str,
+    pub failure_reason: Option<&'a str>,
     pub message: &'a str,
     pub elapsed_ms: Option<u64>,
 }
@@ -247,6 +243,7 @@ pub(crate) async fn publish_terminal(publication: TerminalPublication<'_>) -> an
         worker,
         wire_cwd,
         stop_reason,
+        failure_reason,
         message,
         elapsed_ms,
     } = publication;
@@ -256,6 +253,9 @@ pub(crate) async fn publish_terminal(publication: TerminalPublication<'_>) -> an
             "terminalStopReason".to_owned(),
             serde_json::json!(stop_reason),
         );
+        if let Some(reason) = failure_reason {
+            map.insert("failureReason".to_owned(), serde_json::json!(reason));
+        }
     }
     publish(
         sender,

@@ -149,12 +149,12 @@ fn assert_cancellation_order(stderr: &str) -> anyhow::Result<()> {
     let turn_cancel = position("Turn cancellation requested")?;
     for label in ["review-1", "review-2", "review-3"] {
         assert!(
-            position(&format!("worker '{label}' cancelled"))? < turn_cancel,
+            position(&format!("{label}: cancelled"))? < turn_cancel,
             "{label} was not cancelled before the root cancellation"
         );
     }
     assert!(
-        turn_cancel < position("worker 'stream-1' cancelled")?,
+        turn_cancel < position("stream-1: cancelled")?,
         "streaming workers were not cancelled through the root cascade"
     );
     Ok(())
