@@ -191,3 +191,31 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_prompt_pasted_after_clicking_a_tool_card_is_sent_with_enter() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = tool_copy_scenario(&world);
+    scenario.prompts.push(PromptScript {
+        expect_text: Some("pasted request".into()),
+        ack: None,
+        steps: vec![text("the pasted request arrived"), finish()],
+    });
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui_with_rows(&world, ROWS_FOR_EXPANDED_CARDS)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "tool card fixture").await?;
+    wait_screen(&pty, "WRAP_COPY_OMEGA", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
+
+    let expand_row = screen_row(&pty.screen_text(), "more lines")?;
+    pty.write(&mouse_click(4, expand_row))?;
+    wait_screen(&pty, "COPY_TOOL_OUTPUT_04", 4).await?;
+    pty.write_str("\x1b[200~pasted request\x1b[201~")?;
+    wait_screen(&pty, "▸ pasted request", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "the pasted request arrived", 8).await?;
+    exit_success(pty, "paste after a click TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}

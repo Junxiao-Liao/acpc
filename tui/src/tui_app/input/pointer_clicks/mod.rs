@@ -117,10 +117,7 @@ pub(crate) fn dispatch_click(
 }
 
 fn place_composer_cursor(state: &mut TuiState, metrics: &RenderMetrics, col: u16, row: u16) {
-    state.unfocus_workers();
-    if state.streaming.focused_transcript_item.take().is_some() {
-        state.bump_transcript();
-    }
+    state.focus_composer();
     let area = metrics.composer_area;
     state.composer.editor.move_to_visual_position(
         area.width as usize,

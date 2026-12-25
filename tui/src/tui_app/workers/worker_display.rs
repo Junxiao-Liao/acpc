@@ -273,6 +273,13 @@ impl TuiState {
         let _ = self.selected_worker_key();
     }
 
+    pub(crate) fn focus_composer(&mut self) {
+        self.unfocus_workers();
+        if self.streaming.focused_transcript_item.take().is_some() {
+            self.bump_transcript();
+        }
+    }
+
     pub(crate) fn unfocus_workers(&mut self) {
         self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::None;
     }
