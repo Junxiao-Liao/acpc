@@ -1,14 +1,18 @@
 use std::collections::HashSet;
 
+use acpc_core::research::ResearchEnd;
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::{
-    QuestionState, ResearchPart, ResearchPassage, ResearchQuestion, ResearchUpdate,
+    QuestionState, ResearchEndReason, ResearchPart, ResearchPassage, ResearchQuestion,
+    ResearchUpdate,
 };
 use rust_i18n::t;
 use serde_json::Value;
 
+use crate::cli::terminal_output::write_answer_text;
 use crate::orchestration_output::worker_state_line;
 use crate::strings::research as strings;
+use crate::terminal_text::visible_text;
 
 const LEAD_TIER: &str = "middle";
 
@@ -82,4 +86,18 @@ fn worker_progress(update: &Value) -> Option<String> {
     (is("sessionUpdate", "subagent_update") && !is("tier", LEAD_TIER))
         .then(|| worker_state_line(update))
         .flatten()
+}
+
+pub(super) fn shown_report(end: ResearchEnd) -> anyhow::Result<Option<String>> {
+    if let Some(report) = end.report {
+        write_answer_text(&visible_text(&format!("{report}\n")))?;
+        return Ok(None);
+    }
+    Ok(Some(match end.reason {
+        ResearchEndReason::Stopped => t!(strings::STOPPED).into_owned(),
+        ResearchEndReason::TimeLimit => t!(strings::TIME_LIMIT).into_owned(),
+        ResearchEndReason::Completed
+        | ResearchEndReason::NoWebAccess
+        | ResearchEndReason::Failed => end.message.unwrap_or_default(),
+    }))
 }

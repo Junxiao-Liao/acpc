@@ -1,6 +1,7 @@
 use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
 };
+use acpc_core::research::prompt_with_reports;
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::events::Event;
@@ -23,6 +24,7 @@ pub(crate) async fn prompt(
     config: OrchestrationConfig<'_>,
     posture: acpc_core::approvals::HeadlessPosture,
 ) -> anyhow::Result<()> {
+    let told = prompt_with_reports(store, logical_session_id, None, text).await;
     store
         .append(
             logical_session_id,
@@ -47,7 +49,7 @@ pub(crate) async fn prompt(
         session,
         TurnRequest {
             config,
-            text,
+            text: &told,
             root_scope: &root_scope,
             broker: Some(broker.clone()),
             cancellation: cancellation.clone(),

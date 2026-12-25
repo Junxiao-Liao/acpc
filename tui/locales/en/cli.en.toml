@@ -245,7 +245,7 @@ Examples:
 "cli.plain.unknown_detail_level" = "Unknown detail level '%{level}'. Use: concise, full"
 "cli.plain.exported" = "exported transcript to %{path}"
 "cli.plain.export_failed" = "export failed: %{error}"
-"cli.plain.unknown_slash_hint" = "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /export [path], or /login."
+"cli.plain.unknown_slash_hint" = "Use plain text for a prompt, /switch <harness>, /model [query], /effort [level], /detail [concise|full], /export [path], /login, or /deep-research <question>."
 "cli.plain.models_search_summary" = "%{guidance} (%{total} available)"
 "cli.plain.available_models" = "Available models (%{total}):"
 "cli.plain.model_set" = "Model: %{model}"
