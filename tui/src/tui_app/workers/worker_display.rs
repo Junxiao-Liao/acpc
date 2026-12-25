@@ -1,5 +1,5 @@
 use acpc_core::TierCandidate;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
@@ -18,13 +18,22 @@ use crate::tui_app::worker_tree::{
     WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail, worker_tree_keys,
 };
 
-pub(crate) fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
+pub(crate) fn worker_status_color(status: WorkerStatus) -> Color {
     match status {
         WorkerStatus::Running => tool_color(),
-        WorkerStatus::Queued | WorkerStatus::Waiting => text_muted_color(),
+        WorkerStatus::Queued | WorkerStatus::Waiting | WorkerStatus::Cancelled => {
+            text_muted_color()
+        }
         WorkerStatus::Done => ok_color(),
         WorkerStatus::Failed => err_color(),
-        WorkerStatus::Cancelled => warn_color(),
+    }
+}
+
+pub(crate) fn worker_mark(state: &TuiState, node: &WorkerNode) -> (&'static str, Color) {
+    if worker_needs_approval(state, node) {
+        ("!", warn_color())
+    } else {
+        (node.status.glyph(), worker_status_color(node.status))
     }
 }
 
@@ -136,9 +145,8 @@ pub(crate) fn worker_anchor_lines(
             None,
         )];
     };
-    let glyph_style = Style::default()
-        .fg(worker_status_color(node.status))
-        .add_modifier(Modifier::BOLD);
+    let (glyph, color) = worker_mark(state, node);
+    let glyph_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
     let summary_width = width.saturating_sub(4).max(8);
     let summary = worker_anchor_summary(state, node, summary_width);
     let mut lines: Vec<RenderedLine> = wrap_words(&summary, summary_width)
@@ -146,7 +154,7 @@ pub(crate) fn worker_anchor_lines(
         .enumerate()
         .map(|(index, row)| {
             let gutter = if index == 0 {
-                format!("  {} ", node.status.glyph())
+                format!("  {glyph} ")
             } else {
                 "    ".to_owned()
             };
@@ -169,7 +177,14 @@ pub(crate) fn worker_anchor_lines(
             RenderedLine::plain(
                 Line::from(vec![
                     Span::styled("    ↳ ", Style::default().fg(text_faint_color())),
-                    Span::styled(detail.clone(), accent_style()),
+                    Span::styled(
+                        detail.clone(),
+                        if worker_needs_approval(state, node) {
+                            glyph_style
+                        } else {
+                            accent_style()
+                        },
+                    ),
                 ]),
                 detail,
                 6,
@@ -238,7 +253,7 @@ fn tool_count_label(count: usize) -> String {
     }
 }
 
-fn join_nonempty(parts: Vec<String>) -> String {
+pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
     parts
         .into_iter()
         .filter(|part| !part.is_empty())

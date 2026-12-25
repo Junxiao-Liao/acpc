@@ -124,9 +124,9 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     );
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Live activity", 5).await?;
+    wait_screen(&pty, "Task", 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let error_index = lines
@@ -184,7 +184,7 @@ async fn startup_worker_failure_surfaces_start_reason_not_timeout() -> anyhow::R
     acpc_e2e::tui_support::assert_screen_absent(&pty, "timed out");
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "fixture refused session startup", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "worker model unavailable");
@@ -222,9 +222,9 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
     );
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Timeline", 5).await?;
+    wait_screen(&pty, "Task", 5).await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("timed out") || screen.contains("timeout"),
@@ -275,17 +275,17 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
     );
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_for(&pty, "the whole worker screen", 5, |screen| {
         joined_rows(screen, usize::from(COLS))
             .matches(REASON)
             .count()
-            == 3
+            == 2
     })
     .await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     exit_success(pty, "long worker failure TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

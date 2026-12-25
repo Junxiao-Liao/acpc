@@ -99,7 +99,7 @@ fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<St
 
 async fn assert_inspector_keeps_tool_details(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(ALT_WORKERS)?;
-    wait_screen(pty, "Workers · focused", 5).await?;
+    wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(pty, "Live activity", 5).await?;
     for marker in [

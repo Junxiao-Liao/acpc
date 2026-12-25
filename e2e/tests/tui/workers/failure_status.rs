@@ -56,7 +56,7 @@ async fn failure_status() -> anyhow::Result<()> {
         "failed worker rendered as done:\n{screen}"
     );
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "orchestration answer was empty", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "failed");

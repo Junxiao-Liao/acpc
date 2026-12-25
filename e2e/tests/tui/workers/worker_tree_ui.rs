@@ -66,7 +66,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
     );
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(pty, "Workers · focused", 5).await?;
+    wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(pty, "Live activity", 5).await?;
     for marker in [
@@ -74,9 +74,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         "worker/model-beta/medium",
         "ctx 128/1000",
         "Task",
-        "Timeline",
-        "Dispatched",
-        "Reported",
+        "Report",
         "worker inspects the task",
         "worker tool",
         "completed",
@@ -85,6 +83,14 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         wait_screen(pty, marker, 5).await?;
     }
     acpc_e2e::tui_support::assert_screen_absent(pty, "[completed]");
+    let screen = pty.screen_text();
+    for once in ["Worker · helper", "worker-done", "Report"] {
+        assert_eq!(
+            screen.matches(once).count(),
+            1,
+            "the worker screen repeats {once:?}:\n{screen}"
+        );
+    }
     pty.write(ESC)?;
     wait_screen(pty, COMPOSER, 5).await?;
     Ok(())
@@ -150,7 +156,7 @@ async fn verify_replayed_worker_tree(world: &AcpcWorld) -> anyhow::Result<()> {
     let pty = spawn_tui(world, replay_flags, COLS)?;
     wait_screen(&pty, "Worker · helper", 6).await?;
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "Worker · hel");
     pty.write(ENTER)?;
     wait_screen(&pty, "worker/model-beta/medium", 5).await?;

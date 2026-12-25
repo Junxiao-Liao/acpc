@@ -352,3 +352,30 @@ pub(crate) fn wrap_words(text: &str, max_width: usize) -> Vec<WrappedRow> {
     }
     rows
 }
+
+pub(crate) fn wrap_name(name: &str, width: usize) -> Vec<String> {
+    let width = width.max(8);
+    name.split_inclusive(" · ")
+        .flat_map(|part| wrap_long_part(part, width))
+        .fold(Vec::new(), |mut rows: Vec<String>, part| {
+            match rows.last_mut() {
+                Some(row) if text_width(row) + text_width(part.trim_end()) <= width => {
+                    row.push_str(&part)
+                }
+                _ => rows.push(part),
+            }
+            rows
+        })
+        .into_iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect()
+}
+
+fn wrap_long_part(part: &str, width: usize) -> Vec<String> {
+    if text_width(part.trim_end()) <= width {
+        return vec![part.to_owned()];
+    }
+    part.split_inclusive(['/', '-', '_', ' '])
+        .flat_map(|piece| wrap_source_plain(piece, width))
+        .collect()
+}
