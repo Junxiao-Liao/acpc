@@ -56,8 +56,9 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
     assert!(screen.contains("○"), "radio glyphs missing:\n{screen}");
     pty.write_str("n")?;
     pty.write_str("storage note")?;
+    wait_screen(pty, "Note: storage note", 5).await?;
     pty.write_str("\r")?;
-    settle(100).await;
+    wait_screen(pty, "Enter choose", 5).await?;
     pty.write_str("3")?;
     wait_screen(pty, "type your own answer", 5).await?;
     wait_screen(pty, "Esc back to options", 5).await?;
@@ -71,15 +72,16 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
         "Other footer missing:\n{screen}"
     );
     pty.write_str("custom storage")?;
+    wait_screen(pty, "Other: custom storage", 5).await?;
     pty.write(b"\x1b")?;
-    settle(120).await;
+    wait_screen_clear(pty, &["Esc back to options"], 5).await?;
     let screen = pty.screen_text();
     assert!(
         !screen.contains("Cancel without answering?"),
         "Esc inside Other opened cancel confirmation instead of leaving edit mode:\n{screen}"
     );
     pty.write_str("\r")?;
-    settle(80).await;
+    wait_screen(pty, "Esc back to options", 5).await?;
     pty.write_str("\r")?;
     wait_screen(pty, "Target platforms?", 5).await?;
     Ok(())
@@ -96,23 +98,19 @@ async fn answer_platform_question_with_note(pty: &PtySessionHandle) -> anyhow::R
         "multi-choice footer missing:\n{screen}"
     );
     pty.write_str("1")?;
-    settle(60).await;
+    wait_screen(pty, "1 ☑", 5).await?;
     pty.write_str("2")?;
-    settle(60).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("☑"),
-        "checked multi-choice glyph missing:\n{screen}"
-    );
+    wait_screen(pty, "2 ☑", 5).await?;
     pty.write_str("n")?;
     pty.write_str("platform note")?;
+    wait_screen(pty, "Note: platform note", 5).await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("Target platforms?"),
         "question title scrolled away while editing a note:\n{screen}"
     );
     pty.write_str("\r")?;
-    settle(80).await;
+    wait_screen(pty, "Enter toggle", 5).await?;
     pty.write(TAB)?;
     Ok(())
 }

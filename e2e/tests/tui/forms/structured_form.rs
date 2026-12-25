@@ -68,7 +68,7 @@ async fn structured_form() -> anyhow::Result<()> {
     pty.write_str("\r")?;
     wait_screen(&pty, "Field 'Service' is required.", 5).await?;
     pty.write_str("ab")?;
-    settle(100).await;
+    wait_screen(&pty, "Service*   ab", 5).await?;
     pty.write_str("\r")?;
     wait_screen(
         &pty,
@@ -76,18 +76,17 @@ async fn structured_form() -> anyhow::Result<()> {
         5,
     )
     .await?;
-    pty.write_str("c")?;
-    settle(80).await;
-    pty.write(DOWN)?;
-    settle(80).await;
-    pty.write(DOWN)?;
-    settle(80).await;
-    pty.write_str(" ")?;
-    settle(80).await;
-    pty.write(DOWN)?;
-    settle(80).await;
-    pty.write(RIGHT)?;
-    settle(80).await;
+    for (key, shown) in [
+        (b"c".as_slice(), "Service*   abc"),
+        (DOWN, "▸ Replicas*"),
+        (DOWN, "▸ Enabled*"),
+        (b" ", "‹ No ›"),
+        (DOWN, "▸ Tier*"),
+        (RIGHT, "‹ Large ›"),
+    ] {
+        pty.write(key)?;
+        wait_screen(&pty, shown, 5).await?;
+    }
     let screen = pty.screen_text();
     assert!(
         screen.contains("‹ No ›") && screen.contains("‹ Large ›"),

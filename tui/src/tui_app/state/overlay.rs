@@ -45,13 +45,14 @@ impl OverlayState {
     }
 
     pub(crate) fn reveal_hidden_form(&mut self, decision_id: Uuid) -> bool {
-        let Some(form) = self
+        let Some(mut form) = self
             .hidden_form
             .take()
             .filter(|form| form.decision_id == decision_id)
         else {
             return false;
         };
+        form.note_opened_by_user();
         self.overlay = Some(Overlay::Form(form));
         true
     }

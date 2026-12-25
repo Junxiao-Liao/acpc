@@ -75,12 +75,21 @@ pub(crate) struct FormState {
     pub error: String,
     pub confirm_cancel: bool,
     pub resolving: bool,
-    opened_at: Instant,
+    opened_by_itself_at: Option<Instant>,
 }
 
 impl FormState {
     pub(crate) fn in_grace(&self) -> bool {
-        self.opened_at.elapsed() < FORM_GRACE
+        self.opened_by_itself_at
+            .is_some_and(|opened_at| opened_at.elapsed() < FORM_GRACE)
+    }
+
+    pub(crate) fn note_opened_by_itself(&mut self) {
+        self.opened_by_itself_at = Some(Instant::now());
+    }
+
+    pub(crate) fn note_opened_by_user(&mut self) {
+        self.opened_by_itself_at = None;
     }
 
     pub(crate) fn from_view(view: &FormView) -> Self {
@@ -100,7 +109,7 @@ impl FormState {
             error: String::new(),
             confirm_cancel: false,
             resolving: false,
-            opened_at: Instant::now(),
+            opened_by_itself_at: None,
         }
     }
 
