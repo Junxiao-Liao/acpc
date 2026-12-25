@@ -92,7 +92,7 @@ impl EventSubscription {
         received: Result<Arc<[SessionEvent]>, broadcast::error::RecvError>,
     ) -> anyhow::Result<Option<Arc<[SessionEvent]>>> {
         match received {
-            Ok(batch) => self.accept_broadcast(batch).await,
+            Ok(batch) => self.accept_broadcast(batch),
             Err(broadcast::error::RecvError::Lagged(_)) => {
                 self.catch_up = true;
                 Ok(None)
@@ -138,33 +138,37 @@ impl EventSubscription {
         Ok(committed.into())
     }
 
-    async fn accept_broadcast(
+    fn accept_broadcast(
         &mut self,
         batch: Arc<[SessionEvent]>,
     ) -> anyhow::Result<Option<Arc<[SessionEvent]>>> {
-        let mut accepted = Vec::new();
-        for event in batch.iter() {
-            ensure!(
-                event.logical_session_id == self.logical_session_id,
-                "wrong session in history broadcast"
-            );
-            if event.seq <= self.cursor {
-                continue;
-            }
-            if event.seq != self.cursor + 1 {
-                self.catch_up = true;
-                if accepted.is_empty() {
-                    return Ok(None);
-                }
-                return Ok(Some(accepted.into()));
-            }
-            self.cursor = event.seq;
-            accepted.push(event.clone());
+        ensure!(
+            batch
+                .iter()
+                .all(|event| event.logical_session_id == self.logical_session_id),
+            "wrong session in history broadcast"
+        );
+        let Some((first, last)) = batch.first().zip(batch.last()) else {
+            return Ok(None);
+        };
+        let (first_seq, last_seq) = (first.seq, last.seq);
+        if last_seq <= self.cursor {
+            return Ok(None);
         }
-        if accepted.is_empty() {
-            Ok(None)
+        if first_seq > self.cursor + 1 {
+            self.catch_up = true;
+            return Ok(None);
+        }
+        let unseen = if first_seq == self.cursor + 1 {
+            batch
         } else {
-            Ok(Some(accepted.into()))
-        }
+            batch
+                .iter()
+                .filter(|event| event.seq > self.cursor)
+                .cloned()
+                .collect()
+        };
+        self.cursor = last_seq;
+        Ok(Some(unseen))
     }
 }

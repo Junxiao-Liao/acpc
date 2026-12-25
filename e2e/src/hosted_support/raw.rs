@@ -1,11 +1,11 @@
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::timeout;
 
 use super::HOSTNAME;
@@ -35,19 +35,39 @@ pub(super) async fn roundtrip(
     headers: &[(&str, &str)],
     body: Option<&Value>,
 ) -> anyhow::Result<RawResponse> {
-    timeout(RAW_TIMEOUT, exchange(address, method, path, headers, body))
-        .await
-        .context("raw request timed out")?
+    timeout(RAW_TIMEOUT, async {
+        let stream = TcpStream::connect(address).await?;
+        exchange(stream, method, path, headers, body).await
+    })
+    .await
+    .context("raw request timed out")?
 }
 
-async fn exchange(
+pub(super) async fn roundtrip_from(
+    source: IpAddr,
     address: SocketAddr,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: Option<&Value>,
 ) -> anyhow::Result<RawResponse> {
-    let mut stream = TcpStream::connect(address).await?;
+    timeout(RAW_TIMEOUT, async {
+        let socket = TcpSocket::new_v4()?;
+        socket.bind(SocketAddr::new(source, 0))?;
+        let stream = socket.connect(address).await?;
+        exchange(stream, method, path, headers, body).await
+    })
+    .await
+    .context("raw request timed out")?
+}
+
+async fn exchange(
+    mut stream: TcpStream,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&Value>,
+) -> anyhow::Result<RawResponse> {
     let encoded = body.map(serde_json::to_vec).transpose()?;
     let mut head = format!("{method} {path} HTTP/1.1\r\n");
     if !headers
@@ -66,10 +86,8 @@ async fn exchange(
         head.push_str(&format!("Content-Length: {}\r\n", encoded.len()));
     }
     head.push_str("Connection: close\r\n\r\n");
-    stream.write_all(head.as_bytes()).await?;
-    if let Some(encoded) = &encoded {
-        stream.write_all(encoded).await?;
-    }
+    let request = [head.into_bytes(), encoded.unwrap_or_default()].concat();
+    stream.write_all(&request).await?;
     stream.flush().await?;
     let mut reader = BufReader::new(stream);
     let status_line = read_head_line(&mut reader).await?;

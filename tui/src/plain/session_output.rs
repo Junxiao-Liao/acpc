@@ -46,8 +46,9 @@ pub(crate) async fn prompt(
         },
     ))
     .await;
+    let recorded = store.finish_updates(logical_session_id).await;
     let result = outcome.and_then(|outcome| match outcome {
-        TurnOutcome::Finished => Ok(()),
+        TurnOutcome::Finished => recorded,
         TurnOutcome::Cancelled => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_CANCELLED).to_string())),
         TurnOutcome::Failed => Err(anyhow::anyhow!(t!(cli::PLAIN_PROMPT_FAILED).to_string())),
     });
@@ -99,7 +100,8 @@ pub(crate) async fn queued_prompt(
         },
     ))
     .await;
-    match result {
+    let recorded = input.store.finish_updates(input.logical_session_id).await;
+    match result.and_then(|outcome| recorded.map(|()| outcome)) {
         Ok(outcome) => {
             input.queue.finish(turn.id, outcome).await?;
             Ok(())
@@ -118,7 +120,7 @@ async fn record_update(
     display_update: &mut impl FnMut(Value) -> io::Result<()>,
 ) -> anyhow::Result<()> {
     store
-        .append(
+        .enqueue_update(
             logical_session_id,
             Event::AgentUpdate {
                 update: update.clone(),

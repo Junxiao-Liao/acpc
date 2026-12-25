@@ -2,7 +2,6 @@ use axum::http::StatusCode;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use crate::ApiError;
 use crate::cloud_catalog::chat_turns::{budget, compaction, context, derived};
 use crate::cloud_catalog::store::SummaryCommit;
 use crate::cloud_catalog::strings::{
@@ -13,6 +12,7 @@ use crate::cloud_catalog::turn::TurnProgress;
 use crate::cloud_catalog::turn::server_shutdown_error;
 use crate::cloud_catalog::turn_payload;
 use crate::hosted_runtime::HostedRuntime;
+use crate::{ApiError, DetailedError};
 
 const COMPACTION_BATCH: usize = 4;
 
@@ -55,7 +55,7 @@ impl CompactionContext<'_> {
         start: usize,
         end: usize,
         effort: Option<&str>,
-    ) -> Result<String, ApiError> {
+    ) -> Result<String, DetailedError> {
         Box::pin(compaction::summarize(compaction::SummarizeRequest {
             runtime: self.runtime,
             target: self.target,
@@ -82,7 +82,7 @@ pub(super) struct PreparePromptRequest<'a> {
 
 pub(super) async fn prepare_prompt(
     request: PreparePromptRequest<'_>,
-) -> Result<PromptPlan, ApiError> {
+) -> Result<PromptPlan, DetailedError> {
     let PreparePromptRequest {
         runtime,
         target,
@@ -93,7 +93,7 @@ pub(super) async fn prepare_prompt(
         shutdown,
     } = request;
     if shutdown.is_cancelled() {
-        return Err(server_shutdown_error());
+        return Err(server_shutdown_error().into());
     }
     let request_only = turn_payload::build(
         &snapshot.instructions,
@@ -107,9 +107,10 @@ pub(super) async fn prepare_prompt(
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
-            ));
+            )
+            .into());
         }
-        return Err(error);
+        return Err(error.into());
     }
     let ctx = CompactionContext {
         runtime,
@@ -133,17 +134,15 @@ pub(super) async fn prepare_prompt(
         return Err(ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
             HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
-        ));
+        )
+        .into());
     }
     if let Some(progress) = progress {
         progress("compacting", None);
     }
     let (prompt, covered) = Box::pin(compaction_loop(&ctx, user_text, &mut summary)).await?;
     if covered == 0 {
-        return Err(ApiError(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            HOSTED_COMPACTION_NO_PROGRESS,
-        ));
+        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, HOSTED_COMPACTION_NO_PROGRESS).into());
     }
     budget::ensure_fits(model_budget, &prompt)?;
     let summary_text = summary.ok_or(ApiError(
@@ -181,20 +180,21 @@ async fn compaction_loop(
     ctx: &CompactionContext<'_>,
     user_text: &str,
     summary: &mut Option<String>,
-) -> Result<(String, usize), ApiError> {
+) -> Result<(String, usize), DetailedError> {
     let model = &ctx.snapshot.choice.model;
     let effort = ctx.snapshot.choice.effort.as_deref();
     let mut covered = 0;
     let mut batch = COMPACTION_BATCH;
     let prompt = loop {
         if ctx.shutdown.is_cancelled() {
-            return Err(server_shutdown_error());
+            return Err(server_shutdown_error().into());
         }
         if covered >= ctx.snapshot.exchanges.len() {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
                 HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
-            ));
+            )
+            .into());
         }
         let end = compaction_end(&ctx.snapshot.exchanges, covered, batch, ctx.model_budget)?;
         let prior = summary.clone();
@@ -235,10 +235,9 @@ async fn compaction_loop(
                 batch = (end - covered - 1).max(1);
             }
             Err(error) if error.0 == StatusCode::PAYLOAD_TOO_LARGE => {
-                return Err(ApiError(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    HOSTED_COMPACTION_NO_PROGRESS,
-                ));
+                return Err(
+                    ApiError(StatusCode::PAYLOAD_TOO_LARGE, HOSTED_COMPACTION_NO_PROGRESS).into(),
+                );
             }
             Err(error) => return Err(error),
         }

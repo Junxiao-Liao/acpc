@@ -1,7 +1,7 @@
 use super::{
-    Arc, Event, LocalEventStore, LocalSessionSummary, SessionEvent, SessionLease, StoredBinding,
-    Uuid, absolute_wire_path, anyhow, bail, ensure, immediate_transaction, insert_event, now_ms,
-    orm, session_exists, session_lease,
+    Arc, EncodedEvent, Event, LocalEventStore, LocalSessionSummary, SessionEvent, SessionLease,
+    StoredBinding, Uuid, absolute_wire_path, anyhow, bail, ensure, immediate_transaction,
+    insert_events, now_ms, orm, session_exists, session_lease,
 };
 
 impl LocalEventStore {
@@ -56,14 +56,14 @@ impl LocalEventStore {
                 .title(None::<String>)
                 .exec(&mut transaction)
                 .await?;
-            let event = SessionEvent {
+            let created = [EncodedEvent::new(Event::SessionCreated)?];
+            insert_events(&mut transaction, &key, 1, &created).await?;
+            transaction.commit().await?;
+            Ok(SessionEvent {
                 logical_session_id,
                 seq: 1,
                 event: Event::SessionCreated,
-            };
-            insert_event(&mut transaction, &key, &event).await?;
-            transaction.commit().await?;
-            Ok(event)
+            })
         })
         .await
     }

@@ -1,5 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
-use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, SaveOnStop, finish, text};
+use acpc_e2e::fake_acp_spec::{
+    FakeVersion, PermissionStep, PromptScript, SaveOnStop, Step, finish, text,
+};
 use acpc_e2e::process_control::process_alive;
 
 async fn harness_state_after_quit(save_ms: u64, needs_termination_signal: bool) -> Option<String> {
@@ -54,4 +56,40 @@ async fn harness_that_ignores_closed_input_is_asked_to_terminate_first() {
 #[tokio::test]
 async fn harness_that_never_stops_is_killed_after_the_grace_period() {
     assert_eq!(harness_state_after_quit(60_000, false).await, None);
+}
+
+#[tokio::test]
+async fn a_crash_loses_no_text_that_was_already_written() {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V1);
+    let pieces: Vec<String> = (0..180).map(|index| format!("[part {index}]")).collect();
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            Step::Permission(PermissionStep {
+                id: "unanswered".into(),
+                title: "Run fixture command".into(),
+                command: Some("echo fixture".into()),
+                no_wait: true,
+                ..PermissionStep::default()
+            }),
+            Step::Chunks {
+                pieces: pieces.clone(),
+                message_id: None,
+            },
+            Step::Exit { code: 7 },
+        ],
+    }];
+    world.seed_fake_harness("crashing", &scenario);
+    let completed = world
+        .prompt_extra("crashing", "hello", &["--dangerously-allow-all"])
+        .await;
+    assert!(!completed.success(), "{completed:?}");
+    assert_eq!(completed.stdout, pieces.concat());
+    assert!(
+        completed.stderr.contains("exited with code 7"),
+        "{}",
+        completed.stderr
+    );
 }

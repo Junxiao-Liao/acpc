@@ -83,9 +83,6 @@ impl DecisionWait {
         if turn.open_decisions.load(Ordering::SeqCst) == 0 {
             turn.resume().await;
         }
-        turn.shared
-            .finish_reviews(&turn.opening.projection_id)
-            .await;
     }
 }
 

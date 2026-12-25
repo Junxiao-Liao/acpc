@@ -63,7 +63,8 @@ pub(crate) async fn launch_of(
         model_id: resolved.model_id,
         effort: resolved.effort,
         tier,
-        candidate: (!setup.candidates_to_choose_from(tier).is_empty()).then(|| candidate.name()),
+        candidate: candidate.name(),
+        several_candidates: !setup.candidates_to_choose_from(tier).is_empty(),
     })
 }
 
@@ -78,15 +79,20 @@ fn choose_candidate<'a, 'b>(
             .find(|candidate| candidate.name() == name)
             .ok_or(CandidateProblem::Unknown { candidate: name }),
         (None, [sole], _) => Ok(sole),
-        (None, _, Some(record)) => candidate_that_ran(
-            candidates,
-            &record.harness_id,
-            record.model_id.as_deref(),
-            record.effort.as_deref(),
-        )
-        .ok_or(CandidateProblem::Gone {
-            handle: &record.handle,
-        }),
+        (None, _, Some(record)) => {
+            let candidate = match record.candidate.as_deref() {
+                Some(name) => candidates.iter().find(|candidate| candidate.name() == name),
+                None => candidate_that_ran(
+                    candidates,
+                    &record.harness_id,
+                    record.model_id.as_deref(),
+                    record.effort.as_deref(),
+                ),
+            };
+            candidate.ok_or(CandidateProblem::Gone {
+                handle: &record.handle,
+            })
+        }
         (None, _, None) => Err(CandidateProblem::Missing),
     }
 }

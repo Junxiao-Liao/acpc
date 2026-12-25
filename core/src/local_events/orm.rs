@@ -190,6 +190,7 @@ pub(crate) struct SubagentAssignmentRow {
     pub(crate) harness_id: String,
     pub(crate) model_id: Option<String>,
     pub(crate) effort: Option<String>,
+    pub(crate) candidate: Option<String>,
     pub(crate) native_session_id: Option<String>,
     pub(crate) task_text: String,
     pub(crate) attempt: i64,
@@ -200,6 +201,7 @@ pub(crate) struct SubagentAssignmentRow {
     pub(crate) created_at_ms: i64,
     pub(crate) updated_at_ms: i64,
     pub(crate) ended_at_ms: Option<i64>,
+    pub(crate) elapsed_ms: Option<i64>,
 }
 
 #[derive(Debug, Model)]

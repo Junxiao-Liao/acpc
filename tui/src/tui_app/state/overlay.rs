@@ -24,6 +24,19 @@ pub(crate) struct OverlayState {
 }
 
 impl OverlayState {
+    pub(crate) fn close_screens_of_old_session(&mut self) {
+        self.hidden_form = None;
+        self.overlay = self.overlay.take().filter(|overlay| {
+            !matches!(
+                overlay,
+                Overlay::ModePicker { .. }
+                    | Overlay::Form(_)
+                    | Overlay::WorkerInspector { .. }
+                    | Overlay::Tree(_)
+            )
+        });
+    }
+
     pub(crate) fn hide_open_form(&mut self) {
         self.overlay = match self.overlay.take() {
             Some(Overlay::Form(form)) => {

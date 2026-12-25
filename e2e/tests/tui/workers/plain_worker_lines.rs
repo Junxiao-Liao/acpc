@@ -39,7 +39,8 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
         ],
         COLS,
     )?;
-    type_prompt(&pty, "tidy up").await?;
+    wait_screen(&pty, "Session: ", 20).await?;
+    pty.write_str("tidy up\r")?;
     wait_screen(
         &pty,
         "Worker · helper · Approval: worker mutating tool (/approve",

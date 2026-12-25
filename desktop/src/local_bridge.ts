@@ -149,6 +149,7 @@ export function openLocalBridge({
         if (closed || generation !== socketGeneration) return
         scheduleStreamRetry()
       },
+      true,
     )
     streamStop = stop
   }
@@ -251,6 +252,10 @@ export function openLocalBridge({
     if (message === null) return
     if (message.type === 'registered') {
       if (ws === socket) handleRegistered(message)
+      return
+    }
+    if (message.type === 'close') {
+      if (ws === socket) close()
       return
     }
     if (message.request_id) handleCommand(message)

@@ -66,6 +66,7 @@ pub(crate) async fn prompt(
         },
     ))
     .await;
+    let result = result.and(store.finish_updates(logical_session_id).await);
     let recorded = record_prompt_outcome(store, logical_session_id, &result).await;
     if result.is_ok() {
         recorded?;
@@ -90,7 +91,7 @@ async fn record_and_show(
     };
     let card = worker_line(&update.update);
     store
-        .append(
+        .enqueue_update(
             logical_session_id,
             Event::OrchestrationUpdate {
                 session_id: update.session_id,

@@ -331,20 +331,13 @@ pub(crate) async fn start_new_session_raw(
     let chosen_harness = harness_id
         .or_else(|| settings.effective_lead(&registry))
         .ok_or_else(|| anyhow::anyhow!(t!(app::NO_HARNESS_CONFIGURED).into_owned()))?;
-    let chosen_model = model_id.or_else(|| {
-        if settings.lead_harness.as_deref() == Some(chosen_harness) {
-            settings.lead_model.as_deref()
-        } else {
-            None
-        }
-    });
     let orchestration = orchestration_override;
     Box::pin(launch_session::start(LaunchInput {
         registry: &registry,
         store,
         cwd: Some(local_cwd),
         harness_id: Some(chosen_harness),
-        model_id: chosen_model,
+        model_id,
         resume: None,
         forms: true,
         orchestration: orchestration.as_ref(),

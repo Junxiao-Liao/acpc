@@ -2,7 +2,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acpc_core::{EventSubscription, LocalEventStore};
+use acpc_core::{EventSubscription, LocalEventStore, encode_bridge_message};
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{
     BridgeClientMessage, BridgeServerMessage, DEEP_RESEARCH_CAPABILITY,
@@ -374,7 +374,7 @@ async fn send_packet(
     sink: &mut BridgeSink<'_>,
     packet: &BridgeClientMessage,
 ) -> ControlFlow<ConnectionEnd> {
-    match serde_json::to_string(packet) {
+    match encode_bridge_message(packet) {
         Ok(text) => send_frame(sink, Message::Text(text.into())).await,
         Err(_) => ControlFlow::Break(ConnectionEnd::Lost),
     }

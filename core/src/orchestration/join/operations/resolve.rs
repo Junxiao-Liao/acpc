@@ -79,7 +79,6 @@ pub(crate) async fn resolve_subagent_review(
     if review.response.send(reply).is_err() {
         return Err("subagent review waiter is no longer active".to_owned());
     }
-    shared.finish_reviews(&handle).await;
     shared.notify_changed();
     output(ReviewResolutionOutput {
         ticket,
@@ -94,7 +93,7 @@ async fn escalate_pending_review(
     review: AssignmentReview,
     ticket: String,
 ) -> Result<String, String> {
-    match Box::pin(escalate_review(shared, &handle, review, active)).await {
+    match Box::pin(escalate_review(shared, review, active)).await {
         Ok(()) => {
             shared.notify_changed();
             output(ReviewResolutionOutput {

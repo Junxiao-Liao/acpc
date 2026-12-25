@@ -13,7 +13,8 @@ use acpc_protocol::orchestration::{
 
 use crate::driver_error::{DriverError, classify_driver_error, enrich_driver_error};
 use crate::local_events::subagent_assignments::{
-    STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, STATUS_ORPHANED, SubagentAssignmentRecord,
+    AssignmentEnding, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, STATUS_ORPHANED,
+    SubagentAssignmentRecord,
 };
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;

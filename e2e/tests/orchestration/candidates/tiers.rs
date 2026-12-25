@@ -2,6 +2,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{FakeVersion, finish};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
+    wait_until_workers_reported,
 };
 use serde_json::json;
 
@@ -74,19 +75,19 @@ async fn a_candidate_model_named_default_is_not_the_default_of_the_harness() -> 
     let gate = world.path("gate");
     std::fs::write(&gate, "open")?;
     let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
-    lead.prompts = vec![
-        script(vec![
-            delegate(
-                json!({"tasks":[
-                    {"label":"alpha","task":"alpha task","candidate":"worker/default"},
-                    {"label":"beta","task":"beta task","candidate":"worker"},
-                ]}),
-                "delegated",
-            ),
-            finish(),
-        ]),
-        join_and_finish(),
-    ];
+    let mut delegation = vec![delegate(
+        json!({"tasks":[
+            {"label":"alpha","task":"alpha task","candidate":"worker/default"},
+            {"label":"beta","task":"beta task","candidate":"worker"},
+        ]}),
+        "delegated",
+    )];
+    delegation.extend(wait_until_workers_reported(
+        &gate,
+        &["alpha task", "beta task"],
+    ));
+    delegation.push(finish());
+    lead.prompts = vec![script(delegation), join_and_finish()];
     world.seed_fake_harness_as("lead", &lead, true);
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);

@@ -64,7 +64,7 @@ pub(crate) async fn run_root(
     .await;
     prepared.control.deactivate().await;
     if result.is_err() {
-        prepared.control.shutdown_children().await;
+        prepared.control.cancel_children().await;
     }
     result.map_err(|error| {
         let secrets = vec![
@@ -118,13 +118,19 @@ pub(crate) async fn seed_recovered_outcomes(
         {
             continue;
         }
-        let candidate = candidate_that_ran(
-            candidates,
-            &record.harness_id,
-            record.model_id.as_deref(),
-            record.effort.as_deref(),
-        )
-        .map(TierCandidate::name);
+        let candidate = if candidates.is_empty() {
+            None
+        } else {
+            record.candidate.clone().or_else(|| {
+                candidate_that_ran(
+                    candidates,
+                    &record.harness_id,
+                    record.model_id.as_deref(),
+                    record.effort.as_deref(),
+                )
+                .map(TierCandidate::name)
+            })
+        };
         let entry = recovered_entry(record, candidate, scope, generation, sender);
         state.assignments.insert(entry.handle.clone(), entry);
         seeded = true;
@@ -160,11 +166,7 @@ fn recovered_entry(
             acpc_protocol::orchestration::AssignmentLifecycle::Cancelled
         }
     };
-    let elapsed_ms = record
-        .ended_at_ms
-        .unwrap_or(record.updated_at_ms)
-        .saturating_sub(record.created_at_ms)
-        .max(0) as u64;
+    let elapsed_ms = record.working_time_ms();
     let failure_class = record
         .failure_class
         .as_deref()
@@ -194,6 +196,7 @@ fn recovered_entry(
         }),
         outcome_consumed: false,
         reviews: Default::default(),
+        open_reviews: Default::default(),
     }
 }
 

@@ -42,19 +42,22 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let model_id = opened.model_id.clone();
     let effort = opened.effort.clone();
     let native_session_id = opened.native_session_id.clone();
+    let mut child = opened.child;
     let execution =
         std::panic::AssertUnwindSafe(Box::pin(execute_assignment(ExecuteAssignmentRequest {
             shared: Arc::clone(&shared),
-            active: active.clone(),
-            worker: worker.clone(),
-            projection_id: projection_id.clone(),
-            task: spec.task.clone(),
-            assignment_token: assignment_token.clone(),
-            opened,
-            turn: Arc::clone(&turn),
+            active: &active,
+            worker: &worker,
+            projection_id: &projection_id,
+            task: &spec.task,
+            assignment_token: &assignment_token,
+            child: &mut child,
+            turn: &turn,
         })))
         .catch_unwind()
         .await;
+    child.control.cancel_children().await;
+    shared.close_in_background(&projection_id, child).await;
     turn.finish();
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let timed_out = timeout_hit.load(Ordering::SeqCst);
@@ -143,18 +146,18 @@ pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureC
     }
 }
 
-struct ExecuteAssignmentRequest {
+struct ExecuteAssignmentRequest<'a> {
     shared: Arc<ControlShared>,
-    active: ActiveContext,
-    worker: String,
-    projection_id: String,
-    task: String,
-    assignment_token: tokio_util::sync::CancellationToken,
-    opened: OpenedAssignment,
-    turn: Arc<WorkingTurn>,
+    active: &'a ActiveContext,
+    worker: &'a str,
+    projection_id: &'a str,
+    task: &'a str,
+    assignment_token: &'a tokio_util::sync::CancellationToken,
+    child: &'a mut ChildSession,
+    turn: &'a WorkingTurn,
 }
 
-async fn execute_assignment(request: ExecuteAssignmentRequest) -> anyhow::Result<String> {
+async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Result<String> {
     let ExecuteAssignmentRequest {
         shared,
         active,
@@ -162,29 +165,26 @@ async fn execute_assignment(request: ExecuteAssignmentRequest) -> anyhow::Result
         projection_id,
         task,
         assignment_token,
-        opened,
+        child,
         turn,
     } = request;
-    let mut child = opened.child;
     let result = Box::pin(run_child_prompt(
-        &mut child,
-        &active,
-        &task,
-        &turn,
-        Arc::clone(&shared),
-        &projection_id,
+        &mut *child,
+        active,
+        task,
+        turn,
+        shared,
+        projection_id,
     ))
     .await;
-    let secrets = vec![
-        child.control.token().to_owned(),
-        child.control.endpoint().location,
-    ];
-    child.control.deactivate().await;
-    child.shutdown().await;
     match result {
         Ok(answer) if !assignment_token.is_cancelled() => Ok(answer),
         Ok(_) => anyhow::bail!("worker '{worker}' cancelled"),
         Err(error) => {
+            let secrets = vec![
+                child.control.token().to_owned(),
+                child.control.endpoint().location,
+            ];
             let detail = redact_text(&format!("{error:#}"), &secrets);
             match enrich_driver_error(&error, detail.clone()) {
                 Some(enriched) => Err(enriched),
@@ -331,7 +331,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             continue;
         }
         let Some(seat) = lead_seat else {
-            return answer.into_non_empty_text();
+            return answer.into_report();
         };
         let lead = ResearchLead {
             run: &parent_control,

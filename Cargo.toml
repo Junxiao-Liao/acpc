@@ -46,6 +46,7 @@ p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 rust-i18n = "4"
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 process-wrap = { version = "10", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system"] }
 tar = "=0.4.46"
@@ -114,6 +115,9 @@ map_unwrap_or = "deny"
 await_holding_lock = "deny"
 mutex_atomic = "deny"
 rc_mutex = "deny"
+
+[profile.dev.package.turso_core]
+opt-level = 1
 
 [profile.release]
 lto = "thin"

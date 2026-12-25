@@ -37,6 +37,7 @@ _version = 1
 "cloud.hosted_chat_capacity_not_configured" = "hosted chat capacity is not configured"
 "cloud.hosted_chat_input_exceeds_capacity" = "hosted chat input exceeds configured model capacity"
 "cloud.hosted_chat_context_exceeds_capacity" = "hosted chat context exceeds configured model capacity"
+"cloud.hosted_chat_answer_empty" = "the answer was empty"
 "cloud.hosted_chat_turn_failed" = "hosted chat turn failed"
 "cloud.hosted_chat_attempt_already_running" = "hosted chat attempt is already running"
 "cloud.hosted_chat_attempt_failed" = "hosted chat attempt failed"

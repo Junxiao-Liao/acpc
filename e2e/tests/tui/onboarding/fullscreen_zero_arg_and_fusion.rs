@@ -12,7 +12,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     world.seed_fake_harness("main", &scenario);
     let pty = spawn_tui(&world, &[])?;
 
-    settle(800).await;
+    wait_screen(&pty, "Type a message", 20).await?;
     pty.write_str("hello tui\r")?;
     wait_screen(&pty, "echo(model-alpha): hello tui", 15).await?;
 

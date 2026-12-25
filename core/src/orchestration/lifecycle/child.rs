@@ -1,3 +1,4 @@
+use crate::NewSession;
 use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
@@ -208,17 +209,16 @@ async fn open_child_native_session(
     match native_resume_session_id {
         Some(native_session_id) => {
             connection
-                .resume_session_with_delegation(wire_cwd, native_session_id, delegation)
+                .resume_session(wire_cwd, native_session_id, Some(delegation))
                 .await
         }
         None => {
             connection
-                .new_session_with_context_and_delegation(
-                    wire_cwd,
-                    session_recovery_context,
-                    &[],
-                    delegation,
-                )
+                .new_session(NewSession {
+                    context: session_recovery_context,
+                    delegation: Some(delegation),
+                    ..NewSession::in_directory(wire_cwd)
+                })
                 .await
         }
     }

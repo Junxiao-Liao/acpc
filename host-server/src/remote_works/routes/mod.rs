@@ -21,7 +21,6 @@ use super::strings::FALLBACK_HOSTED_WORK_TITLE;
 use super::strings::{
     HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY, REMOTE_PEER_NO_FILE_SEARCH,
 };
-use crate::ApiError;
 use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
@@ -31,6 +30,7 @@ use crate::local_routes::routes::PromptBody;
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
 use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
+use crate::{ApiError, DetailedError};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -266,7 +266,7 @@ async fn submit_prompt(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
@@ -275,7 +275,7 @@ async fn submit_prompt(
         .as_ref()
         .is_some_and(|request| request.continues.is_some());
     if body.text.trim().is_empty() && !continues_a_run {
-        return Err(ApiError(StatusCode::BAD_REQUEST, PROMPT_MUST_NOT_BE_EMPTY));
+        return Err(ApiError(StatusCode::BAD_REQUEST, PROMPT_MUST_NOT_BE_EMPTY).into());
     }
     let reply = auth
         .remote_works
@@ -296,7 +296,7 @@ async fn cancel_turn(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, turn_id) = path_value(ids)?;
     let reply = auth
@@ -318,7 +318,7 @@ async fn resolve_permission(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let body = json_body(body)?;
@@ -341,7 +341,7 @@ async fn get_form(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let payload = auth
@@ -363,7 +363,7 @@ async fn resolve_form(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<FormDecision>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let decision = json_body(body)?;
@@ -387,7 +387,7 @@ async fn switch_harness(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SwitchBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
@@ -426,25 +426,19 @@ async fn search_files(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<RemoteFilesQuery>, QueryRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
     let q = query.q.unwrap_or_default();
     if invalid_file_query(&q) {
-        return Err(ApiError(
-            StatusCode::BAD_REQUEST,
-            crate::strings::INVALID_FILE_QUERY,
-        ));
+        return Err(ApiError(StatusCode::BAD_REQUEST, crate::strings::INVALID_FILE_QUERY).into());
     }
     let summary = auth.remote_works.summary(&owner, id).await?;
     if summary.origin != acpc_protocol::remote_work::RemoteWorkOrigin::Local
         || !summary.offers("file_search")
     {
-        return Err(ApiError(
-            StatusCode::NOT_IMPLEMENTED,
-            REMOTE_PEER_NO_FILE_SEARCH,
-        ));
+        return Err(ApiError(StatusCode::NOT_IMPLEMENTED, REMOTE_PEER_NO_FILE_SEARCH).into());
     }
     let reply = auth
         .remote_works

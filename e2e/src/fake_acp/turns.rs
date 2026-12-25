@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use crate::fake_acp_controls::session_result_fields;
 use crate::fake_acp_runtime::{Shared, StepContext, extract_task};
-use crate::fake_acp_spec::{FakeVersion, PromptScript, RpcErrorSpec, Step};
+use crate::fake_acp_spec::{FakeVersion, PromptScript, RpcErrorSpec, Step, finish};
 
 pub(crate) fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let count = shared.steer_count.fetch_add(1, Ordering::SeqCst) + 1;
@@ -213,17 +213,13 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: &Va
     if shared.scenario.validate_prompt_shape {
         validate_prompt_shape(shared, params);
     }
-    let Some(script) = prompt_script(shared, count, &prompt_text) else {
+    let script = prompt_script(shared, count, &prompt_text).unwrap_or_else(|| {
         shared.violation(format!("unexpected prompt {count}"));
-        if let Some(id) = id {
-            shared.send(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {"stopReason": "end_turn"},
-            }));
+        PromptScript {
+            steps: vec![finish()],
+            ..PromptScript::default()
         }
-        return;
-    };
+    });
     validate_prompt_target(shared, &script, &prompt_text, &session);
     if let Some(error) = &shared.scenario.prompt_error {
         reject_prompt(shared, id, error);
@@ -254,9 +250,6 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             cancel_baseline,
         )
         .await;
-        if shared.scenario.validate_turn_serial {
-            shared.in_flight.fetch_sub(1, Ordering::SeqCst);
-        }
     });
 }
 
@@ -281,6 +274,9 @@ fn finish_turn(shared: &Shared, outcome: &AttachOutcome, context: &StepContext, 
         Step::Finish { stop_reason } => stop_reason.clone().unwrap_or_else(|| "end_turn".into()),
         _ => "end_turn".into(),
     };
+    if shared.scenario.validate_turn_serial && matches!(outcome, AttachOutcome::Prompt { .. }) {
+        shared.in_flight.fetch_sub(1, Ordering::SeqCst);
+    }
     match outcome {
         AttachOutcome::Respond(id) => {
             if let Some(id) = id {

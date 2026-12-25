@@ -66,6 +66,11 @@ pub(crate) async fn delegate_subagents(
                 .to_owned(),
         );
     }
+    active
+        .config
+        .slots
+        .read_saved_limits(&active.config.store)
+        .await;
     let mut prepared = Vec::with_capacity(tasks.len());
     let mut resume_handles = HashSet::new();
     for item in tasks {
@@ -133,7 +138,7 @@ async fn start_or_queue(
         delegated.push(SubagentDescriptor {
             handle: spec.handle.clone(),
             label: spec.worker.clone(),
-            candidate: launch.candidate.clone(),
+            candidate: launch.shown_candidate(),
             state,
         });
         spawn_assignment(
@@ -366,7 +371,7 @@ fn plan_assignment(
         AssignmentEntry {
             handle: handle.clone(),
             worker: worker.clone(),
-            candidate: launch.candidate.clone(),
+            candidate: launch.shown_candidate(),
             parent_scope: active.scope.clone(),
             generation: active.generation,
             state: AssignmentLifecycle::Starting,
@@ -374,6 +379,7 @@ fn plan_assignment(
             outcome: None,
             outcome_consumed: false,
             reviews: Default::default(),
+            open_reviews: Default::default(),
         },
     );
     let record = SubagentAssignmentRecord {
@@ -386,6 +392,7 @@ fn plan_assignment(
         harness_id: launch.harness_id.clone(),
         model_id: launch.model_id.clone(),
         effort: launch.effort.clone(),
+        candidate: Some(launch.candidate.clone()),
         native_session_id: resume_record
             .as_ref()
             .filter(|record| record.harness_id == launch.harness_id)
@@ -399,6 +406,7 @@ fn plan_assignment(
         created_at_ms: timestamp,
         updated_at_ms: timestamp,
         ended_at_ms: None,
+        elapsed_ms: None,
     };
     let planned = PlannedAssignment {
         spec: AssignmentSpec {

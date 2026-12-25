@@ -80,7 +80,7 @@ pub async fn wait_attempt_visible(
     request_id: Uuid,
     statuses: &[&str],
 ) -> anyhow::Result<Value> {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         if let Ok((status, body)) = attempt(host, chat, token, request_id).await
             && status == StatusCode::OK

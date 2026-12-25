@@ -9,11 +9,12 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use crate::db::transient_sqlite_error;
-use crate::local_events::database::append_batch_tx;
+use crate::local_events::database::{EncodedEvent, append_batch_tx, numbered_events};
 
 const CHANNEL_CAPACITY: usize = 64;
 const COALESCED_BATCH_WINDOW: Duration = Duration::from_millis(8);
 const COALESCED_BATCH_BYTES: usize = 64 * 1024;
+const COALESCED_BATCH_EVENTS: usize = 16;
 const BROADCAST_CAPACITY: usize = 128;
 const TRANSIENT_WRITE_RETRY_BUDGET: Duration = Duration::from_secs(10);
 
@@ -25,7 +26,7 @@ pub(crate) enum Write {
     Boundary {
         id: Uuid,
         events: Vec<Event>,
-        reply: oneshot::Sender<anyhow::Result<Vec<SessionEvent>>>,
+        reply: oneshot::Sender<anyhow::Result<Arc<[SessionEvent]>>>,
     },
     Flush {
         reply: oneshot::Sender<()>,
@@ -117,79 +118,38 @@ impl WriteShared {
     }
 }
 
-pub(crate) fn event_batch_size() -> usize {
-    std::env::var("ACPC_EVENT_BATCH_SIZE")
-        .ok()
-        .and_then(|value| value.parse::<usize>().ok())
-        .unwrap_or(16)
-        .clamp(1, 32)
-}
-
 pub(crate) fn spawn_writer(
     db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
     shared: Arc<WriteShared>,
-    _changes: watch::Sender<()>,
 ) -> mpsc::Sender<Write> {
     let (sender, receiver) = mpsc::channel(CHANNEL_CAPACITY);
-    tokio::spawn(async move {
-        let _ = run_writer(db, writer_lock, shared, receiver).await;
-    });
+    let writer = Writer {
+        db,
+        writer_lock,
+        shared,
+        staged: BTreeMap::new(),
+    };
+    tokio::spawn(writer.run(receiver));
     sender
 }
 
 struct StagedEvents {
-    logical_session_id: Uuid,
-    events: Vec<Event>,
+    events: Vec<EncodedEvent>,
     bytes: usize,
     deadline: Instant,
 }
 
-struct WriterContext {
+struct Writer {
     db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
     shared: Arc<WriteShared>,
+    staged: BTreeMap<Uuid, StagedEvents>,
 }
 
 enum NextWrite {
     Write(Option<Write>),
     Deadline,
-}
-
-async fn run_writer(
-    db: toasty::Db,
-    writer_lock: Arc<Mutex<()>>,
-    shared: Arc<WriteShared>,
-    mut receiver: mpsc::Receiver<Write>,
-) -> anyhow::Result<()> {
-    let mut context = WriterContext {
-        db,
-        writer_lock,
-        shared,
-    };
-    let mut staged: Option<StagedEvents> = None;
-    loop {
-        let deadline = staged.as_ref().map(|current| current.deadline);
-        match recv_next_write(&mut receiver, deadline).await {
-            NextWrite::Deadline => context.flush_on_deadline(&mut staged).await,
-            NextWrite::Write(None) => {
-                context.flush_staged_slot(&mut staged).await;
-                return Ok(());
-            }
-            NextWrite::Write(Some(Write::Coalesced { id, event })) => {
-                context.stage_coalesced(&mut staged, id, event).await;
-            }
-            NextWrite::Write(Some(Write::Boundary { id, events, reply })) => {
-                context
-                    .handle_boundary(&mut staged, id, events, reply)
-                    .await;
-            }
-            NextWrite::Write(Some(Write::Flush { reply })) => {
-                context.flush_staged_slot(&mut staged).await;
-                let _ = reply.send(());
-            }
-        }
-    }
 }
 
 async fn recv_next_write(
@@ -206,98 +166,132 @@ async fn recv_next_write(
     NextWrite::Write(receiver.recv().await)
 }
 
-impl WriterContext {
-    async fn flush_on_deadline(&mut self, staged: &mut Option<StagedEvents>) {
-        self.flush_staged_slot(staged).await;
-    }
-
-    async fn flush_staged_slot(&mut self, staged: &mut Option<StagedEvents>) {
-        if let Some(current) = staged.take() {
-            let _ = self.flush_staged(current).await;
-        }
-    }
-
-    async fn stage_coalesced(
-        &mut self,
-        staged: &mut Option<StagedEvents>,
-        logical_session_id: Uuid,
-        event: Event,
-    ) {
-        if self.shared.poison_error(logical_session_id).await.is_some() {
-            return;
-        }
-        let bytes = event_size(&event);
-        if should_replace_staged(staged.as_ref(), logical_session_id, bytes) {
-            self.flush_staged_slot(staged).await;
-        }
-        if self.shared.poison_error(logical_session_id).await.is_some() {
-            return;
-        }
-        let full = stage_event(staged, logical_session_id, event, bytes);
-        if full {
-            self.flush_staged_slot(staged).await;
-        }
-    }
-
-    async fn handle_boundary(
-        &mut self,
-        staged: &mut Option<StagedEvents>,
-        logical_session_id: Uuid,
-        events: Vec<Event>,
-        reply: oneshot::Sender<anyhow::Result<Vec<SessionEvent>>>,
-    ) {
-        let mut first_error = None;
-        if let Some(current) = staged.take() {
-            let staged_session = current.logical_session_id;
-            if let Err(error) = self.flush_staged(current).await
-                && staged_session == logical_session_id
-            {
-                first_error = Some(error);
-            }
-        }
-        let result = match first_error {
-            Some(error) => Err(error),
-            None => {
-                if let Some(message) = self.shared.poison_error(logical_session_id).await {
-                    Err(anyhow!(message))
-                } else {
-                    self.commit_events(logical_session_id, events).await
+impl Writer {
+    async fn run(mut self, mut receiver: mpsc::Receiver<Write>) {
+        loop {
+            let deadline = self.staged.values().map(|staged| staged.deadline).min();
+            match recv_next_write(&mut receiver, deadline).await {
+                NextWrite::Deadline => {}
+                NextWrite::Write(None) => {
+                    self.flush_all().await;
+                    return;
+                }
+                NextWrite::Write(Some(Write::Coalesced { id, event })) => {
+                    self.stage(id, event).await;
+                }
+                NextWrite::Write(Some(Write::Boundary { id, events, reply })) => {
+                    let _ = reply.send(self.write_boundary(id, events).await);
+                }
+                NextWrite::Write(Some(Write::Flush { reply })) => {
+                    self.flush_all().await;
+                    let _ = reply.send(());
                 }
             }
-        };
-        let _ = reply.send(result);
-    }
-
-    async fn flush_staged(&mut self, staged: StagedEvents) -> anyhow::Result<Vec<SessionEvent>> {
-        if let Some(message) = self.shared.poison_error(staged.logical_session_id).await {
-            return Err(anyhow!(message));
+            self.flush_due(Instant::now()).await;
         }
-        self.commit_events(staged.logical_session_id, staged.events)
-            .await
     }
 
-    async fn commit_events(
+    async fn stage(&mut self, logical_session_id: Uuid, event: Event) {
+        let event = match EncodedEvent::new(event) {
+            Ok(event) => event,
+            Err(error) => {
+                self.shared.fail(logical_session_id, &error, true).await;
+                return;
+            }
+        };
+        let bytes = event.payload.len();
+        if self
+            .staged
+            .get(&logical_session_id)
+            .is_some_and(|staged| staged.bytes.saturating_add(bytes) > COALESCED_BATCH_BYTES)
+        {
+            let _ = self.flush(logical_session_id).await;
+        }
+        let staged = self
+            .staged
+            .entry(logical_session_id)
+            .or_insert_with(|| StagedEvents {
+                events: Vec::new(),
+                bytes: 0,
+                deadline: Instant::now() + COALESCED_BATCH_WINDOW,
+            });
+        staged.bytes = staged.bytes.saturating_add(bytes);
+        staged.events.push(event);
+        if staged.events.len() >= COALESCED_BATCH_EVENTS {
+            let _ = self.flush(logical_session_id).await;
+        }
+    }
+
+    async fn write_boundary(
         &mut self,
         logical_session_id: Uuid,
         events: Vec<Event>,
-    ) -> anyhow::Result<Vec<SessionEvent>> {
+    ) -> anyhow::Result<Arc<[SessionEvent]>> {
+        self.flush(logical_session_id).await?;
+        let events = events
+            .into_iter()
+            .map(EncodedEvent::new)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let first_seq = self.commit(logical_session_id, &events).await?;
+        Ok(self.publish(logical_session_id, first_seq, events))
+    }
+
+    async fn flush_due(&mut self, now: Instant) {
+        let due: Vec<Uuid> = self
+            .staged
+            .iter()
+            .filter(|(_, staged)| staged.deadline <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for logical_session_id in due {
+            let _ = self.flush(logical_session_id).await;
+        }
+    }
+
+    async fn flush_all(&mut self) {
+        for logical_session_id in self.staged.keys().copied().collect::<Vec<_>>() {
+            let _ = self.flush(logical_session_id).await;
+        }
+    }
+
+    async fn flush(&mut self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        let Some(staged) = self.staged.remove(&logical_session_id) else {
+            return Ok(());
+        };
+        match self.commit(logical_session_id, &staged.events).await {
+            Ok(first_seq) => {
+                self.publish(logical_session_id, first_seq, staged.events);
+                Ok(())
+            }
+            Err(error) => {
+                if transient_sqlite_error(&error) {
+                    let kept = StagedEvents {
+                        deadline: Instant::now() + COALESCED_BATCH_WINDOW,
+                        ..staged
+                    };
+                    self.staged.insert(logical_session_id, kept);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    async fn commit(
+        &mut self,
+        logical_session_id: Uuid,
+        events: &[EncodedEvent],
+    ) -> anyhow::Result<i64> {
+        if let Some(message) = self.shared.poison_error(logical_session_id).await {
+            bail!(message);
+        }
         let writer_lock = Arc::clone(&self.writer_lock);
         let guard = writer_lock.lock().await;
         let result = self
             .append_batch_recoverable(logical_session_id, events)
             .await;
         drop(guard);
-        match result {
-            Ok(committed) => {
-                if self.shared.poison_error(logical_session_id).await.is_none() {
-                    self.shared.clear_failure(logical_session_id).await;
-                }
-                if !committed.is_empty() {
-                    let batch: Arc<[SessionEvent]> = committed.clone().into();
-                    let _ = self.shared.broadcast_sender(logical_session_id).send(batch);
-                }
-                Ok(committed)
-            }
+        match &result {
+            Ok(_) => self.shared.clear_failure(logical_session_id).await,
             Err(error) => {
                 crate::diagnostics::log_error(
                     "local_db",
@@ -308,22 +302,38 @@ impl WriterContext {
                         .details(serde_json::json!({"operation": "append_batch"})),
                 );
                 self.shared
-                    .fail(logical_session_id, &error, !transient_sqlite_error(&error))
+                    .fail(logical_session_id, error, !transient_sqlite_error(error))
                     .await;
-                Err(error)
             }
         }
+        result
+    }
+
+    fn publish(
+        &self,
+        logical_session_id: Uuid,
+        first_seq: i64,
+        events: Vec<EncodedEvent>,
+    ) -> Arc<[SessionEvent]> {
+        let committed = numbered_events(logical_session_id, first_seq, events);
+        if !committed.is_empty() {
+            let _ = self
+                .shared
+                .broadcast_sender(logical_session_id)
+                .send(Arc::clone(&committed));
+        }
+        committed
     }
 
     async fn append_batch_recoverable(
         &mut self,
         logical_session_id: Uuid,
-        events: Vec<Event>,
-    ) -> anyhow::Result<Vec<SessionEvent>> {
+        events: &[EncodedEvent],
+    ) -> anyhow::Result<i64> {
         let started = Instant::now();
         let mut attempt = 0u32;
         loop {
-            match append_batch_tx(&mut self.db, logical_session_id, events.clone()).await {
+            match append_batch_tx(&mut self.db, logical_session_id, events).await {
                 Err(error) if transient_sqlite_error(&error) => {
                     let elapsed = started.elapsed();
                     if elapsed >= TRANSIENT_WRITE_RETRY_BUDGET {
@@ -339,59 +349,11 @@ impl WriterContext {
     }
 }
 
-fn should_replace_staged(
-    staged: Option<&StagedEvents>,
-    logical_session_id: Uuid,
-    bytes: usize,
-) -> bool {
-    match staged {
-        Some(current)
-            if current.logical_session_id == logical_session_id
-                && current.events.len() < event_batch_size()
-                && current.bytes.saturating_add(bytes) <= COALESCED_BATCH_BYTES =>
-        {
-            false
-        }
-        Some(_) => true,
-        None => false,
-    }
-}
-
-fn stage_event(
-    staged: &mut Option<StagedEvents>,
-    logical_session_id: Uuid,
-    event: Event,
-    bytes: usize,
-) -> bool {
-    let deadline = Instant::now() + COALESCED_BATCH_WINDOW;
-    match staged.as_mut() {
-        Some(current) if current.logical_session_id == logical_session_id => {
-            current.events.push(event);
-            current.bytes = current.bytes.saturating_add(bytes);
-        }
-        _ => {
-            *staged = Some(StagedEvents {
-                logical_session_id,
-                events: vec![event],
-                bytes,
-                deadline,
-            });
-        }
-    }
-    staged
-        .as_ref()
-        .is_some_and(|current| current.events.len() >= event_batch_size())
-}
-
-fn event_size(event: &Event) -> usize {
-    serde_json::to_vec(event).map_or(usize::MAX, |bytes| bytes.len())
-}
-
 pub(crate) async fn send_boundary(
     sender: &mpsc::Sender<Write>,
     logical_session_id: Uuid,
     events: Vec<Event>,
-) -> anyhow::Result<Vec<SessionEvent>> {
+) -> anyhow::Result<Arc<[SessionEvent]>> {
     let (reply, outcome) = oneshot::channel();
     sender
         .send(Write::Boundary {

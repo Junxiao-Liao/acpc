@@ -38,6 +38,16 @@ async fn assert_lead_models_remembered(
     Ok(())
 }
 
+fn shows_harness_with_model(screen: &str, harness: &str, model: &str) -> bool {
+    let harness_row = focused_row_text(screen, "Harness").unwrap_or_default();
+    let model_row = screen
+        .lines()
+        .skip_while(|line| !line.contains('▸'))
+        .find(|line| line.contains("Model"))
+        .unwrap_or_default();
+    harness_row.contains(harness) && model_row.contains(model)
+}
+
 async fn step_harness(
     pty: &PtySessionHandle,
     key: &[u8],
@@ -45,23 +55,16 @@ async fn step_harness(
     model: &str,
 ) -> anyhow::Result<()> {
     pty.write(key)?;
-    settle(250).await;
-    let screen = pty.screen_text();
-    let harness_row = focused_row_text(&screen, "Harness").unwrap_or_default();
-    assert!(
-        harness_row.contains(harness),
-        "the lead harness is not {harness}:\n{screen}"
-    );
-    let model_row = screen
-        .lines()
-        .skip_while(|line| !line.contains('▸'))
-        .find(|line| line.contains("Model"))
-        .unwrap_or_default();
-    assert!(
-        model_row.contains(model),
-        "harness {harness} does not show its remembered model {model}:\n{screen}"
-    );
-    Ok(())
+    for _ in 0..100 {
+        if shows_harness_with_model(&pty.screen_text(), harness, model) {
+            return Ok(());
+        }
+        settle(50).await;
+    }
+    anyhow::bail!(
+        "the lead harness is not {harness} with its remembered model {model}:\n{}",
+        pty.screen_text()
+    )
 }
 
 #[tokio::test]

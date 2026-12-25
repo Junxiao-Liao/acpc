@@ -7,10 +7,10 @@ use acpc_protocol::negotiation::{self, Capabilities, Negotiated, Version};
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{anyhow, bail, ensure};
 use rust_i18n::t;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::native_delegation::{initialize, start_harness};
-use crate::orchestration::control::{SessionDelegation, delegation_bootstrap};
+use crate::orchestration::control::SessionDelegation;
 use crate::peer::Peer;
 use crate::registry::Harness;
 use crate::session::Session;
@@ -26,6 +26,24 @@ const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
+
+pub struct NewSession<'a> {
+    pub wire_cwd: &'a str,
+    pub context: Option<&'a str>,
+    pub additional_directories: &'a [String],
+    pub delegation: Option<SessionDelegation>,
+}
+
+impl<'a> NewSession<'a> {
+    pub fn in_directory(wire_cwd: &'a str) -> Self {
+        Self {
+            wire_cwd,
+            context: None,
+            additional_directories: &[],
+            delegation: None,
+        }
+    }
+}
 
 pub struct NativeConnection {
     peer: Peer,
@@ -118,143 +136,125 @@ impl NativeConnection {
         bail!(t!(PAGE_LIMIT).to_string())
     }
 
-    pub async fn new_session(self, wire_cwd: &str) -> anyhow::Result<Session> {
-        self.new_session_with_context(wire_cwd, None, &[]).await
-    }
-
-    pub async fn new_session_with_delegation(
-        self,
-        wire_cwd: &str,
-        delegation: SessionDelegation,
-    ) -> anyhow::Result<Session> {
-        self.create_session(wire_cwd, None, &[], Some(delegation))
-            .await
-    }
-
-    pub async fn new_session_with_context_and_delegation(
-        self,
-        wire_cwd: &str,
-        handoff: Option<&str>,
-        additional_dirs: &[String],
-        delegation: SessionDelegation,
-    ) -> anyhow::Result<Session> {
-        self.create_session(wire_cwd, handoff, additional_dirs, Some(delegation))
-            .await
-    }
-
-    pub async fn new_session_with_context(
-        self,
-        wire_cwd: &str,
-        handoff: Option<&str>,
-        additional_dirs: &[String],
-    ) -> anyhow::Result<Session> {
-        self.create_session(wire_cwd, handoff, additional_dirs, None)
-            .await
-    }
-
-    async fn create_session(
-        self,
-        wire_cwd: &str,
-        handoff: Option<&str>,
-        additional_dirs: &[String],
-        delegation: Option<SessionDelegation>,
-    ) -> anyhow::Result<Session> {
-        if !absolute_wire_path(wire_cwd)
-            || additional_dirs.iter().any(|path| !absolute_wire_path(path))
-        {
-            self.shutdown().await;
-            bail!(t!(CWD_NOT_ABSOLUTE).to_string());
-        }
-        let bootstrap = delegation
-            .as_ref()
-            .map_or((None, Vec::new()), delegation_bootstrap);
-        let capabilities = self.negotiated.capabilities;
-        let instruction = self.peer.native_delegation().instruction(capabilities);
-        let system_prompt = combined_system_prompt([
-            bootstrap.0.as_deref(),
-            handoff,
-            instruction.filter(|_| capabilities.system_prompt),
-        ]);
-        if system_prompt.is_some() && !capabilities.system_prompt {
-            self.shutdown().await;
-            bail!(t!(HANDOFF_UNSUPPORTED).to_string());
-        }
-        if !bootstrap.1.is_empty() && !capabilities.supports_mcp() {
-            self.shutdown().await;
-            bail!(t!(MCP_UNSUPPORTED).to_string());
-        }
+    pub async fn new_session(self, request: NewSession<'_>) -> anyhow::Result<Session> {
+        let params = match self.creation_params(&request) {
+            Ok(params) => params,
+            Err(error) => {
+                self.shutdown().await;
+                return Err(error);
+            }
+        };
+        let first_prompt_note = self.first_prompt_note();
         let Self {
             mut peer,
             negotiated,
             forms,
         } = self;
-        let mut params = serde_json::Map::new();
-        params.insert("cwd".to_owned(), json!(wire_cwd));
-        if negotiated.version == Version::V1 || !bootstrap.1.is_empty() {
-            params.insert("mcpServers".to_owned(), json!(bootstrap.1));
-        }
-        if let Some(system_prompt) = system_prompt {
-            params.insert(
-                "systemPrompt".to_owned(),
-                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]}),
-            );
-        }
-        if capabilities.additional_directories && !additional_dirs.is_empty() {
-            params.insert("additionalDirectories".to_owned(), json!(additional_dirs));
-        }
-        if let Some(meta) = peer.native_delegation().session_meta(capabilities) {
-            params.insert("_meta".to_owned(), meta);
-        }
-        let params = Value::Object(params);
         let mut control_updates = Vec::new();
         let created = peer
             .call_with_updates("session/new", params, |update_method, update_params| {
-                if let Some(update) = control_update(update_method, update_params) {
-                    control_updates.push(update);
-                }
+                control_updates.extend(control_update(update_method, update_params));
                 Ok(())
             })
             .await;
-        match created {
-            Ok(created) => {
-                let native_id = created
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .filter(|session_id| !session_id.is_empty())
-                    .map(str::to_owned);
-                match native_id {
-                    Some(native_id) => {
-                        peer.bind_trace_session(&native_id);
-                        let mut session = Session::new(peer, negotiated, native_id, forms)
-                            .with_controls(&created)
-                            .with_first_prompt_note(
-                                instruction.filter(|_| !capabilities.system_prompt),
-                            )
-                            .with_control_updates(&control_updates);
-                        if let Some(delegation) = delegation {
-                            session.attach_delegation(delegation);
-                        }
-                        Ok(session)
-                    }
-                    None => {
-                        peer.shutdown().await;
-                        Err(anyhow!(t!(MISSING_SESSION_ID).to_string()))
-                    }
-                }
-            }
+        let created = match created {
+            Ok(created) => created,
             Err(error) => {
                 peer.shutdown().await;
-                Err(redacted_delegation_error(delegation.as_ref(), error))
+                return Err(redacted_delegation_error(
+                    request.delegation.as_ref(),
+                    error,
+                ));
             }
+        };
+        let native_id = created
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .filter(|session_id| !session_id.is_empty());
+        let Some(native_id) = native_id else {
+            peer.shutdown().await;
+            bail!(t!(MISSING_SESSION_ID).to_string());
+        };
+        peer.bind_trace_session(native_id);
+        Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
+            .with_controls(&created)
+            .with_first_prompt_note(first_prompt_note)
+            .with_control_updates(&control_updates)
+            .with_delegation(request.delegation))
+    }
+
+    fn native_delegation_note(&self) -> Option<&'static str> {
+        self.peer
+            .native_delegation()
+            .instruction(self.negotiated.capabilities)
+    }
+
+    fn first_prompt_note(&self) -> Option<&'static str> {
+        self.native_delegation_note()
+            .filter(|_| !self.negotiated.capabilities.system_prompt)
+    }
+
+    fn creation_params(&self, request: &NewSession<'_>) -> anyhow::Result<Value> {
+        let directories = request.additional_directories;
+        ensure!(
+            absolute_wire_path(request.wire_cwd)
+                && directories.iter().all(|path| absolute_wire_path(path)),
+            t!(CWD_NOT_ABSOLUTE).to_string()
+        );
+        let capabilities = self.negotiated.capabilities;
+        let delegation = request.delegation.as_ref();
+        let mut params = self.session_params(request.wire_cwd, request.context, delegation);
+        ensure!(
+            capabilities.system_prompt || !params.contains_key("systemPrompt"),
+            t!(HANDOFF_UNSUPPORTED).to_string()
+        );
+        ensure!(
+            capabilities.supports_mcp()
+                || delegation.is_none_or(|delegation| delegation.mcp_servers.is_empty()),
+            t!(MCP_UNSUPPORTED).to_string()
+        );
+        if capabilities.additional_directories && !directories.is_empty() {
+            params.insert("additionalDirectories".to_owned(), json!(directories));
         }
+        Ok(Value::Object(params))
+    }
+
+    fn session_params(
+        &self,
+        wire_cwd: &str,
+        context: Option<&str>,
+        delegation: Option<&SessionDelegation>,
+    ) -> Map<String, Value> {
+        let capabilities = self.negotiated.capabilities;
+        let mcp_servers = delegation.map_or(&[][..], |delegation| &delegation.mcp_servers);
+        let system_prompt = combined_system_prompt([
+            delegation.and_then(|delegation| delegation.system_prompt.as_deref()),
+            context,
+            self.native_delegation_note()
+                .filter(|_| capabilities.system_prompt),
+        ]);
+        let mut params = Map::new();
+        params.insert("cwd".to_owned(), json!(wire_cwd));
+        if self.negotiated.version == Version::V1 || !mcp_servers.is_empty() {
+            params.insert("mcpServers".to_owned(), json!(mcp_servers));
+        }
+        if let Some(text) = system_prompt {
+            params.insert(
+                "systemPrompt".to_owned(),
+                json!({"mode":"append","content":[{"type":"text","text":text}]}),
+            );
+        }
+        if let Some(meta) = self.peer.native_delegation().session_meta(capabilities) {
+            params.insert("_meta".to_owned(), meta);
+        }
+        params
     }
 
     fn attachment_request(
         &self,
         wire_cwd: &str,
         native_id: &str,
-        mcp_servers: &[Value],
-        system_prompt: Option<&str>,
+        delegation: Option<&SessionDelegation>,
     ) -> anyhow::Result<(&'static str, Value)> {
         ensure!(
             absolute_wire_path(wire_cwd) && !native_id.is_empty(),
@@ -271,70 +271,26 @@ impl NativeConnection {
         } else {
             bail!(t!(ATTACH_UNSUPPORTED).to_string());
         };
-        let mut params = serde_json::Map::new();
-        params.insert("cwd".to_owned(), json!(wire_cwd));
+        let mut params = self.session_params(wire_cwd, None, delegation);
         params.insert("sessionId".to_owned(), json!(native_id));
-        if version == Version::V1 || !mcp_servers.is_empty() {
-            params.insert("mcpServers".to_owned(), json!(mcp_servers));
-        }
-        if let Some(system_prompt) = system_prompt {
-            params.insert(
-                "systemPrompt".to_owned(),
-                json!({"mode":"append","content":[{"type":"text","text":system_prompt}]}),
-            );
-        }
-        if let Some(meta) = self.peer.native_delegation().session_meta(capabilities) {
-            params.insert("_meta".to_owned(), meta);
-        }
         Ok((method, Value::Object(params)))
     }
 
-    pub async fn resume_session(self, wire_cwd: &str, native_id: &str) -> anyhow::Result<Session> {
-        self.resume_session_maybe_delegated(wire_cwd, native_id, None)
-            .await
-    }
-
-    pub async fn resume_session_with_delegation(
-        self,
-        wire_cwd: &str,
-        native_id: &str,
-        delegation: SessionDelegation,
-    ) -> anyhow::Result<Session> {
-        self.resume_session_maybe_delegated(wire_cwd, native_id, Some(delegation))
-            .await
-    }
-
-    async fn resume_session_maybe_delegated(
+    pub async fn resume_session(
         self,
         wire_cwd: &str,
         native_id: &str,
         delegation: Option<SessionDelegation>,
     ) -> anyhow::Result<Session> {
-        let mcp_servers = delegation
-            .as_ref()
-            .map_or_default(|delegation| delegation.mcp_servers.clone());
-        let capabilities = self.negotiated.capabilities;
-        let instruction = self.peer.native_delegation().instruction(capabilities);
-        let system_prompt = combined_system_prompt([
-            delegation
-                .as_ref()
-                .and_then(|delegation| delegation.system_prompt.as_deref()),
-            None,
-            instruction.filter(|_| capabilities.system_prompt),
-        ]);
-        let request = match self.attachment_request(
-            wire_cwd,
-            native_id,
-            &mcp_servers,
-            system_prompt.as_deref(),
-        ) {
+        let request = self.attachment_request(wire_cwd, native_id, delegation.as_ref());
+        let (method, params) = match request {
             Ok(request) => request,
             Err(error) => {
                 self.shutdown().await;
                 return Err(error);
             }
         };
-        let (method, params) = request;
+        let first_prompt_note = self.first_prompt_note();
         let Self {
             mut peer,
             negotiated,
@@ -349,26 +305,10 @@ impl NativeConnection {
                 {
                     return Ok(());
                 }
-                let Some(update) = update_params
-                    .get("update")
-                    .filter(|value| value.is_object())
-                else {
-                    return Ok(());
-                };
-                let kind = update
-                    .get("sessionUpdate")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if matches!(
-                    kind,
-                    "available_commands_update"
-                        | "current_model_update"
-                        | "current_mode_update"
-                        | "config_option_update"
-                ) {
-                    control_updates.push(update.clone());
-                }
-                if kind == "state_update" {
+                control_updates.extend(control_update(update_method, update_params));
+                let update = update_params.get("update").unwrap_or(&Value::Null);
+                let kind = update.get("sessionUpdate").and_then(Value::as_str);
+                if kind == Some("state_update") {
                     state = update
                         .get("state")
                         .and_then(Value::as_str)
@@ -387,14 +327,11 @@ impl NativeConnection {
             }
             Ok(response) => {
                 peer.bind_trace_session(native_id);
-                let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
+                Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
                     .with_controls(&response)
-                    .with_first_prompt_note(instruction.filter(|_| !capabilities.system_prompt))
-                    .with_control_updates(&control_updates);
-                if let Some(delegation) = delegation {
-                    session.attach_delegation(delegation);
-                }
-                Ok(session)
+                    .with_first_prompt_note(first_prompt_note)
+                    .with_control_updates(&control_updates)
+                    .with_delegation(delegation))
             }
             Err(error) => {
                 peer.shutdown().await;

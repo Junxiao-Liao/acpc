@@ -10,6 +10,8 @@ use crate::orchestration::ResearchRequest;
 
 pub const DEEP_RESEARCH_CAPABILITY: &str = "deep_research";
 
+pub const MAX_BRIDGE_MESSAGE_BYTES: usize = 512 * 1024;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RemoteWorkOrigin {

@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use acpc_protocol::orchestration::AssignmentLifecycle;
-
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply as permission_reply;
@@ -31,7 +29,6 @@ pub(crate) struct ReviewEscalationFailure {
 
 pub(crate) async fn escalate_review(
     shared: &Arc<ControlShared>,
-    source_handle: &str,
     mut review: AssignmentReview,
     active: &ActiveContext,
 ) -> Result<(), ReviewEscalationFailure> {
@@ -39,32 +36,21 @@ pub(crate) async fn escalate_review(
         return Box::pin(escalate_to_user(active, review)).await;
     };
     review.revision = review.revision.saturating_add(1);
-    let mut review_slot = Some(review);
-    let mut inserted = false;
-    {
-        let mut state = parent.control.state.lock().await;
-        if let Some(review) = review_slot.take() {
-            if let Some(entry) = state
-                .assignments
-                .get_mut(&parent.assignment_handle)
-                .filter(|entry| entry.live())
-            {
-                entry.state = AssignmentLifecycle::WaitingForReview;
-                entry.reviews.insert(review.ticket.clone(), review);
-                inserted = true;
-            } else {
-                review_slot = Some(review);
-            }
-        }
-    }
-    if !inserted {
+    let mut state = parent.control.state.lock().await;
+    let Some(entry) = state
+        .assignments
+        .get_mut(&parent.assignment_handle)
+        .filter(|entry| entry.live())
+    else {
         return Err(ReviewEscalationFailure {
             message: "parent assignment is no longer available for escalation".to_owned(),
-            review: review_slot.map(Box::new),
+            review: Some(Box::new(review)),
         });
-    }
+    };
+    review.blocked_agents.push(entry.open_reviews.clone());
+    entry.reviews.insert(review.ticket.clone(), review);
+    drop(state);
     parent.control.notify_changed();
-    let _ = source_handle;
     Ok(())
 }
 
@@ -105,7 +91,7 @@ pub(crate) async fn escalate_stalled_reviews(
     let mut escalated = 0usize;
     for (handle, review) in drained {
         let outcome = match active.as_ref() {
-            Some(active) => Box::pin(escalate_review(shared, &handle, review, active)).await,
+            Some(active) => Box::pin(escalate_review(shared, review, active)).await,
             None => Err(ReviewEscalationFailure {
                 message: "subagent delegation is not active for the stalled review".to_owned(),
                 review: Some(Box::new(review)),
@@ -175,6 +161,7 @@ pub(crate) async fn escalate_review_to_user(
         rpc_id,
         expectation,
         response,
+        blocked_agents,
         ..
     } = review;
     let cancelled = match expectation {
@@ -189,6 +176,7 @@ pub(crate) async fn escalate_review_to_user(
             tokio::spawn(async move {
                 let reply = reopened.await.unwrap_or(cancelled);
                 let _ = response.send(reply);
+                drop(blocked_agents);
             });
         }
         ApprovalOpening::Ignored => {

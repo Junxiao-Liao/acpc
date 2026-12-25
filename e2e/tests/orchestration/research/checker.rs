@@ -39,6 +39,15 @@ fn says(answer: &str) -> Vec<Step> {
     vec![text(answer), finish()]
 }
 
+fn answer_cut_into(before: &str, after: &str) -> String {
+    let kept = 8 * 1024 - "[earlier text omitted]\n".len();
+    format!(
+        "{}\n{before}{after}{}",
+        "thinking ".repeat(100),
+        "x".repeat(kept - after.len())
+    )
+}
+
 fn repairs_with(steps: Vec<Step>) -> PromptScript {
     let problems = format!("- \"It is 400 metres tall\" [p1]: {REASON}");
     let prompt = prompt_file("research/repair.md").replace("{{problems}}", &problems);
@@ -253,7 +262,7 @@ async fn nothing_is_shown_as_checked_when_the_checker_fails() {
         vec![Step::Exit { code: 9 }],
         vec![text("1 yes\n2 yes"), Step::Exit { code: 9 }],
         vec![finish()],
-        says(&format!("{}\n1 yes\n2 yes", "thinking ".repeat(1_000))),
+        says(&answer_cut_into("1", "1 yes\n")),
     ];
     for failure in failures {
         let world = AcpcWorld::new();
@@ -276,6 +285,21 @@ async fn nothing_is_shown_as_checked_when_the_checker_fails() {
         assert!(parts(&events, "report")[0].get("checked_by").is_none());
         assert_eq!(steps(&events), ["research", "write", "check"]);
     }
+}
+
+#[tokio::test]
+async fn the_last_lines_of_a_checker_that_thinks_aloud_count() {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    let mut lead = saved_facts();
+    lead.extend([publish(&two_paragraphs(RIGHT)), finish()]);
+    research_lead(&mut agent, vec![script(lead)]);
+    let thoughts = "thinking ".repeat(1_000);
+    agent.prompts = vec![script(says(&format!("{thoughts}\n1 yes\n2 yes")))];
+
+    let (_, events) = finished(&world, &agent).await;
+
+    assert_eq!(states(&events), ["supported", "supported"]);
 }
 
 #[tokio::test]

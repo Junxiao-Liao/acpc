@@ -6,9 +6,9 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::cloud_catalog::chat_turns::attempt_state::{
-    ActiveAttempt, DurableTurnData, Key, Preview, active, final_text, publish, wait_active,
+    ActiveAttempt, AttemptResult, DurableTurnData, Key, Preview, active, final_text, publish,
+    wait_active,
 };
 use crate::cloud_catalog::chat_turns::attempt_store::{
     AttemptInsertion, committed_turn_events, fingerprint, insert_attempt, load_attempt, mark_failed,
@@ -21,6 +21,7 @@ use crate::cloud_catalog::turn::{DurableTurn, DurableTurnRequest, TurnIdentity, 
 use crate::cloud_catalog::turn_admission::{TurnAdmission, TurnPermit};
 use crate::hosted_auth::HostedAuth;
 use crate::mutation::commit;
+use crate::{ApiError, DetailedError};
 
 pub(crate) struct AttemptInput {
     pub auth: HostedAuth,
@@ -131,7 +132,7 @@ fn failed_preview(request_id: Option<Uuid>, turn_id: Uuid, after_seq: i64, error
 pub(crate) async fn submit_attempt(
     input: AttemptInput,
     request_id: Option<Uuid>,
-) -> Result<DurableTurn, ApiError> {
+) -> Result<DurableTurn, DetailedError> {
     let fingerprint = fingerprint(&input.text, input.after_seq);
     let Some(request_id) = request_id else {
         input
@@ -147,7 +148,7 @@ pub(crate) async fn submit_attempt(
     };
     match load_attempt(&input.catalog, &input.owner, input.chat, request_id).await? {
         Some(row) if row.payload_hash != fingerprint => {
-            return Err(ApiError(StatusCode::CONFLICT, REQUEST_ID_INPUT_CONFLICT));
+            return Err(ApiError(StatusCode::CONFLICT, REQUEST_ID_INPUT_CONFLICT).into());
         }
         Some(row) if row.status == "saved" => {
             let turn_id = row.turn_id.ok_or_else(unavailable)?;
@@ -156,7 +157,7 @@ pub(crate) async fn submit_attempt(
             return Ok(DurableTurn { events });
         }
         Some(row) if row.status == "failed" => {
-            return Err(ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_FAILED));
+            return Err(earlier_failure(row.error));
         }
         Some(_) => {
             let key = (input.owner.clone(), input.chat, request_id);
@@ -166,10 +167,9 @@ pub(crate) async fn submit_attempt(
                 .get(&key)
                 .cloned();
             let Some(active) = active else {
-                return Err(ApiError(
-                    StatusCode::CONFLICT,
-                    HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN,
-                ));
+                return Err(
+                    ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN).into(),
+                );
             };
             return wait_active(active).await.map(|data| DurableTurn {
                 events: data.events,
@@ -185,11 +185,18 @@ pub(crate) async fn submit_attempt(
     commit(async move { start_attempt(input, request_id, fingerprint, permit).await }).await
 }
 
+fn earlier_failure(reason: Option<String>) -> DetailedError {
+    DetailedError::message(
+        StatusCode::CONFLICT,
+        reason.unwrap_or_else(|| HOSTED_CHAT_ATTEMPT_FAILED.to_owned()),
+    )
+}
+
 async fn run_direct_attempt(
     input: AttemptInput,
     identity: TurnIdentity,
     permit: TurnPermit,
-) -> Result<DurableTurn, ApiError> {
+) -> Result<DurableTurn, DetailedError> {
     let AttemptInput {
         auth,
         catalog,
@@ -240,7 +247,7 @@ async fn run_direct_attempt(
             &owner,
             chat,
             &run.attempt,
-            failed_preview(None, turn_id, after_seq, error.1),
+            failed_preview(None, turn_id, after_seq, &error.1),
         ),
     }
     unregister(&run.key);
@@ -252,7 +259,7 @@ async fn start_attempt(
     request_id: Uuid,
     fingerprint: String,
     permit: TurnPermit,
-) -> Result<DurableTurn, ApiError> {
+) -> Result<DurableTurn, DetailedError> {
     let AttemptInput {
         auth,
         catalog,
@@ -341,7 +348,7 @@ async fn run_attempt_task(
         Ok(turn) => Ok(DurableTurnData {
             events: turn.events.clone(),
         }),
-        Err(error) => Err((error.0.as_u16(), error.1)),
+        Err(error) => Err(error.clone()),
     });
     match result {
         Ok(turn) => {
@@ -354,22 +361,20 @@ async fn run_attempt_task(
         }
         Err(error) => {
             if let Some(request_id) = request_id {
-                let _ = mark_failed(&catalog, &owner, chat, request_id, error.1).await;
+                let _ = mark_failed(&catalog, &owner, chat, request_id, &error.1).await;
             }
             publish(
                 &owner,
                 chat,
                 &run.attempt,
-                failed_preview(request_id, turn_id, after_seq, error.1),
+                failed_preview(request_id, turn_id, after_seq, &error.1),
             );
         }
     }
     unregister(&run.key);
 }
 
-fn run_attempt_result(
-    run: &ActiveRun,
-) -> std::sync::MutexGuard<'_, Option<Result<DurableTurnData, (u16, &'static str)>>> {
+fn run_attempt_result(run: &ActiveRun) -> std::sync::MutexGuard<'_, Option<AttemptResult>> {
     run.attempt
         .result
         .lock()

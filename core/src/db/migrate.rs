@@ -119,7 +119,7 @@ impl MigrationExecutor for ToastyMigrationExecutor<'_> {
     }
 }
 
-pub async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<()> {
+pub(super) async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<()> {
     let mut attempt = 0u32;
     loop {
         match migrate_file_once(path, plan).await {

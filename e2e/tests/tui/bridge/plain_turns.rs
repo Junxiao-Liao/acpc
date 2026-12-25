@@ -200,3 +200,39 @@ async fn the_web_can_cancel_a_plain_turn_that_waits_for_an_approval() -> anyhow:
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_huge_answer_reaches_the_web_shortened() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let answer = "every word counts ".repeat(40_000);
+    let (mut run, mut work) = bridged_plain_session(
+        &world,
+        vec![
+            script(vec![text(&answer), finish()]),
+            script(vec![text("short answer"), finish()]),
+        ],
+    )
+    .await?;
+    run.write_line("hello").await?;
+    let shown = work
+        .wait_for("the start of the answer", |message| {
+            message.to_string().contains("every word counts every word")
+        })
+        .await?
+        .to_string();
+    assert!(
+        shown.contains("[The rest is only on the computer that runs this session.]"),
+        "{}",
+        shown.chars().take(400).collect::<String>()
+    );
+    work.wait_event("prompt_finished").await?;
+    run.write_line("again").await?;
+    work.wait_for("the next answer", |message| {
+        message.to_string().contains("short answer")
+    })
+    .await?;
+    run.wait_stdout_text("short answer", 10).await?;
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    Ok(())
+}

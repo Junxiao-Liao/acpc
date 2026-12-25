@@ -1,23 +1,18 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::orchestration::{SessionDelegation, open_delegated_connection};
+use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
-use acpc_core::tier_preferences::resolve_lead_model;
 use acpc_core::{
-    Harness, NativeConnection, Session, SessionLease, apply_thought_level_if_available,
-    clear_placeholder_default_model, record_session_model_effort_options,
-    restore_remembered_thought_level_for_tier, resume_logical_session,
+    AppliedLeadChoices, Harness, NewSession, SavedLeadChoices, Session, SessionLease,
+    resume_logical_session,
 };
 use acpc_protocol::events::Event;
-use acpc_protocol::orchestration::Tier;
 use anyhow::Context;
 use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::strings::cli;
-
-use crate::native_session::select_session;
 
 pub(crate) struct LaunchInput<'a> {
     pub registry: &'a Registry,
@@ -66,14 +61,14 @@ async fn resume(
         input.orchestration,
     )
     .await?;
-    let preferences = LeadPreferences {
+    let choices = SavedLeadChoices {
         registry: input.registry,
         store: input.store,
         harness,
         harness_id: &binding.harness_id,
         model_id: input.model_id,
     };
-    let (session, _) = preferences.apply_or_shut_down(session).await?;
+    let (session, _) = apply_choices_or_shut_down(choices, session).await?;
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -87,12 +82,21 @@ async fn resume(
 async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let logical_session_id = Uuid::new_v4();
     let target = NewSessionTarget::claim(&input, logical_session_id).await?;
-    let (connection, delegation) = open_lead_connection(&input, &target).await?;
-    let session = select_session(connection, &target.wire_cwd, delegation).await?;
-    let (session, requested_model) = target
-        .preferences(&input)
-        .apply_or_shut_down(session)
+    let (connection, delegation) = open_lead_connection(
+        target.harness,
+        &target.local_cwd,
+        input.orchestration,
+        input.forms,
+    )
+    .await?;
+    let session = connection
+        .new_session(NewSession {
+            delegation,
+            ..NewSession::in_directory(&target.wire_cwd)
+        })
         .await?;
+    let (session, requested_model) =
+        apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     if let Err(error) = input
         .store
         .create(logical_session_id, &target.wire_cwd)
@@ -110,29 +114,23 @@ pub(crate) async fn fork_launch(
     verbatim_prefix: Option<String>,
 ) -> anyhow::Result<LaunchedSession> {
     let target = NewSessionTarget::claim(&input, forked_logical_session_id).await?;
-    let (connection, delegation) = open_lead_connection(&input, &target).await?;
+    let (connection, delegation) = open_lead_connection(
+        target.harness,
+        &target.local_cwd,
+        input.orchestration,
+        input.forms,
+    )
+    .await?;
     let handoff = verbatim_prefix.filter(|prefix| !prefix.trim().is_empty());
-    let session = match delegation {
-        Some(delegation) => {
-            connection
-                .new_session_with_context_and_delegation(
-                    &target.wire_cwd,
-                    handoff.as_deref(),
-                    &[],
-                    delegation,
-                )
-                .await
-        }
-        None => {
-            connection
-                .new_session_with_context(&target.wire_cwd, handoff.as_deref(), &[])
-                .await
-        }
-    }?;
-    let (session, requested_model) = target
-        .preferences(&input)
-        .apply_or_shut_down(session)
+    let session = connection
+        .new_session(NewSession {
+            context: handoff.as_deref(),
+            delegation,
+            ..NewSession::in_directory(&target.wire_cwd)
+        })
         .await?;
+    let (session, requested_model) =
+        apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     target.bind(&input, session, requested_model).await
 }
 
@@ -164,8 +162,8 @@ impl<'a> NewSessionTarget<'a> {
         })
     }
 
-    fn preferences(&self, input: &LaunchInput<'a>) -> LeadPreferences<'a> {
-        LeadPreferences {
+    fn saved_choices(&self, input: &LaunchInput<'a>) -> SavedLeadChoices<'a> {
+        SavedLeadChoices {
             registry: input.registry,
             store: input.store,
             harness: self.harness,
@@ -216,124 +214,23 @@ async fn claim_session(
         .ok_or_else(|| anyhow::anyhow!(t!(cli::SESSION_ACTIVE_ELSEWHERE).to_string()))
 }
 
-async fn open_lead_connection(
-    input: &LaunchInput<'_>,
-    target: &NewSessionTarget<'_>,
-) -> anyhow::Result<(NativeConnection, Option<SessionDelegation>)> {
-    let Some(active) = input.orchestration else {
-        let connection =
-            NativeConnection::launch(target.harness, &target.local_cwd, input.forms).await?;
-        return Ok((connection, None));
+async fn apply_choices_or_shut_down(
+    choices: SavedLeadChoices<'_>,
+    mut session: Session,
+) -> anyhow::Result<(Session, Option<String>)> {
+    let error = match choices.apply(&mut session).await {
+        Ok(AppliedLeadChoices {
+            requested_model,
+            refused_model: None,
+        }) => return Ok((session, requested_model)),
+        Ok(AppliedLeadChoices {
+            refused_model: Some(error),
+            ..
+        })
+        | Err(error) => error,
     };
-    let (connection, delegation) = open_delegated_connection(
-        target.harness,
-        &target.local_cwd,
-        active,
-        Tier::Lead,
-        input.forms,
-    )
-    .await?;
-    Ok((connection, Some(delegation)))
-}
-
-struct LeadPreferences<'a> {
-    registry: &'a Registry,
-    store: &'a LocalEventStore,
-    harness: &'a Harness,
-    harness_id: &'a str,
-    model_id: Option<&'a str>,
-}
-
-impl LeadPreferences<'_> {
-    async fn apply_or_shut_down(
-        &self,
-        mut session: Session,
-    ) -> anyhow::Result<(Session, Option<String>)> {
-        self.remember_offered_controls(&session).await;
-        let applied = match self.apply_model_and_effort(&mut session).await {
-            Ok(requested_model) => self
-                .apply_approval_mode(&mut session)
-                .await
-                .map(|()| requested_model),
-            Err(error) => Err(error),
-        };
-        match applied {
-            Ok(requested_model) => Ok((session, requested_model)),
-            Err(error) => {
-                session.shutdown().await;
-                Err(error)
-            }
-        }
-    }
-
-    async fn remember_offered_controls(&self, session: &Session) {
-        let controls = session.controls();
-        if !controls.models.is_empty() {
-            let _ = self
-                .store
-                .replace_harness_models(self.harness_id, controls.models.clone())
-                .await;
-            clear_placeholder_default_model(
-                self.store,
-                self.harness_id,
-                self.harness.default_model.as_deref(),
-                &controls.models,
-                controls.current_model.as_deref(),
-            )
-            .await;
-        }
-        record_session_model_effort_options(session, self.store, self.harness_id).await;
-    }
-
-    async fn apply_model_and_effort(
-        &self,
-        session: &mut Session,
-    ) -> anyhow::Result<Option<String>> {
-        let settings = self.store.load_settings().await.ok();
-        let resolution = resolve_lead_model(
-            self.store,
-            self.harness,
-            self.harness_id,
-            self.model_id,
-            settings
-                .as_ref()
-                .and_then(|settings| settings.lead_model_for(self.harness_id, self.registry)),
-        )
-        .await;
-        let requested_model = resolution.model_id;
-        if let Some(model_id) = requested_model.as_deref()
-            && session.controls().current_model.as_deref() != Some(model_id)
-        {
-            session.set_model(model_id).await?;
-            record_session_model_effort_options(session, self.store, self.harness_id).await;
-        }
-        let applied_effort = match resolution.effort.as_deref() {
-            Some(level) => apply_thought_level_if_available(session, level).await,
-            None => false,
-        };
-        if !applied_effort {
-            restore_remembered_thought_level_for_tier(
-                session,
-                self.store,
-                self.harness_id,
-                requested_model.as_deref(),
-                Some(Tier::Lead),
-            )
-            .await;
-        }
-        Ok(requested_model)
-    }
-
-    async fn apply_approval_mode(&self, session: &mut Session) -> anyhow::Result<()> {
-        if let Ok(settings) = self.store.load_settings().await
-            && !settings.approval_mode.trim().is_empty()
-        {
-            session
-                .set_mode_or_manual_fallback(&settings.approval_mode)
-                .await?;
-        }
-        Ok(())
-    }
+    session.shutdown().await;
+    Err(error)
 }
 
 pub(crate) fn canonical_cwd(cwd: Option<&Path>) -> anyhow::Result<PathBuf> {

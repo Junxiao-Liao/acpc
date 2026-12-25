@@ -117,7 +117,7 @@ async fn adopt_launched_session(
     submit_waiting_prompts(&started, ctx.store, ctx.state, initial_prompt).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);
-    ctx.state.overlay.overlay = None;
+    ctx.state.overlay.close_screens_of_old_session();
     ctx.state.set_toast(notice, ToastKind::Success);
 }
 

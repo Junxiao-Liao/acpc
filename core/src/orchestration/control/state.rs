@@ -1,9 +1,9 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
-    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle, ResearchOperation, ResearchRole,
-    ResearchSeat, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview,
-    Tier, TierCandidate, Uuid,
+    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, JoinHandle, LocalEventStore,
+    Mutex, Notify, OnceLock, OpenReviews, PathBuf, ProjectionSender, Registry, ResearchHandle,
+    ResearchOperation, ResearchRole, ResearchSeat, ReviewResponse, StdMutex, SubagentDescriptor,
+    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -58,10 +58,15 @@ pub(crate) struct AssignmentLaunch {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub tier: Tier,
-    pub candidate: Option<String>,
+    pub candidate: String,
+    pub several_candidates: bool,
 }
 
 impl AssignmentLaunch {
+    pub(crate) fn shown_candidate(&self) -> Option<String> {
+        self.several_candidates.then(|| self.candidate.clone())
+    }
+
     pub(crate) fn counted_agent(&self) -> CountedAgent {
         CountedAgent {
             harness_id: self.harness_id.clone(),
@@ -109,6 +114,7 @@ pub(crate) struct AssignmentEntry {
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,
     pub reviews: BTreeMap<String, AssignmentReview>,
+    pub open_reviews: OpenReviews,
 }
 
 impl AssignmentEntry {
@@ -121,21 +127,16 @@ impl AssignmentEntry {
         )
     }
 
-    pub(crate) fn finish_reviews(&mut self) -> bool {
-        let answered =
-            self.state == AssignmentLifecycle::WaitingForReview && self.reviews.is_empty();
-        if answered {
-            self.state = AssignmentLifecycle::Running;
-        }
-        answered
-    }
-
     pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
             label: self.worker.clone(),
             candidate: self.candidate.clone(),
-            state: self.state,
+            state: if self.live() && self.open_reviews.any() {
+                AssignmentLifecycle::WaitingForReview
+            } else {
+                self.state
+            },
         }
     }
 }
@@ -168,6 +169,7 @@ pub(crate) struct ControlState {
     pub next_spawn_seq: u64,
     pub shutting_down: bool,
     pub policy_watcher_epoch: u64,
+    pub closing_children: BTreeMap<String, JoinHandle<()>>,
 }
 
 pub(crate) struct ControlShared {

@@ -57,6 +57,8 @@ pub(super) const HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY: &str =
 pub(super) const HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY: &str =
     "cloud.hosted_chat_context_exceeds_capacity";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_CHAT_ANSWER_EMPTY: &str = "cloud.hosted_chat_answer_empty";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_TURN_FAILED: &str = "cloud.hosted_chat_turn_failed";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING: &str =

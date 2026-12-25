@@ -2,6 +2,7 @@ rust_i18n::i18n!("locales");
 
 pub mod acp_registry;
 pub mod approvals;
+mod bridge_messages;
 pub mod db;
 pub mod diagnostics;
 mod driver_error;
@@ -38,6 +39,7 @@ pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
     RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
 };
+pub use bridge_messages::{encode_bridge_event, encode_bridge_message};
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };
@@ -51,7 +53,7 @@ pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
-pub use native_connection::NativeConnection;
+pub use native_connection::{NativeConnection, NewSession};
 pub use peer::Peer;
 pub use registry::{
     ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE, DelegationPolicy, FusionProfile,
@@ -59,9 +61,9 @@ pub use registry::{
     StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir, validate_harness_id,
     validate_profile_name,
 };
-pub use session::Session;
+pub use session::{AppliedLeadChoices, SavedLeadChoices, Session};
 pub use session_recovery::{
     LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
 };
-pub use tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, clear_placeholder_default_model};
+pub use tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 pub use transport::connect_process;

@@ -18,8 +18,8 @@ use super::strings::{
     BRIDGE_SNAPSHOT_UNAVAILABLE, WORK_IDENTIFIER_UNAVAILABLE, WORK_REPLAY_FAILED,
 };
 use super::strings::{REMOTE_WORK_CLOSED, REMOTE_WORK_REPLACED};
-use crate::ApiError;
 use crate::local_routes::live_changes::LiveChanges;
+use crate::{ApiError, DetailedError};
 
 mod connections;
 #[cfg(target_os = "linux")]
@@ -32,7 +32,7 @@ pub(super) const MAX_BUFFERED_EVENTS: usize = 4096;
 pub(super) const HOSTED_DEATH_POLL_INTERVAL: std::time::Duration =
     std::time::Duration::from_secs(1);
 
-type PendingReply = oneshot::Sender<Result<Value, ApiError>>;
+type PendingReply = oneshot::Sender<Result<Value, DetailedError>>;
 
 #[derive(Clone, Default)]
 pub(crate) struct RemoteWorks {
@@ -150,7 +150,7 @@ pub(super) async fn close_bridged(
 async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'static str) {
     let mut pending = state.pending.lock().await;
     for (_, reply) in pending.drain() {
-        let _ = reply.send(Err(ApiError(status, error)));
+        let _ = reply.send(Err(ApiError(status, error).into()));
     }
 }
 

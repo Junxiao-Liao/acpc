@@ -11,7 +11,7 @@ use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
-use crate::tui_app::state::{RenderMetrics, TranscriptCache, TranscriptItem, TuiState};
+use crate::tui_app::state::{RenderMetrics, TranscriptCache, TuiState};
 use crate::tui_app::theme::{active_theme, text_faint_color};
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
@@ -256,60 +256,41 @@ pub(super) fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usi
     (prefix, suffix)
 }
 
-fn cached_block<'a>(
-    cache: &'a TranscriptCache,
-    index: usize,
-    item: &TranscriptItem,
-) -> Option<(&'a Vec<RenderedLine>, &'a Vec<String>)> {
-    if cache.items.get(index) != Some(item) {
-        return None;
-    }
-    cache
-        .item_lines
-        .get(index)
-        .zip(cache.item_blocks.get(index))
-}
-
 fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
     let transcript = &state.streaming.transcript;
-    let mut item_lines = Vec::with_capacity(transcript.len());
-    let mut item_blocks = Vec::with_capacity(transcript.len());
-    let old_len = cache.items.len();
-    let (prefix, suffix) = shared_edge_lengths(transcript, &cache.items);
-    let suffix_start = transcript.len().saturating_sub(suffix);
     let reusable = cache.wrap_width == wrap_width
         && cache.full_detail == state.streaming.full_detail
         && cache.shows_actors == state.session.orchestration.is_some()
         && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
         && cache.focused_transcript_item == state.streaming.focused_transcript_item;
-    for (index, item) in transcript.iter().enumerate() {
-        let old_index = if !reusable {
-            None
-        } else if index < prefix {
-            Some(index)
-        } else if index >= suffix_start {
-            Some(old_len - suffix + (index - suffix_start))
-        } else {
-            None
-        };
-        let (lines, blocks) = old_index
-            .and_then(|old_index| cached_block(cache, old_index, item))
-            .map_or_else(
-                || wrap_block(item, wrap_width, state),
-                |(lines, blocks)| (lines.clone(), blocks.clone()),
-            );
-        item_lines.push(lines);
-        item_blocks.push(blocks);
-    }
+    let (prefix, suffix) = if reusable {
+        shared_edge_lengths(transcript, &cache.items)
+    } else {
+        (0, 0)
+    };
+    let changed = transcript
+        .get(prefix..transcript.len() - suffix)
+        .unwrap_or_default();
+    let (lines, blocks): (Vec<_>, Vec<_>) = changed
+        .iter()
+        .map(|item| wrap_block(item, wrap_width, state))
+        .unzip();
+    let replaced = prefix..cache.items.len() - suffix;
+    cache
+        .items
+        .splice(replaced.clone(), changed.iter().cloned());
+    cache.item_lines.splice(replaced.clone(), lines);
+    cache.item_blocks.splice(replaced, blocks);
     cache.version = state.streaming.transcript_version;
     cache.wrap_width = wrap_width;
     cache.full_detail = state.streaming.full_detail;
     cache.shows_actors = state.session.orchestration.is_some();
-    cache.expanded_tool_cards = state.streaming.expanded_tool_cards.clone();
-    cache.focused_transcript_item = state.streaming.focused_transcript_item.clone();
-    cache.items = transcript.clone();
-    cache.item_lines = item_lines;
-    cache.item_blocks = item_blocks;
+    cache
+        .expanded_tool_cards
+        .clone_from(&state.streaming.expanded_tool_cards);
+    cache
+        .focused_transcript_item
+        .clone_from(&state.streaming.focused_transcript_item);
     compose_cached_items(state, wrap_width, cache);
 }
 

@@ -1,4 +1,4 @@
-use super::{SubagentReview, Uuid, ValidatedForm, Value, Version, oneshot};
+use super::{Arc, SubagentReview, Uuid, ValidatedForm, Value, Version, oneshot};
 
 pub(crate) enum ReviewExpectation {
     Permission {
@@ -15,6 +15,15 @@ pub(crate) enum ReviewReopen {
     Form { params: Value, native_id: String },
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct OpenReviews(Arc<()>);
+
+impl OpenReviews {
+    pub(crate) fn any(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
+    }
+}
+
 pub(crate) struct AssignmentReview {
     pub ticket: String,
     pub kind: acpc_protocol::orchestration::SubagentReviewKind,
@@ -29,6 +38,7 @@ pub(crate) struct AssignmentReview {
     pub expectation: ReviewExpectation,
     pub reopen: ReviewReopen,
     pub response: oneshot::Sender<Value>,
+    pub blocked_agents: Vec<OpenReviews>,
 }
 
 impl ReviewExpectation {

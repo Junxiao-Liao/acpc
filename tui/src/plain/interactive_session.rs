@@ -97,7 +97,7 @@ impl<'a> InteractiveSession<'a> {
             }
         };
         if let Some(bridge) = self.bridge {
-            bridge.cancel.cancel();
+            bridge.close().await;
         }
         self.orch_session.shutdown().await;
         outcome

@@ -26,6 +26,7 @@ use crate::strings::stdio::{
 };
 
 const CLOSED_INPUT_GRACE: Duration = Duration::from_millis(500);
+const UNREAD_OUTPUT_GRACE: Duration = Duration::from_secs(2);
 const REMAINING_STDERR_GRACE: Duration = Duration::from_millis(500);
 const TERMINATION_GRACE: Duration = Duration::from_millis(1500);
 
@@ -190,7 +191,12 @@ async fn supervise_process(parts: Supervision) {
         tokio::pin!(reader, writer);
         tokio::select! {
             result = &mut reader => SupervisionEnd::Reader(result),
-            result = &mut writer => SupervisionEnd::Writer(result),
+            result = &mut writer => match result {
+                Ok(()) => SupervisionEnd::Writer(Ok(())),
+                Err(error) => timeout(UNREAD_OUTPUT_GRACE, &mut reader)
+                    .await
+                    .map_or_else(|_| SupervisionEnd::Writer(Err(error)), SupervisionEnd::Reader),
+            },
             _ = incoming.closed() => SupervisionEnd::OwnerClosed,
         }
     };
@@ -234,29 +240,39 @@ async fn supervise_process(parts: Supervision) {
     } else {
         end_error
     };
-    if let Some(error) = terminal {
-        let _ = incoming.try_send(Err(error));
-    }
-    if !stderr_is_complete && timeout(Duration::from_secs(2), drain).await.is_err() {
-        stderr_capture.push_line(&t!(STDERR_CAPTURE_TIMED_OUT));
-    }
-    let exited_with_error = exit_code.is_some_and(|code| code != 0);
-    let closed_output_without_clean_exit = output_closed && exit_code != Some(0);
-    if exited_with_error || closed_output_without_clean_exit {
-        let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
-        let message = exit_message(&command_label, exit_code);
-        log_error(
-            "harness",
-            "unexpected_exit",
-            message,
-            &LogFields::new().details(serde_json::json!({
-                "command": command_label,
-                "exit_code": exit_code,
-                "output_closed": output_closed,
-                "stderr_tail": tail,
-            })),
-        );
-    }
+    let reported = async move {
+        if let Some(error) = terminal {
+            let _ = incoming.send(Err(error)).await;
+        }
+    };
+    let logged = async {
+        if !stderr_is_complete && timeout(Duration::from_secs(2), drain).await.is_err() {
+            stderr_capture.push_line(&t!(STDERR_CAPTURE_TIMED_OUT));
+        }
+        if exit_code.map_or(output_closed, |code| code != 0) {
+            log_unexpected_exit(&command_label, exit_code, output_closed, &stderr_capture);
+        }
+    };
+    tokio::join!(reported, logged);
+}
+
+fn log_unexpected_exit(
+    command_label: &str,
+    exit_code: Option<i32>,
+    output_closed: bool,
+    stderr_capture: &StderrCapture,
+) {
+    log_error(
+        "harness",
+        "unexpected_exit",
+        exit_message(command_label, exit_code),
+        &LogFields::new().details(serde_json::json!({
+            "command": command_label,
+            "exit_code": exit_code,
+            "output_closed": output_closed,
+            "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
+        })),
+    );
 }
 
 async fn wait_for_voluntary_exit(child: &mut dyn ChildWrapper, stdout: &mut ChildStdout) {

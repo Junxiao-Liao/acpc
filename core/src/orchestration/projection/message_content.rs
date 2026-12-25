@@ -1,6 +1,5 @@
 use serde_json::Value;
 
-pub(crate) const MAX_STREAM_MESSAGES: usize = 64;
 pub(crate) const MAX_MESSAGE_ID_BYTES: usize = 256;
 
 pub(crate) fn message_id(update: &Value) -> &str {

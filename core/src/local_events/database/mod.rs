@@ -16,10 +16,11 @@ use super::history::EventSubscription;
 use super::history::writer::{self, WriteShared};
 use super::orm;
 use super::session_lease::{self, SessionLease};
-use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
+use crate::db::{connect_memory, ensure_schema_version, open_file, prepare_database_path};
 use crate::driver_error::DriverError;
 
 const HISTORY_CHECKPOINT_GRACE: Duration = Duration::from_secs(2);
+const INSERTED_ROWS_PER_STATEMENT: usize = 32;
 
 #[derive(Default)]
 struct CheckpointSchedule {
@@ -55,8 +56,12 @@ impl LocalEventStore {
         })
         .await
         .map_err(|_| anyhow!("database path preparation failed"))??;
-        crate::db::migrate_file(&database_path, &super::schema::MIGRATION_PLAN).await?;
-        let db = connect_file(&database_path, orm::models()).await?;
+        let db = open_file(
+            &database_path,
+            &super::schema::MIGRATION_PLAN,
+            orm::models(),
+        )
+        .await?;
         let store = Self::from_database(db, Some(canonical));
         store.initialize().await?;
         store.sweep_session_leases().await;
@@ -75,12 +80,8 @@ impl LocalEventStore {
         let (changes, _) = tokio::sync::watch::channel(());
         let writer = Arc::new(Mutex::new(()));
         let write_shared = Arc::new(WriteShared::new());
-        let writer_tx = writer::spawn_writer(
-            db.clone(),
-            Arc::clone(&writer),
-            Arc::clone(&write_shared),
-            changes.clone(),
-        );
+        let writer_tx =
+            writer::spawn_writer(db.clone(), Arc::clone(&writer), Arc::clone(&write_shared));
         Self {
             db,
             writer,
@@ -258,21 +259,65 @@ pub(super) async fn immediate_transaction<'db>(
         .await?)
 }
 
-pub(super) async fn insert_event(
+pub(crate) struct EncodedEvent {
+    pub(crate) event: Event,
+    pub(crate) payload: String,
+}
+
+impl EncodedEvent {
+    pub(crate) fn new(event: Event) -> anyhow::Result<Self> {
+        let payload =
+            serde_json::to_string(&event).map_err(|_| anyhow!("failed to encode session event"))?;
+        Ok(Self { event, payload })
+    }
+}
+
+pub(crate) fn numbered_events(
+    logical_session_id: Uuid,
+    first_seq: i64,
+    events: Vec<EncodedEvent>,
+) -> Arc<[SessionEvent]> {
+    (first_seq..)
+        .zip(events)
+        .map(|(seq, encoded)| SessionEvent {
+            logical_session_id,
+            seq,
+            event: encoded.event,
+        })
+        .collect()
+}
+
+pub(super) fn ends_a_turn(event: &SessionEvent) -> bool {
+    matches!(
+        event.event,
+        Event::PromptFinished { .. } | Event::PromptCancelled { .. } | Event::PromptFailed { .. }
+    )
+}
+
+pub(super) async fn insert_events(
     executor: &mut dyn toasty::Executor,
     key: &str,
-    event: &SessionEvent,
+    first_seq: i64,
+    events: &[EncodedEvent],
 ) -> anyhow::Result<()> {
-    let payload = serde_json::to_string(&event.event)
-        .map_err(|_| anyhow!("failed to encode session event"))?;
-    let kind = event_kind(&event.event);
-    orm::SessionEventRow::create()
-        .logical_session_id(key.to_owned())
-        .seq(event.seq)
-        .kind(kind.to_owned())
-        .payload(payload)
-        .exec(executor)
-        .await?;
+    let mut next_seq = first_seq;
+    for rows in events.chunks(INSERTED_ROWS_PER_STATEMENT) {
+        let values = vec!["(?, ?, ?, ?)"; rows.len()].join(", ");
+        let mut insert = toasty::sql::statement(format!(
+            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES {values}"
+        ));
+        for row in rows {
+            insert = insert
+                .bind(key)
+                .bind(next_seq)
+                .bind(event_kind(&row.event))
+                .bind(row.payload.as_str());
+            next_seq = next_seq
+                .checked_add(1)
+                .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+        }
+        insert.exec(executor).await?;
+    }
     Ok(())
 }
 
@@ -291,44 +336,50 @@ pub(super) async fn latest_seq(
     executor: &mut dyn toasty::Executor,
     key: &str,
 ) -> anyhow::Result<i64> {
-    let row = orm::SessionEventRow::filter_by_logical_session_id(key.to_owned())
-        .order_by(orm::SessionEventRow::fields().seq().desc())
-        .first()
-        .exec(executor)
-        .await?;
-    Ok(row.map_or(0, |row| row.seq))
+    let rows = toasty::sql::query(
+        "SELECT seq FROM session_events WHERE logical_session_id = ?1 ORDER BY seq DESC LIMIT 1",
+    )
+    .bind(key)
+    .exec(executor)
+    .await?;
+    rows.first().map_or(Ok(0), |row| {
+        row.as_record()
+            .and_then(|record| record.fields.first())
+            .and_then(crate::db::value_as_i64)
+            .ok_or_else(|| anyhow!("session event number is not a number"))
+    })
 }
 
 pub(super) async fn append_batch_tx(
     db: &mut toasty::Db,
     logical_session_id: Uuid,
-    events: Vec<Event>,
-) -> anyhow::Result<Vec<SessionEvent>> {
+    events: &[EncodedEvent],
+) -> anyhow::Result<i64> {
     let mut transaction = immediate_transaction(db).await?;
     let key = logical_session_id.to_string();
     ensure!(
         session_exists(&mut transaction, &key).await?,
         "unknown logical session"
     );
-    let mut last_seq = latest_seq(&mut transaction, &key).await?;
-    let mut committed = Vec::with_capacity(events.len());
-    for event in events {
-        last_seq = last_seq
-            .checked_add(1)
-            .ok_or_else(|| anyhow!("session event sequence overflow"))?;
-        let event = SessionEvent {
-            logical_session_id,
-            seq: last_seq,
-            event,
-        };
-        insert_event(&mut transaction, &key, &event).await?;
-        committed.push(event);
-    }
-    if committed.iter().any(|event| marks_activity(&event.event)) {
+    let first_seq = append_events(&mut transaction, &key, events).await?;
+    if events.iter().any(|encoded| marks_activity(&encoded.event)) {
         record_activity(&mut transaction, &key).await?;
     }
     transaction.commit().await?;
-    Ok(committed)
+    Ok(first_seq)
+}
+
+pub(super) async fn append_events(
+    executor: &mut dyn toasty::Executor,
+    key: &str,
+    events: &[EncodedEvent],
+) -> anyhow::Result<i64> {
+    let first_seq = latest_seq(executor, key)
+        .await?
+        .checked_add(1)
+        .ok_or_else(|| anyhow!("session event sequence overflow"))?;
+    insert_events(executor, key, first_seq, events).await?;
+    Ok(first_seq)
 }
 
 fn marks_activity(event: &Event) -> bool {

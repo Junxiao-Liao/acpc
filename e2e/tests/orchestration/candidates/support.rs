@@ -7,6 +7,7 @@ use acpc_e2e::fake_acp_spec::{
     ExtractPromptStep, FakeModelSpec, FakeVersion, McpCallStep, PromptScript, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::{orchestration_scenario, simple_join_worker};
+use acpc_e2e::process::CliSession;
 use serde_json::{Value, json};
 
 pub const ROOT: &str = "root task";
@@ -189,4 +190,35 @@ pub async fn started_assignments(world: &AcpcWorld) -> anyhow::Result<Vec<Starte
         });
     }
     Ok(assignments)
+}
+
+pub async fn auto_mode_session(world: &AcpcWorld) -> anyhow::Result<CliSession> {
+    let store = db::open_store(&world.data_dir).await?;
+    let mut settings = store.load_settings().await?;
+    settings.approval_mode = "auto".to_owned();
+    store.save_settings(&settings).await?;
+    drop(store);
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--harness", "lead"]);
+    let mut session = CliSession::spawn_command(command)?;
+    session.wait_session_id(10).await?;
+    session.send_line(ROOT).await?;
+    Ok(session)
+}
+
+pub fn meet(world: &AcpcWorld, own: &str, other: &str) -> PromptScript {
+    script(vec![
+        Step::WriteFile {
+            path: world.path(own).display().to_string(),
+            content: "here".into(),
+        },
+        Step::WaitFile {
+            path: world.path(other).display().to_string(),
+            timeout_ms: Some(10_000),
+        },
+        text("answered"),
+        finish(),
+    ])
 }

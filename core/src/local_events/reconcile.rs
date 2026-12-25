@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use acpc_protocol::elicitation::FormOutcome;
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, SessionEvent};
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::database::{insert_event, latest_seq, session_exists};
+use super::database::{EncodedEvent, append_events, ends_a_turn, numbered_events, session_exists};
 use crate::local_events::LocalEventStore;
 use crate::local_events::subagent_assignments::{
     SubagentAssignmentRecord, orphan_running_assignments_tx, settle_research_assignments_tx,
@@ -241,23 +242,12 @@ impl LocalEventStore {
             })
             .await?;
         if !committed.is_empty() {
-            let batch: std::sync::Arc<[acpc_protocol::events::SessionEvent]> =
-                committed.clone().into();
             let _ = self
                 .write_shared
                 .broadcast_sender(logical_session_id)
-                .send(batch);
+                .send(Arc::clone(&committed));
         }
-        if self.data_dir().is_some()
-            && committed.iter().any(|event| {
-                matches!(
-                    event.event,
-                    Event::PromptFinished { .. }
-                        | Event::PromptCancelled { .. }
-                        | Event::PromptFailed { .. }
-                )
-            })
-        {
+        if committed.iter().any(ends_a_turn) {
             self.schedule_checkpoint(logical_session_id);
         }
         Ok(())
@@ -268,11 +258,11 @@ async fn reconcile_session(
     mut db: toasty::Db,
     logical_session_id: Uuid,
     progress_snapshots: HashMap<String, String>,
-) -> anyhow::Result<Vec<acpc_protocol::events::SessionEvent>> {
+) -> anyhow::Result<Arc<[SessionEvent]>> {
     let key = logical_session_id.to_string();
     let mut transaction = super::database::immediate_transaction(&mut db).await?;
     if !session_exists(&mut transaction, &key).await? {
-        return Ok(Vec::new());
+        return Ok(Arc::default());
     }
     let rows = toasty::sql::query(RECONCILIATION_SQL)
         .bind(key.as_str())
@@ -306,7 +296,7 @@ async fn reconcile_session(
     let events = pending.events(&orphaned, &research);
     if events.is_empty() {
         transaction.commit().await?;
-        return Ok(Vec::new());
+        return Ok(Arc::default());
     }
     ensure!(
         events
@@ -314,20 +304,11 @@ async fn reconcile_session(
             .all(|event| !matches!(event, Event::SessionCreated)),
         "SessionCreated is only written by create"
     );
-    let mut last_seq = latest_seq(&mut transaction, &key).await?;
-    let mut committed = Vec::new();
-    for event in events {
-        last_seq = last_seq
-            .checked_add(1)
-            .ok_or_else(|| anyhow!("session event sequence overflow"))?;
-        let event = acpc_protocol::events::SessionEvent {
-            logical_session_id,
-            seq: last_seq,
-            event,
-        };
-        insert_event(&mut transaction, &key, &event).await?;
-        committed.push(event);
-    }
+    let events = events
+        .into_iter()
+        .map(EncodedEvent::new)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let first_seq = append_events(&mut transaction, &key, &events).await?;
     transaction.commit().await?;
-    Ok(committed)
+    Ok(numbered_events(logical_session_id, first_seq, events))
 }

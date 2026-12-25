@@ -9,12 +9,12 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::cloud_catalog::strings::CHAT_TURN_ALREADY_RUNNING;
+use crate::{ApiError, DetailedError};
 
 pub(crate) type Key = (String, Uuid, Uuid);
 pub(crate) type ChatKey = (String, Uuid);
-pub(crate) type AttemptResult = Result<DurableTurnData, (u16, &'static str)>;
+pub(crate) type AttemptResult = Result<DurableTurnData, DetailedError>;
 
 #[derive(Clone)]
 pub(crate) struct DurableTurnData {
@@ -155,7 +155,9 @@ pub(crate) fn final_text(events: &[SessionEvent]) -> Option<&str> {
     })
 }
 
-pub(crate) async fn wait_active(attempt: Arc<ActiveAttempt>) -> Result<DurableTurnData, ApiError> {
+pub(crate) async fn wait_active(
+    attempt: Arc<ActiveAttempt>,
+) -> Result<DurableTurnData, DetailedError> {
     let mut receiver = attempt.updates.subscribe();
     loop {
         if matches!(receiver.borrow().status, "saved" | "failed") {
@@ -165,18 +167,12 @@ pub(crate) async fn wait_active(attempt: Arc<ActiveAttempt>) -> Result<DurableTu
             break;
         }
     }
-    let result = attempt
+    attempt
         .result
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
-        .ok_or_else(unavailable)?;
-    result.map_err(|(status, message)| {
-        ApiError(
-            StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY),
-            message,
-        )
-    })
+        .ok_or_else(unavailable)?
 }
 
 fn unavailable() -> ApiError {

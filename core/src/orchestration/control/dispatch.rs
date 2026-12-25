@@ -1,11 +1,12 @@
 use super::{
-    ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
-    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, ResearchOperation,
-    ResearchRole, ResearchSeat, SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation,
-    operations,
+    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint,
+    JoinSnapshot, JoinState, ParentLink, ResearchOperation, ResearchRole, ResearchSeat,
+    SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation, operations,
 };
 use crate::orchestration::redaction::redact_text;
 use crate::research::AddedText;
+
+use crate::orchestration::child::ChildSession;
 
 impl ControlShared {
     pub(crate) fn invoke(
@@ -209,6 +210,21 @@ impl ControlShared {
         }
     }
 
+    pub(crate) async fn close_in_background(&self, handle: &str, child: ChildSession) {
+        let mut state = self.state.lock().await;
+        state.closing_children.retain(|_, task| !task.is_finished());
+        state
+            .closing_children
+            .insert(handle.to_owned(), tokio::spawn(child.shutdown()));
+    }
+
+    pub(crate) async fn wait_until_closed(&self, handle: &str) {
+        let closing = self.state.lock().await.closing_children.remove(handle);
+        if let Some(closing) = closing {
+            let _ = closing.await;
+        }
+    }
+
     pub(crate) async fn set_assignment_state(&self, handle: &str, lifecycle: AssignmentLifecycle) {
         let changed = {
             let mut state = self.state.lock().await;
@@ -222,19 +238,6 @@ impl ControlShared {
             }
         };
         if changed {
-            self.notify_changed();
-        }
-    }
-
-    pub(crate) async fn finish_reviews(&self, handle: &str) {
-        let answered = self
-            .state
-            .lock()
-            .await
-            .assignments
-            .get_mut(handle)
-            .is_some_and(AssignmentEntry::finish_reviews);
-        if answered {
             self.notify_changed();
         }
     }

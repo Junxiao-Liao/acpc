@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::time::Duration;
 
 use acpc_core::LocalEventStore;
 use acpc_protocol::capabilities::SessionControls;
@@ -6,6 +7,7 @@ use acpc_protocol::remote_work::BridgeClientMessage;
 use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -13,6 +15,8 @@ use super::connection::{BridgeConnection, connect_request};
 use super::controller::{BridgeAction, BridgeReplyChannel};
 pub(crate) use super::workspace_index::workspace_files_payload;
 use crate::strings::bridge;
+
+const CLOSING_LIMIT: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
 pub(crate) struct BridgeRegistration {
@@ -57,9 +61,15 @@ pub(crate) struct LiveBridge {
     pub commands: mpsc::Receiver<BridgeCommand>,
     pub cancel: CancellationToken,
     pub status: watch::Receiver<BridgeStatus>,
+    connection: JoinHandle<()>,
 }
 
 impl LiveBridge {
+    pub(crate) async fn close(self) {
+        self.cancel.cancel();
+        let _ = tokio::time::timeout(CLOSING_LIMIT, self.connection).await;
+    }
+
     pub(crate) async fn first_outcome(&mut self) -> BridgeStatus {
         let decided = self
             .status
@@ -87,11 +97,11 @@ pub(crate) fn start_bridge(
         status: status_sender,
         cancel: cancel.clone(),
     };
-    tokio::spawn(connection.run());
     Ok(LiveBridge {
         commands,
         cancel,
         status,
+        connection: tokio::spawn(connection.run()),
     })
 }
 

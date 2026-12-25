@@ -1,8 +1,8 @@
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta,
-    ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass,
-    SubagentOutcome, await_delivery, bounded_report, publish, redact_text, scoped_with_meta,
-    session_message, subagent,
+    ActiveContext, Arc, AssignmentEnding, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared,
+    ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED,
+    SubagentFailureClass, SubagentOutcome, await_delivery, bounded_report, publish, redact_text,
+    scoped_with_meta, session_message, subagent,
 };
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
@@ -42,15 +42,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
         AssignmentOutcomeStatus::Failed => "error",
         AssignmentOutcomeStatus::Cancelled => "cancelled",
     };
-    let ledger_persisted = persist_terminal(
-        request.active,
-        request.worker,
-        request.projection_id,
-        request.status,
-        request.failure_class,
-        &report,
-    )
-    .await;
+    let ledger_persisted = persist_terminal(&request, &report).await;
     let _ = publish_terminal(TerminalPublication {
         sender: &request.active.sender,
         parent_scope: &request.active.scope,
@@ -78,7 +70,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
             SubagentOutcome {
                 handle: request.projection_id.to_owned(),
                 label: request.worker.to_owned(),
-                candidate: request.launch.candidate.clone(),
+                candidate: request.launch.shown_candidate(),
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,
@@ -184,33 +176,27 @@ fn terminal_projection(request: &FinalizeAssignmentRequest<'_>) -> TerminalProje
     TerminalProjection { wire_cwd, meta }
 }
 
-async fn persist_terminal(
-    active: &ActiveContext,
-    worker: &str,
-    projection_id: &str,
-    status: AssignmentOutcomeStatus,
-    failure_class: Option<SubagentFailureClass>,
-    report: &str,
-) -> bool {
-    let ledger_status = match status {
+async fn persist_terminal(request: &FinalizeAssignmentRequest<'_>, report: &str) -> bool {
+    let status = match request.status {
         AssignmentOutcomeStatus::Done => STATUS_COMPLETED,
         AssignmentOutcomeStatus::Failed => STATUS_FAILED,
         AssignmentOutcomeStatus::Cancelled => STATUS_CANCELLED,
     };
-    match active
-        .config
-        .store
-        .finish_subagent_assignment(
-            projection_id,
-            ledger_status,
-            failure_class.map(SubagentFailureClass::as_str),
-            Some(report),
-            nobody_awaits_outcome(active, status),
-        )
+    let ending = AssignmentEnding {
+        status,
+        failure_class: request.failure_class.map(SubagentFailureClass::as_str),
+        last_summary: report,
+        outcome_consumed: nobody_awaits_outcome(request.active, request.status),
+        elapsed_ms: request.elapsed_ms,
+    };
+    let store = &request.active.config.store;
+    match store
+        .finish_subagent_assignment(request.projection_id, ending)
         .await
     {
         Ok(persisted) => persisted,
         Err(error) => {
+            let worker = request.worker;
             crate::diagnostics::log_error(
                 "orchestration",
                 "worker_terminal_persist_failed",

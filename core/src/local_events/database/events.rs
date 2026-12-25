@@ -1,6 +1,6 @@
 use super::{
-    DriverError, Event, EventSubscription, LocalEventStore, SessionEvent, Uuid, anyhow, ensure,
-    latest_seq, orm, session_exists, writer,
+    DriverError, Event, EventSubscription, LocalEventStore, SessionEvent, Uuid, anyhow,
+    ends_a_turn, ensure, latest_seq, orm, session_exists, writer,
 };
 
 impl LocalEventStore {
@@ -29,19 +29,10 @@ impl LocalEventStore {
         let committed = writer::send_boundary(&self.writer_tx, logical_session_id, events)
             .await
             .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))?;
-        if self.data_dir.is_some()
-            && committed.iter().any(|event| {
-                matches!(
-                    event.event,
-                    Event::PromptFinished { .. }
-                        | Event::PromptCancelled { .. }
-                        | Event::PromptFailed { .. }
-                )
-            })
-        {
+        if committed.iter().any(ends_a_turn) {
             self.schedule_checkpoint(logical_session_id);
         }
-        Ok(committed)
+        Ok(committed.to_vec())
     }
 
     pub(crate) fn schedule_checkpoint(&self, logical_session_id: Uuid) {
@@ -102,7 +93,7 @@ impl LocalEventStore {
         self.write_shared.poison_error(logical_session_id).await
     }
 
-    pub(crate) async fn enqueue_update(
+    pub async fn enqueue_update(
         &self,
         logical_session_id: Uuid,
         event: Event,
@@ -115,6 +106,18 @@ impl LocalEventStore {
         )
         .await
         .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))
+    }
+
+    pub async fn finish_updates(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        self.flush_pending_writes().await?;
+        let failure = self
+            .writer_failure_watch(logical_session_id)
+            .borrow()
+            .clone();
+        match failure {
+            Some(message) => Err(DriverError::history_write_failed(message)),
+            None => Ok(()),
+        }
     }
 
     pub async fn subscribe(

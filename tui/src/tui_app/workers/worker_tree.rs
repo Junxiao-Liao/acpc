@@ -10,7 +10,7 @@ pub(crate) type WorkerKey = (String, u64, String);
 
 pub(crate) const MAX_WORKER_MESSAGES: usize = 64;
 pub(crate) const MAX_WORKER_ACTIVITY: usize = 96;
-pub(crate) const MAX_WORKER_TEXT_CHARS: usize = 4096;
+const MAX_WORKER_TEXT_CHARS: usize = 4096;
 
 pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> WorkerKey {
     (
@@ -162,8 +162,7 @@ impl WorkerNode {
         worker_key(&self.parent_session_id, self.spawn_seq, &self.session_id)
     }
 
-    pub(crate) fn push_message(&mut self, dispatched: bool, text: &str) {
-        let text = bounded_text(text);
+    pub(crate) fn push_message(&mut self, dispatched: bool, text: String) {
         if text.is_empty() {
             return;
         }
@@ -191,18 +190,18 @@ impl WorkerNode {
             if let Some(WorkerActivity::Text { text: existing, .. }) = self.activity.get_mut(index)
             {
                 if replace {
-                    *existing = bounded_text(text);
+                    *existing = end_of_text(text);
                 } else {
                     let mut combined = std::mem::take(existing);
                     combined.push_str(text);
-                    *existing = bounded_text(&combined);
+                    *existing = end_of_text(&combined);
                 }
             }
         } else if !text.is_empty() {
             self.push_activity(WorkerActivity::Text {
                 kind,
                 message_id: message_id.to_owned(),
-                text: bounded_text(text),
+                text: end_of_text(text),
             });
         }
     }
@@ -278,7 +277,7 @@ impl WorkerNode {
                     }
                 }
                 WorkerActivity::Text { text, .. } => {
-                    let label = first_nonempty_line(text);
+                    let label = headline(text);
                     if !label.is_empty() {
                         return label;
                     }
@@ -432,22 +431,36 @@ pub(crate) fn first_nonempty_line(text: &str) -> String {
         .to_owned()
 }
 
-pub(crate) fn bounded_text(text: &str) -> String {
-    let filtered = text
-        .chars()
-        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
-        .take(MAX_WORKER_TEXT_CHARS + 1)
-        .collect::<Vec<_>>();
-    if filtered.len() > MAX_WORKER_TEXT_CHARS {
-        let kept = filtered
-            .iter()
-            .take(MAX_WORKER_TEXT_CHARS)
-            .collect::<String>();
-        format!(
-            "{kept}\n{}",
-            t!(app::TRUNCATED_DISPLAY_CAP, max = MAX_WORKER_TEXT_CHARS)
-        )
-    } else {
-        filtered.into_iter().collect()
+fn headline(text: &str) -> String {
+    if !text.starts_with(t!(app::BEGINNING_OF_TEXT_NOT_SHOWN).as_ref()) {
+        return first_nonempty_line(text);
     }
+    text.lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+pub(crate) fn beginning_of_text(text: &str) -> String {
+    let mut rest = text.chars().filter(shown_character);
+    let kept: String = rest.by_ref().take(MAX_WORKER_TEXT_CHARS).collect();
+    match rest.next() {
+        Some(_) => format!("{kept}\n{}", t!(app::END_OF_TEXT_NOT_SHOWN)),
+        None => kept,
+    }
+}
+
+pub(crate) fn end_of_text(text: &str) -> String {
+    let mut rest = text.chars().filter(shown_character).rev();
+    let kept: Vec<char> = rest.by_ref().take(MAX_WORKER_TEXT_CHARS).collect();
+    let kept: String = kept.into_iter().rev().collect();
+    match rest.next() {
+        Some(_) => format!("{}\n{kept}", t!(app::BEGINNING_OF_TEXT_NOT_SHOWN)),
+        None => kept,
+    }
+}
+
+fn shown_character(character: &char) -> bool {
+    !character.is_control() || matches!(character, '\n' | '\t')
 }

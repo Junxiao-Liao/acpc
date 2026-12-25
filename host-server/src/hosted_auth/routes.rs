@@ -100,16 +100,13 @@ async fn request_otp(
     let mut state = auth.state.lock().await;
     let now = Instant::now();
     state.cleanup_challenges(now);
-    if !state.record_issue_ip(address.ip(), now) {
+    if !state.allow_code_request_from(address.ip(), now) {
         return Ok(accepted());
     }
     let Some(email) = normalize_email(&body.email) else {
         return Ok(accepted());
     };
-    if !auth.allowlist.contains(&email) || !state.record_issue_email(&email, now) {
-        return Ok(accepted());
-    }
-    if !state.reissue_ready(&email, now) || !state.challenge_capacity_available() {
+    if !auth.allowlist.contains(&email) || !state.allow_code_request_for(&email, now) {
         return Ok(accepted());
     }
     let Some(code) = generate_otp() else {
@@ -123,8 +120,7 @@ async fn request_otp(
         code,
     };
     if auth.queue.try_send(delivery).is_ok() {
-        state.insert_challenge(email.clone(), digest, now);
-        state.mark_issued(&email, now);
+        state.insert_challenge(email, digest, now);
     }
     Ok(accepted())
 }
@@ -138,7 +134,7 @@ async fn verify_otp(
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    if !state.record_verify_ip(address.ip(), now) {
+    if !state.allow_verification_from(address.ip(), now) {
         return Err(unauthorized());
     }
     let Some(email) = normalize_email(&body.email) else {

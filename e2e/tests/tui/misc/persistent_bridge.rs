@@ -53,20 +53,6 @@ pub async fn exit_bridge_tui(pty: PtySessionHandle, label: &str) -> anyhow::Resu
     Ok(())
 }
 
-pub fn copy_dir_all(src: &Path, dst: &Path) -> anyhow::Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let target = dst.join(entry.file_name());
-        if entry.file_type()?.is_dir() {
-            copy_dir_all(&entry.path(), &target)?;
-        } else {
-            std::fs::copy(entry.path(), &target)?;
-        }
-    }
-    Ok(())
-}
-
 async fn assert_bridge_settings_enabled(data_dir: &Path, origin: &str) -> anyhow::Result<()> {
     let connection = acpc_e2e::db_fixtures::connect(data_dir).await?;
     let mut rows = connection
@@ -119,9 +105,7 @@ fn assert_bridge_token_stored_privately(data_dir: &Path, token: &str) -> anyhow:
 }
 
 async fn assert_bridge_settings_disabled(world: &AcpcWorld) -> anyhow::Result<()> {
-    let snapshot = world.path("db-snapshot");
-    copy_dir_all(&world.data_dir, &snapshot)?;
-    let connection = acpc_e2e::db_fixtures::connect(&snapshot).await?;
+    let connection = acpc_e2e::db_fixtures::connect(&world.data_dir).await?;
     let mut rows = connection
         .query("SELECT bridge_enabled FROM local_settings WHERE id = 1", ())
         .await?;
@@ -145,7 +129,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     seed_demo_harness(&world, &echo_scenario())?;
 
     let pty = spawn_bridge_tui(&world)?;
-    settle(800).await;
+    wait_screen(&pty, "Type a message", 20).await?;
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Remote-Control Bridge", 8).await?;

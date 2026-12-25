@@ -229,7 +229,8 @@ impl ResearchTurn<'_> {
             model_id: resolved.model_id,
             effort: resolved.effort,
             tier: Tier::Middle,
-            candidate: None,
+            candidate: self.lead.name(),
+            several_candidates: false,
         })
     }
 

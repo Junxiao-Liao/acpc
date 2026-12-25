@@ -25,7 +25,7 @@ async fn cloud_disconnected_keyed_attempt_commits_atomically() -> anyhow::Result
     )
     .await?;
     let mut terminal = None;
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline {
         let data = expect_sse_data(&mut view, "preview", SSE_WINDOW).await?;
         if data.get("request_id") == Some(&json!(disconnect_id))

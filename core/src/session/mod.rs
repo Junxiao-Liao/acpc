@@ -35,6 +35,8 @@ mod announced_tools;
 mod cancel;
 mod prompt;
 pub(crate) use prompt::SteeringChannels;
+mod saved_choices;
+pub use saved_choices::{AppliedLeadChoices, SavedLeadChoices};
 mod steer;
 mod turn;
 mod updates;
@@ -125,8 +127,9 @@ impl Session {
         })
     }
 
-    pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
-        self.delegation = Some(delegation);
+    pub(crate) fn with_delegation(mut self, delegation: Option<SessionDelegation>) -> Self {
+        self.delegation = delegation;
+        self
     }
 
     pub(crate) fn detach_delegation(&mut self) {

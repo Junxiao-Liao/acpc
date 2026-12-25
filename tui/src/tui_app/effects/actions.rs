@@ -58,7 +58,6 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::OpenSessionsOverlay => return open_sessions_overlay(&mut ctx),
         UiAction::SyncRegistry => return sync_registry(&mut ctx),
         UiAction::DeleteHarness(id) => return delete_harness(&mut ctx, id),
-        UiAction::SelectDefaultHarness(id) => return select_default_harness(&mut ctx, id),
         UiAction::ApplyFusion(apply) => return apply_fusion(&mut ctx, apply),
         UiAction::ProbeHarness {
             label,
@@ -114,6 +113,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
             set_mode(ctx.active.as_ref(), ctx.store, ctx.state, mode_id).boxed()
         }
         UiAction::CycleMode => cycle_mode(ctx.active.as_ref(), ctx.store, ctx.state).boxed(),
+        UiAction::SelectDefaultHarness(id) => select_default_harness(&mut ctx, id).boxed(),
         UiAction::SetTheme(theme) => apply_set_theme(ctx.store, ctx.state, theme).boxed(),
         UiAction::ResumeSession(id) => resume_session(&mut ctx, id).boxed(),
         UiAction::ForkSession { up_to_seq } => fork_session(&mut ctx, up_to_seq).boxed(),

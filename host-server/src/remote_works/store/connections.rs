@@ -10,7 +10,6 @@ use serde_json::Value;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::remote_works::history::{BridgeEventRejection, BridgeHistory};
 use crate::remote_works::notifications::maybe_push_event;
 use crate::remote_works::store::{
@@ -24,6 +23,7 @@ use crate::remote_works::strings::{
     REMOTE_WORK_REGISTRATION_FAILED, WORK_IDENTIFIER_UNAVAILABLE,
 };
 use crate::web_push::WebPushService;
+use crate::{ApiError, DetailedError};
 
 impl RemoteWorks {
     pub(crate) async fn register_bridged(
@@ -181,7 +181,12 @@ impl RemoteWorks {
             let result = if ok {
                 Ok(payload)
             } else {
-                Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_COMMAND_REJECTED))
+                let reason = payload.get("error").and_then(Value::as_str);
+                Err(DetailedError::because(
+                    StatusCode::CONFLICT,
+                    REMOTE_WORK_COMMAND_REJECTED,
+                    reason.unwrap_or_default(),
+                ))
             };
             let _ = reply.send(result);
         }

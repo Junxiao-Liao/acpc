@@ -1,7 +1,7 @@
 use super::{
-    AssignmentLifecycle, AssignmentReview, DecisionReviewRouter, ParentReviewRouter,
-    ReviewCancelFuture, ReviewExpectation, ReviewOpenFuture, ReviewReopen, RoutedFormReview,
-    RoutedPermissionReview, Uuid, Value, decision_reply, oneshot, permission_reply,
+    AssignmentReview, DecisionReviewRouter, ParentReviewRouter, ReviewCancelFuture,
+    ReviewExpectation, ReviewOpenFuture, ReviewReopen, RoutedFormReview, RoutedPermissionReview,
+    Uuid, Value, decision_reply, oneshot, permission_reply,
 };
 
 struct OpenReviewRequest {
@@ -32,7 +32,7 @@ impl ParentReviewRouter {
         } = request;
         let (sender, receiver) = oneshot::channel();
         let ticket = Uuid::new_v4().to_string();
-        let review = AssignmentReview {
+        let mut review = AssignmentReview {
             ticket: ticket.clone(),
             kind,
             actor,
@@ -46,6 +46,7 @@ impl ParentReviewRouter {
             expectation,
             reopen,
             response: sender,
+            blocked_agents: Vec::new(),
         };
         let mut state = self.shared.state.lock().await;
         let Some(entry) = state.assignments.get_mut(&self.assignment_handle) else {
@@ -57,7 +58,7 @@ impl ParentReviewRouter {
         {
             return Err("parent assignment is no longer active".to_owned());
         }
-        entry.state = AssignmentLifecycle::WaitingForReview;
+        review.blocked_agents.push(entry.open_reviews.clone());
         entry.reviews.insert(ticket, review);
         drop(state);
         self.shared.notify_changed();
