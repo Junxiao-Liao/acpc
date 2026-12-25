@@ -325,6 +325,7 @@ fn plan_assignment(
             outcome: None,
             outcome_consumed: false,
             reviews: Default::default(),
+            open_reviews: Default::default(),
         },
     );
     let record = SubagentAssignmentRecord {

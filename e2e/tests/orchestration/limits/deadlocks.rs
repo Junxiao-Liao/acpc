@@ -9,11 +9,11 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, offer_native_auto_mode, orchestration_scenario, read_jsonl, role_paths,
 };
-use acpc_e2e::process::CliSession;
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
-    FINAL, ROOT, candidate, delegate, join_and_finish, limit, save_candidates, save_limits, script,
+    FINAL, auto_mode_session, candidate, delegate, join_and_finish, limit, save_candidates,
+    save_limits, script,
 };
 
 const MIDDLE_TASK: &str = "split the work";
@@ -56,22 +56,6 @@ fn allow_the_pending_review() -> Vec<Step> {
             ..McpCallStep::default()
         }),
     ]
-}
-
-async fn auto_mode_session(world: &AcpcWorld) -> anyhow::Result<CliSession> {
-    let store = acpc_e2e::db_fixtures::open_store(&world.data_dir).await?;
-    let mut settings = store.load_settings().await?;
-    settings.approval_mode = "auto".to_owned();
-    store.save_settings(&settings).await?;
-    drop(store);
-    let mut command = world.command();
-    command
-        .current_dir(&world.workspace)
-        .args(["--plain", "--harness", "lead"]);
-    let mut session = CliSession::spawn_command(command)?;
-    session.wait_session_id(10).await?;
-    session.send_line(ROOT).await?;
-    Ok(session)
 }
 
 async fn run_in_auto_mode(world: &AcpcWorld) -> anyhow::Result<()> {

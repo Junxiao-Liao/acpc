@@ -44,7 +44,7 @@ mod dispatch;
 mod review;
 mod state;
 
-pub(crate) use review::{AssignmentReview, ReviewExpectation, ReviewReopen};
+pub(crate) use review::{AssignmentReview, OpenReviews, ReviewExpectation, ReviewReopen};
 pub use state::WorkerInvocation;
 pub(crate) use state::{
     ActiveContext, AssignmentEntry, AssignmentLaunch, ControlShared, ControlState, JoinSnapshot,

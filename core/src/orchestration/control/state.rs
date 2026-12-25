@@ -1,7 +1,7 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
     CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
+    OpenReviews, PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
     SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
@@ -82,6 +82,7 @@ pub(crate) struct AssignmentEntry {
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,
     pub reviews: BTreeMap<String, AssignmentReview>,
+    pub open_reviews: OpenReviews,
 }
 
 impl AssignmentEntry {
@@ -94,21 +95,16 @@ impl AssignmentEntry {
         )
     }
 
-    pub(crate) fn finish_reviews(&mut self) -> bool {
-        let answered =
-            self.state == AssignmentLifecycle::WaitingForReview && self.reviews.is_empty();
-        if answered {
-            self.state = AssignmentLifecycle::Running;
-        }
-        answered
-    }
-
     pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
             label: self.worker.clone(),
             candidate: self.candidate.clone(),
-            state: self.state,
+            state: if self.live() && self.open_reviews.any() {
+                AssignmentLifecycle::WaitingForReview
+            } else {
+                self.state
+            },
         }
     }
 }

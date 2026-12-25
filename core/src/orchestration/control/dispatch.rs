@@ -1,7 +1,7 @@
 use super::{
-    ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
-    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier,
-    TierCandidate, Uuid, WorkerInvocation, operations,
+    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint,
+    JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier, TierCandidate, Uuid,
+    WorkerInvocation, operations,
 };
 
 impl ControlShared {
@@ -155,19 +155,6 @@ impl ControlShared {
             }
         };
         if changed {
-            self.notify_changed();
-        }
-    }
-
-    pub(crate) async fn finish_reviews(&self, handle: &str) {
-        let answered = self
-            .state
-            .lock()
-            .await
-            .assignments
-            .get_mut(handle)
-            .is_some_and(AssignmentEntry::finish_reviews);
-        if answered {
             self.notify_changed();
         }
     }

@@ -15,6 +15,7 @@ pub mod mcp_approval;
 pub mod mcp_surface;
 pub mod native_modes;
 pub mod nested;
+pub mod passed_up_reviews;
 pub mod posture;
 pub mod recovery;
 pub mod registry_failure;

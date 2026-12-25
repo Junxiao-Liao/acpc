@@ -194,6 +194,7 @@ fn recovered_entry(
         }),
         outcome_consumed: false,
         reviews: Default::default(),
+        open_reviews: Default::default(),
     }
 }
 

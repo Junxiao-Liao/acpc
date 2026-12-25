@@ -41,7 +41,6 @@ pub(crate) async fn watch_policy_reviews(
                         drained.push(review);
                     }
                 }
-                entry.finish_reviews();
             }
             drained
         };
