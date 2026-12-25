@@ -15,7 +15,9 @@ export type Summary = {
   id: string
   cwd: string
   created_at_ms: number
+  last_activity_ms?: number
   active?: boolean
+  working?: boolean
   title?: string
   harness?: string
 }
@@ -210,6 +212,8 @@ export type LocalApi = {
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
+  workspaceFolder?: () => Promise<string | null>
+  openOtherFolder?: () => Promise<boolean>
   bridgeConnect: (
     sessionId: string,
     harness: string,

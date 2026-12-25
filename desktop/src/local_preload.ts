@@ -134,6 +134,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   startLogin: (harness: string) => request('startLogin', [harness]),
   pollLogin: (harness: string, attemptId: string) => request('pollLogin', [harness, attemptId]),
   notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
+  workspaceFolder: () => ipcRenderer.invoke('local-acpc-folder'),
+  openOtherFolder: () => ipcRenderer.invoke('local-acpc-open-folder'),
   bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) =>
     ipcRenderer.invoke('local-acpc-bridge-connect', { sessionId, harness, hostOrigin, token }),
   bridgeDisconnect: (sessionId: string) =>

@@ -58,6 +58,8 @@ function createLocalWindow(localSession: Session): BrowserWindowType {
   return window
 }
 
+const withoutHash = (address: string): string => address.split('#', 1)[0]
+
 function resolveBridgeTitle(harness: unknown, sessionId: string): string {
   const label = typeof harness === 'string' && harness !== '' ? harness : sessionId.slice(0, 8)
   return STRINGS.localMode.bridgeTitle(label)
@@ -85,7 +87,7 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
       event.sender === entry.window.webContents &&
       event.senderFrame !== null &&
       event.senderFrame === entry.window.webContents.mainFrame &&
-      event.senderFrame.url === PAGE
+      withoutHash(event.senderFrame.url) === PAGE
     )
   }
 
@@ -157,8 +159,7 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
     }
   }
 
-  ipcMain.handle('open-local-acpc', async (event) => {
-    if (launcherForEvent(event) === null) return STRINGS.localMode.windowCannotOpen
+  async function openSelected(): Promise<string | null> {
     if (closing || pending !== null || local !== null) return STRINGS.localMode.alreadyOpen
     if (selected.workspace === '') return STRINGS.localMode.chooseWorkspaceFirst
     const paths = { data: selected.data, workspace: selected.workspace }
@@ -169,6 +170,32 @@ export function installLocalMode(launcherForEvent: LauncherForEvent): {
       startup = null
     })
     return pending
+  }
+
+  ipcMain.handle('open-local-acpc', async (event) => {
+    if (launcherForEvent(event) === null) return STRINGS.localMode.windowCannotOpen
+    return openSelected()
+  })
+
+  ipcMain.handle('local-acpc-folder', async (event) =>
+    isLocalWindowEvent(event) && local !== null ? local.workspace : null,
+  )
+
+  ipcMain.handle('local-acpc-open-folder', async (event) => {
+    const entry = local
+    if (!isLocalWindowEvent(event) || entry === null) return false
+    const result = await dialog.showOpenDialog(entry.window, {
+      title: STRINGS.localMode.chooserTitles.workspace,
+      defaultPath: entry.workspace,
+      properties: ['openDirectory'],
+    })
+    if (result.canceled || !isLocalWindowEvent(event)) return false
+    selected.workspace = result.filePaths[0]
+    const closed = new Promise<void>((resolve) => entry.window.once('closed', () => resolve()))
+    entry.window.close()
+    await closed
+    await entry.stopping?.catch(() => {})
+    return (await openSelected()) === null
   })
 
   ipcMain.handle('local-acpc-request', async (event, action: unknown, args: unknown) => {
