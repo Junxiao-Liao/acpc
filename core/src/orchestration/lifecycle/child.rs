@@ -3,14 +3,15 @@ use crate::model_effort::{
 };
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
 use crate::orchestration::delegated::open_delegated_connection;
-use crate::orchestration::policy::{DelegationChannel, OrchestrationTier};
+use crate::orchestration::policy::DelegationChannel;
 use crate::session::Session;
+use acpc_protocol::orchestration::Tier;
 
 pub(crate) struct ChildSession {
     pub projection_id: String,
     pub native: Option<Session>,
     pub control: SubagentControl,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
@@ -31,7 +32,7 @@ pub(crate) struct ChildOpenRequest<'a> {
     pub model_id: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub projection_id: String,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
@@ -84,16 +85,14 @@ impl ChildSession {
         )
         .await?;
         let requested_model =
-            match configure_child_native(&mut native, config, harness_id, model_id, effort, tier)
-                .await
-            {
+            match configure_child_native(&mut native, config, harness_id, model_id, effort).await {
                 Ok(requested_model) => requested_model,
                 Err(error) => {
                     native.shutdown().await;
                     return Err(error);
                 }
             };
-        let fallback_enabled = tier != OrchestrationTier::Worker
+        let fallback_enabled = tier != Tier::Worker
             && native
                 .delegation
                 .as_ref()
@@ -213,7 +212,6 @@ async fn configure_child_native(
     harness_id: &str,
     model_id: Option<&str>,
     effort: Option<&str>,
-    tier: OrchestrationTier,
 ) -> anyhow::Result<Option<String>> {
     crate::model_effort::record_session_model_effort_options(native, &config.store, harness_id)
         .await;
@@ -238,7 +236,7 @@ async fn configure_child_native(
             &config.store,
             harness_id,
             requested_model.as_deref(),
-            Some(crate::tier_preferences::protocol_tier(tier)),
+            None,
         )
         .await;
     }

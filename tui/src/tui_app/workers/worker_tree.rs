@@ -4,6 +4,7 @@ use std::time::Instant;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::worker_status::WorkerStatus;
 
 pub(crate) type WorkerKey = (String, u64, String);
 
@@ -17,57 +18,6 @@ pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &s
         spawn_seq,
         session_id.to_owned(),
     )
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorkerStatus {
-    Running,
-    Waiting,
-    Done,
-    Failed,
-    Cancelled,
-}
-
-impl WorkerStatus {
-    pub(crate) fn from_state(state: &str, stop_reason: Option<&str>) -> Self {
-        if state == "running" {
-            return Self::Running;
-        }
-        if matches!(state, "waiting" | "pending" | "queued") {
-            return Self::Waiting;
-        }
-        match stop_reason {
-            Some("cancelled") => Self::Cancelled,
-            Some("end_turn") | Some("completed") | Some("done") => Self::Done,
-            Some(_) => Self::Failed,
-            None if state == "idle" => Self::Done,
-            None => Self::Waiting,
-        }
-    }
-
-    pub(crate) fn label(self) -> std::borrow::Cow<'static, str> {
-        match self {
-            Self::Running => t!(app::WORKER_STATUS_RUNNING),
-            Self::Waiting => t!(app::WORKER_STATUS_WAITING),
-            Self::Done => t!(app::WORKER_STATUS_DONE),
-            Self::Failed => t!(app::WORKER_STATUS_FAILED),
-            Self::Cancelled => t!(app::WORKER_STATUS_CANCELLED),
-        }
-    }
-
-    pub(crate) fn glyph(self) -> &'static str {
-        match self {
-            Self::Running => "●",
-            Self::Waiting => "◌",
-            Self::Done => "✓",
-            Self::Failed => "×",
-            Self::Cancelled => "⊘",
-        }
-    }
-
-    pub(crate) fn terminal(self) -> bool {
-        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
-    }
 }
 
 #[derive(Clone, Default)]
@@ -160,6 +110,7 @@ pub(crate) struct WorkerNode {
     pub effort: Option<String>,
     pub status: WorkerStatus,
     pub stop_reason: Option<String>,
+    pub awaited_slot: Option<String>,
     pub task: String,
     pub report: String,
     pub error: String,
@@ -190,6 +141,7 @@ impl WorkerNode {
             effort: None,
             status: WorkerStatus::Waiting,
             stop_reason: None,
+            awaited_slot: None,
             task: String::new(),
             report: String::new(),
             error: String::new(),
@@ -345,7 +297,10 @@ impl WorkerNode {
         {
             return elapsed_ms_label(elapsed_ms);
         }
-        let Some(started) = self.started_at else {
+        let Some(started) = self
+            .started_at
+            .filter(|_| self.status != WorkerStatus::Queued)
+        else {
             return String::new();
         };
         let end = self.finished_at.unwrap_or_else(Instant::now);
@@ -409,13 +364,20 @@ pub(crate) fn worker_failure_detail_from_report(report: &str, worker_name: &str)
 pub(crate) fn worker_tree_keys(
     workers: &BTreeMap<WorkerKey, WorkerNode>,
     root_session_id: &str,
+    position: impl Fn(&WorkerNode) -> u8,
 ) -> Vec<WorkerKey> {
     let mut children: BTreeMap<String, Vec<WorkerKey>> = BTreeMap::new();
     for key in workers.keys() {
         children.entry(key.0.clone()).or_default().push(key.clone());
     }
     for keys in children.values_mut() {
-        keys.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.2.cmp(&b.2)));
+        keys.sort_by_key(|key| {
+            (
+                workers.get(key).map_or(u8::MAX, &position),
+                key.1,
+                key.2.clone(),
+            )
+        });
     }
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();

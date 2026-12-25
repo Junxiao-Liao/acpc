@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -14,6 +15,7 @@ use crate::local_events::subagent_assignments::{
 };
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;
+use crate::orchestration::concurrency::WorkClock;
 use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
 };
@@ -22,13 +24,11 @@ use crate::orchestration::fallback::{
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::messages::bounded_report;
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{
     ProjectionMeta, ProjectionSender, await_delivery, publish, scoped_with_meta, session_message,
     subagent,
 };
 use crate::orchestration::worker_names::child_meta;
-use crate::tier_preferences::{protocol_tier, resolve_tier_model};
 
 const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
 
@@ -44,15 +44,17 @@ pub(crate) struct AssignmentSpec {
 
 pub(crate) fn start_timeout_watch(
     timeout_secs: u64,
+    clock: &WorkClock,
     assignment_token: tokio_util::sync::CancellationToken,
     parent_token: tokio_util::sync::CancellationToken,
 ) -> (Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
     let hit = Arc::new(AtomicBool::new(false));
     let timeout_hit = Arc::clone(&hit);
     let timeout_token = assignment_token.clone();
+    let time_used_up = clock.time_used_up(Duration::from_secs(timeout_secs));
     let task = tokio::spawn(async move {
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+            _ = time_used_up => {
                 timeout_hit.store(true, Ordering::SeqCst);
                 timeout_token.cancel();
             }
@@ -75,58 +77,25 @@ pub(crate) struct StartupFailure {
     pub cancelled: bool,
 }
 
-mod execute;
-mod finalize;
-mod open;
-
-pub(crate) use execute::*;
-pub(crate) use finalize::*;
-pub(crate) use open::*;
-
-pub(crate) async fn resolve_downstream_assignment(active: &ActiveContext) -> AssignmentLaunch {
-    let (harness, configured_model, explicit, tier) = if active.tier == OrchestrationTier::Lead
-        && let Some(middle) = active.config.active.middle.as_deref()
-    {
-        (
-            middle.to_owned(),
-            active.config.active.middle_model.clone(),
-            active.config.active.middle_model_override,
-            OrchestrationTier::Middle,
-        )
-    } else {
-        (
-            active.config.active.worker.clone(),
-            active.config.active.worker_model.clone(),
-            active.config.active.worker_model_override,
-            OrchestrationTier::Worker,
-        )
-    };
-    if let Ok(registered) = active.config.registry.harness(&harness) {
-        let explicit_model = if explicit {
-            configured_model.as_deref()
-        } else {
-            None
-        };
-        let resolved = resolve_tier_model(
-            &active.config.store,
-            registered,
-            &harness,
-            protocol_tier(tier),
-            explicit_model,
-            configured_model.as_deref(),
-        )
-        .await;
-        return AssignmentLaunch {
-            harness_id: harness,
-            model_id: resolved.model_id,
-            effort: resolved.effort,
-            tier,
-        };
-    }
-    AssignmentLaunch {
-        harness_id: harness,
-        model_id: configured_model,
-        effort: None,
-        tier,
+impl StartupFailure {
+    fn cancelled() -> Self {
+        Self {
+            error: anyhow::anyhow!("cancelled before it started"),
+            cancelled: true,
+        }
     }
 }
+
+mod candidate_choice;
+mod execute;
+mod finalize;
+mod launch;
+mod open;
+mod working_turn;
+
+pub(crate) use candidate_choice::*;
+pub(crate) use execute::*;
+pub(crate) use finalize::*;
+pub(crate) use launch::*;
+pub(crate) use open::*;
+pub(crate) use working_turn::*;

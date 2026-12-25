@@ -1,18 +1,20 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore, TierCandidate};
 use acpc_protocol::approval_mode::match_requested_mode;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::orchestration::Tier;
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use anyhow::anyhow;
 use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+use crate::plain::commands::with_saved_values;
 use crate::remote_bridge::{BridgeCommand, error_payload, reply_bridge, workspace_files_payload};
 use crate::strings::bridge;
 
@@ -124,7 +126,8 @@ pub(crate) trait BridgeFrontEnd {
     fn broker(&self) -> &DecisionBroker;
     fn workspace_root(&self) -> &Path;
     async fn controls(&self) -> SessionControls;
-    async fn tier_harness(&self, tier: Tier) -> Option<String>;
+    fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<TierCandidate>>;
+    async fn adopt_candidate(&mut self, tier: Tier, candidate: TierCandidate);
     async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid>;
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool>;
     async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel);
@@ -252,7 +255,7 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
         }
         BridgeAction::SetSessionModel { model_id } => set_session_model(front_end, &model_id).await,
         BridgeAction::SetTierModel { tier, model_id } => {
-            set_tier_model(front_end, tier, &model_id).await
+            BridgeResponse::from_result(set_tier_model(front_end, tier, &model_id).await)
         }
         BridgeAction::SetSessionThoughtLevel { thought_level } => {
             set_session_thought_level(front_end, &thought_level).await
@@ -260,7 +263,9 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
         BridgeAction::SetTierThoughtLevel {
             tier,
             thought_level,
-        } => set_tier_thought_level(front_end, tier, &thought_level).await,
+        } => BridgeResponse::from_result(
+            set_tier_thought_level(front_end, tier, &thought_level).await,
+        ),
         BridgeAction::SetMode { mode_id } => set_mode(front_end, &mode_id).await,
         BridgeAction::SearchFiles { query, limit } => {
             let root = front_end.workspace_root().to_path_buf();
@@ -316,28 +321,38 @@ async fn set_session_model<F: BridgeFrontEnd>(front_end: &mut F, model_id: &str)
     }
 }
 
-async fn set_tier_model<F: BridgeFrontEnd>(
+fn addressed_candidate<F: BridgeFrontEnd>(
     front_end: &F,
     tier: Tier,
+) -> anyhow::Result<TierCandidate> {
+    front_end
+        .sole_candidate(tier)?
+        .ok_or_else(|| anyhow!(t!(bridge::ERROR_TIER_NOT_ACTIVE).into_owned()))
+}
+
+async fn set_tier_model<F: BridgeFrontEnd>(
+    front_end: &mut F,
+    tier: Tier,
     model_id: &str,
-) -> BridgeResponse {
-    let Some(harness_id) = front_end.tier_harness(tier).await else {
-        return BridgeResponse::rejected(&t!(bridge::ERROR_TIER_NOT_ACTIVE));
-    };
+) -> anyhow::Result<Value> {
+    let candidate = addressed_candidate(front_end, tier)?;
+    let harness_id = candidate.harness_id.clone();
     let saved = front_end
         .store()
         .set_tier_preferences(tier, &harness_id, Some(model_id.trim()), None, None)
+        .await?;
+    let answer = json!({
+        "tier": tier.as_str(),
+        "harness_id": harness_id,
+        "model_id": saved.model_id,
+        "effort": saved.effort,
+        "revision": saved.revision,
+        "applied": "next-assignment",
+    });
+    front_end
+        .adopt_candidate(tier, with_saved_values(candidate, saved))
         .await;
-    BridgeResponse::from_result(saved.map(|saved| {
-        json!({
-            "tier": tier.as_str(),
-            "harness_id": harness_id,
-            "model_id": saved.model_id,
-            "effort": saved.effort,
-            "revision": saved.revision,
-            "applied": "next-assignment",
-        })
-    }))
+    Ok(answer)
 }
 
 async fn set_session_thought_level<F: BridgeFrontEnd>(
@@ -354,34 +369,32 @@ async fn set_session_thought_level<F: BridgeFrontEnd>(
 }
 
 async fn set_tier_thought_level<F: BridgeFrontEnd>(
-    front_end: &F,
+    front_end: &mut F,
     tier: Tier,
     thought_level: &str,
-) -> BridgeResponse {
-    let Some(harness_id) = front_end.tier_harness(tier).await else {
-        return BridgeResponse::rejected(&t!(bridge::ERROR_TIER_NOT_ACTIVE));
-    };
+) -> anyhow::Result<Value> {
+    let candidate = addressed_candidate(front_end, tier)?;
+    let harness_id = candidate.harness_id.clone();
     let store = front_end.store();
-    let preferred_model_id = store
+    let saved_model_id = store
         .get_tier_preferences(tier, &harness_id)
         .await
         .ok()
         .and_then(|values| values.model_id);
-    let effort_model_id = preferred_model_id
-        .as_deref()
-        .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-    if let Err(error) = store
-        .set_tier_model_effort(tier, &harness_id, effort_model_id, thought_level.trim())
-        .await
-    {
-        return BridgeResponse::rejected(&error.to_string());
-    }
-    let saved = store.get_tier_preferences(tier, &harness_id).await.ok();
-    BridgeResponse::accepted(json!({
+    let model_id = candidate.model_id.clone().or(saved_model_id);
+    let effort = thought_level.trim().to_owned();
+    let effort_model_id = model_id.as_deref().unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
+    store
+        .set_tier_model_effort(tier, &harness_id, effort_model_id, &effort)
+        .await?;
+    front_end
+        .adopt_candidate(tier, candidate.with_effort(Some(effort.clone())))
+        .await;
+    Ok(json!({
         "tier": tier.as_str(),
         "harness_id": harness_id,
-        "model_id": preferred_model_id,
-        "effort": saved.and_then(|values| values.effort),
+        "model_id": model_id,
+        "effort": effort,
         "applied": "next-assignment",
     }))
 }
@@ -410,9 +423,14 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
 }
 
 async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) -> anyhow::Result<()> {
-    let mut settings = store.load_settings().await?;
-    mode_id.clone_into(&mut settings.approval_mode);
-    store.save_settings(&settings).await
+    let mode_id = mode_id.to_owned();
+    store
+        .update_settings(|settings| {
+            settings.approval_mode = mode_id;
+            Ok(())
+        })
+        .await
+        .map(|_| ())
 }
 
 async fn search_files(root: PathBuf, query: String, limit: usize, reply: BridgeReplyChannel) {

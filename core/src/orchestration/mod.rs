@@ -1,3 +1,4 @@
+pub(crate) mod concurrency;
 pub(crate) mod control;
 mod join;
 mod lifecycle;
@@ -15,21 +16,17 @@ pub(crate) use projection::{
     usage_update, worker_names,
 };
 pub(crate) use transport::{
-    fallback, ipc_bridge, ipc_shim, mcp_bridge, mcp_http as mcp_http_transport, mcp_http_policy,
+    fallback, ipc_bridge, ipc_shim, mcp_http, mcp_http_policy, mcp_messages, tool_definitions,
 };
 
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
 pub use control::{SessionDelegation, WorkerInvocation};
-pub use delegated::{invoke_subagent_once, open_delegated_connection};
+pub use delegated::open_delegated_connection;
+pub(crate) use delegated::{describe_subagent_tools, invoke_subagent_once};
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, TurnRequest,
     consumer_subscription_warning, orchestrate_turn,
 };
 pub use lifecycle::temp_artifacts::remove_leftover_directories_in_background;
-pub use mcp_bridge::{
-    MCP_PROTOCOL_VERSIONS, subagent_server_instructions, subagent_tool_definitions,
-};
-pub use policy::roles::OrchestrationTier;
 pub use projection::events::OrchestrationUpdate;
-pub use tool_call::{SubagentToolCall, subagent_tool_call};

@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react'
+import { WorkerRowText } from '../../features/conversation/WorkerRowText'
 import type { WorkerNode } from '../../features/conversation/workers'
-import { latestWorkerActivity, workerElapsedLabel } from '../../features/conversation/workers'
+import {
+  workerActive,
+  workerDetails,
+  workerElapsedLabel,
+  workerMark,
+  workerStatusLabel,
+} from '../../features/conversation/workers'
 import { STRINGS } from '../../strings'
 import type { Activity } from '../projection/activityProjection'
-import { formatActor } from '../projection/activityProjection'
 
 function glyph(status: string): string {
   const normalized = status.toLowerCase()
   if (normalized === 'running') return '●'
-  if (normalized === 'waiting' || normalized === 'pending') return '◌'
+  if (['waiting', 'pending', 'queued'].includes(normalized)) return '◌'
   if (normalized === 'done' || normalized === 'completed') return '✓'
   if (normalized === 'cancelled') return '⊘'
   if (normalized === 'failed' || normalized === 'refused') return '×'
@@ -25,23 +31,6 @@ function useActiveClock(active: boolean): number {
   return now
 }
 
-function workerStatusLabel(worker: WorkerNode | undefined, fallback: string): string {
-  switch (worker?.status) {
-    case 'done':
-      return STRINGS.common.status.done
-    case 'failed':
-      return STRINGS.common.status.failed
-    case 'cancelled':
-      return STRINGS.common.status.cancelled
-    case 'waiting':
-      return STRINGS.common.status.waiting
-    case 'running':
-      return STRINGS.common.status.running
-    default:
-      return fallback
-  }
-}
-
 function WorkerAnchorRow({
   activity,
   worker,
@@ -53,34 +42,23 @@ function WorkerAnchorRow({
   now: number
   onOpenWorker?: (workerId: string) => void
 }) {
-  const title = worker?.title ?? activity.title ?? STRINGS.chat.usage.workerFallback
-  const tier = worker?.tier ?? 'worker'
-  const detail = worker !== undefined ? latestWorkerActivity(worker) : activity.name
-  const status = workerStatusLabel(worker, activity.status)
-  const actor = formatActor(worker?.harness, worker?.model)
-  const glyphTone =
-    worker?.status === 'cancelled' || (worker?.approvalIds.length ?? 0) > 0
-      ? 'cancelled'
-      : activity.tone
+  const mark =
+    worker === undefined
+      ? { glyph: glyph(activity.status), tone: activity.tone }
+      : workerMark(worker)
   const content = (
     <>
-      <span className="worker-anchor-glyph" data-tone={glyphTone}>
-        {glyph(status)}
+      <span className="worker-anchor-glyph" data-tone={mark.tone}>
+        {mark.glyph}
       </span>
-      <span className="worker-tier-badge">
-        {tier === 'middle' ? STRINGS.common.roles.middle : STRINGS.common.roles.worker}
-      </span>
-      <span className="activity-title">{title}</span>
-      {actor !== undefined && <span className="activity-actor">{actor}</span>}
-      {detail !== undefined && detail !== '' && (
-        <span className="worker-anchor-detail">{detail}</span>
-      )}
-      {worker !== undefined && (
-        <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
-      )}
-      <span className="activity-status" data-tone={activity.tone}>
-        {status}
-      </span>
+      <WorkerRowText
+        name={worker?.title ?? activity.title ?? STRINGS.chat.usage.workerFallback}
+        tier={STRINGS.chat.usage.tierLabel(worker?.tier ?? 'worker')}
+        status={worker === undefined ? activity.status : workerStatusLabel(worker)}
+        tone={mark.tone}
+        elapsed={worker === undefined ? '' : workerElapsedLabel(worker, now)}
+        details={worker === undefined ? (activity.name ?? '') : workerDetails(worker)}
+      />
     </>
   )
   const workerId = activity.workerId
@@ -110,8 +88,7 @@ export function TranscriptActivity({
   worker?: WorkerNode
   onOpenWorker?: (workerId: string) => void
 }) {
-  const active =
-    worker !== undefined && (worker.status === 'running' || worker.status === 'waiting')
+  const active = worker !== undefined && workerActive(worker)
   const now = useActiveClock(active)
   if (activity.kind === 'worker') {
     return (

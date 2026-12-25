@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -16,12 +17,10 @@ use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
 use crate::native_connection::NativeConnection;
-use crate::orchestration::{OrchestrationTier, SessionDelegation, open_delegated_connection};
-use crate::peer::Peer;
+use crate::orchestration::{SessionDelegation, open_delegated_connection};
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
-use crate::tier_preferences::resolve_tier_model;
-use crate::transport::connect;
+use crate::tier_preferences::resolve_lead_model;
 
 #[derive(Clone, Copy)]
 pub struct SwitchContext<'a> {
@@ -130,16 +129,12 @@ async fn open_target_connection(
     match orchestration {
         Some(active) => {
             let (connection, delegation) =
-                open_delegated_connection(target, local_cwd, active, OrchestrationTier::Lead, true)
-                    .await?;
+                open_delegated_connection(target, local_cwd, active, Tier::Lead, true).await?;
             Ok((connection, Some(delegation)))
         }
         None => {
-            let transport = connect(target, local_cwd).await?;
-            Ok((
-                NativeConnection::open_with_forms(Peer::new(transport), true).await?,
-                None,
-            ))
+            let connection = NativeConnection::launch(target, local_cwd, true).await?;
+            Ok((connection, None))
         }
     }
 }
@@ -237,11 +232,10 @@ async fn apply_target_configuration(
     }
     crate::model_effort::record_session_model_effort_options(session, store, to_harness).await;
     let settings = store.load_settings().await.ok();
-    let resolution = resolve_tier_model(
+    let resolution = resolve_lead_model(
         store,
         target,
         to_harness,
-        acpc_protocol::orchestration::Tier::Lead,
         None,
         settings.as_ref().and_then(|settings| {
             if settings.lead_harness.as_deref() == Some(to_harness) {
@@ -268,7 +262,7 @@ async fn apply_target_configuration(
             store,
             to_harness,
             requested_model.as_deref(),
-            Some(acpc_protocol::orchestration::Tier::Lead),
+            Some(Tier::Lead),
         )
         .await;
     }

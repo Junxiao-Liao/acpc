@@ -78,6 +78,7 @@ export const ERROR_STRINGS = {
       'Could not switch harness while turns are running or target is invalid.',
     switchHarness: 'Could not switch harness.',
     connectRemoteBridge: 'Could not connect remote bridge.',
+    loadTiers: 'Could not load the tiers.',
     saveTierSettings: 'Could not save tier settings.',
     reachRegistry: 'Could not reach the official ACP Registry.',
     saveHarness: 'Could not save harness. Check ID characters and command.',

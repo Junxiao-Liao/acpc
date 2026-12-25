@@ -172,6 +172,9 @@ fn initialize_result(scenario: &Scenario) -> Value {
     if scenario.capabilities.mid_turn_prompts {
         meta["cognition.ai/midTurnPrompts"] = json!(true);
     }
+    if !scenario.capabilities.no_native_delegation_switch {
+        meta["acpc/nativeDelegation"] = json!(true);
+    }
     if meta.as_object().is_some_and(|meta| !meta.is_empty()) {
         result["_meta"] = meta;
     }
@@ -232,6 +235,7 @@ fn session_params_record(params: &Value) -> Value {
         "has_system_prompt": params.get("systemPrompt").is_some(),
         "system_prompt_mode": params.get("systemPrompt").and_then(|prompt| prompt.get("mode")),
         "additional_directories": params.get("additionalDirectories"),
+        "meta": params.get("_meta"),
     })
 }
 

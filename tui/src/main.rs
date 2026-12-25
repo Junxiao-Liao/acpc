@@ -7,6 +7,7 @@ mod plain;
 mod strings;
 mod tui_app;
 mod update;
+mod worker_status;
 
 pub(crate) use bridge::plain_commands as terminal_bridge_commands;
 pub(crate) use bridge::remote_bridge;
@@ -34,11 +35,11 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
-use acpc_core::peer::Peer;
-use acpc_core::{ActiveOrchestration, NativeConnection, connect, default_data_dir};
-use anyhow::{anyhow, bail};
+use acpc_core::{NativeConnection, default_data_dir};
+use anyhow::anyhow;
 use arguments::Arguments;
 use clap::Parser;
+use cli::session_tiers::session_orchestration;
 use launch_session::canonical_cwd;
 use plain::launch::PlainLaunch;
 use rust_i18n::t;
@@ -129,14 +130,7 @@ async fn local_main(
     )
     .await?;
 
-    let cli_orchestration = build_cli_orchestration(
-        args.worker,
-        args.worker_model,
-        args.middle,
-        args.middle_model,
-        args.allow_automated_workers,
-        args.delegation_policy.as_deref(),
-    )?;
+    let cli_orchestration = session_orchestration(&store, args.tiers).await?;
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {
@@ -182,8 +176,7 @@ async fn list_native_sessions(
         .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
     let harness = registry.harness(harness_id)?;
     let wire_cwd = harness.wire_cwd(local_cwd)?.to_owned();
-    let transport = connect(harness, local_cwd).await?;
-    let mut connection = NativeConnection::open(Peer::new(transport)).await?;
+    let mut connection = NativeConnection::launch(harness, local_cwd, false).await?;
     let listed = connection.list_sessions(&wire_cwd).await;
     connection.shutdown().await;
     native_session::write_native_list(&listed?)
@@ -209,38 +202,6 @@ fn build_headless_posture(
         allow_all: dangerously_allow_all,
         workspace_root: Some(local_cwd.to_path_buf()),
     })
-}
-
-fn build_cli_orchestration(
-    worker: Option<String>,
-    worker_model: Option<String>,
-    middle: Option<String>,
-    middle_model: Option<String>,
-    allow_automated_workers: bool,
-    delegation_policy: Option<&str>,
-) -> anyhow::Result<Option<ActiveOrchestration>> {
-    let Some(worker) = worker else {
-        return Ok(None);
-    };
-    if !allow_automated_workers {
-        bail!(t!(cli_strings::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
-    }
-    Ok(Some(ActiveOrchestration {
-        middle,
-        middle_model_override: middle_model.is_some(),
-        middle_model,
-        worker,
-        worker_model_override: worker_model.is_some(),
-        worker_model,
-        delegation_policy: delegation_policy
-            .map(|value| {
-                acpc_core::DelegationPolicy::parse(value).ok_or_else(|| {
-                    anyhow!(t!(cli_strings::INVALID_DELEGATION_POLICY, value = value).to_string())
-                })
-            })
-            .transpose()?
-            .unwrap_or(acpc_core::DelegationPolicy::Flexible),
-    }))
 }
 
 async fn parse_resume_arg(

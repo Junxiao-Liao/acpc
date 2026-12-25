@@ -12,37 +12,18 @@ fn assert_worker_nested_below_middle(screen: &str) {
     let lines: Vec<&str> = screen.lines().collect();
     let hud_start = lines
         .iter()
-        .position(|line| line.trim() == "Workers")
+        .position(|line| line.trim().starts_with("Workers "))
         .unwrap_or(0);
-    let hud_lines: Vec<(usize, &str)> = lines
+    let indents: Vec<usize> = lines
         .iter()
-        .enumerate()
         .skip(hud_start + 1)
-        .map(|(index, line)| (index, *line))
+        .filter_map(|line| line.find("helper"))
         .collect();
-    let middle_rows: Vec<(usize, &str)> = hud_lines
-        .iter()
-        .copied()
-        .filter(|(_, line)| line.contains("Middle · helper"))
-        .collect();
-    let worker_rows: Vec<(usize, &str)> = hud_lines
-        .iter()
-        .copied()
-        .filter(|(_, line)| line.contains("Worker · helper"))
-        .collect();
+    let [middle_indent, worker_indent] = indents.as_slice() else {
+        panic!("the strip should show one middle agent and one worker:\n{screen}");
+    };
     assert!(
-        !middle_rows.is_empty() && !worker_rows.is_empty(),
-        "3-tier worker rows missing:\n{screen}"
-    );
-    let (middle_row, middle_line) = middle_rows[0];
-    let (worker_row, worker_line) = worker_rows[0];
-    assert!(
-        worker_row > middle_row,
-        "worker row is not tree-ordered below middle:\n{screen}"
-    );
-    assert!(
-        worker_line.find("Worker · helper").unwrap_or(0)
-            > middle_line.find("Middle · helper").unwrap_or(0),
+        worker_indent > middle_indent,
         "nested worker row is not indented below middle:\n{screen}"
     );
 }
@@ -104,7 +85,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     wait_screen(&pty, "128/1000", 9).await?;
 
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "middle/model-alpha/medium", 5).await?;
     pty.write(ESC)?;
@@ -156,12 +137,12 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
     type_prompt(&pty, "narrow header").await?;
     wait_screen(&pty, "lead-final: header checked", 9).await?;
     pty.write(ALT_WORKERS)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "128/1000 · 0.0020 USD", 5).await?;
     wait_screen(&pty, &world.workspace.display().to_string(), 5).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Workers · focused", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     exit_success(pty, "narrow worker header TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

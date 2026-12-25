@@ -32,6 +32,7 @@ pub struct FakeCapabilities {
     pub mcp_capabilities_null: bool,
     pub mid_turn_steer: bool,
     pub mid_turn_prompts: bool,
+    pub no_native_delegation_switch: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -377,6 +378,7 @@ pub enum Step {
     McpCall(McpCallStep),
     McpRequest(McpRequestStep),
     McpHttpProbe(McpHttpProbeStep),
+    AllowReviews,
     WorkerCommand(WorkerCommandStep),
     ExtractPrompt(ExtractPromptStep),
     ExpectPromptContains {
@@ -442,6 +444,8 @@ pub struct Scenario {
     pub record_config_options: bool,
     pub record_prompts: bool,
     pub record_environment: bool,
+    pub record_launch_env: Option<Vec<String>>,
+    pub refuse_argument: Option<String>,
     pub forbid_session_new: bool,
     pub forbid_new_when_file: Option<String>,
     pub validate_prompt_shape: bool,
@@ -458,6 +462,7 @@ pub struct Scenario {
     pub attach: Option<AttachScript>,
     pub prompts: Vec<PromptScript>,
     pub repeat_last_prompt: bool,
+    pub prompts_by_task: BTreeMap<String, Vec<PromptScript>>,
     pub cancel: CancelConfig,
     pub steer: SteerConfig,
     pub controls: FakeControlSpec,
@@ -494,6 +499,8 @@ impl Default for Scenario {
             record_config_options: false,
             record_prompts: false,
             record_environment: false,
+            record_launch_env: None,
+            refuse_argument: None,
             forbid_session_new: false,
             forbid_new_when_file: None,
             validate_prompt_shape: false,
@@ -510,6 +517,7 @@ impl Default for Scenario {
             attach: None,
             prompts: Vec::new(),
             repeat_last_prompt: false,
+            prompts_by_task: BTreeMap::new(),
             cancel: CancelConfig::default(),
             steer: SteerConfig::default(),
             controls: FakeControlSpec::default(),

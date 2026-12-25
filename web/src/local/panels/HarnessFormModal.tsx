@@ -80,25 +80,19 @@ export function HarnessFormModal({
         onChange={(event) => setCommandLine(event.currentTarget.value)}
         required
       />
-      <label htmlFor="harness-model">{STRINGS.settings.harnesses.defaultModelOptional}</label>
+      <label htmlFor="harness-model">{STRINGS.settings.harnesses.defaultModel}</label>
       <div className="model-field-row">
         <input
           id="harness-model"
           list="harness-form-models"
           value={defaultModel}
-          placeholder={
-            formModelOptions.length > 0
-              ? STRINGS.settings.harnesses.discoveredModelsPlaceholder(formModelOptions.length)
-              : STRINGS.settings.harnesses.defaultModelPlaceholder
-          }
+          placeholder={STRINGS.settings.tiers.modelPlaceholder}
           onChange={(event) => setDefaultModel(event.currentTarget.value)}
         />
         <datalist id="harness-form-models">
           {formModelOptions.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.name !== model.id
-                ? STRINGS.settings.fusion.modelDisplayName(model.name, model.id)
-                : model.id}
+              {model.name}
             </option>
           ))}
         </datalist>
@@ -109,8 +103,8 @@ export function HarnessFormModal({
           onClick={() => void probeForm()}
         >
           {busyAction === 'probe-form'
-            ? STRINGS.settings.harnesses.probing
-            : STRINGS.settings.harnesses.testDiscover}
+            ? STRINGS.settings.tiers.loadingModels
+            : STRINGS.settings.tiers.loadModels}
         </button>
       </div>
 
@@ -121,7 +115,7 @@ export function HarnessFormModal({
       >
         <summary>{STRINGS.settings.harnesses.advancedOptions}</summary>
         <div className="create-form">
-          <label htmlFor="harness-id">{STRINGS.settings.harnesses.harnessIdOverride}</label>
+          <label htmlFor="harness-id">{STRINGS.settings.harnesses.harnessId}</label>
           <input
             id="harness-id"
             value={idOverride}

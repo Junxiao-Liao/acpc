@@ -4,10 +4,8 @@ use super::actions::IdleActionContext;
 use crate::strings::app;
 use crate::tui_app::background::{FusionApplyRequest, PendingOpKind, spawn_apply_fusion};
 use crate::tui_app::input::FusionApply;
-use crate::tui_app::session_ops::orchestration_from_apply;
 
 pub(super) fn apply_fusion(ctx: &mut IdleActionContext<'_>, apply: FusionApply) {
-    let orchestration = orchestration_from_apply(&apply);
     let live = ctx
         .active
         .as_ref()
@@ -26,7 +24,6 @@ pub(super) fn apply_fusion(ctx: &mut IdleActionContext<'_>, apply: FusionApply) 
         FusionApplyRequest {
             op_id,
             apply,
-            orchestration,
             live,
             current_harness: ctx.state.session.harness.clone(),
             current_model: ctx.state.session.controls.current_model.clone(),

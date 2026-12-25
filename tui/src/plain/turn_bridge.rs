@@ -1,14 +1,14 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::{LocalEventStore, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::Tier;
 use anyhow::anyhow;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::approvals::TurnInput;
+use super::approvals::{RequestsAfterTurn, TurnInput};
 use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, BridgeResponse};
 use crate::strings::bridge;
 use crate::terminal_session::TerminalSessionContext;
@@ -16,7 +16,7 @@ use crate::terminal_session::TerminalSessionContext;
 pub(super) struct TurnBridgeFrontEnd<'a> {
     pub input: TurnInput<'a>,
     pub context: &'a TerminalSessionContext,
-    pub requested_mode: &'a mut Option<String>,
+    pub requests: &'a mut RequestsAfterTurn,
 }
 
 impl BridgeFrontEnd for TurnBridgeFrontEnd<'_> {
@@ -36,8 +36,15 @@ impl BridgeFrontEnd for TurnBridgeFrontEnd<'_> {
         self.input.controls.borrow().clone()
     }
 
-    async fn tier_harness(&self, tier: Tier) -> Option<String> {
-        self.context.tier_harness(tier)
+    fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<TierCandidate>> {
+        match self.requests.candidates.get(&tier) {
+            Some(requested) => Ok(Some(requested.clone())),
+            None => self.context.sole_candidate(tier),
+        }
+    }
+
+    async fn adopt_candidate(&mut self, tier: Tier, candidate: TierCandidate) {
+        self.requests.candidates.insert(tier, candidate);
     }
 
     async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {
@@ -63,7 +70,7 @@ impl BridgeFrontEnd for TurnBridgeFrontEnd<'_> {
     }
 
     async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
-        *self.requested_mode = Some(mode_id.to_owned());
+        self.requests.mode = Some(mode_id.to_owned());
         Ok(mode_id.to_owned())
     }
 }

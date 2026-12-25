@@ -1,8 +1,8 @@
 use super::{
-    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap, DelegatedTask,
-    DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify, OrchestrationTier, PathBuf,
-    ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome,
-    SubagentReview, Uuid,
+    ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
+    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
+    PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
+    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -15,6 +15,7 @@ pub(crate) struct RuntimeOrchestration {
     pub delegation_timeout_secs: u64,
     pub approval_mode: Option<String>,
     pub root_scope: String,
+    pub slots: AgentSlots,
 }
 
 #[derive(Clone)]
@@ -22,7 +23,7 @@ pub(crate) struct ActiveContext {
     pub config: RuntimeOrchestration,
     pub sender: ProjectionSender,
     pub scope: String,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
     pub generation: Uuid,
 }
 
@@ -31,7 +32,17 @@ pub(crate) struct AssignmentLaunch {
     pub harness_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
+    pub candidate: Option<String>,
+}
+
+impl AssignmentLaunch {
+    pub(crate) fn counted_agent(&self) -> CountedAgent {
+        CountedAgent {
+            harness_id: self.harness_id.clone(),
+            model_id: self.model_id.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -63,6 +74,7 @@ impl From<DelegationOperation> for WorkerInvocation {
 pub(crate) struct AssignmentEntry {
     pub handle: String,
     pub worker: String,
+    pub candidate: Option<String>,
     pub parent_scope: String,
     pub generation: Uuid,
     pub state: AssignmentLifecycle,
@@ -82,10 +94,20 @@ impl AssignmentEntry {
         )
     }
 
+    pub(crate) fn finish_reviews(&mut self) -> bool {
+        let answered =
+            self.state == AssignmentLifecycle::WaitingForReview && self.reviews.is_empty();
+        if answered {
+            self.state = AssignmentLifecycle::Running;
+        }
+        answered
+    }
+
     pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
             label: self.worker.clone(),
+            candidate: self.candidate.clone(),
             state: self.state,
         }
     }
@@ -110,6 +132,7 @@ pub(crate) struct JoinState {
     pub reviews: usize,
     pub review_revisions: BTreeMap<String, u64>,
     pub live: usize,
+    pub queued: usize,
 }
 
 pub(crate) struct ControlState {
@@ -124,6 +147,7 @@ pub(crate) struct ControlShared {
     pub token: String,
     pub state: Mutex<ControlState>,
     pub state_changed: Notify,
+    pub(crate) candidates_to_choose_from: StdMutex<Vec<TierCandidate>>,
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
 }

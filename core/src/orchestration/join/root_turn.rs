@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 
 use crate::local_events::subagent_assignments::{
@@ -11,8 +12,8 @@ use crate::orchestration::fallback::{
     FallbackDirective, error_prompt, parse_fallback, results_prompt,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
+use crate::registry::{TierCandidate, candidate_that_ran};
 use crate::session::{PromptSteering, Session};
 
 const MAX_FALLBACK_ROUNDS: usize = 12;
@@ -22,7 +23,7 @@ pub(crate) struct PreparedRoot {
     pub runtime: RuntimeOrchestration,
     pub prompt: String,
     pub fallback_enabled: bool,
-    pub bootstrap_attempt: bool,
+    pub new_instructions: Option<String>,
 }
 
 pub(crate) async fn run_root(
@@ -38,11 +39,18 @@ pub(crate) async fn run_root(
         .activate(
             prepared.runtime,
             root_scope.to_owned(),
-            OrchestrationTier::Lead,
+            Tier::Lead,
             sender.clone(),
         )
         .await;
-    seed_recovered_outcomes(&prepared.control, &runtime, root_scope, generation, &sender).await;
+    seed_recovered_outcomes(
+        &prepared.control,
+        &runtime,
+        (Tier::Lead, root_scope),
+        generation,
+        &sender,
+    )
+    .await;
     let result = Box::pin(run_root_turn(RootTurnRequest {
         lead,
         first: &prepared.prompt,
@@ -70,13 +78,13 @@ pub(crate) async fn run_root(
 pub(crate) async fn seed_recovered_outcomes(
     control: &SubagentControl,
     runtime: &RuntimeOrchestration,
-    root_scope: &str,
+    (tier, scope): (Tier, &str),
     generation: uuid::Uuid,
     sender: &ProjectionSender,
 ) {
     let records = match runtime
         .store
-        .unconsumed_subagent_assignments(&runtime.logical_session_id, root_scope)
+        .unconsumed_subagent_assignments(&runtime.logical_session_id, scope)
         .await
     {
         Ok(records) => records,
@@ -87,7 +95,7 @@ pub(crate) async fn seed_recovered_outcomes(
                 "unconsumed subagent outcomes could not be loaded".to_owned(),
                 &crate::diagnostics::LogFields::new().details(serde_json::json!({
                     "error": format!("{error:#}"),
-                    "scope": root_scope,
+                    "scope": scope,
                 })),
             );
             return;
@@ -96,6 +104,9 @@ pub(crate) async fn seed_recovered_outcomes(
     if records.is_empty() {
         return;
     }
+    let candidates = runtime
+        .active
+        .candidates_to_choose_from(runtime.active.tier_below(tier));
     let mut seeded = false;
     let shared = control.shared();
     let mut state = shared.state.lock().await;
@@ -107,7 +118,14 @@ pub(crate) async fn seed_recovered_outcomes(
         {
             continue;
         }
-        let entry = recovered_entry(record, root_scope, generation, sender);
+        let candidate = candidate_that_ran(
+            candidates,
+            &record.harness_id,
+            record.model_id.as_deref(),
+            record.effort.as_deref(),
+        )
+        .map(TierCandidate::name);
+        let entry = recovered_entry(record, candidate, scope, generation, sender);
         state.assignments.insert(entry.handle.clone(), entry);
         seeded = true;
     }
@@ -119,6 +137,7 @@ pub(crate) async fn seed_recovered_outcomes(
 
 fn recovered_entry(
     record: SubagentAssignmentRecord,
+    candidate: Option<String>,
     root_scope: &str,
     generation: uuid::Uuid,
     sender: &ProjectionSender,
@@ -157,6 +176,7 @@ fn recovered_entry(
     AssignmentEntry {
         handle: record.handle.clone(),
         worker: record.worker_name.clone(),
+        candidate: candidate.clone(),
         parent_scope: root_scope.to_owned(),
         generation,
         state: lifecycle,
@@ -164,6 +184,7 @@ fn recovered_entry(
         outcome: Some(acpc_protocol::orchestration::SubagentOutcome {
             handle: record.handle.clone(),
             label: record.worker_name.clone(),
+            candidate,
             status,
             report: record.last_summary.unwrap_or_default(),
             elapsed_ms,
@@ -253,6 +274,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             generation,
             &mut join_progress,
             &sender.cancellation,
+            None,
         ))
         .await?
         {

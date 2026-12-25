@@ -56,10 +56,7 @@ pub(super) async fn orchestration_plan(
         return Ok(None);
     };
     let registry = input.store.load_registry().await?;
-    registry.harness(&active.worker)?;
-    if let Some(middle) = active.middle.as_deref() {
-        registry.harness(middle)?;
-    }
+    let active = active.with_registered_harnesses(&registry)?;
     Ok(Some(OrchestrationPlan {
         registry,
         cwd,

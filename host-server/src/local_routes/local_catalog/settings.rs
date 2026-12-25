@@ -1,6 +1,6 @@
 use super::{
-    DetailedError, HostState, INVALID_SETTINGS, Json, JsonRejection, LocalSettings,
-    SETTINGS_UNAVAILABLE, State, StatusCode, json_body, t,
+    DetailedError, HostState, INVALID_SETTINGS, Json, JsonRejection, LocalSettings, Map,
+    SETTINGS_UNAVAILABLE, State, StatusCode, Value, json_body, t, with_changes,
 };
 
 pub(crate) async fn get_settings(
@@ -14,12 +14,15 @@ pub(crate) async fn get_settings(
 
 pub(crate) async fn save_settings(
     State(state): State<HostState>,
-    body: Result<Json<LocalSettings>, JsonRejection>,
+    body: Result<Json<Map<String, Value>>, JsonRejection>,
 ) -> Result<StatusCode, DetailedError> {
-    let settings = json_body(body)?;
+    let changes = json_body(body)?;
     state
         .store
-        .save_settings(&settings)
+        .update_settings(|settings| {
+            *settings = with_changes(settings, changes)?;
+            Ok(())
+        })
         .await
         .map_err(|error| {
             DetailedError::message(

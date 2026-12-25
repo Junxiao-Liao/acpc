@@ -14,7 +14,7 @@ use crate::tui_app::editor::RenderedComposer;
 use crate::tui_app::render::popups::file_popup::render_file_popup;
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::render_popups::render_slash_popup;
-use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
 use crate::tui_app::theme::{accent_color, accent_style, border_color, border_focus_color};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
@@ -95,15 +95,15 @@ pub(super) fn render_composer(
     if area.height == 0 || area.width == 0 {
         return None;
     }
-    let focused = state.overlay.overlay.is_none();
+    let is_open = state.overlay.overlay.is_none();
     let rendered = state.composer.editor.render(
         area.width as usize,
         area.height as usize,
-        focused,
+        is_open && state.streaming.workers_focus == WorkersFocus::None,
         composer_placeholder(state).as_ref(),
     );
     frame.render_widget(Paragraph::new(rendered.lines.clone()), area);
-    if focused {
+    if is_open {
         metrics.hit_map.push_target(area, HitTarget::Composer);
     }
     Some(rendered)

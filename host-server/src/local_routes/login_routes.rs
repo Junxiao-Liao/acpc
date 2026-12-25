@@ -5,6 +5,7 @@ use std::sync::Arc;
 use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::skills::discover_skills_async;
+use acpc_protocol::orchestration::Tier;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Json, Path, Query, State};
 use axum::http::StatusCode;
@@ -21,7 +22,7 @@ use crate::strings::{
     LOGIN_ATTEMPT_NOT_FOUND, LOGIN_LAUNCH_FAILED, MODE_UPDATE_REJECTED,
     MODEL_PREFERENCE_SAVE_FAILED, MODEL_UPDATE_REJECTED, PREFERENCES_UNAVAILABLE,
     REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, THOUGHT_LEVEL_UPDATE_REJECTED,
-    TIER_HARNESS_NOT_CONFIGURED, TIER_NOT_ACTIVE, UNKNOWN_TIER,
+    TIER_HAS_SEVERAL_CANDIDATES, TIER_NOT_ACTIVE, UNKNOWN_TIER,
 };
 use crate::{ApiError, HostState};
 
@@ -104,8 +105,7 @@ pub(crate) async fn set_session_model(
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID));
     }
     let session = live_session(&state, id).await?;
-    if let Some(tier) = resolve_tier_target(&state, body.tier.as_deref()).await? {
-        let harness_id = tier_harness(&state, tier).await?;
+    if let Some((tier, harness_id)) = delegated_tier_target(&state, body.tier.as_deref()).await? {
         let saved = state
             .store
             .set_tier_preferences(tier, &harness_id, Some(body.model_id.trim()), None, None)
@@ -127,16 +127,15 @@ pub(crate) async fn set_session_model(
     Ok(Json(json!({"model_id": body.model_id})))
 }
 
-async fn resolve_tier_target(
+async fn delegated_tier_target(
     state: &HostState,
     tier: Option<&str>,
-) -> Result<Option<acpc_protocol::orchestration::Tier>, ApiError> {
+) -> Result<Option<(Tier, String)>, ApiError> {
     let Some(raw) = tier else {
         return Ok(None);
     };
-    let parsed = acpc_protocol::orchestration::Tier::parse(raw)
-        .ok_or(ApiError(StatusCode::BAD_REQUEST, UNKNOWN_TIER))?;
-    if parsed == acpc_protocol::orchestration::Tier::Lead {
+    let tier = Tier::parse(raw).ok_or(ApiError(StatusCode::BAD_REQUEST, UNKNOWN_TIER))?;
+    if tier == Tier::Lead {
         return Ok(None);
     }
     let settings = state
@@ -144,40 +143,14 @@ async fn resolve_tier_target(
         .load_settings()
         .await
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE))?;
-    let orchestration = settings.active_orchestration();
-    let active = match parsed {
-        acpc_protocol::orchestration::Tier::Lead => true,
-        acpc_protocol::orchestration::Tier::Middle => orchestration
-            .as_ref()
-            .is_some_and(|orch| orch.middle.is_some()),
-        acpc_protocol::orchestration::Tier::Worker => orchestration.is_some(),
-    };
-    if !active {
-        return Err(ApiError(StatusCode::CONFLICT, TIER_NOT_ACTIVE));
-    }
-    Ok(Some(parsed))
-}
-
-async fn tier_harness(
-    state: &HostState,
-    tier: acpc_protocol::orchestration::Tier,
-) -> Result<String, ApiError> {
-    let settings = state
-        .store
-        .load_settings()
-        .await
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE))?;
-    let orchestration = settings.active_orchestration();
-    let harness = match tier {
-        acpc_protocol::orchestration::Tier::Lead => settings.lead_harness,
-        acpc_protocol::orchestration::Tier::Middle => {
-            orchestration.as_ref().and_then(|orch| orch.middle.clone())
-        }
-        acpc_protocol::orchestration::Tier::Worker => {
-            orchestration.as_ref().map(|orch| orch.worker.clone())
-        }
-    };
-    harness.ok_or(ApiError(StatusCode::CONFLICT, TIER_HARNESS_NOT_CONFIGURED))
+    let orchestration = settings
+        .active_orchestration()
+        .ok_or(ApiError(StatusCode::CONFLICT, TIER_NOT_ACTIVE))?;
+    let candidate = orchestration
+        .sole_candidate(tier)
+        .map_err(|_| ApiError(StatusCode::CONFLICT, TIER_HAS_SEVERAL_CANDIDATES))?
+        .ok_or(ApiError(StatusCode::CONFLICT, TIER_NOT_ACTIVE))?;
+    Ok(Some((tier, candidate.harness_id.clone())))
 }
 
 pub(crate) async fn set_session_effort(
@@ -192,8 +165,7 @@ pub(crate) async fn set_session_effort(
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
     }
     let session = live_session(&state, id).await?;
-    if let Some(tier) = resolve_tier_target(&state, body.tier.as_deref()).await? {
-        let harness_id = tier_harness(&state, tier).await?;
+    if let Some((tier, harness_id)) = delegated_tier_target(&state, body.tier.as_deref()).await? {
         let saved = state
             .store
             .get_tier_preferences(tier, &harness_id)
@@ -246,10 +218,14 @@ pub(crate) async fn set_session_mode(
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_UPDATE_REJECTED))?;
     let active_mode = session.active_mode().await.unwrap_or(mode_id);
-    if let Ok(mut settings) = state.store.load_settings().await {
-        settings.approval_mode = active_mode.clone();
-        let _ = state.store.save_settings(&settings).await;
-    }
+    let saved_mode = active_mode.clone();
+    let _ = state
+        .store
+        .update_settings(|settings| {
+            settings.approval_mode = saved_mode;
+            Ok(())
+        })
+        .await;
     Ok(Json(json!({"mode_id": active_mode})))
 }
 

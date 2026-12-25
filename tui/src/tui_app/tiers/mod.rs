@@ -1,6 +1,9 @@
 pub(crate) mod tiers_actions;
+mod tiers_assignments_render;
+mod tiers_candidates;
 mod tiers_defaults_render;
 pub(crate) mod tiers_input;
+mod tiers_navigation;
 mod tiers_picker_build;
 pub(crate) mod tiers_render;
 mod tiers_rows;

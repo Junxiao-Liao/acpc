@@ -101,23 +101,26 @@ fn control<'a>(controls: &'a Value, id: &str) -> anyhow::Result<&'a Value> {
         .context("missing control")
 }
 
-async fn lead_target(client: &HostClient) -> anyhow::Result<Value> {
-    let targets = require(client.get("/api/tier-targets").await?, 200);
-    let tiers = targets["targets"].as_array().context("tier targets")?;
-    let lead = tiers
-        .iter()
-        .find(|tier| tier["tier"] == "lead")
-        .context("lead target")?;
-    assert_eq!(lead["active"], true);
-    assert_eq!(lead["harness_id"], "fixture");
-    for id in ["middle", "worker"] {
-        let inactive = tiers
-            .iter()
-            .find(|tier| tier["tier"] == id)
-            .context("inactive tier missing")?;
-        assert_eq!(inactive["active"], false);
-    }
-    Ok(lead.clone())
+fn candidate(harness_id: &str, intelligence: u8) -> Value {
+    json!({
+        "harness_id": harness_id,
+        "model_id": null,
+        "effort": null,
+        "intelligence": intelligence,
+    })
+}
+
+async fn save_setup(
+    client: &HostClient,
+    setup: &Value,
+    revision: &Value,
+    expected: u16,
+) -> anyhow::Result<Value> {
+    let body = json!({"setup":setup,"expected_revision":revision});
+    Ok(require(
+        client.put_json("/api/tier-setup", body).await?,
+        expected,
+    ))
 }
 
 #[tokio::test]
@@ -132,63 +135,34 @@ async fn host_tier_changes_check_revision_and_apply_to_new_session() -> anyhow::
         require(client.get("/api/settings").await?, 200)["tier_mode"],
         "solo"
     );
-    let initial = lead_target(&client).await?;
-    assert!(initial["model_id"].is_null());
-    assert_eq!(initial["revision"], 0);
-    for (status, body) in [
-        (
-            409,
-            json!({"tier":"worker","harness_id":"fixture","model_id":MODEL}),
-        ),
-        (
-            409,
-            json!({"tier":"lead","harness_id":"wrong","model_id":MODEL}),
-        ),
-        (400, json!({"tier":"lead","harness_id":"fixture"})),
-    ] {
-        require(
-            client.post_json("/api/tier-preferences", body).await?,
-            status,
-        );
-    }
-    assert_eq!(lead_target(&client).await?, initial);
-    let saved = require(
-        client
-            .post_json(
-                "/api/tier-preferences",
-                json!({"tier":"lead","harness_id":"fixture","model_id":MODEL}),
-            )
-            .await?,
-        200,
+    let initial = require(client.get("/api/tier-setup").await?, 200);
+    assert_eq!(initial["setup"]["lead_harness"], "fixture");
+    assert!(initial["setup"]["lead_model"].is_null());
+
+    let mut refused = initial["setup"].clone();
+    refused["worker_candidates"] = json!([candidate("absent", 5)]);
+    save_setup(&client, &refused, &initial["revision"], 400).await?;
+    refused["worker_candidates"] = json!([candidate("fixture", 5), candidate("fixture", 9)]);
+    save_setup(&client, &refused, &initial["revision"], 400).await?;
+    refused["worker_candidates"] = json!([candidate("fixture", 11)]);
+    save_setup(&client, &refused, &initial["revision"], 400).await?;
+    assert_eq!(
+        require(client.get("/api/tier-setup").await?, 200),
+        initial,
+        "a refused setup changed something"
     );
-    let revision = saved["revision"].as_i64().context("preference revision")?;
-    assert!(revision > 0);
-    assert_eq!(saved["model_id"], MODEL);
-    require(
-        client
-            .post_json(
-                "/api/tier-preferences",
-                json!({"tier":"lead","harness_id":"fixture","model_id":"initial-model","expected_revision":revision + 1}),
-            )
-            .await?,
-        409,
-    );
-    let saved = require(
-        client
-            .post_json(
-                "/api/tier-preferences",
-                json!({"tier":"lead","harness_id":"fixture","thought_level":"medium","expected_revision":revision}),
-            )
-            .await?,
-        200,
-    );
-    assert_eq!(saved["model_id"], MODEL);
-    assert_eq!(saved["effort"], "medium");
-    let effective = lead_target(&client).await?;
-    assert_eq!(effective["model_id"], MODEL);
-    assert_eq!(effective["effort"], "medium");
-    assert_eq!(effective["effective_model"], MODEL);
-    assert_eq!(effective["effective_effort"], "medium");
+
+    let mut wanted = initial["setup"].clone();
+    wanted["lead_model"] = json!(MODEL);
+    wanted["lead_effort"] = json!("medium");
+    wanted["worker_candidates"] = json!([candidate("fixture", 7)]);
+    wanted["concurrency_limits"] =
+        json!([{"harness_id":"fixture","model_id":null,"max_concurrent":2}]);
+    let saved = save_setup(&client, &wanted, &initial["revision"], 200).await?;
+    assert_eq!(saved["setup"], wanted);
+    assert_ne!(saved["revision"], initial["revision"]);
+    save_setup(&client, &initial["setup"], &initial["revision"], 409).await?;
+    assert_eq!(require(client.get("/api/tier-setup").await?, 200), saved);
     let id = create(&client).await?;
     let options = controls(&client, &id).await?;
     assert_eq!(control(&options, "model")?["kind"]["current_value"], MODEL);
@@ -422,5 +396,40 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     let fresh = &all[before_restart.len()..];
     assert_stored_effort_precedes_fresh_prompt(fresh)?;
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_save_keeps_what_the_client_leaves_out_and_checks_what_it_sends() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(&world)?;
+    let (host, client, _) = launch_host(&world, true).await?;
+    let initial = require(client.get("/api/tier-setup").await?, 200);
+    let mut wanted = initial["setup"].clone();
+    wanted["lead_model"] = json!(MODEL);
+    wanted["lead_effort"] = json!("medium");
+    wanted["worker_candidates"] = json!([candidate("fixture", 7)]);
+    wanted["concurrency_limits"] =
+        json!([{"harness_id":"fixture","model_id":null,"max_concurrent":2}]);
+    let saved = save_setup(&client, &wanted, &initial["revision"], 200).await?;
+
+    let only_policy = json!({"delegation_policy":"coordinator"});
+    let changed = save_setup(&client, &only_policy, &saved["revision"], 200).await?;
+    wanted["delegation_policy"] = json!("coordinator");
+    assert_eq!(changed["setup"], wanted);
+
+    for seconds in [0, 86_401] {
+        let timeout = json!({"delegation_timeout_secs":seconds});
+        save_setup(&client, &timeout, &changed["revision"], 400).await?;
+        require(client.put_json("/api/settings", timeout).await?, 400);
+    }
+    require(
+        client
+            .put_json("/api/settings", json!({"theme":"dark"}))
+            .await?,
+        204,
+    );
+    assert_eq!(require(client.get("/api/tier-setup").await?, 200), changed);
+    assert!(host.wait_exit(15).await?.success());
     Ok(())
 }

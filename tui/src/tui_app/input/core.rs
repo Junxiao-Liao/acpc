@@ -1,5 +1,5 @@
 use super::key_dispatch::handle_key_impl;
-use acpc_core::{DelegationPolicy, Harness, TierMode};
+use acpc_core::{Harness, HarnessDefaults, TierSetup};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::elicitation::FormDecision;
@@ -11,20 +11,8 @@ use crate::tui_app::theme::ThemeId;
 use crate::tui_app::ui_chrome::ScrollZone;
 
 pub(crate) struct FusionApply {
-    pub tier_mode: TierMode,
-    pub lead_harness: String,
-    pub lead_model: Option<String>,
-    pub lead_effort: Option<String>,
-    pub middle_harness: Option<String>,
-    pub middle_model: Option<String>,
-    pub middle_effort: Option<String>,
-    pub worker_harness: Option<String>,
-    pub worker_model: Option<String>,
-    pub worker_effort: Option<String>,
-    pub delegation_policy: DelegationPolicy,
-    pub delegation_timeout_secs: u64,
-    pub allow_automated_workers: bool,
-    pub harness_defaults: Vec<(String, Option<String>, Option<String>)>,
+    pub setup: TierSetup,
+    pub harness_defaults: Vec<HarnessDefaults>,
     pub apply_to_session: bool,
 }
 

@@ -1,17 +1,17 @@
 pub(crate) use super::tiers_picker_build::{build_default_model_picker, build_tier_model_picker};
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, TierMode};
-use acpc_protocol::orchestration::Tier;
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, HarnessDefaults, TierMode};
+use acpc_protocol::capabilities::SessionConfigChoice;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, non_empty};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_state::{
-    HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
+    CandidateSlot, HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
 };
 
 fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
-    let draft = &screen.draft;
+    let draft = screen.draft_to_save();
     let harness_defaults = screen
         .configured
         .iter()
@@ -31,48 +31,27 @@ fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApp
             if draft_default.model == current_model && draft_default.effort == current_effort {
                 return None;
             }
-            Some((
-                id.clone(),
-                non_empty(&draft_default.model),
-                Some(draft_default.effort.trim().to_owned()),
-            ))
+            Some(HarnessDefaults {
+                harness_id: id.clone(),
+                model_id: non_empty(&draft_default.model),
+                effort: non_empty(&draft_default.effort),
+            })
         })
         .collect();
-    let lead_model = non_empty(&draft.lead_model);
-    let middle_model = (draft.tier_mode == TierMode::ThreeTier)
-        .then(|| non_empty(&draft.middle_model))
-        .flatten();
-    let worker_model = (draft.tier_mode != TierMode::Solo)
-        .then(|| non_empty(&draft.worker_model))
-        .flatten();
     FusionApply {
-        tier_mode: draft.tier_mode,
-        lead_harness: draft.lead_harness.clone(),
-        lead_effort: Some(draft.lead_effort.trim().to_owned()),
-        lead_model,
-        middle_harness: (draft.tier_mode == TierMode::ThreeTier)
-            .then(|| draft.middle_harness.clone()),
-        middle_effort: (draft.tier_mode == TierMode::ThreeTier)
-            .then(|| draft.middle_effort.trim().to_owned()),
-        middle_model,
-        worker_harness: (draft.tier_mode != TierMode::Solo).then(|| draft.worker_harness.clone()),
-        worker_effort: (draft.tier_mode != TierMode::Solo)
-            .then(|| draft.worker_effort.trim().to_owned()),
-        worker_model,
-        delegation_policy: draft.delegation_policy,
-        delegation_timeout_secs: draft.delegation_timeout_secs,
-        allow_automated_workers: draft.tier_mode != TierMode::Solo,
+        setup: draft.setup(),
         harness_defaults,
         apply_to_session,
     }
 }
 
-pub(crate) fn apply_unsaved_tiers(screen: &TiersScreen, apply_to_session: bool) -> UiAction {
-    if screen.dirty() {
-        UiAction::ApplyFusion(build_fusion_apply(screen, apply_to_session))
-    } else {
-        UiAction::None
+pub(crate) fn apply_closed_tiers(state: &mut TuiState, screen: Box<TiersScreen>) -> UiAction {
+    if !screen.has_edits_to_apply() {
+        return UiAction::None;
     }
+    let apply = build_fusion_apply(&screen, state.session.session_connected);
+    state.overlay.closed_tiers = Some(screen);
+    UiAction::ApplyFusion(apply)
 }
 
 pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
@@ -88,11 +67,11 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        return apply_unsaved_tiers(&screen, state.session.session_connected);
+        return apply_closed_tiers(state, screen);
     }
 
     if let Some(dropdown) = screen.dropdown {
-        handle_dropdown_key(&mut screen, dropdown, key);
+        handle_dropdown_key(&mut screen, dropdown, key.code);
         state.overlay.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
     }
@@ -102,33 +81,14 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
         return UiAction::None;
     }
 
-    let rows = screen.rows();
-    let last = rows.len().saturating_sub(1);
-    let Some(&focused) = rows.get(screen.focused.min(last)) else {
-        state.overlay.overlay = Some(Overlay::Tiers(screen));
-        return UiAction::None;
-    };
-    screen.focused = screen.focused.min(last);
-
+    let focused = screen.focused;
     match key.code {
-        KeyCode::Up => {
-            screen.focused = screen.focused.saturating_sub(1);
-        }
-        KeyCode::Down => {
-            screen.focused = (screen.focused + 1).min(last);
-        }
-        KeyCode::PageUp => {
-            screen.focused = screen.focused.saturating_sub(8);
-        }
-        KeyCode::PageDown => {
-            screen.focused = (screen.focused + 8).min(last);
-        }
-        KeyCode::Home => {
-            screen.focused = 0;
-        }
-        KeyCode::End => {
-            screen.focused = last;
-        }
+        KeyCode::Up => screen.move_focus(-1),
+        KeyCode::Down => screen.move_focus(1),
+        KeyCode::PageUp => screen.move_focus(-8),
+        KeyCode::PageDown => screen.move_focus(8),
+        KeyCode::Home => screen.move_focus(isize::MIN),
+        KeyCode::End => screen.move_focus(isize::MAX),
         KeyCode::Left => {
             step_row_value(&mut screen, focused, -1);
         }
@@ -156,7 +116,7 @@ pub(crate) fn activate_tiers_row(
         }
         TiersRowOutcome::Action(action) => {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
-            action
+            *action
         }
         TiersRowOutcome::Picker(picker) => open_tiers_model_picker(state, screen, picker),
     }
@@ -165,7 +125,7 @@ pub(crate) fn activate_tiers_row(
 fn open_tiers_model_picker(
     state: &mut TuiState,
     screen: Box<TiersScreen>,
-    mut picker: ModelPickerState,
+    mut picker: Box<ModelPickerState>,
 ) -> UiAction {
     let action = if picker.loading {
         let model_id = picker.highlighted_model_id();
@@ -178,80 +138,57 @@ fn open_tiers_model_picker(
         UiAction::None
     };
     picker.return_overlay = Some(Box::new(Overlay::Tiers(screen)));
-    state.overlay.overlay = Some(Overlay::ModelPicker(Box::new(picker)));
+    state.overlay.overlay = Some(Overlay::ModelPicker(picker));
     action
 }
 
 enum TiersRowOutcome {
     None,
-    Action(UiAction),
-    Picker(ModelPickerState),
+    Action(Box<UiAction>),
+    Picker(Box<ModelPickerState>),
 }
 
-fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key: KeyEvent) {
-    let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
-    let mut dropdown = dropdown;
-    match key.code {
-        KeyCode::Up => {
-            dropdown.selected = dropdown.selected.saturating_sub(1);
-            if dropdown.selected < dropdown.scroll {
-                dropdown.scroll = dropdown.selected;
-            }
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Down => {
-            if dropdown.selected + 1 < names.len() {
-                dropdown.selected += 1;
-            }
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Home => {
-            dropdown.selected = 0;
-            dropdown.scroll = 0;
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::End => {
-            dropdown.selected = names.len().saturating_sub(1);
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Enter | KeyCode::Char(' ') => {
-            if let Some(chosen) = names.get(dropdown.selected).cloned() {
-                screen.set_tier_harness(dropdown.tier, chosen);
-            }
-            screen.dropdown = None;
-        }
-        KeyCode::Left => {
-            screen.dropdown = None;
-            step_tier_harness(screen, dropdown.tier, -1);
-        }
-        KeyCode::Right => {
-            screen.dropdown = None;
-            step_tier_harness(screen, dropdown.tier, 1);
-        }
+fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key: KeyCode) {
+    match key {
+        KeyCode::Up => screen.move_dropdown(-1),
+        KeyCode::Down => screen.move_dropdown(1),
+        KeyCode::PageUp => screen.move_dropdown(-8),
+        KeyCode::PageDown => screen.move_dropdown(8),
+        KeyCode::Home => screen.move_dropdown(isize::MIN),
+        KeyCode::End => screen.move_dropdown(isize::MAX),
+        KeyCode::Enter | KeyCode::Char(' ') => screen.pick_dropdown_option(dropdown.selected),
         _ => {}
     }
 }
 
-fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
+fn step_candidate_harness(screen: &mut TiersScreen, slot: CandidateSlot, delta: isize) {
     let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
     if names.is_empty() {
         return;
     }
-    let current = screen.draft.harness(tier).to_owned();
+    let current = screen.draft.harness(slot).to_owned();
     let next = step_cycle(
         &names.iter().map(String::as_str).collect::<Vec<_>>(),
         current.as_str(),
         delta,
     );
-    screen.set_tier_harness(tier, next.to_owned());
+    screen.set_candidate_harness(slot, next);
 }
 
-fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
+fn step_effort(options: &[SessionConfigChoice], current: &str, delta: isize) -> Option<String> {
+    let values: Vec<&str> = std::iter::once("")
+        .chain(options.iter().map(|choice| choice.value.as_str()))
+        .collect();
+    non_empty(step_cycle(&values, current, delta))
+}
+
+pub(crate) fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
     match row {
         TiersRow::Mode => {
             let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];
             screen.draft.tier_mode = step_cycle(&modes, screen.draft.tier_mode, delta);
-            screen.clamp_focus();
+            screen.fill_active_tiers();
+            screen.keep_focus_valid();
         }
         TiersRow::Delegation => {
             let policies = [DelegationPolicy::Flexible, DelegationPolicy::Coordinator];
@@ -262,118 +199,101 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
             screen.draft.delegation_timeout_secs =
                 step_delegation_timeout(screen.draft.delegation_timeout_secs, delta);
         }
-        TiersRow::TierHarness(tier) => {
-            step_tier_harness(screen, tier, delta);
-        }
-        TiersRow::TierEffort(tier) => {
-            let options = screen.effort_options_for_tier(tier);
-            if options.is_empty() {
-                return;
+        TiersRow::TierHarness(slot) => step_candidate_harness(screen, slot, delta),
+        TiersRow::TierEffort(slot) => {
+            let options = screen.effort_options_for_candidate(slot);
+            if let Some(candidate) = screen.draft.candidate_mut(slot)
+                && !options.is_empty()
+            {
+                let current = candidate.effort.clone().unwrap_or_default();
+                candidate.effort = step_effort(&options, &current, delta);
             }
-            let mut values: Vec<String> = vec![String::new()];
-            values.extend(options.iter().map(|choice| choice.value.clone()));
-            let current = screen.draft.effort(tier).to_owned();
-            let next = step_cycle(
-                &values.iter().map(String::as_str).collect::<Vec<_>>(),
-                current.as_str(),
-                delta,
-            );
-            screen.draft.set_effort(tier, next.to_owned());
+        }
+        TiersRow::Candidate(slot) => {
+            screen.draft.step_intelligence(slot, delta);
+        }
+        TiersRow::CandidateLimit(slot) => {
+            if let Some(candidate) = screen.draft.candidate(slot).cloned() {
+                let model = candidate.model_id.as_deref();
+                screen.draft.step_limit(&candidate.harness_id, model, delta);
+            }
         }
         TiersRow::DefaultEffort(index) => {
             let options = screen.effort_options_for_default(index);
-            if options.is_empty() {
-                return;
-            }
-            let Some((id, _)) = screen.configured.get(index).map(|(id, h)| (id.clone(), h)) else {
-                return;
-            };
-            let mut values: Vec<String> = vec![String::new()];
-            values.extend(options.iter().map(|choice| choice.value.clone()));
-            let current = screen
-                .draft
-                .defaults
-                .get(&id)
-                .map_or_default(|default| default.effort.clone());
-            let next = step_cycle(
-                &values.iter().map(String::as_str).collect::<Vec<_>>(),
-                current.as_str(),
-                delta,
-            );
-            if let Some(default) = screen.draft.defaults.get_mut(&id) {
-                default.effort = next.to_owned();
+            if let Some((id, _)) = screen.configured.get(index)
+                && let Some(default) = screen.draft.defaults.get_mut(id)
+                && !options.is_empty()
+            {
+                default.effort = step_effort(&options, &default.effort, delta).unwrap_or_default();
             }
         }
-        _ => {}
+        TiersRow::HarnessLimit(index) => {
+            if let Some((id, _)) = screen.configured.get(index) {
+                screen.draft.step_limit(id, None, delta);
+            }
+        }
+        TiersRow::OtherLimit(index) => {
+            if let Some(limit) = screen.draft.concurrency_limits.get(index).cloned() {
+                let model = limit.model_id.as_deref();
+                screen.draft.step_limit(&limit.harness_id, model, delta);
+            }
+        }
+        TiersRow::TierModel(_)
+        | TiersRow::RemoveCandidate(_)
+        | TiersRow::AddCandidate(_)
+        | TiersRow::HarnessDefaults(_)
+        | TiersRow::DefaultModel(_)
+        | TiersRow::ProbeModels(_) => {}
     }
 }
 
 fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersRowOutcome {
     match row {
-        TiersRow::Mode => {
-            let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];
-            screen.draft.tier_mode = step_cycle(&modes, screen.draft.tier_mode, 1);
-            screen.clamp_focus();
-            TiersRowOutcome::None
-        }
-        TiersRow::Delegation => {
-            let policies = [DelegationPolicy::Flexible, DelegationPolicy::Coordinator];
-            screen.draft.delegation_policy =
-                step_cycle(&policies, screen.draft.delegation_policy, 1);
-            TiersRowOutcome::None
-        }
-        TiersRow::DelegationTimeout => {
-            screen.draft.delegation_timeout_secs =
-                step_delegation_timeout(screen.draft.delegation_timeout_secs, 1);
-            TiersRowOutcome::None
-        }
-        TiersRow::TierHarness(tier) => {
-            let current = screen.draft.harness(tier);
-            let selected = screen
-                .configured
-                .iter()
-                .position(|(id, _)| id == current)
-                .unwrap_or(0);
-            screen.dropdown = Some(HarnessDropdown {
-                tier,
-                selected,
-                scroll: 0,
-            });
-            TiersRowOutcome::None
-        }
-        TiersRow::TierModel(tier) => {
-            let harness_id = screen.draft.harness(tier).to_owned();
-            if harness_id.is_empty() {
-                return TiersRowOutcome::None;
+        TiersRow::Mode
+        | TiersRow::Delegation
+        | TiersRow::DelegationTimeout
+        | TiersRow::TierEffort(_)
+        | TiersRow::CandidateLimit(_)
+        | TiersRow::DefaultEffort(_)
+        | TiersRow::HarnessLimit(_)
+        | TiersRow::OtherLimit(_) => step_row_value(screen, row, 1),
+        TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_) => screen.toggle_opened(row),
+        TiersRow::RemoveCandidate(slot) => screen.remove_candidate(slot),
+        TiersRow::AddCandidate(tier) => screen.add_candidate(tier),
+        TiersRow::TierHarness(slot) => open_harness_dropdown(screen, slot),
+        TiersRow::TierModel(slot) => {
+            let harness_id = screen.draft.harness(slot).to_owned();
+            if !harness_id.is_empty() {
+                let picker = build_tier_model_picker(screen, slot, &harness_id);
+                return TiersRowOutcome::Picker(Box::new(picker));
             }
-            let picker = build_tier_model_picker(screen, tier, &harness_id);
-            TiersRowOutcome::Picker(picker)
-        }
-        TiersRow::TierEffort(_) => {
-            step_row_value(screen, row, 1);
-            TiersRowOutcome::None
         }
         TiersRow::DefaultModel(index) => {
-            let Some((id, harness)) = screen.configured.get(index) else {
-                return TiersRowOutcome::None;
-            };
-            let picker = build_default_model_picker(screen, index, id, harness);
-            TiersRowOutcome::Picker(picker)
-        }
-        TiersRow::DefaultEffort(index) => {
-            step_row_value(screen, TiersRow::DefaultEffort(index), 1);
-            TiersRowOutcome::None
+            if let Some((id, harness)) = screen.configured.get(index) {
+                let picker = build_default_model_picker(screen, index, id, harness);
+                return TiersRowOutcome::Picker(Box::new(picker));
+            }
         }
         TiersRow::ProbeModels(index) => {
-            let Some((id, harness)) = screen.configured.get(index) else {
-                return TiersRowOutcome::None;
-            };
-            TiersRowOutcome::Action(UiAction::ProbeHarness {
-                label: id.clone(),
-                harness_id: Some(id.clone()),
-                harness: harness.clone(),
-                in_form: false,
-            })
+            if let Some((id, harness)) = screen.configured.get(index) {
+                return TiersRowOutcome::Action(Box::new(UiAction::ProbeHarness {
+                    label: id.clone(),
+                    harness_id: Some(id.clone()),
+                    harness: harness.clone(),
+                    in_form: false,
+                }));
+            }
         }
     }
+    TiersRowOutcome::None
+}
+
+fn open_harness_dropdown(screen: &mut TiersScreen, slot: CandidateSlot) {
+    let current = screen.draft.harness(slot);
+    let selected = screen
+        .configured
+        .iter()
+        .position(|(id, _)| id == current)
+        .unwrap_or(0);
+    screen.dropdown = Some(HarnessDropdown { slot, selected });
 }

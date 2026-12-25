@@ -1,4 +1,4 @@
-use acpc_core::TierMode;
+use acpc_core::{TierCandidate, TierMode};
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::fake_acp_spec::Scenario;
@@ -8,7 +8,7 @@ use acpc_e2e::tui_support::wait_screen_clear;
 const ESC: &[u8] = b"\x1b[27u";
 const BACKSPACE: &[u8] = b"\x7f";
 const COMPOSER: &str = "Type a message";
-const TOPOLOGY: &str = "Topology";
+const TIERS_SCREEN: &str = "1-tier";
 
 fn start(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
@@ -130,7 +130,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     for _ in 0..30 {
         let settings = open_store(&world.data_dir).await?.load_settings().await?;
         if settings.tier_mode == TierMode::TwoTier
-            && settings.worker_harness.as_deref() == Some("worker")
+            && settings.worker_candidates == [TierCandidate::new("worker")]
         {
             applied = true;
             break;
@@ -141,7 +141,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write_str("/model")?;
     wait_compact_alias(&pty, "/tiers", "/model").await?;
     pty.write_str("\r")?;
-    pty.wait_for_text(TOPOLOGY, 5).await?;
+    pty.wait_for_text(TIERS_SCREEN, 5).await?;
     let reopened = pty.screen_text();
     assert!(
         !reopened.contains("Discard unsaved changes?") && !reopened.contains("[Save]"),
@@ -155,6 +155,6 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     assert!(pty.wait_exit(5).await?.status.success());
     let settings = open_store(&world.data_dir).await?.load_settings().await?;
     assert_eq!(settings.tier_mode, TierMode::TwoTier);
-    assert_eq!(settings.worker_harness.as_deref(), Some("worker"));
+    assert_eq!(settings.worker_candidates, [TierCandidate::new("worker")]);
     Ok(())
 }

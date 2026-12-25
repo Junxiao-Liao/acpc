@@ -5,7 +5,7 @@ use acpc_core::approvals::DecisionBroker;
 use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch};
 use acpc_core::model_effort::persist_remembered_thought_level;
 use acpc_core::turn_queue::TurnQueue;
-use acpc_core::{LocalEventStore, Session};
+use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
@@ -46,8 +46,12 @@ impl BridgeFrontEnd for PlainBridgeFrontEnd<'_> {
         self.session.controls().clone()
     }
 
-    async fn tier_harness(&self, tier: Tier) -> Option<String> {
-        self.context.tier_harness(tier)
+    fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<TierCandidate>> {
+        self.context.sole_candidate(tier)
+    }
+
+    async fn adopt_candidate(&mut self, tier: Tier, candidate: TierCandidate) {
+        self.context.adopt_candidate(tier, candidate);
     }
 
     async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {

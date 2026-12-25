@@ -1,31 +1,16 @@
 import { memo, useEffect, useState } from 'react'
-
-import { formatActor } from '../../hosted/projection/activityProjection'
 import { STRINGS } from '../../strings'
+import { WorkerRowText } from './WorkerRowText'
 import type { WorkerTreeRow } from './workers'
 import {
-  latestWorkerActivity,
   workerActive,
   workerAttention,
+  workerDetails,
   workerElapsedLabel,
+  workerMark,
+  workerStatusLabel,
   workerUsageLabel,
 } from './workers'
-
-function glyph(status: string): string {
-  if (status === 'running') return '●'
-  if (status === 'waiting') return '◌'
-  if (status === 'done') return '✓'
-  if (status === 'failed') return '×'
-  return '⊘'
-}
-
-function statusLabel(status: string): string {
-  return status.charAt(0).toUpperCase() + status.slice(1)
-}
-
-function tierLabel(tier: string): string {
-  return STRINGS.chat.crew.tierLabel(tier)
-}
 
 export const CrewStrip = memo(function CrewStrip({
   rows,
@@ -56,9 +41,7 @@ export const CrewStrip = memo(function CrewStrip({
       <ol className="crew-strip-list">
         {rows.map((row) => {
           const worker = row.worker
-          const activity = latestWorkerActivity(worker)
-          const usage = workerUsageLabel(worker)
-          const actor = formatActor(worker.harness, worker.model)
+          const mark = workerMark(worker)
           return (
             <li key={row.id}>
               <button
@@ -75,28 +58,18 @@ export const CrewStrip = memo(function CrewStrip({
                   {row.depth > 0 && (
                     <span className="crew-tree-branch">{STRINGS.common.workers.treeBranch}</span>
                   )}
-                  <span
-                    className="worker-anchor-glyph"
-                    data-tone={
-                      worker.status === 'cancelled' || worker.approvalIds.length > 0
-                        ? 'cancelled'
-                        : workerAttention(worker)
-                          ? 'failed'
-                          : workerActive(worker)
-                            ? 'active'
-                            : 'neutral'
-                    }
-                  >
-                    {glyph(worker.status)}
+                  <span className="worker-anchor-glyph" data-tone={mark.tone}>
+                    {mark.glyph}
                   </span>
                 </span>
-                <span className="worker-tier-badge">{tierLabel(worker.tier)}</span>
-                <span className="crew-worker-name">{worker.title}</span>
-                {actor !== undefined && <span className="activity-actor">{actor}</span>}
-                <span className="crew-worker-status">{statusLabel(worker.status)}</span>
-                {activity !== '' && <span className="crew-worker-activity">{activity}</span>}
-                <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
-                {usage !== '' && <span className="crew-worker-usage">{usage}</span>}
+                <WorkerRowText
+                  name={worker.title}
+                  status={workerStatusLabel(worker)}
+                  tone={mark.tone}
+                  elapsed={workerElapsedLabel(worker, now)}
+                  details={workerDetails(worker)}
+                  usage={workerUsageLabel(worker)}
+                />
               </button>
             </li>
           )

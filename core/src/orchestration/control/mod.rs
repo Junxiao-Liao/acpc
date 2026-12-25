@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -20,13 +21,14 @@ use crate::approvals::review_routing::{
     RoutedPermissionReview,
 };
 use crate::local_events::LocalEventStore;
+use crate::orchestration::concurrency::{AgentSlots, CountedAgent};
 use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
 use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
-use crate::orchestration::mcp_bridge::start_http;
+use crate::orchestration::mcp_http::start_http;
 use crate::orchestration::operations;
-use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_prompt};
+use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
-use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
+use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
 
 mod policy_reviews;
 mod review_router;
@@ -78,7 +80,7 @@ pub(crate) struct SubagentControl {
 
 pub struct SessionDelegation {
     pub(crate) control: SubagentControl,
-    pub(crate) tier: OrchestrationTier,
+    pub(crate) tier: Tier,
     pub(crate) channel: DelegationChannel,
     pub(crate) bootstrap_pending: bool,
     pub(crate) instructions: String,
@@ -91,6 +93,13 @@ impl SessionDelegation {
     pub(crate) fn control(&self) -> SubagentControl {
         self.control.clone()
     }
+
+    pub(crate) fn current_instructions(
+        &self,
+        active: &ActiveOrchestration,
+    ) -> anyhow::Result<String> {
+        delegation_instructions(&self.control, self.tier, active, self.channel)
+    }
 }
 
 pub(crate) async fn configure_session_delegation(
@@ -98,11 +107,12 @@ pub(crate) async fn configure_session_delegation(
     capabilities: Capabilities,
     version: Version,
     active: &ActiveOrchestration,
-    tier: OrchestrationTier,
+    tier: Tier,
 ) -> anyhow::Result<SessionDelegation> {
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
-    let delegates = tier != OrchestrationTier::Worker;
+    let delegates = tier != Tier::Worker;
+    control.owner.shared.offer_candidates(active, tier);
     if delegates
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await
@@ -119,12 +129,7 @@ pub(crate) async fn configure_session_delegation(
     } else if delegates && control.start_ipc().await.is_ok() {
         channel = DelegationChannel::Ipc;
     }
-    let command = if channel == DelegationChannel::Ipc {
-        control.command_hint()
-    } else {
-        String::new()
-    };
-    let instructions = role_prompt(tier, active, channel, &command)?;
+    let instructions = delegation_instructions(&control, tier, active, channel)?;
     let prompt = capabilities.system_prompt.then(|| instructions.clone());
     let bootstrap_pending = prompt.is_none();
     Ok(SessionDelegation {
@@ -137,4 +142,17 @@ pub(crate) async fn configure_session_delegation(
         system_prompt: prompt,
         mcp_servers: servers,
     })
+}
+
+fn delegation_instructions(
+    control: &SubagentControl,
+    tier: Tier,
+    active: &ActiveOrchestration,
+    channel: DelegationChannel,
+) -> anyhow::Result<String> {
+    let command = match channel {
+        DelegationChannel::Ipc => control.command_hint(),
+        DelegationChannel::Mcp | DelegationChannel::Fallback => String::new(),
+    };
+    role_prompt(tier, active, channel, &command)
 }

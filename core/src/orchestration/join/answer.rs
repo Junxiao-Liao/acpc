@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 use serde_json::Value;
 
@@ -5,7 +6,6 @@ use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::message_content::{
     MAX_MESSAGE_ID_BYTES, MAX_STREAM_MESSAGES, chunk_text, full_text, message_id,
 };
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{
     ProjectionMeta, ProjectionSender, publish_active, publish_usage, scoped_with_meta,
 };
@@ -64,7 +64,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         steering,
     } = request;
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
-    let filter_fallback = fallback_enabled && meta.tier != OrchestrationTier::Worker;
+    let filter_fallback = fallback_enabled && meta.tier != Tier::Worker;
     let stream_filtered = filter_fallback || secrets.iter().any(|secret| !secret.is_empty());
     let live_filter = std::sync::Arc::new(std::sync::Mutex::new(FallbackStreamFilter::new(
         secrets.clone(),
@@ -82,7 +82,10 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         !sender.cancellation.is_cancelled(),
         "orchestration turn cancelled"
     );
-    let origin = meta.tier.label(meta.worker_name.as_deref());
+    let origin = match meta.worker_name.as_deref() {
+        Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
+        _ => meta.tier.label().to_owned(),
+    };
     let scoped_broker = scoped_answer_broker(sender, session.scope, origin, review_router);
     let steering_channels = steering.map(|pipe| crate::session::SteeringChannels {
         rx: &mut pipe.requests,

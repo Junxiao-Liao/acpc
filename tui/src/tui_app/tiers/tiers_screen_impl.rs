@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, LocalSettings, TierMode};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalSettings, TierCandidate};
 use acpc_protocol::capabilities::SessionConfigChoice;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
-use super::tiers_state::{HarnessDefaultDraft, TiersDraft, TiersRow, TiersScreen};
+use super::tiers_state::{CandidateSlot, HarnessDefaultDraft, TiersDraft, TiersRow, TiersScreen};
 use crate::strings::tiers;
 use crate::tui_app::background::SetupSnapshot;
-use crate::tui_app::overlay_state::non_empty;
 
 impl TiersScreen {
     pub(crate) fn empty() -> Self {
@@ -21,23 +20,14 @@ impl TiersScreen {
             harness_model_efforts: BTreeMap::new(),
             harness_current_effort: BTreeMap::new(),
             tier_preferences: BTreeMap::new(),
-            draft: TiersDraft {
-                tier_mode: TierMode::Solo,
-                delegation_policy: DelegationPolicy::Flexible,
-                delegation_timeout_secs: acpc_core::registry::default_delegation_timeout_secs(),
-                lead_harness: String::new(),
-                lead_model: String::new(),
-                lead_effort: String::new(),
-                middle_harness: String::new(),
-                middle_model: String::new(),
-                middle_effort: String::new(),
-                worker_harness: String::new(),
-                worker_model: String::new(),
-                worker_effort: String::new(),
-                defaults: BTreeMap::new(),
-            },
+            draft: TiersDraft::from_saved(
+                &LocalSettings::default().tier_setup(None),
+                BTreeMap::new(),
+            ),
             saved_draft: None,
-            focused: 0,
+            refused_draft: None,
+            focused: TiersRow::Mode,
+            opened: None,
             dropdown: None,
             status: String::new(),
             status_is_error: false,
@@ -72,69 +62,84 @@ impl TiersScreen {
             self.tier_preferences.extend(edited);
             self.keep_draft_for_configured(snapshot.settings, &names, active_harness);
         }
-        self.clamp_focus();
+        self.keep_focus_valid();
     }
 
     fn adopt_settings(&mut self, settings: LocalSettings, names: &[String], active_harness: &str) {
         self.draft.tier_mode = settings.tier_mode;
         self.draft.delegation_policy = settings.delegation_policy;
         self.draft.delegation_timeout_secs = settings.delegation_timeout_secs;
-        self.draft.lead_harness =
+        self.draft.include_session_brief = settings.delegation_include_session_brief;
+        let lead_harness =
             lead_harness_choice(names, active_harness, settings.lead_harness.clone());
-        self.draft.worker_harness = worker_harness_choice(
-            names,
-            &self.draft.lead_harness,
-            settings.worker_harness.clone(),
-        );
-        self.draft.middle_harness = settings
-            .middle_harness
-            .clone()
-            .filter(|id| names.contains(id))
-            .unwrap_or_else(|| self.draft.worker_harness.clone());
-        for (tier, saved_harness, saved_model) in [
-            (Tier::Lead, settings.lead_harness, settings.lead_model),
-            (Tier::Middle, settings.middle_harness, settings.middle_model),
-            (Tier::Worker, settings.worker_harness, settings.worker_model),
-        ] {
-            self.recall_tier_preference(tier);
-            if self.draft.model(tier).is_empty()
-                && saved_harness.as_deref() == Some(self.draft.harness(tier))
-            {
-                self.draft.set_model(tier, saved_model.unwrap_or_default());
-            }
-        }
+        let lead = self.recalled_candidate(Tier::Lead, &lead_harness);
+        let saved_model = settings
+            .lead_model
+            .filter(|_| settings.lead_harness.as_deref() == Some(lead_harness.as_str()));
+        let lead_model = lead.model_id.clone().or(saved_model);
+        self.draft.lead = lead.with_model(lead_model);
+        self.draft.middle = settings.middle_candidates;
+        self.draft.worker = settings.worker_candidates;
+        self.draft.concurrency_limits = settings.concurrency_limits;
+        self.draft.drop_unknown_harnesses(names);
         self.draft.defaults = self.saved_harness_defaults();
         self.saved_draft = Some(self.draft.clone());
+        self.fill_active_tiers();
     }
 
-    pub(crate) fn set_tier_harness(&mut self, tier: Tier, harness_id: String) {
-        if self.draft.harness(tier) == harness_id {
+    pub(crate) fn fill_active_tiers(&mut self) {
+        let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
+        if self.draft.uses_tier(Tier::Worker) && self.draft.worker.is_empty() {
+            let lead = &self.draft.lead.harness_id;
+            let harness = names.iter().find(|id| *id != lead).or(names.first());
+            self.draft.worker = harness
+                .map(|id| self.recalled_candidate(Tier::Worker, id))
+                .into_iter()
+                .collect();
+        }
+        if self.draft.uses_tier(Tier::Middle) && self.draft.middle.is_empty() {
+            self.draft.middle = self
+                .draft
+                .worker
+                .first()
+                .map(|worker| self.recalled_candidate(Tier::Middle, &worker.harness_id))
+                .into_iter()
+                .collect();
+        }
+    }
+
+    pub(crate) fn set_candidate_harness(&mut self, slot: CandidateSlot, harness_id: &str) {
+        if self.draft.harness(slot) == harness_id {
             return;
         }
-        self.remember_tier_preference(tier);
-        self.draft.set_harness(tier, harness_id);
-        self.recall_tier_preference(tier);
-    }
-
-    fn remember_tier_preference(&mut self, tier: Tier) {
-        let preference = self
+        let recalled = self.recalled_candidate(slot.tier, harness_id);
+        let Some(candidate) = self.draft.candidate_mut(slot) else {
+            return;
+        };
+        let previous = std::mem::replace(
+            candidate,
+            TierCandidate {
+                intelligence: candidate.intelligence,
+                ..recalled
+            },
+        );
+        let remembered = self
             .tier_preferences
-            .entry((tier, self.draft.harness(tier).to_owned()))
+            .entry((slot.tier, previous.harness_id))
             .or_default();
-        preference.model_id = non_empty(self.draft.model(tier));
-        preference.effort = non_empty(self.draft.effort(tier));
+        remembered.model_id = previous.model_id;
+        remembered.effort = previous.effort;
     }
 
-    fn recall_tier_preference(&mut self, tier: Tier) {
-        let preference = self
+    pub(super) fn recalled_candidate(&self, tier: Tier, harness_id: &str) -> TierCandidate {
+        let remembered = self
             .tier_preferences
-            .get(&(tier, self.draft.harness(tier).to_owned()))
+            .get(&(tier, harness_id.to_owned()))
             .cloned()
             .unwrap_or_default();
-        self.draft
-            .set_model(tier, preference.model_id.unwrap_or_default());
-        self.draft
-            .set_effort(tier, preference.effort.unwrap_or_default());
+        TierCandidate::new(harness_id)
+            .with_model(remembered.model_id)
+            .with_effort(remembered.effort)
     }
 
     fn saved_harness_defaults(&self) -> BTreeMap<String, HarnessDefaultDraft> {
@@ -163,20 +168,13 @@ impl TiersScreen {
         names: &[String],
         active_harness: &str,
     ) {
-        if !names.contains(&self.draft.lead_harness) {
+        if !names.contains(&self.draft.lead.harness_id) {
             let lead = lead_harness_choice(names, active_harness, settings.lead_harness);
-            self.set_tier_harness(Tier::Lead, lead);
-        }
-        if !names.contains(&self.draft.worker_harness) {
-            let worker =
-                worker_harness_choice(names, &self.draft.lead_harness, settings.worker_harness);
-            self.set_tier_harness(Tier::Worker, worker);
-        }
-        if !names.contains(&self.draft.middle_harness) {
-            self.set_tier_harness(Tier::Middle, self.draft.worker_harness.clone());
+            self.set_candidate_harness(CandidateSlot::LEAD, &lead);
         }
         let saved_defaults = self.saved_harness_defaults();
         for draft in std::iter::once(&mut self.draft).chain(self.saved_draft.as_mut()) {
+            draft.drop_unknown_harnesses(names);
             draft.defaults.retain(|id, _| names.contains(id));
             for (id, default) in &saved_defaults {
                 draft
@@ -185,34 +183,41 @@ impl TiersScreen {
                     .or_insert_with(|| default.clone());
             }
         }
+        self.fill_active_tiers();
     }
 
     pub(crate) fn dirty(&self) -> bool {
-        match &self.saved_draft {
-            Some(saved) => *saved != self.draft,
-            None => false,
-        }
+        self.saved_draft
+            .as_ref()
+            .is_some_and(|saved| *saved != self.draft_to_save())
     }
 
-    pub(crate) fn rows(&self) -> Vec<TiersRow> {
-        let mut rows = vec![TiersRow::Mode];
-        if self.draft.tier_mode != TierMode::Solo {
-            rows.push(TiersRow::Delegation);
-            rows.push(TiersRow::DelegationTimeout);
-        }
-        for tier in self.draft.active_tiers() {
-            rows.push(TiersRow::TierHarness(tier));
-            rows.push(TiersRow::TierModel(tier));
-            rows.push(TiersRow::TierEffort(tier));
-        }
-        for (index, (id, _)) in self.configured.iter().enumerate() {
-            rows.push(TiersRow::DefaultModel(index));
-            rows.push(TiersRow::DefaultEffort(index));
-            if self.catalog_stale(id) {
-                rows.push(TiersRow::ProbeModels(index));
+    pub(crate) fn has_edits_to_apply(&self) -> bool {
+        self.dirty() && self.refused_draft.as_ref() != Some(&self.draft)
+    }
+
+    pub(crate) fn show_refusal(&mut self, error: String) {
+        self.refused_draft = Some(self.draft.clone());
+        self.status = error;
+        self.status_is_error = true;
+    }
+
+    pub(crate) fn draft_to_save(&self) -> TiersDraft {
+        let mut draft = self.draft.clone();
+        for tier in [Tier::Middle, Tier::Worker] {
+            let was_never_saved = self
+                .saved_draft
+                .as_ref()
+                .is_none_or(|saved| saved.candidates(tier).is_empty());
+            if was_never_saved && !draft.uses_tier(tier) {
+                draft.replace_candidates(tier, Vec::new());
             }
+            draft.drop_repeated_candidates(tier);
         }
-        rows
+        draft
+            .concurrency_limits
+            .retain(|limit| limit.max_concurrent > 0);
+        draft
     }
 
     pub(crate) fn catalog_stale(&self, harness_id: &str) -> bool {
@@ -227,27 +232,12 @@ impl TiersScreen {
         }
     }
 
-    pub(crate) fn focused_row(&self) -> Option<TiersRow> {
-        self.rows().get(self.focused).copied()
-    }
-
-    pub(crate) fn clamp_focus(&mut self) {
-        self.clamp_focus_for();
-        if let Some(dropdown) = self.dropdown.as_mut()
-            && !self.draft.active_tiers().contains(&dropdown.tier)
-        {
-            self.dropdown = None;
-        }
-    }
-
-    pub(crate) fn clamp_focus_for(&mut self) {
-        let count = self.rows().len().max(1);
-        self.focused = self.focused.min(count.saturating_sub(1));
-    }
-
-    pub(crate) fn effort_options_for_tier(&self, tier: Tier) -> Vec<SessionConfigChoice> {
-        let harness_id = self.draft.harness(tier);
-        let explicit = self.draft.model(tier);
+    pub(crate) fn effort_options_for_candidate(
+        &self,
+        slot: CandidateSlot,
+    ) -> Vec<SessionConfigChoice> {
+        let harness_id = self.draft.harness(slot);
+        let explicit = self.draft.model(slot);
         let model_id = if explicit.is_empty() {
             self.draft
                 .defaults
@@ -297,27 +287,6 @@ impl TiersScreen {
             .cloned()
             .unwrap_or_default()
     }
-
-    pub(crate) fn consumer_warning_harnesses(&self) -> Vec<String> {
-        if self.draft.tier_mode == TierMode::Solo {
-            return Vec::new();
-        }
-        let mut flagged = Vec::new();
-        let is_consumer = |id: &str| {
-            self.configured
-                .iter()
-                .find(|(hid, _)| hid == id)
-                .is_some_and(|(_, harness)| harness.consumer_subscription)
-        };
-        if self.draft.tier_mode == TierMode::ThreeTier && is_consumer(&self.draft.middle_harness) {
-            flagged.push(self.draft.middle_harness.clone());
-        }
-        if is_consumer(&self.draft.worker_harness) && !flagged.contains(&self.draft.worker_harness)
-        {
-            flagged.push(self.draft.worker_harness.clone());
-        }
-        flagged
-    }
 }
 
 fn lead_harness_choice(names: &[String], active: &str, saved: Option<String>) -> String {
@@ -328,13 +297,6 @@ fn lead_harness_choice(names: &[String], active: &str, saved: Option<String>) ->
         .filter(|id| names.contains(id))
         .or_else(|| names.first().cloned())
         .unwrap_or_default()
-}
-
-fn worker_harness_choice(names: &[String], lead: &str, saved: Option<String>) -> String {
-    saved
-        .filter(|id| names.contains(id))
-        .or_else(|| names.iter().find(|id| *id != lead).cloned())
-        .unwrap_or_else(|| lead.to_owned())
 }
 
 pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: isize) -> T {
@@ -350,24 +312,21 @@ pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: 
     options.get(next as usize).copied().unwrap_or(current)
 }
 
-pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
-    let current = current.clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
-    let mut options = vec![
-        60,
-        300,
-        600,
-        900,
-        1800,
-        3600,
-        7200,
-        21600,
-        acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
-    ];
+pub(crate) fn step_number(mut options: Vec<u64>, current: u64, delta: isize) -> u64 {
     if !options.contains(&current) {
         options.push(current);
         options.sort_unstable();
     }
     step_cycle(&options, current, delta)
+}
+
+pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
+    let longest = acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS;
+    step_number(
+        vec![60, 300, 600, 900, 1800, 3600, 7200, 21600, longest],
+        current.clamp(1, longest),
+        delta,
+    )
 }
 
 pub(crate) fn mark_tiers_saved(
@@ -390,39 +349,23 @@ pub(crate) fn mark_tiers_saved(
         return;
     };
     let has_new_edits = screen.dirty();
-    let mut baseline = screen
+    let mut defaults = screen
         .saved_draft
         .take()
-        .unwrap_or_else(|| screen.draft.clone());
-    baseline.tier_mode = apply.tier_mode;
-    baseline.delegation_policy = apply.delegation_policy;
-    baseline.delegation_timeout_secs = apply.delegation_timeout_secs;
-    baseline.lead_harness = apply.lead_harness.clone();
-    baseline.lead_model = apply.lead_model.clone().unwrap_or_default();
-    baseline.lead_effort = apply.lead_effort.clone().unwrap_or_default();
-    if apply.middle_harness.is_some() {
-        baseline.middle_harness = apply.middle_harness.clone().unwrap_or_default();
-        baseline.middle_model = apply.middle_model.clone().unwrap_or_default();
-        baseline.middle_effort = apply.middle_effort.clone().unwrap_or_default();
-    }
-    if apply.worker_harness.is_some() {
-        baseline.worker_harness = apply.worker_harness.clone().unwrap_or_default();
-        baseline.worker_model = apply.worker_model.clone().unwrap_or_default();
-        baseline.worker_effort = apply.worker_effort.clone().unwrap_or_default();
-    }
-    for (id, model, effort) in &apply.harness_defaults {
-        let entry = baseline
-            .defaults
-            .entry(id.clone())
-            .or_insert_with(|| HarnessDefaultDraft {
-                model: String::new(),
-                effort: String::new(),
-            });
-        entry.model = model.clone().unwrap_or_default();
-        entry.effort = effort.clone().unwrap_or_default();
-    }
+        .map_or_else(|| screen.draft.defaults.clone(), |saved| saved.defaults);
+    defaults.extend(apply.harness_defaults.iter().map(|default| {
+        (
+            default.harness_id.clone(),
+            HarnessDefaultDraft {
+                model: default.model_id.clone().unwrap_or_default(),
+                effort: default.effort.clone().unwrap_or_default(),
+            },
+        )
+    }));
+    let saved = TiersDraft::from_saved(&apply.setup, defaults);
     if !has_new_edits {
-        screen.draft = baseline.clone();
+        screen.draft = saved.clone();
     }
-    screen.saved_draft = Some(baseline);
+    screen.saved_draft = Some(saved);
+    screen.fill_active_tiers();
 }

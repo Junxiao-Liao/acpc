@@ -130,9 +130,9 @@ async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
     let pane_workers: usize = ["w1", "w2", "w3", "w4", "w5"]
         .iter()
         .filter(|name| {
-            screen
-                .lines()
-                .any(|line| line.contains(&format!("Worker · {name}")))
+            screen.lines().any(|line| {
+                line.contains(&format!("↳ ✓ {name}")) || line.contains(&format!("↳ × {name}"))
+            })
         })
         .count();
     assert_eq!(
@@ -140,7 +140,7 @@ async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
         "workers pane does not track all batch workers:\n{screen}"
     );
     assert!(
-        screen.lines().any(|line| line.contains("× Worker · w5")),
+        screen.lines().any(|line| line.contains("↳ × w5")),
         "failed worker not marked in workers pane:\n{screen}"
     );
     exit_success(pty, "A5 anchor cap TUI").await?;

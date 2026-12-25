@@ -12,7 +12,7 @@ pub use serde_json::json;
 pub use std::collections::BTreeMap;
 pub use std::path::Path;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
-pub const TOPOLOGY: &str = "Topology";
+pub const TIERS_SCREEN: &str = "1-tier";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
         .iter()

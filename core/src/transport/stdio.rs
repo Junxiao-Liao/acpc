@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::Path;
 use std::process::Stdio;
@@ -19,6 +18,7 @@ use super::process_tree::{own_process_tree, request_termination};
 use super::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::driver_error::DriverError;
+use crate::native_delegation::{NativeDelegation, PreparedLaunch};
 use crate::strings::stdio::{
     INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
     PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED, STDERR_CAPTURE_TIMED_OUT,
@@ -37,20 +37,23 @@ const SCRUBBED_ENVIRONMENT: &[&str] = &[
 
 pub(crate) fn connect_stdio(
     command: &str,
-    args: &[String],
-    env: &BTreeMap<String, String>,
+    launch: PreparedLaunch,
     cwd: &Path,
 ) -> anyhow::Result<WireTransport> {
     let mut process = Command::new(command);
-    process.args(args).current_dir(cwd);
+    process.args(&launch.args).current_dir(cwd);
     for &name in SCRUBBED_ENVIRONMENT {
         process.env_remove(name);
     }
-    for (name, value) in env {
+    for (name, value) in &launch.env {
         process.env(name, value);
     }
-
-    connect_process(process, std::future::ready(()))
+    let private_files = launch.private_files;
+    let transport = connect_process(process, async move { drop(private_files) })?;
+    Ok(WireTransport {
+        native_delegation: launch.native_delegation,
+        ..transport
+    })
 }
 
 pub fn connect_process(
@@ -101,6 +104,7 @@ pub fn connect_process(
         outgoing: outgoing_sender,
         incoming: incoming_receiver,
         stderr: stderr_capture,
+        native_delegation: NativeDelegation::default(),
         shutdown,
     })
 }

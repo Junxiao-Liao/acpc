@@ -12,9 +12,10 @@ use crate::tui_app::worker_transcript_rows::{
     mirror_worker_stream_row,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line,
-    worker_error_detail, worker_failure_detail_from_report, worker_key,
+    WorkerKey, WorkerNode, WorkerTextKind, bounded_text, first_nonempty_line, worker_error_detail,
+    worker_failure_detail_from_report, worker_key,
 };
+use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &Value, live: bool) {
     let Some(child_id) = update
@@ -60,6 +61,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     let was_finished = node.status.terminal() || node.finished_at.is_some();
     node.status = WorkerStatus::from_state(state_name, stop_reason);
     node.stop_reason = stop_reason.map(str::to_owned);
+    node.awaited_slot = update.get("state").and_then(awaited_slot);
     if let Some(elapsed_ms) = update.get("elapsed_ms").and_then(Value::as_u64) {
         node.elapsed_ms = Some(elapsed_ms);
     }

@@ -10,7 +10,7 @@ pub async fn first_string(data_dir: &Path, sql: &str) -> anyhow::Result<Option<S
 }
 
 fn assert_redesigned_chrome(screen: &str) {
-    for heading in ["Topology", "Tier Assignments", "Harness Defaults"] {
+    for heading in ["Mode", "Lead", "Harness Defaults"] {
         assert!(
             screen.contains(heading),
             "missing /tiers heading {heading:?}:\n{screen}"
@@ -30,7 +30,7 @@ fn assert_redesigned_chrome(screen: &str) {
         );
     }
     assert!(
-        screen.contains("↑↓ move · ←→ change · Enter pick · Esc apply & close"),
+        screen.contains("↑↓ move · ←→ change · Esc apply & close"),
         "redesigned /tiers footer missing:\n{screen}"
     );
 }
@@ -72,7 +72,7 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
     );
     let effort_row = focus_row_down(pty, "Effort", 3).await?;
     assert!(
-        effort_row.contains("default") && effort_row.contains("step"),
+        effort_row.contains("default") && pty.screen_text().contains("←→ change"),
         "default lead effort row is not steppable without an explicit model: {effort_row:?}"
     );
     pty.write(RIGHT)?;
@@ -81,27 +81,25 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
     let effort_row =
         acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
     assert!(
-        effort_row.contains(" low") && !effort_row.contains("needs explicit model"),
+        effort_row.contains("‹low›") && !effort_row.contains("needs explicit model"),
         "effort did not step without an explicit model: {effort_row:?}\n{screen}"
     );
 
     pty.write(DOWN)?;
     settle(180).await;
     let screen = pty.screen_text();
-    let lines: Vec<&str> = screen.lines().collect();
-    let defaults_index = lines
-        .iter()
-        .position(|line| line.contains("Harness Defaults"))
-        .expect("Harness Defaults heading");
-    let focused_index = lines
-        .iter()
-        .position(|line| line.contains('▸') && line.contains("Model"))
-        .expect("focused default model row");
+    let focused_row = screen
+        .lines()
+        .skip_while(|line| !line.contains("Harness Defaults"))
+        .find(|line| line.contains('▸'))
+        .unwrap_or_else(|| {
+            panic!("Down did not flow from tier effort into Harness Defaults:\n{screen}")
+        })
+        .to_owned();
     assert!(
-        focused_index > defaults_index,
-        "Down did not flow continuously from tier effort into Harness Defaults:\n{screen}"
+        focused_row.contains("default model"),
+        "the first harness default is not focused: {focused_row:?}\n{screen}"
     );
-    let focused_row = lines[focused_index].to_owned();
     pty.write(TAB)?;
     settle(160).await;
     let screen_after_tab = pty.screen_text();
@@ -140,7 +138,7 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
     let baseline_model_writes = model_write_count(&records_file);
 
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
     wait_screen(&pty, "Harness Defaults", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     settle(300).await;
@@ -202,7 +200,7 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
     wait_screen(&pty, "echo(model-alpha): warm up", 8).await?;
 
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     settle(250).await;
     focus_row_down(&pty, "Harness", 4).await?;
@@ -266,31 +264,6 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
         Some("lead"),
         "connect activation did not persist lead harness"
     );
-    world.assert_clean_fixture();
-    Ok(())
-}
-
-#[tokio::test]
-async fn the_delegation_row_says_what_the_lead_may_do() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    seed_python_trio(&world, &generic_echo_scenario(&world))?;
-    let pty = spawn_tui(&world)?;
-    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
-    type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
-    wait_screen_clear(&pty, &["Loading"], 6).await?;
-    pty.write(RIGHT)?;
-    wait_screen(&pty, "Coordinator", 5).await?;
-    focus_row_down(&pty, "Delegation", 3).await?;
-    wait_screen(&pty, "the lead can work directly or delegate", 5).await?;
-    pty.write(RIGHT)?;
-    wait_screen(
-        &pty,
-        "the lead cannot edit files and must delegate changes",
-        5,
-    )
-    .await?;
-    exit_success(pty, "delegation caption TUI").await?;
     world.assert_clean_fixture();
     Ok(())
 }

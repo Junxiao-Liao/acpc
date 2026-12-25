@@ -1,11 +1,10 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
     ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
-    FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment,
-    OrchestrationTier, Ordering, ParentReviewRouter, ProjectionSender, SubagentFailureClass,
-    bounded_report, child_meta, classify_driver_error, collect_answer, continuation_prompt,
-    enrich_driver_error, error_prompt, finalize_assignment, parse_fallback, redact_text,
-    results_prompt,
+    FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, Tier, WorkingTurn, bounded_report,
+    child_meta, classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error,
+    error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
 };
 
 pub(crate) struct AssignmentExecution {
@@ -17,6 +16,7 @@ pub(crate) struct AssignmentExecution {
     pub opened: OpenedAssignment,
     pub started: Instant,
     pub timeout_hit: Arc<AtomicBool>,
+    pub turn: Arc<WorkingTurn>,
 }
 
 pub(crate) async fn run_assignment(execution: AssignmentExecution) {
@@ -29,6 +29,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         opened,
         started,
         timeout_hit,
+        turn,
     } = execution;
     let worker = spec.worker.clone();
     let spawn_seq = spec.spawn_seq;
@@ -45,9 +46,11 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
             task: spec.task.clone(),
             assignment_token: assignment_token.clone(),
             opened,
+            turn: Arc::clone(&turn),
         })))
         .catch_unwind()
         .await;
+    turn.finish();
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let timed_out = timeout_hit.load(Ordering::SeqCst);
     let cancelled = !timed_out
@@ -143,6 +146,7 @@ struct ExecuteAssignmentRequest {
     task: String,
     assignment_token: tokio_util::sync::CancellationToken,
     opened: OpenedAssignment,
+    turn: Arc<WorkingTurn>,
 }
 
 async fn execute_assignment(request: ExecuteAssignmentRequest) -> anyhow::Result<String> {
@@ -154,13 +158,14 @@ async fn execute_assignment(request: ExecuteAssignmentRequest) -> anyhow::Result
         task,
         assignment_token,
         opened,
+        turn,
     } = request;
     let mut child = opened.child;
     let result = Box::pin(run_child_prompt(
         &mut child,
         &active,
         &task,
-        assignment_token.clone(),
+        &turn,
         Arc::clone(&shared),
         &projection_id,
     ))
@@ -188,12 +193,12 @@ pub(crate) async fn run_child_prompt(
     child: &mut ChildSession,
     active: &ActiveContext,
     task: &str,
-    cancellation: tokio_util::sync::CancellationToken,
+    turn: &WorkingTurn,
     parent_control: Arc<ControlShared>,
     assignment_handle: &str,
 ) -> anyhow::Result<String> {
     let mut assignment_sender = active.sender.clone();
-    assignment_sender.cancellation = cancellation.clone();
+    assignment_sender.cancellation = turn.cancellation.clone();
     let generation = child
         .control
         .activate(
@@ -206,7 +211,7 @@ pub(crate) async fn run_child_prompt(
     crate::orchestration::root_turn::seed_recovered_outcomes(
         &child.control,
         &active.config,
-        &child.projection_id,
+        (child.tier, &child.projection_id),
         generation,
         &assignment_sender,
     )
@@ -215,7 +220,7 @@ pub(crate) async fn run_child_prompt(
         child: &mut *child,
         active,
         task,
-        cancellation: &cancellation,
+        turn,
         parent_control,
         assignment_handle,
         assignment_sender: &assignment_sender,
@@ -230,7 +235,7 @@ struct ChildPromptContext<'a> {
     child: &'a mut ChildSession,
     active: &'a ActiveContext,
     task: &'a str,
-    cancellation: &'a tokio_util::sync::CancellationToken,
+    turn: &'a WorkingTurn,
     parent_control: Arc<ControlShared>,
     assignment_handle: &'a str,
     assignment_sender: &'a ProjectionSender,
@@ -242,7 +247,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         child,
         active,
         task,
-        cancellation,
+        turn,
         parent_control,
         assignment_handle,
         assignment_sender,
@@ -269,6 +274,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     };
     let mut round = 0usize;
     loop {
+        turn.resume().await;
         refresh_policy_mode(native, assignment_sender, &mut applied_policy, round).await?;
         let secrets = vec![
             child.control.token().to_owned(),
@@ -288,7 +294,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             },
         ))
         .await?;
-        if child.tier != OrchestrationTier::Worker && child.fallback_enabled {
+        if child.tier != Tier::Worker && child.fallback_enabled {
             match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;
@@ -321,7 +327,8 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             &child.projection_id,
             generation,
             &mut join_progress,
-            cancellation,
+            &turn.cancellation,
+            Some(turn),
         ))
         .await?
         {

@@ -39,6 +39,7 @@ export const COMMON_STRINGS = {
     cancelled: 'Cancelled',
     unavailable: 'Status unavailable',
     waiting: 'Waiting',
+    queued: 'Queued',
     done: 'Done',
   },
   tiers: {

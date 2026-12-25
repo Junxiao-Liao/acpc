@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::tiers_state::TiersScreen;
 
 #[derive(Default)]
 pub(crate) struct OverlayState {
@@ -19,6 +20,7 @@ pub(crate) struct OverlayState {
     pub form_cards: HashMap<Uuid, String>,
     pub form_minimized: bool,
     pub hidden_form: Option<FormState>,
+    pub closed_tiers: Option<Box<TiersScreen>>,
 }
 
 impl OverlayState {

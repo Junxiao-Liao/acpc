@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 #[cfg(feature = "cloud-catalog")]
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use acpc_core::native_delegation::{LaunchPlace, PreparedLaunch, prepare_launch};
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use tokio::process::Command;
@@ -110,7 +112,16 @@ impl ContainerCommands {
         process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
     }
 
-    pub(super) fn launch(&self) -> Command {
+    pub(super) fn prepared_launch(&self) -> PreparedLaunch {
+        prepare_launch(
+            &self.runtime.command,
+            &self.runtime.args,
+            &BTreeMap::new(),
+            LaunchPlace::Container,
+        )
+    }
+
+    pub(super) fn launch(&self, prepared: &PreparedLaunch) -> Command {
         let mut process = self.podman();
         process.args([
             "run",
@@ -139,7 +150,13 @@ impl ContainerCommands {
         self.apply_workspace_args(&mut process);
         process
             .arg("--label")
-            .arg(format!("io.acpc.owner_pid={}", std::process::id()));
+            .arg(format!("io.acpc.owner_pid={}", std::process::id()))
+            .args(
+                prepared
+                    .env
+                    .iter()
+                    .map(|(name, value)| format!("--env={name}={value}")),
+            );
         process.args([
             "--env=HOME=/tmp",
             "--workdir=/workspace",
@@ -147,7 +164,7 @@ impl ContainerCommands {
             self.runtime.command.as_str(),
             self.runtime.image.as_str(),
         ]);
-        process.args(&self.runtime.args);
+        process.args(&prepared.args);
         process
     }
 

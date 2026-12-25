@@ -8,11 +8,10 @@ const MAX_WORKER_MESSAGES = 64
 const MAX_WORKER_ACTIVITIES = 96
 const MAX_WORKER_LOG_CHARS = 240 * 1024
 
-const observedStarts = new Map<string, number>()
-const observedEnds = new Map<string, number>()
 export function statusFrom(state: unknown, stopReason: unknown): WorkerStatus {
   if (state === 'running') return 'running'
-  if (state === 'waiting' || state === 'pending' || state === 'queued') return 'waiting'
+  if (state === 'queued') return 'queued'
+  if (state === 'waiting' || state === 'pending') return 'waiting'
   if (stopReason === 'cancelled') return 'cancelled'
   if (stopReason === 'end_turn' || stopReason === 'completed' || stopReason === 'done')
     return 'done'
@@ -20,35 +19,13 @@ export function statusFrom(state: unknown, stopReason: unknown): WorkerStatus {
   return state === 'idle' ? 'done' : 'waiting'
 }
 
-function observeStart(id: string): number {
-  const existing = observedStarts.get(id)
-  if (existing !== undefined) return existing
-  if (observedStarts.size > 1024) {
-    const oldest = observedStarts.keys().next().value
-    if (oldest !== undefined) observedStarts.delete(oldest)
-  }
-  const now = Date.now()
-  observedStarts.set(id, now)
-  return now
-}
-
-export function observeEnd(id: string): number {
-  const existing = observedEnds.get(id)
-  if (existing !== undefined) return existing
-  if (observedEnds.size > 1024) {
-    const oldest = observedEnds.keys().next().value
-    if (oldest !== undefined) observedEnds.delete(oldest)
-  }
-  const now = Date.now()
-  observedEnds.set(id, now)
-  return now
-}
-
-export function restartObservation(id: string): number {
-  observedEnds.delete(id)
-  const now = Date.now()
-  observedStarts.set(id, now)
-  return now
+export function awaitedSlot(state: Record<string, unknown> | null): string | undefined {
+  const limit = record(state?.limit)
+  const harness = nonEmptyString(limit?.harnessId)
+  if (harness === undefined || typeof limit?.maxConcurrent !== 'number') return undefined
+  const model = nonEmptyString(limit.modelId)
+  const agents = model === undefined ? harness : STRINGS.chat.workers.actor(harness, model)
+  return STRINGS.chat.workers.awaitsSlot(agents, limit.maxConcurrent)
 }
 
 export function emptyWorker(id: string, seq: number): WorkerNode {
@@ -60,8 +37,8 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
     name: id,
     title: id,
     status: 'running',
+    turn: 0,
     task: '',
-    report: '',
     summary: '',
     usage: { costCurrency: STRINGS.common.workers.defaultCostCurrency, partialCost: false },
     messages: [],
@@ -70,7 +47,6 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
     toolCount: 0,
     firstSeq: seq,
     lastSeq: seq,
-    startedAtMs: observeStart(id),
   }
 }
 
@@ -337,13 +313,11 @@ export function applySessionMessage(worker: WorkerNode, update: Record<string, u
     recipient === worker.id && (worker.parentId === '' || sender === worker.parentId)
   if (dispatched) {
     worker.task = text
-    worker.report = ''
     worker.summary = firstLine(text)
     pushMessage(worker, 'dispatch', text)
     return
   }
   if (sender === worker.id) {
-    worker.report = text
     worker.summary = firstLine(text)
     pushMessage(worker, 'report', text)
   }

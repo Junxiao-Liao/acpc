@@ -8,10 +8,32 @@ pub(crate) const MIDDLE_COORDINATOR: &str =
 pub(crate) const MIDDLE_FLEXIBLE: &str =
     include_str!("../../prompts/delegation/middle_flexible.md");
 pub(crate) const WORKER: &str = include_str!("../../prompts/delegation/worker.md");
+pub(crate) const NO_NATIVE_DELEGATION: &str =
+    include_str!("../../prompts/delegation/no_native_delegation.md");
 pub(crate) const CHANNEL_MCP: &str = include_str!("../../prompts/delegation/channel_mcp.md");
 pub(crate) const CHANNEL_IPC: &str = include_str!("../../prompts/delegation/channel_ipc.md");
 pub(crate) const CHANNEL_FALLBACK: &str =
     include_str!("../../prompts/delegation/channel_fallback.md");
+pub(crate) const CHOOSE_CANDIDATE: &str =
+    include_str!("../../prompts/delegation/choose_candidate.md");
+pub(crate) const CANDIDATE_ARGUMENT_MCP: &str =
+    include_str!("../../prompts/delegation/candidate_argument_mcp.md");
+pub(crate) const CANDIDATE_ARGUMENT_IPC: &str =
+    include_str!("../../prompts/delegation/candidate_argument_ipc.md");
+pub(crate) const CANDIDATE_ARGUMENT_FALLBACK: &str =
+    include_str!("../../prompts/delegation/candidate_argument_fallback.md");
+pub(crate) const CANDIDATE_LINE: &str = include_str!("../../prompts/delegation/candidate_line.md");
+pub(crate) const CANDIDATE_LINE_WITH_SLOTS: &str =
+    include_str!("../../prompts/delegation/candidate_line_with_slots.md");
+pub(crate) const QUEUED: &str = include_str!("../../prompts/delegation/queued.md");
+pub(crate) const QUEUED_ALTERNATIVES: &str =
+    include_str!("../../prompts/delegation/queued_alternatives.md");
+pub(crate) const QUEUE_LIMIT: &str = include_str!("../../prompts/delegation/queue_limit.md");
+pub(crate) const CANDIDATE_MISSING: &str =
+    include_str!("../../prompts/delegation/candidate_missing.md");
+pub(crate) const CANDIDATE_UNKNOWN: &str =
+    include_str!("../../prompts/delegation/candidate_unknown.md");
+pub(crate) const CANDIDATE_GONE: &str = include_str!("../../prompts/delegation/candidate_gone.md");
 pub(crate) const JOIN_WAKEUP: &str = include_str!("../../prompts/delegation/join_wakeup.md");
 pub(crate) const JOIN_STALLED: &str = include_str!("../../prompts/delegation/join_stalled.md");
 pub(crate) const JOIN_NEXT_REVIEW: &str =

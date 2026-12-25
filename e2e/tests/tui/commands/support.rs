@@ -17,7 +17,7 @@ pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const COMPOSER_OFFLINE: &str = "Type a message to start the session";
-pub const TOPOLOGY: &str = "Topology";
+pub const TIERS_SCREEN: &str = "1-tier";
 #[derive(Debug)]
 pub struct SessionLineageRow {
     pub logical_session_id: String,
@@ -95,6 +95,13 @@ pub fn spawn_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     spawn_tui_with_rows(world, ROWS)
 }
 pub fn spawn_tui_with_rows(world: &AcpcWorld, rows: u16) -> anyhow::Result<PtySessionHandle> {
+    spawn_sized_tui(world, COLS, rows)
+}
+pub fn spawn_sized_tui(
+    world: &AcpcWorld,
+    cols: u16,
+    rows: u16,
+) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
         acpc_e2e::resolve_acpc_bin().to_str().expect("UTF-8 binary"),
         &[
@@ -105,7 +112,7 @@ pub fn spawn_tui_with_rows(world: &AcpcWorld, rows: u16) -> anyhow::Result<PtySe
         ],
         &[],
         &world.workspace,
-        COLS,
+        cols,
         rows,
     )
 }

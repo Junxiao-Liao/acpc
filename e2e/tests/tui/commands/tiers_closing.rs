@@ -35,18 +35,31 @@ fn one_answer(answer: &str) -> PromptScript {
     }
 }
 
+fn seed_refusing_harness(world: &AcpcWorld) -> anyhow::Result<()> {
+    let echo = generic_echo_scenario(world);
+    seed_fake_harness_with_options(world, "main", &echo, true, false, None)?;
+    let mut refusing = echo;
+    refusing.open_delay_ms = 1500;
+    refusing.session_new_error = Some(RpcErrorSpec {
+        code: -32603,
+        message: "this harness refuses new sessions".into(),
+        data: None,
+    });
+    seed_fake_harness_with_options(world, "refusing", &refusing, false, false, None)
+}
+
 async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, expected_label, 5).await?;
-    wait_screen(pty, "pending changes", 5).await
+    wait_screen(pty, "● changed", 5).await
 }
 
 async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     focus_row_down(pty, "Harness", 4).await?;
     pty.write(RIGHT)?;
@@ -80,16 +93,7 @@ async fn leaving_tiers_with_the_mouse_or_ctrl_c_applies_the_edits() -> anyhow::R
 #[tokio::test]
 async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let echo = generic_echo_scenario(&world);
-    seed_fake_harness_with_options(&world, "main", &echo, true, false, None)?;
-    let mut refusing = echo.clone();
-    refusing.open_delay_ms = 1500;
-    refusing.session_new_error = Some(RpcErrorSpec {
-        code: -32603,
-        message: "this harness refuses new sessions".into(),
-        data: None,
-    });
-    seed_fake_harness_with_options(&world, "refusing", &refusing, false, false, None)?;
+    seed_refusing_harness(&world)?;
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "hello before the switch").await?;
@@ -116,7 +120,43 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     );
     pty.write(CTRL_C)?;
     wait_screen(&pty, COMPOSER, 10).await?;
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, "Esc discard", 5).await?;
+    assert_screen(&pty, "this harness refuses new sessions");
+    pty.write(ESC)?;
+    wait_screen(&pty, COMPOSER, 10).await?;
     exit_success(pty, "failed tiers TUI").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn refused_tiers_open_again_with_the_edits_and_the_error() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_refusing_harness(&world)?;
+    let pty = spawn_sized_tui(&world, 60, 20)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    type_line(&pty, "hello before the switch").await?;
+    wait_screen(&pty, "echo(model-alpha)", 10).await?;
+
+    change_lead_harness(&pty, "refusing").await?;
+    wait_screen(&pty, "Esc discard", 15).await?;
+    assert_screen(&pty, "Tier update failed");
+    assert_screen(&pty, "refuses new sessions");
+    focus_row_down(&pty, "refusing", 4).await?;
+
+    pty.write(LEFT)?;
+    wait_screen(&pty, "‹main›", 5).await?;
+    pty.write(RIGHT)?;
+    wait_screen(&pty, "Esc discard", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, "apply & close", 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    assert_screen_absent(&pty, "● changed");
+    assert_screen_absent(&pty, "Tier update failed");
+    exit_success(pty, "refused tiers TUI").await?;
     Ok(())
 }
 

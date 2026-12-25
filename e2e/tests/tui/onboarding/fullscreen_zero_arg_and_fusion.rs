@@ -17,7 +17,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     wait_screen(&pty, "echo(model-alpha): hello tui", 15).await?;
 
     pty.write_str("/tiers\r")?;
-    wait_screen(&pty, TOPOLOGY, 10).await?;
+    wait_screen(&pty, TIERS_SCREEN, 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     assert_screen(&pty, "1-tier (Solo)");
     assert_screen(&pty, "2-tier (Lead + Workers)");
@@ -40,7 +40,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 5).await?;
 
     pty.write_str("/model\r")?;
-    wait_screen(&pty, TOPOLOGY, 10).await?;
+    wait_screen(&pty, TIERS_SCREEN, 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     focus_row_down(&pty, "Model", 4).await?;
     pty.write(ENTER)?;
@@ -50,7 +50,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
 
     pty.write(ESC)?;
     settle(300).await;
-    close_overlay_with_esc(&pty, TOPOLOGY).await?;
+    close_overlay_with_esc(&pty, TIERS_SCREEN).await?;
     wait_screen(&pty, COMPOSER, 5).await?;
 
     pty.write_str("/help\r")?;

@@ -6,6 +6,7 @@ use serde_json::json;
 
 pub(crate) const SHIM_DIRECTORY_PREFIX: &str = "acpc-worker-bin-";
 pub(crate) const SOCKET_DIRECTORY_PREFIX: &str = "acpc-subagent-";
+pub(crate) const HARNESS_CONFIG_DIRECTORY_PREFIX: &str = "acpc-harness-config-";
 pub(crate) const PID_FILE_NAME: &str = "pid";
 const GRACE_PERIOD_ENV: &str = "ACPC_SCAVENGE_GRACE_MS";
 const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(60);
@@ -73,7 +74,12 @@ fn collect_if_orphan(directory: &Path) {
     let Some(name) = directory.file_name().and_then(|name| name.to_str()) else {
         return;
     };
-    if !name.starts_with(SHIM_DIRECTORY_PREFIX) && !name.starts_with(SOCKET_DIRECTORY_PREFIX) {
+    let ours = [
+        SHIM_DIRECTORY_PREFIX,
+        SOCKET_DIRECTORY_PREFIX,
+        HARNESS_CONFIG_DIRECTORY_PREFIX,
+    ];
+    if !ours.iter().any(|prefix| name.starts_with(prefix)) {
         return;
     }
     let Ok(metadata) = std::fs::symlink_metadata(directory) else {

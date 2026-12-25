@@ -4,6 +4,9 @@
     reason = "a panic is how an E2E scenario reports a failed expectation"
 )]
 
+pub mod changed_candidates;
+pub mod changed_delegation_setup;
+pub mod changed_limits;
 pub mod delegation_channels;
 pub mod fd_churn;
 pub mod file_search;

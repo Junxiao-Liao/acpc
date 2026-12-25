@@ -25,55 +25,65 @@ pub(crate) async fn run(
 }
 
 async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::Result<()> {
-    let mut settings = store.load_settings().await?;
     match action {
         ConfigCommand::Handoff {
             summarize_with,
             minimum_events,
             clear,
         } => {
-            if clear {
-                settings.handoff = None;
+            let handoff = if clear {
+                None
             } else {
                 let target = summarize_with
                     .ok_or_else(|| anyhow!(t!(cli::CONFIG_SUMMARIZE_WITH_REQUIRED).to_string()))?;
-                let registry = store.load_registry().await?;
-                registry.harness(&target)?;
-                settings.handoff = Some(HandoffPolicy {
+                store.load_registry().await?.harness(&target)?;
+                Some(HandoffPolicy {
                     summarize_with: target,
                     minimum_events,
-                });
-            }
-            store.save_settings(&settings).await?;
+                })
+            };
+            change_settings(store, |settings| settings.handoff = handoff).await?;
             write_stdout_line(t!(cli::CONFIG_HANDOFF_UPDATED))?;
             Ok(())
         }
         ConfigCommand::AddDir { path } => {
-            if !settings.additional_directories.contains(&path) {
-                settings.additional_directories.push(path);
-            }
-            store.save_settings(&settings).await?;
+            change_settings(store, |settings| {
+                if !settings.additional_directories.contains(&path) {
+                    settings.additional_directories.push(path);
+                }
+            })
+            .await?;
             write_stdout_line(t!(cli::CONFIG_DIR_ADDED))?;
             Ok(())
         }
         ConfigCommand::ClearDirs => {
-            settings.additional_directories.clear();
-            store.save_settings(&settings).await?;
+            change_settings(store, |settings| settings.additional_directories.clear()).await?;
             write_stdout_line(t!(cli::CONFIG_DIRS_CLEARED))?;
             Ok(())
         }
-        ConfigCommand::Storage(limits) => run_history_limits(store, settings, limits).await,
+        ConfigCommand::Storage(limits) => run_history_limits(store, limits).await,
     }
+}
+
+async fn change_settings(
+    store: &LocalEventStore,
+    change: impl FnOnce(&mut LocalSettings) + Send + 'static,
+) -> anyhow::Result<LocalSettings> {
+    store
+        .update_settings(|settings| {
+            change(settings);
+            Ok(())
+        })
+        .await
 }
 
 const BYTES_PER_MIB: u64 = 1024 * 1024;
 
 async fn run_history_limits(
     store: &LocalEventStore,
-    settings: LocalSettings,
     limits: HistoryLimitArguments,
 ) -> anyhow::Result<()> {
-    let current = settings.storage;
+    let current = store.load_settings().await?.storage;
     let requested = StorageSettings {
         max_sessions: limits.max_sessions.unwrap_or(current.max_sessions),
         max_session_age_days: limits.max_age_days.unwrap_or(current.max_session_age_days),
@@ -82,12 +92,8 @@ async fn run_history_limits(
         }),
     };
     if requested != current {
-        store
-            .save_settings(&LocalSettings {
-                storage: requested.clone(),
-                ..settings
-            })
-            .await?;
+        let storage = requested.clone();
+        change_settings(store, |settings| settings.storage = storage).await?;
         write_stdout_line(t!(cli::CONFIG_STORAGE_UPDATED))?;
     }
     write_stdout_line(t!(

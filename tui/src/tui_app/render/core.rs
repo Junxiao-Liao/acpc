@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
@@ -113,9 +114,8 @@ pub(crate) fn truncate_width(text: &str, width: usize) -> String {
     out
 }
 
-fn tier_preference<'a>(
+fn lead_preference<'a>(
     state: &'a TuiState,
-    tier: acpc_protocol::orchestration::Tier,
     harness: &str,
 ) -> Option<&'a acpc_core::TierPreferenceValues> {
     state
@@ -124,40 +124,18 @@ fn tier_preference<'a>(
         .as_ref()?
         .tier_preferences
         .iter()
-        .find(|((pref_tier, pref_harness), _)| {
-            *pref_tier == tier && pref_harness.as_str() == harness
-        })
+        .find(|((tier, known), _)| *tier == Tier::Lead && known.as_str() == harness)
         .map(|(_, values)| values)
 }
 
-pub(super) fn configured_tier_model<'a>(
-    state: &'a TuiState,
-    tier: acpc_protocol::orchestration::Tier,
-    harness: &str,
-    active: Option<&'a str>,
-) -> Option<&'a str> {
-    active
+pub(super) fn configured_lead_model<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
+    lead_preference(state, harness)
+        .and_then(|preference| preference.model_id.as_deref())
         .filter(|model| !model.is_empty())
         .or_else(|| {
-            tier_preference(state, tier, harness)
-                .and_then(|preference| preference.model_id.as_deref())
-                .filter(|model| !model.is_empty())
-        })
-        .or_else(|| {
             let settings = &state.session.cached_setup.as_ref()?.settings;
-            let (configured_harness, model) = match tier {
-                acpc_protocol::orchestration::Tier::Lead => {
-                    (&settings.lead_harness, &settings.lead_model)
-                }
-                acpc_protocol::orchestration::Tier::Middle => {
-                    (&settings.middle_harness, &settings.middle_model)
-                }
-                acpc_protocol::orchestration::Tier::Worker => {
-                    (&settings.worker_harness, &settings.worker_model)
-                }
-            };
-            (configured_harness.as_deref() == Some(harness))
-                .then_some(model.as_deref())
+            (settings.lead_harness.as_deref() == Some(harness))
+                .then_some(settings.lead_model.as_deref())
                 .flatten()
                 .filter(|value| !value.is_empty())
         })
@@ -174,12 +152,8 @@ pub(super) fn harness_default_model<'a>(state: &'a TuiState, harness: &str) -> O
         .and_then(|(_, harness)| harness.default_model())
 }
 
-pub(super) fn configured_tier_effort<'a>(
-    state: &'a TuiState,
-    tier: acpc_protocol::orchestration::Tier,
-    harness: &str,
-) -> Option<&'a str> {
-    tier_preference(state, tier, harness)
+pub(super) fn configured_lead_effort<'a>(state: &'a TuiState, harness: &str) -> Option<&'a str> {
+    lead_preference(state, harness)
         .and_then(|preference| preference.effort.as_deref())
         .filter(|effort| !effort.is_empty())
 }

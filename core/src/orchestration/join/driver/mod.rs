@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::path::Path;
 
 use rust_i18n::t;
@@ -5,10 +6,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
+use crate::orchestration::concurrency::AgentSlots;
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
-use crate::orchestration::policy::{
-    DelegationChannel, OrchestrationTier, first_prompt, role_prompt,
-};
+use crate::orchestration::policy::{DelegationChannel, first_prompt, role_prompt};
 use crate::orchestration::projection::{
     OrchestrationUpdate, ProjectionMessage, ProjectionSender, expand_message,
 };
@@ -59,41 +59,33 @@ pub(crate) struct StoreTurnRequest<'a> {
 
 pub fn consumer_subscription_warning(
     registry: &Registry,
-    middle: Option<&str>,
-    worker: &str,
+    active: &ActiveOrchestration,
 ) -> Option<String> {
-    let mut flagged = Vec::new();
-    if let Some(id) = middle
-        && registry
+    let mut flagged: Vec<&str> = Vec::new();
+    for candidate in active.middle.iter().chain(&active.worker) {
+        let id = candidate.harness_id.as_str();
+        let is_consumer = registry
             .harness(id)
-            .is_ok_and(|harness| harness.consumer_subscription())
-    {
-        flagged.push(id);
+            .is_ok_and(|harness| harness.consumer_subscription());
+        if is_consumer && !flagged.contains(&id) {
+            flagged.push(id);
+        }
     }
-    if registry
-        .harness(worker)
-        .is_ok_and(|harness| harness.consumer_subscription())
-        && !flagged.contains(&worker)
-    {
-        flagged.push(worker);
-    }
-    if flagged.is_empty() {
-        return None;
-    }
-    Some(
+    (!flagged.is_empty()).then(|| {
         t!(
             CONSUMER_SUBSCRIPTION_WARNING,
             harnesses = flagged.join(", ")
         )
-        .to_string(),
-    )
+        .to_string()
+    })
 }
 
 #[derive(Default)]
 pub struct OrchestrationSession {
     control: Option<SubagentControl>,
     usage: Option<UsageRollup>,
-    root_bootstrapped: bool,
+    told_instructions: Option<String>,
+    slots: Option<AgentSlots>,
 }
 
 struct ProjectionBudget {
@@ -152,7 +144,7 @@ impl OrchestrationSession {
             cancellation: turn_cancellation.clone(),
         };
         let prepared = self.prepare_root(lead, config, text, root_scope).await?;
-        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, root_scope);
         let mut budget = ProjectionBudget {
             count: 0,
@@ -176,8 +168,10 @@ impl OrchestrationSession {
         };
         let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
         let result = failure.map_or(result, Err);
-        if result.is_err() && bootstrap_attempt {
-            self.root_bootstrapped = false;
+        if result.is_ok()
+            && let Some(instructions) = new_instructions
+        {
+            self.remember_instructions(lead, instructions);
         }
         result
     }
@@ -207,7 +201,7 @@ impl OrchestrationSession {
         };
         let root_scope = logical_session_id.to_string();
         let prepared = self.prepare_root(lead, config, text, &root_scope).await?;
-        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, &root_scope);
         let mut budget = ProjectionBudget {
             count: 0,
@@ -237,8 +231,10 @@ impl OrchestrationSession {
         };
         let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
         let result = failure.map_or(result, Err);
-        if result.is_err() && bootstrap_attempt {
-            self.root_bootstrapped = false;
+        if result.is_ok()
+            && let Some(instructions) = new_instructions
+        {
+            self.remember_instructions(lead, instructions);
         }
         result
     }
@@ -271,9 +267,8 @@ async fn next_projection(
 }
 
 fn validate_config(config: OrchestrationConfig<'_>) -> anyhow::Result<()> {
-    config.registry.harness(&config.active.worker)?;
-    if let Some(middle) = config.active.middle.as_deref() {
-        config.registry.harness(middle)?;
-    }
-    Ok(())
+    config
+        .active
+        .with_registered_harnesses(config.registry)
+        .map(|_| ())
 }

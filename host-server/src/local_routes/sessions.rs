@@ -1,9 +1,10 @@
-use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
+use acpc_core::orchestration::open_delegated_connection;
 use acpc_core::{
-    Harness, LiveSession, NativeConnection, Peer, clear_placeholder_default_model, connect,
+    Harness, LiveSession, NativeConnection, clear_placeholder_default_model,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 use acpc_protocol::events::Event;
+use acpc_protocol::orchestration::Tier;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -183,24 +184,14 @@ async fn open_target_session(
 ) -> Result<acpc_core::Session, DetailedError> {
     let orchestration = settings.active_orchestration();
     let opened = match orchestration.as_ref() {
-        Some(active) => open_delegated_connection(
-            &target.harness,
-            &target.workspace,
-            active,
-            OrchestrationTier::Lead,
-            true,
-        )
-        .await
-        .map(|(connection, delegation)| (connection, Some(delegation))),
-        None => {
-            let open = async {
-                let transport = connect(&target.harness, &target.workspace).await?;
-                NativeConnection::open_with_forms(Peer::new(transport), true)
-                    .await
-                    .map(|connection| (connection, None))
-            };
-            open.await
+        Some(active) => {
+            open_delegated_connection(&target.harness, &target.workspace, active, Tier::Lead, true)
+                .await
+                .map(|(connection, delegation)| (connection, Some(delegation)))
         }
+        None => NativeConnection::launch(&target.harness, &target.workspace, true)
+            .await
+            .map(|connection| (connection, None)),
     };
     let (connection, delegation) = opened.map_err(|error| {
         DetailedError::message(
@@ -271,7 +262,7 @@ async fn configure_target_session(
         &state.store,
         harness_id,
         requested_model.as_deref(),
-        Some(acpc_protocol::orchestration::Tier::Lead),
+        Some(Tier::Lead),
     )
     .await;
     match apply_initial_mode(session, &settings.approval_mode).await {

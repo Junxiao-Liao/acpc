@@ -1,6 +1,7 @@
 use super::{
-    Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint, JoinSnapshot,
-    JoinState, OrchestrationTier, ParentLink, SubagentOutcome, Uuid, WorkerInvocation, operations,
+    ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
+    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier,
+    TierCandidate, Uuid, WorkerInvocation, operations,
 };
 
 impl ControlShared {
@@ -30,12 +31,17 @@ impl ControlShared {
             let Some(active) = active else {
                 return Err("subagent delegation is not active for the current turn".to_owned());
             };
-            if active.tier == OrchestrationTier::Worker {
+            if active.tier == Tier::Worker {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
             let result = match invocation {
                 WorkerInvocation::Delegate { tasks } => {
-                    operations::delegate_subagents(Arc::clone(&shared), active, tasks).await
+                    Box::pin(operations::delegate_subagents(
+                        Arc::clone(&shared),
+                        active,
+                        tasks,
+                    ))
+                    .await
                 }
                 WorkerInvocation::ResolveReview { ticket, response } => {
                     Box::pin(operations::resolve_subagent_review(
@@ -89,6 +95,20 @@ impl ControlShared {
         self.parent.lock().ok().and_then(|parent| parent.clone())
     }
 
+    pub(super) fn offer_candidates(&self, active: &ActiveOrchestration, tier: Tier) {
+        if let Ok(mut current) = self.candidates_to_choose_from.lock() {
+            active
+                .candidates_to_choose_from(active.tier_below(tier))
+                .clone_into(&mut current);
+        }
+    }
+
+    pub(crate) fn offered_candidates(&self) -> Vec<TierCandidate> {
+        self.candidates_to_choose_from
+            .lock()
+            .map_or_default(|candidates| candidates.clone())
+    }
+
     pub(crate) fn notify_changed(&self) {
         self.state_changed.notify_waiters();
     }
@@ -139,6 +159,19 @@ impl ControlShared {
         }
     }
 
+    pub(crate) async fn finish_reviews(&self, handle: &str) {
+        let answered = self
+            .state
+            .lock()
+            .await
+            .assignments
+            .get_mut(handle)
+            .is_some_and(AssignmentEntry::finish_reviews);
+        if answered {
+            self.notify_changed();
+        }
+    }
+
     pub(crate) async fn peek_join_state(&self, scope: &str, generation: Uuid) -> Option<JoinState> {
         let state = self.state.lock().await;
         let mut result = JoinState::default();
@@ -148,6 +181,9 @@ impl ControlShared {
             }
             if entry.live() {
                 result.live += 1;
+            }
+            if entry.state == AssignmentLifecycle::Queued {
+                result.queued += 1;
             }
             result.reviews += entry.reviews.len();
             result.review_revisions.extend(

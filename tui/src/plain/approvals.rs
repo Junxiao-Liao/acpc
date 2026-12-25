@@ -1,11 +1,13 @@
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
-use acpc_core::{LocalEventStore, Session};
+use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::orchestration::Tier;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
 
@@ -54,6 +56,7 @@ pub(crate) struct TurnChannels<'a> {
 pub(crate) struct RequestsAfterTurn {
     pub switch: Option<String>,
     pub mode: Option<String>,
+    pub candidates: BTreeMap<Tier, TierCandidate>,
 }
 
 pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
@@ -279,7 +282,7 @@ impl TurnDecisions<'_> {
         let mut front_end = TurnBridgeFrontEnd {
             input: self.input,
             context,
-            requested_mode: &mut self.requests.mode,
+            requests: &mut self.requests,
         };
         Box::pin(handle_bridge_command(command, &mut front_end)).await;
     }
@@ -339,11 +342,15 @@ fn show_card(card: &BrokerCard) {
                 choices.push("/always-this-session");
             }
             choices.push("/cancel");
-            write_stderr_line(t!(
+            let line = t!(
                 cli::PLAIN_APPROVAL_LINE,
                 title = card.title,
                 choices = choices.join(", ")
-            ));
+            );
+            write_stderr_line(match &card.origin {
+                Some(origin) => format!("{origin} · {line}"),
+                None => line.into_owned(),
+            });
         }
         BrokerCard::Form(view) => render_form(view),
     }

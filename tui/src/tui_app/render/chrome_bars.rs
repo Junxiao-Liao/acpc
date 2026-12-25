@@ -1,3 +1,4 @@
+use acpc_core::{TierCandidate, TierMode};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -9,7 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use acpc_protocol::approval_mode::ApprovalPolicy;
 
 use super::core::{
-    compact_endpoint, configured_tier_effort, configured_tier_model, harness_default_model,
+    compact_endpoint, configured_lead_effort, configured_lead_model, harness_default_model,
     spinner_frame, truncate_width,
 };
 use crate::remote_bridge::BridgeStatus;
@@ -38,19 +39,11 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
         return None;
     }
     let active_lead_model = state.session.controls.current_model.as_deref();
-    let configured_lead_model = configured_tier_model(
-        state,
-        acpc_protocol::orchestration::Tier::Lead,
-        lead_harness,
-        None,
-    );
-    let mut lead_model = configured_tier_model(
-        state,
-        acpc_protocol::orchestration::Tier::Lead,
-        lead_harness,
-        active_lead_model,
-    );
-    if configured_lead_model.is_none()
+    let saved_lead_model = configured_lead_model(state, lead_harness);
+    let mut lead_model = active_lead_model
+        .filter(|model| !model.is_empty())
+        .or(saved_lead_model);
+    if saved_lead_model.is_none()
         && active_lead_model.is_some()
         && active_lead_model == harness_default_model(state, lead_harness)
     {
@@ -69,60 +62,48 @@ pub(super) fn compact_topology_label(state: &TuiState) -> Option<String> {
         .and_then(|snapshot| snapshot.harness_current_effort.get(lead_harness))
         .map(String::as_str);
     let live_effort = current_effort.filter(|effort| baseline_effort != Some(*effort));
-    let lead_effort = live_effort.or_else(|| {
-        configured_tier_effort(
-            state,
-            acpc_protocol::orchestration::Tier::Lead,
-            lead_harness,
-        )
-    });
+    let lead_effort = live_effort.or_else(|| configured_lead_effort(state, lead_harness));
     let mut parts = vec![compact_endpoint(lead_harness, lead_model, lead_effort)];
 
-    let active = state.session.orchestration.as_ref();
-    let mut middle_harness = active.and_then(|active| active.middle.as_deref());
-    let mut worker_harness = active.map(|active| active.worker.as_str());
-    if worker_harness.is_none()
-        && let Some(settings) = settings
-    {
-        if settings.tier_mode != acpc_core::TierMode::Solo {
-            worker_harness = settings
-                .worker_harness
-                .as_deref()
-                .filter(|harness| !harness.is_empty());
-        }
-        if settings.tier_mode == acpc_core::TierMode::ThreeTier {
-            middle_harness = settings
-                .middle_harness
-                .as_deref()
-                .filter(|harness| !harness.is_empty());
-        }
-    }
-
-    if let Some(harness) = middle_harness {
-        let active_model = active.and_then(|active| active.middle_model.as_deref());
-        let model = configured_tier_model(
-            state,
-            acpc_protocol::orchestration::Tier::Middle,
-            harness,
-            active_model,
-        );
-        let effort =
-            configured_tier_effort(state, acpc_protocol::orchestration::Tier::Middle, harness);
-        parts.push(compact_endpoint(harness, model, effort));
-    }
-    if let Some(harness) = worker_harness {
-        let active_model = active.and_then(|active| active.worker_model.as_deref());
-        let model = configured_tier_model(
-            state,
-            acpc_protocol::orchestration::Tier::Worker,
-            harness,
-            active_model,
-        );
-        let effort =
-            configured_tier_effort(state, acpc_protocol::orchestration::Tier::Worker, harness);
-        parts.push(compact_endpoint(harness, model, effort));
-    }
+    parts.extend(
+        delegated_candidates(state)
+            .into_iter()
+            .filter_map(compact_candidates),
+    );
     Some(parts.join("→"))
+}
+
+fn delegated_candidates(state: &TuiState) -> [&[TierCandidate]; 2] {
+    if let Some(active) = state.session.orchestration.as_ref() {
+        return [&active.middle, &active.worker];
+    }
+    match state
+        .session
+        .cached_setup
+        .as_ref()
+        .map(|cached| &cached.settings)
+    {
+        Some(settings) if settings.tier_mode == TierMode::ThreeTier => {
+            [&settings.middle_candidates, &settings.worker_candidates]
+        }
+        Some(settings) if settings.tier_mode == TierMode::TwoTier => {
+            [&[], &settings.worker_candidates]
+        }
+        _ => [&[], &[]],
+    }
+}
+
+fn compact_candidates(candidates: &[TierCandidate]) -> Option<String> {
+    let first = candidates.first()?;
+    let endpoint = compact_endpoint(
+        &first.harness_id,
+        first.model_id.as_deref(),
+        first.effort.as_deref(),
+    );
+    Some(match candidates.len() {
+        1 => endpoint,
+        count => format!("{endpoint}+{}", count - 1),
+    })
 }
 
 pub(super) fn render_header(

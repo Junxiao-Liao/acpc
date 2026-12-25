@@ -1,16 +1,17 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared,
-    OpenedAssignment, OrchestrationTier, ParentLink, ProjectionMeta, STATUS_ORPHANED,
-    StartupFailure, SubagentFailureClass, publish, scoped_with_meta, session_message, subagent,
+    OpenedAssignment, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure,
+    SubagentFailureClass, Tier, WorkingTurn, publish, scoped_with_meta, session_message, subagent,
 };
 
-struct OpeningProjection {
-    projection_id: String,
-    worker: String,
-    harness: String,
-    tier: OrchestrationTier,
-    wire_cwd: String,
-    meta: ProjectionMeta,
+#[derive(Clone)]
+pub(crate) struct OpeningProjection {
+    pub projection_id: String,
+    pub worker: String,
+    pub harness: String,
+    pub tier: Tier,
+    pub wire_cwd: String,
+    pub meta: ProjectionMeta,
 }
 
 pub(crate) async fn open_assignment(
@@ -18,10 +19,10 @@ pub(crate) async fn open_assignment(
     active: ActiveContext,
     spec: &AssignmentSpec,
     launch: &AssignmentLaunch,
-    assignment_token: tokio_util::sync::CancellationToken,
+    turn: &Arc<WorkingTurn>,
 ) -> Result<OpenedAssignment, StartupFailure> {
-    let opening_projection = opening_projection(&active, spec, launch);
-    publish_opening(&active, &opening_projection, &spec.task).await;
+    let opening_projection = &turn.opening;
+    let assignment_token = &turn.cancellation;
     let mut native_resume_session_id = native_resume_target(spec, launch);
     let has_native_resume = native_resume_session_id.is_some();
     let mut recovery_context = if has_native_resume {
@@ -33,7 +34,7 @@ pub(crate) async fn open_assignment(
         &active,
         spec,
         launch,
-        &opening_projection,
+        opening_projection,
         &mut native_resume_session_id,
         &mut recovery_context,
     );
@@ -59,11 +60,11 @@ pub(crate) async fn open_assignment(
         }
     };
     let native_session_id = child.native_session_id().map(str::to_owned);
-    persist_native_session(&active, &opening_projection, native_session_id.as_deref()).await;
+    persist_native_session(&active, opening_projection, native_session_id.as_deref()).await;
     log_worker_spawned(
         &child,
         spec,
-        &opening_projection,
+        opening_projection,
         native_session_id.as_deref(),
         has_native_resume,
     );
@@ -76,7 +77,7 @@ pub(crate) async fn open_assignment(
     }
     publish_current_model(
         &active,
-        &opening_projection,
+        opening_projection,
         &child,
         native_session_id.as_deref(),
     )
@@ -85,6 +86,9 @@ pub(crate) async fn open_assignment(
         control: Arc::clone(&shared),
         assignment_handle: opening_projection.projection_id.clone(),
     });
+    if let Some(native) = child.native.as_mut() {
+        native.working_turn = Some(Arc::clone(turn));
+    }
     shared
         .set_assignment_state(
             &opening_projection.projection_id,
@@ -99,7 +103,7 @@ pub(crate) async fn open_assignment(
     })
 }
 
-fn opening_projection(
+pub(crate) fn opening_projection(
     active: &ActiveContext,
     spec: &AssignmentSpec,
     launch: &AssignmentLaunch,
@@ -128,7 +132,11 @@ fn opening_projection(
     }
 }
 
-async fn publish_opening(active: &ActiveContext, opening: &OpeningProjection, task: &str) {
+pub(crate) async fn publish_state(
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    state: serde_json::Value,
+) {
     let _ = publish(
         &active.sender,
         scoped_with_meta(
@@ -138,13 +146,15 @@ async fn publish_opening(active: &ActiveContext, opening: &OpeningProjection, ta
                 &opening.projection_id,
                 &opening.worker,
                 &opening.wire_cwd,
-                "running",
-                None,
+                state,
                 None,
             ),
         ),
     )
     .await;
+}
+
+pub(crate) async fn publish_task(active: &ActiveContext, opening: &OpeningProjection, task: &str) {
     let _ = publish(
         &active.sender,
         scoped_with_meta(
@@ -165,19 +175,21 @@ async fn open_child_with_resume(
     recovery_context: &mut Option<String>,
 ) -> anyhow::Result<ChildSession> {
     loop {
-        let opened = ChildSession::open(crate::orchestration::child::ChildOpenRequest {
-            config: &active.config,
-            harness_id: &opening.harness,
-            model_id: launch.model_id.as_deref(),
-            effort: launch.effort.as_deref(),
-            projection_id: opening.projection_id.clone(),
-            tier: opening.tier,
-            worker_name: opening.worker.clone(),
-            spawn_seq: spec.spawn_seq,
-            parent_scope: active.scope.clone(),
-            native_resume_session_id: native_resume_session_id.as_deref(),
-            recovery_context: recovery_context.as_deref(),
-        })
+        let opened = Box::pin(ChildSession::open(
+            crate::orchestration::child::ChildOpenRequest {
+                config: &active.config,
+                harness_id: &opening.harness,
+                model_id: launch.model_id.as_deref(),
+                effort: launch.effort.as_deref(),
+                projection_id: opening.projection_id.clone(),
+                tier: opening.tier,
+                worker_name: opening.worker.clone(),
+                spawn_seq: spec.spawn_seq,
+                parent_scope: active.scope.clone(),
+                native_resume_session_id: native_resume_session_id.as_deref(),
+                recovery_context: recovery_context.as_deref(),
+            },
+        ))
         .await;
         match opened {
             Err(error) if native_resume_session_id.is_some() => {

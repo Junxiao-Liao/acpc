@@ -7,9 +7,9 @@ use ratatui::widgets::{Paragraph, Wrap};
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use crate::strings::{app, tiers};
+use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
-use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget};
+use crate::tui_app::overlay_state::ModelPickerState;
 use crate::tui_app::render::spinner_frame;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -81,7 +81,7 @@ pub(super) fn render_model_picker_dock(
         );
     }
     let hint = loading_label.map_or_else(
-        || footer_hint_span(picker),
+        || Span::styled(t!(tiers::PICKER_FOOTER_SELECT), text_muted_style()),
         |label| {
             Span::styled(
                 format!(" {label} "),
@@ -125,25 +125,23 @@ fn render_search_row(
         query_width,
         row_focus_bg(),
     ));
-    let count_badge = if result.matches.len() < result.total_available {
+    let count = if result.matches.len() < result.total_available {
         t!(
             tiers::PICKER_SHOWING,
             shown = result.matches.len(),
             total = result.total_available
         )
+        .into_owned()
     } else {
-        t!(tiers::PICKER_TOTAL, total = result.total_available)
+        String::new()
     };
-    let used = spans_width(&spans) + count_badge.width();
+    let used = spans_width(&spans) + count.width();
     if used < area.width as usize {
         spans.push(Span::styled(
             " ".repeat(area.width as usize - used),
             row_style,
         ));
-        spans.push(Span::styled(
-            count_badge.into_owned(),
-            text_muted_style().bg(row_focus_bg()),
-        ));
+        spans.push(Span::styled(count, text_muted_style().bg(row_focus_bg())));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
     let cursor_x = area
@@ -156,10 +154,6 @@ fn render_search_row(
 
 fn spans_width(spans: &[Span<'_>]) -> usize {
     spans.iter().map(|span| span.content.as_ref().width()).sum()
-}
-
-fn saves_harness_default(picker: &ModelPickerState) -> bool {
-    matches!(picker.target, ModelPickerTarget::HarnessDefault { .. })
 }
 
 fn render_effort_row(
@@ -186,17 +180,12 @@ fn render_effort_row(
         .effort_options
         .get(picker.effort_selected.min(last_option))
         .map_or_default(|choice| choice.name.clone());
-    let hint = if saves_harness_default(picker) {
-        t!(tiers::PICKER_EFFORT_HINT_SAVE)
-    } else {
-        t!(tiers::PICKER_EFFORT_HINT)
-    };
     let selected_style = accent_style().add_modifier(Modifier::BOLD);
     let spans = vec![
         Span::styled(t!(tiers::PICKER_EFFORT_LABEL), text_muted_style()),
         Span::styled("● ", selected_style),
         Span::styled(selected_name, selected_style),
-        Span::styled(hint, faint),
+        Span::styled(t!(tiers::PICKER_EFFORT_HINT), faint),
     ];
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
@@ -205,13 +194,10 @@ fn empty_list_message(picker: &ModelPickerState, loading_label: Option<&str>) ->
     if let Some(label) = loading_label {
         return format!("  {label}");
     }
-    let query = picker.query.value().trim();
-    if !picker.models.is_empty() {
-        t!(tiers::PICKER_NO_MATCH, query = query).into_owned()
-    } else if picker.query.is_empty() {
+    if picker.query.is_empty() {
         t!(tiers::PICKER_NO_MODELS).into_owned()
     } else {
-        t!(tiers::PICKER_USE_CUSTOM, id = query).into_owned()
+        t!(tiers::PICKER_NO_MATCH, query = picker.query.value().trim()).into_owned()
     }
 }
 
@@ -268,10 +254,14 @@ fn model_row(
     } else {
         (model.name.clone(), text_muted_color())
     };
-    let right = match &model.description {
-        Some(description) if !description.is_empty() => format!("{} · {description}", model.id),
-        _ => model.id.clone(),
-    };
+    let id = Some(&model.id).filter(|id| **id != model.name);
+    let right = id
+        .into_iter()
+        .chain(&model.description)
+        .filter(|part| !part.is_empty())
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(" · ");
     full_row(
         selected,
         width,
@@ -282,15 +272,6 @@ fn model_row(
     )
 }
 
-fn footer_hint_span(picker: &ModelPickerState) -> Span<'static> {
-    let hint = if saves_harness_default(picker) {
-        t!(tiers::PICKER_FOOTER_SAVE)
-    } else {
-        t!(tiers::PICKER_FOOTER_SELECT)
-    };
-    Span::styled(hint, text_muted_style())
-}
-
 fn render_footer(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -298,23 +279,18 @@ fn render_footer(
     hint: Span<'static>,
     hit_map: &mut HitMap,
 ) {
-    let probing = matches!(
+    let is_loading = matches!(
         state.pending_op_kind(),
         Some(PendingOpKind::ProbingHarness(_))
     );
-    let probe_label = if probing {
-        t!(app::PROBING, spin = spinner_frame(state))
-    } else {
-        t!(app::PROBE)
-    };
-    let probe_button = button_span(probe_label.as_ref(), false, accent_color());
-    let button_width = probe_button.content.as_ref().width() as u16;
+    let button = button_span(t!(tiers::PROBE_MODELS).as_ref(), false, accent_color());
+    let button_width = button.content.as_ref().width() as u16;
     let button_x = area.x + area.width.saturating_sub(button_width + 1);
     let hint_end = area.x as usize + hint.content.as_ref().width();
     let mut spans = vec![hint];
-    if hint_end + 2 < button_x as usize {
+    if !is_loading && hint_end + 2 < button_x as usize {
         spans.push(Span::raw(" ".repeat(button_x as usize - hint_end)));
-        spans.push(probe_button);
+        spans.push(button);
         hit_map.push_target(
             Rect::new(button_x, area.y, button_width, 1),
             HitTarget::PickerAction("probe"),

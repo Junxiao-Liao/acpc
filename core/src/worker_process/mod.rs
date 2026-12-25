@@ -20,6 +20,10 @@ pub async fn run_if_requested(arguments: &[String]) -> Option<anyhow::Result<()>
     }
 }
 
+pub(crate) fn is_worker_operation(arguments: &[String]) -> bool {
+    shell_command::is_valid(arguments)
+}
+
 fn initialize_diagnostics() {
     if let Ok(token) = std::env::var("ACPC_SUBAGENT_TOKEN") {
         crate::diagnostics::register_secret(token);

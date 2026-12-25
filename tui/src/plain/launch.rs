@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use crate::cli::terminal_output::write_stderr_line;
 use crate::launch_session::{self, LaunchInput};
-use crate::orchestration_output::PlainWorkerTracker;
 use crate::strings::cli;
 use crate::terminal;
 use crate::terminal_session::TerminalSessionContext;
@@ -61,7 +60,6 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
         orchestration,
         bridge_host: launch.bridge_host,
         bridge_token: launch.bridge_token,
-        workers: PlainWorkerTracker,
         detail_full: Default::default(),
         headless_posture: launch.headless_posture,
     };
@@ -81,14 +79,9 @@ fn check_worker_harnesses_and_warn(
     registry: &Registry,
     active: &ActiveOrchestration,
 ) -> anyhow::Result<()> {
-    registry.harness(&active.worker)?;
-    if let Some(middle_id) = active.middle.as_deref() {
-        registry.harness(middle_id)?;
-    }
+    let active = active.with_registered_harnesses(registry)?;
     write_stderr_line(t!(cli::AUTOMATED_WORKERS_TERMS_WARNING));
-    if let Some(warning) =
-        consumer_subscription_warning(registry, active.middle.as_deref(), &active.worker)
-    {
+    if let Some(warning) = consumer_subscription_warning(registry, &active) {
         write_stderr_line(warning);
     }
     Ok(())

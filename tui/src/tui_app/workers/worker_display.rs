@@ -1,4 +1,5 @@
-use ratatui::style::{Modifier, Style};
+use acpc_core::TierCandidate;
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
@@ -14,16 +15,26 @@ use crate::tui_app::theme::{
     tool_color, warn_color,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail, worker_tree_keys,
+    WorkerKey, WorkerNode, first_nonempty_line, worker_error_detail, worker_tree_keys,
 };
+use crate::worker_status::WorkerStatus;
 
-pub(crate) fn worker_status_color(status: WorkerStatus) -> ratatui::style::Color {
+fn worker_status_color(status: WorkerStatus) -> Color {
     match status {
         WorkerStatus::Running => tool_color(),
-        WorkerStatus::Waiting => text_muted_color(),
+        WorkerStatus::Queued | WorkerStatus::Waiting | WorkerStatus::Cancelled => {
+            text_muted_color()
+        }
         WorkerStatus::Done => ok_color(),
         WorkerStatus::Failed => err_color(),
-        WorkerStatus::Cancelled => warn_color(),
+    }
+}
+
+pub(crate) fn worker_mark(state: &TuiState, node: &WorkerNode) -> (&'static str, Color) {
+    if worker_needs_approval(state, node) {
+        ("!", warn_color())
+    } else {
+        (node.status.glyph(), worker_status_color(node.status))
     }
 }
 
@@ -52,19 +63,36 @@ pub(crate) fn active_actor_label(state: &TuiState) -> Option<String> {
     }
 }
 
-pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
-    let configured = state.session.orchestration.as_ref();
+fn sole_configured_candidate<'a>(
+    node: &WorkerNode,
+    state: &'a TuiState,
+) -> Option<&'a TierCandidate> {
+    let active = state.session.orchestration.as_ref()?;
+    let candidates = match node.tier.as_str() {
+        "middle" => &active.middle,
+        _ => &active.worker,
+    };
+    match candidates.as_slice() {
+        [sole] => Some(sole),
+        _ => None,
+    }
+}
+
+fn worker_composition(node: &WorkerNode, state: &TuiState) -> (Option<String>, Option<String>) {
+    let configured = sole_configured_candidate(node, state);
     let harness = node
         .harness_id
         .clone()
-        .or_else(|| match node.tier.as_str() {
-            "middle" => configured.and_then(|active| active.middle.clone()),
-            _ => configured.map(|active| active.worker.clone()),
-        });
-    let model = node.model_id.clone().or_else(|| match node.tier.as_str() {
-        "middle" => configured.and_then(|active| active.middle_model.clone()),
-        _ => configured.and_then(|active| active.worker_model.clone()),
-    });
+        .or_else(|| configured.map(|candidate| candidate.harness_id.clone()));
+    let model = node
+        .model_id
+        .clone()
+        .or_else(|| configured.and_then(|candidate| candidate.model_id.clone()));
+    (harness, model)
+}
+
+pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
+    let (harness, model) = worker_composition(node, state);
     match (harness.as_deref(), model.as_deref()) {
         (Some(h), Some(m)) if !h.is_empty() && !m.is_empty() => format!("{h}/{m}"),
         (Some(h), _) if !h.is_empty() => h.to_owned(),
@@ -74,18 +102,7 @@ pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String 
 }
 
 pub(crate) fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
-    let configured = state.session.orchestration.as_ref();
-    let harness = node
-        .harness_id
-        .clone()
-        .or_else(|| match node.tier.as_str() {
-            "middle" => configured.and_then(|active| active.middle.clone()),
-            _ => configured.map(|active| active.worker.clone()),
-        });
-    let model = node.model_id.clone().or_else(|| match node.tier.as_str() {
-        "middle" => configured.and_then(|active| active.middle_model.clone()),
-        _ => configured.and_then(|active| active.worker_model.clone()),
-    });
+    let (harness, model) = worker_composition(node, state);
     let mut segments = Vec::new();
     if let Some(harness) = harness.filter(|value| !value.is_empty()) {
         segments.push(harness);
@@ -129,9 +146,8 @@ pub(crate) fn worker_anchor_lines(
             None,
         )];
     };
-    let glyph_style = Style::default()
-        .fg(worker_status_color(node.status))
-        .add_modifier(Modifier::BOLD);
+    let (glyph, color) = worker_mark(state, node);
+    let glyph_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
     let summary_width = width.saturating_sub(4).max(8);
     let summary = worker_anchor_summary(state, node, summary_width);
     let mut lines: Vec<RenderedLine> = wrap_words(&summary, summary_width)
@@ -139,7 +155,7 @@ pub(crate) fn worker_anchor_lines(
         .enumerate()
         .map(|(index, row)| {
             let gutter = if index == 0 {
-                format!("  {} ", node.status.glyph())
+                format!("  {glyph} ")
             } else {
                 "    ".to_owned()
             };
@@ -162,7 +178,14 @@ pub(crate) fn worker_anchor_lines(
             RenderedLine::plain(
                 Line::from(vec![
                     Span::styled("    ↳ ", Style::default().fg(text_faint_color())),
-                    Span::styled(detail.clone(), accent_style()),
+                    Span::styled(
+                        detail.clone(),
+                        if worker_needs_approval(state, node) {
+                            glyph_style
+                        } else {
+                            accent_style()
+                        },
+                    ),
                 ]),
                 detail,
                 6,
@@ -207,7 +230,9 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
             first_nonempty_line(&node.task),
             worker_actor_label(node, state),
         ]),
-        None => node.latest_activity_label(),
+        None => Some(node.latest_activity_label())
+            .filter(|activity| *activity != first_nonempty_line(&node.task))
+            .unwrap_or_default(),
     }
 }
 
@@ -229,7 +254,7 @@ fn tool_count_label(count: usize) -> String {
     }
 }
 
-fn join_nonempty(parts: Vec<String>) -> String {
+pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
     parts
         .into_iter()
         .filter(|part| !part.is_empty())
@@ -256,7 +281,7 @@ pub(crate) fn compact_label(text: &str, width: usize) -> String {
 
 impl TuiState {
     pub(crate) fn workers_pane_visible(&self) -> bool {
-        self.session.orchestration.is_some()
+        self.session.orchestration.is_some() && !self.streaming.workers.is_empty()
     }
 
     pub(crate) fn focus_workers_badge(&mut self) {
@@ -303,16 +328,34 @@ impl TuiState {
             .map(WorkerNode::key)
     }
 
-    pub(crate) fn worker_tree_keys(&self) -> Vec<WorkerKey> {
-        let root = self
-            .session
+    pub(crate) fn workers_in_start_order(&self) -> Vec<WorkerKey> {
+        worker_tree_keys(&self.streaming.workers, &self.root_scope(), |_| 0)
+    }
+
+    pub(crate) fn workers_by_urgency(&self) -> Vec<WorkerKey> {
+        worker_tree_keys(
+            &self.streaming.workers,
+            &self.root_scope(),
+            |node| match node.status {
+                _ if worker_needs_approval(self, node) => 0,
+                WorkerStatus::Running => 1,
+                WorkerStatus::Queued => 2,
+                WorkerStatus::Waiting => 3,
+                WorkerStatus::Failed => 4,
+                WorkerStatus::Cancelled => 5,
+                WorkerStatus::Done => 6,
+            },
+        )
+    }
+
+    fn root_scope(&self) -> String {
+        self.session
             .logical_session_id
-            .map_or_default(|id| id.to_string());
-        worker_tree_keys(&self.streaming.workers, &root)
+            .map_or_default(|id| id.to_string())
     }
 
     pub(crate) fn move_worker_selection(&mut self, delta: isize) {
-        let keys = self.worker_tree_keys();
+        let keys = self.workers_by_urgency();
         if keys.is_empty() {
             self.streaming.worker_selected = None;
             return;
@@ -333,7 +376,7 @@ impl TuiState {
     }
 
     pub(crate) fn selected_worker_key(&mut self) -> Option<WorkerKey> {
-        let keys = self.worker_tree_keys();
+        let keys = self.workers_by_urgency();
         if keys.is_empty() {
             self.streaming.worker_selected = None;
             return None;

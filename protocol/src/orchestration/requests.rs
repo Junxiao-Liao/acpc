@@ -7,6 +7,24 @@ pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
 pub const DELEGATION_BATCH_LIMIT: usize = 8;
 pub const DELEGATION_ACTION_LIMIT: usize = 8;
 pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
+const CANDIDATE_NAME_LIMIT_BYTES: usize = 512;
+const ASSIGNMENT_KEYS: [&str; 6] = [
+    "label",
+    "task",
+    "candidate",
+    "resume_handle",
+    "timeout_secs",
+    "native_resume",
+];
+const DELEGATE_KEYS: [&str; 7] = [
+    "label",
+    "task",
+    "tasks",
+    "candidate",
+    "resume_handle",
+    "timeout_secs",
+    "native_resume",
+];
 const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
 const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
 
@@ -17,6 +35,8 @@ pub struct DelegatedTask {
     pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -114,37 +134,54 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
 
 fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
     let object = operation_object(operation, value)?;
-    reject_unknown_keys(
-        object,
-        &[
-            "label",
-            "task",
-            "tasks",
-            "resume_handle",
-            "timeout_secs",
-            "native_resume",
-        ],
-        operation,
-    )?;
-    let label = optional_string(object, operation, "label")?;
-    let task = optional_string(object, operation, "task")?;
-    let resume_handle = optional_string(object, operation, "resume_handle")?;
-    let timeout_secs = optional_u64(object, operation, "timeout_secs")?;
-    let native_resume_value = optional_bool(object, operation, "native_resume")?;
-    let tasks = optional_task_array(object, operation)?;
-    if tasks.is_some() && native_resume_value.is_some() {
-        return Err("single-assignment keys are only valid without 'tasks'".to_owned());
+    reject_unknown_keys(object, &DELEGATE_KEYS, operation)?;
+    let tasks = match object.get("tasks") {
+        None => vec![parse_assignment(object, operation)?],
+        Some(_) if object.len() > 1 => {
+            return Err("single-assignment keys are only valid without 'tasks'".to_owned());
+        }
+        Some(tasks) => parse_batch(tasks, operation)?,
+    };
+    Ok(DelegationOperation::Delegate { tasks })
+}
+
+fn parse_batch(tasks: &Value, operation: &str) -> Result<Vec<DelegatedTask>, String> {
+    let items = tasks
+        .as_array()
+        .ok_or_else(|| format!("{operation} key 'tasks' must be a non-empty array"))?;
+    if items.is_empty() {
+        return Err(DELEGATION_SHAPE_ERROR.to_owned());
     }
-    let native_resume = native_resume_value.unwrap_or(false);
-    delegated_tasks(
-        label,
-        task,
-        resume_handle,
-        timeout_secs,
-        native_resume,
-        tasks,
-    )
-    .map(|tasks| DelegationOperation::Delegate { tasks })
+    if items.len() > DELEGATION_BATCH_LIMIT {
+        return Err(format!(
+            "tasks array must contain at most {DELEGATION_BATCH_LIMIT} assignments (got {}); split into smaller batches",
+            items.len()
+        ));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let object = item
+                .as_object()
+                .ok_or_else(|| format!("{operation} key 'tasks[{index}]' must be an object"))?;
+            reject_unknown_keys(object, &ASSIGNMENT_KEYS, operation)?;
+            parse_assignment(object, operation)
+        })
+        .collect()
+}
+
+fn parse_assignment(object: &Map<String, Value>, operation: &str) -> Result<DelegatedTask, String> {
+    let assignment = DelegatedTask {
+        label: optional_string(object, operation, "label")?,
+        task: optional_string(object, operation, "task")?,
+        candidate: optional_string(object, operation, "candidate")?,
+        resume_handle: optional_string(object, operation, "resume_handle")?,
+        timeout_secs: optional_u64(object, operation, "timeout_secs")?,
+        native_resume: optional_bool(object, operation, "native_resume")?.unwrap_or(false),
+    };
+    validate_delegated_task(&assignment)?;
+    Ok(assignment)
 }
 
 fn parse_review(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
@@ -209,56 +246,17 @@ fn parse_cancel(operation: &str, value: &Value) -> Result<DelegationOperation, S
     Ok(DelegationOperation::Cancel { handle })
 }
 
-fn delegated_tasks(
-    label: Option<String>,
-    task: Option<String>,
-    resume_handle: Option<String>,
-    timeout_secs: Option<u64>,
-    native_resume: bool,
-    tasks: Option<Vec<DelegatedTask>>,
-) -> Result<Vec<DelegatedTask>, String> {
-    match tasks {
-        Some(tasks) => {
-            if label.is_some()
-                || task.is_some()
-                || resume_handle.is_some()
-                || timeout_secs.is_some()
-                || native_resume
-            {
-                return Err("single-assignment keys are only valid without 'tasks'".to_owned());
-            }
-            if tasks.is_empty() {
-                return Err(DELEGATION_SHAPE_ERROR.to_owned());
-            }
-            if tasks.len() > DELEGATION_BATCH_LIMIT {
-                return Err(format!(
-                    "tasks array must contain at most {DELEGATION_BATCH_LIMIT} assignments (got {}); split into smaller batches",
-                    tasks.len()
-                ));
-            }
-            for item in &tasks {
-                validate_delegated_task(item)?;
-            }
-            Ok(tasks)
-        }
-        None => {
-            let item = DelegatedTask {
-                label,
-                task,
-                resume_handle,
-                timeout_secs,
-                native_resume,
-            };
-            validate_delegated_task(&item)?;
-            Ok(vec![item])
-        }
-    }
-}
-
 fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
     validate_label(item.label.as_deref())?;
     if let Some(task) = item.task.as_deref() {
         validate_task_text(task)?;
+    }
+    if let Some(candidate) = item.candidate.as_deref()
+        && !valid_text(candidate, CANDIDATE_NAME_LIMIT_BYTES)
+    {
+        return Err(format!(
+            "candidate must be non-empty text of at most {CANDIDATE_NAME_LIMIT_BYTES} bytes without control characters"
+        ));
     }
     if item.task.is_none() && item.resume_handle.is_none() {
         return Err(DELEGATION_SHAPE_ERROR.to_owned());
@@ -392,51 +390,12 @@ fn required_string(
     }
 }
 
-fn optional_task_array(
-    object: &Map<String, Value>,
-    operation: &str,
-) -> Result<Option<Vec<DelegatedTask>>, String> {
-    let Some(value) = object.get("tasks") else {
-        return Ok(None);
-    };
-    let items = value
-        .as_array()
-        .ok_or_else(|| format!("{operation} key 'tasks' must be a non-empty array"))?;
-    let mut tasks = Vec::with_capacity(items.len());
-    for (index, item) in items.iter().enumerate() {
-        let item_object = item
-            .as_object()
-            .ok_or_else(|| format!("{operation} key 'tasks[{index}]' must be an object"))?;
-        reject_unknown_keys(
-            item_object,
-            &[
-                "label",
-                "task",
-                "resume_handle",
-                "timeout_secs",
-                "native_resume",
-            ],
-            operation,
-        )?;
-        let label = optional_string(item_object, operation, "label")?;
-        let task = optional_string(item_object, operation, "task")?;
-        let resume_handle = optional_string(item_object, operation, "resume_handle")?;
-        let timeout_secs = optional_u64(item_object, operation, "timeout_secs")?;
-        let native_resume =
-            optional_bool(item_object, operation, "native_resume")?.unwrap_or(false);
-        tasks.push(DelegatedTask {
-            label,
-            task,
-            resume_handle,
-            timeout_secs,
-            native_resume,
-        });
-    }
-    Ok(Some(tasks))
+fn valid_identifier(value: &str) -> bool {
+    valid_text(value, 128)
 }
 
-fn valid_identifier(value: &str) -> bool {
-    !value.trim().is_empty() && value.len() <= 128 && !value.chars().any(char::is_control)
+fn valid_text(value: &str, limit_bytes: usize) -> bool {
+    !value.trim().is_empty() && value.len() <= limit_bytes && !value.chars().any(char::is_control)
 }
 
 fn bounded_operation(value: &str) -> String {

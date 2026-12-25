@@ -151,8 +151,8 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
         "/fusion alias did not use compact inline form: {row}"
     );
     pty.write(ENTER)?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
-    close_overlay_with_esc(&pty, TOPOLOGY).await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    close_overlay_with_esc(&pty, TIERS_SCREEN).await?;
 
     type_text(&pty, "/effort").await?;
     wait_slash_row(&pty, "/tiers", "/effort").await?;
@@ -161,8 +161,8 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
     type_text(&pty, "/model").await?;
     wait_slash_row(&pty, "/tiers", "/model").await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
-    close_overlay_with_esc(&pty, TOPOLOGY).await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    close_overlay_with_esc(&pty, TIERS_SCREEN).await?;
 
     assert_connect_aliases_stay_compact(&pty).await?;
     type_text(&pty, "/rewind").await?;

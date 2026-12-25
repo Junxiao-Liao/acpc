@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
-    JoinSnapshot, Mutex, Notify, OrchestrationTier, PreparedShim, ProjectionSender,
-    RuntimeOrchestration, SessionDelegation, StdMutex, SubagentControl, Uuid, Value, Version,
-    fallback_command, json, prepare_shim, start_http, start_listener,
+    JoinSnapshot, Mutex, Notify, PreparedShim, ProjectionSender, RuntimeOrchestration,
+    SessionDelegation, StdMutex, SubagentControl, Tier, Uuid, Value, Version, fallback_command,
+    json, prepare_shim, start_http, start_listener,
 };
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
 
@@ -26,6 +26,7 @@ impl SubagentControl {
                         policy_watcher_epoch: 0,
                     }),
                     state_changed: Notify::new(),
+                    candidates_to_choose_from: StdMutex::new(Vec::new()),
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
                 }),
@@ -67,14 +68,14 @@ impl SubagentControl {
     }
 
     pub(crate) async fn start_mcp_http(&self) -> anyhow::Result<String> {
-        let (endpoint, task) = start_http(self.shared()).await?;
+        let (url, task) = start_http(self.shared()).await?;
         let mut tasks = self
             .owner
             .tasks
             .lock()
             .map_err(|_| anyhow::anyhow!("subagent bridge state unavailable"))?;
         tasks.push(task);
-        Ok(endpoint.url)
+        Ok(url)
     }
 
     pub(crate) fn endpoint(&self) -> IpcEndpoint {
@@ -98,10 +99,11 @@ impl SubagentControl {
         &self,
         config: RuntimeOrchestration,
         scope: String,
-        tier: OrchestrationTier,
+        tier: Tier,
         sender: ProjectionSender,
     ) -> Uuid {
         let generation = Uuid::new_v4();
+        self.owner.shared.offer_candidates(&config.active, tier);
         let broker = sender.broker.clone();
         let mut state = self.owner.shared.state.lock().await;
         state.shutting_down = false;

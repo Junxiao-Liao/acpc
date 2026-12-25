@@ -1,19 +1,71 @@
+use std::iter;
+use std::ops::Range;
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 
-use crate::strings::tiers;
+use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::theme::{
-    accent_color, on_accent_color, surface_bg, text_color, text_muted_style, text_strong_style,
+    accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
+    warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{HitTarget, styled_field_row};
+use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
 
-const LABEL_WIDTH: usize = 14;
+pub(super) const LABEL_WIDTH: usize = 22;
+const GUTTER_WIDTH: usize = 2;
+const LABEL_COLUMN: usize = GUTTER_WIDTH + LABEL_WIDTH;
+const VALUE_COLUMN: usize = LABEL_COLUMN + 1;
+
+pub(super) enum FieldValue {
+    Set(String),
+    Fallback(String),
+}
+
+impl FieldValue {
+    pub(super) fn or_fallback(value: &str, fallback: impl Into<String>) -> Self {
+        if value.is_empty() {
+            Self::Fallback(fallback.into())
+        } else {
+            Self::Set(value.to_owned())
+        }
+    }
+
+    pub(super) fn text(self) -> String {
+        match self {
+            Self::Set(text) | Self::Fallback(text) => text,
+        }
+    }
+}
 
 pub(super) struct RowHit {
     pub line: usize,
+    pub columns: Option<Range<usize>>,
     pub target: HitTarget,
+}
+
+pub(super) struct ValuePart {
+    span: Span<'static>,
+    click_step: Option<isize>,
+}
+
+impl ValuePart {
+    pub(super) fn stepping(span: Span<'static>, delta: isize) -> Self {
+        Self {
+            span,
+            click_step: Some(delta),
+        }
+    }
+}
+
+impl From<Span<'static>> for ValuePart {
+    fn from(span: Span<'static>) -> Self {
+        Self {
+            span,
+            click_step: None,
+        }
+    }
 }
 
 pub(super) struct TiersRows<'a> {
@@ -36,7 +88,7 @@ impl<'a> TiersRows<'a> {
     }
 
     pub(super) fn is_focused(&self, row: TiersRow) -> bool {
-        self.screen.focused_row() == Some(row)
+        self.screen.focused == row
     }
 
     pub(super) fn push_blank(&mut self) {
@@ -54,115 +106,185 @@ impl<'a> TiersRows<'a> {
         );
     }
 
-    pub(super) fn push_note(&mut self, note: &str, style: Style) {
-        self.push_text(format!("{}{note}", value_indent()), style);
+    pub(super) fn push_warning(&mut self, warning: &str) {
+        let style = Style::default().fg(warn_color());
+        for row in wrap_words(warning, self.width.saturating_sub(VALUE_COLUMN).max(12)) {
+            self.push_text(
+                format!("{}{}", " ".repeat(VALUE_COLUMN), row.text.trim_end()),
+                style,
+            );
+        }
     }
 
-    pub(super) fn push_field(
+    pub(super) fn push_field(&mut self, row: TiersRow, label: &str, value: Vec<ValuePart>) {
+        self.push_parts(row, label, LABEL_WIDTH, value);
+    }
+
+    pub(super) fn push_text_field(&mut self, row: TiersRow, label: &str, value: &FieldValue) {
+        let focused = self.is_focused(row) && self.screen.dropdown.is_none();
+        let arrows = focused && self.screen.focus_has_steps();
+        let mut lines = self.value_lines(value, focused, arrows).into_iter();
+        self.push_field(row, label, lines.next().unwrap_or_default());
+        self.push_wrapped(row, lines);
+    }
+
+    pub(super) fn push_candidate(&mut self, row: TiersRow, intelligence: &str, summary: &str) {
+        let focused = self.is_focused(row);
+        let mut lines = self
+            .value_lines(&FieldValue::Set(summary.to_owned()), false, false)
+            .into_iter();
+        let stepper = value_parts(intelligence, value_style(focused, false), focused, focused);
+        let padding = " ".repeat(LABEL_WIDTH.saturating_sub(intelligence.width() + 3));
+        let parts = iter::once(Span::raw(" ").into())
+            .chain(stepper)
+            .chain(iter::once(Span::raw(padding).into()))
+            .chain(lines.next().unwrap_or_default())
+            .collect();
+        self.push_parts(row, "", 0, parts);
+        self.push_wrapped(row, lines);
+    }
+
+    fn value_lines(&self, value: &FieldValue, focused: bool, arrows: bool) -> Vec<Vec<ValuePart>> {
+        let (shown, is_set) = match value {
+            FieldValue::Set(text) => (text, true),
+            FieldValue::Fallback(text) => (text, false),
+        };
+        let texts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2));
+        let last = texts.len().saturating_sub(1);
+        let style = value_style(focused, is_set);
+        texts
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                value_parts(text, style, arrows && index == 0, arrows && index == last)
+            })
+            .collect()
+    }
+
+    fn push_wrapped(&mut self, row: TiersRow, lines: impl Iterator<Item = Vec<ValuePart>>) {
+        for parts in lines {
+            self.push_line(row, false, "", LABEL_WIDTH, parts);
+        }
+    }
+
+    fn push_parts(
         &mut self,
         row: TiersRow,
         label: &str,
-        value_spans: Vec<Span<'static>>,
-        focused_hint: &str,
+        label_width: usize,
+        parts: Vec<ValuePart>,
     ) {
         let focused = self.is_focused(row);
-        let line = styled_field_row(
-            focused,
-            self.width,
-            label,
-            LABEL_WIDTH,
-            value_spans,
-            if focused { focused_hint } else { "" },
-        );
-        self.push_row(row, line);
-    }
-
-    pub(super) fn push_model_field(&mut self, row: TiersRow, model: &str, fallback: String) {
-        self.push_text_field(
-            row,
-            t!(tiers::FIELD_MODEL).as_ref(),
-            model,
-            fallback,
-            t!(tiers::HINT_PICK).as_ref(),
-        );
-    }
-
-    pub(super) fn push_effort_field(&mut self, row: TiersRow, effort: &str, can_step: bool) {
-        let step_hint = t!(tiers::HINT_STEP);
-        self.push_text_field(
-            row,
-            t!(tiers::FIELD_EFFORT).as_ref(),
-            effort,
-            t!(tiers::EFFORT_DEFAULT).into_owned(),
-            if can_step { step_hint.as_ref() } else { "" },
-        );
-    }
-
-    pub(super) fn push_text_field(
-        &mut self,
-        row: TiersRow,
-        label: &str,
-        value: &str,
-        fallback: String,
-        focused_hint: &str,
-    ) {
-        let shown = if value.is_empty() {
-            fallback
-        } else {
-            value.to_owned()
-        };
-        let span = value_span(&shown, self.is_focused(row), !value.is_empty());
-        self.push_field(row, label, vec![span], focused_hint);
-    }
-
-    pub(super) fn push_button(&mut self, row: TiersRow, button: Span<'static>) {
-        self.push_row(row, indented_line(button));
-    }
-
-    pub(super) fn push_dropdown_option(&mut self, index: usize, option: Span<'static>) {
-        self.push_target(indented_line(option), HitTarget::TiersDropdownOption(index));
-    }
-
-    fn push_row(&mut self, row: TiersRow, line: Line<'static>) {
-        if self.is_focused(row) {
+        if focused {
             self.focused_line = self.lines.len();
         }
-        self.push_target(line, HitTarget::TiersRow(row));
+        self.push_line(row, focused, label, label_width, parts);
+    }
+
+    fn push_line(
+        &mut self,
+        row: TiersRow,
+        focused: bool,
+        label: &str,
+        label_width: usize,
+        parts: Vec<ValuePart>,
+    ) {
+        let line = self.lines.len();
+        let starts = parts
+            .iter()
+            .scan(GUTTER_WIDTH + label_width, |column, part| {
+                let start = *column;
+                *column += part.span.content.width();
+                Some(start..*column)
+            });
+        let steps: Vec<RowHit> = starts
+            .zip(&parts)
+            .filter_map(|(columns, part)| {
+                part.click_step.map(|delta| RowHit {
+                    line,
+                    columns: Some(columns),
+                    target: HitTarget::TiersStep(row, delta),
+                })
+            })
+            .collect();
+        let spans = parts.into_iter().map(|part| part.span).collect();
+        self.push_target(
+            styled_field_row(focused, self.width, label, label_width, spans, ""),
+            HitTarget::TiersRow(row),
+        );
+        self.hits.extend(steps);
+    }
+
+    pub(super) fn push_action(&mut self, row: TiersRow, label: &str, depth: usize) {
+        let focused = self.is_focused(row);
+        let button = button_span(label, focused, accent_color());
+        self.push_parts(row, "", 2 * depth - 1, vec![button.into()]);
+    }
+
+    pub(super) fn push_dropdown_option(
+        &mut self,
+        index: usize,
+        name: &str,
+        assigned: bool,
+        highlighted: bool,
+    ) {
+        let style = if highlighted {
+            self.focused_line = self.lines.len();
+            filled_style(accent_color())
+        } else {
+            Style::default().fg(text_color()).bg(surface_bg())
+        };
+        let markers = iter::once(if assigned { "● " } else { "  " }).chain(iter::repeat("  "));
+        let parts = wrap_name(name, self.width.saturating_sub(LABEL_COLUMN + 3));
+        for (marker, part) in markers.zip(parts) {
+            self.push_target(
+                indented_line(Span::styled(format!("{marker}{part} "), style)),
+                HitTarget::TiersDropdownOption(index),
+            );
+        }
     }
 
     fn push_target(&mut self, line: Line<'static>, target: HitTarget) {
         self.hits.push(RowHit {
             line: self.lines.len(),
+            columns: None,
             target,
         });
         self.lines.push(line);
     }
 }
 
-fn value_indent() -> String {
-    " ".repeat(LABEL_WIDTH + 2)
-}
-
 fn indented_line(span: Span<'static>) -> Line<'static> {
     Line::from(vec![
-        Span::styled(value_indent(), Style::default().bg(surface_bg())),
+        Span::styled(" ".repeat(LABEL_COLUMN), Style::default().bg(surface_bg())),
         span,
     ])
 }
 
-pub(super) fn value_span(text: &str, focused: bool, set: bool) -> Span<'static> {
-    let style = if focused {
-        Style::default()
-            .fg(on_accent_color())
-            .bg(accent_color())
-            .add_modifier(Modifier::BOLD)
-    } else if set {
+fn value_parts(text: &str, style: Style, left_arrow: bool, right_arrow: bool) -> Vec<ValuePart> {
+    let side = |shows_arrow: bool, arrow: &'static str, delta: isize| {
+        if shows_arrow {
+            ValuePart::stepping(Span::styled(arrow, style), delta)
+        } else {
+            Span::styled(" ", style).into()
+        }
+    };
+    vec![
+        side(left_arrow, "‹", -1),
+        Span::styled(text.to_owned(), style).into(),
+        side(right_arrow, "›", 1),
+    ]
+}
+
+fn value_style(focused: bool, is_set: bool) -> Style {
+    if focused {
+        filled_style(accent_color())
+    } else if is_set {
         Style::default()
             .fg(text_color())
             .bg(surface_bg())
             .add_modifier(Modifier::BOLD)
     } else {
         text_muted_style().bg(surface_bg())
-    };
-    Span::styled(format!(" {text} "), style)
+    }
 }

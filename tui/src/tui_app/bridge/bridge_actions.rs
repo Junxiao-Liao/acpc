@@ -98,8 +98,9 @@ async fn save_enabled_bridge(
     origin: &str,
     token: &str,
 ) -> Result<(), String> {
+    let origin = origin.to_owned();
     change_bridge_settings(store, |settings| {
-        settings.bridge_origin = Some(origin.to_owned());
+        settings.bridge_origin = Some(origin);
         settings.bridge_enabled = true;
     })
     .await?;
@@ -213,12 +214,15 @@ async fn load_bridge_settings(store: &LocalEventStore) -> Result<LocalSettings, 
 
 async fn change_bridge_settings(
     store: &LocalEventStore,
-    change: impl FnOnce(&mut LocalSettings),
+    change: impl FnOnce(&mut LocalSettings) + Send + 'static,
 ) -> Result<(), String> {
-    let mut settings = load_bridge_settings(store).await?;
-    change(&mut settings);
+    load_bridge_settings(store).await?;
     store
-        .save_settings(&settings)
+        .update_settings(|settings| {
+            change(settings);
+            Ok(())
+        })
         .await
+        .map(|_| ())
         .map_err(|error| t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned())
 }

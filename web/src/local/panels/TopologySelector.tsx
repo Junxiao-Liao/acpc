@@ -1,90 +1,105 @@
+import { useState } from 'react'
 import { STRINGS } from '../../strings'
-import type { DelegationPolicy, TierMode } from '../api'
+import type { DelegationPolicy, Harness, TierSetup } from '../api'
+import { withMode } from './tierSetup'
 
 type TopologySelectorProps = {
-  tierMode: TierMode
-  setTierMode: (mode: TierMode) => void
-  delegationPolicy: DelegationPolicy
-  setDelegationPolicy: (policy: DelegationPolicy) => void
-  delegationTimeoutSecs: string
-  setDelegationTimeoutSecs: (value: string) => void
-  includeSessionBrief: boolean
-  setIncludeSessionBrief: (value: boolean) => void
+  harnesses: Harness[]
+  setup: TierSetup
+  change: (update: (current: TierSetup) => TierSetup) => void
 }
 
-export function TopologySelector({
-  tierMode,
-  setTierMode,
-  delegationPolicy,
-  setDelegationPolicy,
-  delegationTimeoutSecs,
-  setDelegationTimeoutSecs,
-  includeSessionBrief,
-  setIncludeSessionBrief,
-}: TopologySelectorProps) {
+const MODES = [
+  ['solo', STRINGS.common.tiers.solo],
+  ['two_tier', STRINGS.common.tiers.two],
+  ['three_tier', STRINGS.common.tiers.three],
+] as const
+
+const POLICIES: ReadonlyArray<[DelegationPolicy, string]> = [
+  ['flexible', STRINGS.settings.tiers.delegationOptional],
+  ['coordinator', STRINGS.settings.tiers.delegationRequired],
+]
+
+function TaskTimeoutField({
+  seconds,
+  onChange,
+}: {
+  seconds: number
+  onChange: (seconds: number) => void
+}) {
+  const [text, setText] = useState(String(seconds))
   return (
-    <>
-      <fieldset className="secret-tools" aria-label={STRINGS.settings.fusion.tierMode}>
-        {(['solo', 'two_tier', 'three_tier'] as const).map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={tierMode === mode ? undefined : 'quiet-button'}
-            onClick={() => setTierMode(mode)}
-          >
-            {mode === 'solo'
-              ? STRINGS.common.tiers.solo
-              : mode === 'two_tier'
-                ? STRINGS.common.tiers.two
-                : STRINGS.common.tiers.three}
-          </button>
-        ))}
-      </fieldset>
-
-      <fieldset
-        className="delegation-policy-field"
-        aria-label={STRINGS.settings.fusion.delegationPolicy}
-      >
-        <span className="effort-label">{STRINGS.settings.fusion.delegationPolicy}</span>
-        <button
-          type="button"
-          className={delegationPolicy === 'flexible' ? undefined : 'quiet-button'}
-          aria-pressed={delegationPolicy === 'flexible'}
-          onClick={() => setDelegationPolicy('flexible')}
-        >
-          {STRINGS.settings.fusion.flexible}
-        </button>
-        <button
-          type="button"
-          className={delegationPolicy === 'coordinator' ? undefined : 'quiet-button'}
-          aria-pressed={delegationPolicy === 'coordinator'}
-          onClick={() => setDelegationPolicy('coordinator')}
-        >
-          {STRINGS.settings.fusion.coordinator}
-        </button>
-      </fieldset>
-      <p className="muted-block">{STRINGS.settings.fusion.delegationDescription}</p>
-
-      <label htmlFor="fusion-delegation-timeout">{STRINGS.settings.fusion.delegationTimeout}</label>
+    <label>
+      <span>{STRINGS.settings.tiers.taskTimeout}</span>
       <input
-        id="fusion-delegation-timeout"
         type="number"
         min="1"
         max="86400"
-        value={delegationTimeoutSecs}
-        onChange={(event) => setDelegationTimeoutSecs(event.currentTarget.value)}
+        required
+        value={text}
+        onChange={(event) => {
+          setText(event.currentTarget.value)
+          if (event.currentTarget.validity.valid) onChange(event.currentTarget.valueAsNumber)
+        }}
       />
-      <p className="muted-block">{STRINGS.settings.fusion.delegationTimeoutDescription}</p>
+    </label>
+  )
+}
 
-      <label>
-        <input
-          type="checkbox"
-          checked={includeSessionBrief}
-          onChange={(event) => setIncludeSessionBrief(event.currentTarget.checked)}
-        />{' '}
-        {STRINGS.settings.fusion.sessionBrief}
-      </label>
-      <p className="muted-block">{STRINGS.settings.fusion.sessionBriefDescription}</p>
+export function TopologySelector({ harnesses, setup, change }: TopologySelectorProps) {
+  return (
+    <>
+      <fieldset className="secret-tools" aria-label={STRINGS.settings.tiers.mode}>
+        {MODES.map(([mode, label]) => (
+          <button
+            key={mode}
+            type="button"
+            aria-pressed={setup.tier_mode === mode}
+            className={setup.tier_mode === mode ? undefined : 'quiet-button'}
+            onClick={() => change((current) => withMode(current, mode, harnesses))}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+      {setup.tier_mode !== 'solo' && (
+        <div className="tier-options">
+          <label>
+            <span>{STRINGS.settings.tiers.delegation}</span>
+            <select
+              value={setup.delegation_policy}
+              onChange={(event) => {
+                const policy = POLICIES.find(([value]) => value === event.currentTarget.value)?.[0]
+                if (policy !== undefined)
+                  change((current) => ({ ...current, delegation_policy: policy }))
+              }}
+            >
+              {POLICIES.map(([policy, label]) => (
+                <option key={policy} value={policy}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <TaskTimeoutField
+            seconds={setup.delegation_timeout_secs}
+            onChange={(seconds) =>
+              change((current) => ({ ...current, delegation_timeout_secs: seconds }))
+            }
+          />
+          <label className="inline-control">
+            <input
+              type="checkbox"
+              checked={setup.delegation_include_session_brief}
+              onChange={(event) => {
+                const include = event.currentTarget.checked
+                change((current) => ({ ...current, delegation_include_session_brief: include }))
+              }}
+            />
+            {STRINGS.settings.tiers.shareProgress}
+          </label>
+        </div>
+      )}
     </>
   )
 }

@@ -260,6 +260,7 @@ impl TuiState {
             return false;
         };
         op.cancel.cancel();
+        self.overlay.closed_tiers = None;
         self.return_queued_prompts();
         self.set_toast(
             t!(app::OP_CANCELLED, label = op.label).into_owned(),

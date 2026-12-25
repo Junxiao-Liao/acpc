@@ -7,14 +7,16 @@ use crate::tui_app::input::core::{
 };
 use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::render_approval::approval_choices;
-use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
 
 pub(super) fn handle_approval_key(
     state: &mut TuiState,
     key: KeyEvent,
     metrics: &RenderMetrics,
 ) -> Option<UiAction> {
-    if !state.composer.editor.is_empty() {
+    let is_typed = matches!(key.code, KeyCode::Char(_));
+    let moves_in_workers = state.streaming.workers_focus != WorkersFocus::None && !is_typed;
+    if moves_in_workers || !state.composer.editor.is_empty() {
         return None;
     }
     let card = state.overlay.pending_permissions.first().cloned()?;

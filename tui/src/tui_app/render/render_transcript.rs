@@ -47,7 +47,11 @@ pub(crate) fn render_body(
         metrics.workers_area = Some(right_area);
         render_workers(frame, right_area, state, &mut metrics.hit_map);
     } else if state.workers_pane_visible() && area.height >= 2 {
-        let strip_h = (area.height / 4).clamp(2, 5).min(area.height);
+        let rows = u16::try_from(state.streaming.workers.len()).unwrap_or(u16::MAX);
+        let strip_h = rows
+            .clamp(1, 3)
+            .saturating_add(2)
+            .min((area.height / 3).max(2));
         let transcript_h = area.height.saturating_sub(strip_h);
         let transcript_area = Rect::new(area.x, area.y, area.width, transcript_h);
         let rule_area = Rect::new(area.x, area.y + transcript_h, area.width, 1);

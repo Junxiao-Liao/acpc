@@ -1,8 +1,8 @@
 use super::support::*;
 
 pub async fn wait_main_probe_cycle(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, "Probing 'main'", 4).await?;
-    wait_screen_clear(pty, &["Probing 'main'", "Loading models"], 10).await
+    wait_screen(pty, "Loading models of 'main'", 4).await?;
+    wait_screen_clear(pty, &["Loading models"], 10).await
 }
 
 #[tokio::test]
@@ -13,12 +13,12 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, ROWS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
-    settle(600).await;
-    for _ in 0..4 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    focus_row_down(&pty, "default model", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Enter fold", 3).await?;
+    focus_row_down(&pty, "Model", 2).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Default Model for 'main'", 5).await?;
     wait_screen(&pty, "Beta Deep", 10).await?;

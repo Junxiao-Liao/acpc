@@ -1,4 +1,4 @@
-import { STRINGS } from '../../strings'
+import { joinParts, STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { formatCommandLine } from './harnessFormHelpers'
 
@@ -20,22 +20,16 @@ export function HarnessCard({
   removeHarness,
 }: HarnessCardProps) {
   return (
-    <li className="panel-header-row">
+    <li className="panel-header-row harness-row">
       <span>
         <strong>{item.id}</strong> <code>{formatCommandLine(item.command, item.args)}</code>{' '}
-        <span className="badge-inline">
-          {item.default_model
-            ? STRINGS.settings.harnesses.modelBadge(item.default_model)
-            : STRINGS.settings.harnesses.agentDefault}
+        <span className="muted-inline">
+          {joinParts([
+            item.default_model,
+            STRINGS.settings.harnesses.modelCount(item.models?.length ?? 0),
+            item.consumer_subscription && STRINGS.settings.harnesses.onConsumerSubscription,
+          ])}
         </span>
-        {item.models && item.models.length > 0 && (
-          <span className="muted-inline">
-            {STRINGS.settings.harnesses.modelCountSuffix(item.models.length)}
-          </span>
-        )}
-        {item.consumer_subscription && (
-          <span className="muted-inline">{STRINGS.settings.harnesses.consumerSub}</span>
-        )}
       </span>
       <span className="secret-tools">
         <button
@@ -45,8 +39,8 @@ export function HarnessCard({
           onClick={() => void probeConfigured(item)}
         >
           {busyAction === `probe:${item.id}`
-            ? STRINGS.settings.harnesses.probing
-            : STRINGS.settings.harnesses.testProbe}
+            ? STRINGS.settings.harnesses.testing
+            : STRINGS.settings.harnesses.test}
         </button>
         <button
           type="button"

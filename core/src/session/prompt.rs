@@ -7,6 +7,7 @@ use super::{
     cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc,
     own_session_update, parse_form, redacted_delegation_params, reject_agent_request, t, timeout,
 };
+use crate::orchestration::assignment::WorkingTurn;
 
 use super::turn::{
     AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
@@ -84,13 +85,23 @@ impl Session {
         }
         let mut pending_replies = FuturesUnordered::<PendingDecision>::new();
         let primary = async {
+            let note = self
+                .first_prompt_note
+                .filter(|_| !text.trim_start().starts_with('/'));
+            let content: Vec<Value> = std::iter::once(text)
+                .chain(note)
+                .map(|text| json!({"type":"text","text":text}))
+                .collect();
             let request_id = self
                 .peer
                 .start_request(
                     "session/prompt",
-                    json!({"sessionId":self.native_id,"prompt":[{"type":"text","text":text}]}),
+                    json!({"sessionId":self.native_id,"prompt":content}),
                 )
                 .await?;
+            if note.is_some() {
+                self.first_prompt_note = None;
+            }
             let immediate_steer_ack = !self.negotiated.capabilities.mid_turn_steer
                 && self.negotiated.capabilities.mid_turn_prompts;
             let steer_method = if self.negotiated.capabilities.mid_turn_steer {
@@ -278,8 +289,12 @@ impl Session {
                 {
                     ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                     ApprovalOpening::Pending { response } => {
+                        let turn = self
+                            .working_turn
+                            .as_ref()
+                            .map(WorkingTurn::wait_for_decision);
                         io.pending_replies
-                            .push(Box::pin(wait_for_decision(response)));
+                            .push(Box::pin(wait_for_decision(response, turn)));
                     }
                     ApprovalOpening::Ignored => {}
                 }
@@ -326,8 +341,12 @@ impl Session {
                 ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                 ApprovalOpening::Pending { response } => {
                     runtime.prompt_evidence = true;
+                    let turn = self
+                        .working_turn
+                        .as_ref()
+                        .map(WorkingTurn::wait_for_decision);
                     io.pending_replies
-                        .push(Box::pin(wait_for_decision(response)));
+                        .push(Box::pin(wait_for_decision(response, turn)));
                 }
                 ApprovalOpening::Ignored => {}
             }

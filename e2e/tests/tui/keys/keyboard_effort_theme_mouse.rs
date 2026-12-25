@@ -49,7 +49,7 @@ async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyh
         settle(150).await;
     }
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     let screen = wait_for_saved_effort(pty).await;
     let effort_row = lead_effort_row(&screen);
     assert!(
@@ -58,14 +58,14 @@ async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyh
             && !effort_row.contains("high"),
         "unbound Alt effort shortcuts changed the draft effort row {effort_row:?}; screen:\n{screen}"
     );
-    close_overlay_with_esc(pty, TOPOLOGY).await?;
+    close_overlay_with_esc(pty, TIERS_SCREEN).await?;
     Ok(())
 }
 
 async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     render_markdown_and_copy_transcript_row(pty).await?;
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     settle(500).await;
     pty.write(DOWN)?;
     settle(120).await;
@@ -118,7 +118,7 @@ async fn exercise_themes_and_connect_tabs(pty: &PtySessionHandle) -> anyhow::Res
 
 async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     settle(250).await;
     for _ in 0..12 {
         pty.write(UP)?;
@@ -127,8 +127,8 @@ async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()
     pty.write(RIGHT)?;
     settle(250).await;
     assert_screen(pty, "Delegation");
-    assert_screen(pty, "Flexible");
-    assert_screen(pty, "Coordinator");
+    assert_screen(pty, "Optional");
+    assert_screen(pty, "Required");
     assert_screen_absent(pty, "[Save]");
     assert_screen_absent(pty, "Discard unsaved changes?");
     pty.write(LEFT)?;
@@ -137,7 +137,7 @@ async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()
     wait_screen(pty, COMPOSER, 5).await?;
     assert_screen_absent(pty, "Discard unsaved changes?");
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     settle(400).await;
     assert!(
         !pty.screen_text()
@@ -146,7 +146,7 @@ async fn round_trip_topology_change(pty: &PtySessionHandle) -> anyhow::Result<()
         "round-tripped topology change left the worker tier visible:\n{}",
         pty.screen_text()
     );
-    close_overlay_with_esc(pty, TOPOLOGY).await?;
+    close_overlay_with_esc(pty, TIERS_SCREEN).await?;
 
     Ok(())
 }

@@ -1,4 +1,6 @@
 use std::collections::HashSet;
+use std::path::Path;
+use std::time::Duration;
 
 use acpc_protocol::native_sessions::{NativeSession, NativeSessionPage};
 use acpc_protocol::negotiation::{self, Capabilities, Negotiated, Version};
@@ -7,8 +9,10 @@ use anyhow::{anyhow, bail, ensure};
 use rust_i18n::t;
 use serde_json::{Value, json};
 
+use crate::native_delegation::{initialize, start_harness};
 use crate::orchestration::control::{SessionDelegation, delegation_bootstrap};
 use crate::peer::Peer;
+use crate::registry::Harness;
 use crate::session::Session;
 use crate::session_delegation::redacted_delegation_error;
 use crate::strings::native_connection::{
@@ -16,6 +20,9 @@ use crate::strings::native_connection::{
     INVALID_LIST, INVALID_LIST_ENTRY, LIST_LIMIT, LIST_UNSUPPORTED, MCP_UNSUPPORTED,
     MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
 };
+use crate::transport::WireTransport;
+
+const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
@@ -27,22 +34,19 @@ pub struct NativeConnection {
 }
 
 impl NativeConnection {
-    pub async fn open(peer: Peer) -> anyhow::Result<Self> {
-        Self::open_with_forms(peer, false).await
+    pub async fn launch(harness: &Harness, local_cwd: &Path, forms: bool) -> anyhow::Result<Self> {
+        let (peer, response) =
+            Box::pin(start_harness(harness, local_cwd, forms, INITIALIZE_TIMEOUT)).await?;
+        Self::negotiated(peer, &response, forms).await
     }
 
-    pub async fn open_with_forms(mut peer: Peer, forms: bool) -> anyhow::Result<Self> {
-        let initialize_response = match peer
-            .call("initialize", negotiation::initialize(forms))
-            .await
-        {
-            Ok(response) => response,
-            Err(error) => {
-                peer.shutdown().await;
-                return Err(error);
-            }
-        };
-        let negotiated = match negotiation::negotiate(&initialize_response) {
+    pub async fn open(transport: WireTransport, forms: bool) -> anyhow::Result<Self> {
+        let (peer, response) = Box::pin(initialize(transport, forms, INITIALIZE_TIMEOUT)).await?;
+        Self::negotiated(peer, &response, forms).await
+    }
+
+    async fn negotiated(peer: Peer, response: &Value, forms: bool) -> anyhow::Result<Self> {
+        let negotiated = match negotiation::negotiate(response) {
             Ok(negotiated) => negotiated,
             Err(error) => {
                 peer.shutdown().await;
@@ -164,16 +168,21 @@ impl NativeConnection {
         let bootstrap = delegation
             .as_ref()
             .map_or((None, Vec::new()), delegation_bootstrap);
-        let system_prompt = combine_system_prompt(handoff, bootstrap.0.as_deref());
-        if system_prompt.is_some() && !self.negotiated.capabilities.system_prompt {
+        let capabilities = self.negotiated.capabilities;
+        let instruction = self.peer.native_delegation().instruction(capabilities);
+        let system_prompt = combined_system_prompt([
+            bootstrap.0.as_deref(),
+            handoff,
+            instruction.filter(|_| capabilities.system_prompt),
+        ]);
+        if system_prompt.is_some() && !capabilities.system_prompt {
             self.shutdown().await;
             bail!(t!(HANDOFF_UNSUPPORTED).to_string());
         }
-        if !bootstrap.1.is_empty() && !self.negotiated.capabilities.supports_mcp() {
+        if !bootstrap.1.is_empty() && !capabilities.supports_mcp() {
             self.shutdown().await;
             bail!(t!(MCP_UNSUPPORTED).to_string());
         }
-        let capabilities = self.negotiated.capabilities;
         let Self {
             mut peer,
             negotiated,
@@ -192,6 +201,9 @@ impl NativeConnection {
         }
         if capabilities.additional_directories && !additional_dirs.is_empty() {
             params.insert("additionalDirectories".to_owned(), json!(additional_dirs));
+        }
+        if let Some(meta) = peer.native_delegation().session_meta(capabilities) {
+            params.insert("_meta".to_owned(), meta);
         }
         let params = Value::Object(params);
         let mut control_updates = Vec::new();
@@ -215,6 +227,9 @@ impl NativeConnection {
                         peer.bind_trace_session(&native_id);
                         let mut session = Session::new(peer, negotiated, native_id, forms)
                             .with_controls(&created)
+                            .with_first_prompt_note(
+                                instruction.filter(|_| !capabilities.system_prompt),
+                            )
                             .with_control_updates(&control_updates);
                         if let Some(delegation) = delegation {
                             session.attach_delegation(delegation);
@@ -268,6 +283,9 @@ impl NativeConnection {
                 json!({"mode":"append","content":[{"type":"text","text":system_prompt}]}),
             );
         }
+        if let Some(meta) = self.peer.native_delegation().session_meta(capabilities) {
+            params.insert("_meta".to_owned(), meta);
+        }
         Ok((method, Value::Object(params)))
     }
 
@@ -295,9 +313,15 @@ impl NativeConnection {
         let mcp_servers = delegation
             .as_ref()
             .map_or_default(|delegation| delegation.mcp_servers.clone());
-        let system_prompt = delegation
-            .as_ref()
-            .and_then(|delegation| delegation.system_prompt.clone());
+        let capabilities = self.negotiated.capabilities;
+        let instruction = self.peer.native_delegation().instruction(capabilities);
+        let system_prompt = combined_system_prompt([
+            delegation
+                .as_ref()
+                .and_then(|delegation| delegation.system_prompt.as_deref()),
+            None,
+            instruction.filter(|_| capabilities.system_prompt),
+        ]);
         let request = match self.attachment_request(
             wire_cwd,
             native_id,
@@ -365,6 +389,7 @@ impl NativeConnection {
                 peer.bind_trace_session(native_id);
                 let mut session = Session::new(peer, negotiated, native_id.to_owned(), forms)
                     .with_controls(&response)
+                    .with_first_prompt_note(instruction.filter(|_| !capabilities.system_prompt))
                     .with_control_updates(&control_updates);
                 if let Some(delegation) = delegation {
                     session.attach_delegation(delegation);
@@ -379,13 +404,9 @@ impl NativeConnection {
     }
 }
 
-fn combine_system_prompt(handoff: Option<&str>, bootstrap: Option<&str>) -> Option<String> {
-    match (handoff, bootstrap) {
-        (Some(handoff), Some(bootstrap)) => Some(format!("{bootstrap}\n\n{handoff}")),
-        (Some(handoff), None) => Some(handoff.to_owned()),
-        (None, Some(bootstrap)) => Some(bootstrap.to_owned()),
-        (None, None) => None,
-    }
+fn combined_system_prompt(parts: [Option<&str>; 3]) -> Option<String> {
+    let parts: Vec<&str> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
 fn control_update(method: &str, params: &Value) -> Option<Value> {

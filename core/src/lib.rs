@@ -31,6 +31,7 @@ pub mod worker_process;
 pub mod workspace_files;
 
 mod native_connection;
+pub mod native_delegation;
 
 pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
@@ -42,7 +43,7 @@ pub use harness_probe::{
 pub use live_session::LiveSession;
 pub use local_events::{
     EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
-    TierPreferenceValues,
+    StaleTierSetup, TierPreferenceValues,
 };
 pub use logical_resume::resume_logical_session;
 pub use model_effort::{
@@ -52,8 +53,9 @@ pub use model_effort::{
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{
-    ActiveOrchestration, DelegationPolicy, FusionProfile, HandoffPolicy, Harness, LocalSettings,
-    Registry, StorageSettings, TierMode, default_data_dir, validate_harness_id,
+    ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE, DelegationPolicy, FusionProfile,
+    HandoffPolicy, Harness, HarnessDefaults, LocalSettings, MAX_INTELLIGENCE, Registry,
+    StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir, validate_harness_id,
     validate_profile_name,
 };
 pub use session::Session;
@@ -61,4 +63,4 @@ pub use session_recovery::{
     LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
 };
 pub use tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, clear_placeholder_default_model};
-pub use transport::{connect, connect_process};
+pub use transport::connect_process;

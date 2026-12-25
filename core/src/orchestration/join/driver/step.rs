@@ -1,25 +1,29 @@
 use super::{
-    ActiveOrchestration, DelegationChannel, OrchestrationConfig, OrchestrationSession,
-    OrchestrationTier, PreparedRoot, RuntimeOrchestration, Session, SubagentControl, first_prompt,
-    role_prompt,
+    ActiveOrchestration, AgentSlots, DelegationChannel, OrchestrationConfig, OrchestrationSession,
+    PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
 
 impl OrchestrationSession {
     pub(super) async fn prepare_root(
         &mut self,
-        lead: &Session,
+        lead: &mut Session,
         config: OrchestrationConfig<'_>,
         text: &str,
         root_scope: &str,
     ) -> anyhow::Result<PreparedRoot> {
         let control = self.control_for(lead).await?;
         self.control = Some(control.clone());
-        let delegation_timeout_secs = config
-            .store
-            .load_settings()
-            .await
+        let slots = self
+            .slots
+            .get_or_insert_with(|| AgentSlots::start(config.store.clone()))
+            .clone();
+        let settings = config.store.load_settings().await.ok();
+        if let Some(settings) = &settings {
+            slots.set_limits(settings.concurrency_limits.clone());
+        }
+        let delegation_timeout_secs = settings
             .map_or_else(
-                |_| crate::registry::default_delegation_timeout_secs(),
+                crate::registry::default_delegation_timeout_secs,
                 |settings| settings.delegation_timeout_secs,
             )
             .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
@@ -32,8 +36,16 @@ impl OrchestrationSession {
             delegation_timeout_secs,
             approval_mode: config.approval_mode.map(str::to_owned),
             root_scope: root_scope.to_owned(),
+            slots,
         };
-        let (prompt, bootstrap_attempt) = self.root_prompt(lead, config.active, text)?;
+        if let Some(delegation) = lead.delegation.as_mut() {
+            delegation.delegation_policy = config.active.delegation_policy;
+        }
+        let new_instructions = self.new_instructions(lead, config.active)?;
+        let prompt = match new_instructions.as_deref() {
+            Some(instructions) => first_prompt(instructions, text)?,
+            None => text.to_owned(),
+        };
         let fallback_enabled = lead
             .delegation
             .as_ref()
@@ -43,7 +55,7 @@ impl OrchestrationSession {
             runtime,
             prompt,
             fallback_enabled,
-            bootstrap_attempt,
+            new_instructions,
         })
     }
 
@@ -65,31 +77,31 @@ impl OrchestrationSession {
             .clone())
     }
 
-    pub(super) fn root_prompt(
-        &mut self,
+    fn new_instructions(
+        &self,
         lead: &Session,
         active: &ActiveOrchestration,
-        text: &str,
-    ) -> anyhow::Result<(String, bool)> {
-        if self.root_bootstrapped {
-            return Ok((text.to_owned(), false));
+    ) -> anyhow::Result<Option<String>> {
+        let (instructions, told) = match lead.delegation.as_ref() {
+            Some(delegation) => (
+                delegation.current_instructions(active)?,
+                (!delegation.bootstrap_pending).then_some(&delegation.instructions),
+            ),
+            None => (
+                role_prompt(Tier::Lead, active, DelegationChannel::Fallback, "")?,
+                self.told_instructions.as_ref(),
+            ),
+        };
+        Ok((told != Some(&instructions)).then_some(instructions))
+    }
+
+    pub(super) fn remember_instructions(&mut self, lead: &mut Session, instructions: String) {
+        match lead.delegation.as_mut() {
+            Some(delegation) => {
+                delegation.instructions = instructions;
+                delegation.bootstrap_pending = false;
+            }
+            None => self.told_instructions = Some(instructions),
         }
-        self.root_bootstrapped = true;
-        let instructions = match lead.delegation.as_ref() {
-            Some(delegation) if delegation.bootstrap_pending => delegation.instructions.clone(),
-            Some(_) => String::new(),
-            None => role_prompt(
-                OrchestrationTier::Lead,
-                active,
-                DelegationChannel::Fallback,
-                "",
-            )?,
-        };
-        let prompt = if instructions.is_empty() {
-            text.to_owned()
-        } else {
-            first_prompt(&instructions, text)?
-        };
-        Ok((prompt, true))
     }
 }

@@ -139,7 +139,7 @@ pub(super) fn append_streaming(
         );
     }
     let mut ordered_sessions = Vec::new();
-    for key in state.worker_tree_keys() {
+    for key in state.workers_in_start_order() {
         if let Some(node) = state.streaming.workers.get(&key)
             && state
                 .streaming

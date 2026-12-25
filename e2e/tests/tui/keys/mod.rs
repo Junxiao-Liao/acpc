@@ -4,6 +4,7 @@ pub mod hover_highlight;
 pub mod keyboard_effort_theme_mouse;
 pub mod prompt_history_length;
 pub mod scroll_anchoring;
+pub mod selection_without_colors;
 pub mod setup_model_picker_per_model_effort;
 pub mod setup_split_mouse_selection;
 pub mod support;

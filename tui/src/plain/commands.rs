@@ -1,34 +1,58 @@
 use std::time::Duration;
 
 use acpc_core::harness_login::HarnessLoginAttempt;
-use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore, TierCandidate, TierPreferenceValues};
 use acpc_protocol::capabilities::HarnessLoginStatus;
+use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
 use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
 
-pub(super) fn split_tier_prefix(arg: &str) -> (Option<acpc_protocol::orchestration::Tier>, &str) {
+pub(super) fn split_tier_prefix(arg: &str) -> (Option<Tier>, &str) {
     let Some((first, rest)) = arg.split_once(char::is_whitespace) else {
         return (None, arg);
     };
-    match acpc_protocol::orchestration::Tier::parse(first) {
+    match Tier::parse(first) {
         Some(tier) => (Some(tier), rest.trim()),
         None => (None, arg),
     }
 }
 
+fn addressed_candidate(context: &TerminalSessionContext, tier: Tier) -> Option<TierCandidate> {
+    match context.sole_candidate(tier) {
+        Ok(Some(candidate)) => Some(candidate),
+        Ok(None) => {
+            write_stderr_line(t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
+            None
+        }
+        Err(error) => {
+            write_stderr_line(error);
+            None
+        }
+    }
+}
+
+pub(crate) fn with_saved_values(
+    candidate: TierCandidate,
+    saved: TierPreferenceValues,
+) -> TierCandidate {
+    candidate
+        .with_model(saved.model_id)
+        .with_effort(saved.effort)
+}
+
 pub(super) async fn handle_tier_model_command(
     store: &LocalEventStore,
-    context: &TerminalSessionContext,
-    tier: acpc_protocol::orchestration::Tier,
+    context: &mut TerminalSessionContext,
+    tier: Tier,
     arg: &str,
 ) {
-    let Some(harness_id) = context.tier_harness(tier) else {
-        write_stderr_line(t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
+    let Some(candidate) = addressed_candidate(context, tier) else {
         return;
     };
+    let harness_id = candidate.harness_id.clone();
     let model_id = arg.trim();
     if model_id.is_empty() {
         let saved = store
@@ -36,7 +60,7 @@ pub(super) async fn handle_tier_model_command(
             .await
             .ok()
             .and_then(|values| values.model_id);
-        match saved {
+        match candidate.model_id.or(saved) {
             Some(model) => write_stderr_line(t!(
                 cli::PLAIN_TIER_MODEL_CURRENT,
                 tier = tier.as_str(),
@@ -55,36 +79,40 @@ pub(super) async fn handle_tier_model_command(
         .set_tier_preferences(tier, &harness_id, Some(model_id), None, None)
         .await
     {
-        Ok(_) => write_stderr_line(t!(
-            cli::PLAIN_TIER_MODEL_SAVED,
-            tier = tier.as_str(),
-            model = model_id,
-            harness = harness_id
-        )),
+        Ok(saved) => {
+            context.adopt_candidate(tier, with_saved_values(candidate, saved));
+            write_stderr_line(t!(
+                cli::PLAIN_TIER_MODEL_SAVED,
+                tier = tier.as_str(),
+                model = model_id,
+                harness = harness_id
+            ));
+        }
         Err(error) => write_stderr_line(t!(cli::PLAIN_MODEL_SAVE_FAILED, error = error)),
     }
 }
 
 pub(super) async fn handle_tier_effort_command(
     store: &LocalEventStore,
-    context: &TerminalSessionContext,
-    tier: acpc_protocol::orchestration::Tier,
+    context: &mut TerminalSessionContext,
+    tier: Tier,
     arg: &str,
 ) {
-    let Some(harness_id) = context.tier_harness(tier) else {
-        write_stderr_line(t!(cli::PLAIN_TIER_NOT_ACTIVE, tier = tier.as_str()));
+    let Some(candidate) = addressed_candidate(context, tier) else {
         return;
     };
+    let harness_id = candidate.harness_id.clone();
     let level = arg.trim();
     if level.is_empty() {
         write_stderr_line(t!(cli::PLAIN_EFFORT_USAGE, tier = tier.as_str()));
         return;
     }
-    let model_id = store
+    let saved_model_id = store
         .get_tier_preferences(tier, &harness_id)
         .await
         .ok()
         .and_then(|values| values.model_id);
+    let model_id = candidate.model_id.clone().or(saved_model_id);
     let effort_model_id = model_id
         .clone()
         .unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
@@ -93,6 +121,8 @@ pub(super) async fn handle_tier_effort_command(
         .await
     {
         Ok(()) => {
+            let effort = Some(level.to_owned());
+            context.adopt_candidate(tier, candidate.with_effort(effort));
             if let Some(model) = model_id {
                 write_stderr_line(t!(
                     cli::PLAIN_TIER_EFFORT_SAVED,

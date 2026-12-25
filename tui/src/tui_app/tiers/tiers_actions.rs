@@ -11,6 +11,7 @@ use crate::tui_app::background::{
 };
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
+use crate::tui_app::tiers_state::TiersScreen;
 
 pub(crate) async fn spawn_picker_probe(
     store: &LocalEventStore,
@@ -61,11 +62,16 @@ pub(crate) fn open_tiers(
     bg_tx: &mpsc::UnboundedSender<BgResult>,
     state: &mut TuiState,
 ) {
-    let snapshot = state.session.cached_setup.clone().unwrap_or_default();
-    let mut screen =
-        crate::tui_app::tiers_state::TiersScreen::from_snapshot(snapshot, &state.session.harness);
+    let refused = state
+        .overlay
+        .closed_tiers
+        .take_if(|screen| screen.refused_draft.is_some());
+    let mut screen = refused.unwrap_or_else(|| {
+        let snapshot = state.session.cached_setup.clone().unwrap_or_default();
+        Box::new(TiersScreen::from_snapshot(snapshot, &state.session.harness))
+    });
     screen.loading = true;
-    state.overlay.overlay = Some(Overlay::Tiers(Box::new(screen)));
+    state.overlay.overlay = Some(Overlay::Tiers(screen));
     let op_id = if state.notifications.pending_op.is_none() {
         let (op_id, _) =
             state.start_pending_op(PendingOpKind::LoadingSetup, t!(tiers::LOADING_SETUP));

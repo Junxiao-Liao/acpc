@@ -1,5 +1,6 @@
 use std::io::{self, BufWriter, Stdout};
 use std::panic;
+use std::sync::LazyLock;
 
 use crossterm::cursor::Show;
 use crossterm::event::{
@@ -7,6 +8,7 @@ use crossterm::event::{
     EnableFocusChange, EnableMouseCapture, KeyboardEnhancementFlags, PopKeyboardEnhancementFlags,
     PushKeyboardEnhancementFlags,
 };
+use crossterm::style::force_color_output;
 use crossterm::terminal::{
     BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, LeaveAlternateScreen,
     disable_raw_mode, enable_raw_mode,
@@ -14,9 +16,14 @@ use crossterm::terminal::{
 use crossterm::{execute, queue};
 use ratatui::Terminal;
 use ratatui::backend::{Backend, CrosstermBackend};
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier};
 
 pub(crate) type AppTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
+
+static COLORS_UNWANTED: LazyLock<bool> =
+    LazyLock::new(|| std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()));
 
 pub(crate) struct TerminalGuard;
 
@@ -43,6 +50,9 @@ impl Drop for TerminalGuard {
 }
 
 pub(crate) fn create_terminal() -> anyhow::Result<AppTerminal> {
+    if *COLORS_UNWANTED {
+        force_color_output(true);
+    }
     let writer = BufWriter::with_capacity(64 * 1024, io::stdout());
     let backend = CrosstermBackend::new(writer);
     let mut terminal = Terminal::new(backend)?;
@@ -66,11 +76,28 @@ pub(crate) fn draw_synchronized(
     if force_full_redraw {
         terminal.resize(Rect::from(size))?;
     }
-    let draw_result = terminal.draw(draw_frame).map(|_| ());
+    let draw_result = terminal
+        .draw(|frame| {
+            draw_frame(frame);
+            if *COLORS_UNWANTED {
+                keep_only_text_attributes(frame.buffer_mut());
+            }
+        })
+        .map(|_| ());
     let _ = queue!(terminal.backend_mut(), EndSynchronizedUpdate);
     let flush_result = terminal.backend_mut().flush();
     draw_result?;
     flush_result
+}
+
+fn keep_only_text_attributes(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if cell.fg == Color::DarkGray {
+            cell.modifier.insert(Modifier::DIM);
+        }
+        cell.fg = Color::Reset;
+        cell.bg = Color::Reset;
+    }
 }
 
 fn restore_terminal() {

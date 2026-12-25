@@ -18,6 +18,7 @@ hex.workspace = true
 http-body-util.workspace = true
 ignore.workspace = true
 interprocess.workspace = true
+jsonc-parser.workspace = true
 process-wrap.workspace = true
 reqwest.workspace = true
 rust-i18n.workspace = true

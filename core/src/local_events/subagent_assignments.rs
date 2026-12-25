@@ -20,6 +20,8 @@ pub(crate) struct SubagentAssignmentRecord {
     pub worker_name: String,
     pub spawn_seq: u64,
     pub harness_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
     pub native_session_id: Option<String>,
     pub task_text: String,
     pub attempt: u64,
@@ -301,6 +303,8 @@ pub(crate) async fn upsert_assignment_record(
         .worker_name(record.worker_name.clone())
         .spawn_seq(i64::try_from(record.spawn_seq).unwrap_or(i64::MAX))
         .harness_id(record.harness_id.clone())
+        .model_id(record.model_id.clone())
+        .effort(record.effort.clone())
         .native_session_id(record.native_session_id.clone())
         .task_text(record.task_text.clone())
         .attempt(i64::try_from(record.attempt).unwrap_or(i64::MAX))
@@ -325,6 +329,8 @@ pub(crate) fn record_from_row(row: orm::SubagentAssignmentRow) -> SubagentAssign
         worker_name: row.worker_name,
         spawn_seq: u64::try_from(row.spawn_seq).unwrap_or(0),
         harness_id: row.harness_id,
+        model_id: row.model_id,
+        effort: row.effort,
         native_session_id: row.native_session_id,
         task_text: row.task_text,
         attempt: u64::try_from(row.attempt).unwrap_or(1).max(1),

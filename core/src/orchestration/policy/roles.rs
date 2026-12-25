@@ -1,32 +1,8 @@
+use acpc_protocol::orchestration::Tier;
+
+use super::candidates::choose_candidate_rule;
 use crate::prompts;
 use crate::registry::{ActiveOrchestration, DelegationPolicy};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OrchestrationTier {
-    Lead,
-    Middle,
-    Worker,
-}
-
-impl OrchestrationTier {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Lead => "lead",
-            Self::Middle => "middle",
-            Self::Worker => "worker",
-        }
-    }
-
-    pub fn label(self, worker: Option<&str>) -> String {
-        match (self, worker) {
-            (Self::Lead, _) => "Lead".to_owned(),
-            (Self::Middle, Some(worker)) => format!("Middle · {worker}"),
-            (Self::Middle, None) => "Middle".to_owned(),
-            (Self::Worker, Some(worker)) => format!("Worker · {worker}"),
-            (Self::Worker, None) => "Worker".to_owned(),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DelegationChannel {
@@ -36,28 +12,28 @@ pub(crate) enum DelegationChannel {
 }
 
 pub(crate) fn role_prompt(
-    tier: OrchestrationTier,
+    tier: Tier,
     active: &ActiveOrchestration,
     channel: DelegationChannel,
     command: &str,
 ) -> anyhow::Result<String> {
     let (source, template) = match (tier, active.delegation_policy) {
-        (OrchestrationTier::Worker, _) => ("delegation/worker.md", prompts::WORKER),
-        (OrchestrationTier::Middle, DelegationPolicy::Coordinator) => (
+        (Tier::Worker, _) => ("delegation/worker.md", prompts::WORKER),
+        (Tier::Middle, DelegationPolicy::Coordinator) => (
             "delegation/middle_coordinator.md",
             prompts::MIDDLE_COORDINATOR,
         ),
-        (OrchestrationTier::Middle, DelegationPolicy::Flexible) => {
+        (Tier::Middle, DelegationPolicy::Flexible) => {
             ("delegation/middle_flexible.md", prompts::MIDDLE_FLEXIBLE)
         }
-        (OrchestrationTier::Lead, DelegationPolicy::Coordinator) => {
+        (Tier::Lead, DelegationPolicy::Coordinator) => {
             ("delegation/lead_coordinator.md", prompts::LEAD_COORDINATOR)
         }
-        (OrchestrationTier::Lead, DelegationPolicy::Flexible) => {
+        (Tier::Lead, DelegationPolicy::Flexible) => {
             ("delegation/lead_flexible.md", prompts::LEAD_FLEXIBLE)
         }
     };
-    if tier == OrchestrationTier::Worker {
+    if tier == Tier::Worker {
         return prompts::render_static(source, template);
     }
     let channel_rules = channel_instructions(channel, command)?;
@@ -65,14 +41,18 @@ pub(crate) fn role_prompt(
         "delegation/common_rules.md",
         prompts::COMMON_DELEGATION_RULES,
     )?;
-    prompts::render(
+    let role = prompts::render(
         source,
         template,
         &[
             ("common_rules", &common_rules),
             ("channel_rules", &channel_rules),
         ],
-    )
+    )?;
+    match active.candidates_to_choose_from(active.tier_below(tier)) {
+        [] => Ok(role),
+        candidates => Ok(role + &choose_candidate_rule(candidates, channel)?),
+    }
 }
 
 fn channel_instructions(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {

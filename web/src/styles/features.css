@@ -60,11 +60,47 @@
   }
 }
 
+.new-chat-copy {
+  width: min(70ch, calc(100% - 2rem));
+  margin: 0 auto;
+}
+
+.setup-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem 1rem;
+}
+
 .model-field-row,
 .panel-header-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+}
+
+.model-field-row button {
+  flex: none;
+}
+
+.harness-row {
+  flex-wrap: wrap;
+}
+
+.harness-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.default-model-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 8.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.default-model-row strong {
+  overflow-wrap: anywhere;
 }
 
 .panel-header-row {
@@ -220,10 +256,11 @@
   color: var(--error);
 }
 
-.activity-status[data-tone="cancelled"] {
+.activity-status[data-tone="approval"] {
   color: var(--clay);
 }
 
+.activity-status[data-tone="running"],
 .activity-status[data-tone="active"] {
   color: var(--pine);
 }
@@ -754,8 +791,8 @@
 
 .usage-chip,
 .worker-elapsed,
-.crew-worker-usage,
-.worker-facts dd,
+.worker-row-usage,
+.worker-fact,
 .nav-badge,
 .work-chip,
 .memory-chip,
@@ -819,7 +856,7 @@
   width: 100%;
   min-height: 44px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.48rem;
   border: 0;
   border-radius: 8px;
@@ -844,11 +881,13 @@
   color: var(--error);
 }
 
-.worker-anchor-glyph[data-tone="cancelled"] {
+.worker-anchor-glyph[data-tone="approval"] {
   color: var(--clay);
+  font-weight: 700;
 }
 
-.worker-anchor-glyph[data-tone="active"] {
+.worker-anchor-glyph[data-tone="active"],
+.worker-anchor-glyph[data-tone="running"] {
   color: var(--pine);
 }
 
@@ -864,14 +903,53 @@
   text-transform: uppercase;
 }
 
-.worker-anchor-detail,
-.crew-worker-activity {
+.worker-row-text {
   min-width: 0;
   flex: 1;
-  overflow: hidden;
+  display: grid;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+
+.worker-row-heading {
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.48rem;
+}
+
+.worker-row-name {
+  min-width: 0;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.worker-row-heading .activity-status {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.78rem;
+}
+
+.worker-row-details {
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
   color: var(--ink-muted);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.78rem;
+}
+
+.worker-row-activity {
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.worker-row-usage {
+  flex: none;
 }
 
 .worker-elapsed {
@@ -931,7 +1009,7 @@
   width: 100%;
   min-height: 44px;
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.42rem;
   border: 0;
   border-radius: 8px;
@@ -953,29 +1031,13 @@
 .crew-tree-indent {
   flex: none;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   min-width: 1.4rem;
 }
 
 .crew-tree-branch {
   width: 0.9rem;
   color: var(--ink-muted);
-}
-
-.crew-worker-name {
-  flex: none;
-  max-width: 12rem;
-  overflow: hidden;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.crew-worker-status,
-.crew-worker-usage {
-  flex: none;
-  color: var(--ink-muted);
-  font-size: 0.75rem;
 }
 
 .worker-sheet-layer {
@@ -1017,21 +1079,10 @@
   margin: 0.65rem 0;
 }
 
-.worker-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 0.3rem 0.8rem;
-  margin: 0 0 1rem;
-  font-size: 0.88rem;
-}
-
-.worker-facts dt {
+.worker-fact {
+  margin: 0 0 0.3rem;
   color: var(--ink-muted);
-}
-
-.worker-facts dd {
-  min-width: 0;
-  margin: 0;
+  font-size: 0.88rem;
   overflow-wrap: anywhere;
 }
 
@@ -1052,20 +1103,12 @@
   overflow-wrap: anywhere;
 }
 
-.worker-timeline,
 .worker-activity-list {
   display: grid;
   gap: 0.65rem;
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.worker-message-direction {
-  display: block;
-  color: var(--pine);
-  font-size: 0.78rem;
-  font-weight: 700;
 }
 
 .worker-activity-head {
@@ -1111,12 +1154,127 @@
   font-variant-numeric: tabular-nums;
 }
 
-.effort-control,
-.delegation-policy-field {
+.worker-elapsed:empty {
+  display: none;
+}
+
+.effort-control {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
+}
+
+.tier-form {
+  max-width: 880px;
+  gap: 1rem;
+}
+
+.tier-form > button {
+  justify-self: start;
+}
+
+.tier-section {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.tier-section legend {
+  padding: 0 0 0.35rem;
+  font-weight: 650;
+}
+
+.tier-candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr) 10.5rem 2.75rem;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.tier-candidate .quiet-button {
+  padding: 0;
+}
+
+.tier-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--clay);
+  font-size: 0.86rem;
+}
+
+.tier-add {
+  justify-self: start;
+}
+
+.tier-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1.2rem;
+}
+
+.tier-options label {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.tier-options select,
+.tier-options input {
+  width: auto;
+}
+
+.tier-limits {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tier-limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 28rem;
+}
+
+.tier-limit span {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 850px) {
+  .setup-stepper {
+    padding-left: 3.6rem;
+  }
+
+  .tier-candidate {
+    grid-template-columns: minmax(0, 1fr) 9.6rem 2.75rem;
+  }
+
+  .tier-candidate select {
+    padding-inline: 0.55rem 0;
+    font-size: 0.92rem;
+  }
+
+  .tier-candidate > :first-child,
+  .tier-candidate > input,
+  .default-model-row > strong,
+  .default-model-row > input {
+    grid-column: 1 / -1;
+  }
+
+  .tier-candidate + .tier-candidate {
+    border-top: 1px solid var(--rule);
+    padding-top: 0.6rem;
+  }
+
+  .default-model-row {
+    grid-template-columns: 1fr 1fr;
+    padding-bottom: 0.6rem;
+  }
 }
 
 .effort-label {
@@ -1125,8 +1283,7 @@
   font-weight: 650;
 }
 
-.effort-control button,
-.delegation-policy-field button {
+.effort-control button {
   min-height: 44px;
   padding: 0.2rem 0.5rem;
 }
@@ -1157,7 +1314,7 @@
     width: calc(100% - 0.8rem);
   }
 
-  .crew-worker-usage {
+  .worker-row-usage {
     display: none;
   }
 

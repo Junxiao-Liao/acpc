@@ -77,7 +77,7 @@ async fn browsing_tier_harnesses_keeps_the_remembered_models() -> anyhow::Result
     focus_row_down(&pty, "Harness", 4).await?;
     step_harness(&pty, RIGHT, "worker", "default").await?;
     step_harness(&pty, LEFT, "main", "model-beta").await?;
-    assert_screen_absent(&pty, "pending changes");
+    assert_screen_absent(&pty, "● changed");
     step_harness(&pty, LEFT, "lead", "model-alpha").await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Tiers updated", 5).await?;

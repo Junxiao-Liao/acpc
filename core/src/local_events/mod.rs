@@ -1,8 +1,6 @@
 mod binding;
 mod bridge_token;
 mod config_store;
-mod config_store_tiers;
-mod config_store_tx;
 mod database;
 mod harness_models_store;
 mod history;
@@ -17,7 +15,7 @@ mod session_lease;
 pub(crate) mod subagent_assignments;
 
 pub use binding::StoredBinding;
-pub use config_store::TierPreferenceValues;
+pub use config_store::{StaleTierSetup, TierPreferenceValues};
 pub use database::LocalEventStore;
 pub(crate) use database::now_ms;
 pub use history::{EventSubscription, SparseState};

@@ -62,11 +62,10 @@ export function useLocalWorkspaceData(api: LocalApi | undefined) {
     (choice: 'auto' | 'light' | 'dark') => {
       rememberTheme(choice)
       if (api === undefined || settings === null || savingTheme) return
-      const next = { ...settings, theme: choice }
-      setSettings(next)
+      setSettings({ ...settings, theme: choice })
       setSavingTheme(true)
       void api
-        .saveSettings(next)
+        .saveSettings({ theme: choice })
         .then((reply) => {
           if (reply.status < 200 || reply.status >= 300)
             setNotice(reply.error ?? STRINGS.errors.local.saveThemePreference)

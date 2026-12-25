@@ -1,9 +1,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::Span;
 use unicode_width::UnicodeWidthChar;
 
-use crate::tui_app::theme::{accent_color, text_color, text_faint_color, user_color};
+use crate::tui_app::theme::{accent_color, filled_style, text_color, text_faint_color, user_color};
 use crate::tui_app::word_boundary::{boundary_left, boundary_right};
 
 const UNDO_CAP: usize = 200;
@@ -157,13 +157,7 @@ impl TextInput {
         if display_text.is_empty() {
             if focused {
                 return vec![
-                    Span::styled(
-                        " ",
-                        Style::default()
-                            .fg(crate::tui_app::theme::on_accent_color())
-                            .bg(accent_color())
-                            .add_modifier(Modifier::BOLD),
-                    ),
+                    Span::styled(" ", filled_style(accent_color())),
                     Span::styled(
                         truncate_width(placeholder, max_width.saturating_sub(1)),
                         Style::default().fg(text_faint_color()).bg(bg),
@@ -204,13 +198,7 @@ impl TextInput {
             ));
         }
         let cursor_str = at_cursor.map_or_else(|| " ".to_owned(), |ch| ch.to_string());
-        spans.push(Span::styled(
-            cursor_str,
-            Style::default()
-                .fg(crate::tui_app::theme::on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD),
-        ));
+        spans.push(Span::styled(cursor_str, filled_style(accent_color())));
         if !after.is_empty() {
             spans.push(Span::styled(
                 after,

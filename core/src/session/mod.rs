@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_protocol::capabilities::SessionControls;
@@ -17,6 +18,7 @@ use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
 use crate::driver_error::DriverError;
+use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::peer::{Peer, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
@@ -69,6 +71,8 @@ pub struct Session {
     pub(crate) controls: SessionControls,
     pub(crate) delegation: Option<SessionDelegation>,
     pub(crate) approval_policy: Option<String>,
+    first_prompt_note: Option<&'static str>,
+    pub(crate) working_turn: Option<Arc<WorkingTurn>>,
 }
 
 impl Session {
@@ -82,7 +86,14 @@ impl Session {
             controls: SessionControls::default(),
             delegation: None,
             approval_policy: None,
+            first_prompt_note: None,
+            working_turn: None,
         }
+    }
+
+    pub(crate) fn with_first_prompt_note(mut self, note: Option<&'static str>) -> Self {
+        self.first_prompt_note = note;
+        self
     }
 
     pub(crate) fn with_controls(mut self, response: &Value) -> Self {

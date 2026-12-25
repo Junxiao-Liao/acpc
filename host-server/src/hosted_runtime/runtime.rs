@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use acpc_core::{NativeConnection, Peer, Session, connect_process};
+use acpc_core::transport::WireTransport;
+use acpc_core::{NativeConnection, Session, connect_process};
 use anyhow::anyhow;
 use rust_i18n::t;
 #[cfg(feature = "cloud-catalog")]
@@ -31,11 +32,19 @@ impl HostedRuntime {
     }
 
     pub(crate) async fn start(&self) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.legacy()), false).await
+        Box::pin(start_container(
+            ContainerCommands::new(self.0.legacy()),
+            false,
+        ))
+        .await
     }
 
     pub(crate) async fn start_secret_chat(&self) -> anyhow::Result<Session> {
-        start_container(ContainerCommands::new(self.0.legacy()), true).await
+        Box::pin(start_container(
+            ContainerCommands::new(self.0.legacy()),
+            true,
+        ))
+        .await
     }
 
     #[cfg(feature = "cloud-catalog")]
@@ -66,7 +75,7 @@ impl HostedRuntime {
             Some(lease) => commands.with_workspace(lease),
             None => commands,
         };
-        let mut session = start_container(commands, forms).await?;
+        let mut session = Box::pin(start_container(commands, forms)).await?;
         if let Err(error) = session.set_model(model).await {
             session.shutdown().await;
             return Err(error);
@@ -107,12 +116,21 @@ async fn sweep_orphans(commands: &ContainerCommands, _: &RuntimeConfig) {
     commands.sweep_orphans(None).await;
 }
 
-async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {
-    let transport = connect_process(commands.launch(), commands.remove())
+fn container_transport(commands: ContainerCommands) -> anyhow::Result<WireTransport> {
+    let launch = commands.prepared_launch();
+    let mut transport = connect_process(commands.launch(&launch), commands.remove())
         .map_err(|_| anyhow!(t!(LAUNCH_FAILED).to_string()))?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), forms)
-        .await
-        .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
+    transport.native_delegation = launch.native_delegation;
+    Ok(transport)
+}
+
+async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {
+    let connection = Box::pin(NativeConnection::open(
+        container_transport(commands)?,
+        forms,
+    ))
+    .await
+    .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
     connection
         .new_session("/workspace")
         .await

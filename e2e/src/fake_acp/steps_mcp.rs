@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use crate::fake_acp_runtime::{Shared, StepContext, expand_value_with_vars};
+use crate::fake_acp_runtime::{Shared, StepContext, expand_value_with_vars, extract_embedded_json};
 use crate::fake_acp_spec::{McpCallStep, McpHttpProbeStep, McpRequestStep};
 use crate::fake_acp_steps::{extract_vars, store_var};
 use crate::mcp_client;
@@ -66,6 +66,21 @@ pub(crate) async fn run_mcp_call(shared: &Arc<Shared>, spec: &McpCallStep, conte
                 shared.record(kind, &json!({"tool": spec.tool, "transport_error": error}));
             }
         }
+    }
+}
+
+pub(crate) async fn allow_reviews(shared: &Arc<Shared>, context: &StepContext) {
+    let payload = extract_embedded_json(&context.prompt_text).unwrap_or_default();
+    for review in payload["reviews"].as_array().into_iter().flatten() {
+        let call = McpCallStep {
+            tool: "resolve_subagent_review".into(),
+            arguments: json!({
+                "ticket": review["ticket"],
+                "response": {"decision": "allow_once"},
+            }),
+            ..McpCallStep::default()
+        };
+        run_mcp_call(shared, &call, context).await;
     }
 }
 

@@ -20,10 +20,24 @@ This is a monorepo of:
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
 - **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. The `Flexible` policy lets the lead also work directly; `Coordinator` denies it workspace edits so that it must delegate
+- **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
+
+## Harness subagents
+
+How `acpc` switches them off depends on what the harness offers. The launch command is recognised by its executable or package name in [`core/src/native_delegation/switches.toml`](core/src/native_delegation/switches.toml), and values you configured yourself are kept and extended.
+
+| Harness | Switch | Confirmed by |
+| --- | --- | --- |
+| `lh` 0.7 and any harness that advertises `_meta["acpc/nativeDelegation"]` | `_meta: {"acpc/nativeDelegation": false}` on every new, loaded or resumed session | automated tests |
+| Devin | a private copy of your `config.json` with `subagents_enabled: false`, removed when the harness stops | live session |
+| Claude | session `_meta` with disallowed tools, and an environment variable for workflows | the CLI's own switches; the adapter only by its source |
+| Codex, Gemini, OpenCode, Copilot, Qwen Code, Kimi Code, Grok Build | environment variable, argument or policy file | vendor documentation or source |
+
+Every other harness, for example Cursor, Amp, Antigravity, Goose, Cline or Factory Droid, has no confirmed switch and is only told not to use such tools. The same request is added where a switch may leave a gap, as with Claude skills that run in a subagent. It goes into the system prompt when the harness supports one and otherwise along with the first prompt, and it never appears in your history. A harness that ends at once when started with the switch is started again without it.
 
 ## Install
 
@@ -65,7 +79,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | Command | Description |
 |---|---|
 | `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client persists the default lead and hands off a live session |
-| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Configure topology, delegation, per-tier harness/model/effort assignments, and harness defaults with single-axis vertical navigation; valid edits persist and apply together automatically on exit, and effort can be stepped without pinning an explicit model |
+| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | Open the session picker and resume a previous session |
 | `/new` (`/clear`) | Start a new session |
@@ -82,7 +96,7 @@ The `/` menu in the TUI, Web, and Desktop composers merges built-in commands wit
 
 In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
 
-The workers pane is visible in multi-tier orchestration and hidden in solo mode. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer.
+The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, `Enter` and `Esc` do not answer a waiting approval; its letter keys still do.
 
 ## CLI commands
 
@@ -90,18 +104,35 @@ The workers pane is visible in multi-tier orchestration and hidden in solo mode.
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
-| `acpc --worker <id> [--middle <id>]` | Run with 2-tier or 3-tier orchestration (`--allow-automated-workers`, `--delegation-policy`) |
+| `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc --list-native` | List native harness sessions as JSONL |
 | `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
-| `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults, including `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
+| `acpc fusion <show\|set>` | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
 Install, update, and uninstall operations render concise stage and byte-progress status bars in interactive non-TUI terminals while remaining machine-readable when output is piped.
+
+## Tiers
+
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session.
+
+A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one.
+
+```sh
+acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
+  --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
+  --worker-candidate harness=devin,intelligence=6 \
+  --limit harness=codex,max=2
+```
+
+A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count.
+
+Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
 
 ## Non-interactive permission posture
 

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use uuid::Uuid;
 
+use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{JoinSnapshot, SubagentControl};
 use crate::prompts;
 
@@ -18,6 +19,7 @@ pub(crate) async fn continuation_prompt(
     generation: Uuid,
     progress: &mut JoinProgress,
     cancellation: &tokio_util::sync::CancellationToken,
+    turn: Option<&WorkingTurn>,
 ) -> anyhow::Result<Option<String>> {
     let shared = control.shared();
     loop {
@@ -93,6 +95,9 @@ pub(crate) async fn continuation_prompt(
             }
         } else {
             progress.stalled_reviews = 0;
+        }
+        if let Some(turn) = turn {
+            turn.wait_for_children(state.queued == state.live);
         }
         tokio::select! {
             _ = cancellation.cancelled() => anyhow::bail!("orchestration turn cancelled"),

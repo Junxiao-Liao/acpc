@@ -1,3 +1,4 @@
+import { formatActor } from '../../../hosted/projection/activityProjection'
 import { joinParts, STRINGS } from '../../../strings'
 import { firstLine } from './text'
 import type { WorkerNode, WorkerTreeRow } from './types'
@@ -39,11 +40,12 @@ export function workerAttention(worker: WorkerNode): boolean {
 }
 
 export function workerActive(worker: WorkerNode): boolean {
-  return worker.status === 'running' || worker.status === 'waiting'
+  return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
-export function latestWorkerActivity(worker: WorkerNode): string {
+function latestWorkerActivity(worker: WorkerNode): string {
   if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
+  if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
   if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
     return firstLine(worker.summary, 120)
   if (worker.currentTool !== undefined) return worker.currentTool
@@ -54,7 +56,14 @@ export function latestWorkerActivity(worker: WorkerNode): string {
   return worker.summary !== '' ? worker.summary : firstLine(worker.task, 120)
 }
 
+export function workerDetails(worker: WorkerNode): string {
+  const actor = formatActor(worker.harness, worker.model) ?? ''
+  const activity = latestWorkerActivity(worker)
+  return activity.startsWith(actor) ? activity : joinParts([activity, actor])
+}
+
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
+  if (worker.status === 'queued' || worker.startedAtMs === undefined) return ''
   const end = worker.endedAtMs ?? now
   const seconds = Math.max(0, Math.floor((end - worker.startedAtMs) / 1000))
   return STRINGS.common.workers.elapsedLabel(seconds)

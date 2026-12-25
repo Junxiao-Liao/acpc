@@ -1,0 +1,199 @@
+use std::collections::BTreeMap;
+
+use acpc_protocol::capabilities::HarnessLoginConfig;
+use anyhow::ensure;
+
+use super::database::{LocalEventStore, immediate_transaction, now_ms};
+use super::orm;
+use crate::registry::{Harness, LocalSettings, Registry, validate_harness_id};
+
+mod profiles;
+mod remembered_choices;
+mod tier_setup;
+mod transactions;
+
+pub use tier_setup::StaleTierSetup;
+use transactions::{delete_harness_tx, load_settings_tx, save_settings_tx, upsert_harness_tx};
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TierPreferenceValues {
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub revision: i64,
+}
+
+impl LocalEventStore {
+    pub async fn load_registry(&self) -> anyhow::Result<Registry> {
+        let harnesses = self.list_harnesses().await?;
+        let settings = self.load_settings().await?;
+        Ok(Registry {
+            harnesses,
+            handoff: settings.handoff,
+            additional_directories: settings.additional_directories,
+        })
+    }
+
+    pub async fn list_harnesses(&self) -> anyhow::Result<BTreeMap<String, Harness>> {
+        let mut db = self.db();
+        let mut harnesses = BTreeMap::new();
+        let rows = orm::HarnessRow::all().exec(&mut db).await?;
+        for row in rows {
+            let login = row.login_command.map(|command| HarnessLoginConfig {
+                command,
+                args: Vec::new(),
+            });
+            harnesses.insert(
+                row.harness_id.clone(),
+                Harness {
+                    command: row.command,
+                    args: Vec::new(),
+                    env: BTreeMap::new(),
+                    login,
+                    consumer_subscription: row.consumer_subscription,
+                    default_model: row.default_model,
+                },
+            );
+        }
+
+        let arg_rows = orm::HarnessArgRow::all()
+            .order_by((
+                orm::HarnessArgRow::fields().harness_id().asc(),
+                orm::HarnessArgRow::fields().position().asc(),
+            ))
+            .exec(&mut db)
+            .await?;
+        for row in arg_rows {
+            if let Some(harness) = harnesses.get_mut(&row.harness_id) {
+                harness.args.push(row.value);
+            }
+        }
+
+        let env_rows = orm::HarnessEnvRow::all()
+            .order_by((
+                orm::HarnessEnvRow::fields().harness_id().asc(),
+                orm::HarnessEnvRow::fields().env_key().asc(),
+            ))
+            .exec(&mut db)
+            .await?;
+        for row in env_rows {
+            if let Some(harness) = harnesses.get_mut(&row.harness_id) {
+                harness.env.insert(row.env_key, row.env_value);
+            }
+        }
+
+        let login_arg_rows = orm::HarnessLoginArgRow::all()
+            .order_by((
+                orm::HarnessLoginArgRow::fields().harness_id().asc(),
+                orm::HarnessLoginArgRow::fields().position().asc(),
+            ))
+            .exec(&mut db)
+            .await?;
+        for row in login_arg_rows {
+            if let Some(harness) = harnesses.get_mut(&row.harness_id)
+                && let Some(login) = harness.login.as_mut()
+            {
+                login.args.push(row.value);
+            }
+        }
+        Ok(harnesses)
+    }
+
+    pub async fn upsert_harness(&self, id: &str, harness: &Harness) -> anyhow::Result<()> {
+        validate_harness_id(id)?;
+        ensure!(
+            !harness.command.trim().is_empty(),
+            "harness command must not be empty"
+        );
+        let id = id.to_owned();
+        let harness = harness.clone();
+        self.write_exclusively(async move |mut db| upsert_harness_tx(&mut db, id, harness).await)
+            .await?;
+        self.changes.send_replace(());
+        Ok(())
+    }
+
+    pub async fn delete_harness(&self, id: &str) -> anyhow::Result<bool> {
+        let id = id.to_owned();
+        let deleted = self
+            .write_exclusively(async move |mut db| delete_harness_tx(&mut db, id).await)
+            .await?;
+        if deleted > 0 {
+            self.changes.send_replace(());
+        }
+        Ok(deleted > 0)
+    }
+
+    pub async fn set_harness_default_model(
+        &self,
+        id: &str,
+        model_id: Option<&str>,
+    ) -> anyhow::Result<bool> {
+        let id = id.to_owned();
+        let model = nullable_text_value(model_id);
+        let updated = self
+            .write_exclusively(async move |mut db| {
+                let updated = toasty::sql::statement(
+                    "UPDATE harnesses SET default_model = ?1, updated_at_ms = ?2 WHERE harness_id = ?3",
+                )
+                .bind(model)
+                .bind(now_ms()?)
+                .bind(id)
+                .exec(&mut db)
+                .await?;
+                Ok(updated)
+            })
+            .await?;
+        if updated > 0 {
+            self.changes.send_replace(());
+        }
+        Ok(updated > 0)
+    }
+
+    pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
+        let mut db = self.db();
+        load_settings_tx(&mut db).await
+    }
+
+    pub async fn save_settings(&self, settings: &LocalSettings) -> anyhow::Result<()> {
+        let settings = settings.clone();
+        self.update_settings(move |stored| {
+            *stored = settings;
+            Ok(())
+        })
+        .await?;
+        Ok(())
+    }
+
+    pub async fn update_settings(
+        &self,
+        change: impl FnOnce(&mut LocalSettings) -> anyhow::Result<()> + Send + 'static,
+    ) -> anyhow::Result<LocalSettings> {
+        let settings = self
+            .write_exclusively(async move |mut db| {
+                let mut transaction = immediate_transaction(&mut db).await?;
+                let previous = load_settings_tx(&mut transaction).await?;
+                let mut settings = previous.clone();
+                change(&mut settings)?;
+                save_settings_tx(&mut transaction, &previous, &settings).await?;
+                transaction.commit().await?;
+                Ok(settings)
+            })
+            .await?;
+        self.changes.send_replace(());
+        Ok(settings)
+    }
+}
+
+pub(crate) fn nullable_text(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn nullable_text_value(value: Option<&str>) -> toasty::stmt::Value {
+    match nullable_text(value) {
+        Some(text) => toasty::stmt::Value::from(text),
+        None => toasty::stmt::Value::Null,
+    }
+}

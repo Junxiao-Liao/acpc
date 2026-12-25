@@ -78,6 +78,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
             SubagentOutcome {
                 handle: request.projection_id.to_owned(),
                 label: request.worker.to_owned(),
+                candidate: request.launch.candidate.clone(),
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,
@@ -270,8 +271,7 @@ pub(crate) async fn publish_terminal(publication: TerminalPublication<'_>) -> an
                 projection_id,
                 worker,
                 wire_cwd,
-                "idle",
-                Some(stop_reason),
+                serde_json::json!({"state":"idle","stopReason":stop_reason}),
                 elapsed_ms,
             ),
         ),

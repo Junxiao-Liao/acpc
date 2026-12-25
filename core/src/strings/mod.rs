@@ -3,6 +3,7 @@ pub(crate) mod harness_login;
 pub(crate) mod harness_probe;
 pub(crate) mod logical_resume;
 pub(crate) mod native_connection;
+pub(crate) mod native_delegation;
 pub(crate) mod peer;
 pub(crate) mod registry;
 pub(crate) mod session_controls;
