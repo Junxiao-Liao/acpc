@@ -25,6 +25,10 @@ export function useCardKeys(shownId: string | undefined) {
     if (shownId !== undefined) guardedUntil.current = performance.now() + REVIEW_GUARD_MS
   }, [shownId])
 
+  const onPointerDownCapture = () => {
+    guardedUntil.current = 0
+  }
+
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
     const tooEarly = event.repeat || performance.now() < guardedUntil.current
     if (!CONFIRMS.has(event.key) || !tooEarly || !isControl(event.target)) return
@@ -43,5 +47,5 @@ export function useCardKeys(shownId: string | undefined) {
     answers[next].focus()
   }
 
-  return { onKeyDownCapture, onKeyDown }
+  return { onPointerDownCapture, onKeyDownCapture, onKeyDown }
 }
