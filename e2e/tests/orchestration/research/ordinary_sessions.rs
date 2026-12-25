@@ -1,6 +1,8 @@
 use std::path::Path;
 
+use acpc_core::DelegationPolicy;
 use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::fake_acp_spec::{
     FakeVersion, McpCallStep, PromptScript, Scenario, Step, WorkerCommandStep, finish, text,
 };
@@ -9,6 +11,10 @@ use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, read_jsonl, role_paths,
 };
 use serde_json::{Value, json};
+
+use crate::candidates::support::{
+    OTHER, delegate, offered_workers, save_candidates, seed_offered_workers,
+};
 
 const RECORDED: &str = include_str!("ordinary_sessions.json");
 
@@ -138,6 +144,30 @@ async fn three_tiers(channel: Channel) -> Value {
     json!({"middle": as_the_lead(&lead, middle), "worker": worker, "lead": lead})
 }
 
+async fn required_delegation_to_several_candidates() -> anyhow::Result<Value> {
+    let world = AcpcWorld::new();
+    let mut lead = delegating(&world, "lead", Channel::Http, "");
+    let mut steps = Channel::Http.look();
+    steps.extend([
+        delegate(json!({"task":"worker task","candidate":OTHER}), "delegate"),
+        finish(),
+    ]);
+    lead.prompts[0] = script(steps);
+    world.seed_fake_harness_as("lead", &lead, true);
+    let answer = script(vec![text("worker is done"), finish()]);
+    let [_, other_log] = seed_offered_workers(&world, &answer);
+    save_candidates(&world, Vec::new(), offered_workers()).await?;
+    let store = open_store(&world.data_dir).await?;
+    let mut setup = store.load_tier_setup().await?;
+    setup.delegation_policy = DelegationPolicy::Coordinator;
+    store.save_tier_setup(setup, Vec::new(), None).await?;
+    let completed = world.prompt("lead", "root task").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let (lead_log, lead_records, _) = role_paths(&world, "lead");
+    assert_logs_clean(&[lead_log, other_log]);
+    Ok(told(&lead_records))
+}
+
 async fn one_tier() -> Value {
     let world = AcpcWorld::new();
     let (mut only, log, records) =
@@ -151,17 +181,23 @@ async fn one_tier() -> Value {
 }
 
 #[tokio::test]
-async fn prompts_tools_and_server_instructions_stay_as_they_were_before_research() {
+async fn prompts_tools_and_server_instructions_stay_as_they_were_before_research()
+-> anyhow::Result<()> {
     let recorded: Value = serde_json::from_str(RECORDED).expect("recorded sessions");
     for (seen, recorded) in [
         (three_tiers(Channel::Http).await, &recorded["mcp"]),
         (three_tiers(Channel::Stdio).await, &recorded["mcp"]),
         (three_tiers(Channel::Shell).await, &recorded["shell"]),
         (one_tier().await, &recorded["one_tier"]),
+        (
+            required_delegation_to_several_candidates().await?,
+            &recorded["required_with_candidates"],
+        ),
     ] {
         assert!(
             seen == *recorded,
             "ordinary sessions are told something else than recorded:\n{seen:#}"
         );
     }
+    Ok(())
 }
