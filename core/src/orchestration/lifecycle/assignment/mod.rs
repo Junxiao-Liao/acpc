@@ -77,9 +77,11 @@ pub(crate) struct StartupFailure {
 mod candidate_choice;
 mod execute;
 mod finalize;
+mod launch;
 mod open;
 
 pub(crate) use candidate_choice::*;
 pub(crate) use execute::*;
 pub(crate) use finalize::*;
+pub(crate) use launch::*;
 pub(crate) use open::*;
