@@ -13,7 +13,8 @@ SELECT
         WHERE logical_session_id = sessions.logical_session_id
             AND kind = 'harness_bound'
         ORDER BY seq DESC LIMIT 1
-    )
+    ),
+    sessions.last_activity_ms
 FROM sessions
 ORDER BY sessions.created_at_ms DESC, sessions.logical_session_id DESC
 LIMIT 100

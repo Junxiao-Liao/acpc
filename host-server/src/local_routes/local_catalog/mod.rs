@@ -54,17 +54,24 @@ pub(crate) async fn local_sessions(
             LOCAL_SESSION_CATALOG_UNAVAILABLE,
         )
     })?;
-    let active_ids: Vec<_> = state.sessions.lock().await.keys().copied().collect();
-    let items: Vec<Value> = sessions
-        .into_iter()
-        .map(|item| {
-            json!({
-                "id": item.id,
-                "cwd": item.cwd,
-                "created_at_ms": item.created_at_ms,
-                "active": active_ids.contains(&item.id),
-            })
-        })
-        .collect();
+    let live = state.sessions.lock().await.clone();
+    let mut items = Vec::with_capacity(sessions.len());
+    for item in sessions {
+        let session = live.get(&item.id);
+        let working = match session {
+            Some(session) => !session.is_idle().await,
+            None => false,
+        };
+        items.push(json!({
+            "id": item.id,
+            "cwd": item.cwd,
+            "created_at_ms": item.created_at_ms,
+            "last_activity_ms": item.last_activity_ms,
+            "title": item.title,
+            "harness": item.harness,
+            "active": session.is_some(),
+            "working": working,
+        }));
+    }
     Ok(Json(json!(items)))
 }
