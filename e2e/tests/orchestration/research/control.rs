@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use acpc_core::ConcurrencyLimit;
 use acpc_e2e::acpc_world::harness_is_closed;
 use acpc_e2e::fake_acp_spec::AttachScript;
 use acpc_e2e::interactive::wait_for_file;
@@ -9,6 +10,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
 use super::support::*;
+use crate::candidates::support::{limit, save_limits};
 use crate::recovery::assignment_rows;
 use crate::stress::sigkill_orphans_scavenged_while_live_artifacts_survive::artifact_entries;
 use crate::stress::support::{tmp_leftovers, wait_no_environ_pids, wp};
@@ -21,14 +23,16 @@ enum Moment {
     LeadWorks,
     WorkerOpens,
     WorkerWorks,
+    WorkerIsQueued,
     ReportIsPublished,
 }
 
-const MOMENTS: [Moment; 5] = [
+const MOMENTS: [Moment; 6] = [
     Moment::LeadOpens,
     Moment::LeadWorks,
     Moment::WorkerOpens,
     Moment::WorkerWorks,
+    Moment::WorkerIsQueued,
     Moment::ReportIsPublished,
 ];
 
@@ -37,7 +41,10 @@ impl Moment {
         match self {
             Self::LeadOpens => Some(1),
             Self::WorkerOpens => Some(2),
-            Self::LeadWorks | Self::WorkerWorks | Self::ReportIsPublished => None,
+            Self::LeadWorks
+            | Self::WorkerWorks
+            | Self::WorkerIsQueued
+            | Self::ReportIsPublished => None,
         }
     }
 }
@@ -65,27 +72,34 @@ fn stay_here(world: &AcpcWorld) -> Vec<Step> {
 fn scenario(world: &AcpcWorld, moment: Moment) -> Scenario {
     let (mut agent, _, _) =
         orchestration_capability_scenario(world, "lead", FakeVersion::V1, true, false, true);
-    let until = |here: Moment, mut before: Vec<Step>, after: Vec<Step>| {
-        before.extend(if here == moment {
+    let until = |here: &[Moment], mut before: Vec<Step>, after: Vec<Step>| {
+        before.extend(if here.contains(&moment) {
             stay_here(world)
         } else {
             after
         });
         vec![script(before)]
     };
+    let tasks = match moment {
+        Moment::WorkerIsQueued => vec![json!({"task":WORKER_QUESTION}); 2],
+        _ => vec![json!({"task":WORKER_QUESTION})],
+    };
     let mut lead = until(
-        Moment::LeadWorks,
+        &[Moment::LeadWorks],
         vec![page_opened("open", PAGE, FACT), save(PAGE, FACT)],
-        vec![delegate(WORKER_QUESTION), finish()],
+        vec![
+            call("delegate", json!({"tasks":tasks}), "delegate"),
+            finish(),
+        ],
     );
     lead.extend(until(
-        Moment::ReportIsPublished,
+        &[Moment::ReportIsPublished],
         vec![publish("It is 330 metres tall [p1].")],
         vec![finish()],
     ));
     research_lead(&mut agent, lead);
     let worker = until(
-        Moment::WorkerWorks,
+        &[Moment::WorkerWorks, Moment::WorkerIsQueued],
         vec![page_opened("open-2", PAGE, FACT)],
         vec![text("330 metres."), finish()],
     );
@@ -96,8 +110,10 @@ fn scenario(world: &AcpcWorld, moment: Moment) -> Scenario {
 async fn start(
     agent: Scenario,
     world: AcpcWorld,
+    limits: Vec<ConcurrencyLimit>,
 ) -> anyhow::Result<(AcpcWorld, PathBuf, CliSession)> {
     world.seed_fake_harness_as("lead", &agent, true);
+    Box::pin(save_limits(&world, limits)).await?;
     let tmp_dir = world.path("tmpartifacts");
     std::fs::create_dir(&tmp_dir)?;
     let mut command = research_command(&world, COMMAND, &["--allow-web"]);
@@ -110,7 +126,11 @@ async fn run_until(moment: Moment) -> anyhow::Result<Running> {
     let world = AcpcWorld::new();
     let mut agent = scenario(&world, moment);
     let Some(sessions) = moment.sessions_opened_before() else {
-        let (world, tmp_dir, session) = start(agent, world).await?;
+        let limits = match moment {
+            Moment::WorkerIsQueued => vec![limit("lead", None, 1)],
+            _ => Vec::new(),
+        };
+        let (world, tmp_dir, session) = start(agent, world, limits).await?;
         wait_for_file(&world.path("reached"), 20).await?;
         return Ok(Running {
             world,
@@ -121,7 +141,7 @@ async fn run_until(moment: Moment) -> anyhow::Result<Running> {
     };
     let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
     agent.session_new_gate = Some(listener.local_addr()?);
-    let (world, tmp_dir, session) = start(agent, world).await?;
+    let (world, tmp_dir, session) = start(agent, world, Vec::new()).await?;
     let held_open = tokio::time::timeout(Duration::from_secs(20), async {
         for _ in 0..sessions {
             listener.accept().await?.0.write_u8(1).await?;
@@ -203,7 +223,7 @@ async fn a_second_interrupt_quits_at_once() -> anyhow::Result<()> {
     steps.truncate(1);
     steps.extend([Step::Delay { ms: 60_000 }, finish()]);
     research_lead(&mut agent, vec![script(steps)]);
-    let (world, _, session) = start(agent, world).await?;
+    let (world, _, session) = start(agent, world, Vec::new()).await?;
     wait_for_file(&world.path("reached"), 20).await?;
     session.interrupt();
     session
