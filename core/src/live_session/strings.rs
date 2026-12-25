@@ -19,5 +19,6 @@ pub(super) const HISTORY_WRITER_CLOSED: &str = "live_session.history_writer_clos
 pub(super) const STEERING_CHANNEL_CLOSED: &str = "live_session.steering_channel_closed";
 pub(super) const INVALID_SWITCH_SOURCE_TARGET: &str = "live_session.invalid_switch_source_target";
 pub(super) const SWITCH_TIMED_OUT: &str = "live_session.switch_timed_out";
+pub(super) const SWITCH_CANCELLED: &str = "live_session.switch_cancelled";
 pub(super) const SESSION_RECOVERY_UNAVAILABLE: &str = "live_session.session_recovery_unavailable";
 pub(super) const IDLE_HARNESS_DISCONNECTED: &str = "live_session.idle_harness_disconnected";

@@ -60,11 +60,12 @@ pub(crate) async fn apply_session_bg_result(
             outcome,
             post_model_outcome,
         } => {
-            ctx.state.finish_pending_op(op_id);
+            let current = ctx.state.finish_pending_op(op_id);
             match outcome {
                 Ok(()) => {
                     apply_switched_harness(&mut ctx, &target, post_model_outcome).await;
                 }
+                Err(_) if !current => {}
                 Err(error) => ctx.state.set_toast(
                     t!(app::SWITCH_FAILED, error = error).into_owned(),
                     ToastKind::Error,

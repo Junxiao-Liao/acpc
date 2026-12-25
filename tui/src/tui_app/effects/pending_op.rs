@@ -25,7 +25,6 @@ impl PendingOpKind {
                 | Self::ProbingHarness(_)
                 | Self::SavingHarness
                 | Self::SavingTiers
-                | Self::ApplyingFusion
         )
     }
 

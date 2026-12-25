@@ -265,6 +265,21 @@ pub(crate) struct SwitchHarnessRequest {
     pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
 }
 
+pub(crate) async fn switch_live_harness(
+    store: &LocalEventStore,
+    live: &LiveSession,
+    local_cwd: PathBuf,
+    target: &str,
+    cancel: &CancellationToken,
+) -> anyhow::Result<()> {
+    let registry = std::sync::Arc::new(store.load_registry().await?);
+    let switch = live.switch_local_harness(registry, local_cwd, target.to_owned());
+    cancel
+        .run_until_cancelled(switch)
+        .await
+        .ok_or_else(|| anyhow::anyhow!(t!(app::SWITCH_CANCELLED).into_owned()))?
+}
+
 pub(crate) fn spawn_switch_harness(
     store: LocalEventStore,
     req: SwitchHarnessRequest,
@@ -280,27 +295,20 @@ pub(crate) fn spawn_switch_harness(
         bridge_reply,
     } = req;
     tokio::spawn(async move {
-        let outcome = if cancel.is_cancelled() {
-            (Err(t!(app::SWITCH_CANCELLED).into_owned()), None)
-        } else {
-            let result = async {
-                let registry = std::sync::Arc::new(store.load_registry().await?);
-                live.switch_local_harness(registry, local_cwd, target.clone())
-                    .await?;
-                let mut post_model_outcome = None;
-                if let Some(model_id) = post_model {
-                    post_model_outcome =
-                        Some(live.set_model(model_id).await.map_err(|e| e.to_string()));
-                }
-                anyhow::Ok(post_model_outcome)
+        let result = async {
+            switch_live_harness(&store, &live, local_cwd, &target, &cancel).await?;
+            let mut post_model_outcome = None;
+            if let Some(model_id) = post_model {
+                post_model_outcome =
+                    Some(live.set_model(model_id).await.map_err(|e| e.to_string()));
             }
-            .await;
-            match result {
-                Ok(post_model_outcome) => (Ok(()), post_model_outcome),
-                Err(error) => (Err(error.to_string()), None),
-            }
+            anyhow::Ok(post_model_outcome)
+        }
+        .await;
+        let (outcome, post_model_outcome) = match result {
+            Ok(post_model_outcome) => (Ok(()), post_model_outcome),
+            Err(error) => (Err(error.to_string()), None),
         };
-        let (outcome, post_model_outcome) = outcome;
         if let Some((reply, request_id)) = bridge_reply {
             if outcome.is_ok() {
                 let _ = reply

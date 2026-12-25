@@ -74,7 +74,6 @@ _version = 1
 "app.probe_cancelled" = "Probe cancelled."
 "app.detected_command_note" = "detected `%{command} %{args}`"
 "app.effort_apply_failed" = "effort apply failed: %{error}"
-"app.tier_update_cancelled" = "Tier update cancelled."
 "app.synced_agents" = "Synced %{count} agent(s)."
 "app.registry_sync_failed" = "Registry sync failed: %{error}"
 "app.probe_result" = "Probe '%{label}': %{summary}"

@@ -73,7 +73,6 @@ pub(crate) const REGISTRY_SYNC_CANCELLED: &str = "app.registry_sync_cancelled";
 pub(crate) const PROBE_CANCELLED: &str = "app.probe_cancelled";
 pub(crate) const DETECTED_COMMAND_NOTE: &str = "app.detected_command_note";
 pub(crate) const EFFORT_APPLY_FAILED: &str = "app.effort_apply_failed";
-pub(crate) const TIER_UPDATE_CANCELLED: &str = "app.tier_update_cancelled";
 pub(crate) const SYNCED_AGENTS: &str = "app.synced_agents";
 pub(crate) const REGISTRY_SYNC_FAILED: &str = "app.registry_sync_failed";
 pub(crate) const PROBE_RESULT: &str = "app.probe_result";
