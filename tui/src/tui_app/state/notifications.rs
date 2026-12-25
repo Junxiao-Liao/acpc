@@ -66,6 +66,10 @@ impl NotificationState {
     }
 }
 
+pub(crate) fn on_one_line(message: &str) -> String {
+    message.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 impl TuiState {
     pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
         let message = message.into();
@@ -73,7 +77,7 @@ impl TuiState {
             self.keep_error_in_transcript(&message);
         }
         self.notifications.toast = Some(Toast {
-            message,
+            message: on_one_line(&message),
             kind,
             expires_at: Instant::now() + Duration::from_secs(4),
         });
@@ -81,7 +85,7 @@ impl TuiState {
 
     pub(crate) fn show_lasting_error(&mut self, message: String) {
         self.keep_error_in_transcript(&message);
-        self.notifications.notice = message;
+        self.notifications.notice = on_one_line(&message);
     }
 
     fn keep_error_in_transcript(&mut self, message: &str) {

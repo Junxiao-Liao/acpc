@@ -2,7 +2,7 @@ pub(crate) mod core;
 pub(crate) use core::*;
 pub(crate) mod composer;
 pub(crate) mod notifications;
-pub(crate) use notifications::ToastKind;
+pub(crate) use notifications::{ToastKind, on_one_line};
 pub(crate) mod overlay;
 pub(crate) mod overlay_state;
 pub(crate) mod session;
