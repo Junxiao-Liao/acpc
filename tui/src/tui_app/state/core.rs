@@ -362,11 +362,11 @@ impl TuiState {
         crate::tui_app::state_events::apply_event_mode(self, record, false);
     }
 
-    pub(crate) fn remove_transcript_item(&mut self, index: usize) {
+    pub(crate) fn remove_transcript_item(&mut self, index: usize) -> Option<TranscriptItem> {
         if index >= self.streaming.transcript.len() {
-            return;
+            return None;
         }
-        self.streaming.transcript.remove(index);
+        let removed = self.streaming.transcript.remove(index);
         let row_after_removal = |row: usize| if row > index { row - 1 } else { row };
         self.streaming
             .message_positions
@@ -401,6 +401,7 @@ impl TuiState {
                 tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
             });
         self.bump_transcript();
+        Some(removed)
     }
 
     pub(crate) fn commit_streaming_thought(&mut self) -> bool {

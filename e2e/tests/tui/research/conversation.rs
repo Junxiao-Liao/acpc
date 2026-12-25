@@ -38,6 +38,7 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     wait_screen(&pty, "Queued", 5).await?;
     send(&pty, LATER).await?;
     wait_screen(&pty, "2 queued", 5).await?;
+    assert_screen(&pty, "Queued");
     assert_screen_absent(&pty, "Deep research");
     std::fs::write(world.path("answer-may-end"), "")?;
 
@@ -45,7 +46,8 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     let screen = pty.screen_text();
     let answer = screen.find("How can I help?").expect("answer");
     let question = screen.find(QUESTION).expect("question");
-    assert!(answer < question, "{screen}");
+    let later = screen.find(LATER).expect("waiting prompt");
+    assert!(answer < question && question < later, "{screen}");
     assert_eq!(screen.matches(QUESTION).count(), 1, "{screen}");
 
     send(&pty, ADDED).await?;
@@ -54,6 +56,9 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
     assert_screen(&pty, ADDED);
     wait_screen(&pty, "You are welcome.", 20).await?;
+    let screen = pty.screen_text();
+    let places = ["✓ Height of the tower", LATER, "You are welcome."].map(|part| screen.find(part));
+    assert!(places.is_sorted(), "{screen}");
     let told = records(&world, "lead")
         .iter()
         .any(|row| row["kind"] == "saved" && row["text"].to_string().contains(ADDED));

@@ -58,15 +58,17 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             if live {
                 start_turn(state, *turn_id);
             }
-            let started_research = turn_id.filter(|_| research.is_some());
-            if let (Some(row), Some(_)) = (queued_row, started_research) {
-                state.remove_transcript_item(row);
-            }
-            if queued_row.is_none() || started_research.is_some() {
+            if queued_row.is_none() || !*steered {
+                if let Some(row) = queued_row {
+                    state.remove_transcript_item(row);
+                }
                 push_user_prompt(state, text);
             }
-            if let Some(turn_id) = started_research {
+            if let Some(turn_id) = turn_id.filter(|_| research.is_some()) {
                 start_research(state, turn_id, live);
+            }
+            if !*steered {
+                move_waiting_prompts_to_the_end(state);
             }
             state.bump_transcript();
         }
@@ -137,9 +139,10 @@ fn push_user_prompt(state: &mut TuiState, text: &str) {
 }
 
 fn count_queued_prompt(state: &mut TuiState, turn_id: Uuid, text: &str, is_research: bool) {
+    let others_wait = state.session.queued_count > 0;
     state.session.queued_count = state.session.queued_count.saturating_add(1);
     if state.session.active_turn.is_some() {
-        let message = if is_research || state.research_is_active() {
+        let message = if is_research || others_wait || state.research_is_active() {
             t!(app::PROMPT_WAITS)
         } else {
             t!(app::STEERING_INPUT)
@@ -149,6 +152,24 @@ fn count_queued_prompt(state: &mut TuiState, turn_id: Uuid, text: &str, is_resea
         push_user_prompt(state, text);
         state.session.queued_prompt_rows.insert(turn_id, index);
         state.bump_transcript();
+    }
+}
+
+fn move_waiting_prompts_to_the_end(state: &mut TuiState) {
+    let mut waiting: Vec<_> = state
+        .session
+        .queued_prompt_rows
+        .iter()
+        .map(|(turn_id, row)| (*row, *turn_id))
+        .collect();
+    waiting.sort_unstable();
+    for (_, turn_id) in waiting {
+        let row = state.session.queued_prompt_rows.get(&turn_id).copied();
+        if let Some(prompt) = row.and_then(|row| state.remove_transcript_item(row)) {
+            let last = state.streaming.transcript.len();
+            state.session.queued_prompt_rows.insert(turn_id, last);
+            state.streaming.transcript.push(prompt);
+        }
     }
 }
 
