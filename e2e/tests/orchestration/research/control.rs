@@ -26,9 +26,10 @@ enum Moment {
     WorkerIsQueued,
     ReportIsPublished,
     CitationsAreChecked,
+    CitationsAreRepaired,
 }
 
-const MOMENTS: [Moment; 7] = [
+const MOMENTS: [Moment; 8] = [
     Moment::LeadOpens,
     Moment::LeadWorks,
     Moment::WorkerOpens,
@@ -36,6 +37,7 @@ const MOMENTS: [Moment; 7] = [
     Moment::WorkerIsQueued,
     Moment::ReportIsPublished,
     Moment::CitationsAreChecked,
+    Moment::CitationsAreRepaired,
 ];
 
 impl Moment {
@@ -47,7 +49,8 @@ impl Moment {
             | Self::WorkerWorks
             | Self::WorkerIsQueued
             | Self::ReportIsPublished
-            | Self::CitationsAreChecked => None,
+            | Self::CitationsAreChecked
+            | Self::CitationsAreRepaired => None,
         }
     }
 }
@@ -100,6 +103,7 @@ fn scenario(world: &AcpcWorld, moment: Moment) -> Scenario {
         vec![publish("It is 330 metres tall [p1].")],
         vec![finish()],
     ));
+    lead.push(script(stay_here(world)));
     research_lead(&mut agent, lead);
     let worker = until(
         &[Moment::WorkerWorks, Moment::WorkerIsQueued],
@@ -110,7 +114,7 @@ fn scenario(world: &AcpcWorld, moment: Moment) -> Scenario {
     agent.prompts = until(
         &[Moment::CitationsAreChecked],
         Vec::new(),
-        vec![text("1 yes"), finish()],
+        vec![text("1 no"), finish()],
     );
     agent
 }
