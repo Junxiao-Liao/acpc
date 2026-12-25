@@ -1,4 +1,5 @@
 import type { FormEvent } from 'react'
+import { Checkbox } from '../../interface/fields/Checkbox'
 import { STRINGS } from '../../strings'
 import type { SessionModel } from '../api'
 
@@ -137,14 +138,11 @@ export function HarnessFormModal({
             placeholder={STRINGS.settings.harnesses.loginCommandPlaceholder}
             onChange={(event) => setLoginText(event.currentTarget.value)}
           />
-          <label>
-            <input
-              type="checkbox"
-              checked={consumerSub}
-              onChange={(event) => setConsumerSub(event.currentTarget.checked)}
-            />{' '}
-            {STRINGS.settings.harnesses.consumerSubscription}
-          </label>
+          <Checkbox
+            label={STRINGS.settings.harnesses.consumerSubscription}
+            checked={consumerSub}
+            onChange={setConsumerSub}
+          />
         </div>
       </details>
 

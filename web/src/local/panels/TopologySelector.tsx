@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Checkbox } from '../../interface/fields/Checkbox'
 import { STRINGS } from '../../strings'
 import type { DelegationPolicy, Harness, TierSetup } from '../api'
 import { withMode } from './tierSetup'
@@ -87,17 +88,13 @@ export function TopologySelector({ harnesses, setup, change }: TopologySelectorP
               change((current) => ({ ...current, delegation_timeout_secs: seconds }))
             }
           />
-          <label className="inline-control">
-            <input
-              type="checkbox"
-              checked={setup.delegation_include_session_brief}
-              onChange={(event) => {
-                const include = event.currentTarget.checked
-                change((current) => ({ ...current, delegation_include_session_brief: include }))
-              }}
-            />
-            {STRINGS.settings.tiers.shareProgress}
-          </label>
+          <Checkbox
+            label={STRINGS.settings.tiers.shareProgress}
+            checked={setup.delegation_include_session_brief}
+            onChange={(include) =>
+              change((current) => ({ ...current, delegation_include_session_brief: include }))
+            }
+          />
         </div>
       )}
     </>

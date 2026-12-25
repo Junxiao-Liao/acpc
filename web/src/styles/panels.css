@@ -19,8 +19,7 @@
 
 .panel-header-row,
 .model-field-row,
-.secret-tools,
-.inline-control {
+.secret-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
