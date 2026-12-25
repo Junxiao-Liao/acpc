@@ -30,12 +30,16 @@ export function HostedSidebar({
   onTheme: (choice: ThemeChoice) => void
   onSearch: () => void
 }) {
-  const [leaving, setLeaving] = useState<Pick<Conversation, 'kind' | 'id' | 'origin'> | null>(null)
+  const [leaving, setLeaving] = useState<Pick<
+    Conversation,
+    'kind' | 'id' | 'origin' | 'title'
+  > | null>(null)
   const { attention, attentionItems, catalog, entries, groups, push, works } = workspace
   const email = workspace.identity?.email ?? ''
   const selectionOf = (entry: ConversationEntry) => ({
     kind: KINDS[entry.kind],
     id: entry.id,
+    title: entry.title,
     origin: works?.find(({ id }) => id === entry.id)?.origin,
   })
   const { problems } = workspace

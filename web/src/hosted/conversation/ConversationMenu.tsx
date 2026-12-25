@@ -6,7 +6,14 @@ import { MenuItem, MenuSeparator } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import type { Conversation as Selection } from '../types'
 
-type LeaveChoice = { label: string; title: string; text: string; icon: typeof X }
+type LeaveChoice = {
+  label: string
+  title: (conversation: string) => string
+  text: string
+  icon: typeof X
+}
+
+type Left = Pick<Selection, 'kind' | 'origin' | 'title'>
 
 export function leaveChoice(selection: Pick<Selection, 'kind' | 'origin'>): LeaveChoice {
   const words = STRINGS.chat.conversation
@@ -71,7 +78,7 @@ export function LeaveDialog({
   onConfirm,
   onClose,
 }: {
-  selection: Pick<Selection, 'kind' | 'origin'>
+  selection: Left
   onConfirm: () => Promise<unknown>
   onClose: () => void
 }) {
@@ -80,7 +87,7 @@ export function LeaveDialog({
   return (
     <ConfirmDialog
       open
-      title={leave.title}
+      title={leave.title(selection.title)}
       text={leave.text}
       confirm={leave.label}
       danger={selection.kind !== 'work' || selection.origin !== 'local'}
