@@ -22,7 +22,7 @@ function PageBar({ title, scrolled, back }: { title: string; scrolled: boolean; 
         scrolled ? 'border-border' : 'border-transparent',
       )}
     >
-      {back !== undefined && (
+      {phone && back !== undefined && (
         <a
           href={back.address}
           aria-label={back.label}
@@ -63,6 +63,7 @@ export function Page({
   children: ReactNode
 }) {
   const [scrolled, setScrolled] = useState(false)
+  const { phone } = useFrame()
   return (
     <section aria-label={title} className="window-column flex min-w-0 flex-1 flex-col">
       <PageBar title={title} scrolled={scrolled} back={back} />
@@ -73,6 +74,15 @@ export function Page({
         <div
           className={`@container mx-auto w-full px-4 pt-1 pb-16 md:px-8 md:pt-3 ${WIDTHS[width]}`}
         >
+          {back !== undefined && !phone && (
+            <a
+              href={back.address}
+              className="mb-1.5 -ml-1 inline-flex items-center gap-1.5 rounded-control px-1 text-text-secondary transition-colors hover:text-text"
+            >
+              <Icon icon={ArrowLeft} className="size-3.5" />
+              {back.label}
+            </a>
+          )}
           {title !== '' && (
             <header className="mb-5 flex min-h-9 items-center gap-3 md:mb-7">
               <h1 className="min-w-0 flex-1 text-title font-semibold tracking-tight">

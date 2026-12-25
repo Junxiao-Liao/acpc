@@ -132,6 +132,7 @@ export default function ProjectPage({
     <>
       <Page
         title={project.title}
+        back={{ label: STRINGS.frame.projects, address: routeAddress({ page: 'projects' }) }}
         menu={
           <MenuItem icon={Trash2} danger onSelect={() => setDeleting(true)}>
             {STRINGS.projects.removeProject}

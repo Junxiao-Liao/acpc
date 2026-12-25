@@ -113,7 +113,10 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
 
   await expect(pageB.getByRole('link', { name: /Cross-tab project/ })).toBeVisible()
   await expect(pageA.getByRole('heading', { name: 'Cross-tab project' })).toBeVisible()
-  await pageA.getByRole('link', { name: 'Projects', exact: true }).click()
+  await pageA
+    .getByRole('navigation', { name: 'Pages' })
+    .getByRole('link', { name: 'Projects', exact: true })
+    .click()
   await expect(pageA.getByRole('link', { name: /Cross-tab project/ })).toBeVisible()
   expect(catalogReads).toBeGreaterThan(readsBefore)
   expect(streamBodies.length).toBeGreaterThanOrEqual(1)
