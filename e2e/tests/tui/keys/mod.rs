@@ -6,3 +6,4 @@ pub mod scroll_anchoring;
 pub mod setup_model_picker_per_model_effort;
 pub mod setup_split_mouse_selection;
 pub mod support;
+pub mod welcome_command_chips;
