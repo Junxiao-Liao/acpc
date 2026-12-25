@@ -394,12 +394,22 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
             filter.flush()
         };
         for (stream, message_id, text) in flushed {
-            let update = serde_json::json!({
-                "sessionUpdate":stream.update_kind(),
-                "messageId":message_id,
-                "content":{"type":"text","text":text}
-            });
-            publish_active(sender, scoped_with_meta(scope, flush_meta, update)).await?;
+            let message_id = (!message_id.is_empty())
+                .then(|| ("messageId".to_owned(), serde_json::json!(message_id)));
+            let update: serde_json::Map<_, _> = [
+                (
+                    "sessionUpdate".to_owned(),
+                    serde_json::json!(stream.update_kind()),
+                ),
+                (
+                    "content".to_owned(),
+                    serde_json::json!({"type":"text","text":text}),
+                ),
+            ]
+            .into_iter()
+            .chain(message_id)
+            .collect();
+            publish_active(sender, scoped_with_meta(scope, flush_meta, update.into())).await?;
         }
     }
     let mut guard = collector
