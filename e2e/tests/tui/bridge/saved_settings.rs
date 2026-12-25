@@ -1,6 +1,5 @@
 use std::path::Path;
 
-use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::bridge_host::FakeBridgeHost;
 use acpc_e2e::db_fixtures;
 use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear};
@@ -15,18 +14,6 @@ async fn execute(data_dir: &Path, sql: &str) -> anyhow::Result<()> {
         .execute(sql, ())
         .await?;
     Ok(())
-}
-
-async fn count_in_copy(world: &AcpcWorld, copy: &str, sql: &str) -> anyhow::Result<i64> {
-    let target = world.path(copy);
-    std::fs::create_dir_all(&target)?;
-    for entry in std::fs::read_dir(&world.data_dir)? {
-        let entry = entry?;
-        if entry.file_type()?.is_file() {
-            std::fs::copy(entry.path(), target.join(entry.file_name()))?;
-        }
-    }
-    db_fixtures::scalar_count(&target, sql).await
 }
 
 #[tokio::test]
@@ -62,9 +49,8 @@ async fn unreadable_settings_survive_the_bridge_screen() -> anyhow::Result<()> {
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
 
-    let kept = count_in_copy(
-        &world,
-        "copy",
+    let kept = db_fixtures::scalar_count(
+        &world.data_dir,
         "SELECT COUNT(*) FROM local_settings WHERE theme = 'light' AND bridge_enabled = 1 \
          AND bridge_origin IS NULL AND tier_mode = 'from-a-newer-version'",
     )
