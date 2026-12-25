@@ -30,7 +30,7 @@ fn assert_redesigned_chrome(screen: &str) {
         );
     }
     assert!(
-        screen.contains("↑↓ move · ←→ change · Enter pick · Esc apply & close"),
+        screen.contains("↑↓ move · ←→ change · Enter next value · Esc apply & close"),
         "redesigned /tiers footer missing:\n{screen}"
     );
 }
@@ -88,20 +88,18 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
     pty.write(DOWN)?;
     settle(180).await;
     let screen = pty.screen_text();
-    let lines: Vec<&str> = screen.lines().collect();
-    let defaults_index = lines
-        .iter()
-        .position(|line| line.contains("Harness Defaults"))
-        .expect("Harness Defaults heading");
-    let focused_index = lines
-        .iter()
-        .position(|line| line.contains('▸') && line.contains("Model"))
-        .expect("focused default model row");
+    let focused_row = screen
+        .lines()
+        .skip_while(|line| !line.contains("Harness Defaults"))
+        .find(|line| line.contains('▸'))
+        .unwrap_or_else(|| {
+            panic!("Down did not flow from tier effort into Harness Defaults:\n{screen}")
+        })
+        .to_owned();
     assert!(
-        focused_index > defaults_index,
-        "Down did not flow continuously from tier effort into Harness Defaults:\n{screen}"
+        focused_row.contains("default model"),
+        "the first harness default is not focused: {focused_row:?}\n{screen}"
     );
-    let focused_row = lines[focused_index].to_owned();
     pty.write(TAB)?;
     settle(160).await;
     let screen_after_tab = pty.screen_text();

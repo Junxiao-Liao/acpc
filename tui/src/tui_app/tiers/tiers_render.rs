@@ -1,13 +1,18 @@
+use std::borrow::Cow;
+
+use super::tiers_assignments_render::render_assignments_section;
 use super::tiers_defaults_render::render_defaults_section;
 use super::tiers_rows::{RowHit, TiersRows, value_span};
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, err_color, ok_color, on_accent_color, spinner_frame, surface_bg, text_color,
-    text_faint_color, text_muted_style, tool_color, warn_color,
+    accent_color, err_color, ok_color, on_accent_color, spinner_frame, surface_bg,
+    text_muted_style, tool_color, warn_color,
 };
-use crate::tui_app::tiers_state::{CandidateSlot, TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_screen_chrome};
+use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
+use crate::tui_app::ui_chrome::{
+    HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
+};
 use acpc_core::{DelegationPolicy, TierMode};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -67,23 +72,45 @@ fn render_tiers_chrome(
         ));
     } else if screen.dirty() {
         right_spans.push(Span::styled(
-            t!(tiers::PENDING_CHANGES),
+            t!(tiers::CHANGED),
             Style::default()
-                .fg(warn_color())
+                .fg(accent_color())
                 .add_modifier(Modifier::BOLD),
         ));
     }
-    let hints = [
-        ("↑↓", t!(tiers::HINT_MOVE), None),
-        ("←→", t!(tiers::HINT_CHANGE), None),
-        ("Enter", t!(tiers::HINT_PICK_ACTION), None),
+    let mut hints = vec![("↑↓", t!(tiers::HINT_MOVE), None)];
+    if screen.focused.has_steps() {
+        hints.push(("←→", t!(tiers::HINT_CHANGE), None));
+    }
+    hints.extend([
+        ("Enter", enter_hint(screen), None),
         (
             "Esc",
             t!(tiers::HINT_APPLY_CLOSE),
             Some(HitTarget::CloseOverlay),
         ),
-    ];
+    ]);
     render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map)
+}
+
+fn enter_hint(screen: &TiersScreen) -> Cow<'static, str> {
+    match screen.focused {
+        _ if screen.dropdown.is_some() => t!(tiers::HINT_PICK_ACTION),
+        TiersRow::TierHarness(_) | TiersRow::TierModel(_) | TiersRow::DefaultModel(_) => {
+            t!(tiers::HINT_PICK_ACTION)
+        }
+        row @ (TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_)) => {
+            if screen.opened == Some(row) {
+                t!(tiers::HINT_FOLD)
+            } else {
+                t!(tiers::HINT_EDIT)
+            }
+        }
+        TiersRow::AddCandidate(_) => t!(tiers::HINT_ADD),
+        TiersRow::RemoveCandidate(_) => t!(tiers::HINT_REMOVE),
+        TiersRow::ProbeModels(_) => t!(tiers::HINT_LOAD),
+        _ => t!(tiers::HINT_NEXT),
+    }
 }
 
 fn render_missing_harnesses(rows: &mut TiersRows<'_>) {
@@ -105,9 +132,10 @@ fn render_scrolled_rows(
     hit_map: &mut HitMap,
 ) {
     let viewport = content.height as usize;
+    let total = rows.lines.len();
     let scroll = rows
         .focused_line
-        .saturating_sub(viewport.saturating_sub(1))
+        .saturating_sub(viewport / 2)
         .min(rows.lines.len().saturating_sub(viewport));
     for RowHit { line, target } in rows.hits {
         if line >= scroll && line < scroll + viewport {
@@ -117,6 +145,7 @@ fn render_scrolled_rows(
     }
     let visible: Vec<Line<'static>> = rows.lines.into_iter().skip(scroll).take(viewport).collect();
     frame.render_widget(Paragraph::new(visible), content);
+    render_scrollbar(frame, content, total, viewport, scroll, false);
 }
 
 fn render_status_line(frame: &mut Frame<'_>, body: Rect, screen: &TiersScreen) {
@@ -152,7 +181,11 @@ fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
         } else {
             label
         };
-        let text = format!(" {shown} ");
+        let text = if active {
+            format!("‹{shown}›")
+        } else {
+            format!(" {shown} ")
+        };
         let style = if active && focused {
             Style::default()
                 .fg(on_accent_color())
@@ -214,16 +247,11 @@ fn render_delegation_row(rows: &mut TiersRows<'_>) {
         value_spans,
         t!(tiers::HINT_STEP).as_ref(),
     );
-    if focused {
-        let explanation = match policy {
-            DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
-            DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
-        };
-        rows.push_note(
-            explanation.as_ref(),
-            Style::default().fg(text_faint_color()),
-        );
-    }
+    let explanation = match policy {
+        DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
+        DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
+    };
+    rows.push_note(explanation.as_ref());
 }
 
 fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
@@ -238,85 +266,5 @@ fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
         vec![value_span(display.as_ref(), focused, true)],
         t!(tiers::HINT_STEP).as_ref(),
     );
-    if focused {
-        rows.push_note(
-            t!(tiers::HELPER_TIMEOUT).as_ref(),
-            Style::default().fg(text_faint_color()),
-        );
-    }
-}
-
-fn inherit_preview(screen: &TiersScreen, slot: CandidateSlot) -> String {
-    let harness_id = screen.draft.harness(slot);
-    match screen
-        .draft
-        .defaults
-        .get(harness_id)
-        .map(|default| default.model.as_str())
-    {
-        Some(model) if !model.is_empty() => t!(tiers::INHERIT_MODEL, model = model).into_owned(),
-        _ => t!(tiers::INHERIT_HARNESS_DEFAULT).into_owned(),
-    }
-}
-
-fn render_assignments_section(rows: &mut TiersRows<'_>) {
-    rows.push_section_header(t!(tiers::SECTION_ASSIGNMENTS).as_ref());
-    let screen = rows.screen;
-    for tier in screen.draft.active_tiers() {
-        render_tier_assignment(rows, CandidateSlot::first(tier));
-    }
-    let warnings = screen.consumer_warning_harnesses();
-    if !warnings.is_empty() {
-        rows.push_text(
-            format!(
-                "  {}",
-                t!(tiers::CONSUMER_WARNING, harnesses = warnings.join(", "))
-            ),
-            Style::default().fg(warn_color()),
-        );
-    }
-}
-
-fn render_tier_assignment(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
-    let screen = rows.screen;
-    rows.push_text(format!("  {}", slot.tier.label()), text_muted_style());
-    rows.push_text_field(
-        TiersRow::TierHarness(slot),
-        t!(tiers::FIELD_HARNESS).as_ref(),
-        screen.draft.harness(slot),
-        t!(tiers::NONE_CONFIGURED).into_owned(),
-        t!(tiers::HINT_PICK_STEP).as_ref(),
-    );
-    if let Some(dropdown) = screen.dropdown
-        && dropdown.slot == slot
-    {
-        render_harness_dropdown(rows, slot, dropdown.selected);
-    }
-    rows.push_model_field(
-        TiersRow::TierModel(slot),
-        screen.draft.model(slot),
-        inherit_preview(screen, slot),
-    );
-    rows.push_effort_field(
-        TiersRow::TierEffort(slot),
-        screen.draft.effort(slot),
-        !screen.effort_options_for_candidate(slot).is_empty(),
-    );
-}
-
-fn render_harness_dropdown(rows: &mut TiersRows<'_>, slot: CandidateSlot, selected: usize) {
-    let screen = rows.screen;
-    let assigned = screen.draft.harness(slot);
-    for (index, (name, _)) in screen.configured.iter().enumerate() {
-        let marker = if name == assigned { "● " } else { "  " };
-        let style = if index == selected {
-            Style::default()
-                .fg(on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            Style::default().fg(text_color()).bg(surface_bg())
-        };
-        rows.push_dropdown_option(index, Span::styled(format!("{marker}{name}"), style));
-    }
+    rows.push_note(t!(tiers::HELPER_TIMEOUT).as_ref());
 }

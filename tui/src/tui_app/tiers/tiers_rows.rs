@@ -1,15 +1,32 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 
-use crate::strings::tiers;
+use crate::tui_app::markdown::{wrap_source_plain, wrap_words};
 use crate::tui_app::theme::{
     accent_color, on_accent_color, surface_bg, text_color, text_muted_style, text_strong_style,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{HitTarget, styled_field_row};
+use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
 
-const LABEL_WIDTH: usize = 14;
+pub(super) const LABEL_WIDTH: usize = 18;
+const LABEL_COLUMN: usize = LABEL_WIDTH + 2;
+const VALUE_COLUMN: usize = LABEL_COLUMN + 1;
+
+pub(super) enum FieldValue {
+    Set(String),
+    Fallback(String),
+}
+
+impl FieldValue {
+    pub(super) fn or_fallback(value: &str, fallback: impl Into<String>) -> Self {
+        if value.is_empty() {
+            Self::Fallback(fallback.into())
+        } else {
+            Self::Set(value.to_owned())
+        }
+    }
+}
 
 pub(super) struct RowHit {
     pub line: usize,
@@ -36,7 +53,7 @@ impl<'a> TiersRows<'a> {
     }
 
     pub(super) fn is_focused(&self, row: TiersRow) -> bool {
-        self.screen.focused_row() == Some(row)
+        self.screen.focused == row
     }
 
     pub(super) fn push_blank(&mut self) {
@@ -54,8 +71,17 @@ impl<'a> TiersRows<'a> {
         );
     }
 
-    pub(super) fn push_note(&mut self, note: &str, style: Style) {
-        self.push_text(format!("{}{note}", value_indent()), style);
+    pub(super) fn push_wrapped(&mut self, indent: usize, text: &str, style: Style) {
+        for row in wrap_words(text, self.width.saturating_sub(indent).max(12)) {
+            self.push_text(
+                format!("{}{}", " ".repeat(indent), row.text.trim_end()),
+                style,
+            );
+        }
+    }
+
+    pub(super) fn push_note(&mut self, note: &str) {
+        self.push_wrapped(VALUE_COLUMN, note, text_muted_style());
     }
 
     pub(super) fn push_field(
@@ -66,57 +92,61 @@ impl<'a> TiersRows<'a> {
         focused_hint: &str,
     ) {
         let focused = self.is_focused(row);
+        let used: usize = value_spans.iter().map(Span::width).sum();
+        let hint_fits = LABEL_COLUMN + used + focused_hint.width() + 4 <= self.width;
         let line = styled_field_row(
             focused,
             self.width,
             label,
             LABEL_WIDTH,
             value_spans,
-            if focused { focused_hint } else { "" },
+            if focused && hint_fits {
+                focused_hint
+            } else {
+                ""
+            },
         );
         self.push_row(row, line);
-    }
-
-    pub(super) fn push_model_field(&mut self, row: TiersRow, model: &str, fallback: String) {
-        self.push_text_field(
-            row,
-            t!(tiers::FIELD_MODEL).as_ref(),
-            model,
-            fallback,
-            t!(tiers::HINT_PICK).as_ref(),
-        );
-    }
-
-    pub(super) fn push_effort_field(&mut self, row: TiersRow, effort: &str, can_step: bool) {
-        let step_hint = t!(tiers::HINT_STEP);
-        self.push_text_field(
-            row,
-            t!(tiers::FIELD_EFFORT).as_ref(),
-            effort,
-            t!(tiers::EFFORT_DEFAULT).into_owned(),
-            if can_step { step_hint.as_ref() } else { "" },
-        );
     }
 
     pub(super) fn push_text_field(
         &mut self,
         row: TiersRow,
         label: &str,
-        value: &str,
-        fallback: String,
+        value: &FieldValue,
         focused_hint: &str,
     ) {
-        let shown = if value.is_empty() {
-            fallback
-        } else {
-            value.to_owned()
+        let (shown, is_set) = match value {
+            FieldValue::Set(text) => (text, true),
+            FieldValue::Fallback(text) => (text, false),
         };
-        let span = value_span(&shown, self.is_focused(row), !value.is_empty());
-        self.push_field(row, label, vec![span], focused_hint);
+        let focused = self.is_focused(row);
+        let mut parts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2)).into_iter();
+        let first = parts.next().unwrap_or_default();
+        self.push_field(
+            row,
+            label,
+            vec![value_span(&first, focused, is_set)],
+            focused_hint,
+        );
+        for part in parts {
+            let line = styled_field_row(
+                false,
+                self.width,
+                "",
+                LABEL_WIDTH,
+                vec![value_span(&part, focused, is_set)],
+                "",
+            );
+            self.push_target(line, HitTarget::TiersRow(row));
+        }
     }
 
-    pub(super) fn push_button(&mut self, row: TiersRow, button: Span<'static>) {
-        self.push_row(row, indented_line(button));
+    pub(super) fn push_action(&mut self, row: TiersRow, label: &str, depth: usize) {
+        let focused = self.is_focused(row);
+        let button = button_span(label, focused, accent_color());
+        let line = styled_field_row(focused, self.width, "", 2 * depth - 1, vec![button], "");
+        self.push_row(row, line);
     }
 
     pub(super) fn push_dropdown_option(&mut self, index: usize, option: Span<'static>) {
@@ -139,13 +169,22 @@ impl<'a> TiersRows<'a> {
     }
 }
 
-fn value_indent() -> String {
-    " ".repeat(LABEL_WIDTH + 2)
+fn wrap_name(name: &str, width: usize) -> Vec<String> {
+    let width = width.max(8);
+    name.split_inclusive(['/', '-', '_', ' '])
+        .flat_map(|part| wrap_source_plain(part, width))
+        .fold(Vec::new(), |mut rows: Vec<String>, part| {
+            match rows.last_mut() {
+                Some(row) if row.width() + part.trim_end().width() <= width => row.push_str(&part),
+                _ => rows.push(part),
+            }
+            rows
+        })
 }
 
 fn indented_line(span: Span<'static>) -> Line<'static> {
     Line::from(vec![
-        Span::styled(value_indent(), Style::default().bg(surface_bg())),
+        Span::styled(" ".repeat(LABEL_COLUMN), Style::default().bg(surface_bg())),
         span,
     ])
 }

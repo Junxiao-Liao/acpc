@@ -14,11 +14,11 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TOPOLOGY, 5).await?;
-    settle(600).await;
-    for _ in 0..4 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    focus_row_down(&pty, "default model", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "no limit", 3).await?;
+    focus_row_down(&pty, "Model", 2).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Default Model for 'main'", 5).await?;
     wait_screen(&pty, "Beta Deep", 10).await?;

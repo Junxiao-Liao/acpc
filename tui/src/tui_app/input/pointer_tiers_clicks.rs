@@ -12,10 +12,6 @@ pub(crate) fn is_tiers_target(target: &HitTarget) -> bool {
     )
 }
 
-fn locate_row(screen: &crate::tui_app::tiers_state::TiersScreen, row: TiersRow) -> Option<usize> {
-    screen.rows().iter().position(|r| *r == row)
-}
-
 pub(crate) fn dispatch_tiers_click(state: &mut TuiState, target: &HitTarget) -> UiAction {
     match target {
         HitTarget::TiersRow(row) => click_tiers_row(state, *row),
@@ -34,15 +30,15 @@ fn click_tiers_row(state: &mut TuiState, row: TiersRow) -> UiAction {
     if screen.loading || screen.configured.is_empty() {
         return UiAction::None;
     }
-    let Some(index) = locate_row(screen, row) else {
+    if !screen.rows().contains(&row) {
         return UiAction::None;
-    };
+    }
     if let Some(dropdown) = screen.dropdown.take()
         && row == TiersRow::TierHarness(dropdown.slot)
     {
         return UiAction::None;
     }
-    screen.focused = index;
+    screen.focused = row;
     let Some(Overlay::Tiers(screen)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
@@ -62,18 +58,9 @@ fn choose_dropdown_harness(state: &mut TuiState, index: usize) {
 }
 
 pub(crate) fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
-    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
-        if screen.dropdown.is_some() {
-            return;
-        }
-        let count = screen.rows().len();
-        if count == 0 {
-            return;
-        }
-        screen.focused = if delta < 0 {
-            screen.focused.saturating_sub(delta.unsigned_abs())
-        } else {
-            (screen.focused + delta as usize).min(count - 1)
-        };
+    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut()
+        && screen.dropdown.is_none()
+    {
+        screen.move_focus(delta);
     }
 }

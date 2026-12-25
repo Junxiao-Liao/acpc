@@ -33,7 +33,8 @@ impl TiersScreen {
                 defaults: BTreeMap::new(),
             },
             saved_draft: None,
-            focused: 0,
+            focused: TiersRow::Mode,
+            opened: None,
             dropdown: None,
             status: String::new(),
             status_is_error: false,
@@ -68,7 +69,7 @@ impl TiersScreen {
             self.tier_preferences.extend(edited);
             self.keep_draft_for_configured(snapshot.settings, &names, active_harness);
         }
-        self.clamp_focus();
+        self.keep_focus_valid();
     }
 
     fn adopt_settings(&mut self, settings: LocalSettings, names: &[String], active_harness: &str) {
@@ -136,7 +137,7 @@ impl TiersScreen {
         remembered.effort = previous.effort;
     }
 
-    fn recalled_candidate(&self, tier: Tier, harness_id: &str) -> TierCandidate {
+    pub(super) fn recalled_candidate(&self, tier: Tier, harness_id: &str) -> TierCandidate {
         let remembered = self
             .tier_preferences
             .get(&(tier, harness_id.to_owned()))
@@ -207,30 +208,12 @@ impl TiersScreen {
             if was_never_saved && !draft.uses_tier(tier) {
                 draft.replace_candidates(tier, Vec::new());
             }
+            draft.drop_repeated_candidates(tier);
         }
         draft
-    }
-
-    pub(crate) fn rows(&self) -> Vec<TiersRow> {
-        let mut rows = vec![TiersRow::Mode];
-        if self.draft.tier_mode != TierMode::Solo {
-            rows.push(TiersRow::Delegation);
-            rows.push(TiersRow::DelegationTimeout);
-        }
-        for tier in self.draft.active_tiers() {
-            let slot = CandidateSlot::first(tier);
-            rows.push(TiersRow::TierHarness(slot));
-            rows.push(TiersRow::TierModel(slot));
-            rows.push(TiersRow::TierEffort(slot));
-        }
-        for (index, (id, _)) in self.configured.iter().enumerate() {
-            rows.push(TiersRow::DefaultModel(index));
-            rows.push(TiersRow::DefaultEffort(index));
-            if self.catalog_stale(id) {
-                rows.push(TiersRow::ProbeModels(index));
-            }
-        }
-        rows
+            .concurrency_limits
+            .retain(|limit| limit.max_concurrent > 0);
+        draft
     }
 
     pub(crate) fn catalog_stale(&self, harness_id: &str) -> bool {
@@ -243,24 +226,6 @@ impl TiersScreen {
                         .all(|model| model.id.eq_ignore_ascii_case("default"))
             }
         }
-    }
-
-    pub(crate) fn focused_row(&self) -> Option<TiersRow> {
-        self.rows().get(self.focused).copied()
-    }
-
-    pub(crate) fn clamp_focus(&mut self) {
-        self.clamp_focus_for();
-        if let Some(dropdown) = self.dropdown.as_mut()
-            && !self.draft.uses_tier(dropdown.slot.tier)
-        {
-            self.dropdown = None;
-        }
-    }
-
-    pub(crate) fn clamp_focus_for(&mut self) {
-        let count = self.rows().len().max(1);
-        self.focused = self.focused.min(count.saturating_sub(1));
     }
 
     pub(crate) fn effort_options_for_candidate(
@@ -318,25 +283,6 @@ impl TiersScreen {
             .cloned()
             .unwrap_or_default()
     }
-
-    pub(crate) fn consumer_warning_harnesses(&self) -> Vec<String> {
-        let is_consumer = |id: &str| {
-            self.configured
-                .iter()
-                .find(|(known, _)| known == id)
-                .is_some_and(|(_, harness)| harness.consumer_subscription)
-        };
-        let mut flagged: Vec<String> = Vec::new();
-        for tier in self.draft.active_tiers().filter(|tier| *tier != Tier::Lead) {
-            for candidate in self.draft.candidates(tier) {
-                let id = &candidate.harness_id;
-                if is_consumer(id) && !flagged.contains(id) {
-                    flagged.push(id.clone());
-                }
-            }
-        }
-        flagged
-    }
 }
 
 fn lead_harness_choice(names: &[String], active: &str, saved: Option<String>) -> String {
@@ -362,24 +308,21 @@ pub(crate) fn step_cycle<T: Copy + PartialEq>(options: &[T], current: T, delta: 
     options.get(next as usize).copied().unwrap_or(current)
 }
 
-pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
-    let current = current.clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
-    let mut options = vec![
-        60,
-        300,
-        600,
-        900,
-        1800,
-        3600,
-        7200,
-        21600,
-        acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,
-    ];
+pub(crate) fn step_number(mut options: Vec<u64>, current: u64, delta: isize) -> u64 {
     if !options.contains(&current) {
         options.push(current);
         options.sort_unstable();
     }
     step_cycle(&options, current, delta)
+}
+
+pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
+    let longest = acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS;
+    step_number(
+        vec![60, 300, 600, 900, 1800, 3600, 7200, 21600, longest],
+        current.clamp(1, longest),
+        delta,
+    )
 }
 
 pub(crate) fn mark_tiers_saved(

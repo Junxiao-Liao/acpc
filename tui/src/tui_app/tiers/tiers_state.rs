@@ -27,12 +27,34 @@ pub(crate) enum TiersRow {
     Mode,
     Delegation,
     DelegationTimeout,
+    Candidate(CandidateSlot),
     TierHarness(CandidateSlot),
     TierModel(CandidateSlot),
     TierEffort(CandidateSlot),
+    CandidateIntelligence(CandidateSlot),
+    CandidateLimit(CandidateSlot),
+    RemoveCandidate(CandidateSlot),
+    AddCandidate(Tier),
+    HarnessDefaults(usize),
     DefaultModel(usize),
     DefaultEffort(usize),
+    HarnessLimit(usize),
+    OtherLimit(usize),
     ProbeModels(usize),
+}
+
+impl TiersRow {
+    pub(crate) fn has_steps(self) -> bool {
+        !matches!(
+            self,
+            Self::TierModel(_)
+                | Self::RemoveCandidate(_)
+                | Self::AddCandidate(_)
+                | Self::HarnessDefaults(_)
+                | Self::DefaultModel(_)
+                | Self::ProbeModels(_)
+        )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -178,7 +200,8 @@ pub(crate) struct TiersScreen {
     pub tier_preferences: BTreeMap<(Tier, String), TierPreferenceValues>,
     pub draft: TiersDraft,
     pub saved_draft: Option<TiersDraft>,
-    pub focused: usize,
+    pub focused: TiersRow,
+    pub opened: Option<TiersRow>,
     pub dropdown: Option<HarnessDropdown>,
     pub status: String,
     pub status_is_error: bool,

@@ -7,6 +7,7 @@ pub mod module05_acceptance;
 pub mod slash_command_aliases;
 pub mod slash_harness_commands;
 pub mod support;
+pub mod tiers_candidates;
 pub mod tiers_closing;
 pub mod tiers_inline_controls;
 pub mod tiers_remembered_models;

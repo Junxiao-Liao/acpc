@@ -41,7 +41,7 @@ async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow:
     wait_screen_clear(pty, &["Loading"], 6).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, expected_label, 5).await?;
-    wait_screen(pty, "pending changes", 5).await
+    wait_screen(pty, "changed, saved when you leave", 5).await
 }
 
 async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
