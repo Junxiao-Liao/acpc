@@ -14,6 +14,7 @@ use crate::approvals::elicitation_companions::{
 
 const MAX_PROPERTIES: usize = 64;
 const MAX_OPTIONS: usize = 32;
+const MAX_TEXT_CHARACTERS: usize = 4_000;
 const MAX_RESPONSE_BYTES: usize = 32 * 1024;
 const MAX_STRING_BYTES: usize = 4096;
 const MAX_SAFE_BINARY64_INTEGER: f64 = 9_007_199_254_740_991.0;

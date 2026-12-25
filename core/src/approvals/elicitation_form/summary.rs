@@ -1,4 +1,4 @@
-use super::schema::sanitize_bounded;
+use super::schema::readable_line;
 use super::{
     ElicitationCard, FormChoiceView, FormFieldView, FormView, Map, ValidatedForm, Value,
     is_companion_field, matching_companion, non_empty_string,
@@ -24,11 +24,7 @@ impl ValidatedForm {
                             if choice.title.as_str() == choice.value.as_str() {
                                 choice.title.clone()
                             } else {
-                                format!(
-                                    "{} ({})",
-                                    choice.title,
-                                    sanitize_bounded(&choice.value, 160)
-                                )
+                                format!("{} ({})", choice.title, readable_line(&choice.value))
                             }
                         })
                         .collect(),

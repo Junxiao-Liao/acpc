@@ -1,5 +1,6 @@
 use super::{
-    Choice, FieldKind, FormField, HashSet, MAX_OPTIONS, MAX_PROPERTIES, Map, ValidatedForm, Value,
+    Choice, FieldKind, FormField, HashSet, MAX_OPTIONS, MAX_PROPERTIES, MAX_TEXT_CHARACTERS, Map,
+    ValidatedForm, Value,
 };
 
 impl ValidatedForm {
@@ -8,7 +9,7 @@ impl ValidatedForm {
         if raw_message.trim().is_empty() {
             return Err(());
         }
-        let message = sanitize_bounded(raw_message, 1000);
+        let message = readable_text(raw_message);
         if message.trim().is_empty() {
             return Err(());
         }
@@ -171,8 +172,8 @@ fn parse_field(
         Some("array") => FieldKind::Array,
         _ => return Err(()),
     };
-    let title = optional_text(definition.get("title"), 400);
-    let description = optional_text(definition.get("description"), 400);
+    let title = optional_text(definition.get("title"));
+    let description = optional_text(definition.get("description"));
     let constraints = parse_constraints(kind, definition)?;
     let mut field = FormField {
         name: name.to_owned(),
@@ -219,7 +220,7 @@ fn enum_choices(value: &Value) -> Result<Vec<Choice>, ()> {
         }
         choices.push(Choice {
             value: value.to_owned(),
-            title: sanitize_bounded(value, 300),
+            title: readable_line(value),
             description: None,
         });
     }
@@ -244,10 +245,10 @@ fn titled_choices(value: &Value) -> Result<Vec<Choice>, ()> {
         if title.trim().is_empty() || !unique.insert(value.to_owned()) {
             return Err(());
         }
-        let description = optional_text(object.get("description"), 400);
+        let description = optional_text(object.get("description"));
         choices.push(Choice {
             value: value.to_owned(),
-            title: sanitize_bounded(title, 300),
+            title: readable_line(title),
             description,
         });
     }
@@ -278,18 +279,32 @@ fn number_bound(value: Option<&Value>) -> Result<Option<f64>, ()> {
     }
 }
 
-fn optional_text(value: Option<&Value>, limit: usize) -> Option<String> {
+fn optional_text(value: Option<&Value>) -> Option<String> {
     value
         .and_then(Value::as_str)
-        .map(|text| sanitize_bounded(text, limit))
+        .map(readable_text)
         .filter(|text| !text.is_empty())
 }
 
-pub(super) fn sanitize_bounded(text: &str, limit: usize) -> String {
-    text.chars()
-        .filter(|character| !character.is_control())
-        .take(limit)
-        .collect()
+fn readable_text(text: &str) -> String {
+    let readable = text
+        .chars()
+        .map(|character| if character == '\t' { ' ' } else { character })
+        .filter(|character| *character == '\n' || !character.is_control())
+        .collect::<String>();
+    shortened(readable.trim_matches('\n'))
+}
+
+pub(super) fn readable_line(text: &str) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    shortened(&readable_text(&words))
+}
+
+fn shortened(text: &str) -> String {
+    match text.char_indices().nth(MAX_TEXT_CHARACTERS) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text.to_owned(),
+    }
 }
 
 fn valid_field_name(name: &str) -> bool {
