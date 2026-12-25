@@ -269,3 +269,28 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn the_delegation_row_says_what_the_lead_may_do() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, TOPOLOGY, 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    pty.write(RIGHT)?;
+    wait_screen(&pty, "Coordinator", 5).await?;
+    focus_row_down(&pty, "Delegation", 3).await?;
+    wait_screen(&pty, "the lead can work directly or delegate", 5).await?;
+    pty.write(RIGHT)?;
+    wait_screen(
+        &pty,
+        "the lead cannot edit files and must delegate changes",
+        5,
+    )
+    .await?;
+    exit_success(pty, "delegation caption TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
