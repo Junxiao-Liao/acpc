@@ -3,4 +3,5 @@ pub mod bridge_long_history;
 pub mod cloud_projects;
 pub mod hosted_bridge_push_and_projects;
 pub mod local_login_models_and_skills;
+pub mod session_progress;
 pub mod support;

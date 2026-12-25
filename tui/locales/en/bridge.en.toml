@@ -1,7 +1,6 @@
 _version = 1
 "bridge.unsupported_scheme" = "unsupported bridge host scheme"
 "bridge.invalid_token_header" = "invalid bridge token header"
-"bridge.work_title" = "TUI %{harness}"
 "bridge.plain_status" = "Bridge: %{state}"
 "bridge.connect_failed" = "Bridge failed: %{error}"
 "bridge.error_tier_not_active" = "tier is not active in the current topology"

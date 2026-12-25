@@ -116,7 +116,6 @@ pub(crate) async fn open_plain_bridge(
         host_origin,
         bearer_token,
         logical_session_id,
-        title: t!(bridge::WORK_TITLE, harness = context.current_harness).into_owned(),
         harness: context.current_harness.clone(),
         cwd: context.local_cwd.display().to_string(),
         controls: session.controls().clone(),

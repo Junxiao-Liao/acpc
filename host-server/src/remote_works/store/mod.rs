@@ -24,6 +24,7 @@ use crate::local_routes::live_changes::LiveChanges;
 mod connections;
 #[cfg(target_os = "linux")]
 mod lifecycle;
+mod progress;
 mod works;
 
 pub(super) const MAX_WORKS_PER_OWNER: usize = 16;
@@ -56,6 +57,7 @@ impl Default for Inner {
 pub(super) struct WorkEntry {
     pub(super) owner: String,
     pub(super) summary: RemoteWorkSummary,
+    pub(super) unnamed: bool,
     pub(super) changes: watch::Sender<()>,
     pub(super) closed: watch::Sender<bool>,
     pub(super) backend: WorkBackend,
@@ -88,7 +90,7 @@ pub(super) fn summary_control_update(update: &Value) -> bool {
     )
 }
 
-pub(super) fn apply_summary_control_event(
+fn apply_summary_control_event(
     summary: &mut RemoteWorkSummary,
     id: Uuid,
     event: &SessionEvent,
@@ -181,6 +183,7 @@ pub(crate) struct BridgedRegistration {
     pub id: Uuid,
     pub title: String,
     pub harness: String,
+    pub computer: Option<String>,
     pub cwd: String,
     pub controls: SessionControls,
     pub capabilities: Vec<String>,
@@ -208,14 +211,9 @@ impl RemoteWorks {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) async fn reclaim_bridge_history(
-    entry: &WorkEntry,
-) -> Result<(i64, BridgeHistory), ApiError> {
+pub(super) async fn reclaim_bridge_history(entry: &WorkEntry) -> Result<BridgeHistory, ApiError> {
     match &entry.backend {
-        WorkBackend::Bridged(previous) => Ok((
-            entry.summary.created_at_ms,
-            std::mem::take(&mut *previous.history.lock().await),
-        )),
+        WorkBackend::Bridged(previous) => Ok(std::mem::take(&mut *previous.history.lock().await)),
         WorkBackend::Hosted { .. } => {
             Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE))
         }
@@ -223,14 +221,9 @@ pub(super) async fn reclaim_bridge_history(
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(super) async fn reclaim_bridge_history(
-    entry: &WorkEntry,
-) -> Result<(i64, BridgeHistory), ApiError> {
+pub(super) async fn reclaim_bridge_history(entry: &WorkEntry) -> Result<BridgeHistory, ApiError> {
     let WorkBackend::Bridged(previous) = &entry.backend;
-    Ok((
-        entry.summary.created_at_ms,
-        std::mem::take(&mut *previous.history.lock().await),
-    ))
+    Ok(std::mem::take(&mut *previous.history.lock().await))
 }
 
 #[cfg(target_os = "linux")]

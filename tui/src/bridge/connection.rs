@@ -318,8 +318,9 @@ fn is_auth_failure(error: &WebSocketError) -> bool {
 fn register_message(registration: &BridgeRegistration) -> BridgeClientMessage {
     BridgeClientMessage::Register {
         id: registration.logical_session_id,
-        title: registration.title.clone(),
+        title: String::new(),
         harness: registration.harness.clone(),
+        computer: gethostname::gethostname().into_string().ok(),
         cwd: registration.cwd.clone(),
         controls: registration.controls.clone(),
         capabilities: vec![
@@ -342,7 +343,6 @@ fn apply_registration_event(registration: &mut BridgeRegistration, event: &Sessi
                 registration.controls.commands.clear();
             }
             registration.harness = harness_id.clone();
-            registration.title = t!(bridge::WORK_TITLE, harness = harness_id.as_str()).into_owned();
             if let Some(model) = model_id {
                 registration.controls.current_model = Some(model.clone());
             }

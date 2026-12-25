@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command};
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
-use crate::strings::{app, bridge};
+use crate::strings::app;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, spawn_switch_harness,
@@ -135,7 +135,6 @@ pub(crate) async fn open_bridge(
         host_origin,
         bearer_token,
         logical_session_id: active.logical_session_id,
-        title: t!(bridge::WORK_TITLE, harness = harness).into_owned(),
         harness: harness.to_owned(),
         cwd: local_cwd.display().to_string(),
         controls: active.live.controls().await,

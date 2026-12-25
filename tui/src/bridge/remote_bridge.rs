@@ -19,7 +19,6 @@ pub(crate) struct BridgeRegistration {
     pub host_origin: String,
     pub bearer_token: String,
     pub logical_session_id: Uuid,
-    pub title: String,
     pub harness: String,
     pub cwd: String,
     pub controls: SessionControls,

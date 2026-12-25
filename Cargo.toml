@@ -69,6 +69,7 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 strip-ansi-escapes = "0.2"
 pulldown-cmark = "0.13"
 arboard = "3"
+gethostname = "1"
 winreg = "0.10"
 
 [workspace.lints.rust]

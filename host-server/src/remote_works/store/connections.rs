@@ -14,9 +14,8 @@ use crate::ApiError;
 use crate::remote_works::history::{BridgeEventRejection, BridgeHistory};
 use crate::remote_works::notifications::maybe_push_event;
 use crate::remote_works::store::{
-    BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry,
-    apply_summary_control_event, bridged_state_of, now_ms, reclaim_bridge_history, retire_previous,
-    sanitize_title,
+    BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry, bridged_state_of,
+    now_ms, reclaim_bridge_history, retire_previous, sanitize_title,
 };
 use crate::remote_works::store::{MAX_BUFFERED_EVENTS, MAX_WORKS_PER_OWNER};
 use crate::remote_works::strings::{
@@ -35,6 +34,7 @@ impl RemoteWorks {
             id,
             title,
             harness,
+            computer,
             cwd,
             controls,
             capabilities,
@@ -43,14 +43,36 @@ impl RemoteWorks {
         let owner_key = owner.clone();
         let mut works = self.inner.works.lock().await;
         let mut history = BridgeHistory::default();
-        let mut created_at_ms = now_ms();
+        let mut unnamed = title.trim().is_empty();
+        let now = now_ms();
+        let mut summary = RemoteWorkSummary {
+            id,
+            title: sanitize_title(&title, &t!(FALLBACK_LOCAL_SESSION_TITLE)),
+            harness: sanitize_title(&harness, "local"),
+            computer: computer
+                .map(|name| sanitize_title(&name, ""))
+                .filter(|name| !name.is_empty()),
+            cwd: sanitize_title(&cwd, "."),
+            origin: RemoteWorkOrigin::Local,
+            active: true,
+            working: false,
+            created_at_ms: now,
+            last_activity_ms: now,
+            controls,
+            bridge_capabilities: capabilities,
+        };
         if let Some(existing) = works.get(&id) {
             if existing.owner != owner {
                 return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
             }
-            let reclaimed = reclaim_bridge_history(existing).await?;
-            created_at_ms = reclaimed.0;
-            history = reclaimed.1;
+            history = reclaim_bridge_history(existing).await?;
+            if unnamed {
+                summary.title.clone_from(&existing.summary.title);
+                unnamed = existing.unnamed;
+            }
+            summary.working = existing.summary.working;
+            summary.created_at_ms = existing.summary.created_at_ms;
+            summary.last_activity_ms = existing.summary.last_activity_ms;
         }
         let owner_count = works.values().filter(|entry| entry.owner == owner).count();
         if !works.contains_key(&id) && owner_count >= MAX_WORKS_PER_OWNER {
@@ -74,17 +96,6 @@ impl RemoteWorks {
             outbound,
             pending: Mutex::new(HashMap::new()),
         });
-        let summary = RemoteWorkSummary {
-            id,
-            title: sanitize_title(&title, &t!(FALLBACK_LOCAL_SESSION_TITLE)),
-            harness: sanitize_title(&harness, "local"),
-            cwd: sanitize_title(&cwd, "."),
-            origin: RemoteWorkOrigin::Local,
-            active: true,
-            created_at_ms,
-            controls,
-            bridge_capabilities: capabilities,
-        };
         let (changes, _) = watch::channel(());
         let (closed, _) = watch::channel(false);
         let previous = works.insert(
@@ -92,6 +103,7 @@ impl RemoteWorks {
             WorkEntry {
                 owner,
                 summary,
+                unnamed,
                 changes,
                 closed,
                 backend: WorkBackend::Bridged(Arc::clone(&state)),
@@ -128,7 +140,7 @@ impl RemoteWorks {
                 .lock()
                 .await
                 .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
-            apply_summary_control_event(&mut entry.summary, id, &event);
+            entry.follow(id, &event);
             entry.changes.clone()
         };
         if let Some(push) = push {

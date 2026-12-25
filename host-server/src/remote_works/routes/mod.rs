@@ -10,14 +10,10 @@ use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Router, routing};
-#[cfg(target_os = "linux")]
-use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
-use super::strings::FALLBACK_HOSTED_WORK_TITLE;
 use super::strings::{
     HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY, REMOTE_PEER_NO_FILE_SEARCH,
 };
@@ -138,9 +134,7 @@ async fn create_hosted_work(
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
-    let title = body
-        .title
-        .unwrap_or_else(|| t!(FALLBACK_HOSTED_WORK_TITLE).into_owned());
+    let title = body.title.unwrap_or_default();
     let runtime = auth
         .runtime
         .as_ref()
