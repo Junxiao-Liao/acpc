@@ -22,7 +22,7 @@ pub(crate) struct PreparedRoot {
     pub runtime: RuntimeOrchestration,
     pub prompt: String,
     pub fallback_enabled: bool,
-    pub bootstrap_attempt: bool,
+    pub new_instructions: Option<String>,
 }
 
 pub(crate) async fn run_root(

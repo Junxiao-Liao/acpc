@@ -92,6 +92,13 @@ impl SessionDelegation {
     pub(crate) fn control(&self) -> SubagentControl {
         self.control.clone()
     }
+
+    pub(crate) fn current_instructions(
+        &self,
+        active: &ActiveOrchestration,
+    ) -> anyhow::Result<String> {
+        delegation_instructions(&self.control, self.tier, active, self.channel)
+    }
 }
 
 pub(crate) async fn configure_session_delegation(
@@ -120,12 +127,7 @@ pub(crate) async fn configure_session_delegation(
     } else if delegates && control.start_ipc().await.is_ok() {
         channel = DelegationChannel::Ipc;
     }
-    let command = if channel == DelegationChannel::Ipc {
-        control.command_hint()
-    } else {
-        String::new()
-    };
-    let instructions = role_prompt(tier, active, channel, &command)?;
+    let instructions = delegation_instructions(&control, tier, active, channel)?;
     let prompt = capabilities.system_prompt.then(|| instructions.clone());
     let bootstrap_pending = prompt.is_none();
     Ok(SessionDelegation {
@@ -138,4 +140,17 @@ pub(crate) async fn configure_session_delegation(
         system_prompt: prompt,
         mcp_servers: servers,
     })
+}
+
+fn delegation_instructions(
+    control: &SubagentControl,
+    tier: Tier,
+    active: &ActiveOrchestration,
+    channel: DelegationChannel,
+) -> anyhow::Result<String> {
+    let command = match channel {
+        DelegationChannel::Ipc => control.command_hint(),
+        DelegationChannel::Mcp | DelegationChannel::Fallback => String::new(),
+    };
+    role_prompt(tier, active, channel, &command)
 }

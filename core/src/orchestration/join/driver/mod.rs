@@ -87,7 +87,7 @@ pub fn consumer_subscription_warning(
 pub struct OrchestrationSession {
     control: Option<SubagentControl>,
     usage: Option<UsageRollup>,
-    root_bootstrapped: bool,
+    told_instructions: Option<String>,
 }
 
 struct ProjectionBudget {
@@ -146,7 +146,7 @@ impl OrchestrationSession {
             cancellation: turn_cancellation.clone(),
         };
         let prepared = self.prepare_root(lead, config, text, root_scope).await?;
-        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, root_scope);
         let mut budget = ProjectionBudget {
             count: 0,
@@ -170,8 +170,10 @@ impl OrchestrationSession {
         };
         let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
         let result = failure.map_or(result, Err);
-        if result.is_err() && bootstrap_attempt {
-            self.root_bootstrapped = false;
+        if result.is_ok()
+            && let Some(instructions) = new_instructions
+        {
+            self.remember_instructions(lead, instructions);
         }
         result
     }
@@ -201,7 +203,7 @@ impl OrchestrationSession {
         };
         let root_scope = logical_session_id.to_string();
         let prepared = self.prepare_root(lead, config, text, &root_scope).await?;
-        let bootstrap_attempt = prepared.bootstrap_attempt;
+        let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, &root_scope);
         let mut budget = ProjectionBudget {
             count: 0,
@@ -227,8 +229,10 @@ impl OrchestrationSession {
         };
         let (result, failure) = tokio::join!(announce_end(cycle, &turn_over), delivery);
         let result = failure.map_or(result, Err);
-        if result.is_err() && bootstrap_attempt {
-            self.root_bootstrapped = false;
+        if result.is_ok()
+            && let Some(instructions) = new_instructions
+        {
+            self.remember_instructions(lead, instructions);
         }
         result
     }
