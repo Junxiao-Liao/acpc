@@ -80,14 +80,19 @@ impl AcpcWorld {
         self.seed_fake_harness_as(id, scenario, true);
     }
 
+    pub fn write_harness_scenario(&self, id: &str, scenario: &Scenario) -> PathBuf {
+        let scenario_file = self.path(&format!("{id}.scenario.json"));
+        std::fs::write(&scenario_file, scenario.to_json()).expect("write fake harness scenario");
+        scenario_file
+    }
+
     pub fn seed_fake_harness_as(&self, id: &str, scenario: &Scenario, default: bool) {
         let mut env: Vec<(String, String)> = scenario
             .expect_env
             .iter()
             .map(|expectation| (expectation.name.clone(), expectation.value.clone()))
             .collect();
-        let scenario_file = self.path(&format!("{id}.scenario.json"));
-        std::fs::write(&scenario_file, scenario.to_json()).expect("write fake harness scenario");
+        let scenario_file = self.write_harness_scenario(id, scenario);
         env.push((
             "ACPC_FAKE_SCENARIO_FILE".into(),
             scenario_file.display().to_string(),
