@@ -1,7 +1,8 @@
-import { ArrowLeftRight, Info, Play, Square } from 'lucide-react'
+import { ArrowLeftRight, Info, Play } from 'lucide-react'
 
 import { harnessName } from '../../features/models/agentNames'
 import { MenuItem, MenuSeparator, Submenu } from '../../interface/overlays/Menu'
+import { StopIcon } from '../../interface/StopIcon'
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import type { useLocalConversationView } from './useLocalConversationView'
@@ -47,7 +48,7 @@ export function LocalConversationMenu({
       )}
       <MenuSeparator />
       {active ? (
-        <MenuItem icon={Square} disabled={busy} onSelect={onRelease}>
+        <MenuItem icon={StopIcon} disabled={busy} onSelect={onRelease}>
           {STRINGS.works.localConversation.stopSession}
         </MenuItem>
       ) : (

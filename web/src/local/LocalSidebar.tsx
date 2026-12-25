@@ -1,10 +1,11 @@
-import { Laptop, Monitor, Play, Search, Square, SquarePen } from 'lucide-react'
+import { Laptop, Monitor, Play, Search, SquarePen } from 'lucide-react'
 
 import { AccountMenu } from '../features/frame/AccountMenu'
 import { Sidebar, type SidebarLayout } from '../features/frame/Sidebar'
 import type { Route } from '../features/navigation/routes'
 import { SEARCH_SHORTCUT } from '../features/search/SearchLauncher'
 import { MenuItem } from '../interface/overlays/Menu'
+import { StopIcon } from '../interface/StopIcon'
 import { STRINGS } from '../strings'
 import type { LocalWorkspaceState } from './workspace/useLocalWorkspace'
 
@@ -51,7 +52,11 @@ export function LocalSidebar({
       currentId={workspace.selectedId}
       rowMenu={(entry) =>
         activeIds.has(entry.id) ? (
-          <MenuItem icon={Square} disabled={busy} onSelect={() => void workspace.release(entry.id)}>
+          <MenuItem
+            icon={StopIcon}
+            disabled={busy}
+            onSelect={() => void workspace.release(entry.id)}
+          >
             {STRINGS.works.localConversation.stopSession}
           </MenuItem>
         ) : (

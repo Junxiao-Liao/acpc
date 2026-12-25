@@ -1,7 +1,8 @@
-import { Square, Telescope } from 'lucide-react'
+import { Telescope } from 'lucide-react'
 
 import { Button } from '../../../interface/actions/Button'
 import { Icon } from '../../../interface/Icon'
+import { StopIcon } from '../../../interface/StopIcon'
 import { STRINGS } from '../../../strings'
 import { useConversationContext } from '../ConversationContext'
 import { useClock } from '../panel/useClock'
@@ -33,7 +34,7 @@ export function RunningResearch({ research }: { research: Research }) {
           <Button
             variant="ghost"
             size="small"
-            icon={Square}
+            icon={StopIcon}
             disabled={turn.stopping}
             onClick={turn.stop}
           >

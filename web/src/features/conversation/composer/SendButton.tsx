@@ -1,9 +1,10 @@
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp } from 'lucide-react'
 
 import { classNames } from '../../../interface/classNames'
 import { Spinner } from '../../../interface/feedback/Spinner'
 import { Icon } from '../../../interface/Icon'
 import { Tooltip } from '../../../interface/overlays/Tooltip'
+import { StopIcon } from '../../../interface/StopIcon'
 import { STRINGS } from '../../../strings'
 import type { StopTurn } from '../useStopTurn'
 
@@ -31,7 +32,7 @@ export function SendButton({
           onClick={turn.stop}
           className={classNames(ROUND, 'bg-text text-canvas enabled:hover:opacity-85')}
         >
-          {turn.stopping ? <Spinner /> : <Icon icon={Square} className="size-3 fill-current" />}
+          {turn.stopping ? <Spinner /> : <Icon icon={StopIcon} />}
         </button>
       </Tooltip>
     )
