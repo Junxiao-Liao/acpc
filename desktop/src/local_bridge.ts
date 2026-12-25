@@ -254,6 +254,10 @@ export function openLocalBridge({
       if (ws === socket) handleRegistered(message)
       return
     }
+    if (message.type === 'close') {
+      if (ws === socket) close()
+      return
+    }
     if (message.request_id) handleCommand(message)
   }
 
