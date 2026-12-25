@@ -141,6 +141,8 @@ Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` swi
 
 In an interactive session the research is one turn of the conversation. Text you send while it researches is added to it, and `Esc` or `Ctrl+C` stops it; a report that was already written stays. A `/deep-research` sent while the agent is answering waits for its turn. `/deep-research --continue [instruction]` goes on from the plan and the sources of the last research, also after a stop, a crash or the time limit. In the modes that ask, the first web request shows one more choice, "Allow web reading for this research": it covers public pages for the lead and the workers of this one run.
 
+A research can also be asked for in a remote session. It then runs on the computer of that session, whose `acpc` has to be new enough. Cloud Chats, Secret Chats and works that run on the server refuse it, because their containers have no web access.
+
 `Enter` with an empty prompt opens the research on the screen: its report, its sources with every quotation and what the second agent said about it, and its searches and pages. `acpc --plain` prints the progress and the report as text; there `/cancel` stops the research and `/allow-web-for-this-research` gives the choice above.
 
 Every finding is saved with its page and a quotation, and `acpc` itself writes the citation numbers and the list of sources from these passages. It sends a draft back when it names an unknown passage, quotes words that no cited passage has, or contains links of its own. Then a second agent, from another harness or model if the session has one, reads each statement together with its passages. What it does not find supported goes back to the lead once.
