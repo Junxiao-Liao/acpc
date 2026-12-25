@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
-use crate::remote_bridge::{BridgeStatus, LiveBridge};
+use crate::remote_bridge::LiveBridge;
 use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
@@ -34,7 +34,6 @@ pub(crate) async fn open_bridge_overlay(
         token: Default::default(),
         focused: 0,
         enabled: settings.bridge_enabled,
-        connected: state.notifications.bridge == Some(BridgeStatus::Connected),
         has_saved_token,
         error,
     };

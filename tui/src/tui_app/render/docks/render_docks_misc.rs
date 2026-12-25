@@ -10,12 +10,14 @@ use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
+use super::super::chrome_bars::bridge_status_color;
+use crate::remote_bridge::BridgeStatus;
 use crate::strings::{bridge, overlays};
 use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, err_style, ok_color, row_focus_bg, surface_bg, text_color, text_faint_color,
+    accent_color, err_style, row_focus_bg, surface_bg, text_color, text_faint_color,
     text_muted_color, text_muted_style, warn_color,
 };
 use crate::tui_app::ui_chrome::{
@@ -171,6 +173,7 @@ pub(crate) fn render_bridge_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     ov: &BridgeOverlay,
+    status: Option<&BridgeStatus>,
     hit_map: &mut HitMap,
 ) {
     let inner = render_dock_chrome(
@@ -202,7 +205,7 @@ pub(crate) fn render_bridge_dock(
             masked: true,
         },
     ];
-    let mut lines = vec![bridge_status_line(ov)];
+    let mut lines = vec![bridge_status_line(ov, status)];
     for (index, field) in fields.iter().enumerate() {
         let row_y = inner.y + lines.len() as u16;
         let focused = ov.focused == index;
@@ -263,13 +266,11 @@ impl BridgeField<'_> {
     }
 }
 
-fn bridge_status_line(ov: &BridgeOverlay) -> Line<'static> {
-    let (state, color) = if ov.connected {
-        (t!(bridge::STATE_CONNECTED), ok_color())
-    } else if ov.enabled {
-        (t!(bridge::STATE_ENABLED), warn_color())
-    } else {
-        (t!(bridge::STATE_DISABLED), text_faint_color())
+fn bridge_status_line(ov: &BridgeOverlay, status: Option<&BridgeStatus>) -> Line<'static> {
+    let (state, color) = match status {
+        Some(status) => (status.label(), bridge_status_color(status)),
+        None if ov.enabled => (t!(bridge::STATE_ENABLED), warn_color()),
+        None => (t!(bridge::STATE_DISABLED), text_faint_color()),
     };
     Line::from(vec![
         Span::styled(t!(bridge::STATUS_LABEL), text_muted_style()),

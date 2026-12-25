@@ -311,15 +311,22 @@ fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
 }
 
 fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
-    let (text, color) = match state.notifications.bridge.as_ref()? {
-        BridgeStatus::Connecting => (t!(bridge::BADGE_CONNECTING), warn_color()),
-        BridgeStatus::Unreachable(_) => (t!(bridge::BADGE_UNREACHABLE), err_color()),
-        BridgeStatus::Connected => (t!(bridge::BADGE), ok_color()),
-        BridgeStatus::Reconnecting => (t!(bridge::BADGE_RECONNECTING), warn_color()),
-        BridgeStatus::AuthFailed => (t!(bridge::BADGE_AUTH_FAILED), err_color()),
-        BridgeStatus::Closed => (t!(bridge::BADGE_CLOSED), warn_color()),
+    let status = state.notifications.bridge.as_ref()?;
+    let text = match status {
+        BridgeStatus::Connected => t!(bridge::BADGE),
+        _ => t!(bridge::BADGE_WITH_STATE, state = status.label()),
     };
-    Some(StatusBadge::new(text, color, None))
+    Some(StatusBadge::new(text, bridge_status_color(status), None))
+}
+
+pub(crate) fn bridge_status_color(status: &BridgeStatus) -> Color {
+    match status {
+        BridgeStatus::Connected => ok_color(),
+        BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => {
+            warn_color()
+        }
+        BridgeStatus::Unreachable(_) | BridgeStatus::AuthFailed => err_color(),
+    }
 }
 
 fn status_badges(state: &TuiState) -> Vec<StatusBadge> {

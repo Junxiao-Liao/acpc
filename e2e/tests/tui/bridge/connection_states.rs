@@ -1,7 +1,9 @@
 use std::time::Duration;
 
 use acpc_e2e::bridge_host::FakeBridgeHost;
-use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear};
+use acpc_e2e::tui_support::{
+    DOWN, ENTER, ESC, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear,
+};
 use anyhow::ensure;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -95,6 +97,10 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
             .is_err(),
         "a closed bridge connected again"
     );
+    open_bridge_screen(&pty).await?;
+    wait_screen(&pty, "Status: closed by host", 5).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &["Status: "], 5).await?;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(8).await?.status.success());
     Ok(())

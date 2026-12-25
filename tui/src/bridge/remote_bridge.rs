@@ -1,6 +1,9 @@
+use std::borrow::Cow;
+
 use acpc_core::LocalEventStore;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::remote_work::BridgeClientMessage;
+use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
@@ -9,6 +12,7 @@ use uuid::Uuid;
 use super::connection::{BridgeConnection, connect_request};
 use super::controller::{BridgeAction, BridgeReplyChannel};
 pub(crate) use super::workspace_index::workspace_files_payload;
+use crate::strings::bridge;
 
 #[derive(Clone)]
 pub(crate) struct BridgeRegistration {
@@ -34,6 +38,19 @@ pub(crate) enum BridgeStatus {
     Reconnecting,
     AuthFailed,
     Closed,
+}
+
+impl BridgeStatus {
+    pub(crate) fn label(&self) -> Cow<'static, str> {
+        match self {
+            Self::Connecting => t!(bridge::STATE_CONNECTING),
+            Self::Unreachable(_) => t!(bridge::STATE_UNREACHABLE),
+            Self::Connected => t!(bridge::STATE_CONNECTED),
+            Self::Reconnecting => t!(bridge::STATE_RECONNECTING),
+            Self::AuthFailed => t!(bridge::STATE_AUTH_FAILED),
+            Self::Closed => t!(bridge::STATE_CLOSED),
+        }
+    }
 }
 
 pub(crate) struct LiveBridge {
