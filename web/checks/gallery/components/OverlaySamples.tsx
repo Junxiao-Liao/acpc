@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import { Button } from '../../../src/interface/actions/Button'
 import { TextField } from '../../../src/interface/fields/TextField'
+import { ConfirmDialog } from '../../../src/interface/overlays/ConfirmDialog'
 import { Dialog } from '../../../src/interface/overlays/Dialog'
 import { Drawer } from '../../../src/interface/overlays/Drawer'
 import {
@@ -20,6 +21,7 @@ import { Sample } from './Sample'
 
 export function OverlaySamples() {
   const [dialog, setDialog] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [alerts, setAlerts] = useState(true)
   const [theme, setTheme] = useState('dark')
@@ -54,6 +56,7 @@ export function OverlaySamples() {
         </MenuItem>
       </Menu>
       <Button onClick={() => setDialog(true)}>Open dialog</Button>
+      <Button onClick={() => setConfirming(true)}>Delete chat</Button>
       <Button onClick={() => setDrawer(true)}>Open drawer</Button>
       <Popover trigger={<Button>Open popover</Button>} label="Usage">
         <p>48,200 of 256,000</p>
@@ -74,6 +77,15 @@ export function OverlaySamples() {
       >
         <TextField label="Name" />
       </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        danger
+        title="Delete this chat?"
+        text="This cannot be undone."
+        confirm="Delete"
+        onClose={() => setConfirming(false)}
+        onConfirm={() => setConfirming(false)}
+      />
       <Drawer open={drawer} onClose={() => setDrawer(false)} side="left" label="Navigation">
         <p className="p-4">Conversations</p>
       </Drawer>

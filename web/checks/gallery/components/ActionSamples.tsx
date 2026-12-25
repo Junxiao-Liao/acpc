@@ -4,6 +4,8 @@ import { Button } from '../../../src/interface/actions/Button'
 import { CopyButton } from '../../../src/interface/actions/CopyButton'
 import { IconButton } from '../../../src/interface/actions/IconButton'
 import { KeyboardHint } from '../../../src/interface/actions/KeyboardHint'
+import { LinkButton } from '../../../src/interface/actions/LinkButton'
+import { PillButton } from '../../../src/interface/actions/PillButton'
 import { StatusDot } from '../../../src/interface/feedback/StatusDot'
 import { ListRow } from '../../../src/interface/layout/ListRow'
 import { Sample } from './Sample'
@@ -22,6 +24,7 @@ export function ActionSamples() {
         </Button>
         <Button disabled>Disabled</Button>
         <Button size="small">Small</Button>
+        <LinkButton href="#sessions">All sessions</LinkButton>
       </Sample>
       <Sample title="Icon buttons">
         <IconButton icon={MoreHorizontal} label="More" />
@@ -32,6 +35,14 @@ export function ActionSamples() {
         <CopyButton text="cargo test" />
         <CopyButton text="cargo test" withText />
         <KeyboardHint keys="Ctrl K" />
+      </Sample>
+      <Sample title="Pills">
+        <PillButton icon={Folder} opens>
+          import
+        </PillButton>
+        <PillButton opens>codex / gpt-5.5 · High</PillButton>
+        <PillButton active>Research</PillButton>
+        <PillButton disabled>Ask</PillButton>
       </Sample>
       <Sample title="Rows">
         <div className="w-full">

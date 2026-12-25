@@ -32,6 +32,7 @@ export function Popover({
           align={align}
           sideOffset={8}
           collisionPadding={8}
+          collisionAvoidance={{ fallbackAxisSide: 'none' }}
           className="z-50"
         >
           <BasePopover.Popup

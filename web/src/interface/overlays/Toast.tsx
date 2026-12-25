@@ -1,6 +1,6 @@
 import { Toast as BaseToast } from '@base-ui/react/toast'
 import { X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useCallback } from 'react'
 
 import { STRINGS } from '../../strings'
 import { IconButton } from '../actions/IconButton'
@@ -51,7 +51,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function useToast(): (message: string, type?: 'info' | 'error') => void {
   const { add } = BaseToast.useToastManager()
-  return (message, type = 'info') => {
-    add({ title: message, type })
-  }
+  return useCallback(
+    (message, type = 'info') => {
+      add({ title: message, type })
+    },
+    [add],
+  )
 }

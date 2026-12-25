@@ -86,16 +86,19 @@ export function MenuItem({
 export function MenuLink({
   icon,
   href,
+  onSelect,
   children,
 }: {
   icon?: LucideIcon
   href: string
+  onSelect?: () => void
   children: ReactNode
 }) {
   return (
     <BaseMenu.LinkItem
       href={href}
       closeOnClick
+      onClick={onSelect}
       className={classNames(POPUP_ROW, '[&>svg]:text-text-secondary')}
     >
       {icon !== undefined && <Icon icon={icon} />}

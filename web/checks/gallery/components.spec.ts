@@ -27,6 +27,13 @@ const STATES: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
     },
   },
   {
+    name: 'confirm',
+    open: async (page) => {
+      await button(page, 'Delete chat').click()
+      await expect(page.getByRole('dialog', { name: 'Delete this chat?' })).toBeVisible()
+    },
+  },
+  {
     name: 'drawer',
     open: async (page) => {
       await button(page, 'Open drawer').click()

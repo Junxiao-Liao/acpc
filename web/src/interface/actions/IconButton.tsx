@@ -4,7 +4,7 @@ import type { ComponentProps } from 'react'
 import { classNames } from '../classNames'
 import { Icon } from '../Icon'
 import { Tooltip } from '../overlays/Tooltip'
-import type { ButtonVariant } from './Button'
+import type { ButtonVariant } from './buttonStyles'
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-accent text-on-accent enabled:hover:bg-accent-hover',
