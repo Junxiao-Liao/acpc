@@ -1,7 +1,7 @@
 use super::support::*;
 use acpc_e2e::fake_acp_spec::RpcErrorSpec;
 
-const OPEN_ELSEWHERE: &str = "active in another client";
+const OPEN_ELSEWHERE: &str = "open in another acpc";
 
 fn gated(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
     let gate = world.path("answer-the-resume");

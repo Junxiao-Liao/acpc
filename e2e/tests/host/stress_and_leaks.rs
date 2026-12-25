@@ -88,7 +88,7 @@ async fn stress_two_clients_claim_one_session_and_release_the_lease_on_exit() ->
     assert!(
         refused
             .stderr
-            .contains("logical session is active in another client"),
+            .contains("the session is open in another acpc"),
         "unexpected lease refusal: {}",
         refused.stderr
     );

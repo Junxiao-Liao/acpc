@@ -265,7 +265,7 @@ async fn assert_live_lease_blocks_another_process(world: &AcpcWorld, id: &str) {
     assert!(
         colliding
             .stderr
-            .contains("logical session is active in another client"),
+            .contains("the session is open in another acpc"),
         "{colliding:?}"
     );
 }

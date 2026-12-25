@@ -112,7 +112,7 @@ Examples:
 "cli.workspace_not_utf8" = "workspace path is not valid UTF-8"
 "cli.no_saved_session" = "no saved session exists for this workspace"
 "cli.unknown_logical_session" = "unknown logical session"
-"cli.session_active_elsewhere" = "logical session is active in another client"
+"cli.session_active_elsewhere" = "the session is open in another acpc"
 "cli.cwd_resolve_failed" = "failed to resolve %{path}"
 "cli.exe_path_unresolved" = "could not resolve current executable path"
 "cli.exe_no_parent_directory" = "current executable has no parent directory"
