@@ -8,7 +8,7 @@ use crate::fake_acp_runtime::{
     json_pointer,
 };
 use crate::fake_acp_spec::{ExtractPromptStep, Step};
-use crate::fake_acp_steps_mcp::{run_mcp_call, run_mcp_http_probe, run_mcp_request};
+use crate::fake_acp_steps_mcp::{allow_reviews, run_mcp_call, run_mcp_http_probe, run_mcp_request};
 use crate::fake_acp_steps_requests::{run_elicit, run_permission};
 use crate::fake_acp_steps_updates::{
     send_chunks, send_notice, send_snapshot, send_state, send_text, send_usage,
@@ -45,6 +45,7 @@ pub(crate) async fn run_step(
         Step::Permission(spec) => run_permission(shared, spec, context).await,
         Step::Elicit(spec) => run_elicit(shared, spec, context).await,
         Step::McpCall(spec) => run_mcp_call(shared, spec, context).await,
+        Step::AllowReviews => allow_reviews(shared, context).await,
         Step::McpRequest(spec) => run_mcp_request(shared, spec, context).await,
         Step::McpHttpProbe(spec) => run_mcp_http_probe(shared, spec).await,
         Step::WorkerCommand(spec) => run_worker_command(shared, spec, context).await,

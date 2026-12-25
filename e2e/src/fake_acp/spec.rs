@@ -378,6 +378,7 @@ pub enum Step {
     McpCall(McpCallStep),
     McpRequest(McpRequestStep),
     McpHttpProbe(McpHttpProbeStep),
+    AllowReviews,
     WorkerCommand(WorkerCommandStep),
     ExtractPrompt(ExtractPromptStep),
     ExpectPromptContains {
