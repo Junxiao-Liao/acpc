@@ -194,3 +194,9 @@ pub fn has_redraw_carriage_return(output: &str) -> bool {
         .enumerate()
         .any(|(index, byte)| *byte == b'\r' && bytes.get(index + 1) != Some(&b'\n'))
 }
+
+pub fn redraws_one_status_line(output: &str) -> bool {
+    let returns_to_line_start = has_redraw_carriage_return(output) || output.contains("\x1b[1G");
+    let clears_line = output.contains("\x1b[K") || output.contains("\x1b[2K");
+    returns_to_line_start && clears_line
+}

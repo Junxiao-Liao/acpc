@@ -45,14 +45,14 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
         outcome.status.success(),
         "TTY purge uninstall failed; output:\n{raw}"
     );
-    for marker in ["█", "░", "files", "acpc has been uninstalled"] {
+    for marker in ["█", "░", "items", "acpc has been uninstalled"] {
         assert!(
             raw.contains(marker),
             "TTY uninstall output missing {marker:?}:\n{raw}"
         );
     }
     assert!(
-        has_redraw_carriage_return(&raw) && raw.contains("\x1b[K"),
+        redraws_one_status_line(&raw),
         "TTY uninstall did not redraw and clear one status line:\n{raw}"
     );
     assert!(
@@ -62,7 +62,7 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
         "TTY uninstall output missing step progress:\n{raw}"
     );
     let item_progress =
-        regex::Regex::new(r"\((?P<done>[0-9]+) / (?P<total>[0-9]+) files\)").expect("regex");
+        regex::Regex::new(r"\((?P<done>[0-9]+) / (?P<total>[0-9]+) items, ").expect("regex");
     let intermediate = item_progress.captures_iter(&raw).any(|capture| {
         let done = capture
             .name("done")
@@ -76,7 +76,7 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
     });
     assert!(
         intermediate,
-        "TTY uninstall output had no intermediate file progress:\n{raw}"
+        "TTY uninstall output had no intermediate item progress:\n{raw}"
     );
     assert!(!copied.exists(), "TTY uninstall left the binary behind");
     assert!(!data_dir.exists(), "TTY purge uninstall left data behind");
