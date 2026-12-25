@@ -148,6 +148,7 @@ Examples:
 "cli.fusion.session_brief_line" = "session brief: %{state}"
 "cli.fusion.session_brief_enabled" = "enabled"
 "cli.fusion.session_brief_disabled" = "disabled"
+"cli.fusion.model_needs_one_candidate" = "the %{tier} tier has %{count} candidates, so a model alone is not enough; name the harness too"
 "cli.fusion.invalid_mode" = "invalid mode '%{mode}'; use solo, 2-tier, or 3-tier"
 "cli.fusion.saved" = "Saved Fusion settings (%{mode})."
 

@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
-    JoinSnapshot, Mutex, Notify, OrchestrationTier, PreparedShim, ProjectionSender,
-    RuntimeOrchestration, SessionDelegation, StdMutex, SubagentControl, Uuid, Value, Version,
-    fallback_command, json, prepare_shim, start_http, start_listener,
+    JoinSnapshot, Mutex, Notify, PreparedShim, ProjectionSender, RuntimeOrchestration,
+    SessionDelegation, StdMutex, SubagentControl, Tier, Uuid, Value, Version, fallback_command,
+    json, prepare_shim, start_http, start_listener,
 };
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
 
@@ -98,7 +98,7 @@ impl SubagentControl {
         &self,
         config: RuntimeOrchestration,
         scope: String,
-        tier: OrchestrationTier,
+        tier: Tier,
         sender: ProjectionSender,
     ) -> Uuid {
         let generation = Uuid::new_v4();

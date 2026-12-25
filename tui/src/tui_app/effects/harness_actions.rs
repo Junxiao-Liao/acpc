@@ -116,12 +116,14 @@ fn cache_lead_harness(state: &mut TuiState, id: &str) -> Option<String> {
 
 fn spawn_save_lead_harness(store: LocalEventStore, id: String) {
     tokio::spawn(async move {
-        if let Ok(mut settings) = store.load_settings().await
-            && let Ok(preference) = store.get_tier_preferences(Tier::Lead, &id).await
-        {
-            settings.lead_harness = Some(id);
-            settings.lead_model = preference.model_id;
-            let _ = store.save_settings(&settings).await;
+        if let Ok(preference) = store.get_tier_preferences(Tier::Lead, &id).await {
+            let _ = store
+                .update_settings(|settings| {
+                    settings.lead_harness = Some(id);
+                    settings.lead_model = preference.model_id;
+                    Ok(())
+                })
+                .await;
         }
     });
 }

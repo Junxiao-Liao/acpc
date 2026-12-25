@@ -1,7 +1,6 @@
 use super::{
     ActiveOrchestration, DelegationChannel, OrchestrationConfig, OrchestrationSession,
-    OrchestrationTier, PreparedRoot, RuntimeOrchestration, Session, SubagentControl, first_prompt,
-    role_prompt,
+    PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
 
 impl OrchestrationSession {
@@ -78,12 +77,7 @@ impl OrchestrationSession {
         let instructions = match lead.delegation.as_ref() {
             Some(delegation) if delegation.bootstrap_pending => delegation.instructions.clone(),
             Some(_) => String::new(),
-            None => role_prompt(
-                OrchestrationTier::Lead,
-                active,
-                DelegationChannel::Fallback,
-                "",
-            )?,
+            None => role_prompt(Tier::Lead, active, DelegationChannel::Fallback, "")?,
         };
         let prompt = if instructions.is_empty() {
             text.to_owned()

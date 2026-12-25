@@ -81,14 +81,9 @@ fn check_worker_harnesses_and_warn(
     registry: &Registry,
     active: &ActiveOrchestration,
 ) -> anyhow::Result<()> {
-    registry.harness(&active.worker)?;
-    if let Some(middle_id) = active.middle.as_deref() {
-        registry.harness(middle_id)?;
-    }
+    let active = active.with_registered_harnesses(registry)?;
     write_stderr_line(t!(cli::AUTOMATED_WORKERS_TERMS_WARNING));
-    if let Some(warning) =
-        consumer_subscription_warning(registry, active.middle.as_deref(), &active.worker)
-    {
+    if let Some(warning) = consumer_subscription_warning(registry, &active) {
         write_stderr_line(warning);
     }
     Ok(())

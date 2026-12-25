@@ -1,4 +1,6 @@
-use acpc_core::{LocalEventStore, LocalSettings, Registry, TierMode};
+use acpc_core::tier_preferences::remembered_candidate;
+use acpc_core::{LocalEventStore, LocalSettings, Registry, TierCandidate, TierMode};
+use acpc_protocol::orchestration::Tier;
 use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
@@ -29,27 +31,33 @@ async fn show_fusion(store: &LocalEventStore) -> anyhow::Result<()> {
             .unwrap_or(default_model.as_ref())
     ))?;
     if settings.tier_mode == TierMode::ThreeTier {
-        write_stdout_line(t!(
-            cli::FUSION_MIDDLE_LINE,
-            harness = settings.middle_harness.as_deref().unwrap_or("-"),
-            model = settings
-                .middle_model
-                .as_deref()
-                .unwrap_or(default_model.as_ref())
-        ))?;
+        show_candidates(cli::FUSION_MIDDLE_LINE, &settings.middle_candidates)?;
     }
     if settings.tier_mode != TierMode::Solo {
-        show_worker_delegation(&settings, &default_model)?;
+        show_worker_delegation(&settings)?;
     }
     Ok(())
 }
 
-fn show_worker_delegation(settings: &LocalSettings, default_model: &str) -> std::io::Result<()> {
-    write_stdout_line(t!(
-        cli::FUSION_WORKER_LINE,
-        harness = settings.worker_harness.as_deref().unwrap_or("-"),
-        model = settings.worker_model.as_deref().unwrap_or(default_model)
-    ))?;
+fn show_candidates(line: &str, candidates: &[TierCandidate]) -> std::io::Result<()> {
+    let default_model = t!(cli::FUSION_DEFAULT_MODEL_LABEL);
+    if candidates.is_empty() {
+        return write_stdout_line(t!(line, harness = "-", model = default_model));
+    }
+    candidates.iter().try_for_each(|candidate| {
+        write_stdout_line(t!(
+            line,
+            harness = candidate.harness_id,
+            model = candidate
+                .model_id
+                .as_deref()
+                .unwrap_or(default_model.as_ref())
+        ))
+    })
+}
+
+fn show_worker_delegation(settings: &LocalSettings) -> std::io::Result<()> {
+    show_candidates(cli::FUSION_WORKER_LINE, &settings.worker_candidates)?;
     write_stdout_line(t!(
         cli::FUSION_DELEGATION_LINE,
         policy = settings.delegation_policy.as_str()
@@ -77,48 +85,91 @@ fn show_worker_delegation(settings: &LocalSettings, default_model: &str) -> std:
 
 async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> anyhow::Result<()> {
     let registry = store.load_registry().await?;
-    let mut settings = store.load_settings().await?;
-    if let Some(mode) = &arguments.mode {
-        settings.tier_mode = TierMode::parse(mode)
-            .ok_or_else(|| anyhow!(t!(cli::FUSION_INVALID_MODE, mode = mode).to_string()))?;
-    }
-    assign_tiers(&registry, &mut settings, &arguments)?;
-    assign_delegation(&mut settings, &arguments)?;
-    store.save_settings(&settings).await?;
+    let current = store.load_settings().await?;
+    let middle_candidates = chosen_candidates(
+        store,
+        &registry,
+        Tier::Middle,
+        current.middle_candidates,
+        (
+            arguments.middle.as_deref(),
+            arguments.middle_model.as_deref(),
+        ),
+    )
+    .await?;
+    let worker_candidates = chosen_candidates(
+        store,
+        &registry,
+        Tier::Worker,
+        current.worker_candidates,
+        (
+            arguments.worker.as_deref(),
+            arguments.worker_model.as_deref(),
+        ),
+    )
+    .await?;
+    let settings = store
+        .update_settings(move |settings| {
+            if let Some(mode) = &arguments.mode {
+                settings.tier_mode = TierMode::parse(mode).ok_or_else(|| {
+                    anyhow!(t!(cli::FUSION_INVALID_MODE, mode = mode).to_string())
+                })?;
+            }
+            assign_harness(
+                &registry,
+                &mut settings.lead_harness,
+                arguments.lead.as_deref(),
+            )?;
+            assign_model(&mut settings.lead_model, arguments.lead_model.as_deref());
+            settings.middle_candidates = middle_candidates;
+            settings.worker_candidates = worker_candidates;
+            assign_delegation(settings, &arguments)
+        })
+        .await?;
     write_stdout_line(t!(cli::FUSION_SAVED, mode = settings.tier_mode.label()))?;
     Ok(())
 }
 
-fn assign_tiers(
+async fn chosen_candidates(
+    store: &LocalEventStore,
     registry: &Registry,
-    settings: &mut LocalSettings,
-    arguments: &SetFusionArguments,
-) -> anyhow::Result<()> {
-    assign_harness(
-        registry,
-        &mut settings.lead_harness,
-        arguments.lead.as_deref(),
-    )?;
-    assign_model(&mut settings.lead_model, arguments.lead_model.as_deref());
-    assign_harness(
-        registry,
-        &mut settings.middle_harness,
-        arguments.middle.as_deref(),
-    )?;
-    assign_model(
-        &mut settings.middle_model,
-        arguments.middle_model.as_deref(),
-    );
-    assign_harness(
-        registry,
-        &mut settings.worker_harness,
-        arguments.worker.as_deref(),
-    )?;
-    assign_model(
-        &mut settings.worker_model,
-        arguments.worker_model.as_deref(),
-    );
-    Ok(())
+    tier: Tier,
+    current: Vec<TierCandidate>,
+    (harness_id, model): (Option<&str>, Option<&str>),
+) -> anyhow::Result<Vec<TierCandidate>> {
+    if harness_id.is_none() && model.is_none() {
+        return Ok(current);
+    }
+    let sole = match current.as_slice() {
+        [sole] => Some(sole),
+        _ => None,
+    };
+    let harness_id = match (harness_id, sole) {
+        (Some(harness_id), _) => harness_id,
+        (None, Some(sole)) => sole.harness_id.as_str(),
+        (None, None) => bail!(
+            t!(
+                cli::FUSION_MODEL_NEEDS_ONE_CANDIDATE,
+                tier = tier.label(),
+                count = current.len()
+            )
+            .to_string()
+        ),
+    };
+    registry.harness(harness_id)?;
+    let unchanged = sole.filter(|sole| sole.harness_id == harness_id);
+    let candidate = match (model.map(non_empty), unchanged) {
+        (None, Some(sole)) => sole.clone(),
+        (None, None) => remembered_candidate(store, tier, harness_id, None).await,
+        (Some(None), _) => TierCandidate::new(harness_id),
+        (Some(model_id), _) => remembered_candidate(store, tier, harness_id, model_id).await,
+    };
+    let intelligence_rank =
+        unchanged.map_or(candidate.intelligence_rank, |sole| sole.intelligence_rank);
+    Ok(vec![TierCandidate {
+        intelligence_rank,
+        ..candidate
+    }])
 }
 
 fn assign_harness(

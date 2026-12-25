@@ -1,7 +1,7 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::{LocalEventStore, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
@@ -50,14 +50,21 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
         self.active.live.controls().await
     }
 
-    async fn tier_harness(&self, tier: Tier) -> Option<String> {
-        let settings = self.store.load_settings().await.ok()?;
-        let orchestration = settings.active_orchestration();
-        match tier {
-            Tier::Lead => settings.lead_harness,
-            Tier::Middle => orchestration.and_then(|active| active.middle),
-            Tier::Worker => orchestration.map(|active| active.worker),
+    fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<TierCandidate>> {
+        match self.state.session.orchestration.as_ref() {
+            Some(active) => Ok(active.sole_candidate(tier)?.cloned()),
+            None => Ok(None),
         }
+    }
+
+    async fn adopt_candidate(&mut self, tier: Tier, candidate: TierCandidate) {
+        if let Some(active) = self.state.session.orchestration.as_mut() {
+            active.replace_sole_candidate(tier, candidate.clone());
+        }
+        self.active
+            .live
+            .replace_overridden_candidate(tier, candidate)
+            .await;
     }
 
     async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid> {

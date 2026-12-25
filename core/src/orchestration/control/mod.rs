@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
@@ -24,7 +25,7 @@ use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
 use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
 use crate::orchestration::mcp_bridge::start_http;
 use crate::orchestration::operations;
-use crate::orchestration::policy::{DelegationChannel, OrchestrationTier, role_prompt};
+use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry};
 
@@ -78,7 +79,7 @@ pub(crate) struct SubagentControl {
 
 pub struct SessionDelegation {
     pub(crate) control: SubagentControl,
-    pub(crate) tier: OrchestrationTier,
+    pub(crate) tier: Tier,
     pub(crate) channel: DelegationChannel,
     pub(crate) bootstrap_pending: bool,
     pub(crate) instructions: String,
@@ -98,11 +99,11 @@ pub(crate) async fn configure_session_delegation(
     capabilities: Capabilities,
     version: Version,
     active: &ActiveOrchestration,
-    tier: OrchestrationTier,
+    tier: Tier,
 ) -> anyhow::Result<SessionDelegation> {
     let mut channel = DelegationChannel::Fallback;
     let mut servers = Vec::new();
-    let delegates = tier != OrchestrationTier::Worker;
+    let delegates = tier != Tier::Worker;
     if delegates
         && capabilities.mcp_http
         && let Ok(url) = control.start_mcp_http().await

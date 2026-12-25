@@ -1,6 +1,6 @@
 use super::{
     Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint, JoinSnapshot,
-    JoinState, OrchestrationTier, ParentLink, SubagentOutcome, Uuid, WorkerInvocation, operations,
+    JoinState, ParentLink, SubagentOutcome, Tier, Uuid, WorkerInvocation, operations,
 };
 
 impl ControlShared {
@@ -30,7 +30,7 @@ impl ControlShared {
             let Some(active) = active else {
                 return Err("subagent delegation is not active for the current turn".to_owned());
             };
-            if active.tier == OrchestrationTier::Worker {
+            if active.tier == Tier::Worker {
                 return Err("worker tiers cannot delegate further".to_owned());
             }
             let result = match invocation {

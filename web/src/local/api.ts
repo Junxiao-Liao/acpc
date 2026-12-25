@@ -124,14 +124,18 @@ export type StorageSettings = {
   max_session_age_days?: number
   max_db_bytes?: number
 }
+export type TierCandidate = {
+  harness_id: string
+  model_id: string | null
+  effort: string | null
+  intelligence_rank?: number
+}
 export type LocalSettings = {
   tier_mode: TierMode
   lead_harness: string | null
   lead_model: string | null
-  middle_harness: string | null
-  middle_model: string | null
-  worker_harness: string | null
-  worker_model: string | null
+  middle_candidates?: TierCandidate[]
+  worker_candidates?: TierCandidate[]
   allow_automated_workers: boolean
   delegation_policy?: DelegationPolicy
   delegation_include_session_brief?: boolean
@@ -147,10 +151,8 @@ export type FusionProfile = {
   tier_mode: TierMode
   lead_harness: string
   lead_model: string | null
-  middle_harness: string | null
-  middle_model: string | null
-  worker_harness: string | null
-  worker_model: string | null
+  middle_candidates?: TierCandidate[]
+  worker_candidates?: TierCandidate[]
   delegation_policy?: DelegationPolicy
 }
 export type SkillSummary = { name: string; description: string }

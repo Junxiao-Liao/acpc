@@ -1,14 +1,14 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared,
-    OpenedAssignment, OrchestrationTier, ParentLink, ProjectionMeta, STATUS_ORPHANED,
-    StartupFailure, SubagentFailureClass, publish, scoped_with_meta, session_message, subagent,
+    OpenedAssignment, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure,
+    SubagentFailureClass, Tier, publish, scoped_with_meta, session_message, subagent,
 };
 
 struct OpeningProjection {
     projection_id: String,
     worker: String,
     harness: String,
-    tier: OrchestrationTier,
+    tier: Tier,
     wire_cwd: String,
     meta: ProjectionMeta,
 }

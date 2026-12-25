@@ -39,7 +39,9 @@ pub(crate) async fn delegate_subagents(
                 .to_owned(),
         );
     }
-    let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active).await;
+    let launch = crate::orchestration::assignment::resolve_downstream_assignment(&active)
+        .await
+        .map_err(|error| format!("{error:#}"))?;
     let mut prepared = Vec::with_capacity(tasks.len());
     let mut resume_handles = HashSet::new();
     for item in tasks {
@@ -283,6 +285,8 @@ fn plan_assignment(
         worker_name: worker.clone(),
         spawn_seq,
         harness_id: launch.harness_id.clone(),
+        model_id: launch.model_id.clone(),
+        effort: launch.effort.clone(),
         native_session_id: resume_record
             .as_ref()
             .filter(|record| record.harness_id == launch.harness_id)

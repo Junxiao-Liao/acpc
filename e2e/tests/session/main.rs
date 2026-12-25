@@ -17,4 +17,5 @@ pub mod plain_session;
 pub mod recovery;
 pub mod semantic_handoff;
 pub mod shutdown;
+pub mod tier_setup_storage;
 pub mod turns_and_steering;

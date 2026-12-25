@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -6,7 +7,6 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 
@@ -161,7 +161,7 @@ pub struct OrchestrationUpdate {
 #[derive(Clone)]
 pub(crate) struct ProjectionMeta {
     pub parent_session_id: String,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
     pub worker_name: Option<String>,
     pub spawn_seq: u64,
     pub harness_id: Option<String>,
@@ -174,7 +174,7 @@ impl ProjectionMeta {
     pub(crate) fn root(session_id: &str) -> Self {
         Self {
             parent_session_id: session_id.to_owned(),
-            tier: OrchestrationTier::Lead,
+            tier: Tier::Lead,
             worker_name: None,
             spawn_seq: 0,
             harness_id: None,
@@ -186,7 +186,7 @@ impl ProjectionMeta {
 
     pub(crate) fn child(
         parent_session_id: &str,
-        tier: OrchestrationTier,
+        tier: Tier,
         worker_name: &str,
         spawn_seq: u64,
     ) -> Self {

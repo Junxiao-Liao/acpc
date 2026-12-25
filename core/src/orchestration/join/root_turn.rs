@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 
 use crate::local_events::subagent_assignments::{
@@ -11,7 +12,6 @@ use crate::orchestration::fallback::{
     FallbackDirective, error_prompt, parse_fallback, results_prompt,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
 use crate::session::{PromptSteering, Session};
 
@@ -38,7 +38,7 @@ pub(crate) async fn run_root(
         .activate(
             prepared.runtime,
             root_scope.to_owned(),
-            OrchestrationTier::Lead,
+            Tier::Lead,
             sender.clone(),
         )
         .await;

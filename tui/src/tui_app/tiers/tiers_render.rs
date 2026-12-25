@@ -6,10 +6,9 @@ use crate::tui_app::theme::{
     accent_color, err_color, ok_color, on_accent_color, spinner_frame, surface_bg, text_color,
     text_faint_color, text_muted_style, tool_color, warn_color,
 };
-use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
+use crate::tui_app::tiers_state::{CandidateSlot, TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, ScrollZone, render_screen_chrome};
 use acpc_core::{DelegationPolicy, TierMode};
-use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -247,8 +246,8 @@ fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
     }
 }
 
-fn inherit_preview(screen: &TiersScreen, tier: Tier) -> String {
-    let harness_id = screen.draft.harness(tier);
+fn inherit_preview(screen: &TiersScreen, slot: CandidateSlot) -> String {
+    let harness_id = screen.draft.harness(slot);
     match screen
         .draft
         .defaults
@@ -264,7 +263,7 @@ fn render_assignments_section(rows: &mut TiersRows<'_>) {
     rows.push_section_header(t!(tiers::SECTION_ASSIGNMENTS).as_ref());
     let screen = rows.screen;
     for tier in screen.draft.active_tiers() {
-        render_tier_assignment(rows, tier);
+        render_tier_assignment(rows, CandidateSlot::first(tier));
     }
     let warnings = screen.consumer_warning_harnesses();
     if !warnings.is_empty() {
@@ -278,36 +277,36 @@ fn render_assignments_section(rows: &mut TiersRows<'_>) {
     }
 }
 
-fn render_tier_assignment(rows: &mut TiersRows<'_>, tier: Tier) {
+fn render_tier_assignment(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
     let screen = rows.screen;
-    rows.push_text(format!("  {}", tier.label()), text_muted_style());
+    rows.push_text(format!("  {}", slot.tier.label()), text_muted_style());
     rows.push_text_field(
-        TiersRow::TierHarness(tier),
+        TiersRow::TierHarness(slot),
         t!(tiers::FIELD_HARNESS).as_ref(),
-        screen.draft.harness(tier),
+        screen.draft.harness(slot),
         t!(tiers::NONE_CONFIGURED).into_owned(),
         t!(tiers::HINT_PICK_STEP).as_ref(),
     );
     if let Some(dropdown) = screen.dropdown
-        && dropdown.tier == tier
+        && dropdown.slot == slot
     {
-        render_harness_dropdown(rows, tier, dropdown.selected);
+        render_harness_dropdown(rows, slot, dropdown.selected);
     }
     rows.push_model_field(
-        TiersRow::TierModel(tier),
-        screen.draft.model(tier),
-        inherit_preview(screen, tier),
+        TiersRow::TierModel(slot),
+        screen.draft.model(slot),
+        inherit_preview(screen, slot),
     );
     rows.push_effort_field(
-        TiersRow::TierEffort(tier),
-        screen.draft.effort(tier),
-        !screen.effort_options_for_tier(tier).is_empty(),
+        TiersRow::TierEffort(slot),
+        screen.draft.effort(slot),
+        !screen.effort_options_for_candidate(slot).is_empty(),
     );
 }
 
-fn render_harness_dropdown(rows: &mut TiersRows<'_>, tier: Tier, selected: usize) {
+fn render_harness_dropdown(rows: &mut TiersRows<'_>, slot: CandidateSlot, selected: usize) {
     let screen = rows.screen;
-    let assigned = screen.draft.harness(tier);
+    let assigned = screen.draft.harness(slot);
     for (index, (name, _)) in screen.configured.iter().enumerate() {
         let marker = if name == assigned { "● " } else { "  " };
         let style = if index == selected {

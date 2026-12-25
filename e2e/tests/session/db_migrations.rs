@@ -3,7 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -38,6 +38,8 @@ async fn assert_assignment_schema(world: &AcpcWorld) -> anyhow::Result<()> {
         "worker_name",
         "spawn_seq",
         "harness_id",
+        "model_id",
+        "effort",
         "native_session_id",
         "task_text",
         "attempt",

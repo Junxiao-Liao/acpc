@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -19,7 +20,7 @@ use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
 use crate::local_events::{LocalEventStore, SessionLease};
-use crate::registry::{ActiveOrchestration, Registry};
+use crate::registry::{ActiveOrchestration, Registry, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
 
@@ -458,6 +459,14 @@ impl LiveSession {
 
     pub async fn set_orchestration_override(&self, active: Option<ActiveOrchestration>) {
         *self.inner.orchestration_override.lock().await = OrchestrationOverride::Override(active);
+    }
+
+    pub async fn replace_overridden_candidate(&self, tier: Tier, candidate: TierCandidate) {
+        if let OrchestrationOverride::Override(Some(active)) =
+            &mut *self.inner.orchestration_override.lock().await
+        {
+            active.replace_sole_candidate(tier, candidate);
+        }
     }
 
     pub async fn driver_error(&self) -> Option<String> {

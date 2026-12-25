@@ -1,11 +1,10 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
     ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
-    FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment,
-    OrchestrationTier, Ordering, ParentReviewRouter, ProjectionSender, SubagentFailureClass,
-    bounded_report, child_meta, classify_driver_error, collect_answer, continuation_prompt,
-    enrich_driver_error, error_prompt, finalize_assignment, parse_fallback, redact_text,
-    results_prompt,
+    FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, Tier, bounded_report, child_meta,
+    classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error, error_prompt,
+    finalize_assignment, parse_fallback, redact_text, results_prompt,
 };
 
 pub(crate) struct AssignmentExecution {
@@ -288,7 +287,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             },
         ))
         .await?;
-        if child.tier != OrchestrationTier::Worker && child.fallback_enabled {
+        if child.tier != Tier::Worker && child.fallback_enabled {
             match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;

@@ -178,12 +178,17 @@ async fn cycle_live_mode(
 }
 
 async fn save_applied_mode(store: &LocalEventStore, state: &mut TuiState, applied: &str) {
-    if let Ok(mut settings) = store.load_settings().await {
-        settings.approval_mode = applied.to_owned();
-        let _ = store.save_settings(&settings).await;
-        if let Some(snapshot) = state.session.cached_setup.as_mut() {
-            snapshot.settings.approval_mode = applied.to_owned();
-        }
+    let approval_mode = applied.to_owned();
+    let saved = store
+        .update_settings(|settings| {
+            settings.approval_mode = approval_mode;
+            Ok(())
+        })
+        .await;
+    if let Ok(settings) = saved
+        && let Some(snapshot) = state.session.cached_setup.as_mut()
+    {
+        snapshot.settings = settings;
     }
 }
 
@@ -218,33 +223,26 @@ fn announce_applied_mode(
 }
 
 pub(crate) async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, theme: ThemeId) {
-    match store.load_settings().await {
-        Ok(mut settings) => {
-            settings.theme = theme.as_str().to_owned();
-            match store.save_settings(&settings).await {
-                Ok(()) => {
-                    set_active_theme(theme);
-                    if let Some(snapshot) = state.session.cached_setup.as_mut() {
-                        snapshot.settings.theme = settings.theme.clone();
-                    }
-                    state.set_toast(
-                        t!(app::THEME_TOAST, theme = theme.as_str()).into_owned(),
-                        ToastKind::Success,
-                    );
-                }
-                Err(error) => {
-                    state.set_toast(
-                        t!(app::THEME_SAVE_FAILED, error = error).into_owned(),
-                        ToastKind::Error,
-                    );
-                }
+    let saved = store
+        .update_settings(move |settings| {
+            theme.as_str().clone_into(&mut settings.theme);
+            Ok(())
+        })
+        .await;
+    match saved {
+        Ok(settings) => {
+            set_active_theme(theme);
+            if let Some(snapshot) = state.session.cached_setup.as_mut() {
+                snapshot.settings.theme = settings.theme;
             }
-        }
-        Err(error) => {
             state.set_toast(
-                t!(app::THEME_SETTINGS_LOAD_FAILED, error = error).into_owned(),
-                ToastKind::Error,
+                t!(app::THEME_TOAST, theme = theme.as_str()).into_owned(),
+                ToastKind::Success,
             );
         }
+        Err(error) => state.set_toast(
+            t!(app::THEME_SAVE_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }

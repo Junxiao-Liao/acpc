@@ -1,4 +1,5 @@
 use acpc_protocol::negotiation::Version;
+use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 use serde_json::{Value, json};
 
@@ -6,7 +7,6 @@ use crate::orchestration::control::SessionDelegation;
 use crate::orchestration::permission::{
     LeadPermissionPolicy, PermissionPolicyAction, permission_policy_action, steering_reply,
 };
-use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
 use crate::strings::session_delegation::DELEGATED_OPERATION_FAILED;
@@ -19,16 +19,16 @@ pub(crate) fn delegation_permission_reply(
 ) -> Option<Value> {
     let delegation = delegation?;
     let policy = LeadPermissionPolicy {
-        coordinator: delegation.tier == OrchestrationTier::Lead
+        coordinator: delegation.tier == Tier::Lead
             && delegation.delegation_policy == DelegationPolicy::Coordinator,
-        delegation_commands: if delegation.tier != OrchestrationTier::Worker
+        delegation_commands: if delegation.tier != Tier::Worker
             && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
         {
             vec![delegation.control.command_hint()]
         } else {
             Vec::new()
         },
-        delegation_token: (delegation.tier != OrchestrationTier::Worker)
+        delegation_token: (delegation.tier != Tier::Worker)
             .then(|| delegation.control.token().to_owned()),
     };
     match permission_policy_action(params, version, &policy) {

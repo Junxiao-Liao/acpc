@@ -1,8 +1,11 @@
 use anyhow::ensure;
 
-use super::config_store::nullable_text;
-use super::database::{immediate_transaction, now_ms};
-use super::orm;
+use acpc_protocol::orchestration::Tier;
+
+use super::remembered_choices::write_tier_model_preference;
+use super::{nullable_text, tier_setup};
+use crate::local_events::database::{immediate_transaction, now_ms};
+use crate::local_events::orm;
 use crate::registry::{
     DelegationPolicy, HandoffPolicy, Harness, LocalSettings, StorageSettings, TierMode,
 };
@@ -22,10 +25,9 @@ pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<Lo
         tier_mode,
         lead_harness: row.lead_harness_id,
         lead_model: row.lead_model_id,
-        middle_harness: row.middle_harness_id,
-        middle_model: row.middle_model_id,
-        worker_harness: row.worker_harness_id,
-        worker_model: row.worker_model_id,
+        middle_candidates: Vec::new(),
+        worker_candidates: Vec::new(),
+        concurrency_limits: Vec::new(),
         allow_automated_workers: row.allow_automated_workers,
         delegation_policy,
         theme: row.theme,
@@ -54,27 +56,11 @@ pub(super) async fn delete_harness_tx(db: &mut toasty::Db, id: String) -> anyhow
         .first()
         .exec(&mut transaction)
         .await?
+        && settings.lead_harness_id.as_deref() == Some(id.as_str())
     {
-        let lead_model = if settings.lead_harness_id.as_deref() == Some(id.as_str()) {
-            None
-        } else {
-            settings.lead_model_id.clone()
-        };
-        let middle_model = if settings.middle_harness_id.as_deref() == Some(id.as_str()) {
-            None
-        } else {
-            settings.middle_model_id.clone()
-        };
-        let worker_model = if settings.worker_harness_id.as_deref() == Some(id.as_str()) {
-            None
-        } else {
-            settings.worker_model_id.clone()
-        };
         orm::LocalSettingsRow::filter_by_id(1)
             .update()
-            .lead_model_id(lead_model)
-            .middle_model_id(middle_model)
-            .worker_model_id(worker_model)
+            .lead_model_id(None::<String>)
             .exec(&mut transaction)
             .await?;
     }
@@ -167,11 +153,72 @@ pub(super) async fn upsert_harness_tx(
     Ok(())
 }
 
+pub(super) async fn load_settings_tx(
+    executor: &mut dyn toasty::Executor,
+) -> anyhow::Result<LocalSettings> {
+    let stored = orm::LocalSettingsRow::filter_by_id(1)
+        .first()
+        .exec(&mut *executor)
+        .await?;
+    let mut settings = stored.map_or_else(|| Ok(LocalSettings::default()), settings_from_row)?;
+    settings.additional_directories = orm::AdditionalDirectoryRow::all()
+        .order_by(orm::AdditionalDirectoryRow::fields().position().asc())
+        .exec(&mut *executor)
+        .await?
+        .into_iter()
+        .map(|row| row.path)
+        .collect();
+    settings.middle_candidates = tier_setup::load_candidates(executor, Tier::Middle).await?;
+    settings.worker_candidates = tier_setup::load_candidates(executor, Tier::Worker).await?;
+    settings.concurrency_limits = tier_setup::load_concurrency_limits(executor).await?;
+    Ok(settings)
+}
+
 pub(super) async fn save_settings_tx(
-    db: &mut toasty::Db,
-    settings: LocalSettings,
+    executor: &mut dyn toasty::Executor,
+    previous: &LocalSettings,
+    settings: &LocalSettings,
 ) -> anyhow::Result<()> {
-    let mut transaction = immediate_transaction(db).await?;
+    save_settings_row(executor, settings).await?;
+    if let Some(harness) = settings.lead_harness.as_deref() {
+        write_tier_model_preference(
+            executor,
+            Tier::Lead,
+            harness,
+            settings.lead_model.as_deref(),
+            now_ms()?,
+        )
+        .await?;
+    }
+    for (tier, before, after) in [
+        (
+            Tier::Middle,
+            &previous.middle_candidates,
+            &settings.middle_candidates,
+        ),
+        (
+            Tier::Worker,
+            &previous.worker_candidates,
+            &settings.worker_candidates,
+        ),
+    ] {
+        if before != after {
+            tier_setup::store_candidates(executor, tier, after).await?;
+        }
+    }
+    if previous.concurrency_limits != settings.concurrency_limits {
+        tier_setup::store_concurrency_limits(executor, &settings.concurrency_limits).await?;
+    }
+    if previous.additional_directories != settings.additional_directories {
+        save_additional_directories(executor, &settings.additional_directories).await?;
+    }
+    Ok(())
+}
+
+async fn save_settings_row(
+    executor: &mut dyn toasty::Executor,
+    settings: &LocalSettings,
+) -> anyhow::Result<()> {
     let handoff_harness = settings
         .handoff
         .as_ref()
@@ -185,10 +232,6 @@ pub(super) async fn save_settings_tx(
         .tier_mode(settings.tier_mode.as_str().to_owned())
         .lead_harness_id(nullable_text(settings.lead_harness.as_deref()))
         .lead_model_id(nullable_text(settings.lead_model.as_deref()))
-        .middle_harness_id(nullable_text(settings.middle_harness.as_deref()))
-        .middle_model_id(nullable_text(settings.middle_model.as_deref()))
-        .worker_harness_id(nullable_text(settings.worker_harness.as_deref()))
-        .worker_model_id(nullable_text(settings.worker_model.as_deref()))
         .allow_automated_workers(settings.allow_automated_workers)
         .layering_policy(settings.delegation_policy.as_str().to_owned())
         .theme(settings.theme.trim().to_owned())
@@ -204,56 +247,21 @@ pub(super) async fn save_settings_tx(
         )
         .storage_max_db_bytes(i64::try_from(settings.storage.max_db_bytes).unwrap_or(i64::MAX))
         .delegation_include_session_brief(settings.delegation_include_session_brief)
-        .exec(&mut transaction)
+        .exec(executor)
         .await?;
-    for (tier, harness, model) in [
-        (
-            "lead",
-            settings.lead_harness.as_deref(),
-            settings.lead_model.as_deref(),
-        ),
-        (
-            "middle",
-            settings.middle_harness.as_deref(),
-            settings.middle_model.as_deref(),
-        ),
-        (
-            "worker",
-            settings.worker_harness.as_deref(),
-            settings.worker_model.as_deref(),
-        ),
-    ] {
-        if let (Some(harness), Some(model)) = (harness, model) {
-            orm::TierModelPreferenceRow::upsert_by_tier_and_harness_id(
-                tier.to_owned(),
-                harness.to_owned(),
-            )
-            .model_id(model.to_owned())
-            .updated_at_ms(now_ms()?)
-            .exec(&mut transaction)
-            .await?;
-        } else if let Some(harness) = harness {
-            orm::TierModelPreferenceRow::filter(
-                orm::TierModelPreferenceRow::fields()
-                    .tier()
-                    .eq(tier.to_owned())
-                    .and(
-                        orm::TierModelPreferenceRow::fields()
-                            .harness_id()
-                            .eq(harness.to_owned()),
-                    ),
-            )
-            .delete()
-            .exec(&mut transaction)
-            .await?;
-        }
-    }
+    Ok(())
+}
+
+async fn save_additional_directories(
+    executor: &mut dyn toasty::Executor,
+    directories: &[String],
+) -> anyhow::Result<()> {
     orm::AdditionalDirectoryRow::all()
         .delete()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?;
     let mut seen = std::collections::HashSet::new();
-    for (index, dir) in settings.additional_directories.iter().enumerate() {
+    for (index, dir) in directories.iter().enumerate() {
         let trimmed = dir.trim();
         if trimmed.is_empty() || !seen.insert(trimmed.to_owned()) {
             continue;
@@ -261,9 +269,8 @@ pub(super) async fn save_settings_tx(
         orm::AdditionalDirectoryRow::create()
             .position(index as i64)
             .path(trimmed.to_owned())
-            .exec(&mut transaction)
+            .exec(&mut *executor)
             .await?;
     }
-    transaction.commit().await?;
     Ok(())
 }

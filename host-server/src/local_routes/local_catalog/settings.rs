@@ -1,7 +1,8 @@
 use super::{
     DetailedError, HostState, INVALID_SETTINGS, Json, JsonRejection, LocalSettings,
-    SETTINGS_UNAVAILABLE, State, StatusCode, json_body, t,
+    SETTINGS_UNAVAILABLE, State, StatusCode, Value, json_body, t,
 };
+use serde_json::Map;
 
 pub(crate) async fn get_settings(
     State(state): State<HostState>,
@@ -14,12 +15,15 @@ pub(crate) async fn get_settings(
 
 pub(crate) async fn save_settings(
     State(state): State<HostState>,
-    body: Result<Json<LocalSettings>, JsonRejection>,
+    body: Result<Json<Map<String, Value>>, JsonRejection>,
 ) -> Result<StatusCode, DetailedError> {
-    let settings = json_body(body)?;
+    let changes = json_body(body)?;
     state
         .store
-        .save_settings(&settings)
+        .update_settings(|settings| {
+            *settings = with_changes(settings, changes)?;
+            Ok(())
+        })
         .await
         .map_err(|error| {
             DetailedError::message(
@@ -28,4 +32,16 @@ pub(crate) async fn save_settings(
             )
         })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn with_changes(
+    settings: &LocalSettings,
+    changes: Map<String, Value>,
+) -> anyhow::Result<LocalSettings> {
+    let mut fields = match serde_json::to_value(settings)? {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    };
+    fields.extend(changes);
+    Ok(serde_json::from_value(Value::Object(fields))?)
 }

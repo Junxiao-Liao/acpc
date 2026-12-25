@@ -1,9 +1,16 @@
+use std::collections::BTreeMap;
+
+use acpc_core::LocalSettings;
+use acpc_core::tier_preferences::{TierModelResolution, resolve_candidate, resolve_lead_model};
+use acpc_protocol::orchestration::Tier;
+
 use super::{
     DEFAULT_MODEL_EFFORT_KEY, Deserialize, DetailedError, EFFORT_PREFERENCE_SAVE_FAILED,
     EMPTY_TIER_CHANGE, Harness, HostState, Json, JsonRejection, PREFERENCE_SAVE_FAILED,
     PREFERENCES_UNAVAILABLE, REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, State, StatusCode,
-    TIER_HARNESS_MISMATCH, TIER_HARNESS_NOT_CONFIGURED, TIER_NOT_ACTIVE, TIER_PREFERENCES_CHANGED,
-    UNKNOWN_TIER, UNKNOWN_TIER_MODEL, Value, json, json_body, t,
+    TIER_HARNESS_MISMATCH, TIER_HARNESS_NOT_CONFIGURED, TIER_HAS_SEVERAL_CANDIDATES,
+    TIER_NOT_ACTIVE, TIER_PREFERENCES_CHANGED, UNKNOWN_TIER, UNKNOWN_TIER_MODEL, Value, json,
+    json_body, t,
 };
 
 #[derive(Deserialize)]
@@ -19,42 +26,57 @@ pub(crate) struct SetTierPreferencesRequest {
 }
 
 fn tier_configured_harness(
-    settings: &acpc_core::LocalSettings,
-    harnesses: &std::collections::BTreeMap<String, Harness>,
-    tier: acpc_protocol::orchestration::Tier,
+    settings: &LocalSettings,
+    harnesses: &BTreeMap<String, Harness>,
+    tier: Tier,
 ) -> Option<String> {
-    use acpc_protocol::orchestration::Tier;
-    match tier {
-        Tier::Lead => settings
+    if tier == Tier::Lead {
+        return settings
             .lead_harness
             .as_deref()
             .filter(|id| harnesses.contains_key(*id))
             .or_else(|| harnesses.keys().next().map(String::as_str))
-            .map(str::to_owned),
-        Tier::Middle => settings.active_orchestration().and_then(|orch| orch.middle),
-        Tier::Worker => settings.active_orchestration().map(|orch| orch.worker),
+            .map(str::to_owned);
     }
+    let candidates = settings.active_orchestration()?.candidates(tier).to_vec();
+    candidates
+        .into_iter()
+        .next()
+        .map(|candidate| candidate.harness_id)
 }
 
-fn tier_topology_active(
-    settings: &acpc_core::LocalSettings,
-    tier: acpc_protocol::orchestration::Tier,
-) -> bool {
-    use acpc_protocol::orchestration::Tier;
-    let orchestration = settings.active_orchestration();
-    match tier {
-        Tier::Lead => true,
-        Tier::Middle => orchestration
-            .as_ref()
-            .is_some_and(|orch| orch.middle.is_some()),
-        Tier::Worker => orchestration.is_some(),
+fn tier_topology_active(settings: &LocalSettings, tier: Tier) -> bool {
+    tier == Tier::Lead
+        || settings
+            .active_orchestration()
+            .is_some_and(|orchestration| !orchestration.candidates(tier).is_empty())
+}
+
+async fn effective_model(
+    state: &HostState,
+    settings: &LocalSettings,
+    harness: &Harness,
+    harness_id: &str,
+    tier: Tier,
+) -> Option<TierModelResolution> {
+    if tier == Tier::Lead {
+        let saved = settings.lead_model.as_deref();
+        return Some(resolve_lead_model(&state.store, harness, harness_id, None, saved).await);
     }
+    let orchestration = settings.active_orchestration()?;
+    let candidate = orchestration.candidates(tier).first()?;
+    Some(resolve_candidate(&state.store, harness, candidate).await)
+}
+
+fn tier_has_several_candidates(settings: &LocalSettings, tier: Tier) -> bool {
+    settings
+        .active_orchestration()
+        .is_some_and(|orchestration| orchestration.candidates(tier).len() > 1)
 }
 
 pub(crate) async fn tier_targets(
     State(state): State<HostState>,
 ) -> Result<Json<Value>, DetailedError> {
-    use acpc_protocol::orchestration::Tier;
     let harnesses = state.store.list_harnesses().await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
@@ -80,24 +102,10 @@ pub(crate) async fn tier_targets(
                     effort: None,
                     revision: 0,
                 });
-            let legacy = match tier {
-                Tier::Lead => settings.lead_model.as_deref(),
-                Tier::Middle => settings.middle_model.as_deref(),
-                Tier::Worker => settings.worker_model.as_deref(),
-            };
-            let harness = harnesses.get(harness_id);
-            let resolution = match harness {
-                Some(harness) => Some(
-                    acpc_core::tier_preferences::resolve_tier_model(
-                        &state.store,
-                        harness,
-                        harness_id,
-                        tier,
-                        None,
-                        legacy,
-                    )
-                    .await,
-                ),
+            let resolution = match harnesses.get(harness_id) {
+                Some(harness) => {
+                    effective_model(&state, &settings, harness, harness_id, tier).await
+                }
                 None => None,
             };
             let choices = state
@@ -137,7 +145,6 @@ pub(crate) async fn set_tier_preferences_route(
     State(state): State<HostState>,
     body: Result<Json<SetTierPreferencesRequest>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    use acpc_protocol::orchestration::Tier;
     let body = json_body(body)?;
     let tier = Tier::parse(body.tier.trim())
         .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, UNKNOWN_TIER))?;
@@ -155,6 +162,12 @@ pub(crate) async fn set_tier_preferences_route(
     }
     let configured = tier_configured_harness(&settings, &harnesses, tier)
         .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, TIER_HARNESS_NOT_CONFIGURED))?;
+    if tier_has_several_candidates(&settings, tier) {
+        return Err(DetailedError::message(
+            StatusCode::CONFLICT,
+            TIER_HAS_SEVERAL_CANDIDATES,
+        ));
+    }
     if body.harness_id.trim() != configured {
         return Err(DetailedError::message(
             StatusCode::CONFLICT,
@@ -227,7 +240,7 @@ pub(crate) async fn set_tier_preferences_route(
 }
 
 struct TierChange<'a> {
-    tier: acpc_protocol::orchestration::Tier,
+    tier: Tier,
     configured: &'a str,
     model: Option<String>,
     effort: Option<String>,

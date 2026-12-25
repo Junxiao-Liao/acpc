@@ -1,6 +1,14 @@
 _version = 1
 
 "registry.harness_not_registered" = "harness '%{id}' is not registered"
+"registry.no_usable_candidate" = "none of the harnesses chosen for this tier is registered: %{harnesses}"
+"registry.candidate_harness_empty" = "a tier candidate and a concurrency limit need a harness"
+"registry.intelligence_rank_out_of_range" = "the intelligence rank of '%{candidate}' must be between 1 and %{max}"
+"registry.candidate_listed_twice" = "'%{candidate}' is listed twice in one tier"
+"registry.concurrency_limit_too_low" = "the concurrency limit of '%{scope}' must be at least 1"
+"registry.concurrency_limit_listed_twice" = "'%{scope}' has more than one concurrency limit"
+"registry.tier_setup_changed" = "the tiers were changed elsewhere in the meantime; reload them and try again"
+"registry.tier_has_several_candidates" = "the %{tier} tier has %{count} candidates; change them in /tiers"
 "registry.session_cwd_not_utf8" = "session cwd is not valid UTF-8"
 "registry.harness_id_length" = "harness id must be 1 to 120 characters"
 "registry.harness_id_characters" = "harness id may only contain ASCII letters, digits, '.', '_', or '-'"

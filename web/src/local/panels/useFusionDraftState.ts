@@ -25,11 +25,15 @@ export function useFusionDraftState(
   const [leadHarness, setLeadHarness] = useState(settings.lead_harness ?? fallback)
   const [leadModel, setLeadModel] = useState(settings.lead_model ?? '')
   const [leadEffort, setLeadEffort] = useState('')
-  const [middleHarness, setMiddleHarness] = useState(settings.middle_harness ?? fallback)
-  const [middleModel, setMiddleModel] = useState(settings.middle_model ?? '')
+  const [middleHarness, setMiddleHarness] = useState(
+    settings.middle_candidates?.[0]?.harness_id ?? fallback,
+  )
+  const [middleModel, setMiddleModel] = useState(settings.middle_candidates?.[0]?.model_id ?? '')
   const [middleEffort, setMiddleEffort] = useState('')
-  const [workerHarness, setWorkerHarness] = useState(settings.worker_harness ?? fallback)
-  const [workerModel, setWorkerModel] = useState(settings.worker_model ?? '')
+  const [workerHarness, setWorkerHarness] = useState(
+    settings.worker_candidates?.[0]?.harness_id ?? fallback,
+  )
+  const [workerModel, setWorkerModel] = useState(settings.worker_candidates?.[0]?.model_id ?? '')
   const [workerEffort, setWorkerEffort] = useState('')
   const [tierTargets, setTierTargets] = useState<TierTarget[]>([])
   const [harnessDraftModels, setHarnessDraftModels] = useState<Record<string, string>>({})

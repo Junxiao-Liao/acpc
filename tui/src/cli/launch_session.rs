@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::orchestration::{OrchestrationTier, SessionDelegation, open_delegated_connection};
+use acpc_core::orchestration::{SessionDelegation, open_delegated_connection};
 use acpc_core::registry::{ActiveOrchestration, Registry};
-use acpc_core::tier_preferences::resolve_tier_model;
+use acpc_core::tier_preferences::resolve_lead_model;
 use acpc_core::{
     Harness, NativeConnection, Session, SessionLease, apply_thought_level_if_available,
     clear_placeholder_default_model, record_session_model_effort_options,
@@ -229,7 +229,7 @@ async fn open_lead_connection(
         target.harness,
         &target.local_cwd,
         active,
-        OrchestrationTier::Lead,
+        Tier::Lead,
         input.forms,
     )
     .await?;
@@ -290,11 +290,10 @@ impl LeadPreferences<'_> {
         session: &mut Session,
     ) -> anyhow::Result<Option<String>> {
         let settings = self.store.load_settings().await.ok();
-        let resolution = resolve_tier_model(
+        let resolution = resolve_lead_model(
             self.store,
             self.harness,
             self.harness_id,
-            Tier::Lead,
             self.model_id,
             settings
                 .as_ref()

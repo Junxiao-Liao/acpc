@@ -38,7 +38,7 @@ fn click_tiers_row(state: &mut TuiState, row: TiersRow) -> UiAction {
         return UiAction::None;
     };
     if let Some(dropdown) = screen.dropdown.take()
-        && row == TiersRow::TierHarness(dropdown.tier)
+        && row == TiersRow::TierHarness(dropdown.slot)
     {
         return UiAction::None;
     }
@@ -57,7 +57,7 @@ fn choose_dropdown_harness(state: &mut TuiState, index: usize) {
         return;
     };
     if let Some(chosen) = screen.configured.get(index).map(|(id, _)| id.clone()) {
-        screen.set_tier_harness(dropdown.tier, chosen);
+        screen.set_candidate_harness(dropdown.slot, &chosen);
     }
 }
 

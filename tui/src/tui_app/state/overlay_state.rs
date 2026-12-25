@@ -17,7 +17,7 @@ pub(crate) use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ModelPickerTarget {
-    TierModel(acpc_protocol::orchestration::Tier),
+    TierModel(crate::tui_app::tiers_state::CandidateSlot),
     HarnessDefault { harness_id_index: usize },
     FormDefaultModel,
 }

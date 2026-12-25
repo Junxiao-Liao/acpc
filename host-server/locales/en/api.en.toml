@@ -51,6 +51,7 @@ _version = 1
 "api.profile_deletion_failed" = "profile deletion failed"
 "api.profile_not_found" = "profile not found"
 "api.unknown_tier" = "unknown tier; use lead, middle or worker"
+"api.tier_has_several_candidates" = "this tier has several candidates; edit them in the tiers panel"
 "api.tier_not_active" = "tier is not active in the current topology"
 "api.tier_harness_not_configured" = "tier harness is not configured"
 "api.tier_harness_mismatch" = "harness does not match the tier's configured harness; reload and retry"

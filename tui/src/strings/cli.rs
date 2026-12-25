@@ -138,6 +138,7 @@ pub(crate) const FUSION_WORKERS_NOT_AUTHORIZED: &str = "cli.fusion.workers_not_a
 pub(crate) const FUSION_SESSION_BRIEF_LINE: &str = "cli.fusion.session_brief_line";
 pub(crate) const FUSION_SESSION_BRIEF_ENABLED: &str = "cli.fusion.session_brief_enabled";
 pub(crate) const FUSION_SESSION_BRIEF_DISABLED: &str = "cli.fusion.session_brief_disabled";
+pub(crate) const FUSION_MODEL_NEEDS_ONE_CANDIDATE: &str = "cli.fusion.model_needs_one_candidate";
 pub(crate) const FUSION_INVALID_MODE: &str = "cli.fusion.invalid_mode";
 pub(crate) const FUSION_SAVED: &str = "cli.fusion.saved";
 

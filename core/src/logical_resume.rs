@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::path::Path;
 
 use anyhow::ensure;
@@ -5,7 +6,7 @@ use rust_i18n::t;
 
 use crate::local_events::StoredBinding;
 use crate::native_connection::NativeConnection;
-use crate::orchestration::{OrchestrationTier, open_delegated_connection};
+use crate::orchestration::open_delegated_connection;
 use crate::registry::{ActiveOrchestration, Harness};
 use crate::session::Session;
 use crate::strings::logical_resume::WORKSPACE_BINDING_MISMATCH;
@@ -23,14 +24,8 @@ pub async fn resume_logical_session(
     );
     let (connection, delegation) = match orchestration {
         Some(active) => {
-            let (connection, delegation) = open_delegated_connection(
-                harness,
-                local_cwd,
-                active,
-                OrchestrationTier::Lead,
-                forms,
-            )
-            .await?;
+            let (connection, delegation) =
+                open_delegated_connection(harness, local_cwd, active, Tier::Lead, forms).await?;
             (connection, Some(delegation))
         }
         None => {

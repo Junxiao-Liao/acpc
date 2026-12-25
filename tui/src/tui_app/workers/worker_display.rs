@@ -1,3 +1,4 @@
+use acpc_core::TierCandidate;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
@@ -52,19 +53,36 @@ pub(crate) fn active_actor_label(state: &TuiState) -> Option<String> {
     }
 }
 
-pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
-    let configured = state.session.orchestration.as_ref();
+fn sole_configured_candidate<'a>(
+    node: &WorkerNode,
+    state: &'a TuiState,
+) -> Option<&'a TierCandidate> {
+    let active = state.session.orchestration.as_ref()?;
+    let candidates = match node.tier.as_str() {
+        "middle" => &active.middle,
+        _ => &active.worker,
+    };
+    match candidates.as_slice() {
+        [sole] => Some(sole),
+        _ => None,
+    }
+}
+
+fn worker_composition(node: &WorkerNode, state: &TuiState) -> (Option<String>, Option<String>) {
+    let configured = sole_configured_candidate(node, state);
     let harness = node
         .harness_id
         .clone()
-        .or_else(|| match node.tier.as_str() {
-            "middle" => configured.and_then(|active| active.middle.clone()),
-            _ => configured.map(|active| active.worker.clone()),
-        });
-    let model = node.model_id.clone().or_else(|| match node.tier.as_str() {
-        "middle" => configured.and_then(|active| active.middle_model.clone()),
-        _ => configured.and_then(|active| active.worker_model.clone()),
-    });
+        .or_else(|| configured.map(|candidate| candidate.harness_id.clone()));
+    let model = node
+        .model_id
+        .clone()
+        .or_else(|| configured.and_then(|candidate| candidate.model_id.clone()));
+    (harness, model)
+}
+
+pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String {
+    let (harness, model) = worker_composition(node, state);
     match (harness.as_deref(), model.as_deref()) {
         (Some(h), Some(m)) if !h.is_empty() && !m.is_empty() => format!("{h}/{m}"),
         (Some(h), _) if !h.is_empty() => h.to_owned(),
@@ -74,18 +92,7 @@ pub(crate) fn worker_actor_label(node: &WorkerNode, state: &TuiState) -> String 
 }
 
 pub(crate) fn worker_configuration(node: &WorkerNode, state: &TuiState) -> String {
-    let configured = state.session.orchestration.as_ref();
-    let harness = node
-        .harness_id
-        .clone()
-        .or_else(|| match node.tier.as_str() {
-            "middle" => configured.and_then(|active| active.middle.clone()),
-            _ => configured.map(|active| active.worker.clone()),
-        });
-    let model = node.model_id.clone().or_else(|| match node.tier.as_str() {
-        "middle" => configured.and_then(|active| active.middle_model.clone()),
-        _ => configured.and_then(|active| active.worker_model.clone()),
-    });
+    let (harness, model) = worker_composition(node, state);
     let mut segments = Vec::new();
     if let Some(harness) = harness.filter(|value| !value.is_empty()) {
         segments.push(harness);

@@ -1,8 +1,8 @@
 use super::{
     ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap, DelegatedTask,
-    DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify, OrchestrationTier, PathBuf,
-    ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome,
-    SubagentReview, Uuid,
+    DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify, PathBuf, ProjectionSender,
+    Registry, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview, Tier,
+    Uuid,
 };
 
 #[derive(Clone)]
@@ -22,7 +22,7 @@ pub(crate) struct ActiveContext {
     pub config: RuntimeOrchestration,
     pub sender: ProjectionSender,
     pub scope: String,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
     pub generation: Uuid,
 }
 
@@ -31,7 +31,7 @@ pub(crate) struct AssignmentLaunch {
     pub harness_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
-    pub tier: OrchestrationTier,
+    pub tier: Tier,
 }
 
 #[derive(Clone)]

@@ -262,7 +262,6 @@ pub(crate) const MODE_TOAST: &str = "app.mode_toast";
 pub(crate) const MODE_TOAST_SKIPPED: &str = "app.mode_toast_skipped";
 pub(crate) const THEME_TOAST: &str = "app.theme_toast";
 pub(crate) const THEME_SAVE_FAILED: &str = "app.theme_save_failed";
-pub(crate) const THEME_SETTINGS_LOAD_FAILED: &str = "app.theme_settings_load_failed";
 pub(crate) const PRESS_CTRL_C_AGAIN: &str = "app.press_ctrl_c_again";
 pub(crate) const DRAFT_CLEARED: &str = "app.draft_cleared";
 pub(crate) const FULL_DETAIL: &str = "app.full_detail";

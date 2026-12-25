@@ -49,6 +49,7 @@ pub(crate) const INVALID_PROFILE: &str = "api.invalid_profile";
 pub(crate) const PROFILE_DELETION_FAILED: &str = "api.profile_deletion_failed";
 pub(crate) const PROFILE_NOT_FOUND: &str = "api.profile_not_found";
 pub(crate) const UNKNOWN_TIER: &str = "api.unknown_tier";
+pub(crate) const TIER_HAS_SEVERAL_CANDIDATES: &str = "api.tier_has_several_candidates";
 pub(crate) const TIER_NOT_ACTIVE: &str = "api.tier_not_active";
 pub(crate) const TIER_HARNESS_NOT_CONFIGURED: &str = "api.tier_harness_not_configured";
 pub(crate) const TIER_HARNESS_MISMATCH: &str = "api.tier_harness_mismatch";

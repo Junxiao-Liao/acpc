@@ -3,15 +3,17 @@ use std::collections::BTreeMap;
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::ensure;
 
-use super::config_store_tx::{
-    delete_harness_tx, save_settings_tx, settings_from_row, upsert_harness_tx,
-};
-use super::database::{LocalEventStore, now_ms};
+use super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::orm;
-use crate::registry::{
-    DelegationPolicy, FusionProfile, Harness, LocalSettings, Registry, TierMode,
-    validate_harness_id, validate_profile_name,
-};
+use crate::registry::{Harness, LocalSettings, Registry, validate_harness_id};
+
+mod profiles;
+mod remembered_choices;
+mod tier_setup;
+mod transactions;
+
+pub use tier_setup::StaleTierSetup;
+use transactions::{delete_harness_tx, load_settings_tx, save_settings_tx, upsert_harness_tx};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TierPreferenceValues {
@@ -149,97 +151,36 @@ impl LocalEventStore {
 
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
         let mut db = self.db();
-        let mut settings = if let Some(row) = orm::LocalSettingsRow::filter_by_id(1)
-            .first()
-            .exec(&mut db)
-            .await?
-        {
-            settings_from_row(row)?
-        } else {
-            LocalSettings::default()
-        };
-        let dir_rows = orm::AdditionalDirectoryRow::all()
-            .order_by(orm::AdditionalDirectoryRow::fields().position().asc())
-            .exec(&mut db)
-            .await?;
-        for row in dir_rows {
-            settings.additional_directories.push(row.path);
-        }
-        Ok(settings)
+        load_settings_tx(&mut db).await
     }
 
     pub async fn save_settings(&self, settings: &LocalSettings) -> anyhow::Result<()> {
         let settings = settings.clone();
-        self.write_exclusively(async move |mut db| save_settings_tx(&mut db, settings).await)
-            .await?;
-        self.changes.send_replace(());
-        Ok(())
-    }
-
-    pub async fn list_profiles(&self) -> anyhow::Result<Vec<FusionProfile>> {
-        let mut db = self.db();
-        let rows = orm::FusionProfileRow::all()
-            .order_by(orm::FusionProfileRow::fields().profile_name().asc())
-            .exec(&mut db)
-            .await?;
-        let mut profiles = Vec::new();
-        for row in rows {
-            profiles.push(FusionProfile {
-                name: row.profile_name,
-                tier_mode: TierMode::parse(&row.tier_mode)
-                    .ok_or_else(|| anyhow::anyhow!("stored profile tier mode is invalid"))?,
-                lead_harness: row.lead_harness_id,
-                lead_model: row.lead_model_id,
-                middle_harness: row.middle_harness_id,
-                middle_model: row.middle_model_id,
-                worker_harness: row.worker_harness_id,
-                worker_model: row.worker_model_id,
-                delegation_policy: DelegationPolicy::parse(&row.layering_policy).ok_or_else(
-                    || anyhow::anyhow!("stored profile delegation policy is invalid"),
-                )?,
-            });
-        }
-        Ok(profiles)
-    }
-
-    pub async fn save_profile(&self, profile: &FusionProfile) -> anyhow::Result<()> {
-        validate_profile_name(&profile.name)?;
-        let profile = profile.clone();
-        self.write_exclusively(async move |mut db| {
-            orm::FusionProfileRow::upsert_by_profile_name(profile.name.trim().to_owned())
-                .tier_mode(profile.tier_mode.as_str().to_owned())
-                .lead_harness_id(profile.lead_harness.clone())
-                .lead_model_id(nullable_text(profile.lead_model.as_deref()))
-                .middle_harness_id(nullable_text(profile.middle_harness.as_deref()))
-                .middle_model_id(nullable_text(profile.middle_model.as_deref()))
-                .worker_harness_id(nullable_text(profile.worker_harness.as_deref()))
-                .worker_model_id(nullable_text(profile.worker_model.as_deref()))
-                .layering_policy(profile.delegation_policy.as_str().to_owned())
-                .exec(&mut db)
-                .await?;
+        self.update_settings(move |stored| {
+            *stored = settings;
             Ok(())
         })
         .await?;
-        self.changes.send_replace(());
         Ok(())
     }
 
-    pub async fn delete_profile(&self, name: &str) -> anyhow::Result<bool> {
-        let name = name.to_owned();
-        let deleted = self
+    pub async fn update_settings(
+        &self,
+        change: impl FnOnce(&mut LocalSettings) -> anyhow::Result<()> + Send + 'static,
+    ) -> anyhow::Result<LocalSettings> {
+        let settings = self
             .write_exclusively(async move |mut db| {
-                let deleted = orm::FusionProfileRow::filter_by_profile_name(name)
-                    .delete()
-                    .affected_count()
-                    .exec(&mut db)
-                    .await?;
-                Ok(deleted)
+                let mut transaction = immediate_transaction(&mut db).await?;
+                let previous = load_settings_tx(&mut transaction).await?;
+                let mut settings = previous.clone();
+                change(&mut settings)?;
+                save_settings_tx(&mut transaction, &previous, &settings).await?;
+                transaction.commit().await?;
+                Ok(settings)
             })
             .await?;
-        if deleted > 0 {
-            self.changes.send_replace(());
-        }
-        Ok(deleted > 0)
+        self.changes.send_replace(());
+        Ok(settings)
     }
 }
 

@@ -162,10 +162,6 @@ pub(crate) struct LocalSettingsRow {
     pub(crate) tier_mode: String,
     pub(crate) lead_harness_id: Option<String>,
     pub(crate) lead_model_id: Option<String>,
-    pub(crate) middle_harness_id: Option<String>,
-    pub(crate) middle_model_id: Option<String>,
-    pub(crate) worker_harness_id: Option<String>,
-    pub(crate) worker_model_id: Option<String>,
     pub(crate) allow_automated_workers: bool,
     pub(crate) layering_policy: String,
     pub(crate) theme: String,
@@ -192,6 +188,8 @@ pub(crate) struct SubagentAssignmentRow {
     pub(crate) worker_name: String,
     pub(crate) spawn_seq: i64,
     pub(crate) harness_id: String,
+    pub(crate) model_id: Option<String>,
+    pub(crate) effort: Option<String>,
     pub(crate) native_session_id: Option<String>,
     pub(crate) task_text: String,
     pub(crate) attempt: i64,
@@ -220,11 +218,41 @@ pub(crate) struct FusionProfileRow {
     pub(crate) tier_mode: String,
     pub(crate) lead_harness_id: String,
     pub(crate) lead_model_id: Option<String>,
-    pub(crate) middle_harness_id: Option<String>,
-    pub(crate) middle_model_id: Option<String>,
-    pub(crate) worker_harness_id: Option<String>,
-    pub(crate) worker_model_id: Option<String>,
     pub(crate) layering_policy: String,
+}
+
+#[derive(Debug, Model)]
+#[table = "fusion_profile_candidates"]
+#[key(profile_name, tier, position)]
+pub(crate) struct FusionProfileCandidateRow {
+    pub(crate) profile_name: String,
+    pub(crate) tier: String,
+    pub(crate) position: i64,
+    pub(crate) harness_id: String,
+    pub(crate) model_id: String,
+    pub(crate) effort: String,
+    pub(crate) intelligence_rank: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "tier_candidates"]
+#[key(tier, position)]
+pub(crate) struct TierCandidateRow {
+    pub(crate) tier: String,
+    pub(crate) position: i64,
+    pub(crate) harness_id: String,
+    pub(crate) model_id: String,
+    pub(crate) effort: String,
+    pub(crate) intelligence_rank: i64,
+}
+
+#[derive(Debug, Model)]
+#[table = "concurrency_limits"]
+#[key(harness_id, model_id)]
+pub(crate) struct ConcurrencyLimitRow {
+    pub(crate) harness_id: String,
+    pub(crate) model_id: String,
+    pub(crate) max_concurrent: i64,
 }
 
 #[derive(Debug, Model)]
@@ -284,6 +312,9 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     SubagentAssignmentRow::register(set);
     AdditionalDirectoryRow::register(set);
     FusionProfileRow::register(set);
+    FusionProfileCandidateRow::register(set);
+    TierCandidateRow::register(set);
+    ConcurrencyLimitRow::register(set);
     AcpRegistryAgentRow::register(set);
     AcpRegistryAgentArgRow::register(set);
     PromptHistoryRow::register(set);

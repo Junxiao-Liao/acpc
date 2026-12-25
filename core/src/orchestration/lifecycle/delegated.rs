@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::Tier;
 use std::path::Path;
 
 use crate::NativeConnection;
@@ -6,14 +7,13 @@ use crate::orchestration::control::{
     SessionDelegation, SubagentControl, configure_session_delegation,
 };
 use crate::orchestration::ipc_shim::inject_harness_env;
-use crate::orchestration::policy::OrchestrationTier;
 use crate::registry::{ActiveOrchestration, Harness};
 
 pub async fn open_delegated_connection(
     harness: &Harness,
     local_cwd: &Path,
     active: &ActiveOrchestration,
-    tier: OrchestrationTier,
+    tier: Tier,
     forms: bool,
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
     let control = SubagentControl::new();
@@ -33,7 +33,7 @@ async fn open_inner(
     harness: &Harness,
     local_cwd: &Path,
     active: &ActiveOrchestration,
-    tier: OrchestrationTier,
+    tier: Tier,
     forms: bool,
 ) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
     let mut stripped = harness.clone();

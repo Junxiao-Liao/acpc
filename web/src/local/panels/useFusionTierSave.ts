@@ -4,6 +4,7 @@ import type {
   DelegationPolicy,
   LocalApi,
   LocalSettings,
+  TierCandidate,
   TierMode,
   TierPreferencesInput,
   TierTarget,
@@ -38,6 +39,21 @@ type FusionTierSaveOptions = {
 function emptyToNull(value: string): string | null {
   const trimmed = value.trim()
   return trimmed === '' ? null : trimmed
+}
+
+function withFirstCandidate(
+  saved: TierCandidate[] | undefined,
+  harnessId: string,
+  model: string,
+  effort: string,
+): TierCandidate[] {
+  const [first, ...others] = saved ?? []
+  const harness = emptyToNull(harnessId)
+  if (harness === null) return others
+  return [
+    { ...first, harness_id: harness, model_id: emptyToNull(model), effort: emptyToNull(effort) },
+    ...others,
+  ]
 }
 
 function buildTierPreferenceBody(
@@ -78,10 +94,22 @@ function buildNextFusionSettings(options: FusionTierSaveOptions): LocalSettings 
     delegation_include_session_brief: options.includeSessionBrief,
     lead_harness: emptyToNull(options.leadHarness),
     lead_model: emptyToNull(options.leadModel),
-    middle_harness: isThreeTier ? emptyToNull(options.middleHarness) : null,
-    middle_model: isThreeTier ? emptyToNull(options.middleModel) : null,
-    worker_harness: hasWorkers ? emptyToNull(options.workerHarness) : null,
-    worker_model: hasWorkers ? emptyToNull(options.workerModel) : null,
+    middle_candidates: isThreeTier
+      ? withFirstCandidate(
+          options.settings.middle_candidates,
+          options.middleHarness,
+          options.middleModel,
+          options.middleEffort,
+        )
+      : options.settings.middle_candidates,
+    worker_candidates: hasWorkers
+      ? withFirstCandidate(
+          options.settings.worker_candidates,
+          options.workerHarness,
+          options.workerModel,
+          options.workerEffort,
+        )
+      : options.settings.worker_candidates,
     allow_automated_workers: hasWorkers,
   }
 }
@@ -116,20 +144,6 @@ export function useFusionTierSave(options: FusionTierSaveOptions) {
     try {
       requireSuccess(await api.saveSettings(buildNextFusionSettings(options)))
       await saveTierPreference('lead', options.leadHarness, options.leadModel, options.leadEffort)
-      if (options.tierMode === 'three_tier')
-        await saveTierPreference(
-          'middle',
-          options.middleHarness,
-          options.middleModel,
-          options.middleEffort,
-        )
-      if (options.tierMode !== 'solo')
-        await saveTierPreference(
-          'worker',
-          options.workerHarness,
-          options.workerModel,
-          options.workerEffort,
-        )
       setTierTargets(await loadTierTargets())
       await onSaved()
       setStatus(STRINGS.settings.fusion.savedTierSettings)

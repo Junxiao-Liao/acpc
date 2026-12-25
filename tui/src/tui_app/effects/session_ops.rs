@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
-use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, TierMode};
+use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
@@ -15,7 +15,6 @@ use crate::launch_session::{self, LaunchInput};
 use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::strings::app;
 use crate::tui_app::form_state::FormState;
-use crate::tui_app::input::FusionApply;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
@@ -412,39 +411,6 @@ pub(crate) async fn finalize_active(
         live,
         logical_session_id,
         decision_events: Some(decision_events),
-    }
-}
-
-pub(crate) fn orchestration_from_apply(apply: &FusionApply) -> Option<ActiveOrchestration> {
-    if !apply.allow_automated_workers {
-        return None;
-    }
-    match apply.tier_mode {
-        TierMode::Solo => None,
-        TierMode::TwoTier => apply
-            .worker_harness
-            .clone()
-            .map(|worker| ActiveOrchestration {
-                middle: None,
-                middle_model: None,
-                middle_model_override: false,
-                worker,
-                worker_model: apply.worker_model.clone(),
-                worker_model_override: false,
-                delegation_policy: apply.delegation_policy,
-            }),
-        TierMode::ThreeTier => match (apply.worker_harness.clone(), apply.middle_harness.clone()) {
-            (Some(worker), Some(middle)) => Some(ActiveOrchestration {
-                middle: Some(middle),
-                middle_model: apply.middle_model.clone(),
-                middle_model_override: false,
-                worker,
-                worker_model: apply.worker_model.clone(),
-                worker_model_override: false,
-                delegation_policy: apply.delegation_policy,
-            }),
-            _ => None,
-        },
     }
 }
 

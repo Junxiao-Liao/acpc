@@ -263,7 +263,6 @@ _version = 1
 "app.mode_toast_skipped" = "Mode: %{display}%{suffix} (skipped %{skipped})"
 "app.theme_toast" = "Theme: %{theme}"
 "app.theme_save_failed" = "Theme save failed: %{error}"
-"app.theme_settings_load_failed" = "Theme settings load failed: %{error}"
 "app.press_ctrl_c_again" = "Press Ctrl+C again to exit."
 "app.draft_cleared" = "Draft cleared (Ctrl+Z to undo)"
 "app.full_detail" = "full detail"

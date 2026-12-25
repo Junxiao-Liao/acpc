@@ -82,10 +82,10 @@ export function useFusionDraftSync({
     setIncludeSessionBrief(settings.delegation_include_session_brief ?? true)
     setLeadHarness(valid(settings.lead_harness))
     setLeadModel(settings.lead_model ?? '')
-    setMiddleHarness((prev) => valid(settings.middle_harness ?? prev))
-    setMiddleModel(settings.middle_model ?? '')
-    setWorkerHarness((prev) => valid(settings.worker_harness ?? prev))
-    setWorkerModel(settings.worker_model ?? '')
+    setMiddleHarness((prev) => valid(settings.middle_candidates?.[0]?.harness_id ?? prev))
+    setMiddleModel(settings.middle_candidates?.[0]?.model_id ?? '')
+    setWorkerHarness((prev) => valid(settings.worker_candidates?.[0]?.harness_id ?? prev))
+    setWorkerModel(settings.worker_candidates?.[0]?.model_id ?? '')
   }, [
     settings,
     harnesses,

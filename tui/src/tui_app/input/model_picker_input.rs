@@ -2,7 +2,7 @@ use acpc_protocol::capabilities::filter_models;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget};
+use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, non_empty};
 
 fn selected_effort(picker: &ModelPickerState) -> Option<String> {
     picker
@@ -18,14 +18,15 @@ pub(crate) fn apply_model_picker_choice(
 ) -> UiAction {
     *keep_overlay = false;
     match picker.target {
-        ModelPickerTarget::TierModel(tier) => {
+        ModelPickerTarget::TierModel(slot) => {
             let effort = selected_effort(picker);
             if let Some(return_overlay) = picker.return_overlay.as_mut()
                 && let crate::tui_app::overlay_state::Overlay::Tiers(screen) =
                     return_overlay.as_mut()
+                && let Some(candidate) = screen.draft.candidate_mut(slot)
             {
-                screen.draft.set_model(tier, chosen_id);
-                screen.draft.set_effort(tier, effort.unwrap_or_default());
+                candidate.model_id = non_empty(&chosen_id);
+                candidate.effort = effort;
             }
             UiAction::None
         }

@@ -1,15 +1,14 @@
 use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
-use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
 use crate::strings::tiers;
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, non_empty};
 use crate::tui_app::text_input::TextInput;
-use crate::tui_app::tiers_state::TiersScreen;
+use crate::tui_app::tiers_state::{CandidateSlot, TiersScreen};
 
 pub(crate) fn build_tier_model_picker(
     screen: &TiersScreen,
-    tier: Tier,
+    slot: CandidateSlot,
     harness_id: &str,
 ) -> ModelPickerState {
     let mut models = screen
@@ -51,9 +50,9 @@ pub(crate) fn build_tier_model_picker(
         .get(harness_id)
         .cloned()
         .unwrap_or_default();
-    let current = screen.draft.model(tier);
+    let current = screen.draft.model(slot);
     let model = non_empty(current).unwrap_or_else(|| DEFAULT_MODEL_EFFORT_KEY.to_owned());
-    if let Some(effort) = non_empty(screen.draft.effort(tier)) {
+    if let Some(effort) = non_empty(screen.draft.effort(slot)) {
         model_efforts.insert(model, effort);
     } else if let Some(effort) = screen.harness_current_effort.get(harness_id).cloned() {
         let has_saved_effort = model_efforts.contains_key(&model)
@@ -65,7 +64,7 @@ pub(crate) fn build_tier_model_picker(
     let mut picker = ModelPickerState {
         title: t!(
             tiers::PICKER_TITLE_TIER,
-            tier = tier.label(),
+            tier = slot.tier.label(),
             harness = harness_id
         )
         .into_owned(),
@@ -82,7 +81,7 @@ pub(crate) fn build_tier_model_picker(
         query: TextInput::default(),
         selected: 0,
         scroll: 0,
-        target: ModelPickerTarget::TierModel(tier),
+        target: ModelPickerTarget::TierModel(slot),
         return_overlay: None,
     };
     picker.sync_effort_to_highlighted();
