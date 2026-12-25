@@ -106,13 +106,13 @@ impl AcpcWorld {
     pub async fn run(&self, args: &[&str], timeout_secs: u64) -> Completed {
         let mut command = self.command();
         command.args(args);
-        run_capture(&mut command, timeout_secs).await
+        Box::pin(run_capture(&mut command, timeout_secs)).await
     }
 
     pub async fn run_in(&self, args: &[&str], cwd: &Path, timeout_secs: u64) -> Completed {
         let mut command = self.command();
         command.args(args).current_dir(cwd);
-        run_capture(&mut command, timeout_secs).await
+        Box::pin(run_capture(&mut command, timeout_secs)).await
     }
 
     pub async fn prompt(&self, harness: &str, text: &str) -> Completed {

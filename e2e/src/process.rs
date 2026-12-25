@@ -29,9 +29,7 @@ impl ChildGuard {
         }
         #[cfg(not(unix))]
         {
-            if signal == ProcessSignal::Kill {
-                let _ = self.child.start_kill();
-            }
+            let _ = signal;
         }
     }
 
@@ -47,7 +45,6 @@ impl ChildGuard {
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        self.signal(ProcessSignal::Kill);
         let _ = self.child.start_kill();
         let _ = self.child.wait().await;
     }
@@ -55,7 +52,6 @@ impl ChildGuard {
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        self.signal(ProcessSignal::Kill);
         let _ = self.child.start_kill();
     }
 }
@@ -64,7 +60,6 @@ impl Drop for ChildGuard {
 pub enum ProcessSignal {
     Interrupt,
     Terminate,
-    Kill,
 }
 
 impl ProcessSignal {
@@ -73,7 +68,6 @@ impl ProcessSignal {
         match self {
             Self::Interrupt => nix::sys::signal::Signal::SIGINT,
             Self::Terminate => nix::sys::signal::Signal::SIGTERM,
-            Self::Kill => nix::sys::signal::Signal::SIGKILL,
         }
     }
 }
@@ -81,7 +75,6 @@ impl ProcessSignal {
 pub mod signals {
     pub const INTERRUPT: super::ProcessSignal = super::ProcessSignal::Interrupt;
     pub const TERMINATE: super::ProcessSignal = super::ProcessSignal::Terminate;
-    pub const KILL: super::ProcessSignal = super::ProcessSignal::Kill;
 }
 
 struct StreamCapture {

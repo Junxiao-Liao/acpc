@@ -41,7 +41,7 @@ pub(crate) async fn termination_signal() {
 
 #[cfg(not(unix))]
 pub(crate) async fn termination_signal() {
-    std::future::pending().await
+    std::future::pending::<()>().await;
 }
 
 fn system_for(pid: u32) -> System {
