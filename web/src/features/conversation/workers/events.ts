@@ -3,7 +3,7 @@ import { STRINGS } from '../../../strings'
 import type { SessionEvent } from '../types'
 
 import { firstLine } from './text'
-import { endTurn, startTurn } from './turns'
+import { endTurn, openTurn, startTurn } from './turns'
 import type { WorkerNode } from './types'
 import {
   applyControls,
@@ -133,9 +133,8 @@ function applySubagentUpdate(worker: WorkerNode, update: Record<string, unknown>
   const stateName = firstText(state?.state, update.status)
   worker.status = statusFrom(stateName, worker.stopReason)
   worker.awaitedSlot = worker.status === 'queued' ? awaitedSlot(state) : undefined
-  const neverRan = worker.turn === 0 && previous === 'queued' && worker.status === 'running'
-  if (neverRan || (isTerminalStatus(previous) && !isTerminalStatus(worker.status)))
-    startTurn(worker)
+  if (isTerminalStatus(previous) && !isTerminalStatus(worker.status)) openTurn(worker)
+  if (worker.status === 'running' || worker.status === 'waiting') startTurn(worker)
   if (isTerminalStatus(worker.status)) {
     worker.currentTool = undefined
     worker.currentToolId = undefined

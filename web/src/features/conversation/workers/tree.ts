@@ -56,7 +56,7 @@ export function latestWorkerActivity(worker: WorkerNode): string {
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
-  if (worker.status === 'queued') return ''
+  if (worker.status === 'queued' || worker.startedAtMs === undefined) return ''
   const end = worker.endedAtMs ?? now
   const seconds = Math.max(0, Math.floor((end - worker.startedAtMs) / 1000))
   return STRINGS.common.workers.elapsedLabel(seconds)

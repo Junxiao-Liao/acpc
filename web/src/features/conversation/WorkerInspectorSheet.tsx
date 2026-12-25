@@ -94,6 +94,7 @@ export function WorkerInspectorSheet({
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
   }, [active])
+  const elapsed = workerElapsedLabel(worker, now)
   const parent = workers.find((candidate) => candidate.id === worker.parentId)
   const parentTitle =
     parent?.title ??
@@ -120,9 +121,17 @@ export function WorkerInspectorSheet({
               {worker.stopReason !== undefined
                 ? STRINGS.chat.workerInspector.stopReason(worker.stopReason)
                 : ''}
-              {STRINGS.common.separators.middleDot}
-              {worker.awaitedSlot ?? (
-                <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
+              {worker.awaitedSlot !== undefined && (
+                <>
+                  {STRINGS.common.separators.middleDot}
+                  {worker.awaitedSlot}
+                </>
+              )}
+              {elapsed !== '' && (
+                <>
+                  {STRINGS.common.separators.middleDot}
+                  <span className="worker-elapsed">{elapsed}</span>
+                </>
               )}
             </p>
           </div>

@@ -41,7 +41,7 @@ export type WorkerNode = {
   toolCount: number
   firstSeq: number
   lastSeq: number
-  startedAtMs: number
+  startedAtMs?: number
   endedAtMs?: number
 }
 export type WorkerTreeRow = { id: string; worker: WorkerNode; depth: number }

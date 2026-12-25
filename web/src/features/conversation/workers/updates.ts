@@ -2,7 +2,6 @@ import { record } from '../../../hosted/projection/activityProjection'
 import { STRINGS } from '../../../strings'
 
 import { bounded, firstLine, textValue } from './text'
-import { observeStart } from './turns'
 import type { WorkerActivity, WorkerMessage, WorkerNode, WorkerStatus } from './types'
 
 const MAX_WORKER_MESSAGES = 64
@@ -49,7 +48,6 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
     toolCount: 0,
     firstSeq: seq,
     lastSeq: seq,
-    startedAtMs: observeStart(`${id}:0`),
   }
 }
 

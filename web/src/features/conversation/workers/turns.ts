@@ -3,7 +3,7 @@ import type { WorkerNode } from './types'
 const observedStarts = new Map<string, number>()
 const observedEnds = new Map<string, number>()
 
-export function observeStart(id: string): number {
+function observeStart(id: string): number {
   const existing = observedStarts.get(id)
   if (existing !== undefined) return existing
   if (observedStarts.size > 1024) {
@@ -31,10 +31,14 @@ function turnKey(worker: Pick<WorkerNode, 'id' | 'turn'>): string {
   return `${worker.id}:${worker.turn}`
 }
 
-export function startTurn(worker: WorkerNode) {
+export function openTurn(worker: WorkerNode) {
   worker.turn += 1
-  worker.startedAtMs = observeStart(turnKey(worker))
+  worker.startedAtMs = undefined
   worker.endedAtMs = undefined
+}
+
+export function startTurn(worker: WorkerNode) {
+  worker.startedAtMs ??= observeStart(turnKey(worker))
 }
 
 export function endTurn(worker: WorkerNode) {
