@@ -146,7 +146,7 @@ export function Composer(props: ComposerProps) {
           value={draft}
           placeholder={placeholder}
           className={classNames(
-            'block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 text-conversation leading-6 outline-none disabled:text-text-tertiary touch:text-[1rem]',
+            'field-sizing-content block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 text-conversation leading-6 outline-none disabled:text-text-tertiary touch:text-[1rem]',
             rests ? 'min-w-0 flex-1 py-2' : 'pt-3.5 pb-1',
           )}
           {...completing}
