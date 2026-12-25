@@ -6,6 +6,9 @@ use crate::approvals::PermissionDecision;
 use crate::capabilities::SessionControls;
 use crate::elicitation::FormDecision;
 use crate::events::SessionEvent;
+use crate::orchestration::ResearchRequest;
+
+pub const DEEP_RESEARCH_CAPABILITY: &str = "deep_research";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -27,6 +30,14 @@ pub struct RemoteWorkSummary {
     pub controls: SessionControls,
     #[serde(default)]
     pub bridge_capabilities: Vec<String>,
+}
+
+impl RemoteWorkSummary {
+    pub fn offers(&self, capability: &str) -> bool {
+        self.bridge_capabilities
+            .iter()
+            .any(|offered| offered == capability)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -68,6 +79,8 @@ pub enum BridgeServerMessage {
     SubmitPrompt {
         request_id: Uuid,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        research: Option<ResearchRequest>,
     },
     CancelTurn {
         request_id: Uuid,

@@ -7,6 +7,7 @@
 pub mod changed_candidates;
 pub mod changed_delegation_setup;
 pub mod changed_limits;
+pub mod deep_research;
 pub mod delegation_channels;
 pub mod fd_churn;
 pub mod file_search;

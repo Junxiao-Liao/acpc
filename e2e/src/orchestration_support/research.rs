@@ -13,6 +13,7 @@ pub use serde_json::{Value, json};
 pub const QUESTION: &str = "how tall is the tower";
 pub const COMMAND: &str = "/deep-research how tall is the tower";
 pub const WORKER_QUESTION: &str = "find the height of the tower";
+pub const PLANNED_QUESTION: &str = "How is it measured?";
 pub const PAGE: &str = "https://example.com/tower";
 pub const FACT: &str = "The tower is 330 metres tall.";
 
@@ -64,6 +65,18 @@ pub fn check_task(passages: &[(&str, &str)], statements: &[CheckedStatement<'_>]
         .replace("{{payload}}", &payload)
 }
 
+pub fn task_of_continued_run(added_by_user: &[&str]) -> String {
+    let payload = json!({
+        "request":QUESTION,
+        "added_by_user":added_by_user,
+        "plan":[{"text":PLANNED_QUESTION,"state":"open"}],
+        "passages":[{"id":"p1","title":"The tower","address":PAGE,"text":FACT}],
+    });
+    prompt_file("research/continue_run.md")
+        .trim()
+        .replace("{{payload}}", &payload.to_string())
+}
+
 pub fn answer_check(scenario: &mut Scenario, task: &str, steps: Vec<Step>) {
     scenario
         .prompts_by_task
@@ -102,7 +115,7 @@ pub fn refused_call(tool: &str, arguments: Value, record_as: &str) -> Step {
 pub fn set_plan(state: &str) -> Step {
     call(
         "set_plan",
-        json!({"questions":[{"text":"How is it measured?","state":state}]}),
+        json!({"questions":[{"text":PLANNED_QUESTION,"state":state}]}),
         "plan",
     )
 }
@@ -119,6 +132,21 @@ pub fn mark(path: &Path) -> Step {
         path: path.display().to_string(),
         content: "reached".into(),
     }
+}
+
+pub fn asks_for_page(id: &str, url: &str, allowed: bool) -> Step {
+    Step::Permission(PermissionStep {
+        id: id.into(),
+        tool_call: Some(json!({
+            "toolCallId":id,
+            "title":format!("Fetch {url}"),
+            "kind":"fetch",
+            "rawInput":{"url":url},
+        })),
+        expect_outcome: Some("selected".into()),
+        expect_option_id: Some(if allowed { "once" } else { "deny" }.into()),
+        ..PermissionStep::default()
+    })
 }
 
 pub fn page_opened(id: &str, url: &str, shown: &str) -> Step {

@@ -387,29 +387,15 @@ async fn a_continued_research_can_save_as_many_passages_as_the_first() {
 async fn one_answer_lets_a_run_read_the_public_web() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    let asks = |id: &str, url: &str, allowed: bool| {
-        Step::Permission(PermissionStep {
-            id: id.into(),
-            tool_call: Some(json!({
-                "toolCallId":id,
-                "title":format!("Fetch {url}"),
-                "kind":"fetch",
-                "rawInput":{"url":url},
-            })),
-            expect_outcome: Some("selected".into()),
-            expect_option_id: Some(if allowed { "once" } else { "deny" }.into()),
-            ..PermissionStep::default()
-        })
-    };
     let first = script(vec![
-        asks("lead-page", PAGE, true),
-        asks("lead-other-page", "https://example.org/height", true),
+        asks_for_page("lead-page", PAGE, true),
+        asks_for_page("lead-other-page", "https://example.org/height", true),
         delegate(WORKER_QUESTION),
         finish(),
     ]);
     let written = script(vec![publish("It is 330 metres tall [p1]."), finish()]);
     let again = script(vec![
-        asks("second-run", PAGE, true),
+        asks_for_page("second-run", PAGE, true),
         publish("It is still 330 metres tall [p1]."),
         finish(),
     ]);
@@ -421,8 +407,8 @@ async fn one_answer_lets_a_run_read_the_public_web() -> anyhow::Result<()> {
     worker[0].steps.splice(
         0..0,
         [
-            asks("worker-page", PAGE, true),
-            asks("worker-private", PRIVATE_PAGE, false),
+            asks_for_page("worker-page", PAGE, true),
+            asks_for_page("worker-private", PRIVATE_PAGE, false),
         ],
     );
     researcher(&mut agent, WORKER_QUESTION, worker);

@@ -27,6 +27,7 @@ use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 use crate::local_routes::files::invalid_file_query;
+use crate::local_routes::routes::PromptBody;
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
 use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
@@ -35,12 +36,6 @@ use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
 #[serde(deny_unknown_fields)]
 struct CreateWorkBody {
     title: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PromptBody {
-    text: String,
 }
 
 #[derive(Deserialize)]
@@ -275,7 +270,11 @@ async fn submit_prompt(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
-    if body.text.trim().is_empty() {
+    let continues_a_run = body
+        .research
+        .as_ref()
+        .is_some_and(|request| request.continues.is_some());
+    if body.text.trim().is_empty() && !continues_a_run {
         return Err(ApiError(StatusCode::BAD_REQUEST, PROMPT_MUST_NOT_BE_EMPTY));
     }
     let reply = auth
@@ -286,6 +285,7 @@ async fn submit_prompt(
             BridgeServerMessage::SubmitPrompt {
                 request_id: Uuid::new_v4(),
                 text: body.text,
+                research: body.research,
             },
         )
         .await?;
@@ -439,10 +439,7 @@ async fn search_files(
     }
     let summary = auth.remote_works.summary(&owner, id).await?;
     if summary.origin != acpc_protocol::remote_work::RemoteWorkOrigin::Local
-        || !summary
-            .bridge_capabilities
-            .iter()
-            .any(|capability| capability == "file_search")
+        || !summary.offers("file_search")
     {
         return Err(ApiError(
             StatusCode::NOT_IMPLEMENTED,

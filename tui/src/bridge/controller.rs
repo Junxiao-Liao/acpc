@@ -6,7 +6,7 @@ use acpc_protocol::approval_mode::match_requested_mode;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
 use anyhow::anyhow;
 use rust_i18n::t;
@@ -21,6 +21,7 @@ use crate::strings::bridge;
 pub(crate) enum BridgeAction {
     SubmitPrompt {
         text: String,
+        research: Option<ResearchRequest>,
     },
     CancelTurn {
         turn_id: Uuid,
@@ -128,7 +129,11 @@ pub(crate) trait BridgeFrontEnd {
     async fn controls(&self) -> SessionControls;
     fn sole_candidate(&self, tier: Tier) -> anyhow::Result<Option<TierCandidate>>;
     async fn adopt_candidate(&mut self, tier: Tier, candidate: TierCandidate);
-    async fn submit_prompt(&mut self, text: String) -> anyhow::Result<Uuid>;
+    async fn submit_prompt(
+        &mut self,
+        text: String,
+        research: Option<ResearchRequest>,
+    ) -> anyhow::Result<Uuid>;
     async fn cancel_turn(&mut self, turn_id: Uuid) -> anyhow::Result<bool>;
     async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel);
     async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls>;
@@ -139,9 +144,11 @@ pub(crate) trait BridgeFrontEnd {
 
 pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid, BridgeAction)> {
     match message {
-        BridgeServerMessage::SubmitPrompt { request_id, text } => {
-            Some((request_id, BridgeAction::SubmitPrompt { text }))
-        }
+        BridgeServerMessage::SubmitPrompt {
+            request_id,
+            text,
+            research,
+        } => Some((request_id, BridgeAction::SubmitPrompt { text, research })),
         BridgeServerMessage::CancelTurn {
             request_id,
             turn_id,
@@ -238,7 +245,10 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
 ) {
     let BridgeCommand { action, reply } = command;
     let response = match action {
-        BridgeAction::SubmitPrompt { text } => submit_prompt(front_end, text).await,
+        BridgeAction::SubmitPrompt { text, research } => {
+            let submitted = front_end.submit_prompt(text, research).await;
+            BridgeResponse::from_result(submitted.map(|turn_id| json!({"turn_id": turn_id})))
+        }
         BridgeAction::CancelTurn { turn_id } => cancel_turn(front_end, turn_id).await,
         BridgeAction::ResolvePermission {
             decision_id,
@@ -275,11 +285,6 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
         BridgeAction::Refuse { reason } => BridgeResponse::rejected(&reason),
     };
     reply.send(response).await;
-}
-
-async fn submit_prompt<F: BridgeFrontEnd>(front_end: &mut F, text: String) -> BridgeResponse {
-    let submitted = front_end.submit_prompt(text).await;
-    BridgeResponse::from_result(submitted.map(|turn_id| json!({"turn_id": turn_id})))
 }
 
 async fn cancel_turn<F: BridgeFrontEnd>(front_end: &mut F, turn_id: Uuid) -> BridgeResponse {
