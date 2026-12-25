@@ -72,7 +72,11 @@ export function Page({
         onScroll={(event) => setScrolled(event.currentTarget.scrollTop > TITLE_LEAVES_AT)}
       >
         <div
-          className={`@container mx-auto w-full px-4 pt-1 pb-16 md:px-8 md:pt-3 ${WIDTHS[width]}`}
+          className={classNames(
+            '@container mx-auto w-full px-4 pt-1 pb-16 md:px-8 md:pt-3',
+            WIDTHS[width],
+            title === '' && 'flex min-h-full flex-col justify-center',
+          )}
         >
           {back !== undefined && !phone && (
             <a

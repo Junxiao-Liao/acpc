@@ -23,7 +23,7 @@ export function FirstHarness({ workspace }: { workspace: LocalWorkspaceState }) 
   const searching = found === undefined && registry.problem === null
   return (
     <Page title="">
-      <div className="mx-auto flex min-h-[calc(100dvh-12rem)] max-w-md flex-col justify-center gap-6">
+      <div className="mx-auto flex w-full max-w-md flex-col gap-6">
         <div className="text-center">
           <Greeting title={TEXT.start.title} />
         </div>
