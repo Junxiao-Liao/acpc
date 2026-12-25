@@ -121,3 +121,35 @@ async fn full_detail_shows_the_report_in_the_conversation() -> anyhow::Result<()
     assert!(copied.contains("It was finished in 1889 [1!]."), "{copied}");
     close(&world, pty).await
 }
+
+#[tokio::test]
+async fn a_long_first_paragraph_ends_with_a_mark() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut agent = attachable(&world);
+    checker(&mut agent, "1 yes");
+    let words = "metres ".repeat(60);
+    let body = format!("It is tall [p1]. {words}\n\n```sh\nmeasure tower\n```");
+    let lead = script(vec![
+        page_opened("open", PAGE, FACT),
+        save(PAGE, FACT),
+        publish(&body),
+        finish(),
+    ]);
+    research_lead(&mut agent, vec![lead]);
+    world.seed_fake_harness("lead", &agent);
+    let completed = research(&world, &["--allow-web"]).await;
+    assert!(completed.success(), "{}", completed.stderr);
+
+    for columns in [60, 65, 66] {
+        let pty = spawn_tui(&world, (columns, 20), &["--continue"], &[])?;
+        wait_screen(&pty, "Enter opens the report", 10).await?;
+        let screen = pty.screen_text();
+        let is_marked =
+            |row: &str| row.contains("metres") && row.trim_end_matches(['┃', ' ']).ends_with('…');
+        assert!(screen.lines().any(is_marked), "{screen}");
+        pty.write(ENTER)?;
+        wait_screen(&pty, "measure tower", 5).await?;
+        close(&world, pty).await?;
+    }
+    Ok(())
+}

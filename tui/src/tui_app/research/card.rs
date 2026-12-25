@@ -5,6 +5,7 @@ use acpc_protocol::orchestration::{
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Span;
 use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 use uuid::Uuid;
 
 use super::lines::{EMPTY_MARK, fact_lines, marked_lines, text_lines};
@@ -24,6 +25,7 @@ use crate::tui_app::worker_display::worker_needs_approval;
 
 const NARROW: usize = 70;
 const ROWS_OF_FIRST_PARAGRAPH: usize = 4;
+const MORE_FOLLOWS: &str = " …";
 
 pub(crate) struct CardLines {
     pub lines: Vec<RenderedLine>,
@@ -266,13 +268,13 @@ fn first_paragraph_lines(body: &str, width: usize) -> Vec<RenderedLine> {
         .map(str::trim)
         .find(|block| !block.is_empty() && !block.starts_with('#') && !is_note(block))
         .unwrap_or_default();
+    let width = width.saturating_sub(MORE_FOLLOWS.width());
     let mut lines = render_markdown_wrapped(paragraph, width).lines;
     if lines.len() > ROWS_OF_FIRST_PARAGRAPH {
         lines.truncate(ROWS_OF_FIRST_PARAGRAPH);
         if let Some(last) = lines.last_mut() {
-            last.line
-                .spans
-                .push(Span::styled(" …", Style::default().fg(text_faint_color())));
+            let style = Style::default().fg(text_faint_color());
+            last.line.spans.push(Span::styled(MORE_FOLLOWS, style));
         }
     }
     lines
