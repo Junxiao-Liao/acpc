@@ -216,6 +216,23 @@ async fn plain_effort_steps_from_an_unknown_level_to_the_first() -> anyhow::Resu
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
+async fn plain_answers_begin_on_their_own_line() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("alpha", &recorded_scenario(&world, "alpha"));
+    let mut session = plain_session(&world, &["--harness", "alpha"])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    for count in 1..=2 {
+        session.send_line("hello").await?;
+        session.wait_stdout("fixture answer", count, 10).await?;
+    }
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(outcome.stdout, "fixture answer\nfixture answer");
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
 async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("fixture", &recorded_scenario(&world, "fixture"));

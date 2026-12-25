@@ -26,7 +26,9 @@ use super::control_commands::{
 use super::orchestrated_turn::OrchestratedTurn;
 use super::research::{QueuedResearch, queue_research};
 use crate::bridge::controller::handle_bridge_command;
-use crate::cli::terminal_output::write_stderr_line;
+use crate::cli::terminal_output::{
+    end_answer_line, end_answer_line_on_terminal, write_stderr_line,
+};
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
@@ -125,7 +127,10 @@ impl<'a> InteractiveSession<'a> {
     }
 
     async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
-        match self.drive_turn(turn).await {
+        end_answer_line()?;
+        let driven = self.drive_turn(turn).await;
+        end_answer_line_on_terminal()?;
+        match driven {
             Ok(requests) => {
                 if requests.switch.is_some() {
                     self.deferred_switch = requests.switch;
