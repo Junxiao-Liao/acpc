@@ -8,7 +8,7 @@ use crate::fake_acp_controls::session_result_fields;
 use crate::fake_acp_runtime::{Shared, StepContext, extract_task};
 use crate::fake_acp_spec::{FakeVersion, PromptScript, RpcErrorSpec, Step};
 
-pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
+pub(crate) fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let count = shared.steer_count.fetch_add(1, Ordering::SeqCst) + 1;
     if let Some(path) = shared.scenario.steer.count_file.as_deref() {
         let _ = std::fs::write(path, count.to_string());
@@ -35,20 +35,25 @@ pub(crate) async fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params
         let _ = writeln!(file, "{text}");
     }
     let _ = shared.steer_watch.send_replace(count as u64);
-    if shared.scenario.steer.response_delay_ms > 0 {
-        tokio::time::sleep(std::time::Duration::from_millis(
-            shared.scenario.steer.response_delay_ms,
-        ))
-        .await;
+    let Some(id) = id else {
+        return;
+    };
+    let accepted = shared.scenario.steer.accept;
+    let response = json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {"accepted": accepted, "mode": if accepted { "steered" } else { "idle" }},
+    });
+    let delay = std::time::Duration::from_millis(shared.scenario.steer.response_delay_ms);
+    if delay.is_zero() {
+        shared.send(response);
+        return;
     }
-    if let Some(id) = id {
-        let accepted = shared.scenario.steer.accept;
-        shared.send(json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {"accepted": accepted, "mode": if accepted { "steered" } else { "idle" }},
-        }));
-    }
+    let shared = Arc::clone(shared);
+    tokio::spawn(async move {
+        tokio::time::sleep(delay).await;
+        shared.send(response);
+    });
 }
 
 pub(crate) fn handle_cancel(shared: &Arc<Shared>, id: Option<&Value>, params: &Value) {

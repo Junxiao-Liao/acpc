@@ -1,6 +1,6 @@
 use acpc_core::LocalEventStore;
 use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+    assert_logs_clean, offer_native_auto_mode, orchestration_scenario, read_jsonl, role_paths,
 };
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
@@ -249,6 +249,7 @@ async fn auto_worker_permission_and_typed_question_resolve_at_the_parent() -> an
     let schema = json!({"type":"object","properties":{"choice":{"type":"string","enum":["blue","red"]}},"required":["choice"]});
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    offer_native_auto_mode(&mut lead);
     lead.prompts = vec![
         script(
             Some(ROOT),

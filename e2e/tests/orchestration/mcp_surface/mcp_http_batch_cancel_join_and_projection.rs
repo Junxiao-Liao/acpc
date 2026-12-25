@@ -242,7 +242,6 @@ fn delegate_and_cancel_steps(gate: &Path, beta_ready: &Path) -> Vec<Step> {
             path: gate.display().to_string(),
             content: "release".into(),
         },
-        Step::Finish { stop_reason: None },
     ]
 }
 
@@ -255,6 +254,8 @@ fn http_batch_lead_prompts(gate: &Path, beta_ready: &Path) -> Vec<PromptScript> 
                 http_boundary_steps(),
                 surface_validation_steps(),
                 delegate_and_cancel_steps(gate, beta_ready),
+                wait_until_workers_reported(gate, &["alpha task", "gamma task"]),
+                vec![finish()],
             ]
             .concat(),
         },

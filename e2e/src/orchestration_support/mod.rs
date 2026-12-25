@@ -4,7 +4,7 @@ pub mod validation;
 use std::path::{Path, PathBuf};
 
 use crate::acpc_world::{AcpcWorld, standard_scenario};
-use crate::fake_acp_spec::{FakeVersion, Scenario, Step};
+use crate::fake_acp_spec::{FakeOptionSpec, FakeVersion, Scenario, Step};
 use serde_json::Value;
 
 pub fn role_paths(world: &AcpcWorld, role: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -50,6 +50,17 @@ pub fn orchestration_capability_scenario(
     scenario.capabilities.mcp_stdio = mcp_stdio;
     scenario.validate_turn_serial = true;
     (scenario, log, records)
+}
+
+pub fn offer_native_auto_mode(scenario: &mut Scenario) {
+    let mode = |value: &str, name: &str| FakeOptionSpec {
+        value: value.into(),
+        name: name.into(),
+        description: None,
+        group: None,
+    };
+    scenario.controls.modes = vec![mode("manual", "Manual"), mode("auto", "Auto")];
+    scenario.controls.current_mode = "manual".into();
 }
 
 pub fn read_jsonl(path: &Path) -> Vec<Value> {
@@ -99,7 +110,26 @@ pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::Promp
                     currency: "USD".into(),
                 }),
             },
+            Step::WriteFile {
+                path: finished_worker_file(gate, "{{task}}"),
+                content: "answered".into(),
+            },
             Step::Finish { stop_reason: None },
         ],
     }
+}
+
+pub fn wait_until_workers_reported(gate: &Path, tasks: &[&str]) -> Vec<Step> {
+    tasks
+        .iter()
+        .map(|task| Step::WaitFile {
+            path: finished_worker_file(gate, task),
+            timeout_ms: Some(10_000),
+        })
+        .chain([Step::Delay { ms: 1_000 }])
+        .collect()
+}
+
+fn finished_worker_file(gate: &Path, task: &str) -> String {
+    format!("{}-finished-{task}", gate.display())
 }

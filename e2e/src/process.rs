@@ -113,8 +113,9 @@ impl StreamCapture {
     }
 
     async fn wait_for(&self, needle: &[u8], count: usize, timeout: Duration) -> anyhow::Result<()> {
+        let mut occurrences = OccurrenceCounter::new(needle);
         self.wait_for_match(
-            |buffer| (count_occurrences(buffer, needle) >= count).then_some(()),
+            |buffer| (occurrences.count_in(buffer) >= count).then_some(()),
             &String::from_utf8_lossy(needle),
             timeout,
         )
@@ -123,7 +124,7 @@ impl StreamCapture {
 
     async fn wait_for_match<T>(
         &self,
-        predicate: impl Fn(&[u8]) -> Option<T>,
+        mut predicate: impl FnMut(&[u8]) -> Option<T>,
         description: &str,
         duration: Duration,
     ) -> anyhow::Result<T> {
@@ -154,21 +155,35 @@ impl StreamCapture {
     }
 }
 
-fn count_occurrences(haystack: &[u8], needle: &[u8]) -> usize {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return 0;
-    }
-    let mut count = 0;
-    let mut index = 0;
-    while index + needle.len() <= haystack.len() {
-        if haystack.get(index..index + needle.len()) == Some(needle) {
-            count += 1;
-            index += needle.len();
-        } else {
-            index += 1;
+struct OccurrenceCounter<'a> {
+    needle: &'a [u8],
+    scanned: usize,
+    found: usize,
+}
+
+impl<'a> OccurrenceCounter<'a> {
+    fn new(needle: &'a [u8]) -> Self {
+        Self {
+            needle,
+            scanned: 0,
+            found: 0,
         }
     }
-    count
+
+    fn count_in(&mut self, growing_buffer: &[u8]) -> usize {
+        while let Some(candidate) = growing_buffer
+            .get(self.scanned..self.scanned + self.needle.len())
+            .filter(|candidate| !candidate.is_empty())
+        {
+            if candidate == self.needle {
+                self.found += 1;
+                self.scanned += self.needle.len();
+            } else {
+                self.scanned += 1;
+            }
+        }
+        self.found
+    }
 }
 
 async fn drain_stream(mut reader: impl AsyncReadExt + Unpin, capture: Arc<StreamCapture>) {
