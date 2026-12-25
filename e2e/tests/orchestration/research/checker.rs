@@ -25,14 +25,14 @@ fn first_check() -> String {
     check_task(
         &[("p1", FACT), ("p2", BUILT_FACT)],
         &[
-            ("", "It is 400 metres tall", &["p1"]),
-            ("", "It was finished in 1889", &["p2"]),
+            ("", "It is 400 metres tall", "", &["p1"]),
+            ("", "It was finished in 1889", "", &["p2"]),
         ],
     )
 }
 
 fn second_check(text: &str) -> String {
-    check_task(&[("p1", FACT)], &[("", text, &["p1"])])
+    check_task(&[("p1", FACT)], &[("", text, "", &["p1"])])
 }
 
 fn says(answer: &str) -> Vec<Step> {
@@ -316,10 +316,10 @@ async fn a_passage_that_no_tool_showed_is_never_shown_as_checked() {
 }
 
 #[tokio::test]
-async fn a_statement_is_checked_with_what_stands_before_it() {
+async fn a_statement_is_checked_with_what_stands_around_it() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    let body = "## Size\n\nThe tower has a flag. With it, \u{201c}The tower is 330 metres. Tall.\u{201d} fits [p1], [p2]; it is **old** [p2].\n\n| Name | Height | Built |\n|---|---|---|\n| Tower | 330 m [p1] | 1889 [p2] |\n\n- [p1] comes first";
+    let body = "## Size\n\nThe tower has a flag. With it, \u{201c}The tower is 330 metres. Tall.\u{201d} fits [p1], [p2]; it is **old** [p2]. It is grey.\n\nAccording to the city \\[p1\\], the tower is 400 metres tall. It is brown.\n\n| Name | Height | Built |\n|---|---|---|\n| Tower | 330 m [p1] | 1889 [p2] |\n\n- [p1] comes first";
     let mut lead = saved_facts();
     lead.extend([
         publish_in_vain(body),
@@ -331,26 +331,45 @@ async fn a_statement_is_checked_with_what_stands_before_it() {
     let task = check_task(
         &[("p1", FACT), ("p2", BUILT_FACT)],
         &[
-            ("Size\nThe tower has a flag.", sentence, &["p1", "p2"]),
+            (
+                "Size\nThe tower has a flag.",
+                sentence,
+                "it is old",
+                &["p1", "p2"],
+            ),
             (
                 &format!("Size\nThe tower has a flag. {sentence}"),
                 "it is old",
+                "",
                 &["p2"],
             ),
-            ("Size\nName | Height | Built |", "Tower | 330 m", &["p1"]),
+            (
+                "Size",
+                "According to the city",
+                "the tower is 400 metres tall.",
+                &["p1"],
+            ),
+            (
+                "Size\nName | Height | Built |",
+                "Tower | 330 m",
+                "1889",
+                &["p1"],
+            ),
             (
                 "Size\nName | Height | Built |\nTower | 330 m",
                 "1889",
+                "",
                 &["p2"],
             ),
         ],
     );
-    answer_check(&mut agent, &task, says("1 yes\n2 yes\n3 yes\n4 yes"));
+    answer_check(&mut agent, &task, says("1 yes\n2 yes\n4 yes\n5 yes"));
 
     let (completed, _) = finished(&world, &agent).await;
 
     for text in [
         "fits [1], [1]; it is **old** [1].",
+        "According to the city [1?], the tower",
         "| Tower | 330 m [1] | 1889 [1] |",
         "- [1?] comes first",
     ] {
@@ -394,7 +413,7 @@ async fn answers_that_came_before_the_time_limit_count() {
     let task = |texts: &[String]| {
         let statements: Vec<CheckedStatement<'_>> = texts
             .iter()
-            .map(|text| ("", text.as_str(), ["p1"].as_slice()))
+            .map(|text| ("", text.as_str(), "", ["p1"].as_slice()))
             .collect();
         check_task(&[("p1", FACT)], &statements)
     };

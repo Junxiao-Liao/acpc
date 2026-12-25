@@ -99,6 +99,7 @@ fn task_text(statements: &[StatementToCheck], saved: &[ResearchPassage]) -> Opti
                     "number": number,
                     "context": statement.context,
                     "text": statement.text,
+                    "rest": statement.rest,
                     "passages": passages,
                 })
             },

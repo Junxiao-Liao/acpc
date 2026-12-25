@@ -32,6 +32,7 @@ pub(super) enum MarkContent {
 pub(super) struct Statement {
     pub context: String,
     pub text: String,
+    pub rest: String,
     pub quotes: Vec<String>,
     pub passages: Vec<String>,
 }
@@ -132,18 +133,21 @@ struct CitedBlocks {
     heading: String,
     table_head: String,
     text: String,
+    cited_from: usize,
     cited_until: usize,
     last_statement: Option<usize>,
 }
 
 impl CitedBlocks {
     fn start_block(&mut self) {
+        self.add_rest_of_sentence();
         self.text.clear();
         self.cited_until = 0;
         self.last_statement = None;
     }
 
     fn cite(&mut self, passages: &[String]) -> Option<usize> {
+        self.add_rest_of_sentence();
         if let Some(statement) = self.cited_statement() {
             self.last_statement = Some(self.statements.len());
             self.statements.push(statement);
@@ -156,6 +160,24 @@ impl CitedBlocks {
             }
         }
         Some(index)
+    }
+
+    fn add_rest_of_sentence(&mut self) {
+        let Some(statement) = self
+            .last_statement
+            .and_then(|index| self.statements.get_mut(index))
+        else {
+            return;
+        };
+        let sentences = self.text.get(self.cited_from..).unwrap_or_default();
+        let end = sentences
+            .split_sentence_bound_indices()
+            .map(|(start, sentence)| self.cited_from + start + sentence.len())
+            .find(|end| *end >= self.cited_until);
+        let rest = end
+            .and_then(|end| self.text.get(self.cited_until..end))
+            .filter(|rest| rest.contains(char::is_alphanumeric));
+        statement.rest = without_separators(rest.unwrap_or_default());
     }
 
     fn follow_tag(&mut self, event: &Event<'_>) {
@@ -208,12 +230,8 @@ impl CitedBlocks {
             .join("\n");
         let statement = Statement {
             context,
-            text: self
-                .text
-                .get(start..)?
-                .trim_start_matches(|ch: char| ch.is_whitespace() || ",.;:)|".contains(ch))
-                .trim_end_matches(|ch: char| ch.is_whitespace() || ch == '|')
-                .to_owned(),
+            text: without_separators(self.text.get(start..)?),
+            rest: String::new(),
             quotes: quotes
                 .into_iter()
                 .filter(|quote| quote.start >= start)
@@ -221,9 +239,16 @@ impl CitedBlocks {
                 .collect(),
             passages: Vec::new(),
         };
+        self.cited_from = start;
         self.cited_until = self.text.len();
         Some(statement)
     }
+}
+
+fn without_separators(text: &str) -> String {
+    text.trim_start_matches(|ch: char| ch.is_whitespace() || ",.;:)|".contains(ch))
+        .trim_end_matches(|ch: char| ch.is_whitespace() || ch == '|')
+        .to_owned()
 }
 
 fn statements_before(marks: &mut [Mark], events: &[(Event<'_>, Range<usize>)]) -> Vec<Statement> {

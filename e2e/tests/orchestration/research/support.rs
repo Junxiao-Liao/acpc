@@ -32,7 +32,7 @@ pub fn checker(scenario: &mut Scenario, answer: &str) {
     scenario.prompts = vec![script(vec![text(answer), finish()])];
 }
 
-pub type CheckedStatement<'a> = (&'a str, &'a str, &'a [&'a str]);
+pub type CheckedStatement<'a> = (&'a str, &'a str, &'a str, &'a [&'a str]);
 
 pub fn check_task(passages: &[(&str, &str)], statements: &[CheckedStatement<'_>]) -> String {
     let passages: serde_json::Map<String, Value> = passages
@@ -42,8 +42,8 @@ pub fn check_task(passages: &[(&str, &str)], statements: &[CheckedStatement<'_>]
     let statements: Vec<Value> = statements
         .iter()
         .zip(1..)
-        .map(|((context, text, passages), number)| {
-            json!({"number":number,"context":context,"text":text,"passages":passages})
+        .map(|((context, text, rest, passages), number)| {
+            json!({"number":number,"context":context,"text":text,"rest":rest,"passages":passages})
         })
         .collect();
     let payload = json!({"passages":passages,"statements":statements}).to_string();
