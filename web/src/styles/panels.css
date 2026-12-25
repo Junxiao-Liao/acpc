@@ -39,22 +39,6 @@
   flex: none;
 }
 
-.harness-row {
-  border-bottom: 1px solid var(--color-border);
-  padding-block: 0.875rem;
-}
-
-.harness-row > :first-child {
-  display: grid;
-  min-width: 0;
-  flex: 1;
-  gap: 0.125rem;
-}
-
-.harness-row code {
-  color: var(--color-text-tertiary);
-}
-
 .nav-group {
   margin-top: 2rem;
 }
@@ -91,6 +75,10 @@
   grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 8.5rem auto;
   align-items: center;
   gap: 0.5rem;
+}
+
+.default-model-row + .default-model-row {
+  margin-top: 0.625rem;
 }
 
 .default-model-row strong {
@@ -139,12 +127,17 @@
 
 .tier-options label {
   display: flex;
+  white-space: nowrap;
   align-items: center;
   gap: 0.5rem;
 }
 
 .tier-options :is(select, input) {
   width: auto;
+}
+
+.tier-options input[type="number"] {
+  width: 6rem;
 }
 
 .tier-limits {
@@ -162,7 +155,7 @@
 
 @media (max-width: 1100px) {
   .tier-candidate {
-    grid-template-columns: minmax(0, 1fr) 9.6rem 2.75rem;
+    grid-template-columns: minmax(0, 1fr) 11.5rem 2.75rem;
   }
 
   .tier-candidate > :is(:first-child, input),
@@ -179,34 +172,4 @@
     grid-template-columns: 1fr 1fr;
     padding-bottom: 0.625rem;
   }
-}
-
-.target-popover,
-.target-model-list,
-.popover-panel,
-.popover-list {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.target-model-list,
-.popover-list {
-  max-height: 15rem;
-  overflow-y: auto;
-  gap: 0.125rem;
-}
-
-.earlier .target-model-list button {
-  justify-content: start;
-}
-
-.effort-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-.effort-control button {
-  padding-inline: 0.625rem;
 }
