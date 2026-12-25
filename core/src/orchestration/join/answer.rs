@@ -3,7 +3,7 @@ use anyhow::ensure;
 use serde_json::Value;
 
 use crate::approvals::review_routing::DecisionReviewRouter;
-use crate::orchestration::answer_text::AnswerCollector;
+use crate::orchestration::answer_text::{AnswerCollector, end_of_text};
 use crate::orchestration::messages::REPORT_LIMIT_BYTES;
 use crate::orchestration::projection::{
     ProjectionMeta, ProjectionSender, publish_active, publish_usage, scoped_with_meta,
@@ -30,14 +30,13 @@ pub(crate) struct AnswerCollection<'a> {
 
 pub(crate) struct Answer {
     pub text: String,
-    report: String,
     failure_context: Option<String>,
 }
 
 impl Answer {
-    pub(crate) fn into_report(mut self) -> anyhow::Result<String> {
-        let report = std::mem::take(&mut self.report);
-        self.into_non_empty_text().map(|_| report)
+    pub(crate) fn into_report(self) -> anyhow::Result<String> {
+        self.into_non_empty_text()
+            .map(|text| end_of_text(&text, REPORT_LIMIT_BYTES).into_owned())
     }
 
     pub(crate) fn into_non_empty_text(self) -> anyhow::Result<String> {
@@ -214,7 +213,6 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
     let collected = std::mem::take(&mut *guard);
     let failure_context = collected.failure_context();
     Ok(Answer {
-        report: redact_text(&collected.newest_text(REPORT_LIMIT_BYTES), secrets),
         text: redact_text(&collected.into_text(), secrets),
         failure_context,
     })

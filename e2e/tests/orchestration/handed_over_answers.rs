@@ -68,50 +68,78 @@ fn message(speaker: &str, index: usize, text: &str) -> Step {
     }
 }
 
-#[tokio::test]
-async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow::Result<()> {
+async fn output_and_report(
+    first_turn: Vec<Step>,
+    work: Vec<Step>,
+) -> anyhow::Result<(String, String)> {
     let world = AcpcWorld::new();
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
-    let mut first_turn = separate_messages("lead", 100);
-    first_turn.push(delegate(
-        json!({"label":"busy","task":"long work"}),
-        "delegated",
-    ));
-    first_turn.push(finish());
-    lead.prompts = vec![script(first_turn), join_and_finish()];
+    let delegation = [
+        delegate(json!({"label":"busy","task":"long work"}), "delegated"),
+        finish(),
+    ];
+    lead.prompts = vec![
+        script(first_turn.into_iter().chain(delegation).collect()),
+        join_and_finish(),
+    ];
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
-    let mut work = separate_messages("worker", 100);
-    work.push(message("worker", 100, "The final report of the worker."));
-    work.push(finish());
-    worker.prompts = vec![script(work)];
+    worker.prompts = vec![script(work.into_iter().chain([finish()]).collect())];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
     save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
 
     let completed = world.prompt("lead", ROOT).await;
     assert!(completed.success(), "{completed:?}");
-    assert!(
-        completed.stdout.contains("lead step 99"),
-        "{}",
-        completed.stdout
-    );
     assert!(completed.stdout.contains(FINAL), "{}", completed.stdout);
-
     let rows = read_jsonl(&lead_records);
     let outcome = rows
         .iter()
         .find(|row| row["kind"] == "join")
         .map_or(Value::Null, |row| row["outcomes"][0].clone());
-    let report = outcome["report"].as_str().unwrap_or_default();
     assert_eq!(outcome["status"], Value::from("done"), "{outcome}");
+    assert_logs_clean(&[lead_log, worker_log]);
+    let report = outcome["report"].as_str().unwrap_or_default().to_owned();
+    Ok((completed.stdout, report))
+}
+
+#[tokio::test]
+async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow::Result<()> {
+    let mut work = separate_messages("worker", 100);
+    work.push(message("worker", 100, "The final report of the worker."));
+    let (output, report) = output_and_report(separate_messages("lead", 100), work).await?;
+    assert!(output.contains("lead step 99"), "{output}");
     assert!(
         report.ends_with("The final report of the worker."),
         "{report}"
     );
-    assert!(report.starts_with("[earlier messages omitted]"), "{report}");
+    assert!(report.starts_with("[earlier text omitted]"), "{report}");
     assert!(report.contains("worker step 99"), "{report}");
-    assert_logs_clean(&[lead_log, worker_log]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_agent_without_message_ids_hands_over_the_end_of_its_text() -> anyhow::Result<()> {
+    for step_length in [180, 2_000] {
+        let work = (0..100)
+            .map(|index| {
+                text(&format!(
+                    "worker step {index}. {}\n",
+                    "x".repeat(step_length)
+                ))
+            })
+            .chain([text("The final report of the worker.")])
+            .collect();
+        let (_, report) = output_and_report(Vec::new(), work).await?;
+        assert!(
+            report.ends_with("The final report of the worker."),
+            "{report}"
+        );
+        assert!(report.starts_with("[earlier text omitted]"), "{report}");
+        assert_eq!(report.matches("omitted]").count(), 1, "{report}");
+        assert!(report.contains("worker step 99."), "{report}");
+        assert!((8_000..=8_192).contains(&report.len()), "{}", report.len());
+    }
     Ok(())
 }

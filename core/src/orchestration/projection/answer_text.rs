@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::VecDeque;
 
 use serde_json::Value;
@@ -6,8 +7,7 @@ use super::message_content::{MAX_MESSAGE_ID_BYTES, chunk_text, full_text, messag
 
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 const MAX_COLLECTED_MESSAGES: usize = 1024;
-const OMISSION_MARKER: &str = "[earlier messages omitted]\n";
-const TRUNCATION_MARKER: &str = "\n[answer truncated]";
+const OMISSION_MARKER: &str = "[earlier text omitted]";
 const MAX_FAILURE_NOTICES: usize = 4;
 const NOTICE_LIMIT_BYTES: usize = 240;
 
@@ -15,25 +15,6 @@ const NOTICE_LIMIT_BYTES: usize = 240;
 struct CollectedMessage {
     id: String,
     text: String,
-    truncated: bool,
-}
-
-impl CollectedMessage {
-    fn append(&mut self, part: &str) {
-        if self.truncated {
-            return;
-        }
-        let room = ANSWER_LIMIT_BYTES.saturating_sub(self.text.len());
-        let kept = part.floor_char_boundary(room);
-        self.text.push_str(&part[..kept]);
-        self.truncated = kept < part.len();
-    }
-
-    fn replace(&mut self, text: &str) {
-        self.text.clear();
-        self.truncated = false;
-        self.append(text);
-    }
 }
 
 #[derive(Default)]
@@ -43,21 +24,38 @@ pub struct AnswerCollector {
     notices: Vec<String>,
 }
 
+pub(crate) fn end_of_text(text: &str, limit: usize) -> Cow<'_, str> {
+    if text.len() <= limit {
+        return Cow::Borrowed(text);
+    }
+    let room = limit.saturating_sub(OMISSION_MARKER.len() + 1);
+    let start = text.ceil_char_boundary(text.len() - room);
+    Cow::Owned(format!("{OMISSION_MARKER}\n{}", &text[start..]))
+}
+
+fn replace_text(target: &mut String, text: &str) {
+    target.clear();
+    target.push_str(text);
+}
+
 impl AnswerCollector {
     pub fn into_text(self) -> String {
-        self.newest_text(ANSWER_LIMIT_BYTES)
+        self.with_text(str::to_owned)
     }
 
     pub fn with_text<R>(&self, read: impl FnOnce(&str) -> R) -> R {
-        let mut visible = self.visible_messages();
-        if !self.omitted
-            && let Some(message) = visible.next()
-            && !message.truncated
-            && visible.next().is_none()
-        {
-            return read(&message.text);
-        }
-        read(&self.newest_text(ANSWER_LIMIT_BYTES))
+        let messages = self.messages.iter().map(|message| message.text.as_str());
+        let texts: Vec<&str> = self
+            .omitted
+            .then_some(OMISSION_MARKER)
+            .into_iter()
+            .chain(messages.filter(|text| !text.is_empty()))
+            .collect();
+        let text = match texts.as_slice() {
+            [only] => Cow::Borrowed(*only),
+            _ => Cow::Owned(texts.join("\n")),
+        };
+        read(&end_of_text(&text, ANSWER_LIMIT_BYTES))
     }
 
     pub fn push(&mut self, update: &Value) -> anyhow::Result<()> {
@@ -68,54 +66,19 @@ impl AnswerCollector {
         match kind {
             "agent_message_chunk" => {
                 if let Some(text) = chunk_text(update) {
-                    self.change_message(message_id(update), &text, CollectedMessage::append)?;
+                    self.change_message(message_id(update), &text, String::push_str)?;
                 }
             }
             "agent_message" => {
                 if let Some(content) = update.get("content") {
                     let text = full_text(content);
-                    self.change_message(message_id(update), &text, CollectedMessage::replace)?;
+                    self.change_message(message_id(update), &text, replace_text)?;
                 }
             }
             "notice" => self.push_notice(update),
             _ => {}
         }
         Ok(())
-    }
-
-    pub(crate) fn newest_text(&self, limit: usize) -> String {
-        let limit = limit.saturating_sub(OMISSION_MARKER.len() + TRUNCATION_MARKER.len());
-        let visible: Vec<&CollectedMessage> = self.visible_messages().collect();
-        let Some((newest, earlier)) = visible.split_last() else {
-            return String::new();
-        };
-        let shown = newest.text.floor_char_boundary(limit);
-        let fitting = earlier
-            .iter()
-            .rev()
-            .scan(limit - shown, |room, message| {
-                *room = room.checked_sub(message.text.len() + 1)?;
-                Some(())
-            })
-            .count();
-        let text = earlier
-            .iter()
-            .skip(earlier.len() - fitting)
-            .map(|message| message.text.as_str())
-            .chain([&newest.text[..shown]])
-            .collect::<Vec<_>>()
-            .join("\n");
-        let omission = if self.omitted || fitting < earlier.len() {
-            OMISSION_MARKER
-        } else {
-            ""
-        };
-        let truncation = if newest.truncated || shown < newest.text.len() {
-            TRUNCATION_MARKER
-        } else {
-            ""
-        };
-        format!("{omission}{text}{truncation}")
     }
 
     pub fn failure_context(&self) -> Option<String> {
@@ -125,46 +88,46 @@ impl AnswerCollector {
         Some(self.notices.join("; "))
     }
 
-    fn visible_messages(&self) -> impl DoubleEndedIterator<Item = &CollectedMessage> {
-        self.messages
-            .iter()
-            .filter(|message| !message.text.is_empty())
-    }
-
     fn change_message(
         &mut self,
         id: &str,
         text: &str,
-        change: fn(&mut CollectedMessage, &str),
+        change: fn(&mut String, &str),
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             id.len() <= MAX_MESSAGE_ID_BYTES,
             "agent message id exceeds the local size limit"
         );
         if let Some(message) = self.messages.iter_mut().rev().find(|known| known.id == id) {
-            change(message, text);
+            change(&mut message.text, text);
         } else if !text.is_empty() {
-            let mut message = CollectedMessage {
+            self.messages.push_back(CollectedMessage {
                 id: id.to_owned(),
-                ..CollectedMessage::default()
-            };
-            change(&mut message, text);
-            self.messages.push_back(message);
+                text: text.to_owned(),
+            });
         }
-        self.omit_oldest_messages();
+        self.omit_oldest_text();
         Ok(())
     }
 
-    fn omit_oldest_messages(&mut self) {
+    fn omit_oldest_text(&mut self) {
+        let mut count = self.messages.len();
         let mut bytes: usize = self.messages.iter().map(|message| message.text.len()).sum();
-        while self.messages.len() > 1
-            && (bytes > ANSWER_LIMIT_BYTES || self.messages.len() > MAX_COLLECTED_MESSAGES)
-        {
-            let Some(oldest) = self.messages.pop_front() else {
-                return;
-            };
+        while let Some(oldest) = self.messages.pop_front_if(|oldest| {
+            count > MAX_COLLECTED_MESSAGES || bytes - oldest.text.len() >= ANSWER_LIMIT_BYTES
+        }) {
+            count -= 1;
             bytes -= oldest.text.len();
             self.omitted |= !oldest.text.is_empty();
+        }
+        if let Some(oldest) = self.messages.front_mut()
+            && oldest.text.len() > 2 * ANSWER_LIMIT_BYTES
+        {
+            let start = oldest
+                .text
+                .ceil_char_boundary(oldest.text.len() - ANSWER_LIMIT_BYTES);
+            oldest.text.drain(..start);
+            self.omitted = true;
         }
     }
 
