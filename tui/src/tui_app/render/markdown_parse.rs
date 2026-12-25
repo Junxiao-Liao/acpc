@@ -284,7 +284,7 @@ impl InlineBuilder {
             }
             Event::SoftBreak | Event::HardBreak => {
                 let style = self.current_style();
-                self.push_text(" ", style);
+                self.push_text("\n", style);
             }
             Event::TaskListMarker(checked) => {
                 let style = self.current_style();
