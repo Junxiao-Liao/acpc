@@ -57,10 +57,13 @@ export type RemoteWorkSummary = {
   id: string
   title: string
   harness: string
+  computer?: string
   cwd: string
   origin: 'local' | 'hosted'
   active: boolean
+  working?: boolean
   created_at_ms: number
+  last_activity_ms?: number
   controls?: SessionControls
   bridge_capabilities?: string[]
   expires_at_ms?: number
@@ -71,6 +74,7 @@ export type Conversation = {
   title: string
   origin?: 'local' | 'hosted'
   harness?: string
+  computer?: string
   cwd?: string
   controls?: SessionControls
   bridge_capabilities?: string[]

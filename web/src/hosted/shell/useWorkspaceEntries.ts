@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { entryState, useActivity } from '../../features/frame/activity'
 import type { ConversationEntry, EntryGroup } from '../../features/frame/conversationEntry'
 import { groupByTime } from '../../features/frame/conversationEntry'
+import { folderName } from '../../features/navigation/folderName'
 import { STRINGS } from '../../strings'
 import type { AttentionItem, Chat, Conversation, Project, RemoteWorkSummary } from '../types'
 import { conversationRoute } from './conversationRoutes'
@@ -33,8 +34,8 @@ function plainEntries({ chats, projects, works, secret }: EntrySources): Convers
       id: work.id,
       kind: 'session' as const,
       title: work.title,
-      detail: work.cwd,
-      changedAt: work.created_at_ms,
+      detail: folderName(work.cwd),
+      changedAt: Math.max(work.created_at_ms, work.last_activity_ms ?? 0),
       route: conversationRoute({ kind: 'work', id: work.id }),
       online: work.active,
     })),
@@ -80,10 +81,14 @@ export function useWorkspaceEntries(sources: EntrySources) {
   const unread = useActivity((state) => state.unread)
   const entries = useMemo(() => {
     const waiting = new Set(attention.map(({ id }) => id))
+    const busy = new Set([
+      ...working,
+      ...(works ?? []).filter((work) => work.active && work.working === true).map(({ id }) => id),
+    ])
     const listed = plainEntries({ chats, projects, works, secret, attention })
     return [...unlistedEntries(attention, listed), ...listed].map((entry) => ({
       ...entry,
-      state: entryState({ working, unread }, entry.id, waiting.has(entry.id)),
+      state: entryState({ working: busy, unread }, entry.id, waiting.has(entry.id)),
     }))
   }, [chats, projects, works, secret, attention, working, unread])
 

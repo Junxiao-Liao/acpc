@@ -5,7 +5,8 @@ import { LoadingConversationPage } from '../features/conversation/LoadingConvers
 import { Page } from '../features/frame/Page'
 import { PageBoundary } from '../features/frame/PageBoundary'
 import { type Route, routeAddress } from '../features/navigation/routes'
-import { type SessionEntry, SessionsPage } from '../features/sessions/SessionsPage'
+import { SessionsPage } from '../features/sessions/SessionsPage'
+import type { SessionEntry } from '../features/sessions/sessionEntry'
 import { LinkButton } from '../interface/actions/LinkButton'
 import { EmptyState } from '../interface/feedback/EmptyState'
 import { STRINGS } from '../strings'
@@ -105,8 +106,15 @@ function sessionEntries({ works, entries }: WorkspaceShell): SessionEntry[] | nu
   return entries.flatMap((entry) => {
     const work = works.find(({ id }) => id === entry.id)
     if (work === undefined) return []
-    const place = work.origin === 'hosted' ? STRINGS.sessions.hostedPlace : undefined
-    return [{ ...entry, harness: work.harness, place }]
+    const onServer = work.origin === 'hosted'
+    return [
+      {
+        ...entry,
+        harness: work.harness,
+        place: onServer ? STRINGS.sessions.hostedPlace : work.computer,
+        runsOn: onServer ? ('server' as const) : ('computer' as const),
+      },
+    ]
   })
 }
 

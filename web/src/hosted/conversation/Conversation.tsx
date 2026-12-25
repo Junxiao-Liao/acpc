@@ -3,7 +3,6 @@ import { useMemo, useState } from 'react'
 
 import { ConversationActions } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
-import { FolderDetail } from '../../features/conversation/FolderDetail'
 import { ConversationPanel } from '../../features/conversation/panel/ConversationPanel'
 import type { Fact } from '../../features/conversation/panel/Facts'
 import type { Row } from '../../features/conversation/timeline/rows'
@@ -18,6 +17,7 @@ import { ConversationMenu, LeaveDialog } from './ConversationMenu'
 import { HostedFooter } from './HostedFooter'
 import { PreviewedReply } from './PreviewedReply'
 import { SessionControlMenus } from './SessionControlMenus'
+import { SessionPlace } from './SessionPlace'
 import { SwitchHarnessDialog } from './SwitchHarnessDialog'
 import { type HostedConversation, useHostedConversationView } from './useHostedConversationView'
 
@@ -34,6 +34,7 @@ const shownEnd = (time: number | null): string | undefined =>
 function conversationFacts(selection: Selection, harness: string | undefined): Fact[] {
   return [
     { label: STRINGS.chat.details.harness, value: harness ?? selection.harness },
+    { label: STRINGS.chat.details.computer, value: selection.computer },
     { label: STRINGS.chat.details.folder, value: selection.cwd, code: true },
   ]
 }
@@ -64,7 +65,7 @@ function HeaderDetail({
         </span>
       </span>
     )
-  return <FolderDetail folder={selection.cwd} />
+  return null
 }
 
 function StartGreeting({ temporary, expiresAt }: { temporary: boolean; expiresAt: number | null }) {
@@ -121,7 +122,7 @@ export default function Conversation({
         onSwitch={view.switchCloudTarget}
       />
     ) : (
-      <SessionControlMenus hosted={hosted} harness={harness} />
+      <SessionControlMenus hosted={hosted} offline={selection.offline === true} harness={harness} />
     )
 
   const context = useMemo(
@@ -152,6 +153,7 @@ export default function Conversation({
         detail={
           <HeaderDetail selection={selection} starting={starting} expiresAt={hosted.expiresAt} />
         }
+        place={<SessionPlace selection={selection} />}
         menu={
           <ConversationMenu
             selection={selection}

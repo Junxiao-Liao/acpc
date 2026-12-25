@@ -3,60 +3,13 @@ import { type ReactNode, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { CopyButton } from '../../interface/actions/CopyButton'
-import { Badge } from '../../interface/feedback/Badge'
 import { EmptyState } from '../../interface/feedback/EmptyState'
 import { Skeleton } from '../../interface/feedback/Skeleton'
-import { StatusDot } from '../../interface/feedback/StatusDot'
 import { Icon } from '../../interface/Icon'
-import { ListRow } from '../../interface/layout/ListRow'
-import { joinParts, STRINGS } from '../../strings'
-import { type ConversationEntry, shownTime } from '../frame/conversationEntry'
+import { STRINGS } from '../../strings'
 import { Page } from '../frame/Page'
-import { routeAddress } from '../navigation/routes'
-import { matchesEveryWord } from '../search/matchesEveryWord'
-
-export type SessionEntry = ConversationEntry & { harness?: string; place?: string }
-
-type SessionState = 'waiting' | 'working' | 'idle' | 'offline'
-
-const RANK: Record<SessionState, number> = { waiting: 0, working: 1, idle: 2, offline: 3 }
-
-function sessionState(entry: SessionEntry): SessionState {
-  if (entry.state === 'waiting') return 'waiting'
-  if (entry.state === 'working') return 'working'
-  return entry.online === true ? 'idle' : 'offline'
-}
-
-const searchedText = ({ title, detail, harness, place }: SessionEntry) =>
-  [title, detail, harness, place].join(' ')
-
-function SessionRow({ entry, onOpen }: { entry: SessionEntry; onOpen: () => void }) {
-  const state = sessionState(entry)
-  return (
-    <ListRow
-      title={entry.title}
-      href={routeAddress(entry.route)}
-      onSelect={onOpen}
-      className="min-h-15 px-3 py-2.5"
-      detail={joinParts([entry.harness, entry.place, entry.detail])}
-      leading={
-        <StatusDot state={state === 'idle' ? 'online' : state === 'offline' ? 'offline' : state} />
-      }
-      trailing={
-        <span className="flex shrink-0 items-center gap-3 text-meta text-text-tertiary">
-          {state === 'waiting' ? (
-            <Badge tone="warning">{STRINGS.sessions.states.waiting}</Badge>
-          ) : (
-            <span className="max-md:hidden">{STRINGS.sessions.states[state]}</span>
-          )}
-          <span className="min-w-14 text-right tabular-nums">
-            {shownTime(entry.changedAt, Date.now())}
-          </span>
-        </span>
-      }
-    />
-  )
-}
+import { SessionRow } from './SessionRow'
+import { foundSessions, type SessionEntry } from './sessionEntry'
 
 function LoadingSessions() {
   return (
@@ -83,9 +36,7 @@ export function SessionsPage({
   onOpen: (entry: SessionEntry) => void
 }) {
   const [query, setQuery] = useState('')
-  const shown = (entries ?? [])
-    .filter((entry) => matchesEveryWord(searchedText(entry), query))
-    .sort((a, b) => RANK[sessionState(a)] - RANK[sessionState(b)] || b.changedAt - a.changedAt)
+  const shown = foundSessions(entries ?? [], query)
   const startButton = (
     <Button variant="primary" size="small" icon={Plus} working={starting} onClick={onStart}>
       {STRINGS.frame.newSession}

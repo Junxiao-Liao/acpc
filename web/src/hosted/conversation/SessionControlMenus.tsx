@@ -12,9 +12,11 @@ function currentEffort(hosted: HostedConversation): string | undefined {
 
 export function SessionControlMenus({
   hosted,
+  offline,
   harness,
 }: {
   hosted: HostedConversation
+  offline: boolean
   harness?: string
 }) {
   const { view } = hosted
@@ -31,7 +33,7 @@ export function SessionControlMenus({
         <ApprovalModeMenu
           modes={hosted.controlModeOptions}
           current={hosted.currentMode}
-          disabled={!view.ready}
+          disabled={!view.ready || offline}
           onChange={(modeId) => {
             void view.selectMode(modeId).then((selected) => {
               if (selected) hosted.setOptimisticMode(modeId)
@@ -49,7 +51,7 @@ export function SessionControlMenus({
             if (await view.selectEffort(thoughtLevel)) hosted.setOptimisticEffort(thoughtLevel)
           },
         }}
-        disabled={!view.ready}
+        disabled={!view.ready || offline}
         openSignal={hosted.modelControlSignal}
         onChoose={async ({ id }) => {
           const selected = await view.selectModel(id)

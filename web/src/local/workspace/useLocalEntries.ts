@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 
 import { entryState, useActivity } from '../../features/frame/activity'
 import { type EntryGroup, groupByTime } from '../../features/frame/conversationEntry'
-import type { SessionEntry } from '../../features/sessions/SessionsPage'
+import type { SessionEntry } from '../../features/sessions/sessionEntry'
 import { STRINGS } from '../../strings'
 import type { Summary } from '../api'
 import type { LocalAttentionItem } from './useLocalAttention'

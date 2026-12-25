@@ -1,11 +1,9 @@
 import { Folder, FolderOpen } from 'lucide-react'
 
+import { folderName } from '../../features/navigation/folderName'
 import { PillButton } from '../../interface/actions/PillButton'
 import { Menu, MenuItem, MenuLabel } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
-
-export const folderName = (folder: string): string =>
-  folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 
 export function FolderMenu({ folder, onOpenOther }: { folder: string; onOpenOther?: () => void }) {
   const name = folderName(folder)

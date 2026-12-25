@@ -16,6 +16,7 @@ export const workConversation = (work: RemoteWorkSummary): Conversation => ({
   title: work.title,
   origin: work.origin,
   harness: work.harness,
+  computer: work.computer,
   cwd: work.cwd,
   controls: work.controls,
   bridge_capabilities: work.bridge_capabilities,

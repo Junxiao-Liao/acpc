@@ -12,6 +12,7 @@ export const CHAT_STRINGS = {
     conversationDetails: 'Conversation details',
     model: 'Model',
     harness: 'Harness',
+    computer: 'Computer',
     folder: 'Folder',
     usage: 'Usage',
   },

@@ -107,6 +107,7 @@ export const SESSION_LIST_STRINGS = {
   empty: 'No sessions yet',
   noMatch: 'No session matches',
   states: { working: 'Working', waiting: 'Waiting for you', idle: 'Idle', offline: 'Offline' },
+  online: 'Online',
   hostedPlace: 'Server',
   missing: 'This session has ended',
   allSessions: 'All sessions',

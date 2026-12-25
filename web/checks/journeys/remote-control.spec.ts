@@ -1,6 +1,8 @@
 import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage, REMOTE_ADDRESS } from '../gallery/desktopPage'
+import { openHostedPage } from '../gallery/hostedPage'
+import { WORK_IDS } from '../gallery/samples/catalog'
 import { SESSION_IDS } from '../gallery/samples/desktop'
 
 type SharingWindow = {
@@ -74,4 +76,20 @@ test('sharing that the server ended says why when it is opened again', async ({ 
   await host.becomes('refused')
   await page.getByRole('button', { name: 'Remote control stopped' }).click()
   await expect(page.getByText('The server no longer accepts this token.')).toBeVisible()
+})
+
+test('the sessions page puts what needs an answer first and offline computers last', async ({
+  page,
+}) => {
+  await openHostedPage(page, {}, '/#/sessions')
+  const rows = page.getByRole('main').getByRole('listitem')
+  await expect(rows).toHaveCount(6)
+  await expect(rows.first()).toContainText('Waiting for you')
+  await expect(rows.nth(2)).toContainText('Working')
+  await expect(rows.last()).toContainText('Offline')
+  await expect(rows.last()).toContainText('reading-laptop')
+  await page.getByRole('searchbox', { name: 'Search sessions' }).fill('desk-pc')
+  await expect(rows).toHaveCount(2)
+  await rows.filter({ hasText: 'Split the parser work' }).getByRole('link').click()
+  await expect(page).toHaveURL(new RegExp(WORK_IDS.workers))
 })

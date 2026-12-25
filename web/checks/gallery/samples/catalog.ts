@@ -88,6 +88,7 @@ export const WORK_IDS = {
   workers: uuid('bbbbbbbb', 3),
   question: uuid('bbbbbbbb', 4),
   offline: uuid('bbbbbbbb', 5),
+  changed: uuid('bbbbbbbb', 6),
 } as const
 
 export const MODELS = [
@@ -139,6 +140,11 @@ export const CONTROLS = {
   ],
 }
 
+const OLDER_CAPABILITIES = ['set_mode', 'file_search', 'snapshot']
+const CAPABILITIES = [...OLDER_CAPABILITIES, 'deep_research']
+
+type Bridge = { computer?: string; working?: boolean; bridge_capabilities?: string[] }
+
 const work = (
   id: string,
   title: string,
@@ -147,6 +153,7 @@ const work = (
   origin: 'local' | 'hosted',
   active: boolean,
   age: number,
+  { computer, working = false, bridge_capabilities = CAPABILITIES }: Bridge = {},
 ) => ({
   id,
   title,
@@ -154,13 +161,31 @@ const work = (
   cwd,
   origin,
   active,
-  created_at_ms: ago(age),
+  computer,
+  working,
+  created_at_ms: ago(age + HOUR),
+  last_activity_ms: ago(age),
   controls: CONTROLS,
-  bridge_capabilities: ['set_mode', 'file_search', 'snapshot'],
+  bridge_capabilities,
 })
 
+const LAPTOP = { computer: 'reading-laptop' }
+const DESK = { computer: 'desk-pc' }
+
 export const WORKS = [
-  work(WORK_IDS.running, 'Repair the import', '/home/reader/import', 'codex', 'local', true, HOUR),
+  work(
+    WORK_IDS.running,
+    'Repair the import',
+    '/home/reader/import',
+    'codex',
+    'local',
+    true,
+    60_000,
+    {
+      ...LAPTOP,
+      working: true,
+    },
+  ),
   work(
     WORK_IDS.approval,
     'Release to the build server',
@@ -169,6 +194,7 @@ export const WORKS = [
     'local',
     true,
     2 * HOUR,
+    LAPTOP,
   ),
   work(
     WORK_IDS.workers,
@@ -178,6 +204,17 @@ export const WORKS = [
     'local',
     true,
     3 * HOUR,
+    { ...DESK, working: true, bridge_capabilities: OLDER_CAPABILITIES },
+  ),
+  work(
+    WORK_IDS.changed,
+    LONG_TITLE,
+    '/home/reader/timetables',
+    'claude',
+    'local',
+    true,
+    5 * HOUR,
+    DESK,
   ),
   work(WORK_IDS.question, 'Weekly report', '/srv/work/report', 'claude', 'hosted', true, 4 * HOUR),
   work(
@@ -188,6 +225,7 @@ export const WORKS = [
     'local',
     false,
     2 * DAY,
+    LAPTOP,
   ),
 ]
 

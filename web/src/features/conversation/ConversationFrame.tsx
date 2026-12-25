@@ -9,6 +9,7 @@ export type ConversationFrameProps = {
   label: string
   title: string
   detail?: ReactNode
+  place?: ReactNode
   menu?: ReactNode
   actions?: ReactNode
   intro?: ReactNode
@@ -26,6 +27,7 @@ export function ConversationFrame({
   label,
   title,
   detail,
+  place,
   menu,
   actions,
   intro,
@@ -41,7 +43,13 @@ export function ConversationFrame({
   return (
     <>
       <section aria-label={label} className="flex min-w-0 flex-1 flex-col">
-        <PageHeader title={title} detail={detail} menu={menu} lined={scrolled && !starting}>
+        <PageHeader
+          title={title}
+          detail={detail}
+          place={place}
+          menu={menu}
+          lined={scrolled && !starting}
+        >
           {actions}
         </PageHeader>
         <div className={classNames('relative min-h-0', starting ? 'flex-[2] shrink-0' : 'flex-1')}>

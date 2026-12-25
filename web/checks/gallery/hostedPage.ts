@@ -43,6 +43,7 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
   [WORK_IDS.workers]: workerConversation(WORK_IDS.workers),
   [WORK_IDS.offline]: repairConversation(WORK_IDS.offline),
   [WORK_IDS.question]: questionConversation(WORK_IDS.question, QUESTION_ID),
+  [WORK_IDS.changed]: repairConversation(WORK_IDS.changed),
 }
 
 const QUIET_STREAM = {
