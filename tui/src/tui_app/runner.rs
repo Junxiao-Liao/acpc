@@ -12,6 +12,7 @@ use crossterm::event::{Event as TermEvent, KeyEventKind};
 use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -44,6 +45,7 @@ use crate::tui_app::terminal_guard::{
     AppTerminal, TerminalGuard, create_terminal, draw_synchronized,
 };
 
+const HISTORY_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
 const SETTINGS_SAVE_LIMIT: Duration = Duration::from_secs(3);
 
@@ -74,6 +76,8 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         metrics: RenderMetrics::default(),
         quitting: false,
         dirty: true,
+        history_changed: false,
+        last_drawn: Instant::now(),
         force_full_redraw: false,
     };
 
@@ -112,6 +116,8 @@ struct AppEventLoop {
     metrics: RenderMetrics,
     quitting: bool,
     dirty: bool,
+    history_changed: bool,
+    last_drawn: Instant,
     force_full_redraw: bool,
 }
 
@@ -219,6 +225,8 @@ impl AppEventLoop {
                 render::draw(frame, &self.state, &mut self.metrics);
             })?;
             self.dirty = false;
+            self.history_changed = false;
+            self.last_drawn = Instant::now();
             self.force_full_redraw = false;
         }
         Ok(())
@@ -233,7 +241,11 @@ impl AppEventLoop {
     }
 
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
+        let next_history_frame = self.last_drawn + HISTORY_FRAME_INTERVAL;
         tokio::select! {
+            _ = tokio::time::sleep_until(next_history_frame), if self.history_changed => {
+                self.dirty = true;
+            }
             _ = self.scheduler.next_wakeup(&self.state, self.login_attempt.is_some()) => {
                 self.state.viewport.tick = self.state.viewport.tick.wrapping_add(1);
                 self.dirty = true;
@@ -269,15 +281,16 @@ impl AppEventLoop {
                     self.state.apply_event(event);
                 }
                 auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
+                self.history_changed = true;
             }
             Err(error) => {
                 if let Some((id, _)) = self.event_subscription.take() {
                     self.subscription_failed_for = Some(id);
                 }
                 self.show_subscription_failure(&error);
+                self.dirty = true;
             }
         }
-        self.dirty = true;
     }
 
     async fn apply_decision_event(&mut self, decision_event: Result<SessionEvent, RecvError>) {
