@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
+use std::io;
 
 use rust_i18n::t;
 use serde_json::Value;
 
+use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
+use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 
 const MAX_MESSAGES: usize = 64;
@@ -15,7 +18,14 @@ pub(crate) struct TerminalText {
 }
 
 impl TerminalText {
-    pub(crate) fn push(&mut self, update: &Value) -> String {
+    pub(crate) fn show(&mut self, update: &Value) -> io::Result<()> {
+        if let Some(message) = notice_of_update(update) {
+            write_stderr_line(t!(cli::WARNING_LINE, message = visible_text(&message)));
+        }
+        write_answer_text(&self.push(update))
+    }
+
+    fn push(&mut self, update: &Value) -> String {
         let kind = update.get("sessionUpdate").and_then(Value::as_str);
         let Some(content) = update.get("content") else {
             return String::new();

@@ -171,7 +171,6 @@ pub(crate) const CONFIG_AUTO: &str = "app.config_auto";
 pub(crate) const WORKER_UNAVAILABLE: &str = "app.worker_unavailable";
 pub(crate) const WORKER_ERROR_NOTICE: &str = "app.worker_error_notice";
 pub(crate) const WORKER_WARNING_NOTICE: &str = "app.worker_warning_notice";
-pub(crate) const NOTICE_WITH_DETAIL: &str = "app.notice_with_detail";
 pub(crate) const ONE_TOOL: &str = "app.one_tool";
 pub(crate) const N_TOOLS: &str = "app.n_tools";
 pub(crate) const UNKNOWN_MODE: &str = "app.unknown_mode";

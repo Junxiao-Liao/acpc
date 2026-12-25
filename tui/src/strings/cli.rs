@@ -291,6 +291,9 @@ pub(crate) const PLAIN_SESSION_ENDED: &str = "cli.plain.session_ended";
 pub(crate) const PLAIN_MODE_NOT_CHANGED: &str = "cli.plain.mode_not_changed";
 pub(crate) const PLAIN_RECOVERY_FAILED: &str = "cli.plain.recovery_failed";
 
+pub(crate) const NOTICE_WITH_DETAIL: &str = "cli.worker.notice_with_detail";
+pub(crate) const WARNING_LINE: &str = "cli.worker.lead_warning_line";
+pub(crate) const WORKER_WARNING_LINE: &str = "cli.worker.warning_line";
 pub(crate) const WORKER_REPORT_LINE: &str = "cli.worker.report_line";
 pub(crate) const WORKER_STATE_LINE: &str = "cli.worker.state_line";
 pub(crate) const PLAIN_SWITCH_INVALID_HARNESS: &str = "cli.plain.switch_invalid_harness";

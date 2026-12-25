@@ -172,7 +172,6 @@ _version = 1
 "app.worker_unavailable" = "worker unavailable"
 "app.worker_error_notice" = "%{actor} error: %{message}"
 "app.worker_warning_notice" = "%{actor} warning: %{message}"
-"app.notice_with_detail" = "%{title} — %{description}"
 "app.one_tool" = "1 tool"
 "app.n_tools" = "%{count} tools"
 "app.unknown_mode" = "Unknown mode '%{requested}'. Use: %{valid}"

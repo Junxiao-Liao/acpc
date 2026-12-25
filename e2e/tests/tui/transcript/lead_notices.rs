@@ -70,3 +70,35 @@ async fn warnings_of_the_lead_agent_are_shown_once_in_the_conversation() -> anyh
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn plain_mode_prints_warnings_beside_the_answer() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = pty_mock_scenario(&world);
+    scenario.prompts = vec![prompt(
+        "warn me",
+        vec![
+            notice("info", "Checked for updates", None),
+            notice(
+                "warning",
+                "Usage limit nearly reached",
+                Some("resets at 18:00"),
+            ),
+            text("answer after the warning"),
+            finish(),
+        ],
+    )];
+    world.seed_fake_harness("main", &scenario);
+    let completed = world.prompt("main", "warn me").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout.trim(), "answer after the warning");
+    let warnings: Vec<&str> = completed
+        .stderr
+        .lines()
+        .filter(|line| line.contains("Usage limit"))
+        .collect();
+    assert_eq!(warnings, [format!("Warning: {WARNING}")]);
+    assert!(!completed.stderr.contains("Checked for updates"));
+    world.assert_clean_fixture();
+    Ok(())
+}

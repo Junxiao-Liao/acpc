@@ -8,8 +8,10 @@ use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_protocol::events::Event;
 
 use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
-use super::orchestration_output::{is_lead_update, stream_text, worker_line, worker_text_line};
-use crate::cli::terminal_output::{write_answer_text, write_stderr_line, write_stderr_text};
+use super::orchestration_output::{
+    is_lead_update, show_worker_line, stream_text, worker_text_line,
+};
+use crate::cli::terminal_output::write_stderr_text;
 use crate::terminal_text::TerminalText;
 
 pub(super) struct OrchestratedTurn<'a> {
@@ -100,12 +102,11 @@ impl TurnDisplay<'_> {
                 },
             )
             .await?;
-        if let Some(card) = worker_line(&event.update) {
-            write_stderr_line(card);
-        }
-        if is_lead_update(&event, self.root_scope) {
+        let lead_scoped = is_lead_update(&event, self.root_scope);
+        show_worker_line(&event.update, lead_scoped);
+        if lead_scoped {
             self.input.note_controls(&event.update);
-            write_answer_text(&self.text.push(&event.update))?;
+            self.text.show(&event.update)?;
         } else if self.detail_full.load(Ordering::Relaxed)
             && let Some(chunk) = stream_text(&event.update)
         {

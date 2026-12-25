@@ -26,7 +26,7 @@ use super::control_commands::{
 use super::orchestrated_turn::OrchestratedTurn;
 use super::research::{QueuedResearch, queue_research};
 use crate::bridge::controller::handle_bridge_command;
-use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
+use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
@@ -208,7 +208,7 @@ impl<'a> InteractiveSession<'a> {
                 turn,
                 channels,
                 input,
-                |update| write_answer_text(&text.push(&update)),
+                |update| text.show(&update),
             ))
             .await;
         };

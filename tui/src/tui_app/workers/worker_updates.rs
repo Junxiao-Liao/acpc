@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use rust_i18n::t;
 
+use crate::notice_text::notice_text;
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
@@ -123,33 +124,8 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
     state.streaming.transcript.push(TranscriptItem::System(row));
 }
 
-pub(crate) fn important_notice_text(update: &Value) -> Option<String> {
-    let trimmed_text = |field: &str| {
-        update
-            .get(field)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    };
-    if trimmed_text("severity") == Some("info") {
-        return None;
-    }
-    match (trimmed_text("title"), trimmed_text("description")) {
-        (Some(title), Some(description)) => Some(
-            t!(
-                app::NOTICE_WITH_DETAIL,
-                title = title,
-                description = description
-            )
-            .into_owned(),
-        ),
-        (Some(title), None) => Some(title.to_owned()),
-        (None, _) => trimmed_text("message").map(str::to_owned),
-    }
-}
-
 pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
-    let Some(text) = important_notice_text(update) else {
+    let Some(text) = notice_text(update) else {
         return;
     };
     let Some(key) = state.worker_key_for_session(session_id) else {

@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 use super::interactive_session::InteractiveSession;
 use super::research::run_oneshot_research;
-use crate::cli::terminal_output::write_answer_text;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
 use crate::{orchestration_output, session_output};
@@ -72,7 +71,7 @@ async fn run_oneshot(
         store,
         logical_session_id,
         prompt,
-        |update| write_answer_text(&text.push(&update)),
+        |update| text.show(&update),
         Some(&broker),
     ))
     .await

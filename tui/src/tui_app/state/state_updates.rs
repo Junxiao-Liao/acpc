@@ -4,12 +4,13 @@ use serde_json::Value;
 pub(crate) use super::terminal_output::{apply_terminal_event, link_terminal_calls};
 pub(crate) use super::tool_calls::remove_tool_call;
 use super::tool_calls::{apply_tool_call, apply_tool_call_content_chunk};
+use crate::notice_text::notice_text;
 use crate::tui_app::research_runs::apply_research_update;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::worker_display::active_actor_label;
 use crate::tui_app::worker_updates::{
     apply_worker_controls, apply_worker_notice, apply_worker_session_message,
-    apply_worker_snapshot, apply_worker_stream_update, apply_worker_usage, important_notice_text,
+    apply_worker_snapshot, apply_worker_stream_update, apply_worker_usage,
 };
 
 pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
@@ -37,7 +38,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
             }
         }
         "notice" => {
-            if let Some(text) = important_notice_text(update)
+            if let Some(text) = notice_text(update)
                 && !state.last_row_is_system(&text)
             {
                 state.push_system(text);

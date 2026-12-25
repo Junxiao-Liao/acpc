@@ -11,9 +11,10 @@ use uuid::Uuid;
 use rust_i18n::t;
 
 use super::session_output::record_prompt_outcome;
-use crate::cli::terminal_output::{write_answer_text, write_stderr_line, write_stderr_text};
+use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
+use crate::notice_text::notice_of_update;
 use crate::strings::cli;
-use crate::terminal_text::TerminalText;
+use crate::terminal_text::{TerminalText, visible_text};
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) async fn prompt(
@@ -80,33 +81,30 @@ async fn record_and_show(
     root_scope: &str,
     terminal_text: &mut TerminalText,
 ) -> anyhow::Result<()> {
-    let lead_scoped = is_lead_update(&update, root_scope);
-    let rendered = if lead_scoped {
-        Some(terminal_text.push(&update.update))
-    } else {
-        stream_text(&update.update)
-            .filter(|chunk| !chunk.is_empty())
-            .map(|chunk| worker_text_line(&update.session_id, &chunk))
-    };
-    let card = worker_line(&update.update);
     store
         .append(
             logical_session_id,
             Event::OrchestrationUpdate {
-                session_id: update.session_id,
-                update: update.update,
+                session_id: update.session_id.clone(),
+                update: update.update.clone(),
             },
         )
         .await?;
-    if let Some(card) = card {
-        write_stderr_line(card);
-    }
-    match rendered {
-        Some(text) if lead_scoped => write_answer_text(&text)?,
-        Some(text) => write_stderr_text(text),
-        None => {}
+    let lead_scoped = is_lead_update(&update, root_scope);
+    show_worker_line(&update.update, lead_scoped);
+    if lead_scoped {
+        terminal_text.show(&update.update)?;
+    } else if let Some(chunk) = stream_text(&update.update).filter(|chunk| !chunk.is_empty()) {
+        write_stderr_text(worker_text_line(&update.session_id, &chunk));
     }
     Ok(())
+}
+
+pub(super) fn show_worker_line(update: &Value, lead_scoped: bool) {
+    let warning = || worker_warning_line(update).filter(|_| !lead_scoped);
+    if let Some(line) = worker_line(update).or_else(warning) {
+        write_stderr_line(line);
+    }
 }
 
 pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> bool {
@@ -128,6 +126,12 @@ pub(crate) fn worker_line(update: &Value) -> Option<String> {
         "subagent_update" => worker_state_line(update),
         _ => None,
     }
+}
+
+fn worker_warning_line(update: &Value) -> Option<String> {
+    let message = visible_text(&notice_of_update(update)?);
+    let name = worker_name(update);
+    Some(t!(cli::WORKER_WARNING_LINE, name = name, message = message).into_owned())
 }
 
 fn report_line(update: &Value) -> Option<String> {
