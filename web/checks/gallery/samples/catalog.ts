@@ -123,12 +123,24 @@ export const CONTROLS = {
       category: 'mode',
       kind: {
         type: 'select',
-        current_value: 'ask',
+        current_value: 'manual',
         options: [
-          { value: 'plan', name: 'Plan', description: 'Reads and plans, changes nothing' },
-          { value: 'ask', name: 'Ask', description: 'Asks before edits and commands' },
-          { value: 'edits', name: 'Accept edits', description: 'Edits files, asks for commands' },
-          { value: 'bypass', name: 'Bypass', description: 'Never asks' },
+          { value: 'manual', name: 'Manual', description: 'Prompt before tool actions' },
+          {
+            value: 'allow_edits',
+            name: 'Allow Edits',
+            description: 'Auto-approve workspace file edits; prompt on commands',
+          },
+          {
+            value: 'auto',
+            name: 'Auto',
+            description: 'Delegate ordinary decisions to native Auto when available',
+          },
+          {
+            value: 'bypass',
+            name: 'Bypass / Yolo',
+            description: 'Auto-approve all permission requests without prompting',
+          },
         ],
       },
     },

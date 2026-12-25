@@ -23,12 +23,12 @@ export const SETTINGS_STRINGS = {
   },
   approvals: 'Approvals',
   signedIn: 'Signed in',
-  executionModes: {
+  approvalModes: {
     manual: {
       name: 'Ask',
       description: 'Ask before every tool',
     },
-    allowEdits: {
+    allow_edits: {
       name: 'Auto-edits',
       description: 'Edit files, ask for commands',
     },

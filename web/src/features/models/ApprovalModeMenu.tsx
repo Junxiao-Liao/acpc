@@ -3,11 +3,7 @@ import { PillButton } from '../../interface/actions/PillButton'
 import { classNames } from '../../interface/classNames'
 import { Menu, MenuChoices } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
-
-const DANGEROUS = /^(bypass|yolo|bypassPermissions|full-access|danger-full-access)$/i
-
-const isDangerous = (mode: SessionConfigChoice | undefined) =>
-  mode !== undefined && DANGEROUS.test(mode.value)
+import { isDangerousMode, namedMode } from './approvalModes'
 
 export function ApprovalModeMenu({
   modes,
@@ -20,7 +16,8 @@ export function ApprovalModeMenu({
   disabled: boolean
   onChange: (mode: string) => void
 }) {
-  const shown = modes.find(({ value }) => value === current) ?? modes[0]
+  const choices = modes.map(namedMode)
+  const shown = choices.find(({ value }) => value === current) ?? choices[0]
   if (shown === undefined) return null
   return (
     <Menu
@@ -31,7 +28,7 @@ export function ApprovalModeMenu({
           opens
           disabled={disabled}
           aria-label={STRINGS.chat.conversation.modeLabel(shown.name)}
-          className={classNames('shrink-0', isDangerous(shown) && 'text-danger')}
+          className={classNames('shrink-0', isDangerousMode(shown) && 'text-danger')}
         >
           {shown.name}
         </PillButton>
@@ -39,11 +36,11 @@ export function ApprovalModeMenu({
     >
       <MenuChoices
         value={shown.value}
-        choices={modes.map((mode) => ({
+        choices={choices.map((mode) => ({
           value: mode.value,
           label: mode.name,
           description: mode.description,
-          danger: isDangerous(mode),
+          danger: isDangerousMode(mode),
         }))}
         onChange={onChange}
       />

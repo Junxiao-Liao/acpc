@@ -35,7 +35,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
       ],
       current_model: 'model-alpha',
       mode_choices: [
-        { value: 'manual', name: 'Ask' },
+        { value: 'manual', name: 'Manual' },
         { value: 'auto', name: 'Auto' },
       ],
       config_options: [
@@ -310,7 +310,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await expect(changed).toBeFocused()
 
   await page.getByRole('button', { name: 'Approval mode: Ask' }).click()
-  await expect(page.getByRole('menuitemradio')).toHaveText(['Ask', 'Auto'])
+  await expect(page.getByRole('menuitemradio')).toHaveText([/^Ask/, /^Auto/])
   await page.getByRole('menuitemradio', { name: 'Auto' }).click()
   await expect.poll(() => chosenMode).toBe('auto')
 

@@ -1,13 +1,13 @@
+import { APPROVAL_MODES } from '../../features/models/approvalModes'
 import { AppearanceRow } from '../../features/settings/AppearanceRow'
 import { SettingGroup } from '../../features/settings/SettingGroup'
 import { SettingRow } from '../../features/settings/SettingRow'
-import { CLIENT_MODE_OPTIONS } from '../../hosted/controls/modelEffort'
 import { Select } from '../../interface/fields/Select'
 import { STRINGS } from '../../strings'
 import { errorMessage, requireSuccess } from '../api'
 import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
 
-const MODES = CLIENT_MODE_OPTIONS.map(({ value, name, description }) => ({
+const MODES = APPROVAL_MODES.map(({ value, name, description }) => ({
   value,
   label: name,
   description,
