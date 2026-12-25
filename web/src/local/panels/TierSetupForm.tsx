@@ -1,6 +1,7 @@
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { LimitsSection } from './LimitsSection'
+import { PanelStatus } from './PanelStatus'
 import { LeadSection, TierSection } from './TierSection'
 import { TopologySelector } from './TopologySelector'
 import { activeTiers } from './tierSetup'
@@ -12,12 +13,12 @@ type TierSetupFormProps = {
 }
 
 export function TierSetupForm({ harnesses, onSaved }: TierSetupFormProps) {
-  const { setup, change, save, saving, status } = useTierSetup(harnesses, onSaved)
+  const { setup, change, save, saving, notice } = useTierSetup(harnesses, onSaved)
   const fields = { harnesses, change }
   return (
     <>
       {setup !== null && (
-        <form className="create-form" onSubmit={(event) => void save(event)}>
+        <form className="create-form tier-form" onSubmit={(event) => void save(event)}>
           <TopologySelector {...fields} setup={setup} />
           <LeadSection {...fields} setup={setup} />
           {activeTiers(setup.tier_mode).map((tier) => (
@@ -29,11 +30,7 @@ export function TierSetupForm({ harnesses, onSaved }: TierSetupFormProps) {
           </button>
         </form>
       )}
-      {status !== '' && (
-        <p role="status" className="muted-block">
-          {status}
-        </p>
-      )}
+      <PanelStatus notice={notice} />
     </>
   )
 }

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { STRINGS } from '../../strings'
 import type { Harness, HarnessInput } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
+import type { PanelNotice } from './PanelStatus'
 import { emptyToNull } from './tierSetup'
 
 function launchConfig(item: Harness): HarnessInput {
@@ -13,7 +14,7 @@ export function useHarnessModels(harnesses: Harness[], onSaved: () => Promise<vo
   const api = window.acpcLocal
   const [edited, setEdited] = useState<Record<string, string>>({})
   const [busyAction, setBusyAction] = useState<string | null>(null)
-  const [status, setStatus] = useState('')
+  const [notice, setNotice] = useState<PanelNotice | null>(null)
   const saved = Object.fromEntries(harnesses.map((item) => [item.id, item.default_model ?? '']))
   const drafts: Record<string, string> = { ...saved, ...edited }
 
@@ -23,17 +24,22 @@ export function useHarnessModels(harnesses: Harness[], onSaved: () => Promise<vo
   const loadModels = async (item: Harness) => {
     if (api === undefined || busyAction !== null) return
     setBusyAction(`load:${item.id}`)
-    setStatus('')
+    setNotice(null)
     try {
       const reply = requireData(requireSuccess(await api.probeHarness(launchConfig(item), item.id)))
       if (reply.ok) {
         await onSaved()
-        setStatus(STRINGS.settings.tiers.modelsLoaded(reply.models?.length ?? 0, item.id))
+        const count = reply.models?.length ?? 0
+        setNotice({ text: STRINGS.settings.tiers.modelsLoaded(count, item.id), failed: false })
       } else {
-        setStatus(STRINGS.settings.tiers.modelsNotLoaded(item.id, reply.error))
+        setNotice({
+          text: STRINGS.settings.tiers.modelsNotLoaded(item.id, reply.error),
+          failed: true,
+        })
       }
     } catch (error) {
-      setStatus(errorMessage(error, STRINGS.settings.tiers.modelsNotLoaded(item.id, undefined)))
+      const fallback = STRINGS.settings.tiers.modelsNotLoaded(item.id, undefined)
+      setNotice({ text: errorMessage(error, fallback), failed: true })
     } finally {
       setBusyAction(null)
     }
@@ -53,13 +59,14 @@ export function useHarnessModels(harnesses: Harness[], onSaved: () => Promise<vo
           ? others
           : { ...others, [item.id]: typed },
       )
-      setStatus(STRINGS.settings.tiers.defaultModelSaved(item.id))
+      setNotice({ text: STRINGS.settings.tiers.defaultModelSaved(item.id), failed: false })
     } catch (error) {
-      setStatus(errorMessage(error, STRINGS.settings.tiers.defaultModelNotSaved(item.id)))
+      const fallback = STRINGS.settings.tiers.defaultModelNotSaved(item.id)
+      setNotice({ text: errorMessage(error, fallback), failed: true })
     } finally {
       setBusyAction(null)
     }
   }
 
-  return { drafts, setDraft, busyAction, status, loadModels, saveDefaultModel }
+  return { drafts, setDraft, busyAction, notice, loadModels, saveDefaultModel }
 }

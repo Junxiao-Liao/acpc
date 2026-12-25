@@ -67,6 +67,21 @@
   gap: 0.5rem;
 }
 
+.model-field-row button {
+  flex: none;
+}
+
+.default-model-row {
+  display: grid;
+  grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 8.5rem auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.default-model-row strong {
+  overflow-wrap: anywhere;
+}
+
 .panel-header-row {
   justify-content: space-between;
 }
@@ -1118,6 +1133,15 @@
   gap: 0.35rem;
 }
 
+.tier-form {
+  max-width: 880px;
+  gap: 1rem;
+}
+
+.tier-form > button {
+  justify-self: start;
+}
+
 .tier-section {
   display: grid;
   gap: 0.45rem;
@@ -1133,31 +1157,20 @@
 }
 
 .tier-candidate {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr) minmax(0, 1fr) 10.5rem 2.75rem;
   align-items: center;
   gap: 0.45rem;
 }
 
-.tier-candidate select {
-  width: auto;
-  flex: 1 1 7.5rem;
-}
-
-.tier-candidate .tier-intelligence {
-  flex-basis: 10.5rem;
-}
-
-.tier-candidate input {
-  width: auto;
-  min-width: 10rem;
-  flex: 2 1 12rem;
+.tier-candidate .quiet-button {
+  padding: 0;
 }
 
 .tier-note {
-  flex-basis: 100%;
+  grid-column: 1 / -1;
   margin: 0;
-  color: var(--ink-muted);
+  color: var(--clay);
   font-size: 0.86rem;
 }
 
@@ -1165,25 +1178,67 @@
   justify-self: start;
 }
 
-.tier-options,
-.tier-limits {
+.tier-options {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem 1.2rem;
 }
 
-.tier-options label,
-.tier-limit {
+.tier-options label {
   display: flex;
   align-items: center;
   gap: 0.45rem;
 }
 
 .tier-options select,
-.tier-options input,
-.tier-limit select {
+.tier-options input {
   width: auto;
+}
+
+.tier-limits {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.tier-limit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 8.5rem;
+  align-items: center;
+  gap: 0.45rem;
+  max-width: 28rem;
+}
+
+.tier-limit span {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 850px) {
+  .tier-candidate {
+    grid-template-columns: minmax(0, 1fr) 9.6rem 2.75rem;
+  }
+
+  .tier-candidate select {
+    padding-inline: 0.55rem 0;
+    font-size: 0.92rem;
+  }
+
+  .tier-candidate > :first-child,
+  .tier-candidate > input,
+  .default-model-row > strong,
+  .default-model-row > input {
+    grid-column: 1 / -1;
+  }
+
+  .tier-candidate + .tier-candidate {
+    border-top: 1px solid var(--rule);
+    padding-top: 0.6rem;
+  }
+
+  .default-model-row {
+    grid-template-columns: 1fr 1fr;
+    padding-bottom: 0.6rem;
+  }
 }
 
 .effort-label {

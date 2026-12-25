@@ -173,7 +173,7 @@ test('changes made elsewhere are not replaced without telling', async ({ page })
   await openTiers(page, [candidate('beta')], 1)
   await page.getByRole('button', { name: '1-tier', exact: true }).click()
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Changed elsewhere in the meantime.')).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('Changed elsewhere in the meantime.')
   await expect(page.getByRole('button', { name: '1-tier', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -249,6 +249,26 @@ test('an emptied task timeout keeps the last valid one', async ({ page }) => {
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByText('Saved.')).toBeVisible()
   expect((await saves(page))[0].setup.delegation_timeout_secs).toBe(90)
+})
+
+test('a row of the tier panel keeps its fields and its button together', async ({ page }) => {
+  await openTiers(page, [candidate('beta'), candidate('alpha', 9)])
+  const boxOf = async (label: string) => {
+    const box = await page.getByLabel(label, { exact: true }).boundingBox()
+    if (box === null) throw new Error(`${label} is not shown`)
+    return { ...box, middle: box.y + box.height / 2, right: box.x + box.width }
+  }
+  const remove = await boxOf('Remove Worker 1')
+  for (const field of ['harness', 'model', 'effort', 'intelligence']) {
+    const box = await boxOf(`Worker 1 ${field}`)
+    expect(Math.abs(box.middle - remove.middle)).toBeLessThan(3)
+    expect(Math.abs(box.x - (await boxOf(`Worker 2 ${field}`)).x)).toBeLessThan(1)
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  const small = await boxOf('Remove Worker 1')
+  expect(Math.abs((await boxOf('Worker 1 intelligence')).middle - small.middle)).toBeLessThan(3)
+  expect(small.right).toBeLessThanOrEqual(390)
 })
 
 test('a saved default model does not hide later changes', async ({ page }) => {

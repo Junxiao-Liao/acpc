@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
 import type { Harness, TierSetup } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
+import type { PanelNotice } from './PanelStatus'
 import { toSave } from './tierSetup'
 
 const CONFLICT = 409
@@ -22,7 +23,7 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
   const [draft, setDraft] = useState<TierSetup | null>(null)
   const [revision, setRevision] = useState('')
   const [saving, setSaving] = useState(false)
-  const [status, setStatus] = useState('')
+  const [notice, setNotice] = useState<PanelNotice | null>(null)
   const editCount = useRef(0)
 
   const load = useCallback(async () => {
@@ -40,7 +41,8 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
         setRevision(stored.revision)
       })
       .catch((error) => {
-        if (!cancelled) setStatus(errorMessage(error, STRINGS.errors.local.loadTiers))
+        if (!cancelled)
+          setNotice({ text: errorMessage(error, STRINGS.errors.local.loadTiers), failed: true })
       })
     return () => {
       cancelled = true
@@ -49,7 +51,7 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
 
   const change = (update: (current: TierSetup) => TierSetup) => {
     editCount.current += 1
-    setStatus('')
+    setNotice(null)
     setDraft((current) => (current === null ? null : update(current)))
   }
 
@@ -64,20 +66,21 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
       const reply = await api.saveTierSetup(toSave(setup), revision)
       if (reply.status === CONFLICT) {
         setRevision((await load())?.revision ?? revision)
-        setStatus(STRINGS.settings.tiers.changedElsewhere)
+        setNotice({ text: STRINGS.settings.tiers.changedElsewhere, failed: true })
         return
       }
       const saved = requireData(requireSuccess(reply))
       if (editCount.current === savedEdit) setDraft(saved.setup)
       setRevision(saved.revision)
       await onSaved()
-      if (editCount.current === savedEdit) setStatus(STRINGS.settings.tiers.saved)
+      if (editCount.current === savedEdit)
+        setNotice({ text: STRINGS.settings.tiers.saved, failed: false })
     } catch (error) {
-      setStatus(errorMessage(error, STRINGS.errors.local.saveTierSettings))
+      setNotice({ text: errorMessage(error, STRINGS.errors.local.saveTierSettings), failed: true })
     } finally {
       setSaving(false)
     }
   }
 
-  return { setup, change, save, saving, status }
+  return { setup, change, save, saving, notice }
 }

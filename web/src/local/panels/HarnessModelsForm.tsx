@@ -1,5 +1,6 @@
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
+import { PanelStatus } from './PanelStatus'
 import { useHarnessModels } from './useHarnessModels'
 
 type HarnessModelsFormProps = {
@@ -8,7 +9,7 @@ type HarnessModelsFormProps = {
 }
 
 export function HarnessModelsForm({ harnesses, onSaved }: HarnessModelsFormProps) {
-  const { drafts, setDraft, busyAction, status, loadModels, saveDefaultModel } = useHarnessModels(
+  const { drafts, setDraft, busyAction, notice, loadModels, saveDefaultModel } = useHarnessModels(
     harnesses,
     onSaved,
   )
@@ -20,7 +21,7 @@ export function HarnessModelsForm({ harnesses, onSaved }: HarnessModelsFormProps
           const listId = `harness-default-models-${item.id}`
           const models = item.models ?? []
           return (
-            <li key={item.id} className="model-field-row">
+            <li key={item.id} className="default-model-row">
               <strong>{item.id}</strong>
               <input
                 aria-label={STRINGS.settings.tiers.defaultModelOf(item.id)}
@@ -55,11 +56,7 @@ export function HarnessModelsForm({ harnesses, onSaved }: HarnessModelsFormProps
           )
         })}
       </ul>
-      {status !== '' && (
-        <p role="status" className="muted-block">
-          {status}
-        </p>
-      )}
+      <PanelStatus notice={notice} />
     </>
   )
 }
