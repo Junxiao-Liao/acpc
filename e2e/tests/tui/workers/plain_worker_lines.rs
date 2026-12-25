@@ -40,7 +40,7 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
         ],
         COLS,
     )?;
-    type_prompt(&pty, "tidy up").await?;
+    pty.write_str("tidy up\r")?;
     for expected in [
         "Worker · helper · Approval: worker mutating tool",
         "$ rm -rf build",
