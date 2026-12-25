@@ -16,6 +16,7 @@ pub mod keys;
 pub mod misc;
 pub mod onboarding;
 pub mod questions;
+pub mod research;
 pub mod selection;
 pub mod transcript;
 pub mod workers;

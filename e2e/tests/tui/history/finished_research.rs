@@ -56,7 +56,11 @@ async fn a_report_can_be_read_exported_and_forked_later() -> anyhow::Result<()> 
 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "It is 330 metres tall [1].", 10).await?;
-    for part in [QUESTION, "No citation was checked.", "Sources"] {
+    for part in [
+        QUESTION,
+        "1 of 1 citations not checked",
+        "Enter opens the report",
+    ] {
         assert_screen(&pty, part);
     }
     assert_screen_absent(&pty, "/deep-research");
