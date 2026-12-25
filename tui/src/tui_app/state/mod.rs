@@ -11,4 +11,5 @@ pub(crate) mod state_updates;
 pub(crate) mod streaming;
 mod terminal_output;
 mod tool_calls;
+pub(crate) use streaming::FocusedTranscriptItem;
 pub(crate) mod viewport;

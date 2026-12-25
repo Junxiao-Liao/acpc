@@ -113,6 +113,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     }
     state.streaming.transcript = projection.streaming.transcript;
     state.streaming.expanded_transcript_folds.clear();
+    state.streaming.focused_transcript_item = None;
     state.streaming.streaming_assistant = projection.streaming.streaming_assistant;
     state.streaming.streaming_thought = projection.streaming.streaming_thought;
     state.streaming.streaming_message_id = projection.streaming.streaming_message_id;
@@ -133,6 +134,7 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.logical_session_id = None;
     state.streaming.transcript.clear();
     state.streaming.expanded_transcript_folds.clear();
+    state.streaming.focused_transcript_item = None;
     state.streaming.streaming_assistant.clear();
     state.streaming.streaming_thought.clear();
     state.clear_worker_tree();

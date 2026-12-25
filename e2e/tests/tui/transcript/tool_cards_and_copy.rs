@@ -1,5 +1,7 @@
 use super::support::*;
 
+const ROWS_FOR_EXPANDED_CARDS: u16 = 44;
+
 fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
     let command = "cargo test COPY_TOOL_COMMAND -- --exact";
     let output = (1..=8)
@@ -122,7 +124,7 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     let world = AcpcWorld::new();
     let scenario = tool_copy_scenario(&world);
     world.seed_fake_harness("main", &scenario);
-    let pty = spawn_tui(&world)?;
+    let pty = spawn_tui_with_rows(&world, ROWS_FOR_EXPANDED_CARDS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "tool card fixture").await?;
     wait_screen(&pty, "WRAP_COPY_OMEGA", 8).await?;

@@ -1,6 +1,19 @@
-use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 
-pub(super) fn toggle_thought_fold(state: &mut TuiState, key: usize) {
+pub(super) fn toggle_transcript_item(state: &mut TuiState, item: FocusedTranscriptItem) {
+    match &item {
+        FocusedTranscriptItem::Thought(row) => toggle_thought_fold(state, *row),
+        FocusedTranscriptItem::ToolCard(call_id) => {
+            if !state.streaming.expanded_tool_cards.remove(call_id) {
+                state.streaming.expanded_tool_cards.insert(call_id.clone());
+            }
+        }
+    }
+    state.streaming.focused_transcript_item = Some(item);
+    state.bump_transcript();
+}
+
+fn toggle_thought_fold(state: &mut TuiState, key: usize) {
     let transcript = &state.streaming.transcript;
     let Some(TranscriptItem::Thought { actor, .. }) = transcript.get(key) else {
         return;

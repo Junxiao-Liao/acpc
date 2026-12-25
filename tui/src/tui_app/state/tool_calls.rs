@@ -4,7 +4,7 @@ use rust_i18n::t;
 
 use super::terminal_output::link_terminal_calls;
 use crate::strings::app;
-use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
     patch_text_field, replace_bounded,
@@ -78,9 +78,10 @@ pub(crate) fn remove_tool_call(state: &mut TuiState, call_id: &str) {
         state.remove_transcript_item(index);
     }
     state.streaming.expanded_tool_cards.remove(call_id);
-    if state.streaming.focused_tool_card.as_deref() == Some(call_id) {
-        state.streaming.focused_tool_card = None;
-    }
+    state
+        .streaming
+        .focused_transcript_item
+        .take_if(|focused| matches!(focused, FocusedTranscriptItem::ToolCard(id) if id == call_id));
     state.bump_transcript();
 }
 

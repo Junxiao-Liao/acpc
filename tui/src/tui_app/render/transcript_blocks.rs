@@ -9,7 +9,7 @@ use super::transcript_live::{concise_detail_indices, diff_detail_lines};
 use crate::strings::app;
 use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::{ToolDiff, TranscriptItem, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, ToolDiff, TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::{sanitize_single_line, sanitize_terminal_text};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
@@ -35,7 +35,10 @@ pub(crate) fn wrap_block(
             let lines = complete_tool_card(item).map_or_default(|card| {
                 let card = ToolCard {
                     actor: orchestrated_actor(state, actor.as_deref()),
-                    focused: state.streaming.focused_tool_card.as_deref() == Some(call_id.as_str()),
+                    focused: matches!(
+                        &state.streaming.focused_transcript_item,
+                        Some(FocusedTranscriptItem::ToolCard(id)) if id == call_id
+                    ),
                     expanded: full_detail || state.streaming.expanded_tool_cards.contains(call_id),
                     collapsible: !full_detail,
                     ..card

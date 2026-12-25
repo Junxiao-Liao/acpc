@@ -13,7 +13,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::ToastKind;
+use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -63,7 +63,7 @@ pub(crate) struct TranscriptCache {
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
-    pub focused_tool_card: Option<String>,
+    pub focused_transcript_item: Option<FocusedTranscriptItem>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
@@ -276,7 +276,7 @@ impl TuiState {
         self.streaming.expanded_transcript_folds.clear();
         self.streaming.expanded_streaming_thoughts.clear();
         self.streaming.expanded_tool_cards.clear();
-        self.streaming.focused_tool_card = None;
+        self.streaming.focused_transcript_item = None;
         self.streaming.streaming_assistant.clear();
         self.streaming.streaming_thought.clear();
         self.streaming.streaming_actor = None;
@@ -359,6 +359,17 @@ impl TuiState {
                 .map(row_after_removal)
                 .collect();
         self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
+        self.streaming.focused_transcript_item = self
+            .streaming
+            .focused_transcript_item
+            .take()
+            .filter(|focused| *focused != FocusedTranscriptItem::Thought(index))
+            .map(|focused| match focused {
+                FocusedTranscriptItem::Thought(row) => {
+                    FocusedTranscriptItem::Thought(row_after_removal(row))
+                }
+                tool_card => tool_card,
+            });
         self.bump_transcript();
     }
 

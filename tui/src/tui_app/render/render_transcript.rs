@@ -267,7 +267,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
         && cache.full_detail == state.streaming.full_detail
         && cache.shows_actors == state.session.orchestration.is_some()
         && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
-        && cache.focused_tool_card == state.streaming.focused_tool_card;
+        && cache.focused_transcript_item == state.streaming.focused_transcript_item;
     for (index, item) in transcript.iter().enumerate() {
         let old_index = if !reusable {
             None
@@ -292,7 +292,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     cache.full_detail = state.streaming.full_detail;
     cache.shows_actors = state.session.orchestration.is_some();
     cache.expanded_tool_cards = state.streaming.expanded_tool_cards.clone();
-    cache.focused_tool_card = state.streaming.focused_tool_card.clone();
+    cache.focused_transcript_item = state.streaming.focused_transcript_item.clone();
     cache.items = transcript.clone();
     cache.item_lines = item_lines;
     cache.item_blocks = item_blocks;
