@@ -13,6 +13,7 @@ export function joinParts(
 
 export const COMMON_STRINGS = {
   brand: 'acpc',
+  locale: 'en-GB',
   actions: {
     close: 'Close',
     copy: 'Copy',

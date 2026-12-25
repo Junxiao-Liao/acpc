@@ -2,6 +2,7 @@ import { AUTH_STRINGS } from './auth'
 import { CHAT_STRINGS } from './chat'
 import { COMMON_STRINGS } from './common'
 import { ERROR_STRINGS } from './errors'
+import { FRAME_STRINGS, HOME_STRINGS, PROJECT_STRINGS, SESSION_LIST_STRINGS } from './frame'
 import { SETTINGS_STRINGS } from './settings'
 import { WORK_STRINGS } from './works'
 
@@ -12,6 +13,10 @@ export const STRINGS = {
   chat: CHAT_STRINGS,
   common: COMMON_STRINGS,
   errors: ERROR_STRINGS,
+  frame: FRAME_STRINGS,
+  home: HOME_STRINGS,
+  projects: PROJECT_STRINGS,
+  sessions: SESSION_LIST_STRINGS,
   settings: SETTINGS_STRINGS,
   works: WORK_STRINGS,
 } as const

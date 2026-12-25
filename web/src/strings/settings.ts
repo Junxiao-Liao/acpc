@@ -1,6 +1,20 @@
 import { pluralize } from './common'
 
 export const SETTINGS_STRINGS = {
+  title: 'Settings',
+  sections: {
+    appearance: 'Appearance',
+    harnesses: 'Harnesses',
+    tiers: 'Tiers',
+    models: 'Models',
+    notifications: 'Notifications',
+    account: 'Account',
+  },
+  notifications: {
+    title: 'Notifications',
+    detail: 'When something waits for you',
+    unavailable: 'This browser or server cannot send notifications.',
+  },
   theme: {
     theme: 'Theme',
     auto: 'Auto',
