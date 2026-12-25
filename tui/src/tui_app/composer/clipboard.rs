@@ -1,12 +1,20 @@
 use std::io::{self, Write};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Duration;
 
 use base64::Engine as _;
 
 const MAX_OSC52_RAW_BYTES: usize = 100_000;
 
-static OS_CLIPBOARD: OnceLock<Option<Sender<String>>> = OnceLock::new();
+const HAND_OVER_LIMIT: Duration = Duration::from_millis(500);
+
+enum ClipboardRequest {
+    Copy(String),
+    HandOver { done: Sender<()> },
+}
+
+static OS_CLIPBOARD: OnceLock<Option<Sender<ClipboardRequest>>> = OnceLock::new();
 
 pub(crate) fn copy_text(text: &str) -> io::Result<()> {
     let osc_result = if text.len() <= MAX_OSC52_RAW_BYTES {
@@ -15,9 +23,17 @@ pub(crate) fn copy_text(text: &str) -> io::Result<()> {
         Ok(())
     };
     if let Some(os_clipboard) = OS_CLIPBOARD.get_or_init(start_os_clipboard) {
-        let _ = os_clipboard.send(text.to_owned());
+        let _ = os_clipboard.send(ClipboardRequest::Copy(text.to_owned()));
     }
     osc_result
+}
+
+pub(crate) fn hand_over_os_clipboard() {
+    if let Some(Some(os_clipboard)) = OS_CLIPBOARD.get() {
+        let (done, handed_over) = channel();
+        let _ = os_clipboard.send(ClipboardRequest::HandOver { done });
+        let _ = handed_over.recv_timeout(HAND_OVER_LIMIT);
+    }
 }
 
 fn write_osc52(text: &str) -> io::Result<()> {
@@ -33,20 +49,28 @@ fn write_osc52(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-fn start_os_clipboard() -> Option<Sender<String>> {
-    let (sender, copied_texts) = channel();
+fn start_os_clipboard() -> Option<Sender<ClipboardRequest>> {
+    let (sender, requests) = channel();
     std::thread::Builder::new()
         .name("acpc-clipboard".to_owned())
-        .spawn(move || serve_os_clipboard(&copied_texts))
+        .spawn(move || serve_os_clipboard(&requests))
         .ok()
         .map(|_| sender)
 }
 
-fn serve_os_clipboard(copied_texts: &Receiver<String>) {
-    let mut clipboard = None;
-    for text in copied_texts {
-        clipboard = clipboard
-            .or_else(|| arboard::Clipboard::new().ok())
-            .and_then(|mut opened| opened.set_text(text).is_ok().then_some(opened));
+fn serve_os_clipboard(requests: &Receiver<ClipboardRequest>) {
+    let mut clipboard: Option<arboard::Clipboard> = None;
+    for request in requests {
+        match request {
+            ClipboardRequest::Copy(text) => {
+                clipboard = clipboard
+                    .or_else(|| arboard::Clipboard::new().ok())
+                    .and_then(|mut opened| opened.set_text(text).is_ok().then_some(opened));
+            }
+            ClipboardRequest::HandOver { done } => {
+                drop(clipboard.take());
+                let _ = done.send(());
+            }
+        }
     }
 }

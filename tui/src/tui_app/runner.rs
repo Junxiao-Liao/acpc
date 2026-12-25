@@ -29,6 +29,7 @@ use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
 use crate::tui_app::background::{BgResult, PendingOpKind};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
+use crate::tui_app::clipboard::hand_over_os_clipboard;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
@@ -87,6 +88,7 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     drop(guard);
     input_cancel.cancel();
     Box::pin(event_loop.shut_down()).await;
+    hand_over_os_clipboard();
     result
 }
 

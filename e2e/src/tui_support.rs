@@ -15,6 +15,8 @@ pub const UP: &[u8] = b"\x1b[A";
 pub const DOWN: &[u8] = b"\x1b[B";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
+const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
+const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
 pub async fn settle(millis: u64) {
     tokio::time::sleep(Duration::from_millis(millis)).await;
@@ -114,18 +116,23 @@ pub async fn close_overlay_with_esc(pty: &PtySessionHandle, marker: &str) -> any
 
 pub async fn exit_tui(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for _ in 0..6 {
-        if pty.has_exited() {
+        if is_closing(pty) {
             return Ok(());
         }
         pty.write(CTRL_C)?;
         for _ in 0..10 {
             settle(50).await;
-            if pty.has_exited() {
+            if is_closing(pty) {
                 return Ok(());
             }
         }
     }
     Ok(())
+}
+
+fn is_closing(pty: &PtySessionHandle) -> bool {
+    let output = String::from_utf8_lossy(&pty.captured_output()).into_owned();
+    pty.has_exited() || output.rfind(LEAVE_FULL_SCREEN) > output.rfind(ENTER_FULL_SCREEN)
 }
 
 pub async fn add_harness_command(

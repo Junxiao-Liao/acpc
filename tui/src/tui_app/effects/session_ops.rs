@@ -415,31 +415,28 @@ pub(crate) async fn finalize_active(
 }
 
 pub(crate) async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    open_pending_form_from_broker(active.map(|active| active.live.broker()), state).await;
-}
-
-pub(crate) async fn open_pending_form_from_broker(
-    broker: Option<&DecisionBroker>,
-    state: &mut TuiState,
-) {
-    let Some(first) = state.overlay.pending_forms.first() else {
+    let Some(card) = state.overlay.pending_forms.first().cloned() else {
         return;
     };
-    let decision_id = first.decision_id;
-    let form_from_card = FormState::from_card(first);
     state.overlay.form_minimized = false;
-    if state.overlay.reveal_hidden_form(decision_id) {
+    if state.overlay.reveal_hidden_form(card.decision_id) {
         return;
     }
-    if let Some(broker) = broker {
-        let cards = broker.cards().await;
-        if let Some(BrokerCard::Form(view)) = cards
-            .into_iter()
-            .find(|card| card.decision_id() == decision_id)
-        {
-            state.overlay.overlay = Some(Overlay::Form(FormState::from_view(&view)));
+    let form = match active {
+        Some(active) => form_from_broker(active.live.broker(), card.decision_id).await,
+        None => Some(FormState::from_card(&card)),
+    };
+    if let Some(form) = form {
+        state.overlay.overlay = Some(Overlay::Form(form));
+    }
+}
+
+async fn form_from_broker(broker: &DecisionBroker, decision_id: Uuid) -> Option<FormState> {
+    let cards = broker.cards().await;
+    cards.into_iter().find_map(|card| match card {
+        BrokerCard::Form(view) if view.card.decision_id == decision_id => {
+            Some(FormState::from_view(&view))
         }
-        return;
-    }
-    state.overlay.overlay = Some(Overlay::Form(form_from_card));
+        _ => None,
+    })
 }
