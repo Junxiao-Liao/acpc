@@ -205,7 +205,7 @@ const DESKTOP: GalleryState[] = [
   desktop('running', session(SESSION_IDS.running)),
   desktop('commands', session(SESSION_IDS.repair), typeMessage('/')),
   desktop('files', session(SESSION_IDS.repair), typeMessage('Look at @')),
-  desktop('add', session(SESSION_IDS.repair), openMenu('Add')),
+  desktop('add', session(SESSION_IDS.repair), openMenu(/^Add$/)),
   desktop('modes', session(SESSION_IDS.repair), openMenu(/^Approval/)),
   desktop('approval', session(SESSION_IDS.approval)),
   desktop('several-approvals', session(SESSION_IDS.several)),
@@ -245,10 +245,13 @@ const research = (
   address = session(RESEARCH_SESSION),
 ) => desktop(`research-${name}`, address, prepare, { research: ending })
 
-const report = (name: string, prepare: Prepare = nothing) =>
-  research(name, 'finished', prepare, reportAddress(RESEARCH_SESSION))
+const reportIsOpen: Prepare = (page) =>
+  page.getByRole('dialog').getByRole('heading', { level: 1 }).waitFor()
 
-const startResearch: Prepare = inTurn(openMenu('Add'), async (page) => {
+const report = (name: string, prepare: Prepare = nothing) =>
+  research(name, 'finished', inTurn(reportIsOpen, prepare), reportAddress(RESEARCH_SESSION))
+
+const startResearch: Prepare = inTurn(openMenu(/^Add$/), async (page) => {
   await page.getByRole('menuitem', { name: 'Deep research' }).click()
 })
 

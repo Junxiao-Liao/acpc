@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
 
-import { expectAccessible, expectNoSidewaysScroll } from '../support/pageChecks'
+import { changeColors, expectAccessible, expectNoSidewaysScroll } from '../support/pageChecks'
 
 const PICTURES = process.env.ACPC_GALLERY_DIR
 const COLOR_SCHEMES = ['light', 'dark'] as const
@@ -86,8 +86,7 @@ for (const width of [1440, 390]) {
       await page.goto('/')
       await state.open(page)
       for (const colorScheme of COLOR_SCHEMES) {
-        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
-        await page.waitForTimeout(50)
+        await changeColors(page, colorScheme)
         await expectAccessible(page)
         if (PICTURES !== undefined)
           await page.screenshot({
