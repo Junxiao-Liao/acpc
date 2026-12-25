@@ -1,5 +1,6 @@
 import { Checkbox as BaseCheckbox } from '@base-ui/react/checkbox'
 import { Check } from 'lucide-react'
+import { useId } from 'react'
 
 import { Icon } from '../Icon'
 
@@ -14,9 +15,11 @@ export function Checkbox({
   onChange: (checked: boolean) => void
   disabled?: boolean
 }) {
+  const id = useId()
   return (
-    <label className="flex min-h-9 items-center gap-2.5 touch:min-h-11">
+    <label htmlFor={id} className="flex min-h-9 items-center gap-2.5 touch:min-h-11">
       <BaseCheckbox.Root
+        id={id}
         aria-label={label}
         checked={checked}
         disabled={disabled}

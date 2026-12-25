@@ -1,4 +1,5 @@
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
+import { useId } from 'react'
 
 export function Switch({
   label,
@@ -13,8 +14,9 @@ export function Switch({
   onChange: (checked: boolean) => void
   disabled?: boolean
 }) {
+  const id = useId()
   return (
-    <label className="flex min-h-9 items-center gap-4 touch:min-h-11">
+    <label htmlFor={id} className="flex min-h-9 items-center gap-4 touch:min-h-11">
       <span className="min-w-0 flex-1">
         <span className="block font-medium">{label}</span>
         {detail !== undefined && (
@@ -22,6 +24,7 @@ export function Switch({
         )}
       </span>
       <BaseSwitch.Root
+        id={id}
         aria-label={label}
         checked={checked}
         disabled={disabled}
