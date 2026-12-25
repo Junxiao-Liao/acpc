@@ -1,8 +1,10 @@
 export const ERROR_STRINGS = {
   hosted: {
     requestFailed: 'The server did not accept the request.',
-    catalogUnavailable: 'The server cannot be reached.',
     catalogLoadFailed: 'Could not load your chats.',
+    projectsLoadFailed: 'Could not load your projects.',
+    sessionsLoadFailed: 'Could not load your sessions.',
+    listsOutdated: 'Could not refresh your chats and sessions.',
     loadMoreProjects: 'Could not load more projects.',
     loadMoreChats: 'Could not load more chats.',
     loadProjectChats: 'Could not load the chats of this project.',

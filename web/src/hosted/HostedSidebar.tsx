@@ -38,6 +38,10 @@ export function HostedSidebar({
     id: entry.id,
     origin: works?.find(({ id }) => id === entry.id)?.origin,
   })
+  const { problems } = workspace
+  const toldOnPage =
+    (route.page === 'sessions' && problems.sessions !== undefined) ||
+    ((route.page === 'projects' || route.page === 'project') && problems.projects !== undefined)
   const waitingSessions = entries.filter(
     ({ kind, state }) => kind === 'session' && state === 'waiting',
   ).length
@@ -72,15 +76,8 @@ export function HostedSidebar({
             waiting: waitingSessions,
           },
         ]}
-        groups={groups}
-        problem={
-          catalog.failed
-            ? {
-                text: STRINGS.errors.hosted.catalogLoadFailed,
-                retry: () => void catalog.reload(),
-              }
-            : undefined
-        }
+        groups={toldOnPage ? (groups ?? []) : groups}
+        problem={toldOnPage ? undefined : (problems.chats ?? problems.sessions)}
         currentId={'id' in route ? route.id : null}
         rowMenu={(entry) => {
           const leave = leaveChoice(selectionOf(entry))

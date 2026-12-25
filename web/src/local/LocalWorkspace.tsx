@@ -77,6 +77,7 @@ function RoutedPage({
       return (
         <SessionsPage
           entries={workspace.sessions === null ? null : workspace.entries}
+          problem={workspace.problem}
           starting={false}
           onStart={() => goTo({ page: 'new' })}
           onOpen={(entry) => {

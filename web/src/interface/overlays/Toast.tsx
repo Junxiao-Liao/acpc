@@ -53,7 +53,7 @@ export function useToast(): (message: string, type?: 'info' | 'error') => void {
   const { add } = BaseToast.useToastManager()
   return useCallback(
     (message, type = 'info') => {
-      add({ title: message, type })
+      add({ id: message, title: message, type })
     },
     [add],
   )

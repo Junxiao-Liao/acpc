@@ -235,8 +235,8 @@ export function Sidebar({
           aria-label={STRINGS.frame.conversations}
           className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-4"
         >
-          {groups === null &&
-            (problem === undefined ? <LoadingRows /> : <LoadingProblem {...problem} />)}
+          {problem !== undefined && <LoadingProblem {...problem} />}
+          {problem === undefined && groups === null && <LoadingRows />}
           {groups?.map((group) => (
             <section key={group.label} aria-label={group.label} className="pt-4">
               <h2 className="px-2.5 pb-1 text-note font-medium text-text-tertiary">

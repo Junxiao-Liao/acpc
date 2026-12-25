@@ -8,6 +8,7 @@ import { useCatalog } from '../catalog/useCatalog'
 import { useAttention } from '../conversation/useAttention'
 import { conversationRoute } from './conversationRoutes'
 import { useLeaveConversation } from './useLeaveConversation'
+import { useListOutage } from './useListOutage'
 import { useOpenConversation, useRoutedConversation } from './useRoutedConversation'
 import { useWorkspaceAttention } from './useWorkspaceAttention'
 import { useWorkspaceConversationActions } from './useWorkspaceConversationActions'
@@ -62,7 +63,11 @@ export function useWorkspaceShell(route: Route) {
     setPending(false)
   }
 
-  const { works, setWorks, refreshWorks } = useWorkspaceWorks({ lifetime, setCatalogNotice })
+  const { works, setWorks, worksFailed, refreshWorks } = useWorkspaceWorks(lifetime)
+  const problems = useListOutage(
+    { loaded: chats !== null, failed: catalog.failed, reload: catalog.reload },
+    { loaded: works !== null, failed: worksFailed, reload: refreshWorks },
+  )
   useWorkspaceLiveUpdates(refreshWorks, attentionApi.refresh)
   const push = useWorkspacePush({ lifetime, beginPending, endPending, setCatalogNotice })
   const { secret, setSecret, conversationClosed } = useWorkspaceSecretLifecycle({
@@ -114,6 +119,7 @@ export function useWorkspaceShell(route: Route) {
     routed: routed.shown,
     missingConversation: routed.setMissing,
     catalog,
+    problems,
     works,
     pending,
     push,

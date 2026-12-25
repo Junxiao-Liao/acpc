@@ -47,6 +47,7 @@ export function useLocalWorkspaceData(
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set())
   const latest = useRef(0)
   const loaded = useRef(false)
+  const failing = useRef(false)
   const setWorking = useActivity((state) => state.setWorking)
 
   const refresh = useCallback(async () => {
@@ -63,10 +64,13 @@ export function useLocalWorkspaceData(
       tellWorking(lists.sessions, setWorking)
       setFailed(false)
       loaded.current = true
+      failing.current = false
     } catch (error) {
       if (request !== latest.current) return
       setFailed(true)
-      if (loaded.current) report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+      if (loaded.current && !failing.current)
+        report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+      failing.current = true
     }
   }, [api, report, setWorking])
 

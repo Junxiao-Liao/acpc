@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { Route } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
 import { useToast } from '../../interface/overlays/Toast'
+import { STRINGS } from '../../strings'
 import { useBackgroundSessions } from './useBackgroundSessions'
 import { useLocalAttention } from './useLocalAttention'
 import { useLocalEntries } from './useLocalEntries'
@@ -34,6 +35,13 @@ export function useLocalWorkspace(route: Route) {
   const report = useToast()
   const data = useLocalWorkspaceData(api, report)
   const { sessions, activeIds, refresh, markActive } = data
+  const problem = useMemo(
+    () =>
+      data.failed && sessions === null
+        ? { text: STRINGS.errors.local.catalogLoadFailed, retry: () => void refresh() }
+        : undefined,
+    [data.failed, sessions, refresh],
+  )
   const [theme, setTheme] = useLocalTheme(api, data.settings, data.setSettings, report)
   const folder = useWorkspaceFolder(api)
   const actions = useLocalSessionActions({ api, markActive, refresh, report })
@@ -62,6 +70,7 @@ export function useLocalWorkspace(route: Route) {
     api,
     ...data,
     ...actions,
+    problem,
     theme,
     setTheme,
     folder,

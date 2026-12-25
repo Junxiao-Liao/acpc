@@ -7,6 +7,7 @@ import { routeAddress } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
 import { Button } from '../../interface/actions/Button'
 import { EmptyState } from '../../interface/feedback/EmptyState'
+import { LoadProblem, type LoadProblemProps } from '../../interface/feedback/LoadProblem'
 import { Skeleton } from '../../interface/feedback/Skeleton'
 import { STRINGS } from '../../strings'
 import type { Project } from '../types'
@@ -38,10 +39,12 @@ function ProjectCard({ project }: { project: Project }) {
 
 export default function ProjectsPage({
   projects,
+  problem,
   more,
   onCreated,
 }: {
   projects: readonly Project[] | null
+  problem?: LoadProblemProps
   more?: () => void
   onCreated: () => void
 }) {
@@ -54,7 +57,8 @@ export default function ProjectsPage({
   return (
     <>
       <Page title={STRINGS.frame.projects} actions={projects?.length === 0 ? null : createButton}>
-        {projects === null && (
+        {projects === null && problem !== undefined && <LoadProblem {...problem} />}
+        {projects === null && problem === undefined && (
           <div className={GRID}>
             {[1, 2, 3].map((key) => (
               <Skeleton key={key} className="h-34 rounded-card" />

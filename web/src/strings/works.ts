@@ -3,7 +3,6 @@ export const WORK_STRINGS = {
     signOut: 'Sign out',
   },
   hostedWorkspace: {
-    liveWorkStatusStale: 'Could not refresh the sessions.',
     featureUnavailable: 'This server does not offer that.',
     pushAlertsDisabled: 'Notifications are off',
     pushAlertsEnabled: 'Notifications are on',

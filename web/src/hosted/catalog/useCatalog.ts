@@ -25,7 +25,6 @@ type CatalogSyncOptions = {
   setIdentity: (identity: Identity | null) => void
   setProjects: Dispatch<SetStateAction<Project[] | null>>
   setChats: Dispatch<SetStateAction<Chat[] | null>>
-  setCatalogNotice: Dispatch<SetStateAction<string | null>>
   setFailed: Dispatch<SetStateAction<boolean>>
   setHasMoreChats: Dispatch<SetStateAction<boolean>>
   setHasMoreProjects: Dispatch<SetStateAction<boolean>>
@@ -41,12 +40,6 @@ function lastCursor<T extends Parameters<typeof catalogCursor>[0]>(
   items: readonly T[],
 ): string | null {
   return items.length === 0 ? null : catalogCursor(items[items.length - 1])
-}
-
-function catalogErrorMessage(error: unknown): string {
-  return error instanceof HostedError && error.status === 404
-    ? STRINGS.errors.hosted.catalogUnavailable
-    : STRINGS.errors.hosted.catalogLoadFailed
 }
 
 async function fetchCatalogSnapshot(
@@ -67,7 +60,6 @@ async function fetchCatalogSnapshot(
     options.chatMore.current = newChats.length === 50
     options.setHasMoreProjects(options.projectMore.current)
     options.setHasMoreChats(options.chatMore.current)
-    options.setCatalogNotice(null)
     options.setFailed(false)
     return true
   } catch (error) {
@@ -76,7 +68,6 @@ async function fetchCatalogSnapshot(
       options.setIdentity(null)
       return false
     }
-    options.setCatalogNotice(catalogErrorMessage(error))
     options.setFailed(true)
     return true
   }
@@ -182,7 +173,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     setIdentity,
     setProjects,
     setChats,
-    setCatalogNotice,
     setFailed,
     setHasMoreChats,
     setHasMoreProjects,

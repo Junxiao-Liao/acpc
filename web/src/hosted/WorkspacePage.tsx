@@ -9,6 +9,7 @@ import { SessionsPage } from '../features/sessions/SessionsPage'
 import type { SessionEntry } from '../features/sessions/sessionEntry'
 import { LinkButton } from '../interface/actions/LinkButton'
 import { EmptyState } from '../interface/feedback/EmptyState'
+import { LoadProblem } from '../interface/feedback/LoadProblem'
 import { STRINGS } from '../strings'
 import { NewChat } from './home/NewChat'
 import { StartingTemporaryChat } from './home/StartingTemporaryChat'
@@ -71,11 +72,11 @@ function RoutedConversation({ route, workspace }: { route: Route; workspace: Wor
 }
 
 function RoutedProject({ id, workspace }: { id: string; workspace: WorkspaceShell }) {
-  const { catalog, identity, entries } = workspace
+  const { catalog, identity, entries, problems } = workspace
   const project = catalog.projects?.find((item) => item.id === id)
   if (project === undefined)
     return catalog.projects === null ? (
-      <Page title="">{null}</Page>
+      <Page title="">{problems.projects && <LoadProblem {...problems.projects} />}</Page>
     ) : (
       <MissingPage
         title={STRINGS.projects.missing}
@@ -153,6 +154,7 @@ export function WorkspacePage({
       return (
         <ProjectsPage
           projects={catalog.projects}
+          problem={workspace.problems.projects}
           more={catalog.hasMoreProjects ? () => void catalog.loadMoreProjects() : undefined}
           onCreated={() => void catalog.reload()}
         />
@@ -163,6 +165,7 @@ export function WorkspacePage({
       return (
         <SessionsPage
           entries={sessionEntries(workspace)}
+          problem={workspace.problems.sessions}
           connectCommand={STRINGS.sessions.connectCommand}
           starting={workspace.pending}
           onStart={() => void workspace.startHostedWork()}

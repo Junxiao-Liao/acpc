@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react'
 import { Button } from '../../interface/actions/Button'
 import { CopyButton } from '../../interface/actions/CopyButton'
 import { EmptyState } from '../../interface/feedback/EmptyState'
+import { LoadProblem, type LoadProblemProps } from '../../interface/feedback/LoadProblem'
 import { Skeleton } from '../../interface/feedback/Skeleton'
 import { SearchField } from '../../interface/fields/SearchField'
 import { STRINGS } from '../../strings'
@@ -24,12 +25,14 @@ function LoadingSessions() {
 
 export function SessionsPage({
   entries,
+  problem,
   connectCommand,
   starting,
   onStart,
   onOpen,
 }: {
   entries: readonly SessionEntry[] | null
+  problem?: LoadProblemProps
   connectCommand?: string
   starting: boolean
   onStart: () => void
@@ -57,7 +60,8 @@ export function SessionsPage({
       width="reading"
       actions={entries?.length === 0 ? null : startButton}
     >
-      {entries === null && <LoadingSessions />}
+      {entries === null &&
+        (problem === undefined ? <LoadingSessions /> : <LoadProblem {...problem} />)}
       {entries?.length === 0 && (
         <EmptyState
           icon={Monitor}

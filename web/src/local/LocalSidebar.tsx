@@ -20,6 +20,7 @@ export function LocalSidebar({
   onSearch: () => void
 }) {
   const { api, entries, groups, activeIds, attention, busy } = workspace
+  const toldOnPage = workspace.problem !== undefined && route.page === 'sessions'
   return (
     <Sidebar
       layout={layout}
@@ -45,12 +46,8 @@ export function LocalSidebar({
           waiting: entries.filter(({ state }) => state === 'waiting').length,
         },
       ]}
-      groups={groups}
-      problem={
-        workspace.failed
-          ? { text: STRINGS.errors.local.catalogLoadFailed, retry: () => void workspace.refresh() }
-          : undefined
-      }
+      groups={toldOnPage ? [] : groups}
+      problem={toldOnPage ? undefined : workspace.problem}
       currentId={workspace.selectedId}
       rowMenu={(entry) =>
         activeIds.has(entry.id) ? (
