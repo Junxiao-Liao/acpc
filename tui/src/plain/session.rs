@@ -9,7 +9,6 @@ pub(crate) struct TerminalSessionContext {
     pub orchestration: Option<ActiveOrchestration>,
     pub bridge_host: Option<String>,
     pub bridge_token: Option<String>,
-    pub workers: crate::orchestration_output::PlainWorkerTracker,
     pub detail_full: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub headless_posture: acpc_core::approvals::HeadlessPosture,
 }

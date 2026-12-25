@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use crate::cli::terminal_output::write_stderr_line;
 use crate::launch_session::{self, LaunchInput};
-use crate::orchestration_output::PlainWorkerTracker;
 use crate::strings::cli;
 use crate::terminal;
 use crate::terminal_session::TerminalSessionContext;
@@ -61,7 +60,6 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
         orchestration,
         bridge_host: launch.bridge_host,
         bridge_token: launch.bridge_token,
-        workers: PlainWorkerTracker,
         detail_full: Default::default(),
         headless_posture: launch.headless_posture,
     };

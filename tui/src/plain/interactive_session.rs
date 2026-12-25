@@ -211,7 +211,6 @@ impl<'a> InteractiveSession<'a> {
             },
             turn,
             input,
-            workers: &self.context.workers,
             detail_full: &self.context.detail_full,
         };
         Box::pin(orchestrated.run(channels)).await

@@ -85,9 +85,7 @@ async fn record_and_show(
             .filter(|chunk| !chunk.is_empty())
             .map(|chunk| worker_text_line(&update.session_id, &chunk))
     };
-    let card = PlainWorkerTracker
-        .note(&update.update)
-        .or_else(|| subagent_card(&update.update));
+    let card = worker_line(&update.update);
     store
         .append(
             logical_session_id,
@@ -121,67 +119,58 @@ pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
     format!("[{short}] {chunk}")
 }
 
-#[derive(Clone)]
-pub(crate) struct PlainWorkerTracker;
-
-impl PlainWorkerTracker {
-    pub(crate) fn note(&self, update: &Value) -> Option<String> {
-        if update.get("sessionUpdate").and_then(Value::as_str) == Some("session_message") {
-            let sender = update.get("senderSessionId").and_then(Value::as_str)?;
-            let parent = update
-                .get("parent_session_id")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            if sender == parent {
-                return None;
-            }
-            let text = update
-                .get("content")
-                .and_then(Value::as_array)
-                .and_then(|parts| parts.first())
-                .and_then(|part| part.get("text"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            if text.is_empty() {
-                return None;
-            }
-            let title = update
-                .get("title")
-                .and_then(Value::as_str)
-                .unwrap_or("worker");
-            return Some(
-                t!(
-                    cli::WORKER_REPORT_LINE,
-                    title = title,
-                    text = first_line(text)
-                )
-                .into_owned(),
-            );
-        }
-        if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
-            return None;
-        }
-        let title = update.get("title").and_then(Value::as_str)?.to_owned();
-        let snapshot = update.get("state")?;
-        let state = snapshot.get("state").and_then(Value::as_str)?.to_owned();
-        let stop_reason = snapshot
-            .get("stopReason")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let suffix = stop_reason.map_or_default(|reason| {
-            t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned()
-        });
-        Some(
-            t!(
-                cli::WORKER_SUBAGENT_LINE,
-                title = title,
-                state = state,
-                suffix = suffix
-            )
-            .into_owned(),
-        )
+pub(crate) fn worker_line(update: &Value) -> Option<String> {
+    match update.get("sessionUpdate").and_then(Value::as_str)? {
+        "session_message" => report_line(update),
+        "subagent_update" => state_line(update),
+        _ => None,
     }
+}
+
+fn report_line(update: &Value) -> Option<String> {
+    let sender = update.get("senderSessionId").and_then(Value::as_str)?;
+    if update.get("parent_session_id").and_then(Value::as_str) == Some(sender) {
+        return None;
+    }
+    let text = update
+        .get("content")
+        .and_then(Value::as_array)
+        .and_then(|parts| parts.first())
+        .and_then(|part| part.get("text"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|text| !text.is_empty())?;
+    let title = update
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("worker");
+    Some(
+        t!(
+            cli::WORKER_REPORT_LINE,
+            title = title,
+            text = first_line(text)
+        )
+        .into_owned(),
+    )
+}
+
+fn state_line(update: &Value) -> Option<String> {
+    let title = update.get("title").and_then(Value::as_str)?;
+    let snapshot = update.get("state")?;
+    let state = snapshot.get("state").and_then(Value::as_str)?;
+    let suffix = snapshot
+        .get("stopReason")
+        .and_then(Value::as_str)
+        .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
+    Some(
+        t!(
+            cli::WORKER_SUBAGENT_LINE,
+            title = title,
+            state = state,
+            suffix = suffix
+        )
+        .into_owned(),
+    )
 }
 
 pub(crate) fn stream_text(update: &Value) -> Option<String> {
@@ -204,28 +193,6 @@ pub(crate) fn stream_text(update: &Value) -> Option<String> {
         }
     }
     (!text.is_empty()).then_some(text)
-}
-
-fn subagent_card(update: &Value) -> Option<String> {
-    if update.get("sessionUpdate").and_then(Value::as_str) != Some("subagent_update") {
-        return None;
-    }
-    let title = update.get("title").and_then(Value::as_str)?;
-    let snapshot = update.get("state")?;
-    let state = snapshot.get("state").and_then(Value::as_str)?;
-    let stop_reason = snapshot
-        .get("stopReason")
-        .and_then(Value::as_str)
-        .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
-    Some(
-        t!(
-            cli::WORKER_SUBAGENT_LINE,
-            title = title,
-            state = state,
-            suffix = stop_reason
-        )
-        .into_owned(),
-    )
 }
 
 fn first_line(text: &str) -> &str {

@@ -8,9 +8,7 @@ use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_protocol::events::Event;
 
 use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
-use super::orchestration_output::{
-    PlainWorkerTracker, is_lead_update, stream_text, worker_text_line,
-};
+use super::orchestration_output::{is_lead_update, stream_text, worker_line, worker_text_line};
 use super::terminal::display_text;
 use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
 use crate::terminal_text::TerminalText;
@@ -21,7 +19,6 @@ pub(super) struct OrchestratedTurn<'a> {
     pub config: OrchestrationConfig<'a>,
     pub turn: &'a QueuedTurn,
     pub input: TurnInput<'a>,
-    pub workers: &'a PlainWorkerTracker,
     pub detail_full: &'a AtomicBool,
 }
 
@@ -33,14 +30,12 @@ impl OrchestratedTurn<'_> {
             config,
             turn,
             input,
-            workers,
             detail_full,
         } = self;
         let root_scope = input.logical_session_id.to_string();
         let mut display = TurnDisplay {
             input,
             root_scope: &root_scope,
-            workers,
             detail_full,
             text: TerminalText::default(),
         };
@@ -90,7 +85,6 @@ async fn finish_turn(
 struct TurnDisplay<'a> {
     input: TurnInput<'a>,
     root_scope: &'a str,
-    workers: &'a PlainWorkerTracker,
     detail_full: &'a AtomicBool,
     text: TerminalText,
 }
@@ -107,7 +101,7 @@ impl TurnDisplay<'_> {
                 },
             )
             .await?;
-        if let Some(card) = self.workers.note(&event.update) {
+        if let Some(card) = worker_line(&event.update) {
             write_stderr_line(card);
         }
         if is_lead_update(&event, self.root_scope) {
