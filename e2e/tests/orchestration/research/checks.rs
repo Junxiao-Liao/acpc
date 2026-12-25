@@ -118,7 +118,7 @@ async fn numbers_belong_to_sources_and_only_real_passages_are_cited() {
         save(&format!("{PAGE}#top"), "Another fact."),
         call(
             "save_passage",
-            json!({"url":second,"title":"Paris [city]","excerpt":"Paris"}),
+            json!({"url":second,"title":"Paris\u{7} [city]","excerpt":"Paris"}),
             "saved",
         ),
         publish(&body),

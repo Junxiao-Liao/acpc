@@ -198,10 +198,7 @@ fn is_web_url(url: &str) -> bool {
 
 fn one_line(operation: &str, key: &str, value: &str, limit: usize) -> Result<String, String> {
     let line = value.split_whitespace().collect::<Vec<_>>().join(" ");
-    if valid_text(&line, limit) {
-        return Ok(line);
-    }
-    Err(size_problem(operation, key, line.len(), limit))
+    visible_text(operation, key, &line, limit)
 }
 
 fn long_text(
@@ -210,17 +207,20 @@ fn long_text(
     key: &str,
     limit: usize,
 ) -> Result<String, String> {
-    let text: String = required_string(object, operation, key)?
-        .trim()
+    let text = required_string(object, operation, key)?;
+    visible_text(operation, key, text.trim(), limit)
+}
+
+fn visible_text(operation: &str, key: &str, text: &str, limit: usize) -> Result<String, String> {
+    let visible: String = text
         .chars()
         .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
         .collect();
-    if !text.is_empty() && text.len() <= limit {
-        return Ok(text);
+    if (1..=limit).contains(&visible.len()) {
+        return Ok(visible);
     }
-    Err(size_problem(operation, key, text.len(), limit))
-}
-
-fn size_problem(operation: &str, key: &str, size: usize, limit: usize) -> String {
-    format!("{operation} key '{key}' must have 1 to {limit} bytes of text (got {size})")
+    Err(format!(
+        "{operation} key '{key}' must have 1 to {limit} bytes of text (got {})",
+        visible.len()
+    ))
 }
