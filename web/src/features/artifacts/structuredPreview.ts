@@ -74,7 +74,7 @@ function parseRecord(source: string, start: number): CsvRecord {
   return { cells, index }
 }
 
-export function parseCsv(source: string, maxRows = 200): string[][] {
+function parseCsv(source: string, maxRows = 200): string[][] {
   const rows: string[][] = []
   let index = 0
   while (index < source.length && rows.length < maxRows) {

@@ -89,7 +89,7 @@ test('previews transcript artifacts without active content or network access', a
   await page.getByRole('link', { name: 'Preview samples' }).click()
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.getByRole('button', { name: 'Preview HTML', exact: true }).click()
-  const pane = page.getByLabel('Artifact preview')
+  const pane = page.getByLabel(/^\w+ preview$/)
   const iframe = pane.locator('iframe')
   await expect(iframe).toHaveAttribute('sandbox', '')
   const frame = pane.frameLocator('iframe')

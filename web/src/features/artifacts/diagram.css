@@ -1,0 +1,91 @@
+.diagram svg {
+  font:
+    0.875rem system-ui,
+    "Segoe UI",
+    sans-serif;
+
+  :is(rect, circle, ellipse, polygon, .node path, .label-container) {
+    fill: var(--surface);
+    stroke: var(--line);
+  }
+
+  :is(path, line, polyline) {
+    fill: none;
+    stroke: var(--quiet);
+  }
+
+  text {
+    fill: var(--text);
+    stroke: none;
+  }
+
+  marker :is(path, circle, polygon) {
+    fill: var(--quiet);
+    stroke: var(--quiet);
+  }
+
+  .cluster rect {
+    fill: none;
+    stroke-dasharray: 4;
+  }
+
+  :is(.background, .cluster-label rect, .nodeLabel rect, .node .label rect) {
+    fill: none;
+    stroke: none;
+  }
+
+  .edgeLabel rect.background {
+    fill: var(--canvas);
+    stroke: none;
+  }
+
+  :is(.edge-pattern-dotted, .messageLine1, .edge-pattern-dashed) {
+    stroke-dasharray: 3;
+  }
+
+  .edge-thickness-thick {
+    stroke-width: 3;
+  }
+
+  :is(.actor-box, .slice, .pieTitleText, .node .label text, .edgeLabel text) {
+    text-anchor: middle;
+  }
+
+  .actor-box {
+    dominant-baseline: central;
+  }
+
+  .activation0,
+  .note {
+    fill: var(--canvas);
+    stroke: var(--accent);
+  }
+
+  .pieCircle,
+  .legend rect {
+    stroke: var(--canvas);
+  }
+
+  .pieCircle:nth-of-type(3n + 1),
+  .legend:nth-of-type(3n + 1) rect {
+    fill: light-dark(#8cc5b4, #2f7a67);
+  }
+
+  .pieCircle:nth-of-type(3n + 2),
+  .legend:nth-of-type(3n + 2) rect {
+    fill: light-dark(#e6c58a, #8a6420);
+  }
+
+  .pieCircle:nth-of-type(3n),
+  .legend:nth-of-type(3n) rect {
+    fill: light-dark(#a9c1e6, #3f5f91);
+  }
+}
+
+.diagram-measure {
+  position: fixed;
+  top: 0;
+  right: 100%;
+  width: 60rem;
+  visibility: hidden;
+}

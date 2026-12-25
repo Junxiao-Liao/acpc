@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
-
-import { ArtifactPane } from '../../../hosted/artifacts/ArtifactPane'
 import { STRINGS } from '../../../strings'
+import { ArtifactPane } from '../../artifacts/ArtifactPane'
 import { SidePanel } from '../../frame/SidePanel'
 import { ChangesPanel } from '../changes/ChangesPanel'
 import type { SessionChanges } from '../changes/sessionChanges'
@@ -36,7 +35,7 @@ function shownPanel(props: ConversationPanelProps): { label: string; page: React
       return null
     case 'artifact':
       return {
-        label: STRINGS.chat.artifacts.previewTitle,
+        label: STRINGS.chat.artifacts.panel(content.artifact.label),
         page: <ArtifactPane artifact={content.artifact} onClose={close} />,
       }
     case 'changes':

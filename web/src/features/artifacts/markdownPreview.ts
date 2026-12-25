@@ -1,4 +1,4 @@
-import { createMarkdownPreview } from '../../features/conversation/markdown/markdownConfig'
+import { createMarkdownPreview } from '../conversation/markdown/markdownConfig'
 
 const markdown = createMarkdownPreview()
 

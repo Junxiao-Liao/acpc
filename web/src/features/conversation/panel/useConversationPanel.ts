@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 
-import type { Artifact } from '../../../hosted/artifacts/artifacts'
+import type { Artifact } from '../../artifacts/artifacts'
 
-export type PanelContent =
+type PanelContent =
   | { kind: 'details' }
   | { kind: 'artifact'; artifact: Artifact }
   | { kind: 'worker'; id: string }

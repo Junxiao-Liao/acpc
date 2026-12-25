@@ -10,7 +10,8 @@ const MODULE_SUFFIXES: [&str; 4] = ["ts", "tsx", "js", "css"];
 const IMPLIED_SUFFIXES: [&str; 3] = ["ts", "tsx", "js"];
 
 pub(super) fn unreferenced_module_violations(root: &Path) -> Vec<String> {
-    let literal = regex::Regex::new(r#"['"`]([^'"`\s]+)['"`]"#).expect("string literal pattern");
+    let literal =
+        regex::Regex::new(r#"['"`]([^'"`\s?]+)(?:\?\w+)?['"`]"#).expect("string literal pattern");
     FRONTEND_PACKAGES
         .iter()
         .map(|name| root.join(name))

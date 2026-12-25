@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 import { chooseFromTitleMenu } from './support/actions'
 
-test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates Agentic Works and Project notes', async ({
+test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates sessions and project notes', async ({
   page,
 }) => {
   const project = {
@@ -263,7 +263,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await expect(page.getByRole('menuitem', { name: 'Change harness' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 
-  const pane = page.getByLabel('Artifact preview')
+  const pane = page.getByLabel(/ preview$/)
   const frame = pane.frameLocator('iframe')
 
   await page.getByRole('button', { name: 'Preview Mermaid', exact: true }).click()

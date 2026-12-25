@@ -1,11 +1,10 @@
 import { ChevronDown, ChevronUp, Eye } from 'lucide-react'
 import { createContext, useContext, useState } from 'react'
-
-import { artifactOf } from '../../../hosted/artifacts/artifacts'
 import { Button } from '../../../interface/actions/Button'
 import { CopyButton } from '../../../interface/actions/CopyButton'
 import { ScrollArea } from '../../../interface/layout/ScrollArea'
 import { STRINGS } from '../../../strings'
+import { artifactOf } from '../../artifacts/artifacts'
 import { useConversationContext } from '../ConversationContext'
 import { HighlightedCode } from './HighlightedCode'
 import { languageName } from './languageNames'

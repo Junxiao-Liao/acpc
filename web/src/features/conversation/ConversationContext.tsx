@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-import type { Artifact } from '../../hosted/artifacts/artifacts'
+import type { Artifact } from '../artifacts/artifacts'
 import type { ResearchRequest } from './research/researchTypes'
 import type { StopTurn } from './useStopTurn'
 

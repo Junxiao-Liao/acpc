@@ -1,8 +1,9 @@
+import { saveFile } from '../../../../interface/saveFile'
 import { STRINGS } from '../../../../strings'
 
 const MAX_NAME_CHARS = 80
 
-export function reportFileName(title: string): string {
+function reportFileName(title: string): string {
   const name = title
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
@@ -12,10 +13,5 @@ export function reportFileName(title: string): string {
 }
 
 export function downloadReport(title: string, text: string): void {
-  const address = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }))
-  const link = document.createElement('a')
-  link.href = address
-  link.download = reportFileName(title)
-  link.click()
-  URL.revokeObjectURL(address)
+  saveFile(reportFileName(title), text, 'text/markdown')
 }
