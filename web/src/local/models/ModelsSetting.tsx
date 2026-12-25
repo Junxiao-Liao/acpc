@@ -1,0 +1,83 @@
+import { useState } from 'react'
+
+import { ModelMenu } from '../../features/models/ModelMenu'
+import { SaveMark, type SaveState } from '../../features/settings/SaveMark'
+import { SettingGroup } from '../../features/settings/SettingGroup'
+import { SettingRow } from '../../features/settings/SettingRow'
+import { SettingsActions } from '../../features/settings/SettingsActions'
+import { Spinner } from '../../interface/feedback/Spinner'
+import { STRINGS } from '../../strings'
+import type { Harness } from '../api'
+import { errorMessage, requireSuccess } from '../api'
+import { HarnessTile } from '../harnesses/HarnessTile'
+import { launchOf, useHarnessStates } from '../harnesses/harnessChecks'
+import { NeedsHarness } from '../harnesses/NeedsHarness'
+import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
+import { modelGroupOf } from './harnessModels'
+
+const TEXT = STRINGS.models
+
+export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState }) {
+  const { api, refresh, report } = workspace
+  const harnesses = workspace.harnesses ?? []
+  const stateOf = useHarnessStates(api, harnesses, refresh)
+  const [saving, setSaving] = useState<SaveState>('untouched')
+
+  const save = async (harness: Harness, model: string) => {
+    if (api === undefined) return false
+    setSaving('saving')
+    try {
+      requireSuccess(
+        await api.saveHarness(harness.id, {
+          ...launchOf(harness),
+          default_model: model === '' ? null : model,
+        }),
+      )
+      await refresh()
+      setSaving('saved')
+      return true
+    } catch (error) {
+      report(errorMessage(error, TEXT.notSaved(harness.id)), 'error')
+      setSaving('untouched')
+      return false
+    }
+  }
+
+  if (harnesses.length === 0) return <NeedsHarness />
+  return (
+    <>
+      <SettingsActions>
+        <SaveMark state={saving} />
+      </SettingsActions>
+      <SettingGroup>
+        {harnesses.map((harness) => {
+          const { state } = stateOf(harness)
+          const unknown = (harness.models?.length ?? 0) === 0
+          const model = harness.default_model ?? ''
+          const group = modelGroupOf(harness, TEXT.chosenByHarness)
+          const name = group.items.find(({ id }) => id === model)?.name ?? model
+          return (
+            <SettingRow
+              key={harness.id}
+              leading={<HarnessTile name={harness.id} />}
+              title={harness.id}
+              detail={unknown && state !== 'checking' ? TEXT.notLoaded : undefined}
+            >
+              {unknown && state === 'checking' && <Spinner label={STRINGS.frame.loading} />}
+              <div className="w-56 max-md:w-full">
+                <ModelMenu
+                  field
+                  label={TEXT.defaultModelOf(harness.id)}
+                  source={{ kind: 'known', groups: [{ ...group, harness: '' }] }}
+                  current={{ model, name }}
+                  typedHarness={harness.id}
+                  onChoose={({ id }) => save(harness, id)}
+                />
+              </div>
+            </SettingRow>
+          )
+        })}
+      </SettingGroup>
+    </>
+  )
+}

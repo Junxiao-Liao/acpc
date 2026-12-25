@@ -2,6 +2,8 @@ import { pluralize } from './common'
 
 export const SETTINGS_STRINGS = {
   title: 'Settings',
+  saving: 'Saving',
+  saved: 'Saved',
   sections: {
     appearance: 'Appearance',
     harnesses: 'Harnesses',
