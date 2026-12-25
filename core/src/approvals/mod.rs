@@ -8,6 +8,7 @@ pub(crate) mod permission_request;
 pub mod posture;
 pub(crate) mod review_routing;
 mod strings;
+mod web_request;
 
 pub use broker::DecisionBroker;
 pub use broker_state::BrokerCard;

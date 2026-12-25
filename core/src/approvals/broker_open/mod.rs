@@ -57,6 +57,7 @@ impl DecisionBroker {
                 request.grant_key.as_ref(),
                 request.workspace_edit,
                 &request.write_paths,
+                request.web,
             );
             let approvable = request.allow_once.is_some() || request.allow_always.is_some();
             match decision {

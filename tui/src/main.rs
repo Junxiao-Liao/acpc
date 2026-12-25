@@ -113,6 +113,7 @@ async fn local_main(
     let local_cwd = canonical_cwd(args.cwd.as_deref())?;
     let headless_posture = build_headless_posture(
         args.allow_write,
+        args.allow_web,
         &args.allow_exec,
         args.dangerously_allow_all,
         &local_cwd,
@@ -184,6 +185,7 @@ async fn list_native_sessions(
 
 fn build_headless_posture(
     allow_write: bool,
+    allow_web: bool,
     allow_exec: &[String],
     dangerously_allow_all: bool,
     local_cwd: &Path,
@@ -198,6 +200,7 @@ fn build_headless_posture(
     }
     Ok(acpc_core::approvals::HeadlessPosture {
         allow_write,
+        allow_web,
         exec_rules,
         allow_all: dangerously_allow_all,
         workspace_root: Some(local_cwd.to_path_buf()),

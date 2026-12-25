@@ -2,9 +2,10 @@ use rust_i18n::t;
 
 use crate::approvals::permission_request::SessionGrantKey;
 use crate::approvals::strings::{
-    ACTION_OUTSIDE_SCOPE, COMMAND_NOT_ALLOWLISTED, HEADLESS_FORM_DENIED, WORKSPACE_EDITS_DISABLED,
-    WRITE_TARGET_OUTSIDE_WORKSPACE,
+    ACTION_OUTSIDE_SCOPE, COMMAND_NOT_ALLOWLISTED, HEADLESS_FORM_DENIED, WEB_ACCESS_DISABLED,
+    WEB_ADDRESS_NOT_PUBLIC, WORKSPACE_EDITS_DISABLED, WRITE_TARGET_OUTSIDE_WORKSPACE,
 };
+use crate::approvals::web_request::WebRequest;
 
 pub const CIRCUIT_BREAKER_DENIAL_LIMIT: usize = 20;
 
@@ -15,6 +16,7 @@ pub fn headless_form_denied() -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HeadlessPosture {
     pub allow_write: bool,
+    pub allow_web: bool,
     pub exec_rules: Vec<ExecGrantRule>,
     pub allow_all: bool,
     pub workspace_root: Option<std::path::PathBuf>,
@@ -67,6 +69,7 @@ impl HeadlessPosture {
         grant_key: Option<&SessionGrantKey>,
         workspace_edit: bool,
         write_paths: &[String],
+        web: Option<WebRequest>,
     ) -> PostureDecision {
         if self.allow_all {
             return PostureDecision::Approve;
@@ -94,8 +97,18 @@ impl HeadlessPosture {
         {
             return PostureDecision::Approve;
         }
+        if self.allow_web && web == Some(WebRequest::Public) {
+            return PostureDecision::Approve;
+        }
         let reason = if workspace_edit {
             t!(WORKSPACE_EDITS_DISABLED).to_string()
+        } else if web.is_some() {
+            let blocked = if self.allow_web {
+                WEB_ADDRESS_NOT_PUBLIC
+            } else {
+                WEB_ACCESS_DISABLED
+            };
+            t!(blocked).to_string()
         } else if matches!(grant_key, Some(SessionGrantKey::CommandPrefix { .. })) {
             t!(COMMAND_NOT_ALLOWLISTED).to_string()
         } else {

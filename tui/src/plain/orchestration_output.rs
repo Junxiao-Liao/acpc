@@ -226,6 +226,9 @@ fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
     if posture.allow_write {
         parts.push(t!(cli::POSTURE_WORKSPACE_WRITES).into_owned());
     }
+    if posture.allow_web {
+        parts.push(t!(cli::POSTURE_WEB_READS).into_owned());
+    }
     if !posture.exec_rules.is_empty() {
         let rules = posture
             .exec_rules
