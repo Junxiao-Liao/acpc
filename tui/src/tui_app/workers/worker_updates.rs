@@ -100,7 +100,7 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
     let outcome = if error.is_empty() {
         node.stop_reason
             .clone()
-            .filter(|reason| reason.as_str() != &*label)
+            .filter(|reason| node.status != WorkerStatus::Done && reason.as_str() != &*label)
             .unwrap_or_default()
     } else {
         error
