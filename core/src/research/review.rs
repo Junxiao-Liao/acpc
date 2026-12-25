@@ -43,7 +43,7 @@ pub(super) struct ReportReview {
 }
 
 impl ReportDraft {
-    pub(super) fn new(title: String, body: &str) -> Self {
+    pub(super) fn new(title: &str, body: &str) -> Self {
         let body = body.trim();
         let body = body
             .strip_prefix("# ")
@@ -59,10 +59,7 @@ impl ReportDraft {
     fn from_answer(answer: &str, question: &str) -> Self {
         let (title, body) = titled_report(answer).unwrap_or((question, answer));
         let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-        Self::new(
-            start_of(&title, RESEARCH_TITLE_LIMIT_BYTES).to_owned(),
-            body,
-        )
+        Self::new(start_of(&title, RESEARCH_TITLE_LIMIT_BYTES), body)
     }
 
     fn cites_something(&self) -> bool {

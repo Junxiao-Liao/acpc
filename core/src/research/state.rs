@@ -123,7 +123,7 @@ impl ResearchState {
             } => self.save_passage(url, title, excerpt),
             ResearchOperation::PublishReport { title, body } => {
                 self.review
-                    .publish(ReportDraft::new(title, &body), &self.passages)?;
+                    .publish(ReportDraft::new(&title, &body), &self.passages)?;
                 self.no_web_access = None;
                 Ok((
                     accepted(),
