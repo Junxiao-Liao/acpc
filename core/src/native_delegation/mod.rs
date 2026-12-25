@@ -220,20 +220,20 @@ fn patched_document(current: Option<&str>, patch: &Value) -> Option<String> {
         Some(text) => serde_json::from_str(text).ok()?,
         None => Value::Object(Map::new()),
     };
-    base.is_object()
-        .then(|| merged(base, patch))
-        .map(|document| document.to_string())
+    merged(base, patch).map(|document| document.to_string())
 }
 
-fn merged(base: Value, patch: &Value) -> Value {
+fn merged(base: Value, patch: &Value) -> Option<Value> {
     match (base, patch) {
+        (Value::Null, patch) => Some(patch.clone()),
         (Value::Object(mut base), Value::Object(patch)) => {
             for (key, value) in patch {
                 let current = base.remove(key).unwrap_or(Value::Null);
-                base.insert(key.clone(), merged(current, value));
+                base.insert(key.clone(), merged(current, value)?);
             }
-            Value::Object(base)
+            Some(Value::Object(base))
         }
-        (_, patch) => patch.clone(),
+        (_, Value::Object(_)) => None,
+        (_, patch) => Some(patch.clone()),
     }
 }

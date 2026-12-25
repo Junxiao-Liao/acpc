@@ -361,3 +361,18 @@ async fn harness_that_refuses_the_switch_still_starts_and_is_asked() -> anyhow::
     assert!(was_instructed(&world));
     Ok(())
 }
+
+#[tokio::test]
+async fn a_rule_for_every_tool_is_not_replaced_by_the_switch() -> anyhow::Result<()> {
+    let permissions = r#"{"permission":"ask"}"#;
+    let (world, opencode) = launched(
+        "opencode",
+        &["acp"],
+        &[("OPENCODE_CONFIG_CONTENT", permissions)],
+        &["OPENCODE_CONFIG_CONTENT"],
+    )
+    .await?;
+    assert_eq!(opencode["env"]["OPENCODE_CONFIG_CONTENT"], permissions);
+    assert!(was_instructed(&world));
+    Ok(())
+}
