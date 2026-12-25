@@ -37,6 +37,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
         }
         "session_notice" => {
             if let Some(msg) = update.get("message").and_then(Value::as_str) {
+                state.flush_streaming();
                 state.push_system(msg);
             }
         }
@@ -44,6 +45,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
             if let Some(text) = notice_text(update)
                 && !state.last_row_says(&text)
             {
+                state.flush_streaming();
                 state.push_system(text);
             }
         }

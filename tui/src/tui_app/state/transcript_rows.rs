@@ -3,7 +3,6 @@ use crate::tui_app::worker_display::active_actor_label;
 
 impl TuiState {
     pub(crate) fn push_row(&mut self, row: TranscriptItem) -> usize {
-        self.set_answer_aside();
         self.streaming.transcript.push(row);
         self.bump_transcript();
         self.streaming.transcript.len() - 1

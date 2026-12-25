@@ -17,6 +17,7 @@ pub(super) fn apply_plan(state: &mut TuiState, update: &Value) {
         _ => {}
     }
     if !steps.is_empty() {
+        state.flush_streaming();
         state.push_row(TranscriptItem::Plan(steps));
     }
 }
