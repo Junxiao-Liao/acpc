@@ -263,10 +263,15 @@ pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Val
                 if trimmed.is_empty() && !field.required {
                     continue;
                 }
-                content.insert(
-                    field.key.clone(),
-                    parse_number(&field.label, trimmed, *integer)?,
-                );
+                let number = parse_number(trimmed, *integer).ok_or_else(|| {
+                    let message = if *integer {
+                        forms::FIELD_MUST_BE_INTEGER
+                    } else {
+                        forms::FIELD_MUST_BE_NUMBER
+                    };
+                    t!(message, label = field.label).into_owned()
+                })?;
+                content.insert(field.key.clone(), number);
             }
             FormFieldKind::Boolean(value) => {
                 content.insert(field.key.clone(), Value::Bool(*value));
@@ -281,13 +286,21 @@ pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Val
     Ok(content)
 }
 
+pub(crate) struct QuestionProblem {
+    pub question: usize,
+    pub message: String,
+}
+
 pub(crate) fn build_question_answer(
     form: &QuestionForm,
-) -> Result<(Map<String, Value>, Vec<FormNote>), String> {
+) -> Result<(Map<String, Value>, Vec<FormNote>), QuestionProblem> {
     let mut content = Map::new();
     let mut unattached_notes = Vec::new();
-    for item in &form.items {
-        add_answer(item, &mut content)?;
+    for (question, item) in form.items.iter().enumerate() {
+        add_answer(item, &mut content).map_err(|message| QuestionProblem {
+            question,
+            message: t!(message).into_owned(),
+        })?;
         let Some(note) = item.trimmed_note() else {
             continue;
         };
@@ -301,7 +314,7 @@ pub(crate) fn build_question_answer(
     Ok((content, unattached_notes))
 }
 
-fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(), String> {
+fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(), &'static str> {
     if let (Some(key), Some(text)) = (&item.other_key, item.own_answer()) {
         content.insert(key.clone(), Value::String(text));
     }
@@ -326,19 +339,21 @@ fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(
         },
         QuestionKind::Number { text, integer } => match text.value().trim() {
             "" if !item.required => None,
-            number => Some(parse_number(&item.label, number, *integer)?),
+            number => Some(parse_number(number, *integer).ok_or(if *integer {
+                forms::PLEASE_ENTER_INTEGER
+            } else {
+                forms::PLEASE_ENTER_NUMBER
+            })?),
         },
         QuestionKind::Boolean(answer) => answer.map(Value::Bool),
     };
     if let Some(answer) = answer {
         content.insert(item.key.clone(), answer);
     } else if item.required && !item.is_answered() {
-        let message = match item.kind {
+        return Err(match item.kind {
             QuestionKind::MultiChoice { .. } => forms::PLEASE_SELECT_ONE,
-            QuestionKind::Text(_) => forms::FIELD_REQUIRED,
             _ => forms::PLEASE_ANSWER,
-        };
-        return Err(t!(message, label = item.label).into_owned());
+        });
     }
     Ok(())
 }
@@ -359,18 +374,11 @@ fn attach_note(item: &QuestionItem, note: &str, content: &mut Map<String, Value>
     true
 }
 
-fn parse_number(label: &str, trimmed: &str, integer: bool) -> Result<Value, String> {
-    if integer {
-        let parsed = trimmed
-            .parse::<i64>()
-            .map_err(|_| t!(forms::FIELD_MUST_BE_INTEGER, label = label).into_owned())?;
-        Ok(Value::Number(Number::from(parsed)))
+fn parse_number(text: &str, integer: bool) -> Option<Value> {
+    let number = if integer {
+        text.parse::<i64>().ok().map(Number::from)
     } else {
-        let parsed = trimmed
-            .parse::<f64>()
-            .ok()
-            .and_then(Number::from_f64)
-            .ok_or_else(|| t!(forms::FIELD_MUST_BE_NUMBER, label = label).into_owned())?;
-        Ok(Value::Number(parsed))
-    }
+        text.parse::<f64>().ok().and_then(Number::from_f64)
+    };
+    number.map(Value::Number)
 }

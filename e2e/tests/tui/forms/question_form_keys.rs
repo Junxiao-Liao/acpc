@@ -142,6 +142,46 @@ async fn a_narrow_terminal_shows_the_question_with_its_options_and_true_keys() -
 }
 
 #[tokio::test]
+async fn a_missing_answer_leads_back_to_its_question() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let answers = json!({"question_1": "files", "question_2": "sessions"});
+    seed_form(
+        &world,
+        Vec::new(),
+        elicit_step(
+            "missing",
+            "Set up the store",
+            questions(),
+            "accept",
+            Some(answers),
+        ),
+    );
+    let pty = ask(&world, NARROW).await?;
+    wait_screen(&pty, "Enter choose", 10).await?;
+    settle(300).await;
+    press(&pty, b"3", "Name of the store?").await?;
+    press(&pty, SHIFT_TAB, "3 ● Plain files").await?;
+    press(&pty, SHIFT_TAB, "Which storage engine").await?;
+    for expected in [
+        "Name of the",
+        "Compress old",
+        "Delete the old",
+        "Review answers",
+    ] {
+        press(&pty, TAB, expected).await?;
+    }
+    press(&pty, ENTER, "Please answer this question.").await?;
+    wait_screen(&pty, "Name of the store? *", 5).await?;
+    pty.write_str("sessions")?;
+    wait_screen(&pty, "▸ sessions", 5).await?;
+    for expected in ["Compress old", "Delete the old", "Review answers"] {
+        press(&pty, TAB, expected).await?;
+    }
+    pty.write(ENTER)?;
+    finish_session(pty, &world).await
+}
+
+#[tokio::test]
 async fn a_form_waits_while_a_message_is_being_written() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let question_may_come = world.workspace.join("question-may-come");

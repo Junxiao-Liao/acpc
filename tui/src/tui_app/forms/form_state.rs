@@ -113,12 +113,17 @@ impl FormState {
         }
     }
 
-    pub(crate) fn build_answer(&self) -> Result<(Map<String, Value>, Vec<FormNote>), String> {
-        match &self.layout {
+    pub(crate) fn build_answer(&mut self) -> Result<(Map<String, Value>, Vec<FormNote>), String> {
+        match &mut self.layout {
             FormLayout::Fields(form) => {
                 build_field_answer(&form.fields).map(|content| (content, Vec::new()))
             }
-            FormLayout::Questions(questions) => build_question_answer(questions),
+            FormLayout::Questions(questions) => {
+                build_question_answer(questions).map_err(|problem| {
+                    questions.go_to_tab(problem.question);
+                    problem.message
+                })
+            }
         }
     }
 }
