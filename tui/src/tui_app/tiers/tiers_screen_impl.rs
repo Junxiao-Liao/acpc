@@ -68,6 +68,7 @@ impl TiersScreen {
         self.draft.tier_mode = settings.tier_mode;
         self.draft.delegation_policy = settings.delegation_policy;
         self.draft.delegation_timeout_secs = settings.delegation_timeout_secs;
+        self.draft.include_session_brief = settings.delegation_include_session_brief;
         let lead_harness =
             lead_harness_choice(names, active_harness, settings.lead_harness.clone());
         let lead = self.recalled_candidate(Tier::Lead, &lead_harness);

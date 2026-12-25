@@ -216,3 +216,24 @@ async fn long_names_and_all_limits_stay_readable_on_a_small_screen() -> anyhow::
     exit_tui(&pty).await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_setting_that_tiers_does_not_show_is_kept() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let store = open_store(&world.data_dir).await?;
+    let mut setup = store.load_tier_setup().await?;
+    setup.delegation_include_session_brief = false;
+    store.save_tier_setup(setup, Vec::new(), None).await?;
+    drop(store);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    open_tiers(&pty).await?;
+    press(&pty, RIGHT, 1).await?;
+    wait_screen(&pty, "2-tier", 3).await?;
+    press(&pty, ESC, 1).await?;
+    let setup = saved_setup(&world, |setup| setup.tier_mode == TierMode::TwoTier).await?;
+    assert!(!setup.delegation_include_session_brief);
+    exit_success(pty, "tier settings TUI").await?;
+    Ok(())
+}
