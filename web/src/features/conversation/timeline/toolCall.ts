@@ -43,6 +43,9 @@ export const toolStatus = (value: unknown): ToolStatus =>
 
 export const settled = (status: ToolStatus): boolean => status !== 'waiting' && status !== 'running'
 
+export const callFailed = (call: ToolCall): boolean =>
+  call.status === 'failed' || (call.exitCode ?? 0) !== 0
+
 export function keepEnd(text: string): { output: string; outputCut: boolean } {
   if (text.length <= OUTPUT_LIMIT) return { output: text, outputCut: false }
   const from = text.indexOf('\n', text.length - OUTPUT_LIMIT) + 1

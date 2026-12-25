@@ -49,12 +49,11 @@ export const workerModel = (worker: WorkerNode): string => agentName(worker) ?? 
 
 export function workerActivity(worker: WorkerNode): string {
   if (worker.atOnce !== undefined) return STRINGS.chat.workers.waitsForPlace(worker.atOnce)
-  const ended = worker.status === 'failed' || worker.status === 'cancelled'
-  if (ended && worker.summary !== '') return worker.summary
-  const tool = worker.runningTools[worker.runningTools.length - 1]?.title
-  if (tool !== undefined) return tool
-  const said = workerActive(worker) ? firstLine(worker.said?.text ?? '') : ''
-  return said === '' ? worker.summary : said
+  const active = workerActive(worker)
+  const now = active
+    ? (worker.runningTools.at(-1)?.title ?? firstLine(worker.said?.text ?? ''))
+    : ''
+  return now || worker.summary || worker.failure || firstLine(worker.task)
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {

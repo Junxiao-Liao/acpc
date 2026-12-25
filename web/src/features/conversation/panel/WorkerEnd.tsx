@@ -3,20 +3,11 @@ import { useMemo } from 'react'
 import { Button } from '../../../interface/actions/Button'
 import { ErrorNotice } from '../../../interface/feedback/ErrorNotice'
 import { STRINGS } from '../../../strings'
-import { callFailed } from '../steps/StepRows'
-import type { Row, RowOf } from '../timeline/rows'
+import type { Row } from '../timeline/rows'
 import { QuietLine } from '../transcript/Lines'
-import type { WorkerNode } from '../workers'
+import { failedStep, type WorkerNode } from '../workers'
 
 const TEXT = STRINGS.chat.workerInspector
-
-const isFailedStep = (row: Row): row is RowOf<'tool'> => row.kind === 'tool' && callFailed(row.call)
-
-const lastLine = (text: string): string | undefined =>
-  text.trimEnd().split('\n').at(-1)?.trim() || undefined
-
-const failureOf = ({ stopReason }: WorkerNode): string | undefined =>
-  stopReason === undefined || stopReason === 'error' ? undefined : stopReason
 
 function showStep(id: string) {
   const step = document.querySelector<HTMLElement>(
@@ -28,11 +19,11 @@ function showStep(id: string) {
 }
 
 function FailedWorker({ worker, rows }: { worker: WorkerNode; rows: readonly Row[] }) {
-  const step = useMemo(() => rows.findLast(isFailedStep)?.call, [rows])
+  const step = useMemo(() => failedStep(rows), [rows])
   return (
     <ErrorNotice
       title={TEXT.failed}
-      detail={failureOf(worker) ?? lastLine(step?.output ?? '')}
+      detail={worker.failure}
       actions={
         step !== undefined && (
           <Button size="small" onClick={() => showStep(step.id)}>

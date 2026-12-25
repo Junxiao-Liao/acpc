@@ -13,7 +13,6 @@ import {
   applyUsage,
   awaitedLimit,
   emptyWorker,
-  firstLine,
   metadata,
 } from './updates'
 
@@ -132,7 +131,6 @@ function applySubagentUpdate(worker: WorkerNode, update: Fields, at: number | un
     worker.runningTools = []
     if (previous !== worker.status) endTurn(worker, at)
   }
-  if (worker.summary === '' && worker.task !== '') worker.summary = firstLine(worker.task)
 }
 
 export function applyWorkerEvent(

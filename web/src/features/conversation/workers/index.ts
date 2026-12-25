@@ -11,3 +11,4 @@ export {
   workerUsageLabel,
 } from './tree'
 export type { WorkerNode, WorkerTreeRow, WorkerUsage } from './types'
+export { failedStep } from './workerFailure'

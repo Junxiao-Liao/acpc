@@ -3,10 +3,10 @@ import { memo, useState } from 'react'
 
 import { STRINGS } from '../../../strings'
 import { sameRows } from '../timeline/sameRows'
-import { settled } from '../timeline/toolCall'
+import { callFailed, settled } from '../timeline/toolCall'
 import type { StepRow } from '../timeline/turns'
 import { RowButton } from './RowButton'
-import { callFailed, DecisionStepRow, StepLabel, ThoughtStepRow, ToolStepRow } from './StepRows'
+import { DecisionStepRow, StepLabel, ThoughtStepRow, ToolStepRow } from './StepRows'
 import { durationText, secondsBetween, stepsSummary, thoughtText } from './stepText'
 
 const MAX_STANDING_ROWS = 3

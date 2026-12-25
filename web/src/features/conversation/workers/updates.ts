@@ -124,6 +124,8 @@ export function applySessionMessage(worker: WorkerNode, update: Fields) {
   const received =
     update.recipientSessionId === worker.id &&
     (worker.parentId === '' || update.senderSessionId === worker.parentId)
-  if (received) worker.task = text
-  if (received || update.senderSessionId === worker.id) worker.summary = firstLine(text)
+  if (received) {
+    worker.task = text
+    worker.summary = ''
+  } else if (update.senderSessionId === worker.id) worker.summary = firstLine(text)
 }

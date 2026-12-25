@@ -7,7 +7,7 @@ import { useConversationContext } from '../ConversationContext'
 import { fileDiff } from '../changes/lineDiff'
 import { Markdown } from '../markdown/Markdown'
 import type { RowOf } from '../timeline/rows'
-import type { ToolCall } from '../timeline/toolCall'
+import { callFailed, type ToolCall } from '../timeline/toolCall'
 import { LineCounts } from './LineCounts'
 import { RowButton } from './RowButton'
 import { hasStepDetail, StepDetail } from './StepDetail'
@@ -29,7 +29,7 @@ function StepResult({ call }: { call: ToolCall }) {
       ),
     [call.changes],
   )
-  const failed = call.status === 'failed' || (call.exitCode ?? 0) !== 0
+  const failed = callFailed(call)
   const exit = call.exitCode === undefined || call.exitCode === 0 ? undefined : call.exitCode
   return (
     <>
@@ -57,9 +57,6 @@ export function StepLabel({ call }: { call: ToolCall }) {
     </>
   )
 }
-
-export const callFailed = (call: ToolCall): boolean =>
-  call.status === 'failed' || (call.exitCode ?? 0) !== 0
 
 export const ToolStepRow = memo(function ToolStepRow({
   row,

@@ -1,6 +1,8 @@
+import { createWorkerConversation } from '../timeline/workerConversation'
 import type { SessionEvent } from '../types'
 import { applyWorkerEvent } from './events'
 import type { WorkerNode } from './types'
+import { workerFailure } from './workerFailure'
 
 const copyOf = (worker: WorkerNode): WorkerNode => ({
   ...worker,
@@ -16,6 +18,11 @@ export function createWorkerProjector(): (events: readonly SessionEvent[]) => Wo
   let workers = new Map<string, WorkerNode>()
   let copies = new Map<string, WorkerNode>()
   let shown: WorkerNode[] = []
+
+  const failureOf = ({ id, status, stopReason }: WorkerNode, events: readonly SessionEvent[]) =>
+    status === 'failed'
+      ? workerFailure(createWorkerConversation(rootId, id)(events), stopReason)
+      : undefined
 
   const continues = (events: readonly SessionEvent[]): boolean =>
     count > 0 && count <= events.length && events[0] === first && events[count - 1] === last
@@ -36,7 +43,8 @@ export function createWorkerProjector(): (events: readonly SessionEvent[]) => Wo
     if (changed.size === 0) return shown
     for (const id of changed) {
       const worker = workers.get(id)
-      if (worker !== undefined) copies.set(id, copyOf(worker))
+      if (worker !== undefined)
+        copies.set(id, { ...copyOf(worker), failure: failureOf(worker, events) })
     }
     shown = [...workers.keys()].flatMap((id) => copies.get(id) ?? [])
     return shown
