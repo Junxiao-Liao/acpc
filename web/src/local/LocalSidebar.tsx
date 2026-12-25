@@ -21,7 +21,7 @@ export function LocalSidebar({
   onSearch: () => void
 }) {
   const { api, entries, groups, activeIds, attention, busy } = workspace
-  const toldOnPage = workspace.problem !== undefined && route.page === 'sessions'
+  const toldOnPage = workspace.problem !== undefined && route.page !== 'settings'
   return (
     <Sidebar
       layout={layout}

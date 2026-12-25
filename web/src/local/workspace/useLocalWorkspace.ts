@@ -38,7 +38,7 @@ export function useLocalWorkspace(route: Route) {
   const problem = useMemo(
     () =>
       data.failed && sessions === null
-        ? { text: STRINGS.errors.local.catalogLoadFailed, retry: () => void refresh() }
+        ? { text: STRINGS.works.localWorkspace.unreachable, retry: () => void refresh() }
         : undefined,
     [data.failed, sessions, refresh],
   )

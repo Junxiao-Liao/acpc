@@ -8,10 +8,11 @@ import { SessionsPage } from '../features/sessions/SessionsPage'
 import type { SessionEntry } from '../features/sessions/sessionEntry'
 import { LinkButton } from '../interface/actions/LinkButton'
 import { EmptyState } from '../interface/feedback/EmptyState'
-import { LoadProblem } from '../interface/feedback/LoadProblem'
+import { LoadProblem, type LoadProblemProps } from '../interface/feedback/LoadProblem'
 import { STRINGS } from '../strings'
 import { NewChat } from './home/NewChat'
 import { StartingTemporaryChat } from './home/StartingTemporaryChat'
+import { pageProblem } from './shell/pageProblem'
 import type { WorkspaceShell } from './shell/useWorkspaceShell'
 
 const Conversation = loadAhead(async () => (await import('./conversation/Conversation')).default)
@@ -32,6 +33,10 @@ function MissingPage({ title, back, route }: { title: string; back: string; rout
   )
 }
 
+const WaitingPage = ({ problem }: { problem?: LoadProblemProps }) => (
+  <Page title="">{problem && <LoadProblem {...problem} />}</Page>
+)
+
 const NEW_CHAT = { back: STRINGS.frame.newChat, route: { page: 'new' } } as const
 
 const missingConversation = ({ page }: Route) =>
@@ -49,7 +54,7 @@ function RoutedConversation({ route, workspace }: { route: Route; workspace: Wor
   const { routed, attention } = workspace
   if (routed.state === 'none') return <StartingTemporaryChat />
   if (routed.state === 'missing') return <MissingPage {...missingConversation(route)} />
-  if (routed.state !== 'open') return <Page title="">{null}</Page>
+  if (routed.state !== 'open') return <WaitingPage problem={pageProblem(route, workspace)} />
   const { conversation } = routed
   return (
     <PageBoundary loading={<LoadingConversationPage title={conversation.title} />}>
@@ -75,7 +80,7 @@ function RoutedProject({ id, workspace }: { id: string; workspace: WorkspaceShel
   const project = catalog.projects?.find((item) => item.id === id)
   if (project === undefined)
     return catalog.projects === null ? (
-      <Page title="">{problems.projects && <LoadProblem {...problems.projects} />}</Page>
+      <WaitingPage problem={problems.projects} />
     ) : (
       <MissingPage
         title={STRINGS.projects.missing}

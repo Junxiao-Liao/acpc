@@ -11,6 +11,7 @@ import { searchGroups } from '../features/search/searchItems'
 import { SessionsPage } from '../features/sessions/SessionsPage'
 import { LinkButton } from '../interface/actions/LinkButton'
 import { EmptyState } from '../interface/feedback/EmptyState'
+import { LoadProblem } from '../interface/feedback/LoadProblem'
 import { STRINGS } from '../strings'
 import { LocalStart } from './home/LocalStart'
 import { LocalSidebar } from './LocalSidebar'
@@ -27,7 +28,7 @@ function OpenSession({ id, workspace }: { id: string; workspace: LocalWorkspaceS
   const active = activeIds.has(id)
   if (session === undefined && !active)
     return sessions === null ? (
-      <Page title="">{null}</Page>
+      <Page title="">{workspace.problem && <LoadProblem {...workspace.problem} />}</Page>
     ) : (
       <Page title="">
         <EmptyState

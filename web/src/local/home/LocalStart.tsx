@@ -9,8 +9,7 @@ import { type Suggestion, Suggestions } from '../../features/home/Suggestions'
 import { ModelMenu } from '../../features/models/ModelMenu'
 import type { ModelChoice } from '../../features/models/modelChoices'
 import { folderName } from '../../features/navigation/folderNames'
-import { Button } from '../../interface/actions/Button'
-import { EmptyState } from '../../interface/feedback/EmptyState'
+import { LoadProblem } from '../../interface/feedback/LoadProblem'
 import { STRINGS } from '../../strings'
 import { modelGroups } from '../models/harnessModels'
 import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
@@ -18,21 +17,6 @@ import { FirstHarness } from './FirstHarness'
 import { FolderMenu } from './FolderMenu'
 import { usualTarget } from './startTargets'
 import { useLocalStart } from './useLocalStart'
-
-function HostUnreachable({ onRetry }: { onRetry: () => void }) {
-  return (
-    <Page title="">
-      <EmptyState
-        title={STRINGS.works.localWorkspace.unreachable}
-        action={
-          <Button variant="primary" onClick={onRetry}>
-            {STRINGS.common.actions.retry}
-          </Button>
-        }
-      />
-    </Page>
-  )
-}
 
 export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
   const { api, harnesses, settings, folder, report } = workspace
@@ -47,8 +31,12 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
     start.setDraft(text)
     document.getElementById(COMPOSER_AREA_ID)?.focus()
   }
-  if (harnesses === null && workspace.failed)
-    return <HostUnreachable onRetry={() => void workspace.refresh()} />
+  if (workspace.problem !== undefined)
+    return (
+      <Page title="">
+        <LoadProblem {...workspace.problem} />
+      </Page>
+    )
   if (harnesses?.length === 0) return <FirstHarness workspace={workspace} />
   const openOther = api?.openOtherFolder
   return (

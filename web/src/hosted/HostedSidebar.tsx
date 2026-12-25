@@ -10,6 +10,7 @@ import { SEARCH_SHORTCUT } from '../features/search/SearchLauncher'
 import { MenuItem } from '../interface/overlays/Menu'
 import { STRINGS } from '../strings'
 import { LeaveDialog, leaveChoice } from './conversation/ConversationMenu'
+import { pageProblem } from './shell/pageProblem'
 import type { WorkspaceShell } from './shell/useWorkspaceShell'
 import type { Conversation } from './types'
 
@@ -43,9 +44,7 @@ export function HostedSidebar({
     origin: works?.find(({ id }) => id === entry.id)?.origin,
   })
   const { problems } = workspace
-  const toldOnPage =
-    (route.page === 'sessions' && problems.sessions !== undefined) ||
-    ((route.page === 'projects' || route.page === 'project') && problems.projects !== undefined)
+  const toldOnPage = pageProblem(route, workspace) !== undefined
   const waitingSessions = entries.filter(
     ({ kind, state }) => kind === 'session' && state === 'waiting',
   ).length
