@@ -4,6 +4,7 @@ pub(crate) const WORK_TITLE: &str = "bridge.work_title";
 pub(crate) const PLAIN_STATUS: &str = "bridge.plain_status";
 pub(crate) const CONNECT_FAILED: &str = "bridge.connect_failed";
 pub(crate) const ERROR_TIER_NOT_ACTIVE: &str = "bridge.error_tier_not_active";
+pub(crate) const ERROR_UNKNOWN_TIER: &str = "bridge.error_unknown_tier";
 pub(crate) const ERROR_TURN_ACTIVE: &str = "bridge.error_turn_active";
 pub(crate) const ERROR_UNKNOWN_MODE: &str = "bridge.error_unknown_mode";
 pub(crate) const ERROR_FORM_UNAVAILABLE: &str = "bridge.error_form_unavailable";

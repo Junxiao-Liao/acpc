@@ -58,6 +58,9 @@ pub(crate) enum BridgeAction {
         query: String,
         limit: usize,
     },
+    Refuse {
+        reason: String,
+    },
 }
 
 pub(crate) struct BridgeReplyChannel {
@@ -197,25 +200,28 @@ pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid
 }
 
 fn model_action(tier: Option<&str>, model_id: String) -> BridgeAction {
-    match delegated_tier(tier) {
-        Some(tier) => BridgeAction::SetTierModel { tier, model_id },
-        None => BridgeAction::SetSessionModel { model_id },
+    match tier.map(Tier::parse) {
+        None | Some(Some(Tier::Lead)) => BridgeAction::SetSessionModel { model_id },
+        Some(Some(tier)) => BridgeAction::SetTierModel { tier, model_id },
+        Some(None) => unknown_tier(),
     }
 }
 
 fn thought_level_action(tier: Option<&str>, thought_level: String) -> BridgeAction {
-    match delegated_tier(tier) {
-        Some(tier) => BridgeAction::SetTierThoughtLevel {
+    match tier.map(Tier::parse) {
+        None | Some(Some(Tier::Lead)) => BridgeAction::SetSessionThoughtLevel { thought_level },
+        Some(Some(tier)) => BridgeAction::SetTierThoughtLevel {
             tier,
             thought_level,
         },
-        None => BridgeAction::SetSessionThoughtLevel { thought_level },
+        Some(None) => unknown_tier(),
     }
 }
 
-fn delegated_tier(tier: Option<&str>) -> Option<Tier> {
-    tier.and_then(Tier::parse)
-        .filter(|parsed| *parsed != Tier::Lead)
+fn unknown_tier() -> BridgeAction {
+    BridgeAction::Refuse {
+        reason: t!(bridge::ERROR_UNKNOWN_TIER).into_owned(),
+    }
 }
 
 pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
@@ -256,6 +262,7 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
             tokio::spawn(search_files(root, query, limit, reply));
             return;
         }
+        BridgeAction::Refuse { reason } => BridgeResponse::rejected(&reason),
     };
     reply.send(response).await;
 }
