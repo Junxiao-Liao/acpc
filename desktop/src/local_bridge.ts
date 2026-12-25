@@ -149,6 +149,7 @@ export function openLocalBridge({
         if (closed || generation !== socketGeneration) return
         scheduleStreamRetry()
       },
+      true,
     )
     streamStop = stop
   }

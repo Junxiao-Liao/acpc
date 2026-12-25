@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use acpc_protocol::remote_work::MAX_BRIDGE_MESSAGE_BYTES;
 use anyhow::{Context, bail};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -8,6 +9,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use uuid::Uuid;
 
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -47,7 +49,7 @@ impl FakeBridgeHost {
     pub async fn receive_registration(&self) -> anyhow::Result<BridgedWork> {
         let stream = self.accept_silently().await?;
         let mut authorization = String::new();
-        let mut socket = tokio_tungstenite::accept_hdr_async(
+        let mut socket = tokio_tungstenite::accept_hdr_async_with_config(
             stream,
             |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
                 authorization = request
@@ -58,6 +60,7 @@ impl FakeBridgeHost {
                     .to_owned();
                 Ok(response)
             },
+            Some(WebSocketConfig::default().max_message_size(Some(MAX_BRIDGE_MESSAGE_BYTES))),
         )
         .await?;
         let registration = next_message(&mut socket, Instant::now() + DEADLINE).await?;

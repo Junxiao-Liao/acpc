@@ -5,6 +5,7 @@ use acpc_e2e::{
     fake_acp_spec::{PermissionStep, PromptScript, Scenario, Step, finish, text},
     host_client::{HostClient, SseStream, WsStream, launch_host},
 };
+use acpc_protocol::remote_work::MAX_BRIDGE_MESSAGE_BYTES;
 use anyhow::Context;
 use serde_json::{Value, json};
 use tokio::{sync::Barrier, time::timeout};
@@ -278,6 +279,52 @@ async fn verify_streams() -> anyhow::Result<()> {
     let closed = host.wait_exit(15).await?;
     assert!(closed.success(), "host did not stop: {}", closed.stderr);
     assert_only_two_prompts_reached_fixture(&world)?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_huge_answer_is_shortened_only_for_the_bridge() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    fs::create_dir(world.workspace.join("project"))?;
+    let answer = "every word counts ".repeat(40_000);
+    let mut scenario = Scenario::v1();
+    scenario.log_file = Some(world.fixture_log.display().to_string());
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![text(&answer), finish()],
+    }];
+    world.seed_fake_harness("fixture", &scenario);
+    let (host, client, token) = launch_host(&world, true).await?;
+    let id = create_fixture_session(&client).await?;
+    let turn = submit(&client, &id, "hello").await?;
+    let path = format!("/api/sessions/{id}/stream?after_seq=0");
+    let mut answers = Vec::new();
+    for path in [path.clone(), format!("{path}&for_bridge=true")] {
+        let mut stream = SseStream::connect(&client.base_url, &path, Some(&token)).await?;
+        let mut received = Vec::new();
+        receive_until_finished(&mut stream, &turn, &mut received).await?;
+        assert_contiguous(&received, 1);
+        let largest = received.iter().map(|row| row.to_string().len()).max();
+        let text: String = received
+            .iter()
+            .filter_map(|row| row["update"]["content"]["text"].as_str())
+            .collect();
+        answers.push((largest.unwrap_or_default(), text));
+    }
+    let [(_, whole), (largest, shortened)] = answers.as_slice() else {
+        anyhow::bail!("two streams were read");
+    };
+    assert_eq!(*whole, answer);
+    assert!(*largest < MAX_BRIDGE_MESSAGE_BYTES, "{largest}");
+    assert!(
+        shortened.starts_with("every word counts every word")
+            && shortened.ends_with("[The rest is only on the computer that runs this session.]"),
+        "{} bytes",
+        shortened.len()
+    );
+    assert!(host.wait_exit(15).await?.success());
     world.assert_clean_fixture();
     Ok(())
 }

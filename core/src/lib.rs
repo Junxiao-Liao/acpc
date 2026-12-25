@@ -2,6 +2,7 @@ rust_i18n::i18n!("locales");
 
 pub mod acp_registry;
 pub mod approvals;
+mod bridge_messages;
 pub mod db;
 pub mod diagnostics;
 mod driver_error;
@@ -37,6 +38,7 @@ pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
     RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
 };
+pub use bridge_messages::{encode_bridge_event, encode_bridge_message};
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };

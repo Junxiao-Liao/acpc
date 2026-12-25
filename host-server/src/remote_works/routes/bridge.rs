@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use acpc_protocol::remote_work::{
+    BridgeClientMessage, BridgeServerMessage, MAX_BRIDGE_MESSAGE_BYTES,
+};
 use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
@@ -21,8 +23,8 @@ pub(super) async fn connect_bridge(
 ) -> Result<Response, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     Ok(upgrade
-        .max_message_size(512 * 1024)
-        .max_frame_size(512 * 1024)
+        .max_message_size(MAX_BRIDGE_MESSAGE_BYTES)
+        .max_frame_size(MAX_BRIDGE_MESSAGE_BYTES)
         .on_upgrade(move |socket| run_bridge_socket(auth, owner, socket)))
 }
 
