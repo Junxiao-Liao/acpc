@@ -260,6 +260,7 @@ fn approval_record(state: &TuiState, decision_id: Uuid, decision: PermissionDeci
 }
 
 fn request_form(state: &mut TuiState, card: &ElicitationCard, live: bool) {
+    state.flush_streaming();
     let subject = DecisionSubject {
         text: card.message.clone(),
         web_for_research: false,
