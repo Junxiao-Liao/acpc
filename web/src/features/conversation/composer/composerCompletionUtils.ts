@@ -1,6 +1,6 @@
 import { STRINGS } from '../../../strings'
 import type { SlashCommandMatch, SlashCommandSpec } from '../slashCommands'
-import type { ComposerBuiltinCommand } from './Composer'
+import type { ComposerBuiltinCommand } from './composerTypes'
 
 export type AtToken = {
   start: number
@@ -48,16 +48,9 @@ export function atTokenAtCursor(text: string, cursor: number): AtToken | undefin
   return { start, end, query: text.slice(start + 1, position) }
 }
 
-export function slashLabel(item: SlashCommandMatch): string {
-  const aliases = [...item.aliases]
-  if (item.matchedAlias !== undefined) {
-    const index = aliases.indexOf(item.matchedAlias)
-    if (index >= 0) aliases.splice(index, 1)
-    aliases.unshift(item.matchedAlias)
-  }
-  const base =
-    aliases.length === 0 ? item.displayToken : `${item.displayToken} (${aliases.join(', ')})`
-  return item.inputHint === undefined ? base : `${base} ${item.inputHint}`
+export function slashExtra(item: SlashCommandMatch): string {
+  const more = item.matchedAlias ?? item.inputHint
+  return more === undefined ? '' : ` ${more}`
 }
 
 export function slashSource(item: SlashCommandMatch): string {

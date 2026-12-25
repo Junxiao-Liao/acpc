@@ -1,6 +1,6 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Check, ChevronRight, type LucideIcon } from 'lucide-react'
-import type { ReactElement, ReactNode } from 'react'
+import type { ReactElement, ReactNode, RefObject } from 'react'
 
 import { classNames } from '../classNames'
 import { Icon } from '../Icon'
@@ -11,7 +11,14 @@ type Placement = {
   align?: 'start' | 'center' | 'end'
 }
 
-function MenuPopup({ side, align, children }: Placement & { children: ReactNode }) {
+type FocusTarget = RefObject<HTMLElement | null>
+
+function MenuPopup({
+  side,
+  align,
+  focusAfter,
+  children,
+}: Placement & { focusAfter?: FocusTarget; children: ReactNode }) {
   return (
     <BaseMenu.Portal>
       <BaseMenu.Positioner
@@ -22,6 +29,7 @@ function MenuPopup({ side, align, children }: Placement & { children: ReactNode 
         className="z-50"
       >
         <BaseMenu.Popup
+          finalFocus={focusAfter}
           className={classNames(
             POPUP_SURFACE,
             POPUP_MOTION,
@@ -39,12 +47,13 @@ export function Menu({
   trigger,
   side = 'bottom',
   align = 'start',
+  focusAfter,
   children,
-}: Placement & { trigger: ReactElement; children: ReactNode }) {
+}: Placement & { trigger: ReactElement; focusAfter?: FocusTarget; children: ReactNode }) {
   return (
     <BaseMenu.Root modal={false}>
       <BaseMenu.Trigger render={trigger} />
-      <MenuPopup side={side} align={align}>
+      <MenuPopup side={side} align={align} focusAfter={focusAfter}>
         {children}
       </MenuPopup>
     </BaseMenu.Root>

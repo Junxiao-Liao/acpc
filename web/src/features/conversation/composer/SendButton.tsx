@@ -39,7 +39,7 @@ export function SendButton({
     <button
       type="submit"
       aria-label={STRINGS.chat.composer.send}
-      disabled={disabled || sending || empty}
+      disabled={disabled || empty}
       className={classNames(
         ROUND,
         'bg-accent text-on-accent enabled:hover:bg-accent-hover disabled:bg-surface-selected disabled:text-text-tertiary',

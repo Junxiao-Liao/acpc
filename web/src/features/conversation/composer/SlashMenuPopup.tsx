@@ -3,7 +3,7 @@ import { POPUP_LABEL } from '../../../interface/overlays/popupStyles'
 import { STRINGS } from '../../../strings'
 import type { SlashCommandMatch } from '../slashCommands'
 import { CompletionList, CompletionOption } from './CompletionList'
-import { slashLabel, slashSource } from './composerCompletionUtils'
+import { slashExtra, slashSource } from './composerCompletionUtils'
 
 type SlashMenuPopupProps = {
   listId: string
@@ -39,7 +39,10 @@ export function SlashMenuPopup({
             onPoint={() => setSelected(index)}
             onChoose={() => activateSlash(item)}
           >
-            <span className="shrink-0 font-medium">{slashLabel(item)}</span>
+            <span className="shrink-0">
+              <span className="font-medium">{item.displayToken}</span>
+              <span className="text-text-tertiary">{slashExtra(item)}</span>
+            </span>
             <span
               className={classNames(
                 'min-w-0 flex-1 text-text-secondary',
@@ -48,7 +51,6 @@ export function SlashMenuPopup({
             >
               {item.description ?? ''}
             </span>
-            <span className="shrink-0 text-meta text-text-tertiary">{slashSource(item)}</span>
           </CompletionOption>
         </div>
       ))}

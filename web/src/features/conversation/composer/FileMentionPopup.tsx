@@ -2,7 +2,7 @@ import { classNames } from '../../../interface/classNames'
 import { POPUP_LABEL } from '../../../interface/overlays/popupStyles'
 import { STRINGS } from '../../../strings'
 import { CompletionList, CompletionOption } from './CompletionList'
-import type { ComposerFileMatch } from './Composer'
+import type { ComposerFileMatch } from './composerTypes'
 
 type FileMentionPopupProps = {
   listId: string

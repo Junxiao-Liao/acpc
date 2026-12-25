@@ -31,7 +31,7 @@ export function ApprovalModeMenu({
           opens
           disabled={disabled}
           aria-label={STRINGS.chat.conversation.modeLabel(shown.name)}
-          className={classNames('max-w-40 shrink', isDangerous(shown) && 'text-danger')}
+          className={classNames('shrink-0', isDangerous(shown) && 'text-danger')}
         >
           {shown.name}
         </PillButton>

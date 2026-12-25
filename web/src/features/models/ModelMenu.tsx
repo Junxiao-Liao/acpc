@@ -8,6 +8,31 @@ import type { EffortControl, ModelChoice, ModelSource } from './modelChoices'
 
 const ModelMenuContent = lazy(() => import('./ModelMenuContent'))
 
+const SEPARATORS = STRINGS.common.separators
+
+function ShownTarget({
+  harness,
+  model,
+  effort,
+}: {
+  harness?: string | null
+  model?: string | null
+  effort?: string
+}) {
+  const named = typeof model === 'string' && model !== ''
+  return (
+    <>
+      {named && typeof harness === 'string' && (
+        <span className="max-md:hidden">{`${harness}${SEPARATORS.slash}`}</span>
+      )}
+      {named ? model : (harness ?? STRINGS.home.defaultModel)}
+      {effort !== undefined && (
+        <span className="max-md:hidden">{`${SEPARATORS.dot}${effort}`}</span>
+      )}
+    </>
+  )
+}
+
 export function ModelMenu({
   source,
   current,
@@ -34,10 +59,8 @@ export function ModelMenu({
     if (openSignal > 0) setOpen(true)
   }, [openSignal])
   const effortName = effort?.options.find(({ value }) => value === effort.current)?.name
-  const target = joinParts(
-    [current.harness, current.name ?? current.model],
-    STRINGS.common.separators.slash,
-  )
+  const model = current.name ?? current.model
+  const target = joinParts([current.harness, model], SEPARATORS.slash)
   const shown = joinParts([target === '' ? STRINGS.home.defaultModel : target, effortName])
   return (
     <Popover
@@ -57,7 +80,7 @@ export function ModelMenu({
           aria-label={STRINGS.chat.modelSearch.triggerLabel(shown)}
           className="max-w-64 shrink"
         >
-          {shown}
+          <ShownTarget harness={current.harness} model={model} effort={effortName} />
         </PillButton>
       }
     >

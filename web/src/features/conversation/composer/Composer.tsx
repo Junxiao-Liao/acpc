@@ -1,129 +1,97 @@
-import type { FormEvent, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 
-import type { SessionCommand } from '../../../hosted/types'
 import { classNames } from '../../../interface/classNames'
 import { STRINGS } from '../../../strings'
-import { harnessQualifiedCommand } from '../slashCommands'
-import type { StopTurn } from '../useStopTurn'
+import { AddMenu } from './AddMenu'
+import { ChosenPill } from './ChosenPill'
 import { coarsePointer } from './composerCompletionUtils'
+import type { ComposerProps } from './composerTypes'
 import { FileMentionPopup } from './FileMentionPopup'
 import { SendButton } from './SendButton'
 import { SlashMenuPopup } from './SlashMenuPopup'
 import { useComposerCompletions } from './useComposerCompletions'
 import { useComposerCursor } from './useComposerCursor'
 import { useComposerKeyDown } from './useComposerKeyDown'
+import { useSubmitMessage } from './useSubmitMessage'
 
-export type ComposerFileMatch = {
-  path: string
-  deprioritized?: boolean
+export const COMPOSER_AREA_ID = 'composer-message'
+
+const MESSAGE_BYTES = 64 * 1024
+
+const MAX_BYTES_OF_CHARACTER = 3
+
+const exceedsBytes = (text: string, limit: number): boolean =>
+  text.length * MAX_BYTES_OF_CHARACTER > limit && new TextEncoder().encode(text).byteLength > limit
+
+const BOX = {
+  usual: 'border-border-strong bg-surface focus-within:border-text-tertiary',
+  temporary: 'border-text bg-surface',
+  resting: 'border-border bg-surface',
 }
 
-export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge'
-
-type ComposerProps = {
-  draft: string
-  setDraft: (value: string) => void
-  onSend: (text?: string) => Promise<boolean>
-  disabled: boolean
-  sending: boolean
-  placeholder?: string
-  label?: string
-  tools?: ReactNode
-  control?: ReactNode
-  note?: ReactNode
-  tone?: 'usual' | 'temporary'
-  focusOnOpen?: boolean
-  turn?: StopTurn
-  slashCommands?: readonly SessionCommand[]
-  harnessSlug?: string
-  builtinCommands?: readonly ComposerBuiltinCommand[]
-  onBuiltinCommand?: (command: ComposerBuiltinCommand) => void
-  searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
-}
-
-export function Composer({
-  draft,
-  setDraft,
-  onSend,
-  disabled,
-  sending,
-  placeholder = STRINGS.chat.composer.placeholder,
-  label = STRINGS.chat.composer.message,
-  tools,
-  control,
-  note,
-  tone = 'usual',
-  focusOnOpen = false,
-  turn,
-  slashCommands,
-  harnessSlug,
-  builtinCommands,
-  onBuiltinCommand,
-  searchFiles,
-}: ComposerProps) {
-  const [commandNotice, setCommandNotice] = useState('')
-  const [composing, setComposing] = useState(false)
-  const { areaRef, cursor, setDraftAtCursor, updateCursor } = useComposerCursor(draft, setDraft)
+export function Composer(props: ComposerProps) {
   const {
-    listId,
-    selected,
-    setSelected,
-    completionKind,
-    completionCount,
-    slash,
-    file,
-    activateCompletion,
-    dismissCompletion,
-  } = useComposerCompletions({
+    draft,
+    setDraft,
+    onSend,
+    sending,
+    disabled = false,
+    canSend = true,
+    maxBytes = MESSAGE_BYTES,
+    placeholder = STRINGS.chat.composer.placeholder,
+    tools,
+    control,
+    added = [],
+    chosen = [],
+    tone = 'usual',
+    resting = false,
+    focusOnOpen = false,
+    turn,
+    commands,
+    searchFiles,
+  } = props
+  const [composing, setComposing] = useState(false)
+  const [wanted, setWanted] = useState(false)
+  const { areaRef, cursor, setDraftAtCursor, updateCursor } = useComposerCursor(draft, setDraft)
+  const completions = useComposerCompletions({
     draft,
     cursor,
     setDraft,
     setDraftAtCursor,
     onSend,
-    slashCommands,
-    harnessSlug,
-    builtinCommands,
-    onBuiltinCommand,
+    commands,
     searchFiles,
   })
+  const { listId, selected, setSelected, completionKind, completionCount, slash, file } =
+    completions
+  const tooLong = exceedsBytes(draft, maxBytes)
+  const blocked = disabled || sending || tooLong || !canSend
+  const { submit, problem, clearProblem } = useSubmitMessage({
+    draft,
+    setDraft,
+    onSend,
+    commands,
+    blocked,
+    slash,
+  })
+  const keyDown = useComposerKeyDown({ ...completions, composing })
+  const empty = draft.trim() === ''
+  const rests = resting && empty && !wanted
+  const note = problem ?? (tooLong ? STRINGS.chat.composer.tooLong : props.problem)
 
   useEffect(() => {
     if (focusOnOpen && !coarsePointer()) areaRef.current?.focus()
   }, [focusOnOpen, areaRef])
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (disabled || sending || draft.trim() === '') return
-    const builtin = slash.builtinSubmission()
-    if (builtin === 'args') {
-      const token = /^\S+/.exec(draft.trimEnd())?.[0] ?? ''
-      setCommandNotice(STRINGS.chat.composer.takesNoArgs(token))
-      return
-    }
-    if (builtin !== undefined) {
-      setCommandNotice('')
-      setDraft('')
-      onBuiltinCommand?.(builtin)
-      return
-    }
-    const scoped = harnessQualifiedCommand(draft, harnessSlug ?? '')
-    if (scoped !== undefined && scoped !== draft) {
-      setDraft(scoped)
-      void onSend(scoped)
-      return
-    }
-    void onSend()
-  }
+  useEffect(() => {
+    if (!resting) setWanted(false)
+  }, [resting])
 
-  const keyDown = useComposerKeyDown({
-    completionKind,
-    completionCount,
-    composing,
-    setSelected,
-    activateCompletion,
-    dismissCompletion,
-  })
+  const insert = (character: '@' | '/') => {
+    const before = draft.slice(0, cursor)
+    const start = before === '' || /\s$/.test(before) ? before : `${before} `
+    setDraftAtCursor(`${start}${character}${draft.slice(cursor)}`, start.length + 1)
+  }
 
   const completing =
     completionKind === undefined
@@ -141,15 +109,14 @@ export function Composer({
 
   return (
     <form onSubmit={submit} className="w-full">
-      <label className="sr-only" htmlFor="composer-message">
-        {label}
+      <label className="sr-only" htmlFor={COMPOSER_AREA_ID}>
+        {STRINGS.chat.composer.message}
       </label>
       <div
         className={classNames(
-          'relative rounded-composer border bg-surface shadow-composer transition-colors',
-          tone === 'temporary'
-            ? 'border-dashed border-text-tertiary focus-within:border-text'
-            : 'border-border-strong focus-within:border-text-tertiary',
+          'relative rounded-composer border transition-colors',
+          rests ? BOX.resting : classNames(BOX[tone], 'shadow-composer'),
+          rests && 'flex items-end',
         )}
       >
         {completionKind === 'slash' && (
@@ -174,42 +141,53 @@ export function Composer({
         )}
         <textarea
           ref={areaRef}
-          id="composer-message"
+          id={COMPOSER_AREA_ID}
           rows={1}
-          maxLength={3000}
           value={draft}
           placeholder={placeholder}
-          className="block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 pt-3.5 pb-1 text-conversation leading-6 outline-none touch:text-[1rem]"
+          className={classNames(
+            'block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 text-conversation leading-6 outline-none disabled:text-text-tertiary touch:text-[1rem]',
+            rests ? 'min-w-0 flex-1 pt-3 pb-2.5' : 'pt-3.5 pb-1',
+          )}
           {...completing}
           onChange={(event) => {
             updateCursor(event.currentTarget)
-            setCommandNotice('')
+            clearProblem()
             setDraft(event.target.value)
           }}
           onSelect={(event) => updateCursor(event.currentTarget)}
           onClick={(event) => updateCursor(event.currentTarget)}
+          onFocus={() => setWanted(resting)}
           onKeyDown={keyDown}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           disabled={disabled}
         />
-        <div className="flex items-center gap-1 px-2.5 pt-1 pb-2.5">
-          {tools}
-          <div className="min-w-0 flex-1" />
-          {control}
-          <SendButton
-            empty={draft.trim() === ''}
-            disabled={disabled}
-            sending={sending}
-            turn={turn}
-          />
+        <div className={classNames('flex items-center gap-1', rests ? 'p-1.5' : 'px-2 pt-1 pb-2')}>
+          {!rests && (
+            <>
+              <AddMenu
+                areaRef={areaRef}
+                disabled={disabled}
+                canAddFile={searchFiles !== undefined}
+                canAddCommand={slash.hasCommands && empty}
+                others={added}
+                insert={insert}
+              />
+              {tools}
+              {chosen.map((thing) => (
+                <ChosenPill key={thing.id} {...thing} />
+              ))}
+              <div className="min-w-0 flex-1" />
+              {control}
+            </>
+          )}
+          <SendButton empty={empty} disabled={blocked} sending={sending} turn={turn} />
         </div>
       </div>
-      {(commandNotice !== '' || note !== undefined) && (
-        <div role="status" className="px-4 pt-2 text-center text-note text-text-tertiary">
-          {commandNotice === '' ? note : commandNotice}
-        </div>
-      )}
+      <p role="status" className="px-4 pt-2 text-center text-note text-text-secondary empty:hidden">
+        {note}
+      </p>
     </form>
   )
 }

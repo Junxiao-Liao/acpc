@@ -1,20 +1,16 @@
 import { useMemo, useState } from 'react'
 
-import type { SessionCommand } from '../../../hosted/types'
 import type { SlashCommandMatch } from '../slashCommands'
 import { matchSlashCommands } from '../slashCommands'
-import type { ComposerBuiltinCommand } from './Composer'
 import { BUILTIN_COMMANDS } from './composerCompletionUtils'
+import type { ComposerBuiltinCommand, ComposerCommands } from './composerTypes'
 
 type SlashCompletionParams = {
   draft: string
   setDraft: (value: string) => void
   setDraftAtCursor: (value: string, position: number) => void
   onSend: (text?: string) => Promise<boolean>
-  slashCommands?: readonly SessionCommand[]
-  harnessSlug?: string
-  builtinCommands?: readonly ComposerBuiltinCommand[]
-  onBuiltinCommand?: (command: ComposerBuiltinCommand) => void
+  commands?: ComposerCommands
 }
 
 export function useSlashCompletions({
@@ -22,20 +18,18 @@ export function useSlashCompletions({
   setDraft,
   setDraftAtCursor,
   onSend,
-  slashCommands,
-  harnessSlug,
-  builtinCommands,
-  onBuiltinCommand,
+  commands = {},
 }: SlashCompletionParams) {
+  const { session, harness = '', builtin, onBuiltin: onBuiltinCommand } = commands
   const [slashDismissed, setSlashDismissed] = useState<string | undefined>(undefined)
   const builtinSpecs = useMemo(
-    () => (builtinCommands ?? []).map((name) => BUILTIN_COMMANDS[name]),
-    [builtinCommands],
+    () => (builtin ?? []).map((name) => BUILTIN_COMMANDS[name]),
+    [builtin],
   )
   const slashMatches = useMemo(() => {
     if (slashDismissed === draft) return []
-    return matchSlashCommands(draft, builtinSpecs, slashCommands ?? [], harnessSlug ?? '')
-  }, [builtinSpecs, draft, harnessSlug, slashCommands, slashDismissed])
+    return matchSlashCommands(draft, builtinSpecs, session ?? [], harness)
+  }, [builtinSpecs, draft, harness, session, slashDismissed])
 
   const fillSlash = (item: SlashCommandMatch) => {
     const value = `${item.displayToken} `
@@ -78,11 +72,11 @@ export function useSlashCompletions({
   }
 
   return {
+    hasCommands: builtinSpecs.length + (session?.length ?? 0) > 0,
     slashMatches,
     activateSlash,
     fillSlash,
     builtinSubmission,
     dismissSlash: () => setSlashDismissed(draft),
-    clearSlashDismissal: () => setSlashDismissed(undefined),
   }
 }
