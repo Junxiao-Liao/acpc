@@ -315,3 +315,24 @@ pub(super) async fn append_batch_tx(
     transaction.commit().await?;
     Ok(committed)
 }
+    if committed.iter().any(|event| marks_activity(&event.event)) {
+        record_activity(&mut transaction, &key).await?;
+    }
+
+fn marks_activity(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::HarnessBound { .. } | Event::PromptSubmitted { .. }
+    )
+}
+
+async fn record_activity(executor: &mut dyn toasty::Executor, key: &str) -> anyhow::Result<()> {
+    toasty::sql::statement(
+        "UPDATE sessions SET last_activity_ms = ?1 WHERE logical_session_id = ?2",
+    )
+    .bind(now_ms()?)
+    .bind(key)
+    .exec(executor)
+    .await?;
+    Ok(())
+}

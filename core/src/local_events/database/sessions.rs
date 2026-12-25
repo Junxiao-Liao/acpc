@@ -45,10 +45,12 @@ impl LocalEventStore {
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
             let key = logical_session_id.to_string();
+            let now = now_ms()?;
             orm::SessionRow::create()
                 .logical_session_id(key.clone())
                 .cwd(cwd)
-                .created_at_ms(now_ms()?)
+                .created_at_ms(now)
+                .last_activity_ms(now)
                 .parent_session_id(None::<String>)
                 .fork_seq(None::<i64>)
                 .title(None::<String>)

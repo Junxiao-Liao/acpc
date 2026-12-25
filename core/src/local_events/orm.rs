@@ -8,6 +8,7 @@ pub(crate) struct SessionRow {
     pub(crate) logical_session_id: String,
     pub(crate) cwd: String,
     pub(crate) created_at_ms: i64,
+    pub(crate) last_activity_ms: i64,
     pub(crate) parent_session_id: Option<String>,
     pub(crate) fork_seq: Option<i64>,
     pub(crate) title: Option<String>,

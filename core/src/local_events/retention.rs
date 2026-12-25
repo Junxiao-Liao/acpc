@@ -14,7 +14,7 @@ const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 struct SessionAgeRow {
     id: Uuid,
-    created_at_ms: i64,
+    last_activity_ms: i64,
 }
 
 struct SessionStorageRow {
@@ -88,7 +88,7 @@ impl LocalEventStore {
                 .unwrap_or(i64::MAX);
             let cutoff = now.saturating_sub(age_ms);
             for row in &rows {
-                if row.created_at_ms < cutoff {
+                if row.last_activity_ms < cutoff {
                     selected.insert(row.id);
                 }
             }
@@ -152,7 +152,7 @@ impl LocalEventStore {
     async fn session_age_rows(&self) -> anyhow::Result<Vec<SessionAgeRow>> {
         let mut db = self.db();
         let rows = toasty::sql::query(
-            "SELECT logical_session_id, created_at_ms FROM sessions ORDER BY created_at_ms DESC, logical_session_id DESC",
+            "SELECT logical_session_id, last_activity_ms FROM sessions ORDER BY last_activity_ms DESC, created_at_ms DESC, logical_session_id DESC",
         )
         .exec(&mut db)
         .await?;
@@ -163,13 +163,13 @@ impl LocalEventStore {
                 field(0).ok_or_else(|| anyhow::anyhow!("session row is missing its id"))?,
             )
             .ok_or_else(|| anyhow::anyhow!("session id is not text"))?;
-            let created_at_ms = value_as_i64(
+            let last_activity_ms = value_as_i64(
                 field(1).ok_or_else(|| anyhow::anyhow!("session row is missing its timestamp"))?,
             )
             .ok_or_else(|| anyhow::anyhow!("session timestamp is not an integer"))?;
             sessions.push(SessionAgeRow {
                 id: Uuid::parse_str(&id)?,
-                created_at_ms,
+                last_activity_ms,
             });
         }
         Ok(sessions)
@@ -178,7 +178,7 @@ impl LocalEventStore {
     async fn session_storage_rows(&self) -> anyhow::Result<Vec<SessionStorageRow>> {
         let mut db = self.db();
         let rows = toasty::sql::query(
-            "SELECT s.logical_session_id, COALESCE((SELECT SUM(LENGTH(CAST(e.payload AS BLOB))) FROM session_events e WHERE e.logical_session_id = s.logical_session_id), 0) + COALESCE((SELECT LENGTH(CAST(c.state_json AS BLOB)) + LENGTH(CAST(c.facts_json AS BLOB)) FROM session_history_checkpoints c WHERE c.logical_session_id = s.logical_session_id), 0) FROM sessions s ORDER BY s.created_at_ms ASC, s.logical_session_id ASC",
+            "SELECT s.logical_session_id, COALESCE((SELECT SUM(LENGTH(CAST(e.payload AS BLOB))) FROM session_events e WHERE e.logical_session_id = s.logical_session_id), 0) + COALESCE((SELECT LENGTH(CAST(c.state_json AS BLOB)) + LENGTH(CAST(c.facts_json AS BLOB)) FROM session_history_checkpoints c WHERE c.logical_session_id = s.logical_session_id), 0) FROM sessions s ORDER BY s.last_activity_ms ASC, s.created_at_ms ASC, s.logical_session_id ASC",
         )
         .exec(&mut db)
         .await?;

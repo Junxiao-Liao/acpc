@@ -21,6 +21,7 @@ pub struct MigrationStep {
     pub from_version: i64,
     pub ddl: &'static [&'static str],
     pub legacy_columns: &'static [LegacyColumn],
+    pub backfills: &'static [&'static str],
 }
 
 pub struct LegacyColumn {
@@ -258,28 +259,15 @@ async fn apply_migration_steps(
                 )
             })?;
         let to_version = current + 1;
-        for statement in step.ddl {
-            executor.execute_sql(statement).await.with_context(|| {
-                t!(
-                    MIGRATION_STEP_FAILED,
-                    label = plan.label,
-                    from_version = current,
-                    to_version = to_version
-                )
-                .to_string()
-            })?;
-        }
-        for legacy in step.legacy_columns {
-            ensure_column(executor, legacy).await.with_context(|| {
-                t!(
-                    MIGRATION_STEP_FAILED,
-                    label = plan.label,
-                    from_version = current,
-                    to_version = to_version
-                )
-                .to_string()
-            })?;
-        }
+        apply_step(executor, step).await.with_context(|| {
+            t!(
+                MIGRATION_STEP_FAILED,
+                label = plan.label,
+                from_version = current,
+                to_version = to_version
+            )
+            .to_string()
+        })?;
         executor
             .set_user_version(to_version)
             .await
@@ -292,6 +280,22 @@ async fn apply_migration_steps(
                 .to_string()
             })?;
         current = to_version;
+    }
+    Ok(())
+}
+
+async fn apply_step(
+    executor: &mut dyn MigrationExecutor,
+    step: &MigrationStep,
+) -> anyhow::Result<()> {
+    for statement in step.ddl {
+        executor.execute_sql(statement).await?;
+    }
+    for legacy in step.legacy_columns {
+        ensure_column(executor, legacy).await?;
+    }
+    for statement in step.backfills {
+        executor.execute_sql(statement).await?;
     }
     Ok(())
 }
