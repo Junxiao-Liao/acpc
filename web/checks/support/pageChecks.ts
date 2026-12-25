@@ -37,13 +37,14 @@ export async function expectNothingStored(page: Page) {
 
 const COLOR_CHANGE_MS = 150
 
+const drawTwice = (page: Page): Promise<void> =>
+  page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => drawn()))),
+  )
+
 export async function changeColors(page: Page, colorScheme: 'light' | 'dark'): Promise<void> {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+  await drawTwice(page)
   await page.waitForTimeout(COLOR_CHANGE_MS)
-  await page.evaluate(
-    () =>
-      new Promise<void>((drawn) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => drawn())),
-      ),
-  )
+  await drawTwice(page)
 }
