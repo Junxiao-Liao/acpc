@@ -1,9 +1,10 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Dialog } from '@base-ui/react/dialog'
 import { Search } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { classNames } from '../../interface/classNames'
+import { useFocusOnMount } from '../../interface/focus'
 import { Icon } from '../../interface/Icon'
 import {
   BACKDROP,
@@ -33,15 +34,12 @@ function useAllPages(load: (() => Promise<void>) | undefined) {
   })
 }
 
-function ResultRow({ item, onClose }: { item: SearchItem; onClose: () => void }) {
+function ResultRow({ item, onChoose }: { item: SearchItem; onChoose: () => void }) {
   return (
     <Autocomplete.Item
       value={item}
       title={item.folder}
-      onClick={() => {
-        onClose()
-        goTo(item.route)
-      }}
+      onClick={onChoose}
       className={classNames(POPUP_ROW, 'cursor-pointer')}
     >
       <Icon icon={item.icon} className="text-text-tertiary" />
@@ -53,21 +51,39 @@ function ResultRow({ item, onClose }: { item: SearchItem; onClose: () => void })
   )
 }
 
-export default function SearchDialog({
-  label,
-  groups,
-  typed,
-  loadMore,
-  returnFocus,
-  onClose,
-}: {
+function SearchInput({ label }: { label: string }) {
+  return (
+    <div className={SEARCH_LINE}>
+      <Icon icon={Search} size="medium" className="text-text-tertiary" />
+      <Autocomplete.Input
+        ref={useFocusOnMount<HTMLInputElement>()}
+        aria-label={label}
+        placeholder={label}
+        className={SEARCH_INPUT}
+      />
+    </div>
+  )
+}
+
+export type SearchProps = {
   label: string
-  typed: string
-  groups: readonly SearchGroup[]
+  groups: () => readonly SearchGroup[]
   loadMore?: () => Promise<void>
-  returnFocus: () => HTMLElement | true
   onClose: () => void
-}) {
+}
+
+export function SearchDialog({ label, groups, loadMore, onClose }: SearchProps) {
+  const [focusedBefore] = useState(() => document.activeElement)
+  const chosen = useRef(false)
+  const focusAfter = () => {
+    if (chosen.current) return false
+    return focusedBefore instanceof HTMLElement && focusedBefore.isConnected ? focusedBefore : true
+  }
+  const choose = ({ route }: SearchItem) => {
+    chosen.current = true
+    onClose()
+    goTo(route)
+  }
   useAllPages(loadMore)
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -75,23 +91,19 @@ export default function SearchDialog({
         <Dialog.Backdrop className={classNames(BACKDROP, 'z-40')} />
         <Dialog.Popup
           aria-label={STRINGS.frame.search}
-          finalFocus={returnFocus}
+          finalFocus={focusAfter}
           className={classNames(SEARCH_SURFACE, POPUP_MOTION)}
         >
           <Autocomplete.Root
             inline
             open
-            defaultValue={typed}
-            items={groups}
+            items={groups()}
             limit={SHOWN_RESULTS}
             autoHighlight="always"
             itemToStringValue={joinedText}
             filter={(item: SearchItem, query) => matchesEveryWord(joinedText(item), query)}
           >
-            <div className={SEARCH_LINE}>
-              <Icon icon={Search} size="medium" className="text-text-tertiary" />
-              <Autocomplete.Input aria-label={label} placeholder={label} className={SEARCH_INPUT} />
-            </div>
+            <SearchInput label={label} />
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
               <Autocomplete.Empty>
                 <p className="px-2.5 py-8 text-center text-text-tertiary">
@@ -106,7 +118,7 @@ export default function SearchDialog({
                     </Autocomplete.GroupLabel>
                     <Autocomplete.Collection>
                       {(item: SearchItem) => (
-                        <ResultRow key={item.key} item={item} onClose={onClose} />
+                        <ResultRow key={item.key} item={item} onChoose={() => choose(item)} />
                       )}
                     </Autocomplete.Collection>
                   </Autocomplete.Group>

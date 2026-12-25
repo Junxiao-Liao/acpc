@@ -1,5 +1,6 @@
 import type { SessionConfigChoice, SessionModel } from '../../hosted/types'
-import { modelName } from './agentNames'
+import { matchesEveryWord } from '../search/matchesEveryWord'
+import { harnessName, modelName } from './agentNames'
 
 export type ModelChoice = { harness: string; id: string; name: string; typed?: boolean }
 
@@ -26,6 +27,22 @@ export const modelGroup = (
   harness,
   items: models.map(({ id, name }) => ({ harness, id, name: modelName(id, name) })),
 })
+
+const searchedText = ({ name, id, harness }: ModelChoice) =>
+  `${name} ${id} ${harness} ${harnessName(harness)}`
+
+export const matchingGroups = (
+  groups: readonly ModelGroup[],
+  query: string,
+): readonly ModelGroup[] =>
+  query === ''
+    ? groups
+    : groups
+        .map(({ harness, items }) => ({
+          harness,
+          items: items.filter((choice) => matchesEveryWord(searchedText(choice), query)),
+        }))
+        .filter(({ items }) => items.length > 0)
 
 export const sameModel = (
   left: { harness?: string | null; model?: string | null },

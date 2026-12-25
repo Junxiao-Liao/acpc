@@ -1,14 +1,12 @@
 import { ChevronDown } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import { PillButton } from '../../interface/actions/PillButton'
 import { classNames } from '../../interface/classNames'
-import { Spinner } from '../../interface/feedback/Spinner'
 import { SELECT_TRIGGER, SELECT_VARIANTS } from '../../interface/fields/selectStyles'
 import { Icon } from '../../interface/Icon'
 import { Popover } from '../../interface/overlays/Popover'
 import { STRINGS } from '../../strings'
-import { usePreload } from '../navigation/usePreload'
 import {
   type Agent,
   agentName,
@@ -17,13 +15,8 @@ import {
   harnessName,
   isNamed,
 } from './agentNames'
+import { ModelMenuContent } from './ModelMenuContent'
 import type { EffortControl, ModelChoice, ModelSource } from './modelChoices'
-
-const loadContent = () => import('./ModelMenuContent')
-
-const ModelMenuContent = lazy(loadContent)
-
-const loadSoon = () => void loadContent().catch(() => {})
 
 function shownEffort({ current, options = [] }: Partial<EffortControl> = {}): string | undefined {
   const chosen = options.find(({ value }) => value === current)
@@ -65,7 +58,6 @@ export function ModelMenu({
   onChoose: (choice: ModelChoice) => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
-  usePreload(loadContent)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
   }, [openSignal])
@@ -91,8 +83,6 @@ export function ModelMenu({
           <button
             type="button"
             disabled={disabled}
-            onPointerEnter={loadSoon}
-            onFocus={loadSoon}
             className={classNames(SELECT_TRIGGER, SELECT_VARIANTS.field)}
           >
             <span className="flex min-w-0 flex-1 items-baseline gap-2">
@@ -108,13 +98,7 @@ export function ModelMenu({
             <Icon icon={ChevronDown} className="text-text-tertiary" />
           </button>
         ) : (
-          <PillButton
-            opens
-            disabled={disabled}
-            onPointerEnter={loadSoon}
-            onFocus={loadSoon}
-            className="max-w-64 shrink"
-          >
+          <PillButton opens disabled={disabled} className="max-w-64 shrink">
             {purpose}
             {agent}
             {effortShown !== undefined && (
@@ -125,24 +109,16 @@ export function ModelMenu({
         )
       }
     >
-      <Suspense
-        fallback={
-          <div className="flex justify-center p-6">
-            <Spinner />
-          </div>
-        }
-      >
-        <ModelMenuContent
-          source={source}
-          current={current}
-          effort={effort}
-          confirmText={confirmText}
-          problem={problem}
-          typedHarness={typedHarness}
-          onChoose={onChoose}
-          onClose={() => setOpen(false)}
-        />
-      </Suspense>
+      <ModelMenuContent
+        source={source}
+        current={current}
+        effort={effort}
+        confirmText={confirmText}
+        problem={problem}
+        typedHarness={typedHarness}
+        onChoose={onChoose}
+        onClose={() => setOpen(false)}
+      />
     </Popover>
   )
 }

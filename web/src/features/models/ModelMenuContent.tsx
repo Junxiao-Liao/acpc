@@ -1,4 +1,4 @@
-import { Autocomplete } from '@base-ui/react/autocomplete'
+import { Combobox } from '@base-ui/react/combobox'
 import { Check, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
@@ -14,7 +14,6 @@ import {
   POPUP_SEARCH_INPUT,
 } from '../../interface/overlays/popupStyles'
 import { STRINGS } from '../../strings'
-import { matchesEveryWord } from '../search/matchesEveryWord'
 import { agentInHarness, effortName, harnessName } from './agentNames'
 import {
   type EffortControl,
@@ -38,11 +37,8 @@ type ModelMenuContentProps = {
 
 const TYPED = 'typed'
 
-const searchedText = ({ name, id, harness }: ModelChoice) =>
-  `${name} ${id} ${harness} ${harnessName(harness)}`
-
-const matchesChoice = (choice: ModelChoice, query: string) =>
-  choice.typed === true || matchesEveryWord(searchedText(choice), query)
+const sameChoice = (left: ModelChoice, right: ModelChoice): boolean =>
+  left.harness === right.harness && left.id === right.id
 
 function withTyped(
   groups: readonly ModelGroup[],
@@ -59,6 +55,12 @@ function withTyped(
 }
 
 const placeOf = ({ harness, name }: ModelChoice) => `${harness} ${name}`
+
+const choiceOf = (
+  groups: readonly ModelGroup[],
+  current: ModelMenuContentProps['current'],
+): ModelChoice | null =>
+  groups.flatMap(({ items }) => items).find((choice) => sameModel(current, choice)) ?? null
 
 function sharedNames(groups: readonly ModelGroup[]): ReadonlySet<string> {
   const places = groups.flatMap(({ items }) => items).map(placeOf)
@@ -103,7 +105,7 @@ function SearchModels({ working }: { working: boolean }) {
   return (
     <div className={POPUP_SEARCH}>
       <Icon icon={Search} />
-      <Autocomplete.Input
+      <Combobox.Input
         ref={input}
         aria-label={STRINGS.chat.modelSearch.searchModels}
         placeholder={STRINGS.chat.modelSearch.searchModels}
@@ -116,35 +118,29 @@ function SearchModels({ working }: { working: boolean }) {
 
 function ModelRow({
   choice,
-  current,
   nameShared,
   disabled,
   onChoose,
 }: {
   choice: ModelChoice
-  current: boolean
   nameShared: boolean
   disabled: boolean
   onChoose: () => void
 }) {
   return (
-    <Autocomplete.Item
-      value={choice}
-      disabled={disabled}
-      onClick={onChoose}
-      aria-current={current ? 'true' : undefined}
-      className={POPUP_ROW}
-    >
+    <Combobox.Item value={choice} disabled={disabled} onClick={onChoose} className={POPUP_ROW}>
       <span className="min-w-0 flex-1 wrap-anywhere">{choice.name}</span>
       {nameShared && (
         <span className="max-w-2/5 truncate text-meta text-text-tertiary">{choice.id}</span>
       )}
-      {current && <Icon icon={Check} className="text-accent" />}
-    </Autocomplete.Item>
+      <Combobox.ItemIndicator className="text-accent">
+        <Icon icon={Check} />
+      </Combobox.ItemIndicator>
+    </Combobox.Item>
   )
 }
 
-export default function ModelMenuContent({
+export function ModelMenuContent({
   source,
   current,
   effort,
@@ -157,8 +153,12 @@ export default function ModelMenuContent({
   const [query, setQuery] = useState('')
   const [pending, setPending] = useState<ModelChoice | null>(null)
   const [working, setWorking] = useState(false)
-  const { groups, guidance } = useModelGroups(source, query)
-  const shared = useMemo(() => sharedNames(groups ?? []), [groups])
+  const { groups, guidance, working: searching } = useModelGroups(source, query)
+  const shown = useMemo(
+    () => withTyped(groups ?? [], typedHarness, query),
+    [groups, typedHarness, query],
+  )
+  const shared = useMemo(() => sharedNames(shown), [shown])
 
   const apply = async (choice: ModelChoice) => {
     setWorking(true)
@@ -185,58 +185,55 @@ export default function ModelMenuContent({
     )
 
   return (
-    <Autocomplete.Root
+    <Combobox.Root
       inline
       open
-      items={withTyped(groups ?? [], typedHarness, query)}
-      value={query}
-      onValueChange={(next, details) => {
-        if (details.reason !== 'item-press') setQuery(next)
-      }}
-      filter={source.kind === 'search' ? null : matchesChoice}
-      itemToStringValue={searchedText}
-      autoHighlight="always"
+      filteredItems={shown}
+      value={choiceOf(shown, current)}
+      isItemEqualToValue={sameChoice}
+      inputValue={query}
+      onInputValueChange={setQuery}
+      autoHighlight
     >
-      <SearchModels working={working || groups === null} />
+      <SearchModels working={working || searching} />
       {(problem ?? guidance) !== undefined && (
         <p role="status" className="px-3.5 pt-3 text-meta text-text-secondary">
           {problem ?? guidance}
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
-        {groups !== null && (
-          <Autocomplete.Empty>
+        {!searching && (
+          <Combobox.Empty>
             <p className="px-2.5 py-4 text-text-tertiary">
               {STRINGS.chat.modelSearch.noMatchingModels}
             </p>
-          </Autocomplete.Empty>
+          </Combobox.Empty>
         )}
-        <Autocomplete.List aria-label={STRINGS.chat.modelSearch.matchingModels}>
+        <Combobox.List aria-label={STRINGS.chat.modelSearch.matchingModels}>
           {(group: ModelGroup) => (
-            <Autocomplete.Group
+            <Combobox.Group
               key={group.items[0]?.typed === true ? TYPED : group.harness}
               items={group.items}
             >
               {group.harness !== '' && (
-                <Autocomplete.GroupLabel className={POPUP_LABEL}>
+                <Combobox.GroupLabel className={POPUP_LABEL}>
                   {harnessName(group.harness)}
-                </Autocomplete.GroupLabel>
+                </Combobox.GroupLabel>
               )}
-              <Autocomplete.Collection>
+              <Combobox.Collection>
                 {(choice: ModelChoice) => (
                   <ModelRow
                     key={choice.id}
                     choice={choice}
-                    current={sameModel(current, choice)}
                     nameShared={shared.has(placeOf(choice))}
                     disabled={working}
                     onChoose={() => choose(choice)}
                   />
                 )}
-              </Autocomplete.Collection>
-            </Autocomplete.Group>
+              </Combobox.Collection>
+            </Combobox.Group>
           )}
-        </Autocomplete.List>
+        </Combobox.List>
       </div>
       {effort !== undefined && effort.options.length > 0 && (
         <div className="shrink-0 border-t border-border px-3.5 pt-2.5 pb-3">
@@ -254,6 +251,6 @@ export default function ModelMenuContent({
           />
         </div>
       )}
-    </Autocomplete.Root>
+    </Combobox.Root>
   )
 }

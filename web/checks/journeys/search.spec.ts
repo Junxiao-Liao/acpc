@@ -1,46 +1,64 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { openDesktopPage } from '../gallery/desktopPage'
 import { openHostedPage } from '../gallery/hostedPage'
+import { SESSION_IDS } from '../gallery/samples/desktop'
 
-async function holdScript(page: Page, name: RegExp) {
-  let release: () => void = () => {}
-  const released = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(name, async (route) => {
-    await released
-    await route.continue()
-  })
-  return () => release()
-}
+const models = (page: Page) => page.getByRole('dialog', { name: 'Choose model and effort' })
+const modelSearch = (page: Page) => page.getByLabel('Search models')
+const modelButton = (page: Page) => page.getByRole('button', { name: /^Model/ })
+const highlighted = (page: Page) => models(page).locator('[role="option"][data-highlighted]')
 
-test('the search takes the first letters, even while it is still loading', async ({ page }) => {
-  const release = await holdScript(page, /SearchDialog/)
+test('the search takes every letter typed right after it was opened', async ({ page }) => {
   await openHostedPage(page)
   const message = page.getByLabel('Message')
   await expect(message).toBeFocused()
   await page.keyboard.press('Control+k')
-  await page.keyboard.type('timet')
-  await expect(message).toHaveValue('')
-  release()
+  await page.keyboard.type('timetables')
   const search = page.getByRole('dialog', { name: 'Search' }).getByRole('combobox')
-  await expect(search).toBeFocused()
-  await expect(search).toHaveValue('timet')
-  await page.keyboard.type('ables')
   await expect(search).toHaveValue('timetables')
+  await expect(message).toHaveValue('')
   await expect(page.getByRole('option', { name: /Compare the two timetables/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(search).toHaveCount(0)
   await expect(message).toBeFocused()
 })
 
-test('the model menu takes the typed letters on its first opening', async ({ page }) => {
-  const release = await holdScript(page, /ModelMenuContent/)
+for (const { name, open } of [
+  { name: 'a new chat', open: (page: Page) => openHostedPage(page) },
+  { name: 'a new session', open: (page: Page) => openDesktopPage(page) },
+  {
+    name: 'a session',
+    open: (page: Page) => openDesktopPage(page, {}, `#/session/${SESSION_IDS.workers}`),
+  },
+])
+  test(`the model menu of ${name} takes the letters typed on its first opening`, async ({
+    page,
+  }) => {
+    await open(page)
+    await modelButton(page).focus()
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('sonnet')
+    await expect(modelSearch(page)).toBeFocused()
+    await expect(modelSearch(page)).toHaveValue('sonnet')
+    await expect(models(page).getByRole('option').first()).toHaveText(/Sonnet/)
+    await expect(highlighted(page)).toHaveText(/Sonnet/)
+  })
+
+test('the model menu opens on the model in use, and Enter keeps it', async ({ page }) => {
   await openHostedPage(page)
-  await page.getByRole('button', { name: /^Model/ }).click()
-  release()
-  const search = page.getByLabel('Search models')
-  await expect(search).toBeFocused()
-  await page.keyboard.type('sonnet')
-  await expect(page.getByRole('option')).toHaveText(['Claude Sonnet 5'])
+  await modelButton(page).press('Enter')
+  await page.keyboard.type('haiku')
+  await expect(highlighted(page)).toHaveText(/Haiku/)
+  await page.keyboard.press('Enter')
+  await expect(modelButton(page)).toHaveText(/Haiku/)
+  await expect(modelButton(page)).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await expect(highlighted(page)).toHaveText(/Haiku/)
+  await expect(highlighted(page)).toBeInViewport({ ratio: 1 })
+  await expect(highlighted(page)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Enter')
+  await expect(models(page)).toHaveCount(0)
+  await expect(modelButton(page)).toHaveText(/Haiku/)
 })
