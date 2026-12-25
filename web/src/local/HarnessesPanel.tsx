@@ -9,38 +9,18 @@ type Props = {
   harnesses: Harness[]
   onChanged: () => Promise<void>
   onClose: () => void
-  onNextStep?: () => void
-  onStartSession?: () => void
 }
 
-export function HarnessesPanel({
-  harnesses,
-  onChanged,
-  onClose,
-  onNextStep,
-  onStartSession,
-}: Props) {
+export function HarnessesPanel({ harnesses, onChanged, onClose }: Props) {
   const panel = useHarnessesPanel({ harnesses, onChanged })
 
   return (
     <section className="create-panel" aria-label={STRINGS.settings.harnesses.ariaLabel}>
       <div className="panel-header-row">
-        <strong>{STRINGS.settings.harnesses.step}</strong>
-        <div className="secret-tools">
-          {onNextStep && harnesses.length > 0 && (
-            <button type="button" className="quiet-button" onClick={onNextStep}>
-              {STRINGS.settings.harnesses.nextTiersModels}
-            </button>
-          )}
-          {onStartSession && harnesses.length > 0 && (
-            <button type="button" disabled={panel.busy} onClick={onStartSession}>
-              {STRINGS.works.localWorkspace.startSession}
-            </button>
-          )}
-          <button type="button" className="quiet-button" onClick={onClose}>
-            {STRINGS.common.actions.close}
-          </button>
-        </div>
+        <strong>{STRINGS.works.localWorkspace.harnesses}</strong>
+        <button type="button" className="quiet-button" onClick={onClose}>
+          {STRINGS.common.actions.close}
+        </button>
       </div>
 
       {harnesses.length > 0 && (

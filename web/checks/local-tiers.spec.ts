@@ -69,6 +69,7 @@ async function openSetup(page: Page, setup: StoredSetup, refusedSaves = 0) {
       }
       const known: Record<string, (...args: unknown[]) => Promise<unknown>> = {
         harnesses: () => ok(harnesses),
+        registryCatalog: () => ok({ synced_at_ms: null, agents: [] }),
         settings: () => ok({ ...stored.setup, theme: 'light' }),
         tierSetup: () => ok({ ...stored }),
         saveTierSetup: async (next, revision) => {
@@ -269,6 +270,17 @@ test('a row of the tier panel keeps its fields and its button together', async (
   const small = await boxOf('Remove Worker 1')
   expect(Math.abs((await boxOf('Worker 1 intelligence')).middle - small.middle)).toBeLessThan(3)
   expect(small.right).toBeLessThanOrEqual(390)
+})
+
+test('the harness list fits a phone', async ({ page }) => {
+  await openTiers(page, [candidate('beta')])
+  await page.getByRole('button', { name: '1 · Harnesses (2)' }).click()
+  const panel = page.getByRole('region', { name: 'Harnesses' })
+  await expect(panel).toContainText('beta beta 1 model · consumer subscription')
+  await expect(page.getByRole('button', { name: '▶ Start Session' })).toHaveCount(1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(390)
 })
 
 test('a saved default model does not hide later changes', async ({ page }) => {

@@ -71,6 +71,15 @@
   flex: none;
 }
 
+.harness-row {
+  flex-wrap: wrap;
+}
+
+.harness-row > :first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .default-model-row {
   display: grid;
   grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 8.5rem auto;

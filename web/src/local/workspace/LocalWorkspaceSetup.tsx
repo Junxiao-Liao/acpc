@@ -149,8 +149,6 @@ export function LocalWorkspaceSetup({
           harnesses={harnesses ?? []}
           onChanged={workspace.refresh}
           onClose={() => workspace.setPanel('none')}
-          onNextStep={() => workspace.setPanel('tiers')}
-          onStartSession={() => void workspace.create()}
         />
       )}
       {(panel === 'tiers' || panel === 'models') && (
