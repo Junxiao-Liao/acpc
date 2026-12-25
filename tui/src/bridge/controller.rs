@@ -100,7 +100,7 @@ impl BridgeResponse {
         }
     }
 
-    fn rejected(message: &str) -> Self {
+    pub(crate) fn rejected(message: &str) -> Self {
         Self {
             controls: None,
             ok: false,

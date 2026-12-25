@@ -272,6 +272,7 @@ pub(crate) const PLAIN_FORM_ACTIONS_LINE: &str = "cli.plain.form_actions_line";
 pub(crate) const PLAIN_MESSAGE_CLEARED: &str = "cli.plain.message_cleared";
 pub(crate) const PLAIN_MESSAGE_REPLACED: &str = "cli.plain.message_replaced";
 pub(crate) const PLAIN_SESSION_ENDED: &str = "cli.plain.session_ended";
+pub(crate) const PLAIN_MODE_NOT_CHANGED: &str = "cli.plain.mode_not_changed";
 pub(crate) const PLAIN_RECOVERY_FAILED: &str = "cli.plain.recovery_failed";
 
 pub(crate) const WORKER_REPORT_LINE: &str = "cli.worker.report_line";

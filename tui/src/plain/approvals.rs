@@ -2,6 +2,7 @@ use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approvals::PermissionDecision;
+use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::{Event, SessionEvent};
 use serde_json::Value;
@@ -9,16 +10,21 @@ use std::future::Future;
 use std::io;
 
 use tokio::sync::broadcast::{self, error::RecvError};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use rust_i18n::t;
 
+use super::turn_bridge::TurnBridgeFrontEnd;
+use crate::bridge::controller::handle_bridge_command;
 use crate::cli::terminal_output::write_stderr_line;
+use crate::remote_bridge::{BridgeCommand, LiveBridge, recv_bridge};
 use crate::session_output;
 use crate::strings::cli;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
+use crate::terminal_session::TerminalSessionContext;
 
 #[derive(Clone, Copy)]
 pub(crate) struct TurnInput<'a> {
@@ -26,6 +32,27 @@ pub(crate) struct TurnInput<'a> {
     pub logical_session_id: Uuid,
     pub queue: &'a TurnQueue,
     pub broker: &'a DecisionBroker,
+    pub controls: &'a watch::Sender<SessionControls>,
+}
+
+impl TurnInput<'_> {
+    pub(super) fn note_controls(&self, update: &Value) {
+        self.controls
+            .send_modify(|controls| controls.apply_session_update(update));
+    }
+}
+
+pub(crate) struct TurnChannels<'a> {
+    pub lines: &'a mut TerminalInput,
+    pub input_locked: bool,
+    pub bridge: &'a mut Option<LiveBridge>,
+    pub context: &'a TerminalSessionContext,
+}
+
+#[derive(Default)]
+pub(crate) struct RequestsAfterTurn {
+    pub switch: Option<String>,
+    pub mode: Option<String>,
 }
 
 pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
@@ -38,31 +65,28 @@ pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
 pub(crate) async fn run_queued_turn(
     session: &mut Session,
     turn: &QueuedTurn,
-    lines: &mut TerminalInput,
+    channels: TurnChannels<'_>,
     input: TurnInput<'_>,
-    input_locked: bool,
     display: impl FnMut(Value) -> io::Result<()>,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<RequestsAfterTurn> {
     let prompt = session_output::queued_prompt(session, turn, input, display);
-    drive_queued_turn(prompt, turn, lines, input, input_locked).await
+    drive_queued_turn(prompt, turn, channels, input).await
 }
 
 pub(crate) async fn drive_queued_turn(
     prompt: impl Future<Output = anyhow::Result<()>>,
     turn: &QueuedTurn,
-    lines: &mut TerminalInput,
+    channels: TurnChannels<'_>,
     input: TurnInput<'_>,
-    input_locked: bool,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<RequestsAfterTurn> {
     let TurnInput { queue, broker, .. } = input;
     let mut decisions = TurnDecisions {
-        broker,
-        queue,
-        input_locked,
+        input,
+        input_locked: channels.input_locked,
         input_ended: false,
         current: None,
         displayed: None,
-        deferred_switch: None,
+        requests: RequestsAfterTurn::default(),
     };
     let events = broker.subscribe();
     let turn_over = CancellationToken::new();
@@ -73,10 +97,10 @@ pub(crate) async fn drive_queued_turn(
     };
     let result = tokio::try_join!(
         prompt,
-        decisions.follow_input(turn, lines, events, &turn_over)
+        decisions.follow_input(turn, channels, events, &turn_over)
     );
     match result {
-        Ok(_) => Ok(decisions.deferred_switch),
+        Ok(_) => Ok(decisions.requests),
         Err(error) => {
             cancel_all(broker).await.ok();
             queue.finish(turn.id, TurnOutcome::Failed).await.ok();
@@ -196,23 +220,28 @@ fn decisions_may_have_changed(event: Result<Event, RecvError>) -> bool {
 }
 
 struct TurnDecisions<'a> {
-    broker: &'a DecisionBroker,
-    queue: &'a TurnQueue,
+    input: TurnInput<'a>,
     input_locked: bool,
     input_ended: bool,
     current: Option<BrokerCard>,
     displayed: Option<Uuid>,
-    deferred_switch: Option<String>,
+    requests: RequestsAfterTurn,
 }
 
 impl TurnDecisions<'_> {
     async fn follow_input(
         &mut self,
         turn: &QueuedTurn,
-        lines: &mut TerminalInput,
+        channels: TurnChannels<'_>,
         mut events: broadcast::Receiver<SessionEvent>,
         turn_over: &CancellationToken,
     ) -> anyhow::Result<()> {
+        let TurnChannels {
+            lines,
+            bridge,
+            context,
+            ..
+        } = channels;
         let interrupt = tokio::signal::ctrl_c();
         tokio::pin!(interrupt);
         let mut interrupted = false;
@@ -222,7 +251,7 @@ impl TurnDecisions<'_> {
                 _ = turn_over.cancelled() => return Ok(()),
                 _ = &mut interrupt, if !interrupted => {
                     interrupted = true;
-                    if self.queue.cancel_active(turn.id).await? {
+                    if self.input.queue.cancel_active(turn.id).await? {
                         write_stderr_line(t!(cli::PLAIN_TURN_CANCELLATION_REQUESTED));
                     }
                 }
@@ -231,6 +260,9 @@ impl TurnDecisions<'_> {
                         self.refresh().await?;
                     }
                 }
+                Some(command) = recv_bridge(bridge) => {
+                    self.handle_bridge_command(command, context).await;
+                }
                 line = lines.next_line(), if self.accepts_input() => {
                     self.handle_input(line?).await?;
                 }
@@ -238,19 +270,32 @@ impl TurnDecisions<'_> {
         }
     }
 
+    async fn handle_bridge_command(
+        &mut self,
+        command: BridgeCommand,
+        context: &TerminalSessionContext,
+    ) {
+        let mut front_end = TurnBridgeFrontEnd {
+            input: self.input,
+            context,
+            requested_mode: &mut self.requests.mode,
+        };
+        Box::pin(handle_bridge_command(command, &mut front_end)).await;
+    }
+
     fn accepts_input(&self) -> bool {
-        !self.input_ended && !self.input_locked && self.deferred_switch.is_none()
+        !self.input_ended && !self.input_locked && self.requests.switch.is_none()
     }
 
     async fn handle_input(&mut self, line: Option<String>) -> anyhow::Result<()> {
         match line {
             Some(line) => {
                 handle_input_line(
-                    self.broker,
-                    self.queue,
+                    self.input.broker,
+                    self.input.queue,
                     self.current.as_ref(),
                     &line,
-                    &mut self.deferred_switch,
+                    &mut self.requests.switch,
                 )
                 .await?;
             }
@@ -260,10 +305,10 @@ impl TurnDecisions<'_> {
     }
 
     async fn refresh(&mut self) -> anyhow::Result<()> {
-        let pending = self.broker.cards().await;
+        let pending = self.input.broker.cards().await;
         if !self.accepts_input() {
             for card in pending {
-                cancel_card(self.broker, &card).await?;
+                cancel_card(self.input.broker, &card).await?;
             }
             self.current = None;
             self.displayed = None;

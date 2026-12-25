@@ -1,0 +1,202 @@
+use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
+use acpc_e2e::bridge_host::{BridgedWork, FakeBridgeHost};
+use acpc_e2e::fake_acp_spec::{
+    FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript, Scenario, Step,
+    finish, text,
+};
+use acpc_e2e::interactive::InteractiveRun;
+use acpc_e2e::orchestration_support::read_jsonl;
+use serde_json::json;
+
+fn permission(id: &str, option: &str) -> Step {
+    Step::Permission(PermissionStep {
+        id: id.into(),
+        title: format!("Update {id}"),
+        command: Some(format!("update-notes {id}")),
+        expect_outcome: Some("selected".into()),
+        expect_option_id: Some(option.into()),
+        ..PermissionStep::default()
+    })
+}
+
+fn script(steps: Vec<Step>) -> PromptScript {
+    PromptScript {
+        expect_text: None,
+        ack: None,
+        steps,
+    }
+}
+
+fn mode(id: &str) -> FakeOptionSpec {
+    FakeOptionSpec {
+        value: id.into(),
+        name: id.into(),
+        description: None,
+        group: None,
+    }
+}
+
+fn scenario(world: &AcpcWorld, prompts: Vec<PromptScript>) -> Scenario {
+    let mut scenario = standard_scenario(world, FakeVersion::V2);
+    scenario.validate_prompt_shape = false;
+    scenario.prompt_at_most_once = false;
+    scenario.records_file = Some(world.path("records.jsonl").display().to_string());
+    scenario.record_config_options = true;
+    scenario.controls.models = ["alpha", "beta"]
+        .map(|id| FakeModelSpec {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+        })
+        .into();
+    scenario.controls.current_model = "alpha".into();
+    scenario.controls.modes = vec![mode("ask"), mode("bypassPermissions")];
+    scenario.controls.current_mode = "ask".into();
+    scenario.prompts = prompts;
+    scenario
+}
+
+async fn bridged_plain_session(
+    world: &AcpcWorld,
+    prompts: Vec<PromptScript>,
+) -> anyhow::Result<(InteractiveRun, BridgedWork)> {
+    world.seed_fake_harness("bridged", &scenario(world, prompts));
+    let host = FakeBridgeHost::bind().await?;
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--harness", "bridged"])
+        .args(["--bridge-host", &host.origin])
+        .args(["--bridge-token", "plain-turn-token"]);
+    let run = InteractiveRun::spawn(command)?;
+    let work = host.register_work().await?;
+    assert_eq!(work.authorization, "Bearer plain-turn-token");
+    Ok((run, work))
+}
+
+#[tokio::test]
+async fn the_web_can_answer_and_steer_a_running_plain_turn() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    std::fs::write(world.workspace.join("notes.md"), "notes")?;
+    let (mut run, mut work) = bridged_plain_session(
+        &world,
+        vec![
+            script(vec![
+                permission("first", "once"),
+                permission("second", "once"),
+                text("first answer"),
+                finish(),
+            ]),
+            script(vec![
+                permission("third", "once"),
+                text("second answer"),
+                finish(),
+            ]),
+        ],
+    )
+    .await?;
+    run.write_line("hello").await?;
+    let asked = work.wait_event("permission_requested").await?;
+
+    let files = work
+        .request(json!({"type":"search_files","q":"notes","limit":5}))
+        .await?;
+    assert_eq!(files["ok"], true, "{files}");
+    for refused in [
+        json!({"type":"set_model","model_id":"beta"}),
+        json!({"type":"set_thought_level","thought_level":"high"}),
+        json!({"type":"switch_harness","harness":"other"}),
+    ] {
+        let reply = work.request(refused.clone()).await?;
+        assert_eq!(reply["ok"], false, "{refused}: {reply}");
+        assert_eq!(
+            reply["payload"]["error"], "wait until the current turn ends",
+            "{refused}"
+        );
+    }
+    let queued = work
+        .request(json!({"type":"submit_prompt","text":"and then"}))
+        .await?;
+    assert_eq!(queued["ok"], true, "{queued}");
+
+    let approved = work
+        .request(json!({
+            "type":"resolve_permission",
+            "decision_id":asked["card"]["decision_id"],
+            "decision":"approve",
+        }))
+        .await?;
+    assert_eq!(approved["payload"]["status"], "resolved", "{approved}");
+    let asked = work.wait_event("permission_requested").await?;
+    let bypass = work
+        .request(json!({"type":"set_mode","mode_id":"bypassPermissions"}))
+        .await?;
+    assert_eq!(
+        bypass["payload"]["mode_id"], "bypassPermissions",
+        "{bypass}"
+    );
+    work.request(json!({
+        "type":"resolve_permission",
+        "decision_id":asked["card"]["decision_id"],
+        "decision":"approve",
+    }))
+    .await?;
+
+    run.wait_stdout_text("second answer", 10).await?;
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    assert_eq!(
+        run.stderr_count("Approval: Update third"),
+        0,
+        "the mode chosen on the web did not reach the next turn: {}",
+        run.stderr_text()
+    );
+    let modes: Vec<_> = read_jsonl(&world.path("records.jsonl"))
+        .into_iter()
+        .filter(|row| row["config"] == "mode")
+        .map(|row| row["value"].clone())
+        .collect();
+    assert_eq!(modes, [json!("bypassPermissions")]);
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_web_can_cancel_a_plain_turn_that_waits_for_an_approval() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let waiting = Step::Permission(PermissionStep {
+        id: "waiting".into(),
+        title: "Update waiting".into(),
+        command: Some("update-notes waiting".into()),
+        expect_outcome: Some("cancelled".into()),
+        ..PermissionStep::default()
+    });
+    let (mut run, mut work) = bridged_plain_session(
+        &world,
+        vec![
+            script(vec![
+                waiting,
+                Step::Finish {
+                    stop_reason: Some("cancelled".into()),
+                },
+            ]),
+            script(vec![text("still here"), finish()]),
+        ],
+    )
+    .await?;
+    run.write_line("hello").await?;
+    let started = work.wait_event("prompt_submitted").await?;
+    work.wait_event("permission_requested").await?;
+    let cancelled = work
+        .request(json!({"type":"cancel_turn","turn_id":started["turn_id"]}))
+        .await?;
+    assert_eq!(cancelled["payload"]["requested"], true, "{cancelled}");
+    work.wait_event("prompt_cancelled").await?;
+    work.request(json!({"type":"submit_prompt","text":"again"}))
+        .await?;
+    run.wait_stdout_text("still here", 10).await?;
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    world.assert_clean_fixture();
+    Ok(())
+}
