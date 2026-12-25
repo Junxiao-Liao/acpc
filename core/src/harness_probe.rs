@@ -10,14 +10,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
+use crate::native_delegation::start_harness;
 use crate::peer::{Peer, reject_agent_request};
 use crate::registry::Harness;
 use crate::strings::harness_probe::{
-    AUTO_PROBE_FAILED, INITIALIZE_TIMED_OUT, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED,
-    MODELS_UNAVAILABLE, SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES,
-    SUMMARY_MODEL_COUNT, SUMMARY_PROTOCOL,
+    AUTO_PROBE_FAILED, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED, MODELS_UNAVAILABLE,
+    SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES, SUMMARY_MODEL_COUNT,
+    SUMMARY_PROTOCOL,
 };
-use crate::transport::connect;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
 const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -132,24 +132,7 @@ pub async fn probe_harness_for_model(
     local_cwd: &Path,
     model_id: Option<&str>,
 ) -> anyhow::Result<HarnessProbeResult> {
-    let transport = connect(harness, local_cwd).await?;
-    let mut peer = Peer::new(transport);
-    let response = match timeout(
-        PROBE_TIMEOUT,
-        peer.call("initialize", negotiation::initialize(true)),
-    )
-    .await
-    {
-        Ok(Ok(response)) => response,
-        Ok(Err(error)) => {
-            peer.shutdown().await;
-            return Err(error);
-        }
-        Err(_) => {
-            peer.shutdown().await;
-            bail!(t!(INITIALIZE_TIMED_OUT).to_string());
-        }
-    };
+    let (mut peer, response) = start_harness(harness, local_cwd, true, PROBE_TIMEOUT).await?;
 
     let negotiated = match negotiation::negotiate(&response) {
         Ok(negotiated) => negotiated,

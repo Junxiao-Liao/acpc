@@ -1,0 +1,1 @@
+Do not use built-in subagent, task-agent, agent-team, swarm or workflow tools in this session. If acpc gave you its own way to delegate, use only that one; otherwise do the work yourself.

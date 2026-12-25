@@ -69,6 +69,7 @@ pub struct Session {
     pub(crate) controls: SessionControls,
     pub(crate) delegation: Option<SessionDelegation>,
     pub(crate) approval_policy: Option<String>,
+    first_prompt_note: Option<&'static str>,
 }
 
 impl Session {
@@ -82,7 +83,13 @@ impl Session {
             controls: SessionControls::default(),
             delegation: None,
             approval_policy: None,
+            first_prompt_note: None,
         }
+    }
+
+    pub(crate) fn with_first_prompt_note(mut self, note: Option<&'static str>) -> Self {
+        self.first_prompt_note = note;
+        self
     }
 
     pub(crate) fn with_controls(mut self, response: &Value) -> Self {

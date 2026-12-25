@@ -1,0 +1,92 @@
+[[switch]]
+packages = [
+    "@agentclientprotocol/claude-agent-acp",
+    "@zed-industries/claude-agent-acp",
+    "@zed-industries/claude-code-acp",
+]
+executables = ["claude-agent-acp", "claude-code-acp"]
+also_instruct = true
+session_meta = { claudeCode = { options = { disallowedTools = ["Agent", "Task", "Workflow"] } } }
+env = { CLAUDE_CODE_DISABLE_WORKFLOWS = "1" }
+
+[[switch]]
+packages = ["@agentclientprotocol/codex-acp"]
+[switch.env_json.CODEX_CONFIG]
+agents = { enabled = false }
+features = { multi_agent = false, multi_agent_v2 = false }
+
+[[switch]]
+packages = ["@zed-industries/codex-acp"]
+arguments = [
+    "-c",
+    "features.multi_agent=false",
+    "-c",
+    "features.multi_agent_v2=false",
+    "-c",
+    "features.enable_fanout=false",
+]
+
+[[switch]]
+executables = ["codex-acp"]
+also_instruct = true
+[switch.env_json.CODEX_CONFIG]
+agents = { enabled = false }
+features = { multi_agent = false, multi_agent_v2 = false }
+
+[[switch]]
+packages = ["@google/gemini-cli"]
+executables = ["gemini"]
+conflicting_arguments = ["--admin-policy"]
+arguments = ["--admin-policy", "{file}"]
+[switch.file]
+name = "no-native-delegation.toml"
+content = """
+[[rule]]
+toolName = "invoke_agent"
+decision = "deny"
+priority = 999
+"""
+
+[[switch]]
+packages = ["opencode-ai"]
+executables = ["opencode"]
+[switch.env_json.OPENCODE_CONFIG_CONTENT]
+permission = { task = "deny" }
+
+[[switch]]
+packages = ["@github/copilot"]
+executables = ["copilot"]
+also_instruct = true
+[switch.argument_lists]
+"--excluded-tools" = ["task", "read_agent", "write_agent", "list_agents"]
+
+[[switch]]
+packages = ["@qwen-code/qwen-code"]
+executables = ["qwen"]
+env = { QWEN_CODE_DISABLE_WORKFLOWS = "1" }
+[switch.argument_lists]
+"--exclude-tools" = ["agent", "workflow", "team_create"]
+
+[[switch]]
+packages = ["@moonshot-ai/kimi-code"]
+executables = ["kimi"]
+also_instruct = true
+env = { KIMI_CODE_SWARM = "0", KIMI_CODE_EXPERIMENTAL_TOWER = "0" }
+[switch.env_lists]
+KIMI_CODE_TOOLS_DISABLED = ["Agent", "AgentSwarm"]
+
+[[switch]]
+packages = ["@xai-official/grok"]
+executables = ["grok"]
+env = { GROK_SUBAGENTS = "0", GROK_WORKFLOWS = "0" }
+
+[[switch]]
+executables = ["devin"]
+conflicting_arguments = ["--config", "--process-model"]
+leading_arguments = ["--config", "{file}"]
+arguments = ["--process-model", "in-process"]
+[switch.file]
+name = "config.json"
+[switch.file.copy_of]
+path = "devin/config.json"
+set = { subagents_enabled = false }

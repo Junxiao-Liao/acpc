@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use crate::NativeConnection;
 use crate::orchestration::answer::redact_text;
 use crate::orchestration::control::{
     SessionDelegation, SubagentControl, configure_session_delegation,
@@ -7,7 +8,6 @@ use crate::orchestration::control::{
 use crate::orchestration::ipc_shim::inject_harness_env;
 use crate::orchestration::policy::OrchestrationTier;
 use crate::registry::{ActiveOrchestration, Harness};
-use crate::{NativeConnection, Peer, connect};
 
 pub async fn open_delegated_connection(
     harness: &Harness,
@@ -43,8 +43,7 @@ async fn open_inner(
     stripped
         .env
         .remove(crate::orchestration::ipc_bridge::SOCKET_ENV);
-    let transport = connect(&stripped, local_cwd).await?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), forms).await?;
+    let connection = NativeConnection::launch(&stripped, local_cwd, forms).await?;
     let delegation = match configure_session_delegation(
         control.clone(),
         connection.capabilities(),
@@ -70,8 +69,7 @@ async fn open_inner(
         control.token(),
         control.shim().as_ref(),
     );
-    let transport = connect(&injected, local_cwd).await?;
-    let connection = NativeConnection::open_with_forms(Peer::new(transport), forms).await?;
+    let connection = NativeConnection::launch(&injected, local_cwd, forms).await?;
     Ok((connection, delegation))
 }
 

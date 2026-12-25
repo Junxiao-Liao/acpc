@@ -17,11 +17,9 @@ use crate::model_effort::{
 };
 use crate::native_connection::NativeConnection;
 use crate::orchestration::{OrchestrationTier, SessionDelegation, open_delegated_connection};
-use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
 use crate::tier_preferences::resolve_tier_model;
-use crate::transport::connect;
 
 #[derive(Clone, Copy)]
 pub struct SwitchContext<'a> {
@@ -135,11 +133,8 @@ async fn open_target_connection(
             Ok((connection, Some(delegation)))
         }
         None => {
-            let transport = connect(target, local_cwd).await?;
-            Ok((
-                NativeConnection::open_with_forms(Peer::new(transport), true).await?,
-                None,
-            ))
+            let connection = NativeConnection::launch(target, local_cwd, true).await?;
+            Ok((connection, None))
         }
     }
 }

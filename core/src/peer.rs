@@ -10,6 +10,7 @@ use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
 use crate::driver_error::{DriverError, enrich_driver_error};
+use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
     RPC_ERROR_DATA, STDERR_TAIL_LABEL, UNSERIALIZABLE_DATA,
@@ -31,6 +32,10 @@ impl Peer {
         }
     }
 
+    pub(crate) fn native_delegation(&self) -> &NativeDelegation {
+        &self.io.native_delegation
+    }
+
     pub fn stderr(&self) -> &StderrCapture {
         &self.io.stderr
     }
@@ -41,7 +46,7 @@ impl Peer {
         }
     }
 
-    fn enrich(&self, error: anyhow::Error) -> anyhow::Error {
+    pub(crate) fn enrich(&self, error: anyhow::Error) -> anyhow::Error {
         let tail = self.io.stderr.tail(crate::diagnostics::REPORT_TAIL_LINES);
         let rendered = format!("{error:#}");
         if tail.trim().is_empty() || rendered.contains(t!(STDERR_TAIL_LABEL).as_ref()) {

@@ -34,8 +34,7 @@ pub(crate) use update::self_update;
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::peer::Peer;
-use acpc_core::{ActiveOrchestration, NativeConnection, connect, default_data_dir};
+use acpc_core::{ActiveOrchestration, NativeConnection, default_data_dir};
 use anyhow::{anyhow, bail};
 use arguments::Arguments;
 use clap::Parser;
@@ -184,8 +183,7 @@ async fn list_native_sessions(
         .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
     let harness = registry.harness(harness_id)?;
     let wire_cwd = harness.wire_cwd(local_cwd)?.to_owned();
-    let transport = connect(harness, local_cwd).await?;
-    let mut connection = NativeConnection::open(Peer::new(transport)).await?;
+    let mut connection = NativeConnection::launch(harness, local_cwd, false).await?;
     let listed = connection.list_sessions(&wire_cwd).await;
     connection.shutdown().await;
     native_session::write_native_list(&listed?)

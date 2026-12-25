@@ -1,6 +1,6 @@
 use acpc_core::orchestration::{OrchestrationTier, open_delegated_connection};
 use acpc_core::{
-    Harness, LiveSession, NativeConnection, Peer, clear_placeholder_default_model, connect,
+    Harness, LiveSession, NativeConnection, clear_placeholder_default_model,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 use acpc_protocol::events::Event;
@@ -192,15 +192,9 @@ async fn open_target_session(
         )
         .await
         .map(|(connection, delegation)| (connection, Some(delegation))),
-        None => {
-            let open = async {
-                let transport = connect(&target.harness, &target.workspace).await?;
-                NativeConnection::open_with_forms(Peer::new(transport), true)
-                    .await
-                    .map(|connection| (connection, None))
-            };
-            open.await
-        }
+        None => NativeConnection::launch(&target.harness, &target.workspace, true)
+            .await
+            .map(|connection| (connection, None)),
     };
     let (connection, delegation) = opened.map_err(|error| {
         DetailedError::message(

@@ -21,6 +21,7 @@ pub struct Capabilities {
     pub mcp_stdio: bool,
     pub mid_turn_steer: bool,
     pub mid_turn_prompts: bool,
+    pub native_delegation_switch: bool,
 }
 
 impl Capabilities {
@@ -88,6 +89,7 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 mcp_stdio: optional_capability(mcp, "stdio"),
                 mid_turn_steer: meta_flag(object, "acpc/midTurnInput"),
                 mid_turn_prompts: meta_flag(object, "cognition.ai/midTurnPrompts"),
+                native_delegation_switch: meta_flag(object, "acpc/nativeDelegation"),
             },
         });
     }
@@ -122,6 +124,7 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
                 mcp_stdio: mcp.and_then(|value| value.get("stdio")) != Some(&Value::Bool(false)),
                 mid_turn_steer: meta_flag(object, "acpc/midTurnInput"),
                 mid_turn_prompts: meta_flag(object, "cognition.ai/midTurnPrompts"),
+                native_delegation_switch: meta_flag(object, "acpc/nativeDelegation"),
             },
         });
     }

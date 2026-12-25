@@ -5,8 +5,8 @@ use acpc_core::orchestration::{OrchestrationTier, SessionDelegation, open_delega
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::tier_preferences::resolve_tier_model;
 use acpc_core::{
-    Harness, NativeConnection, Peer, Session, SessionLease, apply_thought_level_if_available,
-    clear_placeholder_default_model, connect, record_session_model_effort_options,
+    Harness, NativeConnection, Session, SessionLease, apply_thought_level_if_available,
+    clear_placeholder_default_model, record_session_model_effort_options,
     restore_remembered_thought_level_for_tier, resume_logical_session,
 };
 use acpc_protocol::events::Event;
@@ -219,9 +219,8 @@ async fn open_lead_connection(
     target: &NewSessionTarget<'_>,
 ) -> anyhow::Result<(NativeConnection, Option<SessionDelegation>)> {
     let Some(active) = input.orchestration else {
-        let transport = connect(target.harness, &target.local_cwd).await?;
         let connection =
-            NativeConnection::open_with_forms(Peer::new(transport), input.forms).await?;
+            NativeConnection::launch(target.harness, &target.local_cwd, input.forms).await?;
         return Ok((connection, None));
     };
     let (connection, delegation) = open_delegated_connection(

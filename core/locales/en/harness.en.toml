@@ -27,7 +27,7 @@ _version = 1
 "harness_probe.summary_capabilities" = "(%{capabilities})"
 "harness_probe.summary_model_count" = "%{count} model(s)"
 "harness_probe.auto_probe_failed" = "'%{acp_command} acp' failed (%{acp_error}); '%{bare_command}' failed (%{bare_error})"
-"harness_probe.initialize_timed_out" = "ACP initialize handshake timed out after 12s"
+"harness_probe.initialize_timed_out" = "ACP initialize handshake timed out after %{seconds}s"
 "harness_probe.sessions_unsupported" = "agent responded to initialize but does not support sessions"
 "harness_probe.model_effort_probe_failed" = "model effort probe failed (%{error})"
 "harness_probe.models_unavailable" = "models unavailable (%{error})"
@@ -55,3 +55,8 @@ _version = 1
 "peer.rpc_error" = "agent returned error code %{code}: %{message}"
 "peer.rpc_error_data" = "%{base} (data: %{bounded}%{suffix})"
 "peer.unserializable_data" = "<unserializable>"
+
+"native_delegation.switch_not_applied" = "could not switch off the subagents of '%{command}', only asking for it: %{error}"
+"native_delegation.switch_refused" = "'%{command}' ended when started without its own subagents, starting it as configured: %{error}"
+"native_delegation.user_config_not_an_object" = "the user configuration is not a JSON object"
+"native_delegation.user_config_unreadable" = "the user configuration could not be read"

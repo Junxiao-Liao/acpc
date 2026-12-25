@@ -20,10 +20,24 @@ This is a monorepo of:
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
 - **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. The `Flexible` policy lets the lead also work directly; `Coordinator` denies it workspace edits so that it must delegate
+- **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
 - **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
+
+## Harness subagents
+
+How `acpc` switches them off depends on what the harness offers. The launch command is recognised by its executable or package name in [`core/src/native_delegation/switches.toml`](core/src/native_delegation/switches.toml), and values you configured yourself are kept and extended.
+
+| Harness | Switch | Confirmed by |
+| --- | --- | --- |
+| `lh` 0.7 and any harness that advertises `_meta["acpc/nativeDelegation"]` | `_meta: {"acpc/nativeDelegation": false}` on every new, loaded or resumed session | automated tests |
+| Devin | a private copy of your `config.json` with `subagents_enabled: false`, removed when the harness stops | live session |
+| Claude | session `_meta` with disallowed tools, and an environment variable for workflows | the CLI's own switches; the adapter only by its source |
+| Codex, Gemini, OpenCode, Copilot, Qwen Code, Kimi Code, Grok Build | environment variable, argument or policy file | vendor documentation or source |
+
+Every other harness, for example Cursor, Amp, Antigravity, Goose, Cline or Factory Droid, has no confirmed switch and is only told not to use such tools. The same request is added where a switch may leave a gap, as with Claude skills that run in a subagent. It goes into the system prompt when the harness supports one and otherwise along with the first prompt, and it never appears in your history. A harness that ends at once when started with the switch is started again without it.
 
 ## Install
 

@@ -6,11 +6,9 @@ use rust_i18n::t;
 use crate::local_events::StoredBinding;
 use crate::native_connection::NativeConnection;
 use crate::orchestration::{OrchestrationTier, open_delegated_connection};
-use crate::peer::Peer;
 use crate::registry::{ActiveOrchestration, Harness};
 use crate::session::Session;
 use crate::strings::logical_resume::WORKSPACE_BINDING_MISMATCH;
-use crate::transport::connect;
 
 pub async fn resume_logical_session(
     harness: &Harness,
@@ -36,11 +34,8 @@ pub async fn resume_logical_session(
             (connection, Some(delegation))
         }
         None => {
-            let transport = connect(harness, local_cwd).await?;
-            (
-                NativeConnection::open_with_forms(Peer::new(transport), forms).await?,
-                None,
-            )
+            let connection = NativeConnection::launch(harness, local_cwd, forms).await?;
+            (connection, None)
         }
     };
 

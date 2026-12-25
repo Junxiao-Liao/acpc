@@ -301,6 +301,7 @@ async fn write_frames(
 }
 
 pub async fn run(scenario: Scenario) {
+    exit_on_refused_argument(&scenario);
     for step in scenario.startup.clone() {
         run_startup_step(step).await;
     }
@@ -436,7 +437,37 @@ fn check_environment(shared: &Shared) {
             }),
         );
     }
+    if let Some(names) = &shared.scenario.record_launch_env {
+        shared.record("launch", &launch_record(names));
+    }
     if let Some(path) = shared.scenario.pid_file.as_deref() {
         let _ = std::fs::write(path, std::process::id().to_string());
+    }
+}
+
+fn launch_record(environment_names: &[String]) -> Value {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env: serde_json::Map<String, Value> = environment_names
+        .iter()
+        .map(|name| (name.clone(), json!(std::env::var(name).ok())))
+        .collect();
+    let files: serde_json::Map<String, Value> = args
+        .iter()
+        .filter_map(|path| Some((path.clone(), json!(std::fs::read_to_string(path).ok()?))))
+        .collect();
+    json!({"args": args, "env": env, "files": files})
+}
+
+#[expect(
+    clippy::exit,
+    reason = "a harness that does not know an option ends before it answers"
+)]
+fn exit_on_refused_argument(scenario: &Scenario) {
+    let Some(refused) = scenario.refuse_argument.as_deref() else {
+        return;
+    };
+    if std::env::args().any(|argument| argument.starts_with(refused)) {
+        write_stderr_line(&format!("error: unknown option '{refused}'"));
+        std::process::exit(2);
     }
 }

@@ -8,6 +8,8 @@ pub(crate) const MIDDLE_COORDINATOR: &str =
 pub(crate) const MIDDLE_FLEXIBLE: &str =
     include_str!("../../prompts/delegation/middle_flexible.md");
 pub(crate) const WORKER: &str = include_str!("../../prompts/delegation/worker.md");
+pub(crate) const NO_NATIVE_DELEGATION: &str =
+    include_str!("../../prompts/delegation/no_native_delegation.md");
 pub(crate) const CHANNEL_MCP: &str = include_str!("../../prompts/delegation/channel_mcp.md");
 pub(crate) const CHANNEL_IPC: &str = include_str!("../../prompts/delegation/channel_ipc.md");
 pub(crate) const CHANNEL_FALLBACK: &str =
