@@ -39,7 +39,9 @@ export function approvalConversation(sessionId: string, decisionId: string): Sam
         description: 'Copies the new release to the build server and starts it',
       },
     }),
-    permissionRequested(decisionId, LONG_COMMAND.slice(0, CARD_TITLE_LENGTH)),
+    permissionRequested(decisionId, LONG_COMMAND.slice(0, CARD_TITLE_LENGTH), {
+      can_always_this_session: false,
+    }),
   ])
 }
 
