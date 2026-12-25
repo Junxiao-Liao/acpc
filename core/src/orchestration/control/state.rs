@@ -33,10 +33,15 @@ pub(crate) struct AssignmentLaunch {
     pub model_id: Option<String>,
     pub effort: Option<String>,
     pub tier: Tier,
-    pub candidate: Option<String>,
+    pub candidate: String,
+    pub several_candidates: bool,
 }
 
 impl AssignmentLaunch {
+    pub(crate) fn shown_candidate(&self) -> Option<String> {
+        self.several_candidates.then(|| self.candidate.clone())
+    }
+
     pub(crate) fn counted_agent(&self) -> CountedAgent {
         CountedAgent {
             harness_id: self.harness_id.clone(),

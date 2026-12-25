@@ -3,7 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -50,6 +50,8 @@ async fn assert_assignment_schema(world: &AcpcWorld) -> anyhow::Result<()> {
         "created_at_ms",
         "updated_at_ms",
         "ended_at_ms",
+        "candidate",
+        "elapsed_ms",
     ] {
         assert!(
             columns.iter().any(|candidate| candidate == column),
@@ -123,6 +125,41 @@ async fn legacy_database_backfills_columns_without_data_loss() -> anyhow::Result
     let output = world.run(&["harness", "list"], 15).await;
     assert!(output.success(), "{}", output.stderr);
     assert_legacy_preserved(&world).await
+}
+
+#[tokio::test]
+async fn version_6_assignments_are_kept() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let session = Uuid::new_v4();
+    let workspace = world.workspace.to_str().expect("UTF-8 workspace");
+    db::open_store(&world.data_dir)
+        .await?
+        .create(session, workspace)
+        .await?;
+    db::connect(&world.data_dir)
+        .await?
+        .execute_batch(&format!(
+            "ALTER TABLE subagent_assignments DROP COLUMN candidate;
+             ALTER TABLE subagent_assignments DROP COLUMN elapsed_ms;
+             INSERT INTO subagent_assignments (
+                 handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id,
+                 model_id, task_text, attempt, status, created_at_ms, updated_at_ms, ended_at_ms
+             ) VALUES (
+                 'old-handle', '{session}', '{session}', 'worker', 'helper', 1, 'worker',
+                 'large', 'hard work', 1, 'failed', 1000, 5000, 5000
+             );
+             PRAGMA user_version = 6;"
+        ))
+        .await?;
+    let output = world.run(&["harness", "list"], 15).await;
+    assert!(output.success(), "{}", output.stderr);
+    assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
+    assert_assignment_schema(&world).await?;
+    let kept = "SELECT COUNT(*) FROM subagent_assignments WHERE handle = 'old-handle' \
+                AND model_id = 'large' AND status = 'failed' AND ended_at_ms = 5000 \
+                AND candidate IS NULL AND elapsed_ms IS NULL";
+    assert_eq!(db::scalar_count(&world.data_dir, kept).await?, 1);
+    Ok(())
 }
 
 #[tokio::test]

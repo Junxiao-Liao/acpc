@@ -122,7 +122,7 @@ async fn version_5_tiers_become_one_candidate_each() -> anyhow::Result<()> {
     assert!(profiles[0].middle_candidates.is_empty());
     drop(store);
 
-    assert_eq!(db::user_version(&world.data_dir).await?, 6);
+    assert_eq!(db::user_version(&world.data_dir).await?, 7);
     for table in ["local_settings", "fusion_profiles"] {
         let columns = db::table_columns(&world.data_dir, table).await?;
         assert!(

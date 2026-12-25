@@ -22,6 +22,7 @@ pub(crate) struct SubagentAssignmentRecord {
     pub harness_id: String,
     pub model_id: Option<String>,
     pub effort: Option<String>,
+    pub candidate: Option<String>,
     pub native_session_id: Option<String>,
     pub task_text: String,
     pub attempt: u64,
@@ -32,9 +33,27 @@ pub(crate) struct SubagentAssignmentRecord {
     pub created_at_ms: i64,
     pub updated_at_ms: i64,
     pub ended_at_ms: Option<i64>,
+    pub elapsed_ms: Option<i64>,
+}
+
+pub(crate) struct AssignmentEnding<'a> {
+    pub status: &'a str,
+    pub failure_class: Option<&'a str>,
+    pub last_summary: &'a str,
+    pub outcome_consumed: bool,
+    pub elapsed_ms: u64,
 }
 
 impl SubagentAssignmentRecord {
+    pub(crate) fn working_time_ms(&self) -> u64 {
+        let stored = self.elapsed_ms.unwrap_or_else(|| {
+            self.ended_at_ms
+                .unwrap_or(self.updated_at_ms)
+                .saturating_sub(self.created_at_ms)
+        });
+        u64::try_from(stored).unwrap_or(0)
+    }
+
     pub(crate) fn terminal(&self) -> bool {
         matches!(
             self.status.as_str(),
@@ -158,15 +177,14 @@ impl LocalEventStore {
     pub(crate) async fn finish_subagent_assignment(
         &self,
         handle: &str,
-        status: &str,
-        failure_class: Option<&str>,
-        last_summary: Option<&str>,
-        outcome_consumed: bool,
+        ending: AssignmentEnding<'_>,
     ) -> anyhow::Result<bool> {
         let handle = handle.to_owned();
-        let status = status.to_owned();
-        let failure_class = failure_class.map(str::to_owned);
-        let last_summary = last_summary.map(str::to_owned);
+        let status = ending.status.to_owned();
+        let failure_class = ending.failure_class.map(str::to_owned);
+        let last_summary = ending.last_summary.to_owned();
+        let outcome_consumed = ending.outcome_consumed;
+        let elapsed_ms = i64::try_from(ending.elapsed_ms).unwrap_or(i64::MAX);
         self.write_exclusively(async move |mut db| {
             let mut transaction = immediate_transaction(&mut db).await?;
             let Some(mut record) = assignment_by_handle(&mut transaction, &handle).await? else {
@@ -176,10 +194,11 @@ impl LocalEventStore {
             let timestamp = now_ms()?;
             record.status = status;
             record.failure_class = failure_class;
-            record.last_summary = last_summary;
+            record.last_summary = Some(last_summary);
             record.outcome_consumed = outcome_consumed;
             record.updated_at_ms = timestamp;
             record.ended_at_ms = Some(timestamp);
+            record.elapsed_ms = Some(elapsed_ms);
             upsert_assignment_record(&mut transaction, &record).await?;
             transaction.commit().await?;
             Ok(true)
@@ -273,6 +292,7 @@ pub(crate) async fn orphan_running_assignments_tx(
         record.failure_class = Some(SubagentFailureClass::TransientCrash.as_str().to_owned());
         record.last_summary = Some(summary(&record));
         record.outcome_consumed = false;
+        record.elapsed_ms = Some(record.updated_at_ms.saturating_sub(record.created_at_ms));
         record.updated_at_ms = timestamp;
         record.ended_at_ms = Some(timestamp);
         upsert_assignment_record(&mut *executor, &record).await?;
@@ -305,6 +325,7 @@ pub(crate) async fn upsert_assignment_record(
         .harness_id(record.harness_id.clone())
         .model_id(record.model_id.clone())
         .effort(record.effort.clone())
+        .candidate(record.candidate.clone())
         .native_session_id(record.native_session_id.clone())
         .task_text(record.task_text.clone())
         .attempt(i64::try_from(record.attempt).unwrap_or(i64::MAX))
@@ -315,6 +336,7 @@ pub(crate) async fn upsert_assignment_record(
         .created_at_ms(record.created_at_ms)
         .updated_at_ms(record.updated_at_ms)
         .ended_at_ms(record.ended_at_ms)
+        .elapsed_ms(record.elapsed_ms)
         .exec(executor)
         .await?;
     Ok(())
@@ -331,6 +353,7 @@ pub(crate) fn record_from_row(row: orm::SubagentAssignmentRow) -> SubagentAssign
         harness_id: row.harness_id,
         model_id: row.model_id,
         effort: row.effort,
+        candidate: row.candidate,
         native_session_id: row.native_session_id,
         task_text: row.task_text,
         attempt: u64::try_from(row.attempt).unwrap_or(1).max(1),
@@ -341,5 +364,6 @@ pub(crate) fn record_from_row(row: orm::SubagentAssignmentRow) -> SubagentAssign
         created_at_ms: row.created_at_ms,
         updated_at_ms: row.updated_at_ms,
         ended_at_ms: row.ended_at_ms,
+        elapsed_ms: row.elapsed_ms,
     }
 }

@@ -266,12 +266,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             ));
         }
     }
-    if let Some(Value::Array(configs)) = servers.clone() {
-        *shared
-            .mcp_servers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
-    }
+    keep_offered_servers(shared, servers);
     if shared.scenario.record_session_params {
         shared.record("session_new", &session_params_record(params));
     }
@@ -390,6 +385,15 @@ async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: &V
     }
 }
 
+fn keep_offered_servers(shared: &Shared, servers: Option<Value>) {
+    if let Some(Value::Array(configs)) = servers {
+        *shared
+            .mcp_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
+    }
+}
+
 fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method: &str) {
     let Some(script) = shared.scenario.attach.clone() else {
         shared.violation("native attach reached a normal fixture");
@@ -451,6 +455,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
             ));
         }
     }
+    keep_offered_servers(shared, servers);
     if let Some(session) = params.get("sessionId").and_then(Value::as_str) {
         *shared
             .active_session

@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    ExtractPromptStep, FakeVersion, PromptScript, Scenario, Step, finish, text,
+    AttachScript, ExtractPromptStep, FakeVersion, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
@@ -8,8 +10,9 @@ use acpc_e2e::orchestration_support::{
 use serde_json::{Value, json};
 
 use super::support::{
-    FINAL, LARGE, SMALL, StartedAssignment, candidate, delegate, join_and_finish, offered_workers,
-    row, run_lead, save_candidates, script, seed_offered_workers, started, started_assignments,
+    FINAL, LARGE, OTHER, SMALL, StartedAssignment, candidate, delegate, join_and_finish, limit,
+    offered_workers, refused_delegate, row, run_lead, save_candidates, save_limits, script,
+    seed_offered_workers, started, started_assignments,
 };
 
 fn crash_until_open(gate: &str) -> PromptScript {
@@ -87,17 +90,20 @@ async fn a_crashed_worker_can_be_resumed_on_another_candidate() -> anyhow::Resul
     Ok(())
 }
 
-fn middle_that_crashes_after_its_worker_reported(world: &AcpcWorld, done: &str) -> Scenario {
+fn middle_that_crashes_after_its_workers_reported(world: &AcpcWorld, done: &str) -> Scenario {
     let (mut middle, _, _) = orchestration_scenario(world, "middle", FakeVersion::V1, true);
     middle.prompts_by_task = [(
         "split the work".to_owned(),
         vec![script(vec![
             delegate(
-                json!({"label":"helper","task":"hard work","candidate":LARGE}),
+                json!({"tasks":[
+                    {"label":"first","task":"slow work","candidate":LARGE},
+                    {"label":"helper","task":"hard work","candidate":LARGE},
+                ]}),
                 "delegated",
             ),
             Step::WaitFile {
-                path: done.to_owned(),
+                path: format!("{done}-hard work"),
                 timeout_ms: Some(10_000),
             },
             Step::Delay { ms: 500 },
@@ -110,9 +116,10 @@ fn middle_that_crashes_after_its_worker_reported(world: &AcpcWorld, done: &str) 
 }
 
 #[tokio::test]
-async fn a_resumed_middle_agent_learns_which_candidate_did_the_work() -> anyhow::Result<()> {
+async fn a_resumed_middle_agent_learns_who_did_the_work_and_how_long_it_took() -> anyhow::Result<()>
+{
     let world = AcpcWorld::new();
-    let done = world.path("worker-done").display().to_string();
+    let done = world.path("done").display().to_string();
     let (mut lead, lead_log, _) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
     lead.prompts = vec![
         script(vec![
@@ -132,15 +139,16 @@ async fn a_resumed_middle_agent_learns_which_candidate_did_the_work() -> anyhow:
         ]),
         join_and_finish(),
     ];
-    let middle = middle_that_crashes_after_its_worker_reported(&world, &done);
+    let middle = middle_that_crashes_after_its_workers_reported(&world, &done);
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("middle", &middle, false);
     seed_offered_workers(
         &world,
         &script(vec![
+            Step::Delay { ms: 1_500 },
             text("the work is done"),
             Step::WriteFile {
-                path: done,
+                path: format!("{done}-{{{{task}}}}"),
                 content: "done".into(),
             },
             finish(),
@@ -152,12 +160,139 @@ async fn a_resumed_middle_agent_learns_which_candidate_did_the_work() -> anyhow:
         offered_workers(),
     )
     .await?;
+    save_limits(&world, vec![limit("worker", None, 1)]).await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
     assert_logs_clean(&[lead_log]);
     let rows = read_jsonl(&role_paths(&world, "middle").1);
+    let outcomes = row(&rows, "join")["outcomes"]
+        .as_array()
+        .expect("outcomes")
+        .clone();
+    let working_time = |label: &str| {
+        let outcome = outcomes
+            .iter()
+            .find(|outcome| outcome["label"] == label)
+            .expect("outcome");
+        assert_eq!(outcome["candidate"], LARGE, "{outcome}");
+        outcome["elapsed_ms"].as_u64().unwrap_or_default()
+    };
+    let (first, queued) = (working_time("first"), working_time("helper"));
+    assert!(first >= 1_500 && queued >= 1_500, "{outcomes:?}");
+    assert!(
+        queued < first + 1_500,
+        "the time in the queue counts as working time: {outcomes:?}"
+    );
+    Ok(())
+}
+
+fn resumable_lead(world: &AcpcWorld, prompts: Vec<PromptScript>) -> (PathBuf, PathBuf) {
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(world, "lead", FakeVersion::V1, true);
+    lead.capabilities.load = true;
+    lead.attach = Some(AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    });
+    lead.prompts = prompts;
+    world.seed_fake_harness_as("lead", &lead, true);
+    (lead_log, lead_records)
+}
+
+async fn crashed_large_worker(world: &AcpcWorld, gate: &str) -> anyhow::Result<(String, String)> {
+    let start = delegate(
+        json!({"label":"helper","task":"hard work","candidate":LARGE}),
+        "first",
+    );
+    let (_, lead_records) = resumable_lead(
+        world,
+        vec![script(vec![start, finish()]), join_and_finish()],
+    );
+    seed_offered_workers(world, &crash_until_open(gate));
+    save_candidates(world, Vec::new(), offered_workers()).await?;
+    let crashed = run_lead(world).await;
+    let session = crashed.session_id().expect("session");
+    let handle = row(&read_jsonl(&lead_records), "join")["outcomes"][0]["handle"]
+        .as_str()
+        .expect("handle")
+        .to_owned();
+    std::fs::write(gate, "open")?;
+    Ok((session, handle))
+}
+
+async fn resume_with(
+    world: &AcpcWorld,
+    session: &str,
+    steps: Vec<Step>,
+) -> anyhow::Result<Vec<Value>> {
+    let (lead_log, lead_records) = resumable_lead(world, vec![script(steps), join_and_finish()]);
+    std::fs::write(&lead_records, "")?;
+    let resumed = world
+        .run(&["--resume", session, "--prompt", "go on"], 30)
+        .await;
+    assert!(resumed.success(), "{}", resumed.stderr);
+    assert_logs_clean(&[lead_log]);
+    Ok(read_jsonl(&lead_records))
+}
+
+#[tokio::test]
+async fn a_worker_never_silently_resumes_on_a_candidate_that_did_not_run_it() -> anyhow::Result<()>
+{
+    let world = AcpcWorld::new();
+    let gate = world.path("gate").display().to_string();
+    let (session, handle) = crashed_large_worker(&world, &gate).await?;
+    save_candidates(
+        &world,
+        Vec::new(),
+        vec![candidate("worker", None, 5), candidate("other", None, 5)],
+    )
+    .await?;
+    let resume = json!({"resume_handle":handle});
+    let resume_on_other = json!({"resume_handle":handle,"candidate":OTHER});
+    let rows = resume_with(
+        &world,
+        &session,
+        vec![
+            refused_delegate(resume, "refused"),
+            delegate(resume_on_other, "resumed"),
+            finish(),
+        ],
+    )
+    .await?;
+    let refusal = row(&rows, "refused")["text"].as_str().unwrap_or_default();
+    assert!(
+        refusal.contains("can no longer be chosen")
+            && refusal.contains("- worker (intelligence 5)"),
+        "{refusal}"
+    );
+    assert_eq!(row(&rows, "join")["outcomes"][0]["status"], "done");
+    assert_eq!(
+        started_assignments(&world).await?,
+        [started("helper", "other", None, 2)]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_worker_stored_without_its_candidate_resumes_where_it_ran() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let gate = world.path("gate").display().to_string();
+    let (session, handle) = crashed_large_worker(&world, &gate).await?;
+    acpc_e2e::db_fixtures::connect(&world.data_dir)
+        .await?
+        .execute("UPDATE subagent_assignments SET candidate = NULL", ())
+        .await?;
+    let rows = resume_with(
+        &world,
+        &session,
+        vec![
+            delegate(json!({"resume_handle":handle}), "resumed"),
+            finish(),
+        ],
+    )
+    .await?;
     let outcome = &row(&rows, "join")["outcomes"][0];
-    assert_eq!(outcome["label"], "helper", "{outcome}");
+    assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["candidate"], LARGE, "{outcome}");
     Ok(())
 }

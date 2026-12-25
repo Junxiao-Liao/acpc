@@ -4,7 +4,7 @@ mod tier_candidates;
 
 use tier_candidates::MIGRATE_V5_TO_V6;
 
-pub(crate) const SCHEMA_VERSION: i64 = 6;
+pub(crate) const SCHEMA_VERSION: i64 = 7;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -430,6 +430,26 @@ const MIGRATE_V4_TO_V5: MigrationStep = MigrationStep {
     backfills: V5_BACKFILLS,
 };
 
+const V7_LEGACY_COLUMNS: &[LegacyColumn] = &[
+    LegacyColumn {
+        table: "subagent_assignments",
+        column: "candidate",
+        alteration: "ALTER TABLE subagent_assignments ADD COLUMN candidate TEXT",
+    },
+    LegacyColumn {
+        table: "subagent_assignments",
+        column: "elapsed_ms",
+        alteration: "ALTER TABLE subagent_assignments ADD COLUMN elapsed_ms INTEGER",
+    },
+];
+
+const MIGRATE_V6_TO_V7: MigrationStep = MigrationStep {
+    from_version: 6,
+    ddl: &[],
+    legacy_columns: V7_LEGACY_COLUMNS,
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "acpc.db",
@@ -440,5 +460,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V3_TO_V4,
         MIGRATE_V4_TO_V5,
         MIGRATE_V5_TO_V6,
+        MIGRATE_V6_TO_V7,
     ],
 };
