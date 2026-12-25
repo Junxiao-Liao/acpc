@@ -111,7 +111,8 @@ export function useWorkspaceShell(route: Route) {
 
   return {
     identity,
-    routed,
+    routed: routed.shown,
+    missingConversation: routed.setMissing,
     catalog,
     works,
     pending,

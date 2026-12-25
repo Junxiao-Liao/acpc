@@ -32,17 +32,23 @@ function MissingPage({ title, back, route }: { title: string; back: string; rout
   )
 }
 
-function RoutedConversation({ workspace }: { workspace: WorkspaceShell }) {
+const NEW_CHAT = { back: STRINGS.frame.newChat, route: { page: 'new' } } as const
+
+const missingConversation = ({ page }: Route) =>
+  page === 'session'
+    ? {
+        title: STRINGS.sessions.missing,
+        back: STRINGS.sessions.allSessions,
+        route: { page: 'sessions' } as const,
+      }
+    : page === 'temporary'
+      ? { title: STRINGS.chat.conversation.secretChatClosed, ...NEW_CHAT }
+      : { title: STRINGS.chat.conversation.missing, ...NEW_CHAT }
+
+function RoutedConversation({ route, workspace }: { route: Route; workspace: WorkspaceShell }) {
   const { routed, attention } = workspace
   if (routed.state === 'none') return <StartingTemporaryChat />
-  if (routed.state === 'missing')
-    return (
-      <MissingPage
-        title={STRINGS.sessions.missing}
-        back={STRINGS.sessions.allSessions}
-        route={{ page: 'sessions' }}
-      />
-    )
+  if (routed.state === 'missing') return <MissingPage {...missingConversation(route)} />
   if (routed.state !== 'open') return <Page title="">{null}</Page>
   const { conversation } = routed
   return (
@@ -52,6 +58,7 @@ function RoutedConversation({ workspace }: { workspace: WorkspaceShell }) {
         selection={conversation}
         onClosed={workspace.conversationClosed}
         onLeave={workspace.leaveConversation}
+        onMissing={workspace.missingConversation}
         focusDecisionId={
           attention.attentionFocus?.conversationId === conversation.id
             ? attention.attentionFocus.decisionId
@@ -182,6 +189,6 @@ export function WorkspacePage({
         />
       )
     default:
-      return <RoutedConversation workspace={workspace} />
+      return <RoutedConversation route={route} workspace={workspace} />
   }
 }

@@ -58,9 +58,10 @@ const json = (value: unknown): Answer => ({ json: value })
 const MISSING: Answer = { status: 404, body: 'not found' }
 
 function conversationAnswer(url: URL, state: HostedState): Answer {
-  const [, , id, part] =
+  const [, group, id, part] =
     /^\/api\/(cloud\/chats|works|secret-chats)\/([^/]+)\/([a-z]+)/.exec(url.pathname) ?? []
   const events = id === SECRET_ID ? (state.secret ?? []) : (CONVERSATIONS[id] ?? [])
+  if (group === 'cloud/chats' && !CHATS.some((chat) => chat.id === id)) return MISSING
   const after = Number(url.searchParams.get('after_seq') ?? 0)
   const answers: Record<string, Answer> = {
     events: json(events.filter((event) => event.seq > after)),

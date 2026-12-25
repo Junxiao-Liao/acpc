@@ -11,13 +11,11 @@ export function useNewChatComposer({
   identity,
   draftName,
   project,
-  title,
   onCreated,
 }: {
   identity: string
   draftName: string
   project: Project | null
-  title: string | null
   onCreated: (chat: Conversation) => void
 }) {
   const [target, setTarget] = useState<ModelChoice | null>(null)
@@ -28,7 +26,6 @@ export function useNewChatComposer({
     draftName,
     projectId: project?.id ?? null,
     target,
-    title,
     onCreated,
   })
   const usual = {

@@ -246,6 +246,7 @@ export const CHAT_STRINGS = {
     secretChatClosed: 'This temporary chat has ended.',
     reconnecting: 'Reconnecting',
     offline: 'Offline, reconnecting',
+    missing: 'This chat does not exist any more',
     conversationUnavailable: 'This conversation is not available.',
     historyStoppedAdvancing: 'The rest of this conversation did not load.',
   },

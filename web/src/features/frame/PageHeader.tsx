@@ -13,6 +13,7 @@ export function PageHeader({
   place,
   menu,
   lined = false,
+  titleShown = true,
   children,
 }: {
   title: string
@@ -20,6 +21,7 @@ export function PageHeader({
   place?: ReactNode
   menu?: ReactNode
   lined?: boolean
+  titleShown?: boolean
   children?: ReactNode
 }) {
   const { phone, openNavigation } = useFrame()
@@ -41,7 +43,11 @@ export function PageHeader({
         )}
       >
         <h1
-          className={classNames('max-w-full min-w-0 font-medium', menu !== undefined && 'md:-ml-2')}
+          className={
+            titleShown
+              ? classNames('max-w-full min-w-0 font-medium', menu !== undefined && 'md:-ml-2')
+              : 'sr-only'
+          }
         >
           {menu === undefined ? (
             <span className="block truncate px-1">{title}</span>

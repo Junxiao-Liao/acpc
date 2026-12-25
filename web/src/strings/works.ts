@@ -14,9 +14,7 @@ export const WORK_STRINGS = {
     sessionUnreachable: 'That session cannot be reached any more.',
   },
   newChat: {
-    rename: 'Rename',
     defaultTitle: 'New chat',
-    titleLabel: 'Title',
     firstTurnFailed: 'The reply failed before it was saved. Your message is still here.',
     firstSendUnknown:
       'It is not known whether your message was saved. Look at the chat in the sidebar before you send it again.',

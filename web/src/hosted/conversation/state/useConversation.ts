@@ -13,6 +13,7 @@ import { useConversationState } from './useConversationState'
 type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
   ready: boolean
   notice: string | null
+  missing: boolean
   reconnecting: boolean
   closed: boolean
   sending: boolean
@@ -72,12 +73,16 @@ export function useConversation(
     onClosed,
   })
 
+  const missing =
+    state.notice === STRINGS.chat.conversation.conversationUnavailable &&
+    state.snapshot.rows.length === 0
   const reconnecting = state.notice === STRINGS.chat.conversation.reconnecting
 
   return {
     ...state.snapshot,
     ready: state.ready,
-    notice: reconnecting ? null : state.notice,
+    notice: reconnecting || missing ? null : state.notice,
+    missing,
     reconnecting,
     closed: state.closed,
     sending: state.sending,

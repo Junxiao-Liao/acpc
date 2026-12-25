@@ -49,6 +49,7 @@ export function ConversationFrame({
           place={place}
           menu={menu}
           lined={scrolled && !starting}
+          titleShown={!starting || menu !== undefined}
         >
           {actions}
         </PageHeader>

@@ -24,7 +24,6 @@ export async function ensureCreatedChat(params: {
   createdRef: { current: CreatedChat | null }
   createIdRef: { current: string | null }
   creatingRef: { current: boolean }
-  title: string | null
   text: string
   projectId: string | null
   signal: AbortSignal
@@ -40,8 +39,7 @@ export async function ensureCreatedChat(params: {
   params.creatingRef.current = true
   try {
     if (params.createIdRef.current === null) params.createIdRef.current = crypto.randomUUID()
-    const requestedTitle =
-      params.title ?? (suggestedChatTitle(params.text) || STRINGS.works.newChat.defaultTitle)
+    const requestedTitle = suggestedChatTitle(params.text) || STRINGS.works.newChat.defaultTitle
     const chat = await createChat(
       requestedTitle,
       params.projectId,

@@ -122,7 +122,6 @@ export default function ProjectPage({
     identity,
     draftName: `new-${project.id}`,
     project,
-    title: null,
     onCreated,
   })
   useEffect(() => {

@@ -14,14 +14,12 @@ export function useNewChat({
   draftName,
   projectId,
   target,
-  title,
   onCreated,
 }: {
   identity: string
   draftName: string
   projectId: string | null
   target: ModelChoice | null
-  title: string | null
   onCreated: (chat: Conversation) => void
 }) {
   const draftId = draftKey(identity, 'cloud', draftName)
@@ -64,7 +62,6 @@ export function useNewChat({
         createdRef,
         createIdRef,
         creatingRef,
-        title,
         text,
         projectId,
         signal,

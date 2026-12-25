@@ -1,5 +1,5 @@
 import { GhostIcon } from 'lucide-react'
-import { type ReactNode, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 
 import { ConversationActions } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
@@ -96,12 +96,14 @@ export default function Conversation({
   selection,
   onClosed,
   onLeave,
+  onMissing,
   focusDecisionId = null,
   onDecisionFocusConsumed,
 }: {
   selection: Selection
   onClosed: (id: string) => void
   onLeave: (selection: Selection) => Promise<void>
+  onMissing: (id: string) => void
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void
 }) {
@@ -111,6 +113,9 @@ export default function Conversation({
   const [modelSignal, setModelSignal] = useState(0)
   const working = isWorking(hosted)
   useReportedActivity(selection.id, working)
+  useEffect(() => {
+    if (view.missing) onMissing(selection.id)
+  }, [view.missing, onMissing, selection.id])
 
   const starting =
     selection.kind !== 'cloud' &&

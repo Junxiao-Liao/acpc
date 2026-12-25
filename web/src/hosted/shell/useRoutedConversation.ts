@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { Route } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
@@ -54,26 +54,30 @@ export function useOpenConversation() {
 export function useRoutedConversation(
   route: Route,
   known: Known & { setSecret: (secret: Conversation) => void },
-): RoutedConversation {
+): { shown: RoutedConversation; setMissing: (id: string) => void } {
   const { chats, works, secret, setSecret } = known
+  const [missing, setMissing] = useState<string | null>(null)
   const active = useHosted((state) => state.active)
   const remember = useHosted((state) => state.select)
   const found = useMemo(
     () => knownConversation(route, { chats, works, secret }),
     [route, chats, works, secret],
   )
-  const routed = useMemo(() => {
+  const shown = useMemo<RoutedConversation>(() => {
+    const gone = 'id' in route && route.id === missing
+    if (gone && route.page === 'chat') return { state: 'missing' }
     if (found !== null) return open(found)
     const remembered = active !== null && 'id' in route && active.id === route.id
-    return remembered ? open(active) : unknownConversation(route, { chats, works, secret })
-  }, [found, route, active, chats, works, secret])
+    if (remembered) return open(active)
+    return gone ? { state: 'missing' } : unknownConversation(route, { chats, works, secret })
+  }, [found, route, missing, active, chats, works, secret])
 
-  const conversation = routed.state === 'open' ? routed.conversation : null
+  const conversation = shown.state === 'open' ? shown.conversation : null
   useEffect(() => {
     if (useHosted.getState().active !== conversation) remember(conversation)
   }, [conversation, remember])
 
-  const unknownSecret = route.page === 'temporary' && routed.state === 'loading' ? route.id : null
+  const unknownSecret = route.page === 'temporary' && shown.state === 'loading' ? route.id : null
   useEffect(() => {
     if (unknownSecret === null) return
     const controller = new AbortController()
@@ -88,11 +92,11 @@ export function useRoutedConversation(
         })
       },
       () => {
-        if (!controller.signal.aborted) goTo({ page: 'new' }, { replace: true })
+        if (!controller.signal.aborted) setMissing(unknownSecret)
       },
     )
     return () => controller.abort()
   }, [unknownSecret, setSecret])
 
-  return routed
+  return { shown, setMissing }
 }
