@@ -58,9 +58,16 @@ pub(crate) fn handle_form_esc(form: &mut FormState) {
     }
 }
 
+fn writes_beside_the_options(form: &FormState) -> bool {
+    matches!(&form.layout, FormLayout::Questions(questions) if questions.focus != QuestionFocus::Options)
+}
+
 pub(crate) fn handle_form_key(form: &mut FormState, key: KeyEvent) -> UiAction {
     if form.resolving {
         return UiAction::None;
+    }
+    if key.code == KeyCode::Enter && form.in_grace() && !writes_beside_the_options(form) {
+        form.note_opened_by_itself();
     }
     form.error.clear();
     form.scrolled_to = None;

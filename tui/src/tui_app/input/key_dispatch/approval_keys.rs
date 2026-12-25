@@ -31,6 +31,7 @@ pub(super) fn handle_approval_key(
         return None;
     }
     if state.overlay.approvals.answers_delayed() {
+        state.overlay.approvals.delay_answers();
         return Some(UiAction::None);
     }
     let card = state.overlay.approvals.current()?;

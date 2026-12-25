@@ -46,6 +46,33 @@ async fn typing_fills_the_message_and_never_answers() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_key_that_is_held_down_never_answers() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![
+                Step::Permission(permission(
+                    "clean",
+                    command_call("Remove the build directory", "rm -rf build"),
+                    Some("once"),
+                )),
+                text("answered"),
+                finish(),
+            ],
+        )],
+    );
+    let pty = open(&world, WIDE, &[])?;
+    send(&pty, "go").await?;
+    hold_key_until_seen_repeatedly(&pty, ENTER, LAST_BUTTON).await?;
+    assert_screen_absent(&pty, "answered");
+    press(&pty, ENTER).await?;
+    wait_screen(&pty, "answered", 8).await?;
+    close(pty, &world).await
+}
+
+#[tokio::test]
 async fn questions_show_that_a_request_waits_behind_them() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let may_finish = world.workspace.join("may-finish");

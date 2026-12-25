@@ -5,8 +5,8 @@ pub use acpc_e2e::fake_acp_spec::{
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, RIGHT, assert_screen, assert_screen_absent, exit_tui, settle, wait_screen,
-    wait_screen_clear,
+    DOWN, ENTER, ESC, RIGHT, assert_screen, assert_screen_absent, exit_tui,
+    hold_key_until_seen_repeatedly, settle, wait_screen, wait_screen_clear,
 };
 pub use serde_json::{Value, json};
 

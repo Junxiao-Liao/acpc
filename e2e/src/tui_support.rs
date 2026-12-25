@@ -83,6 +83,27 @@ pub async fn wait_screen(
     pty.wait_for_text(needle, timeout_secs).await
 }
 
+pub async fn hold_key_until_seen_repeatedly(
+    pty: &PtySessionHandle,
+    key: &[u8],
+    needle: &str,
+) -> anyhow::Result<()> {
+    const REPEATS_WHILE_SEEN: usize = 12;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = 0;
+    while seen < REPEATS_WHILE_SEEN {
+        anyhow::ensure!(
+            Instant::now() < deadline,
+            "{needle:?} did not stay on the screen while a key was held\n{}",
+            pty.diagnostic_report()
+        );
+        pty.write(key)?;
+        settle(40).await;
+        seen += usize::from(pty.screen_text().contains(needle));
+    }
+    Ok(())
+}
+
 pub async fn wait_screen_clear(
     pty: &PtySessionHandle,
     markers: &[&str],

@@ -229,6 +229,34 @@ async fn a_form_waits_while_a_message_is_being_written() -> anyhow::Result<()> {
     finish_session(pty, &world).await
 }
 
+fn seed_one_question(world: &AcpcWorld) {
+    let schema = json!({
+        "type": "object",
+        "required": ["question_1"],
+        "properties": {
+            "question_1": {"type": "string", "title": "Keep the old sessions?", "enum": ["delete", "keep"]},
+        },
+    });
+    let answer = json!({"question_1": "keep"});
+    seed_form(
+        world,
+        Vec::new(),
+        elicit_step("one", "About the import", schema, "accept", Some(answer)),
+    );
+}
+
+#[tokio::test]
+async fn a_key_that_is_held_down_never_submits_a_form() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_one_question(&world);
+    let pty = ask(&world, NARROW).await?;
+    hold_key_until_seen_repeatedly(&pty, ENTER, "Keep the old sessions?").await?;
+    settle(300).await;
+    press(&pty, DOWN, "▸ 2 ○ keep").await?;
+    pty.write(ENTER)?;
+    finish_session(pty, &world).await
+}
+
 #[tokio::test]
 async fn a_form_without_fields_is_accepted_or_declined() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
