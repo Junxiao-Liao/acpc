@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use acpc_core::{TierCandidate, TierMode};
+use acpc_core::{ConcurrencyLimit, TierCandidate, TierMode};
 use acpc_e2e::acpc_world::{AcpcWorld, Completed};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
@@ -29,6 +29,22 @@ pub fn ranked_workers() -> Vec<TierCandidate> {
         candidate("worker", Some("large"), 9),
         candidate("other", None, 5),
     ]
+}
+
+pub fn limit(harness_id: &str, model_id: Option<&str>, max_concurrent: u32) -> ConcurrencyLimit {
+    ConcurrencyLimit {
+        harness_id: harness_id.to_owned(),
+        model_id: model_id.map(str::to_owned),
+        max_concurrent,
+    }
+}
+
+pub async fn save_limits(world: &AcpcWorld, limits: Vec<ConcurrencyLimit>) -> anyhow::Result<()> {
+    let store = db::open_store(&world.data_dir).await?;
+    let mut setup = store.load_tier_setup().await?;
+    setup.concurrency_limits = limits;
+    store.save_tier_setup(setup, Vec::new(), None).await?;
+    Ok(())
 }
 
 pub async fn save_candidates(

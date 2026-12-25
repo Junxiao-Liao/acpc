@@ -1,7 +1,7 @@
 use super::{
-    ActiveContext, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, ReviewExpectation,
-    ReviewResolutionOutput, ReviewResolutionStatus, ReviewResponse, decision_reply,
-    escalate_review, output, permission_reply, restore_review,
+    ActiveContext, Arc, AssignmentReview, ControlShared, ReviewExpectation, ReviewResolutionOutput,
+    ReviewResolutionStatus, ReviewResponse, decision_reply, escalate_review, output,
+    permission_reply, restore_review,
 };
 
 pub(crate) async fn resolve_subagent_review(
@@ -79,18 +79,7 @@ pub(crate) async fn resolve_subagent_review(
     if review.response.send(reply).is_err() {
         return Err("subagent review waiter is no longer active".to_owned());
     }
-    let more_reviews = {
-        let state = shared.state.lock().await;
-        state
-            .assignments
-            .get(&handle)
-            .is_some_and(|entry| !entry.reviews.is_empty())
-    };
-    if !more_reviews {
-        shared
-            .set_assignment_state(&handle, AssignmentLifecycle::Running)
-            .await;
-    }
+    shared.finish_reviews(&handle).await;
     shared.notify_changed();
     output(ReviewResolutionOutput {
         ticket,

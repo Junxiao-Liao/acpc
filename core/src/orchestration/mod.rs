@@ -1,3 +1,4 @@
+pub(crate) mod concurrency;
 pub(crate) mod control;
 mod join;
 mod lifecycle;

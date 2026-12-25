@@ -15,6 +15,7 @@ use crate::local_events::subagent_assignments::{
 };
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;
+use crate::orchestration::concurrency::WorkClock;
 use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
 };
@@ -43,15 +44,17 @@ pub(crate) struct AssignmentSpec {
 
 pub(crate) fn start_timeout_watch(
     timeout_secs: u64,
+    clock: &WorkClock,
     assignment_token: tokio_util::sync::CancellationToken,
     parent_token: tokio_util::sync::CancellationToken,
 ) -> (Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
     let hit = Arc::new(AtomicBool::new(false));
     let timeout_hit = Arc::clone(&hit);
     let timeout_token = assignment_token.clone();
+    let time_used_up = clock.time_used_up(Duration::from_secs(timeout_secs));
     let task = tokio::spawn(async move {
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_secs(timeout_secs)) => {
+            _ = time_used_up => {
                 timeout_hit.store(true, Ordering::SeqCst);
                 timeout_token.cancel();
             }
@@ -74,14 +77,25 @@ pub(crate) struct StartupFailure {
     pub cancelled: bool,
 }
 
+impl StartupFailure {
+    fn cancelled() -> Self {
+        Self {
+            error: anyhow::anyhow!("cancelled before it started"),
+            cancelled: true,
+        }
+    }
+}
+
 mod candidate_choice;
 mod execute;
 mod finalize;
 mod launch;
 mod open;
+mod working_turn;
 
 pub(crate) use candidate_choice::*;
 pub(crate) use execute::*;
 pub(crate) use finalize::*;
 pub(crate) use launch::*;
 pub(crate) use open::*;
+pub(crate) use working_turn::*;

@@ -7,6 +7,7 @@ use super::{
     cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc,
     own_session_update, parse_form, redacted_delegation_params, reject_agent_request, t, timeout,
 };
+use crate::orchestration::assignment::WorkingTurn;
 
 use super::turn::{
     AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
@@ -288,8 +289,12 @@ impl Session {
                 {
                     ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                     ApprovalOpening::Pending { response } => {
+                        let turn = self
+                            .working_turn
+                            .as_ref()
+                            .map(WorkingTurn::wait_for_decision);
                         io.pending_replies
-                            .push(Box::pin(wait_for_decision(response)));
+                            .push(Box::pin(wait_for_decision(response, turn)));
                     }
                     ApprovalOpening::Ignored => {}
                 }
@@ -336,8 +341,12 @@ impl Session {
                 ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
                 ApprovalOpening::Pending { response } => {
                     runtime.prompt_evidence = true;
+                    let turn = self
+                        .working_turn
+                        .as_ref()
+                        .map(WorkingTurn::wait_for_decision);
                     io.pending_replies
-                        .push(Box::pin(wait_for_decision(response)));
+                        .push(Box::pin(wait_for_decision(response, turn)));
                 }
                 ApprovalOpening::Ignored => {}
             }

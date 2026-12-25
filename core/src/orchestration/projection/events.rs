@@ -9,6 +9,7 @@ use crate::approvals::DecisionBroker;
 
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
+use crate::registry::ConcurrencyLimit;
 
 #[derive(Clone)]
 pub(crate) struct ProjectionSender {
@@ -260,25 +261,30 @@ pub(crate) fn scoped_with_meta(
     scoped(session_id, update)
 }
 
+pub(crate) fn queued_state(limit: &ConcurrencyLimit) -> Value {
+    json!({
+        "state":"queued",
+        "limit":{
+            "harnessId":limit.harness_id,
+            "modelId":limit.model_id,
+            "maxConcurrent":limit.max_concurrent,
+        },
+    })
+}
+
 pub(crate) fn subagent(
     projection_id: &str,
     title: &str,
     cwd: &str,
-    state: &str,
-    stop_reason: Option<&str>,
+    state: Value,
     elapsed_ms: Option<u64>,
 ) -> Value {
-    let mut snapshot = serde_json::Map::new();
-    snapshot.insert("state".to_owned(), json!(state));
-    if let Some(stop_reason) = stop_reason {
-        snapshot.insert("stopReason".to_owned(), json!(stop_reason));
-    }
     let mut update = serde_json::Map::new();
     update.insert("sessionUpdate".to_owned(), json!("subagent_update"));
     update.insert("sessionId".to_owned(), json!(projection_id));
     update.insert("title".to_owned(), json!(title));
     update.insert("description".to_owned(), json!("ACP delegated worker"));
-    update.insert("state".to_owned(), Value::Object(snapshot));
+    update.insert("state".to_owned(), state);
     if let Some(elapsed_ms) = elapsed_ms {
         update.insert("elapsed_ms".to_owned(), json!(elapsed_ms));
     }

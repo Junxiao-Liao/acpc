@@ -4,6 +4,11 @@ use super::{
     MAX_MAILBOX_RESULTS, STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms,
     output, sanitize_task,
 };
+use crate::orchestration::assignment::{
+    AssignmentStart, offered_candidates, resolve_downstream_assignment, spawn_assignment,
+};
+use crate::orchestration::policy::queue_note;
+use acpc_protocol::orchestration::SubagentDescriptor;
 
 struct PreparedAssignment {
     requested_label: Option<String>,
@@ -63,24 +68,65 @@ pub(crate) async fn delegate_subagents(
             "subagent assignment ledger unavailable; delegation was not started: {error:#}"
         ));
     }
-    let mut delegated = Vec::with_capacity(claimed.planned.len());
-    for planned in claimed.planned {
-        delegated.push(acpc_protocol::orchestration::SubagentDescriptor {
-            handle: planned.spec.handle.clone(),
-            label: planned.spec.worker.clone(),
-            candidate: planned.launch.candidate.clone(),
-            state: AssignmentLifecycle::Starting,
+    let started = start_or_queue(&shared, &active, claimed.planned).await?;
+    shared.notify_changed();
+    output(started)
+}
+
+async fn start_or_queue(
+    shared: &Arc<ControlShared>,
+    active: &ActiveContext,
+    planned: Vec<PlannedAssignment>,
+) -> Result<DelegateOutput, String> {
+    let mut delegated = Vec::with_capacity(planned.len());
+    let mut full_limits = Vec::new();
+    for assignment in planned {
+        let PlannedAssignment {
+            spec,
+            launch,
+            cancellation,
+            ..
+        } = assignment;
+        let (ticket, queued) = active
+            .config
+            .slots
+            .enter(launch.counted_agent())
+            .await
+            .map_err(|_| "subagent delegation is shutting down".to_owned())?;
+        let state = if let Some(queued) = &queued {
+            if !full_limits.contains(&queued.limit) {
+                full_limits.push(queued.limit.clone());
+            }
+            AssignmentLifecycle::Queued
+        } else {
+            AssignmentLifecycle::Starting
+        };
+        shared.set_assignment_state(&spec.handle, state).await;
+        delegated.push(SubagentDescriptor {
+            handle: spec.handle.clone(),
+            label: spec.worker.clone(),
+            candidate: launch.candidate.clone(),
+            state,
         });
-        crate::orchestration::assignment::spawn_assignment(
-            Arc::clone(&shared),
+        spawn_assignment(
+            Arc::clone(shared),
             active.clone(),
-            planned.spec,
-            planned.launch,
-            planned.cancellation,
+            AssignmentStart {
+                spec,
+                launch,
+                cancellation,
+                ticket,
+                queued,
+            },
         );
     }
-    shared.notify_changed();
-    output(DelegateOutput { delegated })
+    let note = if full_limits.is_empty() {
+        None
+    } else {
+        let offered = offered_candidates(active).await;
+        Some(queue_note(&full_limits, &offered).map_err(|error| format!("{error:#}"))?)
+    };
+    Ok(DelegateOutput { delegated, note })
 }
 
 async fn prepare_assignment(
@@ -135,12 +181,9 @@ async fn prepare_assignment(
         }
         None => None,
     };
-    let launch = crate::orchestration::assignment::resolve_downstream_assignment(
-        active,
-        item.candidate.as_deref(),
-        resume_record.as_ref(),
-    )
-    .await?;
+    let launch =
+        resolve_downstream_assignment(active, item.candidate.as_deref(), resume_record.as_ref())
+            .await?;
     let (task, stored_task) = match (resume_record.as_ref(), guidance) {
         (Some(record), guidance) => {
             let task = match guidance {

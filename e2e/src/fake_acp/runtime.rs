@@ -188,6 +188,7 @@ pub(crate) struct Shared {
     pub(crate) control_state: Mutex<ControlRuntime>,
     pub(crate) mcp_servers: Mutex<Vec<Value>>,
     pub(crate) exit_watch: watch::Sender<Option<i32>>,
+    pub(crate) task: std::sync::OnceLock<String>,
 }
 
 impl Shared {
@@ -319,6 +320,7 @@ pub async fn run(scenario: Scenario) {
         pending: Mutex::new(HashMap::new()),
         active_session: Mutex::new(None),
         prompt_count: AtomicUsize::new(0),
+        task: std::sync::OnceLock::new(),
         initialize_count: AtomicUsize::new(0),
         list_pages_seen: AtomicUsize::new(0),
         attach_seen: AtomicUsize::new(0),

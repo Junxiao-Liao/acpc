@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use acpc_protocol::orchestration::AssignmentLifecycle;
-
 use crate::orchestration::control::ControlShared;
 
 pub(crate) async fn watch_policy_reviews(
@@ -43,12 +41,7 @@ pub(crate) async fn watch_policy_reviews(
                         drained.push(review);
                     }
                 }
-                if entry.state == AssignmentLifecycle::WaitingForReview
-                    && entry.reviews.is_empty()
-                    && entry.live()
-                {
-                    entry.state = AssignmentLifecycle::Running;
-                }
+                entry.finish_reviews();
             }
             drained
         };

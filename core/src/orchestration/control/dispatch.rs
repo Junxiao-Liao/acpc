@@ -1,7 +1,7 @@
 use super::{
-    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, ControlShared, IpcEndpoint,
-    JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier, TierCandidate, Uuid,
-    WorkerInvocation, operations,
+    ActiveOrchestration, Arc, AssignmentEntry, AssignmentLifecycle, AssignmentReview,
+    ControlShared, IpcEndpoint, JoinSnapshot, JoinState, ParentLink, SubagentOutcome, Tier,
+    TierCandidate, Uuid, WorkerInvocation, operations,
 };
 
 impl ControlShared {
@@ -36,7 +36,12 @@ impl ControlShared {
             }
             let result = match invocation {
                 WorkerInvocation::Delegate { tasks } => {
-                    operations::delegate_subagents(Arc::clone(&shared), active, tasks).await
+                    Box::pin(operations::delegate_subagents(
+                        Arc::clone(&shared),
+                        active,
+                        tasks,
+                    ))
+                    .await
                 }
                 WorkerInvocation::ResolveReview { ticket, response } => {
                     Box::pin(operations::resolve_subagent_review(
@@ -154,6 +159,19 @@ impl ControlShared {
         }
     }
 
+    pub(crate) async fn finish_reviews(&self, handle: &str) {
+        let answered = self
+            .state
+            .lock()
+            .await
+            .assignments
+            .get_mut(handle)
+            .is_some_and(AssignmentEntry::finish_reviews);
+        if answered {
+            self.notify_changed();
+        }
+    }
+
     pub(crate) async fn peek_join_state(&self, scope: &str, generation: Uuid) -> Option<JoinState> {
         let state = self.state.lock().await;
         let mut result = JoinState::default();
@@ -163,6 +181,9 @@ impl ControlShared {
             }
             if entry.live() {
                 result.live += 1;
+            }
+            if entry.state == AssignmentLifecycle::Queued {
+                result.queued += 1;
             }
             result.reviews += entry.reviews.len();
             result.review_revisions.extend(

@@ -23,6 +23,12 @@ pub(crate) const CANDIDATE_ARGUMENT_IPC: &str =
 pub(crate) const CANDIDATE_ARGUMENT_FALLBACK: &str =
     include_str!("../../prompts/delegation/candidate_argument_fallback.md");
 pub(crate) const CANDIDATE_LINE: &str = include_str!("../../prompts/delegation/candidate_line.md");
+pub(crate) const CANDIDATE_LINE_WITH_SLOTS: &str =
+    include_str!("../../prompts/delegation/candidate_line_with_slots.md");
+pub(crate) const QUEUED: &str = include_str!("../../prompts/delegation/queued.md");
+pub(crate) const QUEUED_ALTERNATIVES: &str =
+    include_str!("../../prompts/delegation/queued_alternatives.md");
+pub(crate) const QUEUE_LIMIT: &str = include_str!("../../prompts/delegation/queue_limit.md");
 pub(crate) const CANDIDATE_MISSING: &str =
     include_str!("../../prompts/delegation/candidate_missing.md");
 pub(crate) const CANDIDATE_UNKNOWN: &str =

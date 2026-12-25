@@ -1,8 +1,8 @@
 use super::{
-    ActiveOrchestration, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap, DelegatedTask,
-    DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify, PathBuf, ProjectionSender,
-    Registry, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview, Tier,
-    TierCandidate, Uuid,
+    ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
+    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
+    PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
+    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -15,6 +15,7 @@ pub(crate) struct RuntimeOrchestration {
     pub delegation_timeout_secs: u64,
     pub approval_mode: Option<String>,
     pub root_scope: String,
+    pub slots: AgentSlots,
 }
 
 #[derive(Clone)]
@@ -33,6 +34,15 @@ pub(crate) struct AssignmentLaunch {
     pub effort: Option<String>,
     pub tier: Tier,
     pub candidate: Option<String>,
+}
+
+impl AssignmentLaunch {
+    pub(crate) fn counted_agent(&self) -> CountedAgent {
+        CountedAgent {
+            harness_id: self.harness_id.clone(),
+            model_id: self.model_id.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -84,6 +94,15 @@ impl AssignmentEntry {
         )
     }
 
+    pub(crate) fn finish_reviews(&mut self) -> bool {
+        let answered =
+            self.state == AssignmentLifecycle::WaitingForReview && self.reviews.is_empty();
+        if answered {
+            self.state = AssignmentLifecycle::Running;
+        }
+        answered
+    }
+
     pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
@@ -113,6 +132,7 @@ pub(crate) struct JoinState {
     pub reviews: usize,
     pub review_revisions: BTreeMap<String, u64>,
     pub live: usize,
+    pub queued: usize,
 }
 
 pub(crate) struct ControlState {

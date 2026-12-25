@@ -267,6 +267,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             generation,
             &mut join_progress,
             &sender.cancellation,
+            None,
         ))
         .await?
         {

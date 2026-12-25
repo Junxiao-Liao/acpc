@@ -1,0 +1,1 @@
+- {{name}} (rank {{rank}}, free slots now: {{free}})

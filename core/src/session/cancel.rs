@@ -1,3 +1,5 @@
+use crate::orchestration::assignment::DecisionWait;
+
 use super::{
     DecisionBroker, DriverError, Instant, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT,
     Peer, Value, json, oneshot, rpc, t, timeout_at,
@@ -29,6 +31,11 @@ pub(super) async fn send_cancellation(
 
 pub(super) async fn wait_for_decision(
     response: oneshot::Receiver<Value>,
+    turn: Option<DecisionWait>,
 ) -> anyhow::Result<Option<Value>> {
-    Ok(response.await.ok())
+    let decision = response.await.ok();
+    if let Some(turn) = turn {
+        turn.over().await;
+    }
+    Ok(decision)
 }

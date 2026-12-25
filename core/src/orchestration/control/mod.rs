@@ -21,6 +21,7 @@ use crate::approvals::review_routing::{
     RoutedPermissionReview,
 };
 use crate::local_events::LocalEventStore;
+use crate::orchestration::concurrency::{AgentSlots, CountedAgent};
 use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
 use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
 use crate::orchestration::mcp_http::start_http;

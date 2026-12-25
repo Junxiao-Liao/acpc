@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
+use crate::orchestration::concurrency::AgentSlots;
 use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
 use crate::orchestration::policy::{DelegationChannel, first_prompt, role_prompt};
 use crate::orchestration::projection::{
@@ -88,6 +89,7 @@ pub struct OrchestrationSession {
     control: Option<SubagentControl>,
     usage: Option<UsageRollup>,
     told_instructions: Option<String>,
+    slots: Option<AgentSlots>,
 }
 
 struct ProjectionBudget {

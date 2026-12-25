@@ -1,5 +1,5 @@
 use super::{
-    ActiveOrchestration, DelegationChannel, OrchestrationConfig, OrchestrationSession,
+    ActiveOrchestration, AgentSlots, DelegationChannel, OrchestrationConfig, OrchestrationSession,
     PreparedRoot, RuntimeOrchestration, Session, SubagentControl, Tier, first_prompt, role_prompt,
 };
 
@@ -13,12 +13,17 @@ impl OrchestrationSession {
     ) -> anyhow::Result<PreparedRoot> {
         let control = self.control_for(lead).await?;
         self.control = Some(control.clone());
-        let delegation_timeout_secs = config
-            .store
-            .load_settings()
-            .await
+        let slots = self
+            .slots
+            .get_or_insert_with(|| AgentSlots::start(config.store.clone()))
+            .clone();
+        let settings = config.store.load_settings().await.ok();
+        if let Some(settings) = &settings {
+            slots.set_limits(settings.concurrency_limits.clone());
+        }
+        let delegation_timeout_secs = settings
             .map_or_else(
-                |_| crate::registry::default_delegation_timeout_secs(),
+                crate::registry::default_delegation_timeout_secs,
                 |settings| settings.delegation_timeout_secs,
             )
             .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
@@ -31,6 +36,7 @@ impl OrchestrationSession {
             delegation_timeout_secs,
             approval_mode: config.approval_mode.map(str::to_owned),
             root_scope: root_scope.to_owned(),
+            slots,
         };
         if let Some(delegation) = lead.delegation.as_mut() {
             delegation.delegation_policy = config.active.delegation_policy;

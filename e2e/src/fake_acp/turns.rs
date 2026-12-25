@@ -136,8 +136,13 @@ fn validate_prompt_shape(shared: &Shared, params: &Value) {
     }
 }
 
-fn prompt_script(shared: &Shared, count: usize) -> Option<PromptScript> {
-    let scripts = &shared.scenario.prompts;
+fn prompt_script(shared: &Shared, count: usize, text: &str) -> Option<PromptScript> {
+    let task = shared.task.get_or_init(|| text.to_owned());
+    let scripts = shared
+        .scenario
+        .prompts_by_task
+        .get(task)
+        .unwrap_or(&shared.scenario.prompts);
     scripts
         .get(count - 1)
         .or_else(|| {
@@ -208,7 +213,7 @@ pub(crate) fn handle_prompt(shared: &Arc<Shared>, id: Option<Value>, params: &Va
     if shared.scenario.validate_prompt_shape {
         validate_prompt_shape(shared, params);
     }
-    let Some(script) = prompt_script(shared, count) else {
+    let Some(script) = prompt_script(shared, count, &prompt_text) else {
         shared.violation(format!("unexpected prompt {count}"));
         if let Some(id) = id {
             shared.send(json!({
