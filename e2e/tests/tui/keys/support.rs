@@ -5,7 +5,7 @@ pub use acpc_e2e::fake_acp_spec::{
 };
 pub use acpc_e2e::pty::{PtyOutcome, PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
+    CTRL_C, DOWN, ENTER, ESC, LEFT, RIGHT, TAB, UP, assert_screen, assert_screen_absent,
     close_overlay_with_esc, exit_tui, focus_row_down, mouse_click, mouse_drag, mouse_drag_rows,
     mouse_move, settle, wait_screen, wait_screen_clear,
 };
