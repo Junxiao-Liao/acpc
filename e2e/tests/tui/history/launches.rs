@@ -1,0 +1,148 @@
+use super::support::*;
+use acpc_e2e::fake_acp_spec::RpcErrorSpec;
+
+const OPEN_ELSEWHERE: &str = "active in another client";
+
+fn gated(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
+    let gate = world.path("answer-the-resume");
+    let mut scenario = resume_scenario(world);
+    if let Some(attach) = scenario.attach.as_mut() {
+        attach.steps.insert(
+            0,
+            Step::WaitFile {
+                path: gate.display().to_string(),
+                timeout_ms: Some(60_000),
+            },
+        );
+    }
+    (scenario, gate)
+}
+
+async fn resume_first(pty: &PtySessionHandle, title: &str) -> anyhow::Result<()> {
+    pty.write_str("/resume\r")?;
+    wait_screen(pty, title, 10).await?;
+    pty.write(ENTER)
+}
+
+async fn close(pty: PtySessionHandle) -> anyhow::Result<()> {
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "TUI exited with {:?}",
+        outcome.status
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancelled_resume_leaves_the_session_free() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (scenario, gate) = gated(&world);
+    world.seed_fake_harness("main", &scenario);
+    let workspace = canonical_workspace(&world);
+    seed_turn_history(&world.data_dir, &workspace, 1, false, false).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    resume_first(&pty, "question-0").await?;
+    wait_screen(&pty, "Resuming", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Cancelled: Resuming", 5).await?;
+    std::fs::write(&gate, "")?;
+    resume_first(&pty, "question-0").await?;
+    wait_screen(&pty, "answer-0", 10).await?;
+    assert_screen_absent(&pty, OPEN_ELSEWHERE);
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.prompts.extend(scenario.prompts.clone());
+    world.seed_fake_harness("main", &scenario);
+    acpc_e2e::seed_harness(
+        &world.data_dir,
+        "gone",
+        Path::new("/bin/sh"),
+        &["-c".to_owned(), "exit 7".to_owned()],
+        &[],
+        false,
+    )?;
+    let events = vec![
+        json!({"kind": "session_created"}),
+        json!({
+            "kind": "harness_bound",
+            "harness_id": "gone",
+            "native_session_id": "sess-gone",
+            "cwd": canonical_workspace(&world),
+        }),
+        json!({"kind": "prompt_submitted", "text": "work of another agent"}),
+    ];
+    let id = Uuid::new_v4().to_string();
+    let workspace = canonical_workspace(&world);
+    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("before\r")?;
+    wait_screen(&pty, "echo(model-alpha): before", 10).await?;
+    wait_screen_clear(&pty, &["working"], 10).await?;
+    pty.write_str("/resume\r")?;
+    wait_screen(&pty, "· open", 10).await?;
+    pty.write_str("another")?;
+    wait_screen_clear(&pty, &["· open"], 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Launch failed", 15).await?;
+    assert_screen(&pty, "code 7");
+    assert_screen(&pty, "echo(model-alpha): before");
+    pty.write_str("after\r")?;
+    wait_screen(&pty, "echo(model-alpha): after", 10).await?;
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_harness_that_wants_a_login_says_where_to_log_in() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.session_new_error = Some(RpcErrorSpec {
+        code: -32_000,
+        message: "Authentication required".into(),
+        data: None,
+    });
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("keep this\r")?;
+    wait_screen(&pty, "Authentication required", 10).await?;
+    assert_screen(&pty, "open /connect and press l");
+    assert_screen(&pty, "keep this");
+    settle(5_000).await;
+    assert_screen(&pty, "open /connect and press l");
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.open_delay_ms = 4_000;
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("first request\r")?;
+    wait_screen(&pty, "Connecting", 5).await?;
+    pty.write_str("second request\r")?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    pty.write_str("/new\r")?;
+    wait_screen_clear(&pty, &["Connecting"], 5).await?;
+    for text in ["first request", "second request"] {
+        wait_screen(&pty, text, 5).await?;
+    }
+    settle(4_500).await;
+    assert_screen_absent(&pty, "echo(model-alpha)");
+    pty.write(CTRL_C)?;
+    wait_screen_clear(&pty, &["second request"], 5).await?;
+    pty.write_str("third request\r")?;
+    wait_screen(&pty, "echo(model-alpha): third request", 15).await?;
+    close(pty).await
+}
