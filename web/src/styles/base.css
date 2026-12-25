@@ -78,3 +78,58 @@
     display: none;
   }
 }
+
+@property --hidden-before {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --hidden-after {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes hidden-before {
+  from {
+    --hidden-before: 0px;
+  }
+
+  to {
+    --hidden-before: 2.5rem;
+  }
+}
+
+@keyframes hidden-after {
+  from {
+    --hidden-after: 2.5rem;
+  }
+
+  to {
+    --hidden-after: 0px;
+  }
+}
+
+@utility sideways-fade {
+  @supports (animation-timeline: scroll()) {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black var(--hidden-before),
+      black calc(100% - var(--hidden-after)),
+      transparent
+    );
+    animation:
+      hidden-before 1ms linear both,
+      hidden-after 1ms linear both;
+    animation-timeline: scroll(self inline);
+    animation-range:
+      0px 2.5rem,
+      calc(100% - 2.5rem) 100%;
+
+    &:focus-visible {
+      mask-image: none;
+    }
+  }
+}

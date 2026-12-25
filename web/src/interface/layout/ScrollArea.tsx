@@ -17,7 +17,7 @@ export function ScrollArea({
     <section
       {...REACHABLE_BY_KEYBOARD}
       aria-label={label}
-      className={classNames('overflow-auto -outline-offset-2', className)}
+      className={classNames('sideways-fade overflow-auto -outline-offset-2', className)}
     >
       {children}
     </section>
