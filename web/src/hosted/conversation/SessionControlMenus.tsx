@@ -43,7 +43,7 @@ export function SessionControlMenus({
       )}
       <ModelMenu
         source={{ kind: 'search', harness: harness ?? '', search: view.searchModels }}
-        current={{ harness, model, name }}
+        current={{ harness, model, givenName: name }}
         effort={{
           current: currentEffort(hosted),
           options: hosted.controlEffortOptions,

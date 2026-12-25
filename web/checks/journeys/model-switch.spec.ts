@@ -33,11 +33,11 @@ test('a saved chat changes its model after a confirmation and keeps the old one 
   const menu = page.getByRole('dialog', { name: 'Choose model and effort' })
   const chooseAlphaDeep = async () => {
     await page.getByLabel('Search models').fill('alph deep')
-    await menu.getByRole('option', { name: 'alpha-deep' }).click()
-    await expect(menu).toContainText('Switch to alpha / alpha-deep?')
+    await menu.getByRole('option', { name: 'Alpha Deep' }).click()
+    await expect(menu).toContainText('Switch to Alpha Deep?')
     await menu.getByRole('button', { name: 'Switch' }).click()
   }
-  const current = page.getByRole('button', { name: 'Model: beta / beta-deep' })
+  const current = page.getByRole('button', { name: 'Model: Beta Deep' })
   await current.click()
   await expect(menu.getByRole('option')).toHaveCount(3)
   await chooseAlphaDeep()
@@ -46,7 +46,7 @@ test('a saved chat changes its model after a confirmation and keeps the old one 
   await expect(current).toBeVisible()
 
   await chooseAlphaDeep()
-  await expect(page.getByRole('button', { name: 'Model: alpha / alpha-deep' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Model: Alpha Deep' })).toBeVisible()
   await expect(page.getByText(/not available|Could not|still/)).toHaveCount(0)
   expect(switches).toEqual([
     { harness: 'alpha', model: 'alpha-deep' },

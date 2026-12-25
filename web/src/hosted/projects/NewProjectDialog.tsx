@@ -8,7 +8,7 @@ import { STRINGS } from '../../strings'
 import { useHosted } from '../auth/store'
 import { createProject, HostedError } from '../catalog/api'
 import type { Project } from '../types'
-import { TargetFields } from './TargetFields'
+import { DefaultModel } from './DefaultModel'
 
 export function NewProjectDialog({
   onCreated,
@@ -73,8 +73,8 @@ export function NewProjectDialog({
           placeholder={STRINGS.projects.instructionsPlaceholder}
         />
         <div className="flex flex-col gap-1.5">
-          <span className="font-medium">{STRINGS.projects.defaults}</span>
-          <TargetFields
+          <span className="font-medium">{STRINGS.projects.model}</span>
+          <DefaultModel
             {...target}
             disabled={working}
             onChange={(harness, model) => setTarget({ harness, model })}

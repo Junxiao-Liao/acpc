@@ -1,3 +1,4 @@
+import { harnessName } from '../../features/models/agentNames'
 import { CopyButton } from '../../interface/actions/CopyButton'
 import { LinkButton } from '../../interface/actions/LinkButton'
 import { Spinner } from '../../interface/feedback/Spinner'
@@ -41,7 +42,7 @@ export function HarnessLoginDialog({
 }) {
   const running = status.state === 'pending' || status.state === 'awaiting_user'
   return (
-    <Dialog open onClose={onClose} title={TEXT.title(harness)}>
+    <Dialog open onClose={onClose} title={TEXT.title(harnessName(harness))}>
       <div role="status" className="flex flex-col gap-4 pb-3">
         {status.state === 'awaiting_user' && <WaitingForPerson {...status} />}
         <p className="flex items-center gap-2.5 text-text-secondary">

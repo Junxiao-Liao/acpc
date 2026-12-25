@@ -10,6 +10,7 @@ import { nothingAsked } from '../features/conversation/timeline/turnState'
 import { useStopTurn } from '../features/conversation/useStopTurn'
 import { useReportedActivity } from '../features/frame/useReportedActivity'
 import { Greeting } from '../features/home/Greeting'
+import { harnessName, modelName } from '../features/models/agentNames'
 import { routeAddress } from '../features/navigation/routes'
 import { STRINGS } from '../strings'
 import type { Harness, Summary } from './api'
@@ -121,8 +122,11 @@ export default function LocalConversation({
             panel={panel}
             conversationId={id}
             facts={[
-              { label: STRINGS.chat.details.harness, value: harness },
-              { label: STRINGS.chat.details.model, value: model },
+              { label: STRINGS.chat.details.harness, value: harness && harnessName(harness) },
+              {
+                label: STRINGS.chat.details.model,
+                value: active || model === undefined ? undefined : modelName(model),
+              },
               { label: STRINGS.chat.details.folder, value: session?.cwd, code: true },
             ]}
             events={view.liveEvents}

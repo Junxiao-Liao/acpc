@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { harnessName } from '../../features/models/agentNames'
 import { STRINGS } from '../../strings'
 import type { HarnessInput, LocalApi } from '../api'
 import { errorMessage, requireSuccess } from '../api'
@@ -36,7 +37,7 @@ export function useHarnessChanges(
   }
 
   const add = (id: string, command: string, args: string[]) =>
-    change(id, STRINGS.harnesses.addFailed(id), async (local) => {
+    change(id, STRINGS.harnesses.addFailed(harnessName(id)), async (local) => {
       requireSuccess(await local.saveHarness(id, { ...PLAIN, command, args }))
     })
 
@@ -48,7 +49,7 @@ export function useHarnessChanges(
     })
 
   const remove = (id: string) =>
-    change(id, STRINGS.harnesses.removeFailed(id), async (local) => {
+    change(id, STRINGS.harnesses.removeFailed(harnessName(id)), async (local) => {
       requireSuccess(await local.deleteHarness(id))
     })
 

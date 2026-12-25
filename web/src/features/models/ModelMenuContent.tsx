@@ -1,10 +1,11 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Check, Search } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { Spinner } from '../../interface/feedback/Spinner'
 import { SegmentedControl } from '../../interface/fields/SegmentedControl'
+import { useFocusOnMount } from '../../interface/focus'
 import { Icon } from '../../interface/Icon'
 import {
   POPUP_LABEL,
@@ -14,6 +15,7 @@ import {
 } from '../../interface/overlays/popupStyles'
 import { STRINGS } from '../../strings'
 import { matchesEveryWord } from '../search/matchesEveryWord'
+import { agentInHarness, effortName, harnessName } from './agentNames'
 import {
   type EffortControl,
   type ModelChoice,
@@ -36,7 +38,8 @@ type ModelMenuContentProps = {
 
 const TYPED = 'typed'
 
-const searchedText = (choice: ModelChoice) => `${choice.name} ${choice.id} ${choice.harness}`
+const searchedText = ({ name, id, harness }: ModelChoice) =>
+  `${name} ${id} ${harness} ${harnessName(harness)}`
 
 const matchesChoice = (choice: ModelChoice, query: string) =>
   choice.typed === true || matchesEveryWord(searchedText(choice), query)
@@ -55,30 +58,39 @@ function withTyped(
   return [...groups, { harness: '', items: [typed] }]
 }
 
+const placeOf = ({ harness, name }: ModelChoice) => `${harness} ${name}`
+
+function sharedNames(groups: readonly ModelGroup[]): ReadonlySet<string> {
+  const places = groups.flatMap(({ items }) => items).map(placeOf)
+  return new Set(places.filter((place, position) => places.indexOf(place) !== position))
+}
+
+const switchedTo = ({ harness, id, name }: ModelChoice, current?: string | null): string =>
+  harness === current ? name : (agentInHarness({ harness, model: id, givenName: name }) ?? name)
+
 function ConfirmChoice({
-  choice,
+  title,
   text,
   working,
   onCancel,
   onConfirm,
 }: {
-  choice: ModelChoice
+  title: string
   text: string
   working: boolean
   onCancel: () => void
   onConfirm: () => void
 }) {
+  const confirm = useFocusOnMount<HTMLButtonElement>()
   return (
     <div className="p-4">
-      <p className="font-medium wrap-anywhere">
-        {STRINGS.chat.modelSearch.switchTo(choice.harness, choice.name)}
-      </p>
+      <p className="font-medium wrap-anywhere">{title}</p>
       <p className="mt-1 text-text-secondary">{text}</p>
       <div className="mt-4 flex justify-end gap-2">
         <Button size="small" onClick={onCancel}>
           {STRINGS.common.actions.cancel}
         </Button>
-        <Button size="small" variant="primary" working={working} onClick={onConfirm}>
+        <Button ref={confirm} size="small" variant="primary" working={working} onClick={onConfirm}>
           {STRINGS.chat.modelSearch.confirmSwitch}
         </Button>
       </div>
@@ -86,14 +98,32 @@ function ConfirmChoice({
   )
 }
 
+function SearchModels({ working }: { working: boolean }) {
+  const input = useFocusOnMount<HTMLInputElement>()
+  return (
+    <div className={POPUP_SEARCH}>
+      <Icon icon={Search} />
+      <Autocomplete.Input
+        ref={input}
+        aria-label={STRINGS.chat.modelSearch.searchModels}
+        placeholder={STRINGS.chat.modelSearch.searchModels}
+        className={POPUP_SEARCH_INPUT}
+      />
+      {working && <Spinner />}
+    </div>
+  )
+}
+
 function ModelRow({
   choice,
   current,
+  nameShared,
   disabled,
   onChoose,
 }: {
   choice: ModelChoice
   current: boolean
+  nameShared: boolean
   disabled: boolean
   onChoose: () => void
 }) {
@@ -106,7 +136,7 @@ function ModelRow({
       className={POPUP_ROW}
     >
       <span className="min-w-0 flex-1 wrap-anywhere">{choice.name}</span>
-      {choice.typed !== true && choice.name !== choice.id && (
+      {nameShared && (
         <span className="max-w-2/5 truncate text-meta text-text-tertiary">{choice.id}</span>
       )}
       {current && <Icon icon={Check} className="text-accent" />}
@@ -128,6 +158,7 @@ export default function ModelMenuContent({
   const [pending, setPending] = useState<ModelChoice | null>(null)
   const [working, setWorking] = useState(false)
   const { groups, guidance } = useModelGroups(source, query)
+  const shared = useMemo(() => sharedNames(groups ?? []), [groups])
 
   const apply = async (choice: ModelChoice) => {
     setWorking(true)
@@ -145,7 +176,7 @@ export default function ModelMenuContent({
   if (pending !== null && confirmText !== undefined)
     return (
       <ConfirmChoice
-        choice={pending}
+        title={STRINGS.chat.modelSearch.switchTo(switchedTo(pending, current.harness))}
         text={confirmText}
         working={working}
         onCancel={() => setPending(null)}
@@ -166,15 +197,7 @@ export default function ModelMenuContent({
       itemToStringValue={searchedText}
       autoHighlight="always"
     >
-      <div className={POPUP_SEARCH}>
-        <Icon icon={Search} />
-        <Autocomplete.Input
-          aria-label={STRINGS.chat.modelSearch.searchModels}
-          placeholder={STRINGS.chat.modelSearch.searchModels}
-          className={POPUP_SEARCH_INPUT}
-        />
-        {(working || groups === null) && <Spinner />}
-      </div>
+      <SearchModels working={working || groups === null} />
       {(problem ?? guidance) !== undefined && (
         <p role="status" className="px-3.5 pt-3 text-meta text-text-secondary">
           {problem ?? guidance}
@@ -196,7 +219,7 @@ export default function ModelMenuContent({
             >
               {group.harness !== '' && (
                 <Autocomplete.GroupLabel className={POPUP_LABEL}>
-                  {group.harness}
+                  {harnessName(group.harness)}
                 </Autocomplete.GroupLabel>
               )}
               <Autocomplete.Collection>
@@ -205,6 +228,7 @@ export default function ModelMenuContent({
                     key={choice.id}
                     choice={choice}
                     current={sameModel(current, choice)}
+                    nameShared={shared.has(placeOf(choice))}
                     disabled={working}
                     onChoose={() => choose(choice)}
                   />
@@ -222,7 +246,10 @@ export default function ModelMenuContent({
           <SegmentedControl
             label={STRINGS.chat.modelSearch.effort}
             value={effort.current ?? null}
-            options={effort.options.map(({ value, name }) => ({ value, label: name }))}
+            options={effort.options.map(({ value, name }) => ({
+              value,
+              label: effortName(value, name),
+            }))}
             onChange={(value) => void effort.onChange(value)}
           />
         </div>

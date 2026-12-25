@@ -7,8 +7,8 @@ import { useToast } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import { updateProject } from '../catalog/api'
 import type { Project, ProjectFile } from '../types'
+import { DefaultModel } from './DefaultModel'
 import { ProjectFiles } from './ProjectFiles'
-import { TargetFields } from './TargetFields'
 
 type Patch = Parameters<typeof updateProject>[1]
 
@@ -59,8 +59,8 @@ export function ProjectSettings({
         />
       </SettingBox>
       <ProjectFiles projectId={project.id} onOpen={onOpenFile} />
-      <SettingBox title={STRINGS.projects.defaults} trailing={mark('target')}>
-        <TargetFields
+      <SettingBox title={STRINGS.projects.model} trailing={mark('target')}>
+        <DefaultModel
           harness={project.default_harness ?? ''}
           model={project.default_model ?? ''}
           onChange={(harness, model) =>

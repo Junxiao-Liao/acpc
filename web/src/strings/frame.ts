@@ -69,7 +69,6 @@ export const HOME_STRINGS = {
   folder: (name: string) => `Folder ${name}`,
   openOtherFolder: 'Open another folder',
   defaultModel: 'Default model',
-  hostDefault: 'Default',
 } as const
 
 export const PROJECT_STRINGS = {
@@ -84,8 +83,6 @@ export const PROJECT_STRINGS = {
   chats: 'Chats',
   noChats: 'No chats yet',
   newChatIn: (title: string) => `New chat in ${title}`,
-  defaults: 'Harness and model',
-  harness: 'Harness',
   model: 'Model',
   files: 'Files',
   addFile: 'Add file',

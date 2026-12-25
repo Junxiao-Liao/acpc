@@ -1,5 +1,6 @@
 import { ArrowLeftRight, Info, Play, Square } from 'lucide-react'
 
+import { harnessName } from '../../features/models/agentNames'
 import { MenuItem, MenuSeparator, Submenu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
@@ -39,7 +40,7 @@ export function LocalConversationMenu({
               disabled={blocked}
               onSelect={() => void view.actions.switchHarness(id)}
             >
-              {id}
+              {harnessName(id)}
             </MenuItem>
           ))}
         </Submenu>

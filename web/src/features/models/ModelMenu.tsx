@@ -7,34 +7,34 @@ import { Spinner } from '../../interface/feedback/Spinner'
 import { SELECT_TRIGGER, SELECT_VARIANTS } from '../../interface/fields/selectStyles'
 import { Icon } from '../../interface/Icon'
 import { Popover } from '../../interface/overlays/Popover'
-import { joinParts, STRINGS } from '../../strings'
+import { STRINGS } from '../../strings'
+import { usePreload } from '../navigation/usePreload'
+import {
+  type Agent,
+  agentName,
+  effortName,
+  harnessBeside,
+  harnessName,
+  isNamed,
+} from './agentNames'
 import type { EffortControl, ModelChoice, ModelSource } from './modelChoices'
 
-const ModelMenuContent = lazy(() => import('./ModelMenuContent'))
+const loadContent = () => import('./ModelMenuContent')
 
-const SEPARATORS = STRINGS.common.separators
+const ModelMenuContent = lazy(loadContent)
 
-function ShownTarget({
-  harness,
-  model,
-  effort,
-}: {
-  harness?: string | null
-  model?: string | null
-  effort?: string
-}) {
-  const named = typeof model === 'string' && model !== ''
-  return (
-    <>
-      {named && typeof harness === 'string' && (
-        <span className="max-md:hidden">{`${harness}${SEPARATORS.slash}`}</span>
-      )}
-      {named ? model : (harness ?? STRINGS.home.defaultModel)}
-      {effort !== undefined && (
-        <span className="max-md:hidden">{`${SEPARATORS.dot}${effort}`}</span>
-      )}
-    </>
-  )
+const loadSoon = () => void loadContent().catch(() => {})
+
+function shownEffort({ current, options = [] }: Partial<EffortControl> = {}): string | undefined {
+  const chosen = options.find(({ value }) => value === current)
+  return chosen === undefined ? undefined : effortName(chosen.value, chosen.name)
+}
+
+function shownAgent(current: Agent, field: boolean): { agent: string; program?: string } {
+  const fallback = current.givenName ?? STRINGS.home.defaultModel
+  if (!field || isNamed(current.model) || !isNamed(current.harness))
+    return { agent: agentName(current) ?? fallback, program: harnessBeside(current) }
+  return { agent: fallback, program: harnessName(current.harness) }
 }
 
 export function ModelMenu({
@@ -54,7 +54,7 @@ export function ModelMenu({
   label?: string
   field?: boolean
   source: ModelSource
-  current: { harness?: string | null; model?: string | null; name?: string }
+  current: Agent
   effort?: EffortControl
   confirmText?: string
   problem?: string
@@ -65,14 +65,16 @@ export function ModelMenu({
   onChoose: (choice: ModelChoice) => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
+  usePreload(loadContent)
   useEffect(() => {
     if (openSignal > 0) setOpen(true)
   }, [openSignal])
-  const effortName = effort?.options.find(({ value }) => value === effort.current)?.name
-  const model = current.name ?? current.model
-  const target = joinParts([current.harness, model], SEPARATORS.slash)
-  const shown = joinParts([target === '' ? STRINGS.home.defaultModel : target, effortName])
-  const name = STRINGS.chat.modelSearch.triggerLabel(shown)
+  const effortShown = shownEffort(effort)
+  const { agent, program } = shownAgent(current, field)
+  const { colon, dot } = STRINGS.common.separators
+  const purpose = (
+    <span className="sr-only">{`${label ?? STRINGS.chat.modelSearch.model}${colon}`}</span>
+  )
   return (
     <Popover
       label={STRINGS.chat.modelSearch.chooseModelAndEffort}
@@ -83,21 +85,42 @@ export function ModelMenu({
         setOpen(next)
         if (next) onOpen?.()
       }}
-      className="flex max-h-[min(28rem,var(--available-height))] w-88 flex-col overflow-hidden"
+      className="flex max-h-[min(28rem,var(--available-height))] w-96 flex-col overflow-hidden"
       trigger={
         field ? (
           <button
             type="button"
             disabled={disabled}
-            aria-label={label === undefined ? name : `${label}${SEPARATORS.colon}${shown}`}
+            onPointerEnter={loadSoon}
+            onFocus={loadSoon}
             className={classNames(SELECT_TRIGGER, SELECT_VARIANTS.field)}
           >
-            <span className="min-w-0 flex-1 truncate">{target}</span>
+            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              {purpose}
+              <span className="truncate">{agent}</span>
+              {program !== undefined && (
+                <>
+                  <span className="sr-only">{dot}</span>
+                  <span className="shrink-0 text-meta text-text-tertiary">{program}</span>
+                </>
+              )}
+            </span>
             <Icon icon={ChevronDown} className="text-text-tertiary" />
           </button>
         ) : (
-          <PillButton opens disabled={disabled} aria-label={name} className="max-w-64 shrink">
-            <ShownTarget harness={current.harness} model={model} effort={effortName} />
+          <PillButton
+            opens
+            disabled={disabled}
+            onPointerEnter={loadSoon}
+            onFocus={loadSoon}
+            className="max-w-64 shrink"
+          >
+            {purpose}
+            {agent}
+            {effortShown !== undefined && (
+              <span className="text-text-tertiary max-sm:sr-only">{` ${effortShown}`}</span>
+            )}
+            {program !== undefined && <span className="sr-only">{`${dot}${program}`}</span>}
           </PillButton>
         )
       }

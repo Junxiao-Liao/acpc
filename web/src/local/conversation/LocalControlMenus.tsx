@@ -29,7 +29,7 @@ export function LocalControlMenus({
         current={{
           harness,
           model,
-          name: controlsState.controls?.models.find(({ id }) => id === model)?.name,
+          givenName: controlsState.controls?.models.find(({ id }) => id === model)?.name,
         }}
         effort={{
           current:

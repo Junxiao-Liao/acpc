@@ -1,4 +1,5 @@
 import { STRINGS } from '../../../strings'
+import { harnessName } from '../../models/agentNames'
 import type { SlashCommandMatch, SlashCommandSpec } from '../slashCommands'
 import type { ComposerBuiltinCommand } from './composerTypes'
 
@@ -52,5 +53,5 @@ export function slashExtra(item: SlashCommandMatch): string {
 
 export function slashSource(item: SlashCommandMatch): string {
   const source = item.source
-  return source.kind === 'builtin' ? STRINGS.common.brand : source.harness
+  return source.kind === 'builtin' ? STRINGS.common.brand : harnessName(source.harness)
 }

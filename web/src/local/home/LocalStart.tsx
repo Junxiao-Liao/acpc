@@ -92,7 +92,7 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
           control={
             <ModelMenu
               source={{ kind: 'known', groups }}
-              current={{ harness: target?.harness, model: target?.id, name: target?.name }}
+              current={{ harness: target?.harness, model: target?.id, givenName: target?.name }}
               disabled={harnesses === null || start.sending}
               onChoose={async (choice) => {
                 setChosen(choice)

@@ -1,5 +1,6 @@
 import { LogIn, MoreHorizontal, Pencil, RotateCw, Trash2 } from 'lucide-react'
 
+import { harnessName } from '../../features/models/agentNames'
 import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
 import { Menu, MenuItem, MenuSeparator } from '../../interface/overlays/Menu'
@@ -61,14 +62,15 @@ export function HarnessRow({
   working: boolean
   actions: HarnessRowActions
 }) {
+  const name = harnessName(harness.id)
   const step = nextStep(harness, state, actions)
   return (
     <li className="flex min-h-16 flex-col justify-center gap-1.5 px-4 py-3">
       <div className="flex items-center gap-3">
-        <HarnessTile name={harness.id} />
+        <HarnessTile name={name} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-baseline gap-2.5">
-            <p className="max-w-full shrink-0 truncate font-medium">{harness.id}</p>
+            <p className="max-w-full shrink-0 truncate font-medium">{name}</p>
             <span className="min-w-0 truncate font-mono text-note text-text-tertiary max-sm:hidden">
               {formatCommandLine(harness.command, harness.args)}
             </span>
@@ -87,7 +89,7 @@ export function HarnessRow({
               <IconButton
                 icon={MoreHorizontal}
                 size="small"
-                label={STRINGS.frame.rowActions(harness.id)}
+                label={STRINGS.frame.rowActions(name)}
               />
             }
           >

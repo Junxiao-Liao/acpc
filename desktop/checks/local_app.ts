@@ -73,7 +73,7 @@ export async function withLocalApp(
     const local = await openFirstFolder(app, launcher, data, workspace)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
-    await expect(local.getByRole('button', { name: /^Model: fixture/ })).toBeVisible()
+    await expect(local.getByRole('button', { name: /^Model: Fixture/ })).toBeVisible()
     await use({ app, launcher, local, root })
   } finally {
     await app?.close().catch(() => {})

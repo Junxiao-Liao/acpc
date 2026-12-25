@@ -1,7 +1,6 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { useState } from 'react'
 
-import { Combobox } from '../../../src/interface/fields/Combobox'
 import { SegmentedControl } from '../../../src/interface/fields/SegmentedControl'
 import { Select } from '../../../src/interface/fields/Select'
 import { Switch } from '../../../src/interface/fields/Switch'
@@ -36,14 +35,6 @@ export function FieldSamples() {
           options={MODELS}
           onChange={setModel}
           variant="quiet"
-        />
-        <Combobox
-          label="Search a model"
-          value={model}
-          options={MODELS}
-          onChange={setModel}
-          searchText="Search models"
-          emptyText="No match"
         />
         <SegmentedControl
           label="Appearance"

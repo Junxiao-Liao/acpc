@@ -1,5 +1,6 @@
 import { useState } from 'react'
 
+import { harnessName, modelName } from '../../features/models/agentNames'
 import { ModelMenu } from '../../features/models/ModelMenu'
 import { SaveMark, type SaveState } from '../../features/settings/SaveMark'
 import { SettingGroup } from '../../features/settings/SettingGroup'
@@ -37,7 +38,7 @@ export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState })
       setSaving('saved')
       return true
     } catch (error) {
-      report(errorMessage(error, TEXT.notSaved(harness.id)), 'error')
+      report(errorMessage(error, TEXT.notSaved(harnessName(harness.id))), 'error')
       setSaving('untouched')
       return false
     }
@@ -51,25 +52,26 @@ export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState })
       </SettingsActions>
       <SettingGroup>
         {harnesses.map((harness) => {
+          const shownName = harnessName(harness.id)
           const { state } = stateOf(harness)
           const unknown = (harness.models?.length ?? 0) === 0
           const model = harness.default_model ?? ''
           const group = modelGroupOf(harness, TEXT.chosenByHarness)
-          const name = group.items.find(({ id }) => id === model)?.name ?? model
+          const name = group.items.find(({ id }) => id === model)?.name ?? modelName(model)
           return (
             <SettingRow
               key={harness.id}
-              leading={<HarnessTile name={harness.id} />}
-              title={harness.id}
+              leading={<HarnessTile name={shownName} />}
+              title={shownName}
               detail={unknown && state !== 'checking' ? TEXT.notLoaded : undefined}
             >
               {unknown && state === 'checking' && <Spinner label={STRINGS.frame.loading} />}
               <div className="w-56 max-md:w-full">
                 <ModelMenu
                   field
-                  label={TEXT.defaultModelOf(harness.id)}
+                  label={TEXT.defaultModelOf(shownName)}
                   source={{ kind: 'known', groups: [{ ...group, harness: '' }] }}
-                  current={{ model, name }}
+                  current={{ model, givenName: name }}
                   typedHarness={harness.id}
                   onChoose={({ id }) => save(harness, id)}
                 />

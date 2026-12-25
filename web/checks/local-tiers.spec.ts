@@ -128,6 +128,7 @@ const model = (page: Page, name: string) => page.getByRole('button', { name: `${
 async function choose(page: Page, field: string, option: string) {
   await page.getByRole('combobox', { name: field, exact: true }).click()
   await page.getByRole('option', { name: option, exact: true }).click()
+  await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
 async function chooseModel(page: Page, name: string, search: string) {
@@ -138,13 +139,13 @@ async function chooseModel(page: Page, name: string, search: string) {
 
 test('candidates, intelligence and limits are saved as they are changed', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
-  await expect(page.getByRole('combobox', { name: 'Lead effort' })).toHaveText('alpha-high')
+  await expect(page.getByRole('combobox', { name: 'Lead effort' })).toHaveText('Alpha High')
   await expect(page.getByRole('combobox', { name: 'Lead intelligence' })).toHaveCount(0)
   await expect(page.getByText('A subscription has a rate limit')).toBeVisible()
 
   await page.getByRole('button', { name: 'Add candidate to Workers' }).click()
   await chooseModel(page, 'Worker 2', 'alpha large')
-  await choose(page, 'Worker 2 effort', 'alpha-low')
+  await choose(page, 'Worker 2 effort', 'Alpha Low')
   await choose(page, 'Worker 2 intelligence', '9/10')
   await choose(page, 'Worker 1 at once', '2')
   await expect(page.getByText('A subscription has a rate limit')).toHaveCount(0)
@@ -180,7 +181,7 @@ test('a model that is not in the list can be typed', async ({ page }) => {
   await model(page, 'Worker 1').click()
   await page.getByLabel('Search models').fill('beta-next')
   await page.getByRole('option', { name: 'Use “beta-next”' }).click()
-  await expect(model(page, 'Worker 1')).toContainText('beta / beta-next')
+  await expect(model(page, 'Worker 1')).toContainText('Beta Next')
   await expect
     .poll(async () => (await saves(page)).at(-1)?.setup.worker_candidates)
     .toEqual([{ ...candidate('beta'), model_id: 'beta-next' }])
@@ -190,7 +191,7 @@ test('a repeated candidate is marked and left out', async ({ page }) => {
   await openTiers(page, [candidate('beta'), candidate('alpha', 9)])
   await model(page, 'Worker 2').click()
   await page
-    .getByRole('group', { name: 'beta' })
+    .getByRole('group', { name: 'Beta' })
     .getByRole('option', { name: 'Default model' })
     .click()
   await expect(page.getByText('Same as another, not used')).toBeVisible()
@@ -239,7 +240,7 @@ test('edits made while a save is running are saved after it', async ({ page }) =
   await chooseModel(page, 'Worker 1', 'beta large')
   await page.evaluate(() => (window as unknown as LocalWindow).finishSave?.())
   await expect(saved(page)).toBeVisible()
-  await expect(model(page, 'Worker 1')).toContainText('beta / beta large')
+  await expect(model(page, 'Worker 1')).toContainText('beta large')
   const [first, second] = await saves(page)
   expect(first.setup).toEqual({
     ...tierSetup([candidate('beta')]),
@@ -262,10 +263,10 @@ test('a harness that is gone leaves neither its model nor a hidden limit behind'
     lead_effort: 'gone-high',
     concurrency_limits: [{ harness_id: 'gone', model_id: null, max_concurrent: 2 }],
   })
-  await expect(model(page, 'Lead')).toContainText('alpha / Default model')
-  await choose(page, 'gone at once', 'No limit')
+  await expect(model(page, 'Lead')).toContainText('Lead model: Default model · Alpha')
+  await choose(page, 'Gone at once', 'No limit')
   await expect(saved(page)).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'gone at once' })).toHaveCount(0)
+  await expect(page.getByRole('combobox', { name: 'Gone at once' })).toHaveCount(0)
   expect((await saves(page))[0].setup).toEqual({
     ...tierSetup([candidate('beta')]),
     lead_effort: null,
@@ -315,8 +316,8 @@ test('the fields of a candidate stand in columns and fit a phone', async ({ page
 test('a saved default model does not hide later changes', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
   await page.getByRole('link', { name: 'Models' }).click()
-  const field = page.getByRole('button', { name: 'Default model of alpha' })
-  await expect(field).toContainText('alpha-changed-elsewhere')
+  const field = page.getByRole('button', { name: 'Default model of Alpha' })
+  await expect(field).toContainText('Alpha Changed Elsewhere')
   await field.click()
   await page.getByRole('option', { name: 'alpha large' }).click()
   await expect(saved(page)).toBeVisible()

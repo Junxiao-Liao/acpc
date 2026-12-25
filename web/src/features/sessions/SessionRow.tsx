@@ -6,6 +6,7 @@ import { Icon } from '../../interface/Icon'
 import { ListRow } from '../../interface/layout/ListRow'
 import { joinParts, STRINGS } from '../../strings'
 import { shownTime } from '../frame/conversationEntry'
+import { harnessName } from '../models/agentNames'
 import { routeAddress } from '../navigation/routes'
 import { type SessionEntry, type SessionState, sessionState } from './sessionEntry'
 
@@ -41,7 +42,11 @@ export function SessionRow({ entry, onOpen }: { entry: SessionEntry; onOpen: () 
       href={routeAddress(entry.route)}
       onSelect={onOpen}
       className="min-h-15 px-3 py-2.5"
-      detail={joinParts([entry.place, entry.detail, entry.harness])}
+      detail={joinParts([
+        entry.place,
+        entry.detail,
+        entry.harness === undefined ? undefined : harnessName(entry.harness),
+      ])}
       leading={<Leading entry={entry} state={state} />}
       trailing={
         <span className="flex shrink-0 flex-col items-end text-meta">

@@ -55,14 +55,6 @@ const STATES: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
     },
   },
   {
-    name: 'combobox',
-    open: async (page) => {
-      await page.getByRole('combobox', { name: 'Search a model' }).click()
-      await page.getByRole('combobox', { name: 'Search models' }).fill('opus')
-      await expect(page.getByRole('option')).toHaveCount(1)
-    },
-  },
-  {
     name: 'message',
     open: async (page) => {
       await button(page, 'Show message').click()

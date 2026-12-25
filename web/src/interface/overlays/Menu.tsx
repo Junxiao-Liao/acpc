@@ -133,7 +133,7 @@ export function MenuLink({
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <div className={classNames(POPUP_LABEL, 'truncate')}>{children}</div>
+  return <div className={classNames(POPUP_LABEL, 'wrap-anywhere')}>{children}</div>
 }
 
 export function MenuSeparator() {

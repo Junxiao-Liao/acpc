@@ -97,8 +97,11 @@ export const typeMessage =
     page.getByLabel('Message').pressSequentially(text)
 
 export const openProjectModels: Prepare = async (page) => {
-  await page.getByRole('combobox', { name: 'Model', exact: true }).click()
-  await page.getByRole('option').first().waitFor()
+  await page
+    .getByRole('button', { name: /^Model/ })
+    .last()
+    .click()
+  await page.getByPlaceholder('Search models').waitFor()
 }
 
 export const askForRemoteCode: Prepare = async (page) => {

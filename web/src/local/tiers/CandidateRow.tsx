@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { effortName } from '../../features/models/agentNames'
 import { ModelMenu } from '../../features/models/ModelMenu'
 import { IconButton } from '../../interface/actions/IconButton'
 import { classNames } from '../../interface/classNames'
@@ -64,8 +65,11 @@ export function CandidateRow({
   const known = efforts.some((option) => option.value === effort)
   const effortChoices = [
     { value: '', label: TEXT.usualEffort },
-    ...efforts.map((option) => ({ value: option.value, label: option.name })),
-    ...(effort !== '' && !known ? [{ value: effort, label: effort }] : []),
+    ...efforts.map((option) => ({
+      value: option.value,
+      label: effortName(option.value, option.name),
+    })),
+    ...(effort !== '' && !known ? [{ value: effort, label: effortName(effort) }] : []),
   ]
   return (
     <div className="px-4 py-3">
@@ -80,7 +84,7 @@ export function CandidateRow({
             field
             label={TEXT.modelOf(name)}
             source={{ kind: 'known', groups: modelGroups(harnesses) }}
-            current={{ harness: value.harness_id, model: model.id, name: model.name }}
+            current={{ harness: value.harness_id, model: model.id, givenName: model.name }}
             typedHarness={value.harness_id}
             onChoose={async (choice) => {
               const next = choice.id === '' ? null : choice.id

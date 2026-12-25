@@ -12,6 +12,7 @@ import { nothingAsked } from '../../features/conversation/timeline/turnState'
 import { useStopTurn } from '../../features/conversation/useStopTurn'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
 import { Greeting } from '../../features/home/Greeting'
+import { harnessName } from '../../features/models/agentNames'
 import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
 import { CloudModelMenu } from '../controls/CloudModelMenu'
@@ -36,7 +37,7 @@ const shownEnd = (time: number | null): string | undefined =>
 
 function conversationFacts(selection: Selection, harness: string | undefined): Fact[] {
   return [
-    { label: STRINGS.chat.details.harness, value: harness ?? selection.harness },
+    { label: STRINGS.chat.details.harness, value: harness && harnessName(harness) },
     { label: STRINGS.chat.details.computer, value: selection.computer },
     { label: STRINGS.chat.details.folder, value: selection.cwd, code: true },
   ]

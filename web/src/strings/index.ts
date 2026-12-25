@@ -1,3 +1,4 @@
+import { AGENT_STRINGS } from './agents'
 import { AUTH_STRINGS } from './auth'
 import { CHAT_STRINGS } from './chat'
 import { COMMON_STRINGS } from './common'
@@ -15,6 +16,7 @@ import { WORK_STRINGS } from './works'
 export { joinParts, pluralize } from './common'
 
 export const STRINGS = {
+  agents: AGENT_STRINGS,
   auth: AUTH_STRINGS,
   chat: CHAT_STRINGS,
   common: COMMON_STRINGS,

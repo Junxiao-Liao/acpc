@@ -1,6 +1,7 @@
 import { memo } from 'react'
 
 import { STRINGS } from '../../../strings'
+import { harnessName } from '../../models/agentNames'
 import { ResearchView } from '../research/ResearchView'
 import { StepGroup } from '../steps/StepGroup'
 import type { RowOf } from '../timeline/rows'
@@ -49,7 +50,9 @@ function SingleRow({
     case 'notice':
       return <QuietLine>{row.text}</QuietLine>
     case 'harness':
-      return <QuietLine>{STRINGS.chat.conversation.switchedHarness(row.harness)}</QuietLine>
+      return (
+        <QuietLine>{STRINGS.chat.conversation.switchedHarness(harnessName(row.harness))}</QuietLine>
+      )
     case 'answers':
       return <AnswersLine row={row} />
     case 'stopped':

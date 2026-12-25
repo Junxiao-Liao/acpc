@@ -1,4 +1,4 @@
-import { joinParts, STRINGS } from '../../../strings'
+import { agentName } from '../../models/agentNames'
 import { type Fields, firstNumber, firstText, identifier, record } from '../timeline/values'
 import type { SessionEvent } from '../types'
 import type {
@@ -116,11 +116,7 @@ const citationsIn = (update: Fields): Citation[] =>
 
 function checkedBy(update: Fields): string | undefined {
   const agent = record(update.checked_by)
-  const name = joinParts(
-    [firstText(agent?.harness), firstText(agent?.model)],
-    STRINGS.common.separators.slash,
-  )
-  return name === '' ? undefined : name
+  return agentName({ harness: firstText(agent?.harness), model: firstText(agent?.model) })
 }
 
 function endIn(update: Fields): ResearchEnd {

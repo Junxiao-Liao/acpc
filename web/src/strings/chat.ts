@@ -193,12 +193,12 @@ export const CHAT_STRINGS = {
     noMatchingModels: 'No matching models',
     matchingModels: 'Models',
     typedModel: (model: string) => `Use “${model}”`,
-    switchTo: (harness: string, model: string) => `Switch to ${harness} / ${model}?`,
+    switchTo: (agent: string) => `Switch to ${agent}?`,
     confirmSwitch: 'Switch',
     switchKeepsTranscript:
       'The new model gets the conversation so far, but not what the old one kept to itself.',
     waitForTurn: 'You can switch when the reply is finished.',
-    triggerLabel: (shown: string) => `Model: ${shown}`,
+    model: 'Model',
   },
   history: {
     loadOlder: 'Earlier messages',

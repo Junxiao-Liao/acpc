@@ -1,6 +1,7 @@
 import { Bot, Plus } from 'lucide-react'
 import { useState } from 'react'
 
+import { harnessName } from '../../features/models/agentNames'
 import { SettingGroup } from '../../features/settings/SettingGroup'
 import { SettingsActions } from '../../features/settings/SettingsActions'
 import { Button } from '../../interface/actions/Button'
@@ -71,7 +72,12 @@ export function HarnessesSetting({ workspace }: { workspace: LocalWorkspaceState
         <AddHarnessDialog api={api} harnesses={harnesses} changes={changes} onClose={close} />
       )}
       {open?.kind === 'edit' && (
-        <Dialog open onClose={close} width="medium" title={TEXT.form.editTitle(open.harness.id)}>
+        <Dialog
+          open
+          onClose={close}
+          width="medium"
+          title={TEXT.form.editTitle(harnessName(open.harness.id))}
+        >
           <HarnessForm
             api={api}
             first={draftOfHarness(open.harness)}
@@ -88,7 +94,7 @@ export function HarnessesSetting({ workspace }: { workspace: LocalWorkspaceState
         <ConfirmDialog
           open
           danger
-          title={TEXT.removeTitle(open.harness.id)}
+          title={TEXT.removeTitle(harnessName(open.harness.id))}
           text={TEXT.removeText}
           confirm={STRINGS.common.actions.remove}
           working={changes.working !== null}

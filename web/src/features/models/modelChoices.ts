@@ -1,4 +1,5 @@
 import type { SessionConfigChoice, SessionModel } from '../../hosted/types'
+import { modelName } from './agentNames'
 
 export type ModelChoice = { harness: string; id: string; name: string; typed?: boolean }
 
@@ -18,9 +19,13 @@ export type ModelSource =
       search: (query: string) => Promise<{ guidance?: string; matches: SessionModel[] }>
     }
 
-export function modelGroup(harness: string, models: readonly SessionModel[]): ModelGroup {
-  return { harness, items: models.map(({ id, name }) => ({ harness, id, name })) }
-}
+export const modelGroup = (
+  harness: string,
+  models: readonly { id: string; name?: string }[],
+): ModelGroup => ({
+  harness,
+  items: models.map(({ id, name }) => ({ harness, id, name: modelName(id, name) })),
+})
 
 export const sameModel = (
   left: { harness?: string | null; model?: string | null },
