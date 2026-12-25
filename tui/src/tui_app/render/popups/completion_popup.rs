@@ -14,8 +14,6 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::HitMap;
 
-const MAX_VISIBLE_ROWS: usize = 8;
-
 pub(super) struct PopupWindow {
     pub start: usize,
     pub visible: usize,
@@ -27,9 +25,10 @@ pub(super) fn popup_window(
     total: usize,
     focused: usize,
     detail_rows: usize,
+    max_visible: usize,
     extra_rows: impl Fn(usize, usize) -> usize,
 ) -> PopupWindow {
-    let mut visible = total.clamp(1, MAX_VISIBLE_ROWS);
+    let mut visible = total.clamp(1, max_visible);
     loop {
         let start = focused.saturating_sub(visible.saturating_sub(1));
         let content = visible + extra_rows(start, visible) + 1 + detail_rows + 1;

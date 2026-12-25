@@ -127,7 +127,7 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
     wait_screen(&pty, "commands loaded", 8).await?;
 
     pty.write_str("/")?;
-    let (_, models_row, _) = wait_popup_row(&pty, "models").await?;
+    let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
     assert!(
         models_row.contains("main") && models_row.contains("<query>"),
         "harness models row lacks source badge or input hint: {models_row}"
@@ -136,17 +136,13 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
         models_row.contains("Search the harness model catalog"),
         "harness command description is clipped: {models_row}"
     );
-    wait_popup_row(&pty, "help").await?;
-    wait_popup_row(&pty, "latecmd").await?;
+    wait_popup_row(&pty, "/main:help").await?;
+    wait_popup_row(&pty, "/latecmd").await?;
     clear_input(&pty, 1).await?;
 
     type_text(&pty, "/mod").await?;
     wait_popup_row(&pty, "/tiers").await?;
-    let (_, models_row, _) = wait_popup_row(&pty, "models").await?;
-    assert!(
-        models_row.contains("/main:models") || models_row.contains("/models"),
-        "fuzzy /mod query did not surface harness models: {models_row}"
-    );
+    let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
     assert!(
         models_row.contains("main"),
         "harness models row lacks its source badge: {models_row}"
