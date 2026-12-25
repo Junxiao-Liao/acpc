@@ -7,8 +7,9 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use rust_i18n::t;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 use crate::extract::{json_body, path_value};
 use crate::strings::{
@@ -31,6 +32,18 @@ pub(crate) use harnesses::{
 pub(crate) use profiles::{delete_profile, list_profiles, save_profile};
 pub(crate) use settings::{get_settings, save_settings};
 pub(crate) use tiers::{save_tier_setup, tier_setup};
+
+fn with_changes<T: Serialize + DeserializeOwned>(
+    stored: &T,
+    changes: Map<String, Value>,
+) -> anyhow::Result<T> {
+    let mut fields = match serde_json::to_value(stored)? {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    };
+    fields.extend(changes);
+    Ok(serde_json::from_value(Value::Object(fields))?)
+}
 
 pub(crate) async fn local_sessions(
     State(state): State<HostState>,

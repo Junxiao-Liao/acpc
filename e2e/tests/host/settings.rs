@@ -398,3 +398,33 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_save_keeps_what_the_client_leaves_out_and_checks_what_it_sends() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(&world)?;
+    let (host, client, _) = launch_host(&world, true).await?;
+    let initial = require(client.get("/api/tier-setup").await?, 200);
+    let mut wanted = initial["setup"].clone();
+    wanted["lead_model"] = json!(MODEL);
+    wanted["lead_effort"] = json!("medium");
+    wanted["worker_candidates"] = json!([candidate("fixture", 7)]);
+    wanted["concurrency_limits"] =
+        json!([{"harness_id":"fixture","model_id":null,"max_concurrent":2}]);
+    let saved = save_setup(&client, &wanted, &initial["revision"], 200).await?;
+
+    let only_policy = json!({"delegation_policy":"coordinator"});
+    let changed = save_setup(&client, &only_policy, &saved["revision"], 200).await?;
+    wanted["delegation_policy"] = json!("coordinator");
+    assert_eq!(changed["setup"], wanted);
+
+    require(
+        client
+            .put_json("/api/settings", json!({"theme":"dark"}))
+            .await?,
+        204,
+    );
+    assert_eq!(require(client.get("/api/tier-setup").await?, 200), changed);
+    assert!(host.wait_exit(15).await?.success());
+    Ok(())
+}
