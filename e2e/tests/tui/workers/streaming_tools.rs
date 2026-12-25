@@ -92,7 +92,7 @@ fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<St
         worker_terminal_output_chunk(),
         worker_tool_completed(),
         worker_usage(),
-        text("worker-stream-done(model-beta): ok"),
+        text("worker-stream-done(model-beta): ok\nparser.rs\t42 lines"),
         finish(),
     ]
 }
@@ -108,6 +108,7 @@ async fn assert_inspector_keeps_tool_details(pty: &PtySessionHandle) -> anyhow::
         "$ cargo test WORKER_TOOL_COMMAND -- --exact",
         "exit 0",
         "worker-out-end-",
+        "parser.rs    42 lines",
     ] {
         wait_screen(pty, marker, 5).await?;
     }

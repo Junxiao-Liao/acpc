@@ -212,7 +212,7 @@ fn rendered_source_after_gutter(line: &Line<'static>, gutter_cols: usize) -> Str
     rendered[start_byte..].to_owned()
 }
 
-fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {
+pub(crate) fn expand_line_tabs(mut line: Line<'static>) -> Line<'static> {
     if !line.spans.iter().any(|span| span.content.contains('\t')) {
         return line;
     }

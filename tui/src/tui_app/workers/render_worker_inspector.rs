@@ -9,6 +9,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render_transcript::complete_tool_lines;
+use crate::tui_app::selection::expand_line_tabs;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
@@ -67,7 +68,12 @@ pub(crate) fn render_worker_inspector(
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
     let clamped = scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = lines.into_iter().skip(clamped).take(view_h).collect();
+    let visible: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(clamped)
+        .take(view_h)
+        .map(expand_line_tabs)
+        .collect();
     frame.render_widget(
         Paragraph::new(visible),
         Rect::new(body.x, body.y, body.width.saturating_sub(1), body.height),
