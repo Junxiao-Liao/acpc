@@ -110,6 +110,51 @@ async fn a_passage_is_traced_to_what_the_tools_of_the_harness_showed() {
     assert_eq!((&end["searches"], &end["pages"]), (&json!(1), &json!(3)));
 }
 
+#[tokio::test]
+async fn a_page_that_nobody_opened_stays_unseen() {
+    let address = |name: &str| format!("https://example.com/{name}");
+    let words = |name: &str| format!("Words about {name}.");
+    let other_page = page_opened("open", PAGE, &words("another-page"));
+    let file = tool_event("read", "read", &json!({"path":"notes"}), &words("file"));
+    let to_do = json!({"items":[{"text":format!("Open {}", address("to-do"))}]});
+    let to_do = tool_event("list", "think", &to_do, "saved");
+    let compared = format!("Compare it with {}", address("compared"));
+    let compared = json!({"url":PAGE,"prompt":compared});
+    let compared = tool_event("compare", "fetch", &compared, "done");
+    let arguments = passage(&address("saving"), &words("saving"));
+    let saving = json!({"tool":"save_passage","arguments":arguments});
+    let saving = tool_event("save", "other", &saving, "saved");
+    let listed = format!("{}\n{}", address("listed"), words("listed"));
+    let listed = tool_event("search", "search", &json!({"query":"words"}), &listed);
+    let asked = json!({"prompt":format!("Read {}, please", address("asked"))});
+    let asked = tool_event("ask", "fetch", &asked, "done");
+    let cases = [
+        ("another-page", other_page, "unseen"),
+        ("file", file, "unseen"),
+        ("to-do", to_do, "unseen"),
+        ("compared", compared, "unseen"),
+        ("saving", saving, "unseen"),
+        ("listed", listed, "tool_output"),
+        ("asked", asked, "tool_url"),
+    ];
+    let expected = cases.clone().map(|(_, _, origin)| json!(origin));
+    let mut steps: Vec<Step> = cases
+        .into_iter()
+        .flat_map(|(name, event, _)| [event, save(&address(name), &words(name))])
+        .collect();
+    steps.extend([publish("These are words [p1]."), finish()]);
+
+    let (world, completed) = lead_alone(steps).await;
+
+    assert!(completed.success(), "{}", completed.stderr);
+    let origins: Vec<_> = answers(&records(&world, "lead"), "saved")
+        .iter()
+        .map(|answer| answer["origin"].clone())
+        .collect();
+    assert_eq!(origins, expected);
+    assert!(completed.stdout.contains("*No citation was checked.*"));
+}
+
 const SECOND_PAGE: &str = "https://example.com/paris_(city)";
 
 fn draft_with_problems() -> String {

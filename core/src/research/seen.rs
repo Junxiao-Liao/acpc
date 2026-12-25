@@ -11,6 +11,7 @@ const URL_LIMIT: usize = 2000;
 const ACTIVITY_LIMIT: usize = 300;
 const ACTIVITY_TEXT_LIMIT_BYTES: usize = 200;
 const SEARCHED_WORDS: [&str; 2] = ["query", "pattern"];
+const SAVING_TOOL: &str = "save_passage";
 
 #[derive(Default)]
 pub(super) struct SeenByTools {
@@ -24,6 +25,7 @@ pub(super) struct SeenByTools {
 #[derive(Default)]
 struct SeenCall {
     id: String,
+    kind: Option<String>,
     request: Option<WebRequest>,
     completed: bool,
     addresses: HashSet<String>,
@@ -33,10 +35,10 @@ struct SeenCall {
 }
 
 impl SeenCall {
-    fn shows(&self, excerpt: &str) -> bool {
-        self.content.contains(excerpt)
-            || self.raw_output.contains(excerpt)
-            || comparable(&self.chunks).contains(excerpt)
+    fn shows(&self, text: &str) -> bool {
+        self.content.contains(text)
+            || self.raw_output.contains(text)
+            || comparable(&self.chunks).contains(text)
     }
 
     fn size(&self) -> usize {
@@ -44,11 +46,14 @@ impl SeenCall {
     }
 
     fn follow(&mut self, update: &Value, status: Option<&str>) {
-        if self.request.is_none() {
-            self.request = web_request(update);
+        if let Some(kind) = update.get("kind").and_then(Value::as_str) {
+            self.kind = Some(kind.to_owned());
         }
-        self.addresses
-            .extend(opened_addresses(update).into_iter().map(str::to_owned));
+        let opened = opened_addresses(self.kind.as_deref(), update);
+        if self.request.is_none() {
+            self.request = web_request(&opened, update);
+        }
+        self.addresses.extend(opened.into_iter().map(str::to_owned));
         if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call_content_chunk") {
             for text in update.get("content").map_or_default(text_leaves) {
                 self.chunks.push_str(text);
@@ -109,12 +114,17 @@ impl SeenByTools {
 
     pub(super) fn origin(&self, url: &str, excerpt: &str) -> PassageOrigin {
         let excerpt = comparable(excerpt);
-        if self.calls.iter().any(|call| call.shows(&excerpt)) {
-            PassageOrigin::ToolOutput
-        } else if self.urls.iter().any(|seen| seen == page_address(url)) {
-            PassageOrigin::ToolUrl
-        } else {
-            PassageOrigin::Unseen
+        let page = page_address(url);
+        let opened = self.urls.iter().any(|seen| seen == page);
+        let page = comparable(page);
+        let shown = self
+            .calls
+            .iter()
+            .any(|call| call.shows(&excerpt) && (opened || call.shows(&page)));
+        match (shown, opened) {
+            (true, _) => PassageOrigin::ToolOutput,
+            (false, true) => PassageOrigin::ToolUrl,
+            (false, false) => PassageOrigin::Unseen,
         }
     }
 
@@ -173,13 +183,17 @@ pub(super) fn page_address(url: &str) -> &str {
 }
 
 fn is_own_tool(update: &Value) -> bool {
+    let mut described = ["title", "name", "rawInput"]
+        .iter()
+        .filter_map(|field| update.get(field))
+        .flat_map(text_leaves);
     is_delegation_mcp_tool_call(update, &Value::Null)
+        || described.any(|text| text.contains(SAVING_TOOL))
         || tool_command_text(update)
             .is_some_and(|command| command.contains("acpc-worker") || command.contains(" _worker "))
 }
 
-fn opened_addresses(update: &Value) -> Vec<&str> {
-    let kind = update.get("kind").and_then(Value::as_str);
+fn opened_addresses<'a>(kind: Option<&str>, update: &'a Value) -> Vec<&'a str> {
     if matches!(kind, Some("edit" | "delete" | "move")) {
         return Vec::new();
     }
@@ -193,15 +207,21 @@ fn opened_addresses(update: &Value) -> Vec<&str> {
         Value::Null if kind == Some("fetch") => update.get("title").map_or_default(text_leaves),
         other => text_leaves(other),
     };
-    asked.into_iter().flat_map(web_addresses).collect()
+    let is_address = |text: &&str| is_web_address(text) && !text.contains(char::is_whitespace);
+    let addresses: Vec<&str> = asked.iter().copied().filter(is_address).collect();
+    if addresses.is_empty() && matches!(kind, Some("fetch" | "execute")) {
+        asked.into_iter().flat_map(web_addresses).collect()
+    } else {
+        addresses
+    }
 }
 
-fn web_request(update: &Value) -> Option<WebRequest> {
+fn web_request(opened: &[&str], update: &Value) -> Option<WebRequest> {
     let request = |kind, text: &str| WebRequest {
         kind,
         text: one_line(text),
     };
-    if let Some(url) = opened_addresses(update).first() {
+    if let Some(url) = opened.first() {
         return Some(request(ResearchActivityKind::Page, url));
     }
     let input = update.get("rawInput")?;
@@ -229,8 +249,12 @@ fn text_leaves(value: &Value) -> Vec<&str> {
 
 pub(super) fn web_addresses(text: &str) -> impl Iterator<Item = &str> {
     addresses_in(text)
-        .filter(|address| address.starts_with("https://") || address.starts_with("http://"))
+        .filter(|address| is_web_address(address))
         .map(without_surrounding_text)
+}
+
+fn is_web_address(text: &str) -> bool {
+    text.starts_with("https://") || text.starts_with("http://")
 }
 
 fn without_surrounding_text(address: &str) -> &str {
