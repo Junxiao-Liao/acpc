@@ -129,13 +129,13 @@ const COPY_LOCAL_SETTINGS: &str = "INSERT INTO local_settings (
 SELECT
     id,
     tier_mode,
-    lead_harness_id,
+    (SELECT harness_id FROM harnesses WHERE harness_id = lead_harness_id),
     lead_model_id,
     allow_automated_workers,
     layering_policy,
     theme,
     approval_mode,
-    handoff_summarize_harness_id,
+    (SELECT harness_id FROM harnesses WHERE harness_id = handoff_summarize_harness_id),
     handoff_minimum_events,
     bridge_origin,
     bridge_enabled,
@@ -164,7 +164,8 @@ const COPY_FUSION_PROFILES: &str = "INSERT INTO fusion_profiles (
     profile_name, tier_mode, lead_harness_id, lead_model_id, layering_policy
 )
 SELECT profile_name, tier_mode, lead_harness_id, lead_model_id, layering_policy
-FROM fusion_profiles_v5";
+FROM fusion_profiles_v5
+JOIN harnesses ON harnesses.harness_id = lead_harness_id";
 
 const CREATE_FUSION_PROFILE_CANDIDATES: &str = "CREATE TABLE fusion_profile_candidates (
     profile_name TEXT NOT NULL,
@@ -195,6 +196,7 @@ SELECT
     '',
     5
 FROM fusion_profiles_v5 AS profile
+JOIN fusion_profiles ON fusion_profiles.profile_name = profile.profile_name
 JOIN harnesses ON harnesses.harness_id = profile.middle_harness_id";
 
 const SEED_PROFILE_WORKER_CANDIDATES: &str = "INSERT INTO fusion_profile_candidates (
@@ -212,6 +214,7 @@ SELECT
     '',
     5
 FROM fusion_profiles_v5 AS profile
+JOIN fusion_profiles ON fusion_profiles.profile_name = profile.profile_name
 JOIN harnesses ON harnesses.harness_id = profile.worker_harness_id";
 
 const DROP_OLD_FUSION_PROFILES: &str = "DROP TABLE fusion_profiles_v5";

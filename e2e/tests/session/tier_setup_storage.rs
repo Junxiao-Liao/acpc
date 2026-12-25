@@ -311,3 +311,30 @@ async fn single_model_change_updates_only_a_sole_candidate() -> anyhow::Result<(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn an_upgrade_survives_references_to_harnesses_that_are_gone() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    drop(store_with_harnesses(&world).await?);
+    let connection = db::connect(&world.data_dir).await?;
+    connection.execute_batch(BACK_TO_VERSION_5).await?;
+    connection
+        .execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             DELETE FROM harnesses WHERE harness_id = 'alpha';
+             DELETE FROM harnesses WHERE harness_id = 'gamma';",
+        )
+        .await?;
+    drop(connection);
+    let store = db::open_store(&world.data_dir).await?;
+    let settings = store.load_settings().await?;
+    assert!(settings.worker_candidates.is_empty());
+    assert_eq!(
+        settings.middle_candidates,
+        [TierCandidate::new("beta").with_effort(Some("low".to_owned()))]
+    );
+    assert_eq!(settings.lead_harness, None);
+    assert_eq!(settings.theme, "dark");
+    assert!(store.list_profiles().await?.is_empty());
+    Ok(())
+}
