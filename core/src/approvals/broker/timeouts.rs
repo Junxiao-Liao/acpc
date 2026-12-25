@@ -10,7 +10,8 @@ impl DecisionBroker {
         if form {
             self.resolve_form(id, FormDecision::Cancel).await?;
         } else {
-            self.resolve(id, PermissionDecision::Cancel).await?;
+            self.resolve_without_user(id, PermissionDecision::Cancel)
+                .await?;
         }
         Ok(())
     }
@@ -61,7 +62,9 @@ impl DecisionBroker {
         }
         let mut result = Ok(());
         for id in permissions {
-            if let Err(error) = self.resolve(id, PermissionDecision::Cancel).await
+            if let Err(error) = self
+                .resolve_without_user(id, PermissionDecision::Cancel)
+                .await
                 && result.is_ok()
             {
                 result = Err(error);

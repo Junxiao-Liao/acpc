@@ -240,6 +240,7 @@ fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
             Event::PermissionResolved {
                 decision_id,
                 decision,
+                ..
             } => {
                 if let Some(title) = pending_permissions.remove(decision_id) {
                     current.answers.push(format!(

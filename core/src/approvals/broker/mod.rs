@@ -145,7 +145,9 @@ impl DecisionBroker {
                 .collect()
         };
         for id in auto_ids {
-            let _ = self.resolve(id, PermissionDecision::Approve).await;
+            let _ = self
+                .resolve_without_user(id, PermissionDecision::Approve)
+                .await;
         }
         if policy == ApprovalPolicy::Auto {
             self.reroute_pending_to_parents().await;

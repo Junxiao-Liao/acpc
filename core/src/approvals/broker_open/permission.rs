@@ -160,6 +160,7 @@ impl DecisionBroker {
                     Event::PermissionResolved {
                         decision_id: request.card.decision_id,
                         decision: PermissionDecision::Approve,
+                        answered_by_user: false,
                     },
                 ],
             )
