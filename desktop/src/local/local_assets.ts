@@ -6,7 +6,11 @@ import { app, protocol } from 'electron'
 const SCHEME = 'acpc-local'
 export const ORIGIN = `${SCHEME}://app`
 
-export const PAGE = `${ORIGIN}/desktop-local.html`
+export const LOCAL_PAGE = `${ORIGIN}/desktop-local.html`
+
+export const LAUNCHER_PAGE = `${ORIGIN}/desktop-launcher.html`
+
+const PAGES = ['/desktop-local.html', '/desktop-launcher.html']
 
 const ASSET_CONTENT_TYPES: Record<string, string> = {
   js: 'text/javascript; charset=utf-8',
@@ -19,7 +23,7 @@ const assetDirectory = () =>
   path.join(
     app.isPackaged
       ? (process as NodeJS.Process & { resourcesPath: string }).resourcesPath
-      : path.join(__dirname, '..', '..', 'web'),
+      : path.join(__dirname, '..', '..', '..', 'web'),
     'local-dist',
   )
 
@@ -45,9 +49,9 @@ function isValidLocalAssetRequest(request: Request, url: URL): boolean {
 }
 
 function resolveLocalAsset(pathname: string): { file: string; contentType: string } | null {
-  if (pathname === '/desktop-local.html') {
+  if (PAGES.includes(pathname)) {
     return {
-      file: path.join(assetDirectory(), 'desktop-local.html'),
+      file: path.join(assetDirectory(), pathname.slice(1)),
       contentType: 'text/html; charset=utf-8',
     }
   }

@@ -24,18 +24,20 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     })
     electronApp = app
     const launcher = await app.firstWindow()
-    const input = launcher.getByLabel('Hosted server')
-    const connect = launcher.getByRole('button', { name: 'Connect' })
+    await launcher.getByRole('button', { name: 'Connect to a server' }).click()
+    const dialog = launcher.getByRole('dialog', { name: 'Connect to a server' })
+    const input = dialog.getByLabel('Server address')
+    const connect = dialog.getByRole('button', { name: 'Connect' })
 
     await input.fill('http://127.0.0.1:9')
     await connect.click()
-    await expect(launcher.getByRole('status')).toContainText('Enter an HTTPS')
+    await expect(dialog.getByText('Enter an https address without a path.')).toBeVisible()
 
     await input.fill(fixture.origin)
     await connect.click()
-    await expect(launcher.getByRole('status')).toContainText(
-      'Check its address and HTTPS certificate',
-    )
+    await expect(
+      dialog.getByText('The server did not open. Check its address and certificate.'),
+    ).toBeVisible()
     await expect.poll(() => app.windows().length).toBe(1)
 
     await app.evaluate(
@@ -180,7 +182,6 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByLabel('Email address').fill(EMAIL)
     await remote.getByRole('button', { name: 'Send code' }).click()
     await remote.getByLabel('Verification code').fill(CODE)
-    await remote.getByRole('button', { name: 'Continue' }).click()
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Desktop fixture project/ })).toBeVisible()
     await remote.bringToFront()
@@ -227,7 +228,6 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByLabel('Email address').fill(ALT_EMAIL)
     await remote.getByRole('button', { name: 'Send code' }).click()
     await remote.getByLabel('Verification code').fill(CODE)
-    await remote.getByRole('button', { name: 'Continue' }).click()
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Second fixture project/ })).toBeVisible()
     await expect.poll(cacheNames, { timeout: 10_000 }).toHaveLength(1)
@@ -258,6 +258,10 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
         }),
       )
       .toBe(true)
+    await expect(dialog).toHaveCount(0)
+    const reopened = app.waitForEvent('window')
+    await launcher.getByRole('button', { name: new URL(fixture.origin).host, exact: true }).click()
+    await expect((await reopened).getByLabel('Email address')).toBeVisible()
   } finally {
     if (electronApp !== undefined) await electronApp.close().catch(() => {})
     await fixture.close()

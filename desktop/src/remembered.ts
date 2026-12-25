@@ -1,0 +1,83 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import path from 'node:path'
+import type { Rectangle } from 'electron'
+import { app } from 'electron'
+
+export type ThemeChoice = 'auto' | 'light' | 'dark'
+export type WindowName = 'launcher' | 'local' | 'server'
+
+type Remembered = {
+  folders: readonly string[]
+  servers: readonly string[]
+  dataFolder: string | null
+  theme: ThemeChoice
+  windows: Partial<Record<WindowName, Rectangle>>
+}
+
+const MOST_RECENT = 8
+const WINDOW_NAMES: readonly WindowName[] = ['launcher', 'local', 'server']
+
+const file = (): string => path.join(app.getPath('userData'), 'desktop.json')
+
+const texts = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item) => typeof item === 'string') : []
+
+export const themeChoice = (value: unknown): ThemeChoice =>
+  value === 'light' || value === 'dark' ? value : 'auto'
+
+function rectangle(value: unknown): Rectangle | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { x, y, width, height } = value as Record<string, unknown>
+  return [x, y, width, height].every(Number.isInteger)
+    ? ({ x, y, width, height } as Rectangle)
+    : null
+}
+
+function windowPlaces(value: unknown): Remembered['windows'] {
+  if (typeof value !== 'object' || value === null) return {}
+  const stored = value as Record<string, unknown>
+  return Object.fromEntries(
+    WINDOW_NAMES.flatMap((name) => {
+      const place = rectangle(stored[name])
+      return place === null ? [] : [[name, place]]
+    }),
+  )
+}
+
+function stored(): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(readFileSync(file(), 'utf8'))
+    return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+let known: Remembered | null = null
+
+export function remembered(): Remembered {
+  if (known === null) {
+    const { folders, servers, dataFolder, theme, windows } = stored()
+    known = {
+      folders: texts(folders),
+      servers: texts(servers),
+      dataFolder: typeof dataFolder === 'string' ? dataFolder : null,
+      theme: themeChoice(theme),
+      windows: windowPlaces(windows),
+    }
+  }
+  return known
+}
+
+export function remember(change: Partial<Remembered>): void {
+  known = { ...remembered(), ...change }
+  try {
+    writeFileSync(file(), JSON.stringify(known), { mode: 0o600 })
+  } catch {}
+}
+
+export const firstOf = (item: string, items: readonly string[]): string[] =>
+  [item, ...items.filter((other) => other !== item)].slice(0, MOST_RECENT)
+
+export const without = (item: string, items: readonly string[]): string[] =>
+  items.filter((other) => other !== item)

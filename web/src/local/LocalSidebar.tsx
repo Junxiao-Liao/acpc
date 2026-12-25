@@ -19,10 +19,11 @@ export function LocalSidebar({
   workspace: LocalWorkspaceState
   onSearch: () => void
 }) {
-  const { entries, groups, activeIds, attention, busy } = workspace
+  const { api, entries, groups, activeIds, attention, busy } = workspace
   return (
     <Sidebar
       layout={layout}
+      onMenu={api?.hasOwnMenu?.() === false ? (x, y) => void api.openMenu?.(x, y) : undefined}
       links={[
         {
           label: STRINGS.frame.newSession,

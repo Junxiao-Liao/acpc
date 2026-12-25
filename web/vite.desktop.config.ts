@@ -11,6 +11,6 @@ export default defineConfig({
   build: {
     outDir: 'local-dist',
     assetsInlineLimit: keepFontsAsFiles,
-    rollupOptions: { input: 'desktop-local.html' },
+    rollupOptions: { input: ['desktop-local.html', 'desktop-launcher.html'] },
   },
 })

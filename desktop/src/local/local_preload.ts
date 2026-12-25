@@ -26,9 +26,6 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   tierSetup: () => request('tierSetup', []),
   saveTierSetup: (setup: unknown, expectedRevision: string) =>
     request('saveTierSetup', [setup, expectedRevision]),
-  profiles: () => request('profiles', []),
-  saveProfile: (name: string, profile: unknown) => request('saveProfile', [name, profile]),
-  deleteProfile: (name: string) => request('deleteProfile', [name]),
   sessions: () => request('sessions', []),
   skills: () => request('skills', []),
   create: (harness: string) => request('create', [harness]),
@@ -137,12 +134,29 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
   workspaceFolder: () => ipcRenderer.invoke('local-acpc-folder'),
   openOtherFolder: () => ipcRenderer.invoke('local-acpc-open-folder'),
-  bridgeConnect: (sessionId: string, harness: string, hostOrigin: string, token: string) =>
-    ipcRenderer.invoke('local-acpc-bridge-connect', { sessionId, harness, hostOrigin, token }),
+  hasOwnMenu: () => process.platform === 'darwin',
+  openMenu: (x: number, y: number) => ipcRenderer.invoke('local-acpc-menu', x, y),
+  showTheme: (theme: string) => ipcRenderer.invoke('local-acpc-theme', theme),
+  watchCommands: (onCommand: (command: unknown) => void) => {
+    const handle = (_event: unknown, command: unknown) => onCommand(command)
+    ipcRenderer.on('local-acpc-command', handle)
+    return () => {
+      ipcRenderer.off('local-acpc-command', handle)
+    }
+  },
+  remoteAccount: () => ipcRenderer.invoke('local-acpc-bridge-account'),
+  sendRemoteCode: (address: string, email: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-send-code', address, email),
+  signInRemote: (address: string, email: string, code: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-sign-in', address, email, code),
+  signInRemoteByToken: (address: string, token: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-use-token', address, token),
+  signOutRemote: () => ipcRenderer.invoke('local-acpc-bridge-sign-out'),
+  bridgeConnect: (sessionId: string, harness: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-connect', sessionId, harness),
   bridgeDisconnect: (sessionId: string) =>
     ipcRenderer.invoke('local-acpc-bridge-disconnect', sessionId),
   bridgeStatus: (sessionId: string) => ipcRenderer.invoke('local-acpc-bridge-status', sessionId),
-  bridgeAccount: () => ipcRenderer.invoke('local-acpc-bridge-account'),
   watchBridge: (sessionId: string, onChange: (status: unknown) => void) => {
     const handle = (_event: unknown, value: unknown) => {
       const message = value as { sessionId?: unknown; status?: unknown } | null

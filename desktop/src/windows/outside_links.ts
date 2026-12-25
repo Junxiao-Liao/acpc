@@ -1,6 +1,6 @@
 import { type BrowserWindow, dialog, shell } from 'electron'
 
-import { STRINGS } from './strings'
+import { STRINGS } from '../strings'
 
 const TEXT = STRINGS.outsideLinks
 

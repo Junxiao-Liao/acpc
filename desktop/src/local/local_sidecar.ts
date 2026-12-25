@@ -5,8 +5,8 @@ import http from 'node:http'
 
 import { app } from 'electron'
 
-import { resolveHostBinaryPath } from './host_binary_resolver'
-import { STRINGS } from './strings'
+import { resolveHostBinaryPath } from '../host_binary_resolver'
+import { STRINGS } from '../strings'
 
 const MAX_ERROR_BYTES = 4096
 const MAX_STDERR_TAIL_BYTES = 4096

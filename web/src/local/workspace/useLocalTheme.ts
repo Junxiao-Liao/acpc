@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import {
   rememberTheme,
@@ -19,6 +19,10 @@ export function useLocalTheme(
   const [saving, setSaving] = useState(false)
   const theme = settings === null ? storedTheme() : themeChoice(settings.theme)
   useFollowedTheme(theme)
+  const settled = settings !== null
+  useEffect(() => {
+    if (settled) void api?.showTheme?.(theme)
+  }, [api, settled, theme])
   const choose = (choice: ThemeChoice) => {
     rememberTheme(choice)
     if (api === undefined || settings === null || saving) return

@@ -8,7 +8,6 @@ import {
   debugBinary,
   type ElectronApp,
   mockDirectoryChooser,
-  openLocalWindow,
   packagedExecutable,
 } from './desktop_helpers'
 
@@ -19,15 +18,19 @@ export type LocalApp = {
   root: string
 }
 
-async function chooseFolders(app: ElectronApp, launcher: Page, data: string, workspace: string) {
-  await mockDirectoryChooser(app, [
-    { key: 'data', value: data },
-    { key: 'workspace', value: workspace },
-  ])
-  await launcher.getByRole('button', { name: 'Custom data folder (optional)' }).click()
-  await expect(launcher.locator('#local-path-data-value')).toHaveText(data)
-  await launcher.getByRole('button', { name: 'Workspace folder' }).click()
-  await expect(launcher.locator('#local-path-workspace-value')).toHaveText(workspace)
+async function openFirstFolder(
+  app: ElectronApp,
+  launcher: Page,
+  data: string,
+  workspace: string,
+): Promise<Page> {
+  await mockDirectoryChooser(app, [data, workspace])
+  await launcher.getByRole('button', { name: 'Data shared with the terminal' }).click()
+  await launcher.getByRole('menuitem', { name: 'Choose a data folder' }).click()
+  await expect(launcher.getByRole('button', { name: 'Data in data' })).toBeVisible()
+  const opened = app.waitForEvent('window', { timeout: 30_000 })
+  await launcher.getByRole('button', { name: 'Open folder' }).click()
+  return opened
 }
 
 export async function withLocalApp(
@@ -67,8 +70,7 @@ export async function withLocalApp(
       env: { ...process.env, ...env } as Record<string, string>,
     })
     const launcher = await app.firstWindow()
-    await chooseFolders(app, launcher, data, workspace)
-    const local = await openLocalWindow(app, launcher)
+    const local = await openFirstFolder(app, launcher, data, workspace)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
     await expect(local.getByRole('button', { name: /^Model: fixture/ })).toBeVisible()

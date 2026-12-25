@@ -1,4 +1,4 @@
-import { lazy, type ReactNode, useState } from 'react'
+import { lazy, type ReactNode, useCallback, useState } from 'react'
 import { LoadingConversationPage } from '../features/conversation/LoadingConversation'
 import { AppFrame } from '../features/frame/AppFrame'
 import { Page } from '../features/frame/Page'
@@ -15,6 +15,7 @@ import { STRINGS } from '../strings'
 import { LocalStart } from './home/LocalStart'
 import { LocalSidebar } from './LocalSidebar'
 import { type LocalWorkspaceState, useLocalWorkspace } from './workspace/useLocalWorkspace'
+import { useWindowCommands } from './workspace/useWindowCommands'
 
 const loadConversation = () => import('./LocalConversation')
 
@@ -94,6 +95,10 @@ export function LocalWorkspace() {
   const route = useRoute()
   const workspace = useLocalWorkspace(route)
   const [searching, setSearching] = useState(false)
+  const watchSidebarCommand = useWindowCommands(
+    workspace.api,
+    useCallback(() => setSearching(true), []),
+  )
   usePreload(loadConversation)
   if (workspace.api === undefined)
     return (
@@ -105,6 +110,7 @@ export function LocalWorkspace() {
     <>
       <AppFrame
         address={routeAddress(route)}
+        watchSidebarCommand={watchSidebarCommand}
         sidebar={(layout) => (
           <LocalSidebar
             layout={layout}

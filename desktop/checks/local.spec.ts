@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
-import { mockDirectoryChooser, openLocalWindow } from './desktop_helpers'
+import { mockDirectoryChooser } from './desktop_helpers'
 import { withLocalApp } from './local_app'
 
 test.setTimeout(90_000)
@@ -89,7 +89,6 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     expect(isolation.acpcLauncher).toBe(true)
     expect(isolation.keys).toEqual([
       'attention',
-      'bridgeAccount',
       'bridgeConnect',
       'bridgeDisconnect',
       'bridgeStatus',
@@ -98,33 +97,38 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'create',
       'decisions',
       'deleteHarness',
-      'deleteProfile',
       'events',
       'form',
       'harnesses',
+      'hasOwnMenu',
       'history',
       'notify',
+      'openMenu',
       'openOtherFolder',
       'pollLogin',
       'probeHarness',
-      'profiles',
       'prompt',
       'registryCatalog',
       'release',
+      'remoteAccount',
       'resolveForm',
       'resolvePermission',
       'resume',
       'saveHarness',
-      'saveProfile',
       'saveSettings',
       'saveTierSetup',
       'searchFiles',
       'searchModels',
+      'sendRemoteCode',
       'sessions',
       'setEffort',
       'setMode',
       'setModel',
       'settings',
+      'showTheme',
+      'signInRemote',
+      'signInRemoteByToken',
+      'signOutRemote',
       'skills',
       'startLogin',
       'subscribeSession',
@@ -132,6 +136,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'syncRegistry',
       'tierSetup',
       'watchBridge',
+      'watchCommands',
       'workspaceFolder',
     ])
     expect(isolation.functions).toBe(true)
@@ -149,7 +154,9 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       )
       .toBe(true)
 
-    local = await openLocalWindow(app, launcher)
+    const again = app.waitForEvent('window', { timeout: 30_000 })
+    await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
+    local = await again
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
     await sidebarOf(local).getByRole('link', { name: 'held prompt' }).click()
@@ -170,7 +177,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
     await expect(transcriptOf(local)).toContainText('second check')
 
-    await mockDirectoryChooser(app, [{ key: 'workspace', value: otherWorkspace }])
+    await mockDirectoryChooser(app, [otherWorkspace])
     await local.getByRole('link', { name: 'New session' }).click()
     const reopened = app.waitForEvent('window', { timeout: 30_000 })
     await local.getByRole('button', { name: 'Folder workspace' }).click()

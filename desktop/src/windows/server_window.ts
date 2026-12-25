@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
-import { createCloudCache } from './cloud_cache_sync'
+import { createCloudCache } from '../cloud_cache_sync'
 import { openLinksInBrowser } from './outside_links'
 import { allowCopyAndSave } from './page_permissions'
+import { rememberPlace, windowPlace } from './window_place'
 
 type NavigationEvent = {
   url: string
@@ -10,13 +11,12 @@ type NavigationEvent = {
   preventDefault: () => void
 }
 
-export function createRemoteWindow(origin: string): BrowserWindow {
+export function createServerWindow(origin: string): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   allowCopyAndSave(remoteSession, origin)
   const cache = createCloudCache(remoteSession, origin)
   const window = new BrowserWindow({
-    width: 1200,
-    height: 820,
+    ...windowPlace('server'),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -42,6 +42,7 @@ export function createRemoteWindow(origin: string): BrowserWindow {
     )
       event.preventDefault()
   }
+  rememberPlace(window, 'server')
   openLinksInBrowser(window, { askFirst: true })
   contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))
   contents.on('will-redirect', (event) => {

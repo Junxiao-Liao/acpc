@@ -2,10 +2,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const PROMPT_LIMIT = 64 * 1024
 
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
-const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
-export type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
+type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
 
 type RequestBuilder = (args: unknown[]) => LocalRequest | null
 
@@ -19,10 +18,6 @@ function isUuid(value: unknown): value is string {
 
 function isHarnessId(value: unknown): value is string {
   return typeof value === 'string' && HARNESS.test(value)
-}
-
-function isProfileName(value: unknown): value is string {
-  return typeof value === 'string' && PROFILE.test(value)
 }
 
 function isSafeIntAtLeast(value: unknown, min: number): value is number {
@@ -128,15 +123,6 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
     args.length === 1 && isRecord(args[0]) ? ['PUT', '/api/settings', args[0]] : null,
   tierSetup: noArg(['GET', '/api/tier-setup']),
   saveTierSetup: buildSaveTierSetup,
-  profiles: noArg(['GET', '/api/profiles']),
-  saveProfile: (args) =>
-    args.length === 2 && isProfileName(args[0]) && isRecord(args[1])
-      ? ['PUT', `/api/profiles/${encodeURIComponent(args[0])}`, args[1]]
-      : null,
-  deleteProfile: (args) =>
-    args.length === 1 && isProfileName(args[0])
-      ? ['DELETE', `/api/profiles/${encodeURIComponent(args[0])}`]
-      : null,
   sessions: noArg(['GET', '/api/sessions']),
   skills: noArg(['GET', '/api/skills']),
   create: (args) =>
