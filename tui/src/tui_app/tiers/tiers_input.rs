@@ -45,12 +45,13 @@ fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApp
     }
 }
 
-pub(crate) fn apply_unsaved_tiers(screen: &TiersScreen, apply_to_session: bool) -> UiAction {
-    if screen.dirty() {
-        UiAction::ApplyFusion(build_fusion_apply(screen, apply_to_session))
-    } else {
-        UiAction::None
+pub(crate) fn apply_closed_tiers(state: &mut TuiState, screen: Box<TiersScreen>) -> UiAction {
+    if !screen.has_edits_to_apply() {
+        return UiAction::None;
     }
+    let apply = build_fusion_apply(&screen, state.session.session_connected);
+    state.overlay.closed_tiers = Some(screen);
+    UiAction::ApplyFusion(apply)
 }
 
 pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
@@ -66,7 +67,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        return apply_unsaved_tiers(&screen, state.session.session_connected);
+        return apply_closed_tiers(state, screen);
     }
 
     if let Some(dropdown) = screen.dropdown {

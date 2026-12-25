@@ -15,13 +15,14 @@ pub(super) fn apply_fusion_applied(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => {
-            show_tiers_error(
+            show_refused_tiers(
                 state,
                 t!(app::TIER_UPDATE_FAILED, error = error).into_owned(),
             );
             return;
         }
     };
+    state.overlay.closed_tiers = None;
     let FusionOutcome {
         apply,
         saved_settings,
@@ -78,6 +79,22 @@ fn applied_message(switched_to: Option<String>) -> String {
     match switched_to {
         Some(target) => t!(app::SWITCHED_TO, target = target).into_owned(),
         None => t!(app::TIERS_UPDATED).into_owned(),
+    }
+}
+
+fn show_refused_tiers(state: &mut TuiState, message: String) {
+    state.return_queued_prompts();
+    if let Some(screen) = state.overlay.closed_tiers.as_mut() {
+        screen.show_refusal(message.clone());
+    }
+    let nothing_else_is_open = match state.overlay.overlay.as_ref() {
+        None => state.composer.editor.is_empty() && state.overlay.pending_permissions.is_empty(),
+        Some(Overlay::Tiers(reopened)) => !reopened.dirty(),
+        Some(_) => false,
+    };
+    match state.overlay.closed_tiers.take_if(|_| nothing_else_is_open) {
+        Some(refused) => state.overlay.overlay = Some(Overlay::Tiers(refused)),
+        None => show_tiers_error(state, message),
     }
 }
 

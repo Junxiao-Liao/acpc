@@ -4,6 +4,7 @@ use super::tiers_assignments_render::render_assignments_section;
 use super::tiers_defaults_render::render_defaults_section;
 use super::tiers_rows::{FieldValue, RowHit, TiersRows, ValuePart};
 use crate::strings::tiers;
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, err_color, filled_style, ok_color, spinner_frame, surface_bg, text_muted_style,
@@ -15,7 +16,7 @@ use crate::tui_app::ui_chrome::{
 };
 use acpc_core::{DelegationPolicy, TierMode};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
@@ -34,8 +35,10 @@ pub(crate) fn render_tiers_screen(
     }
     hit_map.push_scroll_zone(body, ScrollZone::Tiers);
 
-    let status_height = u16::from(!screen.status.is_empty());
-    let content = Rect::new(body.x, body.y, body.width, body.height - status_height);
+    let status = status_lines(screen, body.width);
+    let status_height = (status.len() as u16).min(body.height / 2);
+    let [content, status_area] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(status_height)]).areas(body);
     let mut rows = TiersRows::new(screen, body.width.saturating_sub(1) as usize);
     if screen.configured.is_empty() && !screen.loading {
         render_missing_harnesses(&mut rows);
@@ -47,9 +50,7 @@ pub(crate) fn render_tiers_screen(
         render_defaults_section(&mut rows, state);
     }
     render_scrolled_rows(frame, content, rows, hit_map);
-    if !screen.status.is_empty() {
-        render_status_line(frame, body, screen);
-    }
+    frame.render_widget(Paragraph::new(status), status_area);
 }
 
 fn render_tiers_chrome(
@@ -86,6 +87,8 @@ fn render_tiers_chrome(
     hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
     let leave = if picks_harness {
         t!(tiers::HINT_CLOSE)
+    } else if screen.dirty() && !screen.has_edits_to_apply() {
+        t!(tiers::HINT_DISCARD)
     } else {
         t!(tiers::HINT_APPLY_CLOSE)
     };
@@ -160,19 +163,24 @@ fn render_scrolled_rows(
     render_scrollbar(frame, content, total, viewport, scroll, false);
 }
 
-fn render_status_line(frame: &mut Frame<'_>, body: Rect, screen: &TiersScreen) {
+fn status_lines(screen: &TiersScreen, width: u16) -> Vec<Line<'static>> {
+    if screen.status.is_empty() {
+        return Vec::new();
+    }
     let color = if screen.status_is_error {
         err_color()
     } else {
         ok_color()
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!("  {}", screen.status),
-            Style::default().fg(color),
-        ))),
-        Rect::new(body.x, body.y + body.height - 1, body.width, 1),
-    );
+    wrap_words(&screen.status, width.saturating_sub(4) as usize)
+        .into_iter()
+        .map(|row| {
+            Line::from(Span::styled(
+                format!("  {}", row.text),
+                Style::default().fg(color),
+            ))
+        })
+        .collect()
 }
 
 fn choice_parts<T: Copy + PartialEq, L: AsRef<str>>(

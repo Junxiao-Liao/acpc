@@ -19,6 +19,7 @@ pub(crate) const HINT_REMOVE: &str = "tiers.hint_remove";
 pub(crate) const HINT_LOAD: &str = "tiers.hint_load";
 pub(crate) const HINT_APPLY_CLOSE: &str = "tiers.hint_apply_close";
 pub(crate) const HINT_CLOSE: &str = "tiers.hint_close";
+pub(crate) const HINT_DISCARD: &str = "tiers.hint_discard";
 pub(crate) const FIELD_DELEGATION: &str = "tiers.field_delegation";
 pub(crate) const FIELD_TIMEOUT: &str = "tiers.field_timeout";
 pub(crate) const TIMEOUT_VALUE: &str = "tiers.timeout_value";

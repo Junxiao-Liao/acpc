@@ -25,6 +25,7 @@ impl TiersScreen {
                 BTreeMap::new(),
             ),
             saved_draft: None,
+            refused_draft: None,
             focused: TiersRow::Mode,
             opened: None,
             dropdown: None,
@@ -189,6 +190,16 @@ impl TiersScreen {
         self.saved_draft
             .as_ref()
             .is_some_and(|saved| *saved != self.draft_to_save())
+    }
+
+    pub(crate) fn has_edits_to_apply(&self) -> bool {
+        self.dirty() && self.refused_draft.as_ref() != Some(&self.draft)
+    }
+
+    pub(crate) fn show_refusal(&mut self, error: String) {
+        self.refused_draft = Some(self.draft.clone());
+        self.status = error;
+        self.status_is_error = true;
     }
 
     pub(crate) fn draft_to_save(&self) -> TiersDraft {

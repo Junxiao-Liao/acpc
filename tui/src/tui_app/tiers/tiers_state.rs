@@ -205,6 +205,7 @@ pub(crate) struct TiersScreen {
     pub tier_preferences: BTreeMap<(Tier, String), TierPreferenceValues>,
     pub draft: TiersDraft,
     pub saved_draft: Option<TiersDraft>,
+    pub refused_draft: Option<TiersDraft>,
     pub focused: TiersRow,
     pub opened: Option<TiersRow>,
     pub dropdown: Option<HarnessDropdown>,
