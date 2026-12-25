@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta,
     ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass,
-    SubagentOutcome, bounded_report, publish, redact_text, scoped_with_meta, session_message,
-    subagent,
+    SubagentOutcome, await_delivery, bounded_report, publish, redact_text, scoped_with_meta,
+    session_message, subagent,
 };
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
@@ -104,6 +104,7 @@ async fn terminal_report(
             &active.config.logical_session_id,
             projection_id,
         )
+        await_delivery(&active.sender).await;
         .await
     };
     let report = match progress_snapshot {

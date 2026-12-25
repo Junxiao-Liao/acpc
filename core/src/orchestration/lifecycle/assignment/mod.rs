@@ -24,7 +24,8 @@ use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::messages::bounded_report;
 use crate::orchestration::policy::OrchestrationTier;
 use crate::orchestration::projection::{
-    ProjectionMeta, ProjectionSender, publish, scoped_with_meta, session_message, subagent,
+    ProjectionMeta, ProjectionSender, await_delivery, publish, scoped_with_meta, session_message,
+    subagent,
 };
 use crate::orchestration::worker_names::child_meta;
 use crate::tier_preferences::{protocol_tier, resolve_tier_model};

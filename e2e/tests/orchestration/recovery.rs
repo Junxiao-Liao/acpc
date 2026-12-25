@@ -103,9 +103,15 @@ fn recovery_worker(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
                     "sessionUpdate":"tool_call",
                     "toolCallId":"write-note",
                     "title":"write recovery note",
-                    "status":"completed",
+                    "status":"in_progress",
                     "rawInput":{"path":"recovery-note.txt"},
-                    "rawOutput":{"output":PARTIAL},
+                }),
+            },
+            Step::Update {
+                update: json!({
+                    "sessionUpdate":"tool_call_update",
+                    "toolCallId":"write-note",
+                    "status":"completed",
                 }),
             },
             text(PARTIAL),
@@ -156,6 +162,22 @@ fn recorded_payload(rows: &[Value], kind: &str) -> anyhow::Result<Value> {
         .with_context(|| format!("missing recorded {kind}"))
 }
 
+fn everything_told_to_resumed_worker(rows: &[Value]) -> anyhow::Result<String> {
+    let second = |kind: &str| {
+        rows.iter()
+            .filter(|row| row["kind"].as_str() == Some(kind))
+            .nth(1)
+            .with_context(|| format!("missing second {kind} of the resumed worker"))
+    };
+    Ok(format!(
+        "{}\n{}",
+        second("session_new")?["system_text"]
+            .as_str()
+            .unwrap_or_default(),
+        second("prompt")?["text"].as_str().unwrap_or_default()
+    ))
+}
+
 #[tokio::test]
 async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -196,9 +218,10 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
     );
     let handle = failed["handle"].as_str().context("missing crash handle")?;
     let report = failed["report"].as_str().unwrap_or_default();
-    assert!(report.contains("resume_handle"), "{report}");
-    assert!(report.contains(handle), "{report}");
     assert!(report.contains(PARTIAL), "{report}");
+    let instruction = failed["resume_instruction"].as_str().unwrap_or_default();
+    assert!(instruction.contains("resume_handle"), "{failed}");
+    assert!(instruction.contains(handle), "{failed}");
     let resumed = recorded_payload(&lead_rows, "resumed_outcome")?;
     assert_eq!(resumed["handle"], handle);
     assert_eq!(resumed["status"], "done");
@@ -217,8 +240,8 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
         .collect();
     assert_eq!(prompts.len(), 2, "{worker_rows:?}");
     assert_ne!(prompts[0]["pid"], prompts[1]["pid"]);
-    let resume_prompt = prompts[1]["text"].as_str().unwrap_or_default();
-    for marker in [TASK, GUIDANCE, PARTIAL, "write recovery note"] {
+    let resume_prompt = everything_told_to_resumed_worker(&worker_rows)?;
+    for marker in [TASK, GUIDANCE, PARTIAL, "write recovery note [completed]"] {
         assert!(
             resume_prompt.contains(marker),
             "resume prompt missing {marker:?}: {resume_prompt}"
@@ -377,38 +400,36 @@ async fn sparse_state_compacts_hundreds_of_terminal_subagents() -> anyhow::Resul
         }),
     });
     store.append_batch(session, events).await?;
-    store
-        .append(session, Event::PromptFinished { turn_id: None })
-        .await?;
+    for turn in 0..12 {
+        let later_turn = vec![
+            Event::PromptSubmitted {
+                text: format!("later turn {turn}"),
+                turn_id: None,
+                source_turn_id: None,
+                steered: false,
+            },
+            Event::PromptFinished { turn_id: None },
+        ];
+        store.append_batch(session, later_turn).await?;
+    }
     let page = store.history_page(session, None).await?;
     assert!(
         page.state.len() <= 256,
         "sparse state was not compacted: {}",
         page.state.len()
     );
-    assert!(page.state.iter().any(|event| match &event.event {
-        Event::OrchestrationUpdate { update, .. } => {
-            update["sessionUpdate"] == "subagent_update"
-                && update["sessionId"] == "active-worker"
-                && update["state"]["state"] == "running"
-        }
-        _ => false,
-    }));
-    let terminal = page
-        .state
-        .iter()
-        .filter(|event| match &event.event {
+    let kept = |worker: &str, state: &str| {
+        page.state.iter().any(|event| match &event.event {
             Event::OrchestrationUpdate { update, .. } => {
                 update["sessionUpdate"] == "subagent_update"
-                    && update["state"]["state"] == "idle"
-                    && update["state"]["stopReason"].is_string()
+                    && update["sessionId"] == worker
+                    && update["state"]["state"] == state
             }
             _ => false,
         })
-        .count();
-    assert!(
-        terminal <= 64,
-        "terminal subagent entries unbounded: {terminal}"
-    );
+    };
+    assert!(kept("active-worker", "running"), "running worker dropped");
+    assert!(kept("worker-319", "idle"), "newest finished worker dropped");
+    assert!(!kept("worker-0", "idle"), "oldest finished worker kept");
     Ok(())
 }

@@ -216,6 +216,7 @@ impl LocalEventStore {
         handle: &str,
     ) -> anyhow::Result<Vec<Event>> {
         let mut db = self.db();
+        self.flush_pending_writes().await?;
         let scoped = format!("%\"session_id\":\"{handle}\"%");
         let terminal = format!("%\"sessionId\":\"{handle}\"%");
         let sender = format!("%\"senderSessionId\":\"{handle}\"%");
