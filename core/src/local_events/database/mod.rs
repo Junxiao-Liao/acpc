@@ -8,6 +8,7 @@ use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{anyhow, bail, ensure};
 use tokio::sync::Mutex;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use super::binding::StoredBinding;
@@ -17,6 +18,8 @@ use super::orm;
 use super::session_lease::{self, SessionLease};
 use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
 use crate::driver_error::DriverError;
+
+const HISTORY_CHECKPOINT_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Default)]
 struct CheckpointSchedule {
@@ -34,6 +37,7 @@ pub struct LocalEventStore {
     pub(super) lease_owners: Arc<StdMutex<HashSet<Uuid>>>,
     pub(super) history_cache_lock: Arc<Mutex<()>>,
     checkpoint_schedules: Arc<StdMutex<HashMap<Uuid, CheckpointSchedule>>>,
+    history_checkpoints: TaskTracker,
     data_dir: Option<PathBuf>,
 }
 
@@ -86,6 +90,7 @@ impl LocalEventStore {
             lease_owners: Arc::new(StdMutex::new(HashSet::new())),
             history_cache_lock: Arc::new(Mutex::new(())),
             checkpoint_schedules: Arc::new(StdMutex::new(HashMap::new())),
+            history_checkpoints: TaskTracker::new(),
             data_dir,
         }
     }
@@ -153,6 +158,7 @@ impl LocalEventStore {
             return;
         }
         let _ = self.flush_pending_writes().await;
+        self.finish_history_checkpoints().await;
         let _ = self
             .write_exclusively(async move |mut db| {
                 toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -161,6 +167,12 @@ impl LocalEventStore {
                 Ok(())
             })
             .await;
+    }
+
+    async fn finish_history_checkpoints(&self) {
+        self.history_checkpoints.close();
+        let _ =
+            tokio::time::timeout(HISTORY_CHECKPOINT_GRACE, self.history_checkpoints.wait()).await;
     }
 
     pub(super) async fn write_exclusively<Output, Operation, Running>(
@@ -312,12 +324,12 @@ pub(super) async fn append_batch_tx(
         insert_event(&mut transaction, &key, &event).await?;
         committed.push(event);
     }
-    transaction.commit().await?;
-    Ok(committed)
-}
     if committed.iter().any(|event| marks_activity(&event.event)) {
         record_activity(&mut transaction, &key).await?;
     }
+    transaction.commit().await?;
+    Ok(committed)
+}
 
 fn marks_activity(event: &Event) -> bool {
     matches!(
