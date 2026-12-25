@@ -82,7 +82,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         "completed",
         "worker-done",
     ] {
-        acpc_e2e::tui_support::assert_screen(pty, marker);
+        wait_screen(pty, marker, 5).await?;
     }
     acpc_e2e::tui_support::assert_screen_absent(pty, "[completed]");
     pty.write(ESC)?;
@@ -200,6 +200,7 @@ async fn worker_tree_ui() -> anyhow::Result<()> {
             .any(|line| line.contains('✓') && line.contains("Worker · helper"))
     })
     .await?;
+    wait_screen(&pty, "0.0120 USD", 8).await?;
     assert_tree_and_hud(&pty);
     exercise_inspector(&pty).await?;
     exercise_mouse_probe(&pty).await?;
