@@ -131,7 +131,7 @@ async fn over_mcp(mcp_stdio: bool) -> anyhow::Result<()> {
         mcp_stdio,
         argument: "in the `candidate` argument of `delegate`:",
     };
-    let rows = candidates_run_what_they_were_given(channel, |gate| {
+    let rows = Box::pin(candidates_run_what_they_were_given(channel, |gate| {
         let mut steps = vec![
             surface_request("tools/list", "tools"),
             refused_delegate(json!({"label":"alpha","task":"alpha task"}), "refused"),
@@ -144,7 +144,7 @@ async fn over_mcp(mcp_stdio: bool) -> anyhow::Result<()> {
         steps.extend(release_and_wait(gate));
         steps.push(finish());
         vec![script(steps)]
-    })
+    }))
     .await?;
     assert_schema_offers_the_candidates(row(&rows, "tools"));
     let refused = row(&rows, "refused")["text"].as_str().unwrap_or_default();
@@ -180,7 +180,7 @@ async fn shell_commands_run_the_named_candidates() -> anyhow::Result<()> {
         mcp_stdio: false,
         argument: "with `--candidate '<name>'`",
     };
-    candidates_run_what_they_were_given(channel, |gate| {
+    Box::pin(candidates_run_what_they_were_given(channel, |gate| {
         let alpha = ["delegate", "--task", "alpha task", "--label", "alpha"];
         let mut steps = vec![
             Step::WorkerCommand(WorkerCommandStep {
@@ -200,7 +200,7 @@ async fn shell_commands_run_the_named_candidates() -> anyhow::Result<()> {
         steps.extend(release_and_wait(gate));
         steps.push(finish());
         vec![script(steps)]
-    })
+    }))
     .await?;
     Ok(())
 }
@@ -216,7 +216,7 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
         mcp_stdio: false,
         argument: "with `--candidate '<name>'`",
     };
-    candidates_run_what_they_were_given(channel, |gate| {
+    Box::pin(candidates_run_what_they_were_given(channel, |gate| {
         let mut last = vec![Step::ExpectPromptContains {
             text: "\"ok\":true".into(),
         }];
@@ -239,7 +239,7 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
             ]),
             script(last),
         ]
-    })
+    }))
     .await?;
     Ok(())
 }

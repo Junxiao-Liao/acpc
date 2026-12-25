@@ -77,7 +77,8 @@ export function projectSlashState(
   logicalId: string | undefined,
 ): { commands: SessionCommand[]; harness?: string } {
   const { harness, lastBindingIndex } = latestHarnessBinding(events, initialHarness)
-  let commands = harness !== initialHarness ? [] : [...(initialCommands ?? [])]
+  const harnessChanged = initialHarness !== undefined && harness !== initialHarness
+  let commands = harnessChanged ? [] : [...(initialCommands ?? [])]
   for (const event of events.slice(lastBindingIndex + 1)) {
     const parsed = commandsFromEvent(event, logicalId)
     if (parsed !== undefined) commands = parsed

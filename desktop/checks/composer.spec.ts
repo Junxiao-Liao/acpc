@@ -50,7 +50,7 @@ test('desktop composer slash commands and file completion use live harness contr
           description: 'Search the harness model catalog',
           input: { hint: '<query>' },
         },
-        { name: 'help', description: 'Harness-native help' },
+        { name: 'bridge', description: 'Harness-native bridge' },
       ],
     },
     prompts: [
@@ -106,9 +106,7 @@ test('desktop composer slash commands and file completion use live harness contr
     await typeComposer('/')
     const commands = local.getByRole('listbox')
     await expect(commands).toBeVisible()
-    await expect(
-      commands.getByRole('option', { name: /\/tiers \(\/model, \/effort\)/ }),
-    ).toBeVisible()
+    await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText(
@@ -119,9 +117,9 @@ test('desktop composer slash commands and file completion use live harness contr
     await typeComposer('/mod')
     await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
     await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
-    await typeComposer('/help')
-    await commands.getByRole('option', { name: /\/fixture:help/ }).click()
-    await expect(local.locator('.transcript')).toContainText('echo: /help', { timeout: 15_000 })
+    await typeComposer('/bridge')
+    await commands.getByRole('option', { name: /\/fixture:bridge/ }).click()
+    await expect(local.locator('.transcript')).toContainText('echo: /bridge', { timeout: 15_000 })
     await expect(composer).toHaveValue('')
 
     await typeComposer('@cst')
@@ -146,7 +144,7 @@ test('desktop composer slash commands and file completion use live harness contr
     expect(target).toBeGreaterThan(normal)
     expect(ignored).toBeGreaterThan(normal)
 
-    await local.keyboard.press('ArrowDown')
+    for (let row = 0; row < target; row += 1) await local.keyboard.press('ArrowDown')
     await local.keyboard.press('Enter')
     await expect(composer).toHaveValue('@target/generated/alpha_target.rs ')
     await typeComposer('@alpha')

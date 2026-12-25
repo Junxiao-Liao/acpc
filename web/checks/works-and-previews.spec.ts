@@ -291,7 +291,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await page.getByLabel('Search models').fill('model')
   await page.getByLabel('Search models').press('ArrowDown')
   await page.getByLabel('Search models').press('Enter')
-  expect(chosenModel).toBe('model-beta')
+  await expect.poll(() => chosenModel).toBe('model-beta')
   await page.getByRole('button', { name: 'Model: model-beta · medium' }).click()
   await expect(page.getByRole('dialog', { name: 'Choose model and effort' })).toBeVisible()
   await page.getByLabel('Search models').press('Escape')
@@ -305,5 +305,5 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await expect.poll(() => chosenMode).toBe('auto')
 
   await page.getByRole('button', { name: 'Approve once', exact: true }).click()
-  expect(approvedDecision).toBe('approve')
+  await expect.poll(() => approvedDecision).toBe('approve')
 })
