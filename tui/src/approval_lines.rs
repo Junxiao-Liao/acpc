@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_protocol::approval_content::{ApprovalContent, ApprovalText};
+use acpc_protocol::approval_content::{ApprovalContent, ApprovalText, mentions_path};
 use acpc_protocol::approvals::PermissionCard;
 use rust_i18n::t;
 
@@ -35,15 +35,26 @@ impl ApprovalLine {
 
 pub(crate) fn approval_lines(card: &PermissionCard, session_cwd: &Path) -> Vec<ApprovalLine> {
     let heading = card.heading();
-    let is_named = |path: &str| heading.is_some_and(|heading| heading.contains(path));
+    let changed_files = card
+        .content
+        .iter()
+        .filter(|content| matches!(content, ApprovalContent::Change { .. }))
+        .count();
+    let heading_names_the_file = |path: &str| {
+        changed_files == 1 && heading.is_some_and(|heading| mentions_path(heading, path))
+    };
     heading
         .map(|heading| ApprovalLine::new(ApprovalLineKind::Heading, heading))
         .into_iter()
-        .chain(card.content.iter().flat_map(|content| match content {
-            ApprovalContent::Path { path, .. } if is_named(path) => Vec::new(),
-            ApprovalContent::Change { path, diff } if is_named(path) => changed_lines(diff),
-            _ => content_lines(content, session_cwd),
-        }))
+        .chain(
+            card.content_beside_heading()
+                .flat_map(|content| match content {
+                    ApprovalContent::Change { path, diff } if heading_names_the_file(path) => {
+                        changed_lines(diff)
+                    }
+                    _ => content_lines(content, session_cwd),
+                }),
+        )
         .collect()
 }
 

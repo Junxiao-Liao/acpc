@@ -12,6 +12,7 @@ pub use serde_json::{Value, json};
 pub const NARROW: (u16, u16) = (60, 20);
 pub const WIDE: (u16, u16) = (120, 36);
 pub const END: &[u8] = b"\x1b[F";
+pub const LAST_BUTTON: &str = "Esc Cancel";
 const ANSWER_DELAY_MILLIS: u64 = 350;
 
 pub fn permission(id: &str, tool_call: Value, expect_option_id: Option<&str>) -> PermissionStep {

@@ -6,6 +6,9 @@ use crate::orchestration::shell_syntax::shell_join;
 use acpc_protocol::negotiation::Version;
 use serde_json::{Value, json};
 
+const COMMAND_FIELDS: [&str; 4] = ["command", "cmd", "script", "input"];
+const ARGUMENT_FIELDS: [&str; 2] = ["args", "argv"];
+
 #[derive(Clone, Default)]
 pub(crate) struct LeadPermissionPolicy {
     pub coordinator: bool,
@@ -119,6 +122,25 @@ pub(crate) fn tool_command_text(tool_call: &Value) -> Option<String> {
     command_text(tool_call)
 }
 
+pub(crate) fn fields_in_command_text(raw_input: &Value) -> Vec<&'static str> {
+    let command_field = COMMAND_FIELDS
+        .into_iter()
+        .find(|name| command_text_value(&raw_input[*name], 1).is_some());
+    let argument_field = ARGUMENT_FIELDS
+        .into_iter()
+        .find(|name| raw_input.get(*name).is_some());
+    let is_whole = |name: &&str| match &raw_input[*name] {
+        Value::String(_) => command_field.is_none_or(|command| command == *name),
+        Value::Array(words) => words.iter().all(Value::is_string),
+        _ => false,
+    };
+    command_field
+        .into_iter()
+        .chain(argument_field)
+        .filter(is_whole)
+        .collect()
+}
+
 pub(crate) fn mcp_server_extraction(tool_call: &Value, params: &Value) -> Option<String> {
     server_strings(tool_call, params).into_iter().next()
 }
@@ -150,14 +172,14 @@ fn command_text_value(value: &Value, depth: usize) -> Option<String> {
             Some(shell_join(&words))
         }
         Value::Object(map) => {
-            for key in ["command", "cmd", "script", "input"] {
+            for key in COMMAND_FIELDS {
                 if let Some(base) = map
                     .get(key)
                     .and_then(|value| command_text_value(value, depth + 1))
                 {
-                    let args = map
-                        .get("args")
-                        .or_else(|| map.get("argv"))
+                    let args = ARGUMENT_FIELDS
+                        .into_iter()
+                        .find_map(|name| map.get(name))
                         .and_then(Value::as_array)
                         .map_or_default(|items| {
                             items.iter().filter_map(Value::as_str).collect::<Vec<_>>()
@@ -169,8 +191,9 @@ fn command_text_value(value: &Value, depth: usize) -> Option<String> {
                     };
                 }
             }
-            map.get("args")
-                .or_else(|| map.get("argv"))
+            ARGUMENT_FIELDS
+                .into_iter()
+                .find_map(|name| map.get(name))
                 .and_then(|value| command_text_value(value, depth + 1))
         }
         _ => None,

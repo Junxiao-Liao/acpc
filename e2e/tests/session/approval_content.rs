@@ -49,6 +49,81 @@ fn command_permissions() -> Vec<AskedPermission> {
     ]
 }
 
+fn commands_with_more_than_the_command_text() -> Vec<AskedPermission> {
+    let shown = |command: &str, arguments: &str| {
+        json!([
+            {"type": "command", "command": {"text": command}},
+            {"type": "arguments", "arguments": {"text": arguments}},
+        ])
+    };
+    [
+        (
+            json!({"command": "bash", "script": "rm -rf build"}),
+            shown("bash", "script: rm -rf build"),
+        ),
+        (
+            json!({"command": "rm", "args": "-rf build"}),
+            shown("rm", "args: -rf build"),
+        ),
+        (
+            json!({"command": "kill", "args": ["-9", 4242]}),
+            shown("kill -9", "args: [\"-9\",4242]"),
+        ),
+        (
+            json!({
+                "command": ["ls"],
+                "parsed_cmd": [{"type": "list_files", "cmd": "ls"}],
+                "additional_permissions": {"network": true},
+            }),
+            shown("ls", "additional_permissions: {\"network\":true}"),
+        ),
+        (
+            json!({"command": {"command": "make", "env": {"PATH": "/other"}}}),
+            shown(
+                "make",
+                "command: {\"command\":\"make\",\"env\":{\"PATH\":\"/other\"}}",
+            ),
+        ),
+    ]
+    .into_iter()
+    .map(|(raw_input, content)| AskedPermission {
+        tool_call: execute(&raw_input),
+        content,
+    })
+    .collect()
+}
+
+fn permissions_with_several_paths() -> Vec<AskedPermission> {
+    vec![
+        AskedPermission {
+            tool_call: json!({
+                "toolCallId": "call",
+                "kind": "edit",
+                "title": "Edit src/main.rs.bak",
+                "rawInput": {"file_path": "src/main.rs.bak", "old_string": "a", "new_string": "b"},
+                "locations": [{"path": "src/main.rs", "line": 4}, {"path": "src/main.rs.bak"}],
+            }),
+            content: json!([
+                {"type": "change", "path": "src/main.rs.bak", "diff": {"text": "-a\n+b"}},
+                {"type": "path", "action": "edit", "path": "src/main.rs:4"},
+            ]),
+        },
+        AskedPermission {
+            tool_call: json!({
+                "toolCallId": "call",
+                "kind": "delete",
+                "title": "Tidy up a.txt",
+                "rawInput": {"target": "a.txt"},
+                "locations": [{"path": "a.txt"}],
+            }),
+            content: json!([
+                {"type": "arguments", "arguments": {"text": "target: a.txt"}},
+                {"type": "path", "action": "delete", "path": "a.txt"},
+            ]),
+        },
+    ]
+}
+
 fn change_permissions() -> Vec<AskedPermission> {
     let old_text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
     let new_text = old_text.replace("two", "2").replace("nine", "9");
@@ -181,6 +256,8 @@ async fn asked_cards(permissions: Vec<PermissionStep>) -> (Vec<Value>, String) {
 async fn a_card_carries_what_the_tool_call_will_do() {
     let asked = [
         command_permissions(),
+        commands_with_more_than_the_command_text(),
+        permissions_with_several_paths(),
         change_permissions(),
         tool_permissions(),
     ]
@@ -211,6 +288,7 @@ async fn a_card_carries_what_the_tool_call_will_do() {
         "Denied (headless scope): 'Run it · bash -lc 'echo one …",
         "'Edit numbers.txt · +2 -2 · replace_all: true'",
         "'Clean up · delete a.txt · delete b.txt'",
+        "'Tidy up a.txt · target: a.txt · delete a.txt'",
         "'tracker · create_issue'",
     ] {
         assert!(

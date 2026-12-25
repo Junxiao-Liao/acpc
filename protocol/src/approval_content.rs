@@ -56,11 +56,23 @@ impl ApprovalContent {
         }
     }
 
+    fn is_told_by(&self, heading: &str) -> bool {
+        match self {
+            Self::Path { action, path } => {
+                mentions_path(heading, path)
+                    && action
+                        .as_ref()
+                        .is_none_or(|action| heading.to_lowercase().contains(action.as_str()))
+            }
+            _ => false,
+        }
+    }
+
     fn summary(&self, heading: &str) -> String {
         match self {
             Self::Command { command, .. } => first_line(&command.text),
             Self::Change { path, diff } => {
-                let path = (!heading.contains(path.as_str())).then(|| path.clone());
+                let path = (!mentions_path(heading, path)).then(|| path.clone());
                 path.into_iter()
                     .chain(changed_line_counts(&diff.text))
                     .collect::<Vec<_>>()
@@ -70,7 +82,6 @@ impl ApprovalContent {
                 tool: Some(tool), ..
             } if !heading.contains(tool.as_str()) => tool.clone(),
             Self::Arguments { arguments, .. } => first_line(&arguments.text),
-            Self::Path { path, .. } if heading.contains(path.as_str()) => String::new(),
             Self::Path { action, path } => match action {
                 Some(action) => format!("{action} {path}"),
                 None => path.clone(),
@@ -90,11 +101,17 @@ impl PermissionCard {
         (!repeated).then_some(self.title.as_str())
     }
 
+    pub fn content_beside_heading(&self) -> impl Iterator<Item = &ApprovalContent> {
+        let heading = self.heading().unwrap_or_default();
+        self.content
+            .iter()
+            .filter(move |content| !content.is_told_by(heading))
+    }
+
     pub fn summary(&self) -> String {
         let heading = self.heading().unwrap_or_default();
         let effects = self
-            .content
-            .iter()
+            .content_beside_heading()
             .filter(|content| !matches!(content, ApprovalContent::Text { .. }))
             .collect::<Vec<_>>();
         let left_out = effects.len().saturating_sub(SUMMARY_ITEMS);
@@ -115,6 +132,17 @@ impl PermissionCard {
             summary
         }
     }
+}
+
+pub fn mentions_path(text: &str, path: &str) -> bool {
+    let belongs_to_a_path =
+        |character: char| character.is_alphanumeric() || "._-/\\".contains(character);
+    !path.is_empty()
+        && text.match_indices(path).any(|(start, _)| {
+            let before = text[..start].chars().next_back();
+            let after = text[start + path.len()..].chars().next();
+            !before.into_iter().chain(after).any(belongs_to_a_path)
+        })
 }
 
 fn same_words(text: &str, title: &str) -> bool {

@@ -1,4 +1,4 @@
-use acpc_protocol::approval_content::{ApprovalContent, ApprovalText};
+use acpc_protocol::approval_content::{ApprovalContent, mentions_path};
 use acpc_protocol::tool_call::{FileChange, file_changes, locations};
 use serde_json::{Map, Value};
 
@@ -8,24 +8,27 @@ use super::size_limit::limited_line;
 use super::visible_text::visible_text;
 use super::{command_item, full_text};
 use crate::orchestration::permission::{
-    mcp_prefixed_parts, mcp_server_extraction, mcp_tool_extraction, tool_command_text,
+    fields_in_command_text, mcp_prefixed_parts, mcp_server_extraction, mcp_tool_extraction,
+    tool_command_text,
 };
 
 const PATH_FIELDS: [&str; 5] = ["path", "file_path", "filePath", "filepath", "file"];
 const OLD_TEXT_FIELDS: [&str; 4] = ["old_string", "oldString", "old_text", "oldText"];
 const NEW_TEXT_FIELDS: [&str; 5] = ["new_string", "newString", "new_text", "newText", "content"];
 const PATCH_FIELDS: [&str; 4] = ["patch", "diff", "unified_diff", "patchText"];
+const CHANGE_LIST_FIELDS: [&str; 2] = ["changes", "edits"];
 const FOLDER_FIELDS: [&str; 4] = ["cwd", "workdir", "working_directory", "directory"];
-const COMMAND_FIELDS: [&str; 5] = ["command", "cmd", "script", "args", "argv"];
-const ENVIRONMENT_FIELDS: [&str; 3] = ["env", "environment", "stdin"];
-const QUIET_FIELDS: [&str; 7] = [
+const QUIET_FIELDS: [&str; 10] = [
+    "available_decisions",
     "description",
+    "parsed_cmd",
+    "proposed_execpolicy_amendment",
+    "proposed_network_policy_amendments",
     "reason",
     "shell",
     "timeout",
     "timeout_ms",
     "timeoutMs",
-    "changes",
 ];
 const MCP_NAME_FIELDS: [&str; 6] = [
     "server",
@@ -74,6 +77,10 @@ impl<'a> ToolCallParts<'a> {
             .collect()
     }
 
+    fn locations(&self) -> Vec<String> {
+        locations(self.tool_call.get("locations").unwrap_or(&Value::Null))
+    }
+
     fn is_command(&self) -> bool {
         matches!(
             self.kind.as_str(),
@@ -95,12 +102,14 @@ pub(super) fn tool_call_content(tool_call: &Value, params: &Value) -> Vec<Approv
         return vec![mcp_call(&server, &tool, parts.raw_input)];
     }
     let mut content = main_content(&parts);
-    let named = content.iter().map(shown_words).collect::<String>();
+    let takes_away = matches!(parts.kind.as_str(), "delete" | "move");
+    let shown = content.clone();
     content.extend(
-        locations(tool_call.get("locations").unwrap_or(&Value::Null))
+        parts
+            .locations()
             .into_iter()
             .map(|path| limited_line(&path))
-            .filter(|path| !named.contains(path_without_line(path)))
+            .filter(|path| takes_away || !shown.iter().any(|content| is_shown_in(content, path)))
             .map(|path| ApprovalContent::Path {
                 action: path_action(&parts.kind),
                 path,
@@ -137,7 +146,7 @@ fn main_content(parts: &ToolCallParts<'_>) -> Vec<ApprovalContent> {
         return std::iter::once(command_item(&command, parts.input_text(&FOLDER_FIELDS)))
             .chain(remaining_arguments(
                 parts,
-                &[&COMMAND_FIELDS, &FOLDER_FIELDS],
+                &[&fields_in_command_text(parts.raw_input), &FOLDER_FIELDS],
             ))
             .collect();
     }
@@ -148,6 +157,7 @@ fn main_content(parts: &ToolCallParts<'_>) -> Vec<ApprovalContent> {
             &OLD_TEXT_FIELDS,
             &NEW_TEXT_FIELDS,
             &PATCH_FIELDS,
+            &CHANGE_LIST_FIELDS,
         ];
         return changes
             .into_iter()
@@ -228,14 +238,19 @@ fn mcp_call(server: &str, tool: &str, raw_input: &Value) -> ApprovalContent {
 }
 
 fn all_arguments(parts: &ToolCallParts<'_>) -> Option<ApprovalContent> {
-    let paths = locations(parts.tool_call.get("locations").unwrap_or(&Value::Null));
+    let places = parts.locations();
+    let is_place = |name: &str, value: &Value| {
+        PATH_FIELDS.contains(&name)
+            && places
+                .iter()
+                .any(|place| value.as_str() == Some(path_without_line(place)))
+    };
     let arguments = match parts.raw_input {
-        Value::Object(fields) => written_fields(fields.iter().filter(|(name, value)| {
-            *name != "description"
-                && value
-                    .as_str()
-                    .is_none_or(|value| !paths.iter().any(|path| path == value))
-        })),
+        Value::Object(fields) => written_fields(
+            fields
+                .iter()
+                .filter(|(name, value)| *name != "description" && !is_place(name, value)),
+        ),
         other => written_out(other),
     };
     arguments_item(&arguments)
@@ -246,15 +261,21 @@ fn remaining_arguments(parts: &ToolCallParts<'_>, shown: &[&[&str]]) -> Option<A
     arguments_item(&written_fields(fields.iter().filter(|(name, value)| {
         let name = name.as_str();
         let already_shown = shown.iter().any(|names| names.contains(&name));
-        let counts = match value {
-            Value::Bool(on) => *on,
-            Value::String(text) => !text.is_empty(),
-            Value::Number(_) => true,
-            Value::Null => false,
-            Value::Array(_) | Value::Object(_) => ENVIRONMENT_FIELDS.contains(&name),
-        };
-        counts && !already_shown && !QUIET_FIELDS.contains(&name) && !is_identifier(name)
+        !already_shown
+            && !says_nothing(value)
+            && !QUIET_FIELDS.contains(&name)
+            && !is_identifier(name)
     })))
+}
+
+fn says_nothing(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(fields) => fields.is_empty(),
+        Value::Bool(true) | Value::Number(_) => false,
+    }
 }
 
 fn is_identifier(name: &str) -> bool {
@@ -268,28 +289,23 @@ fn arguments_item(arguments: &str) -> Option<ApprovalContent> {
     })
 }
 
-fn shown_words(content: &ApprovalContent) -> String {
+fn is_shown_in(content: &ApprovalContent, path: &str) -> bool {
+    let path = path_without_line(path);
     match content {
-        ApprovalContent::Command {
-            command: ApprovalText { text, .. },
-            ..
-        }
-        | ApprovalContent::Arguments {
-            arguments: ApprovalText { text, .. },
-            ..
-        }
-        | ApprovalContent::Change { path: text, .. } => format!("{text}\n"),
-        ApprovalContent::Path { .. }
-        | ApprovalContent::Text { .. }
-        | ApprovalContent::More { .. } => String::new(),
+        ApprovalContent::Command { command, .. } => mentions_path(&command.text, path),
+        ApprovalContent::Change { path: changed, .. } => mentions_path(changed, path),
+        _ => false,
     }
 }
 
 fn path_without_line(path: &str) -> &str {
-    path.split_once(':')
-        .filter(|(_, line)| {
-            line.chars()
-                .all(|character| character.is_ascii_digit() || character == ':')
+    without_last_number(without_last_number(path))
+}
+
+fn without_last_number(path: &str) -> &str {
+    path.rsplit_once(':')
+        .filter(|(_, number)| {
+            !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit())
         })
         .map_or(path, |(path, _)| path)
 }

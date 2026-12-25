@@ -1,7 +1,5 @@
 use super::support::*;
 
-const LAST_BUTTON: &str = "Esc Cancel";
-
 fn assert_order(screen: &str, first: &str, second: &str) {
     let first_at = screen.find(first).expect("first text on the screen");
     let second_at = screen.find(second).expect("second text on the screen");
@@ -47,6 +45,57 @@ async fn a_narrow_card_shows_the_command_that_will_run() -> anyhow::Result<()> {
     press(&pty, RIGHT).await?;
     pty.write(RIGHT)?;
     pty.write(ENTER)?;
+    wait_screen(&pty, "answered", 8).await?;
+    close(pty, &world).await
+}
+
+#[tokio::test]
+async fn a_card_names_each_file_and_what_happens_to_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let change = |path: &str, text: &str| json!({"type": "diff", "path": path, "newText": text});
+    let deletion = json!({
+        "toolCallId": "delete",
+        "kind": "delete",
+        "title": "Tidy up a.txt",
+        "locations": [{"path": "a.txt"}],
+    });
+    let edits = json!({
+        "toolCallId": "edits",
+        "kind": "edit",
+        "title": "Edit a.txt and b.txt",
+        "content": [change("a.txt", "first\n"), change("b.txt", "second\n")],
+    });
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![
+                Step::Permission(permission("delete", deletion, Some("once"))),
+                Step::Permission(permission("edits", edits, Some("once"))),
+                text("answered"),
+                finish(),
+            ],
+        )],
+    );
+    let pty = open(&world, NARROW, &[])?;
+    send(&pty, "go").await?;
+    wait_screen(&pty, LAST_BUTTON, 10).await?;
+    assert_screen(&pty, "Tidy up a.txt");
+    assert_screen(&pty, "delete a.txt");
+    press(&pty, ENTER).await?;
+    wait_screen(&pty, "Edit a.txt and b.txt", 8).await?;
+    let screen = pty.screen_text();
+    for (above, below) in [
+        (" a.txt ", "+first"),
+        ("+first", " b.txt "),
+        (" b.txt ", "+second"),
+    ] {
+        let card = screen
+            .split_once("Edit a.txt and b.txt")
+            .map(|(_, card)| card);
+        assert_order(card.expect("card"), above, below);
+    }
+    press(&pty, ENTER).await?;
     wait_screen(&pty, "answered", 8).await?;
     close(pty, &world).await
 }
