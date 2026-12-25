@@ -144,7 +144,7 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
       ? ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }, 120_000]
       : null,
   resume: sessionAction('POST', '/resume', 120_000),
-  release: sessionAction('DELETE', ''),
+  release: sessionAction('POST', '/release'),
   history: buildHistory,
   events: (args) =>
     args.length === 2 && isUuid(args[0]) && isSafeIntAtLeast(args[1], 0)

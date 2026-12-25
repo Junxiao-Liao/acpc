@@ -283,6 +283,33 @@ async fn configure_target_session(
     }
 }
 
+pub(crate) async fn release_session(
+    State(state): State<HostState>,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<StatusCode, ApiError> {
+    let id = path_value(id)?;
+    commit(async move { release_session_inner(state, id).await }).await
+}
+
+async fn release_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, ApiError> {
+    let _operation = state.local_session_operation().await?;
+    stop_live_session(&state, id)
+        .await
+        .then_some(StatusCode::NO_CONTENT)
+        .ok_or(ApiError(StatusCode::NOT_FOUND, UNKNOWN_SESSION))
+}
+
+async fn stop_live_session(state: &HostState, id: Uuid) -> bool {
+    let session = state.sessions.lock().await.remove(&id);
+    match session {
+        Some(session) => {
+            session.stop().await;
+            true
+        }
+        None => false,
+    }
+}
+
 pub(crate) async fn delete_session(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
@@ -293,13 +320,7 @@ pub(crate) async fn delete_session(
 
 async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, ApiError> {
     let _operation = state.local_session_operation().await?;
-    let session = {
-        let mut sessions = state.sessions.lock().await;
-        sessions.remove(&id)
-    };
-    if let Some(session) = session {
-        session.stop().await;
-    }
+    stop_live_session(&state, id).await;
     if !state
         .store
         .exists(id)

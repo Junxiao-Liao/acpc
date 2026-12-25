@@ -369,6 +369,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     let id = create(&client).await?;
     let base = format!("/api/sessions/{id}");
     let resume = format!("{base}/resume");
+    let release = format!("{base}/release");
     assert_listed(&client, &id, &project).await?;
     assert_effort_switches_from_high_to_medium(&client, &id).await?;
     let saved = completed_turn(&client, &id, "before release").await?;
@@ -380,7 +381,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
         )?))
     };
     assert!(!records()?.iter().any(|row| row["kind"] == "session_attach"));
-    require(client.delete(&base).await?, 204);
+    require(client.post_json(&release, json!({})).await?, 204);
     assert_listed(&client, &id, &project).await?;
     assert_eq!(
         require(client.events(&id, Some(0)).await?, 200),
@@ -399,7 +400,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     assert_resume_extends_replay_once(&resumed, &saved);
     let before_restart = records()?;
     assert_native_session_attached_once(&before_restart, &project);
-    require(client.delete(&base).await?, 204);
+    require(client.post_json(&release, json!({})).await?, 204);
     let closed = host.wait_exit(15).await?;
     assert!(closed.success(), "host did not stop: {}", closed.stderr);
     let store = LocalEventStore::open(&world.data_dir).await?;
