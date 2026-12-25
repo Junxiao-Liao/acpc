@@ -124,8 +124,9 @@ impl Session {
         })
     }
 
-    pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
-        self.delegation = Some(delegation);
+    pub(crate) fn with_delegation(mut self, delegation: Option<SessionDelegation>) -> Self {
+        self.delegation = delegation;
+        self
     }
 
     pub(crate) fn detach_delegation(&mut self) {

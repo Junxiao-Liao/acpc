@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use acpc_core::transport::WireTransport;
-use acpc_core::{NativeConnection, Session, connect_process};
+use acpc_core::{NativeConnection, NewSession, Session, connect_process};
 use anyhow::anyhow;
 use rust_i18n::t;
 #[cfg(feature = "cloud-catalog")]
@@ -132,7 +132,7 @@ async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Re
     .await
     .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
     connection
-        .new_session("/workspace")
+        .new_session(NewSession::in_directory("/workspace"))
         .await
         .map_err(|_| anyhow!(t!(ACP_SESSION_FAILED).to_string()))
 }

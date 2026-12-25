@@ -52,7 +52,7 @@ pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
-pub use native_connection::NativeConnection;
+pub use native_connection::{NativeConnection, NewSession};
 pub use peer::Peer;
 pub use registry::{
     ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE, DelegationPolicy, FusionProfile,

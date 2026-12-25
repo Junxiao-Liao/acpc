@@ -1,6 +1,6 @@
-use acpc_core::orchestration::open_delegated_connection;
+use acpc_core::orchestration::open_lead_connection;
 use acpc_core::{
-    Harness, LiveSession, NativeConnection, clear_placeholder_default_model,
+    Harness, LiveSession, NewSession, clear_placeholder_default_model,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
 };
 use acpc_protocol::events::Event;
@@ -183,31 +183,22 @@ async fn open_target_session(
     settings: &acpc_core::LocalSettings,
 ) -> Result<acpc_core::Session, DetailedError> {
     let orchestration = settings.active_orchestration();
-    let opened = match orchestration.as_ref() {
-        Some(active) => {
-            open_delegated_connection(&target.harness, &target.workspace, active, Tier::Lead, true)
-                .await
-                .map(|(connection, delegation)| (connection, Some(delegation)))
-        }
-        None => NativeConnection::launch(&target.harness, &target.workspace, true)
-            .await
-            .map(|connection| (connection, None)),
-    };
-    let (connection, delegation) = opened.map_err(|error| {
-        DetailedError::message(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
+    let opened = async {
+        let (connection, delegation) = open_lead_connection(
+            &target.harness,
+            &target.workspace,
+            orchestration.as_ref(),
+            true,
         )
-    })?;
-    match delegation {
-        Some(delegation) => {
-            connection
-                .new_session_with_delegation(&target.wire_cwd, delegation)
-                .await
-        }
-        None => connection.new_session(&target.wire_cwd).await,
-    }
-    .map_err(|error| {
+        .await?;
+        connection
+            .new_session(NewSession {
+                delegation,
+                ..NewSession::in_directory(&target.wire_cwd)
+            })
+            .await
+    };
+    opened.await.map_err(|error: anyhow::Error| {
         DetailedError::message(
             StatusCode::INTERNAL_SERVER_ERROR,
             t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),

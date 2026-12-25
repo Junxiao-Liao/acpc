@@ -22,7 +22,7 @@ pub(crate) use transport::{
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
 pub use control::{SessionDelegation, WorkerInvocation};
-pub use delegated::open_delegated_connection;
+pub use delegated::open_lead_connection;
 pub(crate) use delegated::{describe_subagent_tools, invoke_subagent_once};
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, TurnRequest,

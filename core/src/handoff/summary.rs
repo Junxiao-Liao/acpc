@@ -11,7 +11,7 @@ use tokio::time::timeout;
 
 use super::strings::{SUMMARY_COLLECTOR_POISONED, SUMMARY_EMPTY, SUMMARY_TIMED_OUT};
 use crate::handoff::compile::SUMMARIZE_PREFIX;
-use crate::native_connection::NativeConnection;
+use crate::native_connection::{NativeConnection, NewSession};
 use crate::registry::Registry;
 
 pub(crate) async fn summarize(
@@ -24,7 +24,9 @@ pub(crate) async fn summarize(
     let wire_cwd = harness.wire_cwd(local_cwd)?;
     let serialized = serde_json::to_string(artifact)?;
     let connection = NativeConnection::launch(harness, local_cwd, false).await?;
-    let mut session = connection.new_session(wire_cwd).await?;
+    let mut session = connection
+        .new_session(NewSession::in_directory(wire_cwd))
+        .await?;
     let prompt = format!("{}{}", SUMMARIZE_PREFIX, serialized);
     let collected = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let updates = std::sync::Arc::clone(&collected);

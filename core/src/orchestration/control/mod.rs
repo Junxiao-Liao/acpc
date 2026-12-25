@@ -34,7 +34,6 @@ mod policy_reviews;
 mod review_router;
 mod subagent;
 
-pub(crate) use subagent::delegation_bootstrap;
 use subagent::{http_server_config, stdio_server_config};
 
 pub(crate) const MAX_CHILDREN: usize = 8;

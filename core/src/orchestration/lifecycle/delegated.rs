@@ -9,7 +9,7 @@ use crate::orchestration::control::{
 use crate::orchestration::ipc_shim::inject_harness_env;
 use crate::registry::{ActiveOrchestration, Harness};
 
-pub async fn open_delegated_connection(
+pub(crate) async fn open_delegated_connection(
     harness: &Harness,
     local_cwd: &Path,
     active: &ActiveOrchestration,
@@ -71,6 +71,21 @@ async fn open_inner(
     );
     let connection = NativeConnection::launch(&injected, local_cwd, forms).await?;
     Ok((connection, delegation))
+}
+
+pub async fn open_lead_connection(
+    harness: &Harness,
+    local_cwd: &Path,
+    orchestration: Option<&ActiveOrchestration>,
+    forms: bool,
+) -> anyhow::Result<(NativeConnection, Option<SessionDelegation>)> {
+    let Some(active) = orchestration else {
+        let connection = NativeConnection::launch(harness, local_cwd, forms).await?;
+        return Ok((connection, None));
+    };
+    let (connection, delegation) =
+        open_delegated_connection(harness, local_cwd, active, Tier::Lead, forms).await?;
+    Ok((connection, Some(delegation)))
 }
 
 pub(crate) async fn describe_subagent_tools(endpoint: &str) -> anyhow::Result<serde_json::Value> {

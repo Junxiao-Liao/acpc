@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
-    JoinSnapshot, Mutex, Notify, PreparedShim, ProjectionSender, RuntimeOrchestration,
-    SessionDelegation, StdMutex, SubagentControl, Tier, Uuid, Value, Version, fallback_command,
-    json, prepare_shim, start_http, start_listener,
+    JoinSnapshot, Mutex, Notify, PreparedShim, ProjectionSender, RuntimeOrchestration, StdMutex,
+    SubagentControl, Tier, Uuid, Value, Version, fallback_command, json, prepare_shim, start_http,
+    start_listener,
 };
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
 use futures_util::future::join_all;
@@ -200,13 +200,6 @@ impl SubagentControl {
         };
         let _ = tokio::time::timeout(CHILDREN_END_LIMIT, wait).await;
     }
-}
-
-pub(crate) fn delegation_bootstrap(delegation: &SessionDelegation) -> (Option<String>, Vec<Value>) {
-    (
-        delegation.system_prompt.clone(),
-        delegation.mcp_servers.clone(),
-    )
 }
 
 pub(crate) fn http_server_config(url: &str, token: &str) -> Value {
