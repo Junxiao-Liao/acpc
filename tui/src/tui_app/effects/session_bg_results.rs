@@ -5,6 +5,8 @@ use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
+use super::bg_results_setup::show_setup_status;
+use super::harness_actions::keep_as_default;
 use crate::remote_bridge::LiveBridge;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
@@ -60,14 +62,21 @@ pub(crate) async fn apply_session_bg_result(
         SessionBgResult::Switched {
             op_id,
             target,
+            becomes_default,
             outcome,
         } => {
             ctx.state.finish_pending_op(op_id);
             match outcome {
-                Ok(()) => apply_switched_harness(&mut ctx, &target).await,
+                Ok(()) => {
+                    if becomes_default {
+                        keep_as_default(ctx.store, ctx.state, &target);
+                    }
+                    apply_switched_harness(&mut ctx, &target).await;
+                }
                 Err(error) => {
                     ctx.state.return_queued_prompts();
-                    ctx.state.set_toast(
+                    show_setup_status(
+                        ctx.state,
                         t!(app::SWITCH_FAILED, error = error).into_owned(),
                         ToastKind::Error,
                     );
@@ -216,7 +225,8 @@ async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
     }
     ctx.state.session.harness = target.to_owned();
     ctx.state.clear_worker_tree();
-    ctx.state.set_toast(
+    show_setup_status(
+        ctx.state,
         t!(app::SWITCHED_TO, target = target).into_owned(),
         ToastKind::Success,
     );

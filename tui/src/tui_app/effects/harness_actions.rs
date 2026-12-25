@@ -10,7 +10,7 @@ use crate::tui_app::background::{
     spawn_save_harness, spawn_sync_registry,
 };
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::{SwitchHarnessRequest, spawn_switch_harness};
+use crate::tui_app::session_ops::{SwitchHarnessRequest, SwitchRequester, spawn_switch_harness};
 use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(super) fn sync_registry(ctx: &mut IdleActionContext<'_>) {
@@ -69,16 +69,18 @@ pub(super) fn delete_harness(ctx: &mut IdleActionContext<'_>, id: String) {
 }
 
 pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String) {
-    let default_model = cache_lead_harness(ctx.state, &id);
-    spawn_save_lead_harness(ctx.store.clone(), id.clone());
-    let Some(active) = ctx.active.as_ref() else {
-        ctx.state.session.harness = id;
-        ctx.state.session.controls.current_model = default_model;
+    let Some(active) = ctx
+        .active
+        .as_ref()
+        .filter(|_| ctx.state.session.harness != id)
+    else {
+        let default_model = keep_as_default(ctx.store, ctx.state, &id);
+        if ctx.active.is_none() {
+            ctx.state.session.harness = id;
+            ctx.state.session.controls.current_model = default_model;
+        }
         return;
     };
-    if ctx.state.session.harness == id {
-        return;
-    }
     let (op_id, cancel) = ctx.state.start_pending_op(
         PendingOpKind::SwitchingHarness,
         t!(app::OP_SWITCHING, id = id).into_owned(),
@@ -90,11 +92,20 @@ pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String
             live: active.live.clone(),
             local_cwd: ctx.local_cwd.to_path_buf(),
             target: id,
-            bridge_reply: None,
+            requested_by: SwitchRequester::ConnectScreen,
         },
         cancel,
         ctx.sess_tx.clone(),
     );
+}
+
+pub(super) fn keep_as_default(
+    store: &LocalEventStore,
+    state: &mut TuiState,
+    id: &str,
+) -> Option<String> {
+    spawn_save_lead_harness(store.clone(), id.to_owned());
+    cache_lead_harness(state, id)
 }
 
 fn cache_lead_harness(state: &mut TuiState, id: &str) -> Option<String> {

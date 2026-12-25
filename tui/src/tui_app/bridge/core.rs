@@ -14,7 +14,7 @@ use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::preference_actions::ChangedMode;
 use crate::tui_app::session_ops::{
-    ActiveSession, SessionBgResult, SwitchHarnessRequest, spawn_switch_harness,
+    ActiveSession, SessionBgResult, SwitchHarnessRequest, SwitchRequester, spawn_switch_harness,
 };
 use crate::tui_app::state::TuiState;
 
@@ -92,7 +92,7 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
                 live: self.active.live.clone(),
                 local_cwd: self.local_cwd.to_path_buf(),
                 target: harness,
-                bridge_reply: Some((reply.sender, reply.request_id)),
+                requested_by: SwitchRequester::Bridge(reply.sender, reply.request_id),
             },
             cancel,
             self.sess_tx.clone(),

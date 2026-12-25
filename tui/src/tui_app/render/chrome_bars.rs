@@ -198,7 +198,7 @@ impl StatusMessage {
     }
 }
 
-fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
+pub(crate) fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
     state
         .notifications
         .pending_op
@@ -206,18 +206,19 @@ fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
         .filter(|op| !op.kind.uses_scoped_indicator())
 }
 
+pub(crate) fn pending_op_status(state: &TuiState, op: &PendingOp) -> String {
+    t!(
+        app::OP_STATUS,
+        spin = spinner_frame(state),
+        label = op.label,
+        secs = op.started_at.elapsed().as_secs()
+    )
+    .into_owned()
+}
+
 fn status_message(state: &TuiState) -> StatusMessage {
     if let Some(op) = unscoped_pending_op(state) {
-        let secs = op.started_at.elapsed().as_secs();
-        return StatusMessage::new(
-            t!(
-                app::OP_STATUS,
-                spin = spinner_frame(state),
-                label = op.label,
-                secs = secs
-            ),
-            accent_color(),
-        );
+        return StatusMessage::new(pending_op_status(state, op), accent_color());
     }
     if let Some(toast) = &state.notifications.toast {
         return StatusMessage {

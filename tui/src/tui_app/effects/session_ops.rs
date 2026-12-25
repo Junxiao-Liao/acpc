@@ -66,6 +66,7 @@ pub(crate) enum SessionBgResult {
     Switched {
         op_id: u64,
         target: String,
+        becomes_default: bool,
         outcome: Result<(), String>,
     },
 }
@@ -215,7 +216,12 @@ pub(crate) struct SwitchHarnessRequest {
     pub live: LiveSession,
     pub local_cwd: PathBuf,
     pub target: String,
-    pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
+    pub requested_by: SwitchRequester,
+}
+
+pub(crate) enum SwitchRequester {
+    Bridge(mpsc::Sender<BridgeClientMessage>, Uuid),
+    ConnectScreen,
 }
 
 pub(crate) async fn switch_live_harness(
@@ -244,13 +250,14 @@ pub(crate) fn spawn_switch_harness(
         live,
         local_cwd,
         target,
-        bridge_reply,
+        requested_by,
     } = req;
     tokio::spawn(async move {
         let outcome = switch_live_harness(&store, &live, local_cwd, &target, &cancel)
             .await
             .map_err(|error| error.to_string());
-        if let Some((reply, request_id)) = bridge_reply {
+        let becomes_default = matches!(requested_by, SwitchRequester::ConnectScreen);
+        if let SwitchRequester::Bridge(reply, request_id) = requested_by {
             if outcome.is_ok() {
                 let _ = reply
                     .send(BridgeClientMessage::Controls {
@@ -268,6 +275,7 @@ pub(crate) fn spawn_switch_harness(
             let _ = tx.send(SessionBgResult::Switched {
                 op_id,
                 target,
+                becomes_default,
                 outcome,
             });
         }
