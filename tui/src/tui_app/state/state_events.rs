@@ -159,6 +159,12 @@ fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
     {
         clear_active_turn(state);
     }
+    if matches!(
+        state.streaming.transcript.last(),
+        Some(TranscriptItem::User { .. })
+    ) {
+        state.push_system(t!(app::TURN_WITHOUT_ANSWER).into_owned());
+    }
 }
 
 fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) {

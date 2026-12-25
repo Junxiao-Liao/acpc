@@ -51,6 +51,7 @@ pub(crate) const HANDOFF_KIND_SUMMARIZED: &str = "app.handoff_kind_summarized";
 pub(crate) const HANDOFF_KIND_DIGEST: &str = "app.handoff_kind_digest";
 pub(crate) const CANCELLING_TURN: &str = "app.cancelling_turn";
 pub(crate) const TURN_CANCELLED: &str = "app.turn_cancelled";
+pub(crate) const TURN_WITHOUT_ANSWER: &str = "app.turn_without_answer";
 pub(crate) const TURN_FAILED: &str = "app.turn_failed";
 pub(crate) const TURN_INTERRUPTED: &str = "app.turn_interrupted";
 pub(crate) const TURN_FAILED_REASON: &str = "app.turn_failed_reason";

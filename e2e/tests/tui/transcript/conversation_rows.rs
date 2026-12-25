@@ -139,3 +139,24 @@ async fn long_words_move_to_the_next_line_whole() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_turn_without_an_answer_says_so() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let silent = prompt("say nothing", vec![finish()]);
+    let scenario = answers(
+        &world,
+        vec![silent, prompt("say hello", vec![text("Hello."), finish()])],
+    );
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "say nothing").await?;
+    wait_screen(&pty, "No answer", 10).await?;
+    type_line(&pty, "say hello").await?;
+    wait_screen(&pty, "Hello.", 10).await?;
+    assert_eq!(pty.screen_text().matches("No answer").count(), 1);
+    exit_success(pty, "silent turn TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
