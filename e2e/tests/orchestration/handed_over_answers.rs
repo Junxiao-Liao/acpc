@@ -108,7 +108,8 @@ async fn output_and_report(
 async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow::Result<()> {
     let mut work = separate_messages("worker", 100);
     work.push(message("worker", 100, "The final report of the worker."));
-    let (output, report) = output_and_report(separate_messages("lead", 100), work).await?;
+    let (output, report) =
+        Box::pin(output_and_report(separate_messages("lead", 100), work)).await?;
     assert!(output.contains("lead step 99"), "{output}");
     assert!(
         report.ends_with("The final report of the worker."),
@@ -124,14 +125,14 @@ async fn an_agent_without_message_ids_hands_over_the_end_of_its_text() -> anyhow
     for step_length in [180, 2_000] {
         let work = (0..100)
             .map(|index| {
-                text(&format!(
+                text(format!(
                     "worker step {index}. {}\n",
                     "x".repeat(step_length)
                 ))
             })
             .chain([text("The final report of the worker.")])
             .collect();
-        let (_, report) = output_and_report(Vec::new(), work).await?;
+        let (_, report) = Box::pin(output_and_report(Vec::new(), work)).await?;
         assert!(
             report.ends_with("The final report of the worker."),
             "{report}"

@@ -3,7 +3,7 @@ use super::support::*;
 const END: &[u8] = b"\x1b[F";
 
 fn steps_of_a_talkative_worker() -> impl Iterator<Item = Step> {
-    (0..100).map(|index| text(&format!("I read file {index}. {}\n", "x".repeat(60))))
+    (0..100).map(|index| text(format!("I read file {index}. {}\n", "x".repeat(60))))
 }
 
 #[tokio::test]
