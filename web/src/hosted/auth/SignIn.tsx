@@ -1,8 +1,12 @@
-import type { FormEvent } from 'react'
-import { useState } from 'react'
+import { type SyntheticEvent, useState } from 'react'
+import { Button } from '../../interface/actions/Button'
+import { TextField } from '../../interface/fields/TextField'
 import { STRINGS } from '../../strings'
 import { HostedError, requestCode, verifyCode } from '../catalog/api'
+import { CodeField } from './CodeField'
+import { SignInFrame } from './SignInFrame'
 import { useHosted } from './store'
+import { useResendWait } from './useResendWait'
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -11,8 +15,9 @@ export function SignIn() {
   const [stage, setStage] = useState<'email' | 'code'>('email')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [wait, startWait] = useResendWait()
 
-  const sendCode = async (event: FormEvent) => {
+  const sendCode = async (event: SyntheticEvent) => {
     event.preventDefault()
     if (pending) return
     setPending(true)
@@ -21,6 +26,7 @@ export function SignIn() {
       await requestCode(email)
       setCode('')
       setStage('code')
+      startWait()
     } catch {
       setError(STRINGS.auth.errors.sendCode)
     } finally {
@@ -28,7 +34,7 @@ export function SignIn() {
     }
   }
 
-  const verify = async (event: FormEvent) => {
+  const verify = async (event: SyntheticEvent) => {
     event.preventDefault()
     if (pending) return
     setPending(true)
@@ -53,59 +59,59 @@ export function SignIn() {
     setStage('email')
   }
 
+  const problem = error !== null && (
+    <p role="alert" className="mt-3 text-danger">
+      {error}
+    </p>
+  )
+
+  if (stage === 'code')
+    return (
+      <SignInFrame title={STRINGS.auth.checkEmail}>
+        <p className="-mt-5 mb-7 text-center text-text-secondary wrap-anywhere">
+          {STRINGS.auth.codeSentTo(email)}
+        </p>
+        <form onSubmit={(event) => void verify(event)}>
+          <CodeField value={code} onChange={setCode} />
+          {problem}
+          <Button type="submit" variant="primary" working={pending} className="mt-4 h-10 w-full">
+            {STRINGS.auth.verifyCode}
+          </Button>
+          <div className="mt-3 flex justify-center gap-1">
+            <Button
+              variant="ghost"
+              size="small"
+              disabled={pending || wait > 0}
+              onClick={(event) => void sendCode(event)}
+            >
+              {wait > 0 ? STRINGS.auth.resendIn(wait) : STRINGS.auth.resendCode}
+            </Button>
+            <Button variant="ghost" size="small" onClick={startOver} disabled={pending}>
+              {STRINGS.auth.changeEmail}
+            </Button>
+          </div>
+        </form>
+      </SignInFrame>
+    )
+
   return (
-    <main className="auth-shell">
-      <div className="auth-card">
-        <p className="brand-mark">{STRINGS.common.brand}</p>
-        <p className="brand-note">{STRINGS.auth.signIn}</p>
-        {stage === 'email' ? (
-          <form onSubmit={sendCode} className="auth-form">
-            <label htmlFor="signin-email">{STRINGS.auth.emailAddress}</label>
-            <input
-              id="signin-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <button type="submit" disabled={pending}>
-              {STRINGS.auth.sendCode}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={verify} className="auth-form">
-            <label htmlFor="signin-code">{STRINGS.auth.verificationCode}</label>
-            <input
-              id="signin-code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            <div className="auth-actions">
-              <button type="submit" disabled={pending}>
-                {STRINGS.auth.verifyCode}
-              </button>
-              <button
-                type="button"
-                className="quiet-button"
-                onClick={(event) => void sendCode(event)}
-                disabled={pending}
-              >
-                {STRINGS.auth.resendCode}
-              </button>
-              <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>
-                {STRINGS.auth.changeEmail}
-              </button>
-            </div>
-          </form>
-        )}
-        {error !== null && <p role="alert">{error}</p>}
-      </div>
-    </main>
+    <SignInFrame title={STRINGS.auth.signIn}>
+      <form onSubmit={(event) => void sendCode(event)}>
+        <TextField
+          label={STRINGS.auth.emailAddress}
+          type="email"
+          autoComplete="email"
+          autoFocus
+          required
+          value={email}
+          onChange={(event) => setEmail(event.currentTarget.value)}
+          className="h-10"
+        />
+        {problem}
+        <Button type="submit" variant="primary" working={pending} className="mt-4 h-10 w-full">
+          {STRINGS.auth.sendCode}
+        </Button>
+      </form>
+    </SignInFrame>
   )
 }
