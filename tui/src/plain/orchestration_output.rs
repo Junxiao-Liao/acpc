@@ -46,6 +46,7 @@ pub(crate) async fn prompt(
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
     let mut terminal_text = TerminalText::default();
+    let mut workers = WorkerOutput::default();
     let result = Box::pin(orchestrate_turn(
         session,
         TurnRequest {
@@ -62,6 +63,7 @@ pub(crate) async fn prompt(
                 update,
                 &root_scope,
                 &mut terminal_text,
+                &mut workers,
             )
             .await
         },
@@ -80,6 +82,7 @@ async fn record_and_show(
     update: OrchestrationUpdate,
     root_scope: &str,
     terminal_text: &mut TerminalText,
+    workers: &mut WorkerOutput,
 ) -> anyhow::Result<()> {
     store
         .append(
@@ -91,19 +94,49 @@ async fn record_and_show(
         )
         .await?;
     let lead_scoped = is_lead_update(&update, root_scope);
-    show_worker_line(&update.update, lead_scoped);
+    workers.show(&update, lead_scoped, true);
     if lead_scoped {
         terminal_text.show(&update.update)?;
-    } else if let Some(chunk) = stream_text(&update.update).filter(|chunk| !chunk.is_empty()) {
-        write_stderr_text(worker_text_line(&update.session_id, &chunk));
     }
     Ok(())
 }
 
-pub(super) fn show_worker_line(update: &Value, lead_scoped: bool) {
-    let warning = || worker_warning_line(update).filter(|_| !lead_scoped);
-    if let Some(line) = worker_line(update).or_else(warning) {
-        write_stderr_line(line);
+#[derive(Default)]
+pub(super) struct WorkerOutput {
+    writing: Option<String>,
+}
+
+impl WorkerOutput {
+    pub(super) fn show(&mut self, event: &OrchestrationUpdate, lead_scoped: bool, full: bool) {
+        let update = &event.update;
+        let warning = || worker_warning_line(update).filter(|_| !lead_scoped);
+        if let Some(line) = worker_line(update).or_else(warning) {
+            self.end_line();
+            write_stderr_line(line);
+        }
+        let Some(text) = stream_text(update).filter(|text| !text.is_empty()) else {
+            return;
+        };
+        if lead_scoped {
+            self.end_line();
+        } else if full {
+            self.show_text(&event.session_id, worker_name(update), &visible_text(&text));
+        }
+    }
+
+    fn show_text(&mut self, session_id: &str, name: &str, text: &str) {
+        if self.writing.as_deref() != Some(session_id) {
+            self.end_line();
+            write_stderr_text(t!(cli::WORKER_TEXT_START, name = name));
+        }
+        write_stderr_text(text);
+        self.writing = (!text.ends_with('\n')).then(|| session_id.to_owned());
+    }
+
+    fn end_line(&mut self) {
+        if self.writing.take().is_some() {
+            write_stderr_text("\n");
+        }
     }
 }
 
@@ -113,11 +146,6 @@ pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> 
         .get("tier")
         .and_then(Value::as_str)
         .map_or(update.session_id == root_scope, |tier| tier == "lead")
-}
-
-pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
-    let short = session_id.get(..8).unwrap_or(session_id);
-    format!("[{short}] {chunk}")
 }
 
 pub(crate) fn worker_line(update: &Value) -> Option<String> {
@@ -135,8 +163,10 @@ fn worker_warning_line(update: &Value) -> Option<String> {
 }
 
 fn report_line(update: &Value) -> Option<String> {
-    let sender = update.get("senderSessionId").and_then(Value::as_str)?;
-    if update.get("parent_session_id").and_then(Value::as_str) == Some(sender) {
+    let text_of = |field: &str| update.get(field).and_then(Value::as_str);
+    let sender = text_of("senderSessionId")?;
+    let is_task = text_of("parent_session_id") == Some(sender);
+    if is_task || text_of("terminalStopReason") == Some("cancelled") {
         return None;
     }
     let text = update

@@ -8,10 +8,7 @@ use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_protocol::events::Event;
 
 use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
-use super::orchestration_output::{
-    is_lead_update, show_worker_line, stream_text, worker_text_line,
-};
-use crate::cli::terminal_output::write_stderr_text;
+use super::orchestration_output::{WorkerOutput, is_lead_update};
 use crate::terminal_text::TerminalText;
 
 pub(super) struct OrchestratedTurn<'a> {
@@ -39,6 +36,7 @@ impl OrchestratedTurn<'_> {
             root_scope: &root_scope,
             detail_full,
             text: TerminalText::default(),
+            workers: WorkerOutput::default(),
         };
         let mut turn_failed = false;
         let prompt = async {
@@ -88,6 +86,7 @@ struct TurnDisplay<'a> {
     root_scope: &'a str,
     detail_full: &'a AtomicBool,
     text: TerminalText,
+    workers: WorkerOutput,
 }
 
 impl TurnDisplay<'_> {
@@ -103,14 +102,11 @@ impl TurnDisplay<'_> {
             )
             .await?;
         let lead_scoped = is_lead_update(&event, self.root_scope);
-        show_worker_line(&event.update, lead_scoped);
+        let full = self.detail_full.load(Ordering::Relaxed);
+        self.workers.show(&event, lead_scoped, full);
         if lead_scoped {
             self.input.follow_controls(&event.update).await;
             self.text.show(&event.update)?;
-        } else if self.detail_full.load(Ordering::Relaxed)
-            && let Some(chunk) = stream_text(&event.update)
-        {
-            write_stderr_text(worker_text_line(&event.session_id, &chunk));
         }
         Ok(())
     }
