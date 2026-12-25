@@ -83,9 +83,9 @@ impl TuiState {
         });
     }
 
-    pub(crate) fn show_lasting_error(&mut self, message: String) {
-        self.keep_error_in_transcript(&message);
-        self.notifications.notice = on_one_line(&message);
+    pub(crate) fn show_lasting_error(&mut self, message: &str) {
+        self.keep_error_in_transcript(message);
+        self.notifications.notice = on_one_line(message);
     }
 
     fn keep_error_in_transcript(&mut self, message: &str) {

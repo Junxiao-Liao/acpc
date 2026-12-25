@@ -364,7 +364,7 @@ impl TuiState {
                 FocusedTranscriptItem::Thought(row) => {
                     FocusedTranscriptItem::Thought(row_after_removal(row))
                 }
-                tool_card => tool_card,
+                tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
             });
         self.bump_transcript();
     }

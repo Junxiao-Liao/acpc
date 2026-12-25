@@ -1,6 +1,6 @@
 use super::support::*;
 
-fn worker_update(session: &str, update: Value) -> Value {
+fn worker_update(session: &str, update: &Value) -> Value {
     json!({"kind": "orchestration_update", "session_id": session, "update": update})
 }
 
@@ -32,7 +32,7 @@ fn assignment(session: &str, worker: &str, spawn_seq: u64, task: &str) -> Vec<Va
             if let (Some(fields), Some(details)) = (update.as_object_mut(), details.as_object()) {
                 fields.extend(details.clone());
             }
-            worker_update(session, update)
+            worker_update(session, &update)
         })
         .collect()
 }
