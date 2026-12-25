@@ -82,7 +82,7 @@ export const openPreview =
   async (page) => {
     await press(`Preview ${kind}`)(page)
     if (tab === 'Source') await page.getByRole('tab', { name: tab }).click()
-    else await page.frameLocator('iframe').locator('body > *').first().waitFor()
+    else await previewShown(page)
   }
 
 export const openSteps: Prepare = async (page) => {
@@ -155,10 +155,15 @@ export const typeInFocus =
   (page) =>
     page.keyboard.type(text)
 
+const previewShown: Prepare = (page) =>
+  page.frameLocator('iframe').locator('body > *').first().waitFor()
+
+export const openFile = (name: string | RegExp): Prepare => inTurn(press(name), previewShown)
+
 export const openFileSlowly: Prepare = async (page) => {
   await page.route(/ArtifactContent/, () => {})
   await press('station-codes.csv')(page)
-  await page.getByRole('complementary').getByRole('status').waitFor()
+  await page.getByRole('status').filter({ hasText: 'Loading' }).waitFor()
 }
 
 export const writeAnswer: Prepare = async (page) => {
