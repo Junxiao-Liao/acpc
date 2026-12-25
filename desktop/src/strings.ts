@@ -60,9 +60,11 @@ export const STRINGS = {
     requestFailed: 'sidecar request failed',
   },
   build: {
-    hostRequired: 'build the host first: cargo build --locked -p acpc-host-server',
+    hostRequired:
+      'build the host first: cargo build --locked -p acpc-host-server --no-default-features',
     localUiRequired: 'build the local UI first: cd web && npm run build:desktop',
-    releaseHostRequired: (binary: string) => `build the release host first: missing ${binary}`,
+    releaseHostRequired: (binary: string) =>
+      `build the release host first: cargo build --locked --release -p acpc-host-server --no-default-features (missing ${binary})`,
     oneNativePackageExpected: 'expected one native package',
     packagedResourcesRequired: 'packaged resources path is unavailable',
   },

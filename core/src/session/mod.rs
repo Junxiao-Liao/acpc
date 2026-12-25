@@ -116,6 +116,14 @@ impl Session {
         self.approval_policy.as_deref()
     }
 
+    pub fn mode_in_effect(&self) -> Option<&str> {
+        self.approval_policy().or_else(|| {
+            self.controls
+                .mode_option()
+                .and_then(|option| option.current_value_str())
+        })
+    }
+
     pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
         self.delegation = Some(delegation);
     }

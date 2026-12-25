@@ -95,14 +95,14 @@ pub(super) async fn handle_effort_command(
     };
     let selected = if arg.is_empty() {
         let current = option.current_value_str().unwrap_or("");
-        let index = choices
+        let next_index = choices
             .iter()
             .position(|choice| {
                 choice.value.eq_ignore_ascii_case(current)
                     || choice.name.eq_ignore_ascii_case(current)
             })
-            .unwrap_or(0);
-        choices.get(index + 1).unwrap_or(highest).value.clone()
+            .map_or(0, |index| index + 1);
+        choices.get(next_index).unwrap_or(highest).value.clone()
     } else {
         match choices
             .iter()

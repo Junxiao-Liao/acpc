@@ -190,7 +190,7 @@ jobs:
         with:
           key: desktop
       - name: Build host server
-        run: cargo build --locked -p acpc-host-server
+        run: cargo build --locked -p acpc-host-server --no-default-features
       - name: Build CLI for desktop check
         if: runner.os == 'Linux'
         run: |
@@ -483,7 +483,7 @@ jobs:
         with:
           key: release-desktop-${{ matrix.os }}
       - name: Build release host sidecar
-        run: cargo build --locked --release -p acpc-host-server
+        run: cargo build --locked --release -p acpc-host-server --no-default-features
       - name: Build desktop local UI
         working-directory: web
         run: |
