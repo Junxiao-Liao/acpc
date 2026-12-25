@@ -9,9 +9,6 @@ mod tui_app;
 mod update;
 mod worker_queue;
 
-use acpc_core::tier_preferences::remembered_candidate;
-use acpc_protocol::orchestration::Tier;
-
 pub(crate) use bridge::plain_commands as terminal_bridge_commands;
 pub(crate) use bridge::remote_bridge;
 pub(crate) use bridge::remote_host;
@@ -38,10 +35,11 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
-use acpc_core::{ActiveOrchestration, NativeConnection, default_data_dir};
-use anyhow::{anyhow, bail};
+use acpc_core::{NativeConnection, default_data_dir};
+use anyhow::anyhow;
 use arguments::Arguments;
 use clap::Parser;
+use cli::session_tiers::session_orchestration;
 use launch_session::canonical_cwd;
 use plain::launch::PlainLaunch;
 use rust_i18n::t;
@@ -132,18 +130,7 @@ async fn local_main(
     )
     .await?;
 
-    let cli_orchestration = build_cli_orchestration(
-        &store,
-        DelegationArguments {
-            worker: args.worker,
-            worker_model: args.worker_model,
-            middle: args.middle,
-            middle_model: args.middle_model,
-            allow_automated_workers: args.allow_automated_workers,
-            delegation_policy: args.delegation_policy,
-        },
-    )
-    .await?;
+    let cli_orchestration = session_orchestration(&store, args.tiers).await?;
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {
@@ -215,46 +202,6 @@ fn build_headless_posture(
         allow_all: dangerously_allow_all,
         workspace_root: Some(local_cwd.to_path_buf()),
     })
-}
-
-struct DelegationArguments {
-    worker: Option<String>,
-    worker_model: Option<String>,
-    middle: Option<String>,
-    middle_model: Option<String>,
-    allow_automated_workers: bool,
-    delegation_policy: Option<String>,
-}
-
-async fn build_cli_orchestration(
-    store: &LocalEventStore,
-    arguments: DelegationArguments,
-) -> anyhow::Result<Option<ActiveOrchestration>> {
-    let Some(worker) = arguments.worker else {
-        return Ok(None);
-    };
-    if !arguments.allow_automated_workers {
-        bail!(t!(cli_strings::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
-    }
-    let delegation_policy = match arguments.delegation_policy.as_deref() {
-        Some(value) => acpc_core::DelegationPolicy::parse(value).ok_or_else(|| {
-            anyhow!(t!(cli_strings::INVALID_DELEGATION_POLICY, value = value).to_string())
-        })?,
-        None => acpc_core::DelegationPolicy::Flexible,
-    };
-    let middle = match arguments.middle {
-        Some(middle) => {
-            vec![remembered_candidate(store, Tier::Middle, &middle, arguments.middle_model).await]
-        }
-        None => Vec::new(),
-    };
-    Ok(Some(ActiveOrchestration {
-        middle,
-        worker: vec![
-            remembered_candidate(store, Tier::Worker, &worker, arguments.worker_model).await,
-        ],
-        delegation_policy,
-    }))
 }
 
 async fn parse_resume_arg(

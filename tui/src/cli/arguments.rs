@@ -1,9 +1,13 @@
 use std::path::PathBuf;
 
+use acpc_core::TierCandidate;
 use clap::{Args, Parser, Subcommand};
 use rust_i18n::t;
 use uuid::Uuid;
 
+use super::tier_arguments::{
+    CANDIDATE_VALUE, LIMIT_VALUE, LimitChange, parse_candidate, parse_limit,
+};
 use crate::strings::cli;
 
 #[derive(Parser)]
@@ -45,39 +49,8 @@ pub(crate) struct Arguments {
     )]
     pub cwd: Option<PathBuf>,
 
-    #[arg(
-        long,
-        conflicts_with_all = ["replay", "list_native", "remote_host"],
-        help = t!(cli::HELP_WORKER).into_owned()
-    )]
-    pub worker: Option<String>,
-
-    #[arg(
-        long,
-        requires = "worker",
-        help = t!(cli::HELP_WORKER_MODEL).into_owned()
-    )]
-    pub worker_model: Option<String>,
-
-    #[arg(
-        long,
-        requires = "worker",
-        help = t!(cli::HELP_MIDDLE).into_owned()
-    )]
-    pub middle: Option<String>,
-
-    #[arg(
-        long,
-        requires = "middle",
-        help = t!(cli::HELP_MIDDLE_MODEL).into_owned()
-    )]
-    pub middle_model: Option<String>,
-
-    #[arg(
-        long,
-        help = t!(cli::HELP_ALLOW_AUTOMATED_WORKERS).into_owned()
-    )]
-    pub allow_automated_workers: bool,
+    #[command(flatten)]
+    pub tiers: SessionTierArguments,
 
     #[arg(
         long,
@@ -98,12 +71,6 @@ pub(crate) struct Arguments {
         help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned()
     )]
     pub dangerously_allow_all: bool,
-    #[arg(
-        long,
-        requires = "worker",
-        help = t!(cli::HELP_DELEGATION_POLICY).into_owned()
-    )]
-    pub delegation_policy: Option<String>,
 
     #[arg(
         long,
@@ -190,6 +157,71 @@ pub(crate) struct Arguments {
         help = t!(cli::HELP_BRIDGE_TOKEN).into_owned()
     )]
     pub bridge_token: Option<String>,
+}
+
+#[derive(Args)]
+pub(crate) struct SessionTierArguments {
+    #[arg(
+        long,
+        group = "any_worker",
+        conflicts_with_all = ["replay", "list_native", "remote_host"],
+        help = t!(cli::HELP_WORKER).into_owned()
+    )]
+    pub worker: Option<String>,
+
+    #[arg(
+        long,
+        requires = "worker",
+        help = t!(cli::HELP_WORKER_MODEL).into_owned()
+    )]
+    pub worker_model: Option<String>,
+
+    #[arg(
+        long,
+        group = "any_worker",
+        value_name = CANDIDATE_VALUE,
+        value_parser = parse_candidate,
+        conflicts_with_all = ["replay", "list_native", "remote_host"],
+        help = t!(cli::HELP_WORKER_CANDIDATE).into_owned()
+    )]
+    pub worker_candidate: Vec<TierCandidate>,
+
+    #[arg(
+        long,
+        requires = "any_worker",
+        help = t!(cli::HELP_MIDDLE).into_owned()
+    )]
+    pub middle: Option<String>,
+
+    #[arg(
+        long,
+        requires = "middle",
+        help = t!(cli::HELP_MIDDLE_MODEL).into_owned()
+    )]
+    pub middle_model: Option<String>,
+
+    #[arg(
+        long,
+        requires = "any_worker",
+        conflicts_with = "middle",
+        value_name = CANDIDATE_VALUE,
+        value_parser = parse_candidate,
+        help = t!(cli::HELP_MIDDLE_CANDIDATE).into_owned()
+    )]
+    pub middle_candidate: Vec<TierCandidate>,
+
+    #[arg(
+        long,
+        help = t!(cli::HELP_ALLOW_AUTOMATED_WORKERS).into_owned()
+    )]
+    pub allow_automated_workers: bool,
+
+    #[arg(
+        long,
+        requires = "any_worker",
+        help = t!(cli::HELP_DELEGATION_POLICY).into_owned()
+    )]
+    pub delegation_policy: Option<String>,
 }
 
 #[derive(Subcommand)]
@@ -312,7 +344,7 @@ pub(crate) enum FusionCommand {
     #[command(about = t!(cli::ABOUT_FUSION_SHOW).into_owned())]
     Show,
     #[command(about = t!(cli::ABOUT_FUSION_SET).into_owned())]
-    Set(SetFusionArguments),
+    Set(Box<SetFusionArguments>),
 }
 
 #[derive(Args)]
@@ -327,10 +359,33 @@ pub(crate) struct SetFusionArguments {
     pub middle: Option<String>,
     #[arg(long, help = t!(cli::HELP_FUSION_MIDDLE_MODEL).into_owned())]
     pub middle_model: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["middle", "middle_model"],
+        value_name = CANDIDATE_VALUE,
+        value_parser = parse_candidate,
+        help = t!(cli::HELP_MIDDLE_CANDIDATE).into_owned()
+    )]
+    pub middle_candidate: Vec<TierCandidate>,
     #[arg(long, help = t!(cli::HELP_FUSION_WORKER).into_owned())]
     pub worker: Option<String>,
     #[arg(long, help = t!(cli::HELP_FUSION_WORKER_MODEL).into_owned())]
     pub worker_model: Option<String>,
+    #[arg(
+        long,
+        conflicts_with_all = ["worker", "worker_model"],
+        value_name = CANDIDATE_VALUE,
+        value_parser = parse_candidate,
+        help = t!(cli::HELP_WORKER_CANDIDATE).into_owned()
+    )]
+    pub worker_candidate: Vec<TierCandidate>,
+    #[arg(
+        long,
+        value_name = LIMIT_VALUE,
+        value_parser = parse_limit,
+        help = t!(cli::HELP_FUSION_LIMIT).into_owned()
+    )]
+    pub limit: Vec<LimitChange>,
     #[arg(long, help = t!(cli::HELP_FUSION_ALLOW_AUTOMATED_WORKERS).into_owned())]
     pub allow_automated_workers: Option<bool>,
     #[arg(long, help = t!(cli::HELP_FUSION_DELEGATION_POLICY).into_owned())]

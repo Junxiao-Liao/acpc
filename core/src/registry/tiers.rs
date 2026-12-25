@@ -67,10 +67,17 @@ impl DelegationPolicy {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Flexible => "optional",
+            Self::Coordinator => "required",
+        }
+    }
+
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
-            "flexible" | "encouraged" | "encourage" => Some(Self::Flexible),
-            "coordinator" | "compulsory_coordinator" | "compulsory-coordinator" => {
+            "optional" | "flexible" | "encouraged" | "encourage" => Some(Self::Flexible),
+            "required" | "coordinator" | "compulsory_coordinator" | "compulsory-coordinator" => {
                 Some(Self::Coordinator)
             }
             _ => None,
