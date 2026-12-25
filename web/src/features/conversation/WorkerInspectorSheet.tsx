@@ -1,22 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { STRINGS } from '../../strings'
+import { joinParts, STRINGS } from '../../strings'
 import { useSheetDismiss } from '../useSheetDismiss'
 import type { WorkerNode } from './workers'
-import { workerActive, workerElapsedLabel, workerUsageLabel } from './workers'
-
-function tierLabel(tier: string): string {
-  return STRINGS.chat.workerInspector.tierLabel(tier)
-}
-
-function statusLabel(worker: WorkerNode): string {
-  return STRINGS.chat.workerInspector.statusLabel(worker.status)
-}
-
-function activityText(text: string | undefined): string {
-  return text === undefined || text.trim() === ''
-    ? STRINGS.chat.workerInspector.noDetailsRecorded
-    : text
-}
+import {
+  workerActive,
+  workerElapsedLabel,
+  workerMark,
+  workerStatusLabel,
+  workerUsageLabel,
+} from './workers'
 
 function keyWorkerMessages(messages: WorkerNode['messages']) {
   const counts = new Map<string, number>()
@@ -99,10 +91,18 @@ export function WorkerInspectorSheet({
   const parentTitle =
     parent?.title ??
     (rootId !== undefined && worker.parentId === rootId ? STRINGS.common.roles.lead : undefined)
-  const usage = workerUsageLabel(worker)
-  const configuration = [worker.harness, worker.model, worker.effort]
-    .filter((part): part is string => part !== undefined && part !== '')
-    .join(STRINGS.common.separators.middleDot)
+  const state = joinParts([
+    workerStatusLabel(worker),
+    worker.approvalIds.length > 0 && STRINGS.chat.workers.approvalRequired,
+    worker.status === 'failed' && worker.stopReason !== 'error' && worker.stopReason,
+    worker.awaitedSlot,
+  ])
+  const configuration = joinParts([
+    worker.harness,
+    worker.model,
+    worker.effort,
+    workerUsageLabel(worker),
+  ])
   return (
     <div ref={layerRef} className="worker-sheet-layer">
       <aside
@@ -114,19 +114,12 @@ export function WorkerInspectorSheet({
       >
         <header className="worker-sheet-header">
           <div>
-            <span className="worker-tier-badge">{tierLabel(worker.tier)}</span>
+            <span className="worker-tier-badge">{STRINGS.chat.usage.tierLabel(worker.tier)}</span>
             <h2>{worker.title}</h2>
             <p className="worker-sheet-meta">
-              {statusLabel(worker)}
-              {worker.stopReason !== undefined
-                ? STRINGS.chat.workerInspector.stopReason(worker.stopReason)
-                : ''}
-              {worker.awaitedSlot !== undefined && (
-                <>
-                  {STRINGS.common.separators.middleDot}
-                  {worker.awaitedSlot}
-                </>
-              )}
+              <span className="activity-status" data-tone={workerMark(worker).tone}>
+                {state}
+              </span>
               {elapsed !== '' && (
                 <>
                   {STRINGS.common.separators.middleDot}
@@ -154,64 +147,30 @@ export function WorkerInspectorSheet({
             {STRINGS.chat.workerInspector.backToParent(parentTitle)}
           </button>
         )}
-        <dl className="worker-facts">
-          {configuration !== '' && (
-            <>
-              <dt>{STRINGS.chat.workerInspector.configuration}</dt>
-              <dd>{configuration}</dd>
-            </>
-          )}
-          {worker.cwd !== undefined && (
-            <>
-              <dt>{STRINGS.chat.workerInspector.workingDirectory}</dt>
-              <dd>
-                <code>{worker.cwd}</code>
-              </dd>
-            </>
-          )}
-          {usage !== '' && (
-            <>
-              <dt>{STRINGS.chat.workerInspector.usage}</dt>
-              <dd>{usage}</dd>
-            </>
-          )}
-        </dl>
-        <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.task}>
-          <h3>{STRINGS.chat.workerInspector.task}</h3>
-          <p className="worker-copy">
-            {worker.task !== '' ? worker.task : STRINGS.chat.workerInspector.noDispatchedTask}
+        {configuration !== '' && <p className="worker-fact">{configuration}</p>}
+        {worker.cwd !== undefined && (
+          <p className="worker-fact">
+            <code>{worker.cwd}</code>
           </p>
-        </section>
-        <section
-          className="worker-sheet-section"
-          aria-label={STRINGS.chat.workerInspector.timeline}
-        >
-          <h3>{STRINGS.chat.workerInspector.timeline}</h3>
-          {worker.messages.length === 0 ? (
-            <p className="muted-block">{STRINGS.chat.workerInspector.noWorkerMessages}</p>
-          ) : (
-            <ol className="worker-timeline">
-              {keyWorkerMessages(worker.messages).map(({ key, message }) => (
-                <li key={key}>
-                  <span className="worker-message-direction">
-                    {message.direction === 'dispatch'
-                      ? STRINGS.chat.workerInspector.dispatched
-                      : STRINGS.chat.workerInspector.reported}
-                  </span>
-                  <p className="worker-copy">{message.text}</p>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-        <section
-          className="worker-sheet-section"
-          aria-label={STRINGS.chat.workerInspector.liveActivity}
-        >
-          <h3>{STRINGS.chat.workerInspector.liveActivity}</h3>
-          {worker.activities.length === 0 ? (
-            <p className="muted-block">{STRINGS.chat.workerInspector.noStreamedActivity}</p>
-          ) : (
+        )}
+        {keyWorkerMessages(worker.messages).map(({ key, message }) => {
+          const heading =
+            message.direction === 'dispatch'
+              ? STRINGS.chat.workerInspector.task
+              : STRINGS.chat.workerInspector.report
+          return (
+            <section key={key} className="worker-sheet-section" aria-label={heading}>
+              <h3>{heading}</h3>
+              <p className="worker-copy">{message.text}</p>
+            </section>
+          )
+        })}
+        {worker.activities.length > 0 && (
+          <section
+            className="worker-sheet-section"
+            aria-label={STRINGS.chat.workerInspector.liveActivity}
+          >
+            <h3>{STRINGS.chat.workerInspector.liveActivity}</h3>
             <ol className="worker-activity-list">
               {worker.activities.map((activity) => (
                 <li key={activity.id}>
@@ -222,19 +181,13 @@ export function WorkerInspectorSheet({
                     )}
                   </div>
                   {activity.text !== undefined && activity.text.trim() !== '' && (
-                    <pre className="worker-activity-text">{activityText(activity.text)}</pre>
+                    <pre className="worker-activity-text">{activity.text}</pre>
                   )}
                 </li>
               ))}
             </ol>
-          )}
-        </section>
-        <section className="worker-sheet-section" aria-label={STRINGS.chat.workerInspector.report}>
-          <h3>{STRINGS.chat.workerInspector.report}</h3>
-          <p className="worker-copy">
-            {worker.report !== '' ? worker.report : STRINGS.chat.workerInspector.noReportYet}
-          </p>
-        </section>
+          </section>
+        )}
       </aside>
     </div>
   )

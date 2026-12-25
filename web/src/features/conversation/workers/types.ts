@@ -26,7 +26,6 @@ export type WorkerNode = {
   awaitedSlot?: string
   turn: number
   task: string
-  report: string
   summary: string
   cwd?: string
   harness?: string

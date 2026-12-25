@@ -39,7 +39,6 @@ export function emptyWorker(id: string, seq: number): WorkerNode {
     status: 'running',
     turn: 0,
     task: '',
-    report: '',
     summary: '',
     usage: { costCurrency: STRINGS.common.workers.defaultCostCurrency, partialCost: false },
     messages: [],
@@ -314,13 +313,11 @@ export function applySessionMessage(worker: WorkerNode, update: Record<string, u
     recipient === worker.id && (worker.parentId === '' || sender === worker.parentId)
   if (dispatched) {
     worker.task = text
-    worker.report = ''
     worker.summary = firstLine(text)
     pushMessage(worker, 'dispatch', text)
     return
   }
   if (sender === worker.id) {
-    worker.report = text
     worker.summary = firstLine(text)
     pushMessage(worker, 'report', text)
   }

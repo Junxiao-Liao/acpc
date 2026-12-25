@@ -255,6 +255,7 @@ test('shows root replies, tree crew details, scoped cost, worker origin, and dar
   await expect(
     parentInspector.getByRole('region', { name: 'Task' }).getByText('Coordinate the worker tree.'),
   ).toBeVisible()
+  await expect(parentInspector.getByRole('region', { name: 'Report' })).toHaveCount(0)
   await parentInspector.getByRole('button', { name: '← Back to parent · Lead' }).click()
   await expect(parentInspector).toHaveCount(0)
 
@@ -433,7 +434,7 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
   await expect(anchors.nth(1)).toContainText('beta')
   await anchors.first().click()
   const inspector = page.getByRole('dialog', { name: /Worker inspector alpha/ })
-  await expect(inspector).toContainText('Failed · error')
+  await expect(inspector).toContainText('Failed')
   await expect(inspector.getByRole('region', { name: 'Report' })).toContainText(
     'alpha failure details',
   )

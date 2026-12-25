@@ -33,29 +33,9 @@ export const CHAT_STRINGS = {
     closeAriaLabel: 'Close worker inspector',
     backToParent: (parentTitle: string | undefined) =>
       `← Back to parent${parentTitle === undefined ? '' : ` · ${parentTitle}`}`,
-    stopReason: (reason: string) => ` · ${reason}`,
-    configuration: 'Configuration',
-    workingDirectory: 'Working directory',
-    usage: 'Usage',
     task: 'Task',
-    timeline: 'Timeline',
     liveActivity: 'Live activity',
     report: 'Report',
-    noDetailsRecorded: 'No details recorded.',
-    noDispatchedTask: 'No dispatched task recorded.',
-    noWorkerMessages: 'No worker messages recorded.',
-    noStreamedActivity: 'No streamed worker activity recorded.',
-    noReportYet: 'No report yet.',
-    dispatched: '→ Dispatched',
-    reported: '← Reported',
-    statusLabel: (status: string) =>
-      status === 'done' ? 'Done' : status.charAt(0).toUpperCase() + status.slice(1),
-    tierLabel: (tier: string) =>
-      tier === 'middle'
-        ? 'Middle'
-        : tier === 'worker'
-          ? 'Worker'
-          : tier.charAt(0).toUpperCase() + tier.slice(1),
   },
   workers: {
     approvalRequired: 'approval required',
