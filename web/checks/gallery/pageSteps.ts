@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test'
 
+import { watchLocalHost } from '../support/localHost'
 import { openWorkerRows } from '../support/workers'
+import { runningConversation } from './samples/conversations'
+import { SESSION_IDS } from './samples/desktop'
+import { answered, eventLog } from './samples/eventLog'
 
 export type Prepare = (page: Page) => Promise<void>
 
@@ -139,4 +143,35 @@ export const connectToServer: Prepare = async (page) => {
 export const threeTiers: Prepare = async (page) => {
   await page.getByRole('radio', { name: '3 tiers' }).click()
   await page.getByText('Saved').waitFor()
+}
+
+export const choose =
+  (name: string): Prepare =>
+  (page) =>
+    page.getByRole('menuitem', { name }).click()
+
+export const typeInFocus =
+  (text: string): Prepare =>
+  (page) =>
+    page.keyboard.type(text)
+
+export const openFileSlowly: Prepare = async (page) => {
+  await page.route(/ArtifactContent/, () => {})
+  await press('station-codes.csv')(page)
+  await page.getByRole('complementary').getByRole('status').waitFor()
+}
+
+export const writeAnswer: Prepare = async (page) => {
+  const host = await watchLocalHost(page)
+  const id = SESSION_IDS.running
+  await page.evaluate((address) => {
+    location.hash = address
+  }, `#/session/${id}`)
+  await page.getByRole('list', { name: 'Transcript' }).waitFor()
+  const known = runningConversation(id).length
+  const text =
+    'The check fails for the right reason. Two things are left:\n\n1. **Trim once while parsing**, so that the stored row and the parsed row are the same.\n2. **Run the three nights again**, see [the list of nig'
+  const [event] = eventLog(id, [answered('message-9', text)])
+  await host.send([{ ...event, seq: event.seq + known }])
+  await page.getByText('the list of nig').waitFor()
 }

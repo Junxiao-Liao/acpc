@@ -7,6 +7,7 @@ import { type LauncherState, openLauncherPage } from './launcherPage'
 import {
   addOwnCommand,
   askForRemoteCode,
+  choose,
   connectToServer,
   enterEmail,
   enterWrongCode,
@@ -14,6 +15,7 @@ import {
   inTurn,
   isPhone,
   nothing,
+  openFileSlowly,
   openMenu,
   openModels,
   openPreview,
@@ -28,7 +30,9 @@ import {
   search,
   showSidebar,
   threeTiers,
+  typeInFocus,
   typeMessage,
+  writeAnswer,
 } from './pageSteps'
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
 import { temporaryConversation } from './samples/conversations'
@@ -102,11 +106,14 @@ const HOSTED: GalleryState[] = [
   hosted('new-project', '#/projects', press('New project')),
   hosted('project', `#/project/${PROJECTS[0].id}`),
   hosted('project-file', `#/project/${PROJECTS[0].id}`, press(/\.md$/)),
+  hosted('project-table', `#/project/${PROJECTS[0].id}`, press('station-codes.csv')),
+  hosted('project-file-loading', `#/project/${PROJECTS[0].id}`, openFileSlowly),
   hosted('project-models', `#/project/${PROJECTS[0].id}`, openProjectModels),
   hosted('sessions', '#/sessions'),
   hosted('sessions-empty', '#/sessions', nothing, { empty: true }),
   hosted('session-missing', session('99999999-0000-4000-8000-000000000099')),
   hosted('chat-missing', chat('99999999-0000-4000-8000-000000000098')),
+  hosted('session-error', session(WORK_IDS.running), nothing, { catalogFails: true }),
   hosted('sessions-error', '#/sessions', nothing, { catalogFails: true }),
   hosted('projects-error', '#/projects', nothing, { catalogFails: true }),
   hosted('settings', '#/settings'),
@@ -114,6 +121,7 @@ const HOSTED: GalleryState[] = [
   hosted('settings-account', '#/settings/account'),
   hosted('chat', chat(CHAT_IDS.repair)),
   hosted('chat-menu', chat(CHAT_IDS.repair), openTitleMenu),
+  hosted('chat-delete', chat(CHAT_IDS.repair), inTurn(openTitleMenu, choose('Delete chat'))),
   hosted('chat-failed', chat(CHAT_IDS.failed)),
   hosted('chat-details', chat(CHAT_IDS.repair), async (page) => {
     await openDetails(page)
@@ -136,11 +144,13 @@ const DESKTOP: GalleryState[] = [
   launcher('-server', connectToServer, { fails: true }),
   launcher('-data', openMenu(/^Data/)),
   desktop('new-session'),
+  desktop('new-session-models-search', '#/', inTurn(openModels, typeInFocus('gp'))),
   desktop('new-session-models', '#/', openModels),
   desktop('new-session-folder', '#/', openMenu(/^Folder/)),
   desktop('first-start', '#/', nothing, { noHarness: true, noSessions: true }),
   desktop('no-sessions', '#/', nothing, { noSessions: true }),
   desktop('host-error', '#/', nothing, { hostFails: true }),
+  desktop('session-host-error', session(SESSION_IDS.repair), nothing, { hostFails: true }),
   desktop('sidebar', '#/', showSidebar),
   desktop('search', '#/', search('')),
   desktop('sessions', '#/sessions'),
@@ -148,6 +158,7 @@ const DESKTOP: GalleryState[] = [
   desktop('steps', session(SESSION_IDS.repair), openSteps),
   desktop('long-code', session(SESSION_IDS.longCode)),
   desktop('thinking', session(SESSION_IDS.thinking)),
+  desktop('writing', '#/sessions', writeAnswer),
   desktop('running', session(SESSION_IDS.running)),
   desktop('commands', session(SESSION_IDS.repair), typeMessage('/')),
   desktop('files', session(SESSION_IDS.repair), typeMessage('Look at @')),
@@ -156,6 +167,9 @@ const DESKTOP: GalleryState[] = [
   desktop('approval', session(SESSION_IDS.approval)),
   desktop('several-approvals', session(SESSION_IDS.several)),
   desktop('workers', session(SESSION_IDS.workers)),
+  desktop('details', session(SESSION_IDS.workers), async (page) => {
+    await openDetails(page)
+  }),
   desktop('worker', session(SESSION_IDS.workers), openWorker('parser')),
   desktop('worker-queued', session(SESSION_IDS.workers), openWorker('documentation')),
   desktop('worker-failed', session(SESSION_IDS.workers), openWorker('old-backups')),
