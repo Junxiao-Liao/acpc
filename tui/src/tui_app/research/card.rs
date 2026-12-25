@@ -222,13 +222,17 @@ fn finished_card(run: &ResearchRun, report: &Report, full: bool, width: usize) -
     CardLines {
         lines: lines
             .into_iter()
-            .chain(result_summary(run, width))
+            .chain(result_summary(run, full, width))
             .collect(),
         code_blocks,
     }
 }
 
-pub(super) fn result_summary(run: &ResearchRun, width: usize) -> Vec<RenderedLine> {
+pub(super) fn result_summary(
+    run: &ResearchRun,
+    below_whole_report: bool,
+    width: usize,
+) -> Vec<RenderedLine> {
     let ended_early = run.end.as_ref().and_then(|end| match end.reason {
         ResearchEndReason::TimeLimit => Some((strings::TIME_LIMIT, warn_style())),
         ResearchEndReason::Stopped => Some((strings::STOPPED, text_muted_style())),
@@ -241,6 +245,8 @@ pub(super) fn result_summary(run: &ResearchRun, width: usize) -> Vec<RenderedLin
         let all = run.citations().len();
         (count > 0).then(|| t!(label, count = count, all = all).into_owned())
     };
+    let said_in_report = below_whole_report
+        && run.citations_in_state(CitationState::NotChecked) == run.citations().len();
     let facts = [
         Some((source_count(run.cited_sources()), text_muted_style())),
         run.time_label().map(|time| (time, text_muted_style())),
@@ -248,6 +254,7 @@ pub(super) fn result_summary(run: &ResearchRun, width: usize) -> Vec<RenderedLin
         counted(CitationState::NotSupported, strings::NOT_SUPPORTED)
             .map(|text| (text, warn_style())),
         counted(CitationState::NotChecked, strings::NOT_CHECKED)
+            .filter(|_| !said_in_report)
             .map(|text| (text, text_muted_style())),
     ];
     fact_lines(EMPTY_MARK, Color::Reset, facts.into_iter().flatten(), width)

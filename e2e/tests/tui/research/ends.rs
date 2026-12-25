@@ -75,6 +75,11 @@ async fn a_research_stopped_while_it_checks_keeps_its_report() -> anyhow::Result
         assert_screen(&pty, part);
     }
     assert_screen_absent(&pty, "--continue");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "No citation was checked.", 5).await?;
+    assert_screen_absent(&pty, "citations not checked");
+    pty.write(ESC)?;
+    wait_screen(&pty, "Enter opens the report", 5).await?;
     close(&world, pty).await
 }
 

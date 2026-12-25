@@ -189,7 +189,7 @@ fn report_lines(run: &ResearchRun, width: usize) -> Vec<Line<'static>> {
     plain_lines(render_markdown_wrapped(&report.text, width).lines)
         .into_iter()
         .chain([Line::default()])
-        .chain(plain_lines(result_summary(run, width)))
+        .chain(plain_lines(result_summary(run, true, width)))
         .chain(checked_by.into_iter().flatten())
         .collect()
 }
