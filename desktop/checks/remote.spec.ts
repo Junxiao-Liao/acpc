@@ -146,8 +146,9 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByLabel('Email address').fill(EMAIL)
     await remote.getByRole('button', { name: 'Send code' }).click()
     await remote.getByLabel('Verification code').fill(CODE)
-    await remote.getByRole('button', { name: 'Verify code' }).click()
-    await expect(remote.getByRole('heading', { name: 'Desktop fixture project' })).toBeVisible()
+    await remote.getByRole('button', { name: 'Continue' }).click()
+    await remote.getByRole('link', { name: 'Projects', exact: true }).click()
+    await expect(remote.getByRole('link', { name: /Desktop fixture project/ })).toBeVisible()
 
     const cacheNames = async () =>
       app.evaluate(({ app: electronAppMain }) => {
@@ -174,7 +175,8 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     expect(cached.chats).toEqual([])
 
     const firstCacheName = names[0]
-    await remote.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await remote.getByRole('button', { name: /^Account/ }).click()
+    await remote.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect.poll(() => fixture.counters.logoutStarted).toBe(true)
     await expect.poll(cacheNames, { timeout: 2_000 }).toHaveLength(0)
     await expect(remote.getByLabel('Email address')).toBeVisible()
@@ -182,8 +184,9 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByLabel('Email address').fill(ALT_EMAIL)
     await remote.getByRole('button', { name: 'Send code' }).click()
     await remote.getByLabel('Verification code').fill(CODE)
-    await remote.getByRole('button', { name: 'Verify code' }).click()
-    await expect(remote.getByRole('heading', { name: 'Second fixture project' })).toBeVisible()
+    await remote.getByRole('button', { name: 'Continue' }).click()
+    await remote.getByRole('link', { name: 'Projects', exact: true }).click()
+    await expect(remote.getByRole('link', { name: /Second fixture project/ })).toBeVisible()
     await expect.poll(cacheNames, { timeout: 10_000 }).toHaveLength(1)
     const secondNames = await cacheNames()
     expect(secondNames[0]).not.toBe(firstCacheName)

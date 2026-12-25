@@ -92,8 +92,9 @@ test('desktop composer slash commands and file completion use live harness contr
     const local = await openLocalWindow(electronApp, launcher)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
-    await local.locator('#harness').selectOption('fixture')
+    await expect(local.getByRole('button', { name: /^Model: fixture/ })).toBeVisible()
     const composer = local.getByLabel('Message')
+    const transcript = local.getByRole('list', { name: 'Transcript' })
     await expect(composer).toBeEnabled()
     const typeComposer = async (text: string) => {
       await composer.fill('')
@@ -101,7 +102,7 @@ test('desktop composer slash commands and file completion use live harness contr
     }
     await composer.fill('warm up')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(local.locator('.transcript')).toContainText('echo: warm up', { timeout: 15_000 })
+    await expect(transcript).toContainText('echo: warm up', { timeout: 15_000 })
 
     await typeComposer('/')
     const commands = local.getByRole('listbox')
@@ -119,7 +120,7 @@ test('desktop composer slash commands and file completion use live harness contr
     await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
     await typeComposer('/bridge')
     await commands.getByRole('option', { name: /\/fixture:bridge/ }).click()
-    await expect(local.locator('.transcript')).toContainText('echo: /bridge', { timeout: 15_000 })
+    await expect(transcript).toContainText('echo: /bridge', { timeout: 15_000 })
     await expect(composer).toHaveValue('')
 
     await typeComposer('@cst')
@@ -129,10 +130,9 @@ test('desktop composer slash commands and file completion use live harness contr
     await expect(composer).toHaveValue('@core/src/alpha_story.rs ')
     await local.keyboard.type('please')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(local.locator('.transcript')).toContainText(
-      'echo: @core/src/alpha_story.rs please',
-      { timeout: 15_000 },
-    )
+    await expect(transcript).toContainText('echo: @core/src/alpha_story.rs please', {
+      timeout: 15_000,
+    })
 
     await typeComposer('@alpha')
     await expect(files.getByRole('option', { name: /alpha_rank/ })).toBeVisible()

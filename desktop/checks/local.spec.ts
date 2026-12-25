@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { _electron, expect, test } from '@playwright/test'
+import { _electron, expect, type Page, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
 import {
   debugBinary,
@@ -23,11 +23,26 @@ function alive(pid: number): boolean {
   }
 }
 
+const transcriptOf = (page: Page) => page.getByRole('list', { name: 'Transcript' })
+
+const sidebarOf = (page: Page) => page.getByRole('navigation', { name: 'Conversations' })
+
+async function openTitleMenu(page: Page) {
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+}
+
+async function chooseFromTitleMenu(page: Page, name: string) {
+  await openTitleMenu(page)
+  await page.getByRole('menuitem', { name, exact: true }).click()
+}
+
 test('packaged desktop drives local sessions through the sidecar host', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acpc-desktop-local-'))
   const workspace = path.join(root, 'workspace')
+  const otherWorkspace = path.join(root, 'other')
   const data = path.join(root, 'data')
   fs.mkdirSync(workspace)
+  fs.mkdirSync(otherWorkspace)
   fs.mkdirSync(data)
   const acpcBin = debugBinary('acpc')
   const fakeAcp = debugBinary('fake_acp')
@@ -86,16 +101,14 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     let local = await openLocalWindow(app, launcher)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
-    await local.locator('#harness').selectOption('fixture')
-    await local.locator('.topbar .desk-more summary').click()
-    await expect(local.getByRole('button', { name: 'Harnesses' })).toBeVisible()
-    await local.keyboard.press('Escape')
+    await expect(local.getByRole('button', { name: /^Model: fixture/ })).toBeVisible()
+    await expect(local.getByText('What should we do in workspace?')).toBeVisible()
     await expect(local.getByLabel('Message')).toBeEnabled()
     await local.getByLabel('Message').fill('held prompt')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(local.locator('.transcript')).toContainText('fixture running', { timeout: 15_000 })
-    await local.locator('.reading-pane .desk-more summary').click()
-    await local.getByRole('button', { name: 'Details', exact: true }).click()
+    await expect(transcriptOf(local)).toContainText('fixture running', { timeout: 15_000 })
+    await expect(local).toHaveURL(/desktop-local\.html#\/session\/[0-9a-f-]{36}$/)
+    await chooseFromTitleMenu(local, 'Details')
     await expect(local.getByLabel('Conversation details')).toBeVisible()
     await local.getByLabel('Conversation details').getByRole('button', { name: 'Close' }).click()
     await expect(local.getByLabel('Conversation details')).toHaveCount(0)
@@ -136,6 +149,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'harnesses',
       'history',
       'notify',
+      'openOtherFolder',
       'pollLogin',
       'probeHarness',
       'profiles',
@@ -162,6 +176,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'switchHarness',
       'syncRegistry',
       'tierSetup',
+      'workspaceFolder',
     ])
     expect(isolation.functions).toBe(true)
 
@@ -181,31 +196,33 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     local = await openLocalWindow(app, launcher)
     await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
     await local.waitForLoadState('domcontentloaded')
-    await local
-      .getByRole('button', { name: /Saved session/ })
-      .first()
-      .click()
-    await expect(local.locator('.transcript')).toContainText('held prompt', { timeout: 15_000 })
-    await expect(local.locator('.transcript')).toContainText('fixture running')
+    await sidebarOf(local).getByRole('link', { name: 'held prompt' }).click()
+    await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('fixture running')
     await expect(local.getByLabel('Message')).toBeEnabled({ timeout: 10_000 })
     await local.getByLabel('Message').fill('second check')
     await local.getByRole('button', { name: 'Send' }).click()
-    await expect(local.locator('.transcript')).toContainText('second check', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('second check', { timeout: 15_000 })
 
-    await local.locator('.reading-pane .desk-more summary').click()
     const stoppedPid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
-    await local.getByRole('button', { name: 'Stop session' }).click()
+    await chooseFromTitleMenu(local, 'Stop session')
     await expect.poll(() => alive(stoppedPid), { timeout: 20_000 }).toBe(false)
-    await local.locator('.reading-pane .desk-more summary').click()
-    await expect(local.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
+    await openTitleMenu(local)
+    await expect(local.getByRole('menuitem', { name: 'Continue session' })).toBeVisible()
     await local.reload()
     await local.waitForLoadState('domcontentloaded')
-    await local
-      .getByRole('button', { name: /Saved session/ })
-      .first()
-      .click()
-    await expect(local.locator('.transcript')).toContainText('held prompt', { timeout: 15_000 })
-    await expect(local.locator('.transcript')).toContainText('second check')
+    await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
+    await expect(transcriptOf(local)).toContainText('second check')
+
+    await mockDirectoryChooser(app, [{ key: 'workspace', value: otherWorkspace }])
+    await local.getByRole('link', { name: 'New session' }).click()
+    const reopened = app.waitForEvent('window', { timeout: 30_000 })
+    await local.getByRole('button', { name: 'Folder workspace' }).click()
+    await local.getByRole('menuitem', { name: 'Open another folder' }).click()
+    const other = await reopened
+    await expect(other.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
+    await expect(sidebarOf(other).getByRole('link', { name: 'held prompt' })).toBeVisible()
+    expect(local.isClosed()).toBe(true)
   } finally {
     if (electronApp !== undefined) await electronApp.close().catch(() => {})
     fs.rmSync(root, { recursive: true, force: true })
