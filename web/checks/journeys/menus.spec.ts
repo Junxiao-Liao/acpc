@@ -19,6 +19,21 @@ test('a menu of choices opens on the chosen one with the keyboard', async ({ pag
   await expect(project).toContainText(PROJECTS[1].title)
 })
 
+test('the choices of a menu inside a menu open on the chosen one', async ({ page }) => {
+  await openHostedPage(page)
+  const account = page.getByRole('button', { name: /^Account/ })
+  const openAppearance = async () => {
+    await account.press('Enter')
+    await page.getByRole('menuitem', { name: 'Appearance' }).press('ArrowRight')
+  }
+  await openAppearance()
+  await expect(highlighted(page)).toHaveText('System')
+  await page.getByRole('menuitemradio', { name: 'Dark' }).press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await openAppearance()
+  await expect(highlighted(page)).toHaveText('Dark')
+})
+
 test('the approval menu opens on the mode in use', async ({ page }) => {
   await openDesktopPage(page, {}, `#/session/${SESSION_IDS.running}`)
   const mode = page.getByRole('button', { name: /^Approval/ })

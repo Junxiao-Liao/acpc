@@ -193,13 +193,11 @@ type MenuChoice<Value extends string> = {
   danger?: boolean
 }
 
-function useStartOnChecked(): FocusEventHandler<HTMLElement> {
-  const started = useRef(false)
-  return ({ currentTarget }) => {
-    if (!started.current && usedKeyboard())
-      currentTarget.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
-    started.current = true
-  }
+const startOnChecked: FocusEventHandler<HTMLElement> = ({ currentTarget, relatedTarget }) => {
+  const menu = currentTarget.closest('[role="menu"]')
+  const cameFromItem = relatedTarget !== menu && menu?.contains(relatedTarget) === true
+  if (!cameFromItem && usedKeyboard())
+    currentTarget.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
 }
 
 export function MenuChoices<Value extends string>({
@@ -213,7 +211,7 @@ export function MenuChoices<Value extends string>({
 }) {
   return (
     <BaseMenu.RadioGroup
-      onFocus={useStartOnChecked()}
+      onFocus={startOnChecked}
       value={value ?? ''}
       onValueChange={(next) => onChange(next as Value)}
     >
