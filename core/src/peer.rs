@@ -16,6 +16,8 @@ use crate::strings::peer::{
 };
 use crate::transport::WireTransport;
 
+const TIME_FOR_STDERR_TO_ARRIVE: Duration = Duration::from_millis(50);
+
 pub struct Peer {
     io: WireTransport,
     next_id: u64,
@@ -130,7 +132,11 @@ impl Peer {
         })
         .await;
         match result {
-            Ok(result) => result.map_err(|error| self.enrich(error)),
+            Ok(Ok(result)) => Ok(result),
+            Ok(Err(error)) => {
+                tokio::time::sleep(TIME_FOR_STDERR_TO_ARRIVE).await;
+                Err(self.enrich(error))
+            }
             Err(_) => {
                 Err(self.enrich(DriverError::turn_timeout(t!(REQUEST_TIMED_OUT).to_string())))
             }
