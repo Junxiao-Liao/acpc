@@ -37,9 +37,20 @@ async fn a_passage_is_traced_to_what_the_tools_of_the_harness_showed() {
         tool_event(
             "search",
             "search",
-            &json!({"query":"tower"}),
+            &json!({"query":format!("tower {other}")}),
             &format!("1. [Another tower]({other})."),
         ),
+        save(other, "A sentence that no tool showed."),
+        Step::Update {
+            update: json!({
+                "sessionUpdate":"tool_call",
+                "toolCallId":"hidden",
+                "title":format!("Fetched {other}"),
+                "kind":"fetch",
+                "status":"completed",
+                "content":[{"type":"content","content":{"type":"text","text":"332 lines"}}],
+            }),
+        },
         save(other, "A sentence that no tool showed."),
         own_tool("own", "Remembered from training."),
         Step::Update {
@@ -68,14 +79,19 @@ async fn a_passage_is_traced_to_what_the_tools_of_the_harness_showed() {
         origins,
         [
             (json!("p1"), json!("tool_output")),
+            (json!("p2"), json!("unseen")),
             (json!("p2"), json!("tool_url")),
             (json!("p3"), json!("unseen")),
             (json!("p3"), json!("tool_output")),
         ]
     );
     let note = prompt_file("research/open_page_first.md");
-    assert_eq!(saved[2]["note"], note.trim());
-    assert!(saved[3].get("note").is_none());
+    let noted: Vec<_> = saved
+        .iter()
+        .map(|answer| answer.get("note").is_some())
+        .collect();
+    assert_eq!(noted, [false, true, false, true, false]);
+    assert_eq!(saved[1]["note"], note.trim());
     let events = events(&world, &completed).await;
     let activity: Vec<_> = parts(&events, "activity")
         .into_iter()
@@ -85,12 +101,13 @@ async fn a_passage_is_traced_to_what_the_tools_of_the_harness_showed() {
         activity,
         [
             (json!("page"), json!(format!("{PAGE}#history"))),
-            (json!("search"), json!("tower")),
+            (json!("search"), json!(format!("tower {other}"))),
+            (json!("page"), json!(other)),
             (json!("page"), json!(unseen)),
         ]
     );
     let end = parts(&events, "end")[0];
-    assert_eq!((&end["searches"], &end["pages"]), (&json!(1), &json!(2)));
+    assert_eq!((&end["searches"], &end["pages"]), (&json!(1), &json!(3)));
 }
 
 const SECOND_PAGE: &str = "https://example.com/paris_(city)";

@@ -10,6 +10,7 @@ const TEXT_LIMIT_BYTES: usize = 4 * 1024 * 1024;
 const URL_LIMIT: usize = 2000;
 const ACTIVITY_LIMIT: usize = 300;
 const ACTIVITY_TEXT_LIMIT_BYTES: usize = 200;
+const SEARCHED_WORDS: [&str; 2] = ["query", "pattern"];
 
 #[derive(Default)]
 pub(super) struct SeenByTools {
@@ -46,12 +47,8 @@ impl SeenCall {
         if self.request.is_none() {
             self.request = web_request(update);
         }
-        self.addresses.extend(
-            text_leaves(update)
-                .into_iter()
-                .flat_map(web_addresses)
-                .map(str::to_owned),
-        );
+        self.addresses
+            .extend(opened_addresses(update).into_iter().map(str::to_owned));
         if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call_content_chunk") {
             for text in update.get("content").map_or_default(text_leaves) {
                 self.chunks.push_str(text);
@@ -181,22 +178,33 @@ fn is_own_tool(update: &Value) -> bool {
             .is_some_and(|command| command.contains("acpc-worker") || command.contains(" _worker "))
 }
 
+fn opened_addresses(update: &Value) -> Vec<&str> {
+    let kind = update.get("kind").and_then(Value::as_str);
+    if matches!(kind, Some("edit" | "delete" | "move")) {
+        return Vec::new();
+    }
+    let input = update.get("rawInput").unwrap_or(&Value::Null);
+    let asked: Vec<&str> = match input {
+        Value::Object(fields) => fields
+            .iter()
+            .filter(|(name, _)| !SEARCHED_WORDS.contains(&name.as_str()))
+            .flat_map(|(_, value)| text_leaves(value))
+            .collect(),
+        Value::Null if kind == Some("fetch") => update.get("title").map_or_default(text_leaves),
+        other => text_leaves(other),
+    };
+    asked.into_iter().flat_map(web_addresses).collect()
+}
+
 fn web_request(update: &Value) -> Option<WebRequest> {
-    let changes_files = matches!(
-        update.get("kind").and_then(Value::as_str),
-        Some("edit" | "delete" | "move")
-    );
-    let input = update.get("rawInput").filter(|_| !changes_files)?;
     let request = |kind, text: &str| WebRequest {
         kind,
         text: one_line(text),
     };
-    if let Some(url) = text_leaves(input)
-        .into_iter()
-        .find_map(|text| web_addresses(text).next())
-    {
+    if let Some(url) = opened_addresses(update).first() {
         return Some(request(ResearchActivityKind::Page, url));
     }
+    let input = update.get("rawInput")?;
     input
         .get("query")
         .and_then(Value::as_str)
