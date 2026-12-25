@@ -5,6 +5,9 @@ use super::{
     json, prepare_shim, start_http, start_listener,
 };
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
+use futures_util::future::join_all;
+
+const CHILDREN_END_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl SubagentControl {
     pub(crate) fn same_control(&self, other: &Self) -> bool {
@@ -24,6 +27,7 @@ impl SubagentControl {
                         next_spawn_seq: 0,
                         shutting_down: false,
                         policy_watcher_epoch: 0,
+                        closing_children: BTreeMap::new(),
                     }),
                     state_changed: Notify::new(),
                     candidates_to_choose_from: StdMutex::new(Vec::new()),
@@ -149,6 +153,12 @@ impl SubagentControl {
     }
 
     pub(crate) async fn shutdown_children(&self) {
+        self.cancel_children().await;
+        let closing = std::mem::take(&mut self.owner.shared.state.lock().await.closing_children);
+        let _ = tokio::time::timeout(CHILDREN_END_LIMIT, join_all(closing.into_values())).await;
+    }
+
+    pub(crate) async fn cancel_children(&self) {
         let handles = {
             let mut state = self.owner.shared.state.lock().await;
             state.shutting_down = true;
@@ -188,7 +198,7 @@ impl SubagentControl {
                 changed.await;
             }
         };
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), wait).await;
+        let _ = tokio::time::timeout(CHILDREN_END_LIMIT, wait).await;
     }
 }
 

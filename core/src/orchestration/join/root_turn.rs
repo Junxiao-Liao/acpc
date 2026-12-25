@@ -64,7 +64,7 @@ pub(crate) async fn run_root(
     .await;
     prepared.control.deactivate().await;
     if result.is_err() {
-        prepared.control.shutdown_children().await;
+        prepared.control.cancel_children().await;
     }
     result.map_err(|error| {
         let secrets = vec![

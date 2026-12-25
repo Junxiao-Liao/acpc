@@ -23,5 +23,6 @@ pub mod resume;
 pub mod reviews;
 pub mod session_context_brief;
 pub mod shell_approval;
+pub mod slow_endings;
 pub mod startup_cancel;
 pub mod stress;

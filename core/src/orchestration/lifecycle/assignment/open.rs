@@ -23,6 +23,9 @@ pub(crate) async fn open_assignment(
 ) -> Result<OpenedAssignment, StartupFailure> {
     let opening_projection = &turn.opening;
     let assignment_token = &turn.cancellation;
+    shared
+        .wait_until_closed(&opening_projection.projection_id)
+        .await;
     let mut native_resume_session_id = native_resume_target(spec, launch);
     let has_native_resume = native_resume_session_id.is_some();
     let mut recovery_context = if has_native_resume {

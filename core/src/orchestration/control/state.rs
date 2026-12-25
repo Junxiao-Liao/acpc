@@ -1,8 +1,8 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
-    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    OpenReviews, PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex, SubagentDescriptor,
-    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
+    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, JoinHandle, LocalEventStore,
+    Mutex, Notify, OpenReviews, PathBuf, ProjectionSender, Registry, ReviewResponse, StdMutex,
+    SubagentDescriptor, SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -137,6 +137,7 @@ pub(crate) struct ControlState {
     pub next_spawn_seq: u64,
     pub shutting_down: bool,
     pub policy_watcher_epoch: u64,
+    pub closing_children: BTreeMap<String, JoinHandle<()>>,
 }
 
 pub(crate) struct ControlShared {
