@@ -91,7 +91,8 @@ fn render_first_approval(
         card,
         approval_actor_label(card, state).as_deref(),
         ApprovalRenderState {
-            selected: state.overlay.approval_selected,
+            selected: (state.streaming.workers_focus == WorkersFocus::None)
+                .then_some(state.overlay.approval_selected),
             in_grace: state.approval_in_grace(),
             scroll: state.overlay.approval_scroll,
             scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),

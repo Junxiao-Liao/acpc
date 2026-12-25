@@ -29,7 +29,7 @@ pub(crate) fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
 
 #[derive(Clone, Copy)]
 pub(crate) struct ApprovalRenderState {
-    pub selected: usize,
+    pub selected: Option<usize>,
     pub in_grace: bool,
     pub scroll: usize,
     pub scrollbar_dragging: bool,
@@ -105,11 +105,14 @@ pub(crate) fn render_approval_card(
     }
 
     let choices = approval_choices(card);
+    let selected = interaction
+        .selected
+        .map(|index| index.min(choices.len().saturating_sub(1)));
     let mut button_spans = vec![Span::raw(" ")];
     let mut col = area.x + 1;
     let btn_y = area.bottom().saturating_sub(1);
     for (idx, (key, label)) in choices.iter().enumerate() {
-        let style = if idx == interaction.selected.min(choices.len().saturating_sub(1)) {
+        let style = if selected == Some(idx) {
             filled_style(accent_color())
         } else {
             text_muted_style()
