@@ -123,14 +123,28 @@ impl TurnQueue {
             .collect()
     }
 
-    pub(crate) async fn waiting_front(&self) -> Option<QueuedTurn> {
-        self.state.lock().await.waiting.front().cloned()
-    }
-
     pub(crate) async fn promote_waiting_front(
         &self,
         active_id: Uuid,
         expected_text: &str,
+    ) -> anyhow::Result<bool> {
+        self.promote(active_id, |waiting| {
+            waiting.front().filter(|turn| turn.text == expected_text)
+        })
+        .await
+    }
+
+    pub(crate) async fn promote_waiting(&self, active_id: Uuid, id: Uuid) -> anyhow::Result<bool> {
+        self.promote(active_id, |waiting| {
+            waiting.iter().find(|turn| turn.id == id)
+        })
+        .await
+    }
+
+    async fn promote(
+        &self,
+        active_id: Uuid,
+        choose: impl FnOnce(&VecDeque<QueuedTurn>) -> Option<&QueuedTurn>,
     ) -> anyhow::Result<bool> {
         let _mutation = self.mutation.lock().await;
         let next = {
@@ -142,12 +156,10 @@ impl TurnQueue {
             {
                 return Ok(false);
             }
-            let Some(next) = state.waiting.front().cloned() else {
+            let next = choose(&state.waiting).filter(|turn| turn.research.is_none());
+            let Some(next) = next.cloned() else {
                 return Ok(false);
             };
-            if next.text != expected_text || next.research.is_some() {
-                return Ok(false);
-            }
             next
         };
         let committed = self
@@ -164,18 +176,15 @@ impl TurnQueue {
             )
             .await?;
         let mut state = self.state.lock().await;
-        if !state
+        let is_active = state
             .active
             .as_ref()
-            .is_some_and(|active| active.id == active_id)
-            || state
-                .waiting
-                .front()
-                .is_none_or(|front| front.id != next.id)
-        {
+            .is_some_and(|active| active.id == active_id);
+        let place = state.waiting.iter().position(|turn| turn.id == next.id);
+        let Some(place) = place.filter(|_| is_active) else {
             return Ok(false);
-        }
-        state.waiting.pop_front();
+        };
+        state.waiting.remove(place);
         let _ = self.events.send(committed);
         Ok(true)
     }

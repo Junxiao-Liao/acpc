@@ -93,10 +93,8 @@ pub(super) async fn take_from_queue(
             Ok(_) | Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
-        let front = queue.waiting_front().await;
-        if front.is_some_and(|front| front.id == id)
-            && added_text.add(&text)
-            && let Err(error) = queue.promote_waiting_front(run, &text).await
+        if added_text.add(&text)
+            && let Err(error) = queue.promote_waiting(run, id).await
         {
             crate::diagnostics::log_error(
                 "research",

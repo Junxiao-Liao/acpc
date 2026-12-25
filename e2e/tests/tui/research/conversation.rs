@@ -1,6 +1,7 @@
 use super::support::*;
 
 const ADDED: &str = "Only count the tower itself";
+const LATER: &str = "thanks";
 
 fn writing_lead(world: &AcpcWorld) -> Vec<PromptScript> {
     vec![script(vec![
@@ -20,18 +21,23 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     research_lead(&mut agent, writing_lead(&world));
     agent.prompts_by_task.insert(
         "hello".into(),
-        vec![script(vec![
-            text("Hello. "),
-            wait_file(&world.path("answer-may-end")),
-            text("How can I help?"),
-            finish(),
-        ])],
+        vec![
+            script(vec![
+                text("Hello. "),
+                wait_file(&world.path("answer-may-end")),
+                text("How can I help?"),
+                finish(),
+            ]),
+            script(vec![text("You are welcome."), finish()]),
+        ],
     );
     let pty = start_tui(&world, &agent).await?;
     send(&pty, "hello").await?;
     wait_screen(&pty, "Hello.", 20).await?;
     send(&pty, COMMAND).await?;
     wait_screen(&pty, "Queued", 5).await?;
+    send(&pty, LATER).await?;
+    wait_screen(&pty, "2 queued", 5).await?;
     assert_screen_absent(&pty, "Deep research");
     std::fs::write(world.path("answer-may-end"), "")?;
 
@@ -47,6 +53,7 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     std::fs::write(world.path("lead-may-go-on"), "")?;
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
     assert_screen(&pty, ADDED);
+    wait_screen(&pty, "You are welcome.", 20).await?;
     let told = records(&world, "lead")
         .iter()
         .any(|row| row["kind"] == "saved" && row["text"].to_string().contains(ADDED));
