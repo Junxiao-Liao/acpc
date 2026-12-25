@@ -129,7 +129,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     seed_demo_harness(&world, &echo_scenario())?;
 
     let pty = spawn_bridge_tui(&world)?;
-    settle(800).await;
+    wait_screen(&pty, "Type a message", 20).await?;
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Remote-Control Bridge", 8).await?;

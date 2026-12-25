@@ -254,7 +254,7 @@ pub fn spawn_tui(
     )
 }
 pub async fn type_prompt(pty: &PtySessionHandle, value: &str) -> anyhow::Result<()> {
-    settle(800).await;
+    wait_screen(pty, "Type a message", 20).await?;
     pty.write_str(value)?;
     pty.write(ENTER)?;
     Ok(())
