@@ -28,6 +28,7 @@ pub(crate) struct Admission {
     pub switching: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct Shared {
     pub admission: Arc<Mutex<Admission>>,
     pub notify: Arc<Notify>,
@@ -378,8 +379,9 @@ impl LiveSession {
                 .supports_native_auto_mode(),
         );
         self.inner.broker.set_policy(policy).await;
+        let mut pending = self.inner.shared.desired_mode_pending.lock().await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
-        *self.inner.shared.desired_mode_pending.lock().await = true;
+        *pending = true;
         Ok(())
     }
 

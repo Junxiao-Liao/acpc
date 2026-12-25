@@ -1,6 +1,6 @@
 use super::{
-    Arc, LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionBudget,
-    ProjectionMessage, RwLock, SessionControls, UsageRollup, expand_message, t,
+    LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionBudget,
+    ProjectionMessage, UsageRollup, expand_message, t,
 };
 
 pub(super) fn essential_update(update: &serde_json::Value) -> bool {
@@ -63,44 +63,28 @@ pub(super) fn capped_events(
         .collect()
 }
 
-pub(super) fn control_update(update: &serde_json::Value) -> bool {
-    matches!(
-        update
-            .get("sessionUpdate")
-            .and_then(serde_json::Value::as_str),
-        Some(
-            "available_commands_update"
-                | "current_model_update"
-                | "current_mode_update"
-                | "config_option_update"
-        )
-    )
-}
-
-pub(super) async fn apply_control_events(
-    events: &[acpc_protocol::events::Event],
+pub(super) async fn follow_lead_updates(
+    events: Vec<acpc_protocol::events::Event>,
     root_scope: &str,
-    shared_controls: &Arc<RwLock<SessionControls>>,
-) {
-    let applies = events.iter().any(|event| {
-        matches!(
-            event,
-            acpc_protocol::events::Event::OrchestrationUpdate { session_id, update }
-                if session_id == root_scope && control_update(update)
-        )
-    });
-    if !applies {
-        return;
-    }
-    let mut controls = shared_controls.write().await;
+    follow: &mut impl AsyncFnMut(serde_json::Value) -> Vec<serde_json::Value>,
+) -> Vec<acpc_protocol::events::Event> {
+    let mut followed = Vec::with_capacity(events.len());
     for event in events {
-        if let acpc_protocol::events::Event::OrchestrationUpdate { session_id, update } = event
-            && session_id == root_scope
-            && control_update(update)
-        {
-            controls.apply_session_update(update);
+        match event {
+            acpc_protocol::events::Event::OrchestrationUpdate { session_id, update }
+                if session_id == root_scope =>
+            {
+                followed.extend(follow(update).await.into_iter().map(|update| {
+                    acpc_protocol::events::Event::OrchestrationUpdate {
+                        session_id: session_id.clone(),
+                        update,
+                    }
+                }));
+            }
+            other => followed.push(other),
         }
     }
+    followed
 }
 
 pub(super) async fn write_orchestration_events(
