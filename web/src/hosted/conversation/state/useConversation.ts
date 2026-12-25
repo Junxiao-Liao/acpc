@@ -1,8 +1,10 @@
+import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import type { TimelineSnapshot } from '../../../features/conversation/timeline/timeline'
 import type { PermissionDecision } from '../../../features/decisions/permissions'
 import { STRINGS } from '../../../strings'
 import { useHosted } from '../../auth/store'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'
+import { canResearch } from '../canResearch'
 import { useConversationActions } from './actions/useConversationActions'
 import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
@@ -20,7 +22,7 @@ export type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
   loadingOlder: boolean
   loadOlder: () => void
   returnToLatest: () => void
-  send: (text: string) => Promise<boolean>
+  send: (text: string, research?: ResearchRequest) => Promise<boolean>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
   withdrawMessage: (turnId: string) => Promise<boolean>
@@ -53,6 +55,7 @@ export function useConversation(
     kind,
     id,
     closed: state.closed,
+    canResearch: canResearch(selection),
     previewStatus: state.preview?.status ?? null,
     lifetimeRef: state.lifetimeRef,
     readyRef: state.readyRef,

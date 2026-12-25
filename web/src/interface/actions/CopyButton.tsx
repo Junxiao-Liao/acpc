@@ -11,10 +11,12 @@ export function CopyButton({
   text,
   label = STRINGS.common.actions.copy,
   withText = false,
+  size = 'small',
 }: {
   text: string | (() => string)
   label?: string
   withText?: boolean
+  size?: 'small' | 'medium'
 }) {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
@@ -36,6 +38,6 @@ export function CopyButton({
       {shown}
     </Button>
   ) : (
-    <IconButton size="small" icon={icon} label={shown} onClick={copy} />
+    <IconButton size={size} icon={icon} label={shown} onClick={copy} />
   )
 }

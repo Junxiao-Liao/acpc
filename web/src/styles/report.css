@@ -1,0 +1,107 @@
+.citation-mark {
+  display: inline-flex;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  align-items: center;
+  justify-content: center;
+  margin-inline: 0.0625rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--color-surface-selected);
+  padding-inline: 0.25rem;
+  color: var(--color-text-secondary);
+  font-size: var(--text-note);
+  font-weight: var(--font-weight-medium);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  vertical-align: 0.0625rem;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+
+.citation-mark:hover,
+.citation-mark[data-popup-open] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.citation-mark[data-state="not_checked"]:not(:hover, [data-popup-open]) {
+  border: 1px dashed var(--color-text-tertiary);
+  background: none;
+}
+
+.citation-mark[data-state="not_supported"]:not(:hover, [data-popup-open]) {
+  border-color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.report-body :is(h1, h2, h3) {
+  margin-top: 2.25rem;
+  scroll-margin-top: 1.5rem;
+}
+
+.report-body {
+  line-height: 1.7;
+}
+
+.report-printed {
+  display: none;
+}
+
+@media print {
+  :root {
+    color-scheme: light !important;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  body:has(.report-page) > :not(:has(.report-page)),
+  .report-tools,
+  .report-sources {
+    display: none !important;
+  }
+
+  .report-page {
+    position: static;
+    display: block;
+  }
+
+  .report-columns {
+    display: block;
+  }
+
+  .report-text {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .report-text > article {
+    max-width: none;
+  }
+
+  .report-printed {
+    display: block;
+    break-before: auto;
+  }
+
+  .report-body :is(h1, h2, h3) {
+    break-after: avoid;
+  }
+
+  .report-body :is(table, pre, blockquote) {
+    break-inside: avoid;
+  }
+
+  .citation-mark {
+    border: 0;
+    background: none;
+    padding: 0;
+    vertical-align: super;
+  }
+}

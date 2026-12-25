@@ -6,7 +6,7 @@ export type Route =
   | { page: 'newTemporary' }
   | { page: 'chat'; id: string }
   | { page: 'temporary'; id: string }
-  | { page: 'session'; id: string }
+  | { page: 'session'; id: string; report?: string }
   | { page: 'projects' }
   | { page: 'project'; id: string }
   | { page: 'sessions' }
@@ -29,9 +29,12 @@ export function routeAddress(route: Route): string {
       return '#/'
     case 'newTemporary':
       return '#/temporary'
+    case 'session':
+      return `#/session/${encodeURIComponent(route.id)}${
+        route.report === undefined ? '' : `/report/${encodeURIComponent(route.report)}`
+      }`
     case 'chat':
     case 'temporary':
-    case 'session':
     case 'project':
       return `#/${route.page}/${encodeURIComponent(route.id)}`
     case 'projects':
@@ -51,11 +54,12 @@ function decoded(part: string | undefined): string | null {
   }
 }
 
-function routeWithId(page: string, id: string): Route {
+function routeWithId(page: string, id: string, report: string | null): Route {
   switch (page) {
+    case 'session':
+      return report === null ? { page, id } : { page, id, report }
     case 'chat':
     case 'temporary':
-    case 'session':
     case 'project':
       return { page, id }
     default:
@@ -64,11 +68,11 @@ function routeWithId(page: string, id: string): Route {
 }
 
 export function parseRoute(hash: string): Route {
-  const [page = '', rest] = hash.replace(/^#?\/?/, '').split('/')
+  const [page = '', rest, part, detail] = hash.replace(/^#?\/?/, '').split('/')
   const id = decoded(rest)
   if (page === 'settings')
     return { page, section: SETTINGS_SECTIONS.find((section) => section === id) ?? null }
-  if (id !== null) return routeWithId(page, id)
+  if (id !== null) return routeWithId(page, id, part === 'report' ? decoded(detail) : null)
   if (page === 'projects' || page === 'sessions') return { page }
   return page === 'temporary' ? { page: 'newTemporary' } : HOME
 }

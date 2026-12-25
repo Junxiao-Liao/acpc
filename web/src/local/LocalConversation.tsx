@@ -4,7 +4,10 @@ import { ConversationActions } from '../features/conversation/ConversationAction
 import { ConversationShell } from '../features/conversation/ConversationShell'
 import { FolderDetail } from '../features/conversation/FolderDetail'
 import { ConversationPanel } from '../features/conversation/panel/ConversationPanel'
+import { openReport } from '../features/conversation/research/report/openReport'
+import type { ResearchRequest } from '../features/conversation/research/researchTypes'
 import { nothingAsked } from '../features/conversation/timeline/turnState'
+import { useStopTurn } from '../features/conversation/useStopTurn'
 import { useReportedActivity } from '../features/frame/useReportedActivity'
 import { Greeting } from '../features/home/Greeting'
 import { routeAddress } from '../features/navigation/routes'
@@ -57,17 +60,30 @@ export default function LocalConversation({
     view.ready && view.rows.length === 0 && !view.canLoadOlder && nothingAsked(view.turns)
 
   const folder = session?.cwd
-  const { send } = view.actions
+  const { send, cancelTurn } = view.actions
+  const turn = useStopTurn(active ? view.turns.active : null, cancelTurn)
   const context = useMemo(
     () => ({
       folder,
       openWorker: panel.openWorker,
+      openResearch: panel.openResearch,
+      openReport,
+      turn,
       preview: panel.openArtifact,
-      sendAgain: (text: string) => void send(text),
+      sendAgain: (text: string, research?: ResearchRequest) => void send(text, research),
       changeModel: active ? view.openModelControl : undefined,
       signInAddress: SIGN_IN_ADDRESS,
     }),
-    [folder, panel.openWorker, panel.openArtifact, send, active, view.openModelControl],
+    [
+      folder,
+      panel.openWorker,
+      panel.openResearch,
+      panel.openArtifact,
+      turn,
+      send,
+      active,
+      view.openModelControl,
+    ],
   )
 
   return (
@@ -111,6 +127,7 @@ export default function LocalConversation({
             ]}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
+            rows={view.rows}
             changes={view.changes}
             complete={!view.canLoadOlder}
             workers={view.workers}
@@ -124,6 +141,7 @@ export default function LocalConversation({
             busy={busy}
             control={active && <LocalControlMenus view={view} busy={busy} harness={harness} />}
             starting={starting}
+            turn={turn}
             focusDecisionId={focusDecisionId}
             onDecisionFocusConsumed={onDecisionFocusConsumed}
           />

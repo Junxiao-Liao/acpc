@@ -62,7 +62,10 @@ export function NewChat({
         intro={waiting ? undefined : <Greeting title={STRINGS.home.greeting} />}
         below={
           draft === '' && (
-            <Suggestions suggestions={STRINGS.home.hostedSuggestions} onChoose={setDraft} />
+            <Suggestions
+              suggestions={STRINGS.home.hostedSuggestions}
+              onChoose={({ text }) => setDraft(text)}
+            />
           )
         }
         footer={

@@ -5,6 +5,7 @@ import { STRINGS } from '../../strings'
 import { type ConversationActionsValue, ConversationContext } from './ConversationContext'
 import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
 import { LoadingConversation } from './LoadingConversation'
+import { ReportOfRoute } from './research/report/ReportOfRoute'
 import type { Row } from './timeline/rows'
 import type { TurnState } from './timeline/turnState'
 import { Transcript } from './transcript/Transcript'
@@ -39,7 +40,7 @@ type ConversationShellProps = Omit<
 
 const stepsAreRunning = (rows: readonly Row[]): boolean => {
   const last = rows[rows.length - 1]?.kind
-  return last === 'tool' || last === 'thought'
+  return last === 'tool' || last === 'thought' || last === 'research'
 }
 
 function jumpTo(history: ConversationHistory, scroll: ConversationScroll) {
@@ -121,6 +122,7 @@ export function ConversationShell({
             <TurnStatus turns={turns} asking={asking} stepsRunning={stepsAreRunning(rows)} />
           )}
         </ConversationFrame>
+        <ReportOfRoute rows={rows} loading={loading} />
       </WorkersContext>
     </ConversationContext>
   )

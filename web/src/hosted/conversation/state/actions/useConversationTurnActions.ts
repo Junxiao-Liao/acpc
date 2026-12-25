@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import type { ResearchRequest } from '../../../../features/conversation/research/researchTypes'
 import { STRINGS } from '../../../../strings'
 import { HostedError, submitCloud, submitSecret, submitWork } from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
@@ -36,6 +37,7 @@ export function useConversationTurnActions(context: ConversationActionContext) {
     kind,
     id,
     closed,
+    canResearch,
     previewStatus,
     lifetimeRef,
     readyRef,
@@ -49,7 +51,11 @@ export function useConversationTurnActions(context: ConversationActionContext) {
   const { appendBatch, reconcileCloudAttempt } = useConversationAttemptRecovery(context)
 
   const submitMessage = useCallback(
-    async (text: string, signal: AbortSignal): Promise<boolean> => {
+    async (
+      text: string,
+      research: ResearchRequest | undefined,
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       if (kind === 'cloud') {
         const pending = promptRequestRef.current
         const requestId =
@@ -63,8 +69,8 @@ export function useConversationTurnActions(context: ConversationActionContext) {
         promptRequestRef.current = null
         return true
       }
-      const submit = kind === 'work' ? submitWork : submitSecret
-      await submit(id, text, signal)
+      if (kind === 'work') await submitWork(id, text, research, signal)
+      else await submitSecret(id, text, signal)
       return !signal.aborted
     },
     [appendBatch, cursorRef, id, kind, previewStatus, promptRequestRef],
@@ -88,40 +94,35 @@ export function useConversationTurnActions(context: ConversationActionContext) {
     [kind, promptRequestRef, reconcileCloudAttempt, setIdentity, setNotice],
   )
 
+  const maySend = useCallback(
+    (signal: AbortSignal, research: ResearchRequest | undefined): boolean => {
+      if (signal.aborted || !readyRef.current || sendingRef.current || closed) return false
+      if (research === undefined || canResearch) return true
+      setNotice(STRINGS.research.updateComputer)
+      return false
+    },
+    [canResearch, closed, readyRef, sendingRef, setNotice],
+  )
+
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, research?: ResearchRequest): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (
-        signal === undefined ||
-        signal.aborted ||
-        !readyRef.current ||
-        sendingRef.current ||
-        closed
-      )
-        return false
+      if (signal === undefined || !maySend(signal, research)) return false
       sendingRef.current = true
       setSending(true)
       try {
-        if (!(await submitMessage(text, signal))) return false
+        if (!(await submitMessage(text, research, signal))) return false
         setNotice(null)
         return true
       } catch (error) {
-        return signal.aborted ? false : await recoverSendError(error, signal)
+        if (signal.aborted) return false
+        return await recoverSendError(error, signal)
       } finally {
         sendingRef.current = false
         if (!signal.aborted) setSending(false)
       }
     },
-    [
-      closed,
-      lifetimeRef,
-      readyRef,
-      recoverSendError,
-      sendingRef,
-      setNotice,
-      setSending,
-      submitMessage,
-    ],
+    [lifetimeRef, maySend, recoverSendError, sendingRef, setNotice, setSending, submitMessage],
   )
 
   const { stopTurn, withdrawMessage } = useConversationLifecycleActions(context)

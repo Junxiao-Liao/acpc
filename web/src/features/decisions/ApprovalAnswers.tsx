@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
 import { useConversationContext } from '../conversation/ConversationContext'
-import { rememberedText } from './approvalText'
+import { lastingChoice } from './approvalText'
 import type { PermissionCard, PermissionDecision } from './permissions'
 
 const TEXT = STRINGS.chat.permission
@@ -34,8 +34,6 @@ export function ApprovalAnswers({
   choose: (decision: PermissionDecision) => void
 }) {
   const { folder } = useConversationContext()
-  const remembered = rememberedText(card, folder)
-  const always = remembered === undefined ? TEXT.alwaysThisSession : TEXT.alwaysAllow(remembered)
   return (
     <div className="flex flex-wrap items-center gap-2 max-md:flex-col max-md:items-stretch">
       {card.canApprove && (
@@ -50,7 +48,7 @@ export function ApprovalAnswers({
           disabled={busy}
           onClick={() => choose('always_this_session')}
         >
-          {always}
+          {lastingChoice(card, folder)}
         </Button>
       )}
       {card.canDeny && (

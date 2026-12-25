@@ -6,7 +6,8 @@ import { type DesktopState, openDesktopPage } from './desktopPage'
 import { type HostedState, openHostedPage } from './hostedPage'
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
 import { temporaryConversation } from './samples/conversations'
-import { SESSION_IDS } from './samples/desktop'
+import { RESEARCH_SESSION, SESSION_IDS } from './samples/desktop'
+import { type ResearchEnding, reportAddress } from './samples/research'
 
 export type GalleryState = { name: string; open: (page: Page) => Promise<void> }
 
@@ -237,4 +238,65 @@ const DESKTOP: GalleryState[] = [
   desktop('models', '#/settings/models'),
 ]
 
-export const GALLERY_STATES: GalleryState[] = [...HOSTED, ...DESKTOP]
+const research = (
+  name: string,
+  ending: ResearchEnding,
+  prepare: Prepare = nothing,
+  address = session(RESEARCH_SESSION),
+) => desktop(`research-${name}`, address, prepare, { research: ending })
+
+const report = (name: string, prepare: Prepare = nothing) =>
+  research(name, 'finished', prepare, reportAddress(RESEARCH_SESSION))
+
+const startResearch: Prepare = inTurn(openMenu('Add'), async (page) => {
+  await page.getByRole('menuitem', { name: 'Deep research' }).click()
+})
+
+const openResearchPanel =
+  (tab: 'Activity' | 'Sources'): Prepare =>
+  async (page) => {
+    await press(/source/)(page)
+    await page.getByRole('tab', { name: tab }).click()
+  }
+
+const showCitation: Prepare = async (page) => {
+  const mark = page.getByRole('button', { name: /^Source 5/ })
+  if (isPhone(page)) {
+    await mark.tap()
+    return
+  }
+  await mark.scrollIntoViewIfNeeded()
+  await mark.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  await page.getByText('The passage does not say this').first().waitFor()
+}
+
+const openSheet =
+  (name: 'Contents' | 'Sources'): Prepare =>
+  async (page) => {
+    const button = page.getByRole('button', { name, exact: true })
+    if ((await button.count()) > 0) await button.click()
+  }
+
+const RESEARCH: GalleryState[] = [
+  desktop('research-start', '#/', startResearch),
+  desktop('research-depth', '#/', inTurn(startResearch, openMenu(/^Depth/))),
+  research('planning', 'planning'),
+  research('asking', 'asking'),
+  research('running', 'running'),
+  research('checking', 'checking'),
+  research('finished', 'finished'),
+  research('time-limit', 'timeLimit'),
+  research('stopped', 'stopped'),
+  research('no-web-access', 'noWebAccess'),
+  research('failed', 'failed'),
+  research('activity', 'finished', openResearchPanel('Activity')),
+  research('sources', 'finished', openResearchPanel('Sources')),
+  report('report'),
+  report('report-citation', showCitation),
+  report('report-contents', openSheet('Contents')),
+  report('report-sources', openSheet('Sources')),
+]
+
+export const GALLERY_STATES: GalleryState[] = [...HOSTED, ...DESKTOP, ...RESEARCH]

@@ -20,16 +20,16 @@ export async function watchLocalHost(page: Page) {
     }
   })
   return {
-    replyWith: (name: string, data: unknown) =>
+    replyWith: (name: string, data: unknown, status = 200) =>
       page.evaluate(
-        ([call, reply]) => {
+        ([call, reply, code]) => {
           const watched = window as unknown as WatchedWindow
           watched.acpcLocal[call as string] = (...values: unknown[]) => {
             watched.hostCalls.push([call, ...values])
-            return Promise.resolve({ status: 200, data: reply })
+            return Promise.resolve({ status: code, data: reply })
           }
         },
-        [name, data],
+        [name, data, status],
       ),
     callsOf: (name: string) =>
       page.evaluate(

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import {
   clearDraftIfUnchanged,
   draftKey,
@@ -33,13 +34,14 @@ async function firstMessageProblem(
   sessionId: string,
   target: ModelChoice,
   text: string,
+  research: ResearchRequest | undefined,
 ): Promise<string | null> {
   try {
     if (target.id !== '') {
       const changed = await api.setModel(sessionId, target.id)
       if (changed.status !== 200) return replyError(changed, STRINGS.errors.local.changeModel)
     }
-    const reply = await api.prompt(sessionId, text)
+    const reply = await api.prompt(sessionId, text, research)
     return reply.status === 202
       ? null
       : replyError(reply, STRINGS.works.localStart.firstMessageRejected)
@@ -71,7 +73,7 @@ export function useLocalStart({
     }
   }, [])
 
-  const send = async (textOverride?: string): Promise<boolean> => {
+  const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
     const text = textOverride ?? draft
     if (api === undefined || target === null || sending || text.trim() === '') return false
     setSending(true)
@@ -87,7 +89,7 @@ export function useLocalStart({
       return false
     }
     if (!mountedRef.current) return false
-    const problem = await firstMessageProblem(api, sessionId, target, text)
+    const problem = await firstMessageProblem(api, sessionId, target, text, research)
     moveStartDraft(sessionId, text, problem === null)
     if (!mountedRef.current) return false
     if (problem !== null) report(problem)

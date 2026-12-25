@@ -1,7 +1,7 @@
 import { type LucideIcon, X } from 'lucide-react'
 
-import { Icon } from '../../../interface/Icon'
-import { STRINGS } from '../../../strings'
+import { Icon } from '../../../../interface/Icon'
+import { STRINGS } from '../../../../strings'
 
 export type ChosenThing = { id: string; label: string; icon: LucideIcon; remove: () => void }
 

@@ -1,3 +1,11 @@
+import {
+  inResearch,
+  newResearch,
+  reportTurn,
+  researchAfter,
+  researchKey,
+} from '../research/researchState'
+import type { Research } from '../research/researchTypes'
 import type { SessionEvent } from '../types'
 import type { RowList } from './rowList'
 import { type Terminal, terminalAfter, terminalId, toolCallWithTerminal } from './terminals'
@@ -20,6 +28,7 @@ export function createUpdateHandlers(
 ): Record<string, UpdateHandler> {
   const terminals = new Map<string, Terminal>()
   const finishedWorkers = new Set<string>()
+  const researchWorkers = new Set<string>()
 
   const beforeNewStep = (event: SessionEvent) => {
     list.endThought(event.receivedAt)
@@ -75,9 +84,24 @@ export function createUpdateHandlers(
       ? (state.unnamedMessage ?? `message:${state.binding}:unnamed:${event.seq}`)
       : `message:${state.binding}:${id}`
 
-  const onMessage: UpdateHandler = (event, update) => {
+  const changeResearch = (
+    event: SessionEvent,
+    turnId: string,
+    change: (research: Research) => Research,
+  ) => {
+    const key = researchKey(turnId)
+    const known = list.find('research', key)?.research ?? newResearch(turnId)
+    list.put(key, event.seq, { kind: 'research', research: change(known) })
+  }
+
+  const onResearch: UpdateHandler = (event, update) => {
+    const turnId = identifier(update.turn_id)
+    if (turnId !== null)
+      changeResearch(event, turnId, (research) => researchAfter(research, update))
+  }
+
+  const onAnswer = (event: SessionEvent, update: Fields, id: string | null) => {
     const whole = update.sessionUpdate === 'agent_message'
-    const id = identifier(update.messageId)
     const text = messageText(whole, update.content)
     const key = messageKey(event, id)
     if (text === null) {
@@ -93,6 +117,17 @@ export function createUpdateHandlers(
       text: whole ? text : (known?.text ?? '') + text,
       at: event.receivedAt,
     })
+  }
+
+  const onMessage: UpdateHandler = (event, update) => {
+    const id = identifier(update.messageId)
+    const reportOf = reportTurn(id)
+    if (reportOf === undefined) {
+      onAnswer(event, update, id)
+      return
+    }
+    const text = messageText(true, update.content)
+    if (text !== null) changeResearch(event, reportOf, (research) => ({ ...research, text }))
   }
 
   const onThought: UpdateHandler = (event, update) => {
@@ -141,9 +176,15 @@ export function createUpdateHandlers(
     return again
   }
 
+  const worksForResearch = (workerId: string, update: Fields): boolean => {
+    const parent = identifier(update.parent_session_id)
+    if (inResearch(parent) || researchWorkers.has(parent ?? '')) researchWorkers.add(workerId)
+    return researchWorkers.has(workerId)
+  }
+
   const onWorker: UpdateHandler = (event, update) => {
     const workerId = identifier(update.sessionId ?? update.subagentId)
-    if (workerId === null) return
+    if (workerId === null || worksForResearch(workerId, update)) return
     const known = list.latest('worker', (row) => row.workerId === workerId)
     const key = `worker:${state.turn}:${workerId}`
     const shown = worksAgain(workerId, update) ? key : (known?.key ?? key)
@@ -171,5 +212,6 @@ export function createUpdateHandlers(
     notice: onNotice,
     session_notice: onNotice,
     subagent_update: onWorker,
+    research_update: onResearch,
   }
 }

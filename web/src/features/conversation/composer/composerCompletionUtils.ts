@@ -23,6 +23,7 @@ export const BUILTIN_COMMANDS: Record<ComposerBuiltinCommand, SlashCommandSpec> 
     name: '/bridge',
     description: STRINGS.chat.composer.builtinDescriptions.bridge,
   },
+  'deep-research': { name: '/deep-research', description: STRINGS.research.description },
 }
 
 export function coarsePointer(): boolean {

@@ -1,20 +1,26 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
+import { isResearching } from '../../features/conversation/research/researchRows'
+import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import { getDraft } from '../../features/conversation/useDraft'
-import { useStopTurn } from '../../features/conversation/useStopTurn'
+import type { StopTurn } from '../../features/conversation/useStopTurn'
 import { STRINGS } from '../../strings'
 import type { Conversation as Selection } from '../types'
 import type { HostedConversation } from './useHostedConversationView'
 
 const SECRET_MESSAGE_BYTES = 16 * 1024
 
+const offlineText = (closed: boolean, offline: boolean): string | undefined =>
+  !closed && offline ? STRINGS.chat.conversation.offline : undefined
+
 export function HostedFooter({
   selection,
   hosted,
   control,
   starting,
+  turn,
   focusDecisionId,
   onDecisionFocusConsumed,
 }: {
@@ -22,20 +28,20 @@ export function HostedFooter({
   hosted: HostedConversation
   control: ReactNode
   starting: boolean
+  turn: StopTurn | undefined
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void
 }) {
   const { view, draft, setDraft, turns, interactive } = hosted
-  const turn = useStopTurn(interactive ? turns.active : null, view.stopTurn)
+  const { choice, sendWith } = useResearchChoice(hosted.canResearch)
+  const running = interactive && turns.active !== null && isResearching(view.rows)
   const connectionLost = useConnectionLost(view.reconnecting)
   const hostOffline = selection.kind === 'work' && selection.offline === true
-  const offline =
-    !view.closed && (hostOffline || connectionLost) ? STRINGS.chat.conversation.offline : undefined
   const send = async (given?: string) => {
     const original = given ?? draft
     if (original.trim() === '') return false
     hosted.scroll.follow()
-    const accepted = await view.send(original.trim())
+    const accepted = await sendWith((research) => view.send(original.trim(), research))
     if (accepted && getDraft(hosted.conversationKey) === original) setDraft('')
     return accepted
   }
@@ -53,7 +59,7 @@ export function HostedFooter({
       }}
       waiting={interactive ? turns.waiting : []}
       withdraw={view.withdrawMessage}
-      offline={offline}
+      offline={offlineText(view.closed, hostOffline || connectionLost)}
       composer={{
         draft,
         setDraft,
@@ -66,7 +72,12 @@ export function HostedFooter({
         problem: view.notice ?? undefined,
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',
         focusOnOpen: starting,
-        placeholder: starting ? STRINGS.home.placeholder : undefined,
+        research: choice,
+        placeholder: starting
+          ? STRINGS.home.placeholder
+          : running
+            ? STRINGS.research.addPlaceholder
+            : undefined,
         turn,
         commands: {
           session: hosted.slashState.commands,

@@ -1,3 +1,4 @@
+import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import type { PermissionDecision, PermissionStatus } from '../../../features/decisions/permissions'
 import type { FormDecision, FormView } from '../../../features/decisions/questionFields'
 import type {
@@ -105,10 +106,15 @@ export function resolveSecretPermission(
   )
 }
 
-export function submitWork(id: string, text: string, signal?: AbortSignal): Promise<unknown> {
+export function submitWork(
+  id: string,
+  text: string,
+  research?: ResearchRequest,
+  signal?: AbortSignal,
+): Promise<unknown> {
   return request(`/api/works/${encodeURIComponent(id)}/prompts`, {
     method: 'POST',
-    body: { text },
+    body: { text, ...(research === undefined ? {} : { research }) },
     signal,
   })
 }

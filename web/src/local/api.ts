@@ -1,3 +1,4 @@
+import type { ResearchRequest } from '../features/conversation/research/researchTypes'
 import type { PermissionDecision, PermissionStatus } from '../features/decisions/permissions'
 import type { FormDecision, FormView } from '../features/decisions/questionFields'
 import type {
@@ -186,7 +187,7 @@ export type LocalApi = {
     onEvent: (event: SessionEvent) => void,
     onEnd?: (status: number) => void,
   ) => () => void
-  prompt: (id: string, text: string) => Promise<Reply<PromptAccepted>>
+  prompt: (id: string, text: string, research?: ResearchRequest) => Promise<Reply<PromptAccepted>>
   cancelTurn: (id: string, turnId: string) => Promise<Reply<{ requested: boolean }>>
   resolvePermission: (
     id: string,

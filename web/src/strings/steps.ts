@@ -63,6 +63,7 @@ export const STEP_STRINGS = {
   decisions: {
     approve: 'Allowed',
     always_this_session: 'Always allowed',
+    web_for_research: 'Allowed web reading for this research',
     deny: 'Denied',
     cancel: 'Dismissed',
   },

@@ -6,7 +6,7 @@ export function Tabs({
   tabs,
 }: {
   label: string
-  tabs: ReadonlyArray<{ value: string; label: string; content: ReactNode }>
+  tabs: ReadonlyArray<{ value: string; label: string; count?: number; content: ReactNode }>
 }) {
   return (
     <BaseTabs.Root defaultValue={tabs[0]?.value} className="flex min-h-0 flex-1 flex-col">
@@ -18,6 +18,11 @@ export function Tabs({
             className="-mb-px h-10 border-b-2 border-transparent text-interface font-medium text-text-secondary transition-colors hover:text-text data-active:border-text data-active:text-text touch:h-11"
           >
             {tab.label}
+            {tab.count !== undefined && tab.count > 0 && (
+              <span className="ml-1.5 font-normal text-text-tertiary tabular-nums">
+                {tab.count}
+              </span>
+            )}
           </BaseTabs.Tab>
         ))}
       </BaseTabs.List>

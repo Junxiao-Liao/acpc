@@ -5,8 +5,11 @@ import { ConversationActions } from '../../features/conversation/ConversationAct
 import { ConversationShell } from '../../features/conversation/ConversationShell'
 import { ConversationPanel } from '../../features/conversation/panel/ConversationPanel'
 import type { Fact } from '../../features/conversation/panel/Facts'
+import { openReport } from '../../features/conversation/research/report/openReport'
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import type { Row } from '../../features/conversation/timeline/rows'
 import { nothingAsked } from '../../features/conversation/timeline/turnState'
+import { useStopTurn } from '../../features/conversation/useStopTurn'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
 import { Greeting } from '../../features/home/Greeting'
 import { Icon } from '../../interface/Icon'
@@ -125,12 +128,18 @@ export default function Conversation({
       <SessionControlMenus hosted={hosted} offline={selection.offline === true} harness={harness} />
     )
 
+  const turn = useStopTurn(hosted.interactive ? turns.active : null, view.stopTurn)
   const context = useMemo(
     () => ({
       folder: selection.cwd,
       openWorker: panel.openWorker,
+      openResearch: panel.openResearch,
+      openReport,
+      turn,
       preview: panel.openArtifact,
-      sendAgain: view.closed ? undefined : (text: string) => void view.send(text),
+      sendAgain: view.closed
+        ? undefined
+        : (text: string, research?: ResearchRequest) => void view.send(text, research),
       changeModel:
         selection.kind === 'cloud'
           ? () => setModelSignal((current) => current + 1)
@@ -139,7 +148,9 @@ export default function Conversation({
     [
       selection,
       panel.openWorker,
+      panel.openResearch,
       panel.openArtifact,
+      turn,
       view.closed,
       view.send,
       hosted.openModelControl,
@@ -185,6 +196,7 @@ export default function Conversation({
             facts={conversationFacts(selection, harness)}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
+            rows={view.rows}
             changes={hosted.changes}
             complete={!view.canLoadOlder}
             workers={hosted.workers}
@@ -197,6 +209,7 @@ export default function Conversation({
             hosted={hosted}
             control={control}
             starting={starting}
+            turn={turn}
             focusDecisionId={focusDecisionId}
             onDecisionFocusConsumed={onDecisionFocusConsumed}
           />

@@ -98,6 +98,8 @@ In the composer, typing `@` at the start or after whitespace completes workspace
 
 In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
 
+In Web and Desktop, deep research starts from the `+` menu or with `/deep-research` and is offered for sessions on a computer: local ones in the desktop app, and shared ones whose computer can do it. The report opens as a page of its own with its contents and sources, and can be copied, downloaded as Markdown and printed. A citation mark shows the saved passage and whether a second agent compared the statement with it. Such a comparison says what the passage says, not that it is true.
+
 `Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The desktop app remembers the address, and the token only where the operating system can encrypt it. The hosted sessions page lists each session with its computer, folder, harness and state.
 
 The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, `Enter` and `Esc` do not answer a waiting approval; its letter keys still do.

@@ -1,4 +1,4 @@
-import { CornerDownRight, Pencil, X } from 'lucide-react'
+import { CornerDownRight, Pencil, Telescope, X } from 'lucide-react'
 import { useState } from 'react'
 
 import { IconButton } from '../../../interface/actions/IconButton'
@@ -17,7 +17,7 @@ function WaitingRow({
 }: {
   message: WaitingMessage
   withdraw?: WithdrawMessage
-  onEdit: (text: string) => void
+  onEdit: (message: WaitingMessage) => void
 }) {
   const [stage, setStage] = useState<'waiting' | 'asking' | 'taken'>('waiting')
   const takeBack = async (after: () => void) => {
@@ -28,8 +28,16 @@ function WaitingRow({
   }
   return (
     <li className="group/waiting flex min-h-9 items-center gap-2.5 rounded-control px-3 text-text-secondary">
-      <Icon icon={CornerDownRight} className="text-text-tertiary" />
-      <span className="line-clamp-2 min-w-0 flex-1 py-1.5 wrap-anywhere">{message.text}</span>
+      <Icon
+        icon={message.research === undefined ? CornerDownRight : Telescope}
+        className="text-text-tertiary"
+      />
+      <span className="line-clamp-2 min-w-0 flex-1 py-1.5 wrap-anywhere">
+        {message.research !== undefined && (
+          <span className="sr-only">{STRINGS.research.of('')}</span>
+        )}
+        {message.text}
+      </span>
       {stage === 'taken' ? (
         <span role="status" className="text-meta text-text-tertiary">
           {TEXT.alreadyTaken}
@@ -42,7 +50,7 @@ function WaitingRow({
               size="small"
               label={TEXT.editWaiting}
               disabled={stage === 'asking'}
-              onClick={() => void takeBack(() => onEdit(message.text))}
+              onClick={() => void takeBack(() => onEdit(message))}
             />
             <IconButton
               icon={X}
@@ -65,7 +73,7 @@ export function WaitingMessages({
 }: {
   messages: readonly WaitingMessage[]
   withdraw?: WithdrawMessage
-  onEdit: (text: string) => void
+  onEdit: (message: WaitingMessage) => void
 }) {
   if (messages.length === 0) return null
   return (

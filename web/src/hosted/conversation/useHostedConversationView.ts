@@ -5,6 +5,7 @@ import { pendingPermissions } from '../../features/decisions/permissions'
 import { pendingForms } from '../../features/decisions/questionFields'
 import { useHosted } from '../auth/store'
 import type { Conversation as Selection } from '../types'
+import { canResearch } from './canResearch'
 import { hostedQuestions } from './hostedQuestions'
 import { useConversation } from './state/useConversation'
 import { useHostedControlView } from './useHostedControlView'
@@ -57,6 +58,7 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
     approvals,
     forms,
     questions,
+    canResearch: canResearch(selection),
     canSwitch: selection.kind === 'work' && selection.origin === 'local',
     ...parts,
     ...controls,

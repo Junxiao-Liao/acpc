@@ -15,6 +15,8 @@ export const SESSION_IDS = {
   thinking: uuid(11),
 } as const
 
+export const RESEARCH_SESSION = uuid(20)
+
 const session = (
   id: string,
   title: string,
@@ -52,6 +54,14 @@ export const SESSIONS = [
   session(uuid(7), 'Names for the staff pages', 'gemini', 200 * HOUR, false),
   session(uuid(8), 'Read the change of November once more', 'codex', 900 * HOUR, false),
 ]
+
+export const researchSession = session(
+  RESEARCH_SESSION,
+  'A talk about school streets',
+  'claude',
+  HOUR / 4,
+  true,
+)
 
 const level = (value: string, name: string) => ({ value, name })
 const LEVELS = [level('low', 'Low'), level('medium', 'Medium'), level('high', 'High')]

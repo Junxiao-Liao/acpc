@@ -13,6 +13,7 @@ export type PermissionCard = {
   canApprove: boolean
   canDeny: boolean
   canAlways: boolean
+  allowsWebForResearch: boolean
   origin?: string
   call: ToolCall
 }
@@ -35,6 +36,7 @@ export function pendingPermissions(events: readonly SessionEvent[]): PermissionC
       canApprove: card.can_approve === true,
       canDeny: card.can_deny === true,
       canAlways: card.can_always_this_session === true,
+      allowsWebForResearch: card.web_for_research === true,
       origin: firstText(card.origin),
       call: approvalCall(events, card, title),
     }

@@ -1,13 +1,14 @@
 import type { ReactNode } from 'react'
 
 import type { SessionCommand } from '../../../hosted/types'
+import type { ResearchChoice } from '../research/useResearchChoice'
 import type { StopTurn } from '../useStopTurn'
 import type { AddedThing } from './AddMenu'
-import type { ChosenThing } from './ChosenPill'
+import type { ChosenThing } from './pills/ChosenPill'
 
 export type ComposerFileMatch = { path: string; deprioritized?: boolean }
 
-export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge'
+export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge' | 'deep-research'
 
 export type ComposerCommands = {
   session?: readonly SessionCommand[]
@@ -29,6 +30,7 @@ export type ComposerProps = {
   control?: ReactNode
   added?: readonly AddedThing[]
   chosen?: readonly ChosenThing[]
+  research?: ResearchChoice
   problem?: string
   tone?: 'usual' | 'temporary'
   resting?: boolean

@@ -75,9 +75,10 @@ export function ConversationFooter({
       ),
     })),
   ]
-  const edit = (text: string) => {
+  const edit = ({ text, research }: WaitingMessage) => {
     const kept = composer.draft.trim() === '' ? '' : `\n\n${composer.draft}`
     composer.setDraft(`${text}${kept}`)
+    if (research !== undefined) composer.research?.restore(research)
     document.getElementById(COMPOSER_AREA_ID)?.focus()
   }
   return (

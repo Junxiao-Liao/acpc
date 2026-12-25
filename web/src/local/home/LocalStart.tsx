@@ -2,13 +2,14 @@ import { Bot } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { ConversationFrame } from '../../features/conversation/ConversationFrame'
-import { Composer } from '../../features/conversation/composer/Composer'
+import { COMPOSER_AREA_ID, Composer } from '../../features/conversation/composer/Composer'
+import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { Page } from '../../features/frame/Page'
 import { Greeting } from '../../features/home/Greeting'
-import { folderName } from '../../features/navigation/folderName'
-import { Suggestions } from '../../features/home/Suggestions'
+import { type Suggestion, Suggestions } from '../../features/home/Suggestions'
 import { ModelMenu } from '../../features/models/ModelMenu'
 import type { ModelChoice } from '../../features/models/modelChoices'
+import { folderName } from '../../features/navigation/folderName'
 import { routeAddress } from '../../features/navigation/routes'
 import { Button } from '../../interface/actions/Button'
 import { LinkButton } from '../../interface/actions/LinkButton'
@@ -57,6 +58,12 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
   const known = harnesses?.some(({ id }) => id === chosen?.harness) === true
   const target = known ? chosen : usualTarget(harnesses ?? [], settings)
   const start = useLocalStart({ api, target, onStarted: workspace.started, report })
+  const { choice, sendWith } = useResearchChoice(true)
+  const suggested = ({ text, research = false }: Suggestion) => {
+    if (research) choice?.choose('standard')
+    start.setDraft(text)
+    document.getElementById(COMPOSER_AREA_ID)?.focus()
+  }
   if (harnesses === null ? workspace.failed : harnesses.length === 0)
     return <StartProblem workspace={workspace} />
   const openOther = api?.openOtherFolder
@@ -74,15 +81,17 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
         />
       }
       below={
-        start.draft === '' && (
-          <Suggestions suggestions={STRINGS.home.folderSuggestions} onChoose={start.setDraft} />
+        start.draft === '' &&
+        choice?.depth === null && (
+          <Suggestions suggestions={STRINGS.home.folderSuggestions} onChoose={suggested} />
         )
       }
       footer={
         <Composer
           draft={start.draft}
           setDraft={start.setDraft}
-          onSend={start.send}
+          onSend={(text) => sendWith((research) => start.send(text, research))}
+          research={choice}
           sending={start.sending}
           canSend={harnesses !== null}
           focusOnOpen

@@ -1,6 +1,7 @@
+import { endedResearch, researchKey, startedResearch } from '../research/researchState'
 import type { SessionEvent } from '../types'
 import { createRowList } from './rowList'
-import type { Answer, Decision, Row, RowBody } from './rows'
+import type { Answer, Decision, Row, RowBody, RowOf } from './rows'
 import { settled } from './toolCall'
 import { createUpdateHandlers, type ProjectionState } from './updateHandlers'
 import { messageText } from './updateText'
@@ -30,11 +31,21 @@ function belongsTo(scopeId: string, event: SessionEvent, update: Fields): boolea
   return event.session_id === scopeId
 }
 
+type Requested = { subject: string; origin?: string; webForResearch?: boolean }
+
+const decided = (
+  decision: Decision,
+  { subject, origin, webForResearch = false }: Requested,
+): Pick<RowOf<'decision'>, 'decision' | 'subject' | 'origin'> =>
+  webForResearch && decision === 'always_this_session'
+    ? { decision: 'web_for_research', subject: '', origin }
+    : { decision, subject, origin }
+
 export function createRowProjection(rootId: string, scopeId = rootId): RowProjection {
   const list = createRowList()
   const state: ProjectionState = { binding: 0, turn: 0, unnamedMessage: null }
   const updates = createUpdateHandlers(list, state)
-  const requested = new Map<string, { subject: string; origin?: string }>()
+  const requested = new Map<string, Requested>()
   let harness: string | undefined
 
   const add = (event: SessionEvent, body: RowBody) => {
@@ -59,6 +70,13 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
     else updates[String(update.sessionUpdate)]?.(event, update)
   }
 
+  const endResearch = (event: SessionEvent): boolean => {
+    const row = list.find('research', researchKey(identifier(event.turn_id) ?? ''))
+    if (row === undefined) return false
+    list.put(row.key, row.seq, { ...row, research: endedResearch(row.research, event) })
+    return true
+  }
+
   const endTurn = (event: SessionEvent, body?: RowBody) => {
     const status = body === undefined ? 'done' : 'stopped'
     list.endThought(event.receivedAt)
@@ -70,7 +88,7 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
           call: { ...row.call, status, endedAt: event.receivedAt },
         })
     })
-    if (body !== undefined) add(event, body)
+    if (!endResearch(event) && body !== undefined) add(event, body)
   }
 
   const onHarness = (event: SessionEvent) => {
@@ -92,6 +110,9 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
       turnId: identifier(event.turn_id) ?? undefined,
       at: event.receivedAt,
     })
+    const research = startedResearch(event)
+    if (research !== null)
+      list.put(researchKey(research.turnId), event.seq, { kind: 'research', research })
   }
 
   const onRequested = (event: SessionEvent) => {
@@ -99,13 +120,17 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
     const id = identifier(card?.decision_id)
     const subject = firstText(card?.title, card?.message)
     if (id !== null && subject !== undefined)
-      requested.set(id, { subject, origin: firstText(card?.origin) })
+      requested.set(id, {
+        subject,
+        origin: firstText(card?.origin),
+        webForResearch: card?.web_for_research === true,
+      })
   }
 
   const onPermission = (event: SessionEvent) => {
     const known = requested.get(identifier(event.decision_id) ?? '')
     if (known !== undefined && typeof event.decision === 'string')
-      add(event, { kind: 'decision', decision: event.decision as Decision, ...known })
+      add(event, { kind: 'decision', ...decided(event.decision as Decision, known) })
   }
 
   const onAnswered = (event: SessionEvent) => {

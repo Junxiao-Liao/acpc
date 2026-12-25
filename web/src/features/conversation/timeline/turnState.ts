@@ -1,8 +1,10 @@
+import { requestedResearch } from '../research/researchState'
+import type { ResearchRequest } from '../research/researchTypes'
 import type { SessionEvent } from '../types'
 
 export type ActiveTurn = { id: string; stopping: boolean }
 
-export type WaitingMessage = { turnId: string; text: string }
+export type WaitingMessage = { turnId: string; text: string; research?: ResearchRequest }
 
 export type TurnState = {
   active: ActiveTurn | null
@@ -22,6 +24,7 @@ function applyTurnEvent(state: Accumulator, event: SessionEvent, id: string) {
       state.waiting.set(id, {
         turnId: id,
         text: typeof event.text === 'string' ? event.text : '',
+        research: requestedResearch(event),
       })
       return
     case 'prompt_submitted': {

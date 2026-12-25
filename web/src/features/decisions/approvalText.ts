@@ -27,6 +27,16 @@ export function approvalHeading(card: PermissionCard, folder: string | undefined
   return object === undefined ? card.title : TEXT.ask[kind](object)
 }
 
+export function headingSaysAll({ call }: PermissionCard, heading: string): boolean {
+  const asked = Object.values(record(call.input) ?? {})
+  return (
+    stepKind(call) === 'fetch' &&
+    asked.length === 1 &&
+    typeof asked[0] === 'string' &&
+    heading === TEXT.ask.fetch(asked[0])
+  )
+}
+
 export function approvalNote(card: PermissionCard, heading: string): string | undefined {
   const described = firstText(record(card.call.input)?.description)
   if (described !== undefined) return described
@@ -42,13 +52,16 @@ function commandStart(command: string): string | undefined {
   return next !== undefined && PLAIN_WORD.test(next) ? `${program} ${next}` : program
 }
 
-export function rememberedText(
-  card: PermissionCard,
-  folder: string | undefined,
-): string | undefined {
+function rememberedText(card: PermissionCard, folder: string | undefined): string | undefined {
   const { call } = card
   const kind = stepKind(call)
   if (kind === 'run') return commandStart(commandOf(call) ?? '')
   if (kind !== 'use' && kind !== 'fetch') return TEXT.remembered(approvalHeading(card, folder))
   return call.name ?? firstText(card.title)
+}
+
+export function lastingChoice(card: PermissionCard, folder: string | undefined): string {
+  if (card.allowsWebForResearch) return TEXT.webForResearch
+  const remembered = rememberedText(card, folder)
+  return remembered === undefined ? TEXT.alwaysThisSession : TEXT.alwaysAllow(remembered)
 }

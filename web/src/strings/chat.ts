@@ -146,6 +146,7 @@ export const CHAT_STRINGS = {
     approveOnce: 'Allow once',
     deny: 'Deny',
     alwaysThisSession: 'Always allow in this session',
+    webForResearch: 'Allow web reading for this research',
     alwaysAllow: (what: string) => `Always allow ${what} in this session`,
     remembered: (request: string) => `“${request}”`,
     runCommand: 'Run a command',

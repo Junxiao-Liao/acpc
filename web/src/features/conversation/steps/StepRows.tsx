@@ -118,7 +118,7 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
 })
 
 export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: RowOf<'decision'> }) {
-  const allowed = row.decision === 'approve' || row.decision === 'always_this_session'
+  const allowed = !['deny', 'cancel'].includes(row.decision)
   return (
     <li className="min-w-0">
       <RowButton

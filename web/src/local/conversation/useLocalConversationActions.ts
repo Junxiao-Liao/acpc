@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import { getDraft } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../features/decisions/permissions'
 import { STRINGS } from '../../strings'
@@ -50,14 +51,14 @@ export function useLocalConversationActions({
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
 
-  const send = async (textOverride?: string): Promise<boolean> => {
+  const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
     const api = window.acpcLocal
     const original = textOverride ?? draft
     if (!canSendLocalMessage(api, sending, busy, original)) return false
     setSending(true)
     try {
       if (!(await ensureSessionActive(active, onResume, setNotice))) return false
-      const reply = await api.prompt(id, original)
+      const reply = await api.prompt(id, original, research)
       if (reply.status === 202) {
         if (getDraft(draftId) === original) setDraft('')
         setNotice('')

@@ -11,6 +11,8 @@ import { safeAddress } from './safeAddress'
 type Token = ReturnType<MarkdownItInstance['parse']>[number]
 type Parent = { token: Token | null; children: ReactNode[] }
 
+export type AddedLeaves = Readonly<Record<string, (token: Token, key: string) => ReactNode>>
+
 const TASK = /^\[([ xX])\] /
 
 const TAGS = new Set([
@@ -94,6 +96,7 @@ function elementOf(token: Token, key: string, children: ReactNode[]): ReactNode 
     token.tag,
     {
       key,
+      id: token.attrGet('id') ?? undefined,
       className: token.meta?.task === true ? 'task-item' : alignment(token),
       ...(token.tag === 'ol' && start !== null ? { start: Number(start) } : {}),
     },
@@ -114,18 +117,20 @@ function inlineLeaf(token: Token, key: string): ReactNode {
   }
 }
 
-function inlineNodes(token: Token, key: string): ReactNode {
+function inlineNodes(token: Token, key: string, added: AddedLeaves): ReactNode {
   const done: unknown = token.meta?.done
   return (
     <Fragment key={key}>
       {typeof done === 'boolean' && <Task done={done} />}
-      {renderTokens(token.children ?? [])}
+      {renderTokens(token.children ?? [], added)}
     </Fragment>
   )
 }
 
-function leafOf(token: Token, key: string): ReactNode {
-  if (token.type === 'inline') return inlineNodes(token, key)
+function leafOf(token: Token, key: string, added: AddedLeaves): ReactNode {
+  const own = added[token.type]
+  if (own !== undefined) return own(token, key)
+  if (token.type === 'inline') return inlineNodes(token, key, added)
   if (token.type === 'fence')
     return <CodeBlock key={key} text={token.content} language={token.info.trim().split(/\s/)[0]} />
   if (token.type === 'code_block') return <CodeBlock key={key} text={token.content} language="" />
@@ -133,7 +138,7 @@ function leafOf(token: Token, key: string): ReactNode {
   return inlineLeaf(token, key)
 }
 
-export function renderTokens(tokens: readonly Token[]): ReactNode[] {
+export function renderTokens(tokens: readonly Token[], added: AddedLeaves = {}): ReactNode[] {
   const open: Parent[] = [{ token: null, children: [] }]
   tokens.forEach((token, index) => {
     const parent = open[open.length - 1]
@@ -145,7 +150,7 @@ export function renderTokens(tokens: readonly Token[]): ReactNode[] {
       const outer = open[open.length - 1]
       if (parent.token !== null)
         outer.children.push(elementOf(parent.token, String(outer.children.length), parent.children))
-    } else parent.children.push(leafOf(token, String(parent.children.length)))
+    } else parent.children.push(leafOf(token, String(parent.children.length), added))
   })
   return open[0].children
 }

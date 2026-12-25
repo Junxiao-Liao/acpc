@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { ActiveTurn } from './timeline/turnState'
 
@@ -19,19 +19,19 @@ export function useStopTurn(
     }
   }, [activeId])
 
-  if (active === null) return undefined
-  const { id, stopping } = active
-  return {
-    stopping: stopping || requested === id,
-    stop: () => {
-      if (locked.current === id || stopping) return
-      locked.current = id
-      setRequested(id)
-      void requestStop(id).then((accepted) => {
-        if (accepted || locked.current !== id) return
-        locked.current = null
-        setRequested(null)
-      })
-    },
-  }
+  const stopping = active !== null && (active.stopping || requested === activeId)
+  const stop = useCallback(() => {
+    if (activeId === null || locked.current === activeId || stopping) return
+    locked.current = activeId
+    setRequested(activeId)
+    void requestStop(activeId).then((accepted) => {
+      if (accepted || locked.current !== activeId) return
+      locked.current = null
+      setRequested(null)
+    })
+  }, [activeId, stopping, requestStop])
+  return useMemo(
+    () => (activeId === null ? undefined : { stopping, stop }),
+    [activeId, stopping, stop],
+  )
 }

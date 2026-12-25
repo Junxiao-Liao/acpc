@@ -5,6 +5,9 @@ import { STRINGS } from '../../../strings'
 import { SidePanel } from '../../frame/SidePanel'
 import { ChangesPanel } from '../changes/ChangesPanel'
 import type { SessionChanges } from '../changes/sessionChanges'
+import { ResearchPanel } from '../research/ResearchPanel'
+import { researchIn } from '../research/researchRows'
+import type { Row } from '../timeline/rows'
 import type { SessionEvent } from '../types'
 import type { WorkerNode, WorkerTreeRow } from '../workers'
 import { DetailsPanel } from './DetailsPanel'
@@ -18,6 +21,7 @@ type ConversationPanelProps = {
   facts: readonly Fact[]
   events: readonly SessionEvent[]
   everyEvent: readonly SessionEvent[]
+  rows: readonly Row[]
   changes: SessionChanges
   complete: boolean
   workers: readonly WorkerNode[]
@@ -25,7 +29,7 @@ type ConversationPanelProps = {
 }
 
 function shownPanel(props: ConversationPanelProps): { label: string; page: ReactNode } | null {
-  const { panel, conversationId, everyEvent, changes, workers } = props
+  const { panel, conversationId, everyEvent, rows, changes, workers } = props
   const { content, close } = panel
   switch (content?.kind) {
     case undefined:
@@ -40,6 +44,15 @@ function shownPanel(props: ConversationPanelProps): { label: string; page: React
         label: STRINGS.chat.changes.title,
         page: <ChangesPanel changes={changes} complete={props.complete} onClose={close} />,
       }
+    case 'research': {
+      const research = researchIn(rows, content.turnId)
+      return research === undefined
+        ? null
+        : {
+            label: STRINGS.research.name,
+            page: <ResearchPanel key={content.turnId} research={research} onClose={close} />,
+          }
+    }
     case 'worker': {
       const worker = workers.find(({ id }) => id === content.id)
       if (worker === undefined) break

@@ -63,7 +63,7 @@ export const HOME_STRINGS = {
     },
     { label: 'Review my changes', text: 'Review the uncommitted changes in this folder.' },
     { label: 'Find a bug', text: 'Find out why ' },
-    { label: 'Write tests', text: 'Write tests for ' },
+    { label: 'Research a topic', text: '', research: true },
   ],
   folder: (name: string) => `Folder ${name}`,
   openOtherFolder: 'Open another folder',

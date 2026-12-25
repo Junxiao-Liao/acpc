@@ -8,6 +8,7 @@ export type ConversationActionContext = {
   kind: Conversation['kind']
   id: string
   closed: boolean
+  canResearch: boolean
   previewStatus: AttemptPreview['status'] | null
   lifetimeRef: Ref<AbortController | null>
   readyRef: Ref<boolean>

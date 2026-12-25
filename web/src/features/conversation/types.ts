@@ -12,6 +12,7 @@ export type SessionEvent = {
   harness_id?: unknown
   model_id?: unknown
   reason?: unknown
+  research?: unknown
   decision?: unknown
   outcome?: unknown
   answers?: unknown

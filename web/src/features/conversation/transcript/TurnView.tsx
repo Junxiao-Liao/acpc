@@ -1,6 +1,7 @@
 import { memo } from 'react'
 
 import { STRINGS } from '../../../strings'
+import { ResearchView } from '../research/ResearchView'
 import { StepGroup } from '../steps/StepGroup'
 import type { RowOf } from '../timeline/rows'
 import { sameRows } from '../timeline/sameRows'
@@ -43,6 +44,8 @@ function SingleRow({
       return <AgentMessage text={row.text} growing={growing} />
     case 'plan':
       return <PlanCard row={row} />
+    case 'research':
+      return <ResearchView research={row.research} latest={latest} />
     case 'notice':
       return <QuietLine>{row.text}</QuietLine>
     case 'harness':

@@ -2,7 +2,7 @@ import { joinParts, STRINGS } from '../../strings'
 import { useConversationContext } from '../conversation/ConversationContext'
 import { hasStepDetail, StepDetail } from '../conversation/steps/StepDetail'
 import { ApprovalAnswers, type DecidePermission, usePermissionDecision } from './ApprovalAnswers'
-import { approvalHeading, approvalNote } from './approvalText'
+import { approvalHeading, approvalNote, headingSaysAll } from './approvalText'
 import { DecisionCard, type DecisionPlace } from './DecisionCard'
 import type { PermissionCard } from './permissions'
 
@@ -30,7 +30,9 @@ export function ApprovalCard({
       }}
       answers={<ApprovalAnswers card={card} busy={busy} choose={choose} />}
     >
-      {hasStepDetail(card.call) && <StepDetail call={card.call} whole />}
+      {hasStepDetail(card.call) && !headingSaysAll(card, heading) && (
+        <StepDetail call={card.call} whole />
+      )}
     </DecisionCard>
   )
 }

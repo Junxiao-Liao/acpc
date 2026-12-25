@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
+import { isResearching } from '../../features/conversation/research/researchRows'
+import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
-import { useStopTurn } from '../../features/conversation/useStopTurn'
+import type { StopTurn } from '../../features/conversation/useStopTurn'
 import { STRINGS } from '../../strings'
 import type { LocalConversationState } from './useLocalConversationView'
 
@@ -12,6 +14,7 @@ export function LocalFooter({
   busy,
   control,
   starting,
+  turn,
   focusDecisionId,
   onDecisionFocusConsumed,
 }: {
@@ -20,12 +23,14 @@ export function LocalFooter({
   busy: boolean
   control: ReactNode
   starting: boolean
+  turn: StopTurn | undefined
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void
 }) {
   const { actions, turns } = view
   const connectionLost = useConnectionLost(view.failed)
-  const turn = useStopTurn(active ? turns.active : null, actions.cancelTurn)
+  const { choice, sendWith } = useResearchChoice(true)
+  const running = active && turns.active !== null && isResearching(view.rows)
   return (
     <ConversationFooter
       decisions={{
@@ -46,14 +51,19 @@ export function LocalFooter({
         setDraft: view.setDraft,
         onSend: (text) => {
           view.scroll.follow()
-          return actions.send(text)
+          return sendWith((research) => actions.send(text, research))
         },
         sending: actions.sending,
         canSend: view.ready && !busy,
         control,
         problem: view.notice === '' ? undefined : view.notice,
         focusOnOpen: starting,
-        placeholder: starting ? STRINGS.home.placeholder : undefined,
+        research: choice,
+        placeholder: starting
+          ? STRINGS.home.placeholder
+          : running
+            ? STRINGS.research.addPlaceholder
+            : undefined,
         turn,
         commands: {
           session: view.slashState.commands,

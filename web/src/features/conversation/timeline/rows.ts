@@ -1,8 +1,9 @@
+import type { Research } from '../research/researchTypes'
 import type { ToolCall } from './toolCall'
 import type { WorkerStatus } from './workerStatus'
 
 export type PlanEntry = { text: string; status: 'open' | 'working' | 'done' }
-export type Decision = 'approve' | 'deny' | 'always_this_session' | 'cancel'
+export type Decision = 'approve' | 'deny' | 'always_this_session' | 'web_for_research' | 'cancel'
 export type Answer = { question: string; answer: string }
 
 export type RowBody =
@@ -12,6 +13,7 @@ export type RowBody =
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'plan'; entries: readonly PlanEntry[]; text: string }
   | { kind: 'worker'; workerId: string; title: string; status: WorkerStatus }
+  | { kind: 'research'; research: Research }
   | { kind: 'notice'; text: string }
   | { kind: 'harness'; harness: string }
   | { kind: 'decision'; decision: Decision; subject: string; origin?: string }
