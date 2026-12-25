@@ -389,3 +389,39 @@ async fn a_request_that_nobody_can_answer_is_cancelled_and_named() {
     assert_eq!(resolved["decision"], "cancel");
     assert_eq!(resolved.get("answered_by_user"), None);
 }
+
+#[tokio::test]
+async fn always_is_not_offered_once_no_more_can_be_remembered() {
+    const REMEMBERED: usize = 128;
+    let world = AcpcWorld::new();
+    let steps = (0..=REMEMBERED)
+        .map(|index| PermissionStep {
+            id: format!("tool-{index}"),
+            tool_call: Some(execute(&json!({"command": format!("tool{index} run")}))),
+            expect_outcome: Some("selected".into()),
+            ..PermissionStep::default()
+        })
+        .collect();
+    let mut run = ask_in_plain_mode(&world, steps).await;
+    for index in 0..REMEMBERED {
+        run.wait_stderr_count(&format!("/always-this-session (tool{index} run …)"), 1, 10)
+            .await
+            .expect("always is offered");
+        run.write_line("/always-this-session")
+            .await
+            .expect("answer always");
+    }
+    run.wait_stderr_count(&format!("$ tool{REMEMBERED} run"), 1, 10)
+        .await
+        .expect("last request");
+    run.wait_stderr_count("/approve, /deny, /cancel", 1, 5)
+        .await
+        .expect("only answers that work");
+    run.write_line("/approve").await.expect("answer once");
+    run.wait_stdout_text("finished", 10)
+        .await
+        .expect("finished");
+    run.close_stdin();
+    assert_eq!(run.wait_exit(15).await.expect("exit"), Some(0));
+    world.assert_clean_fixture();
+}

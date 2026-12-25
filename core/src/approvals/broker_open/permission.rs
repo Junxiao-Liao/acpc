@@ -1,5 +1,5 @@
 use super::{
-    ApprovalOpening, ApprovalPolicy, DecisionBroker, DecisionState, Event, LEAD_ACTOR,
+    ApprovalOpening, ApprovalPolicy, DecisionBroker, DecisionState, Event, GRANT_LIMIT, LEAD_ACTOR,
     PENDING_LIMIT, PendingDecision, PermissionDecision, PermissionRequest, RoutedPermissionReview,
     Value, bounded_detail, duplicate_rpc, log_broker_event, next_sequence, oneshot, parse_request,
     pending_count, push_resolved, reply, t,
@@ -36,6 +36,7 @@ pub(super) fn prepare_permission_open(
     } else if broker.scope != broker.logical_session_id {
         request.card.origin = Some(broker.scope.to_string());
     }
+    request.card.can_always_this_session &= state.grants.len() < GRANT_LIMIT;
     if pending_count(state) + state.opening_rpc.len() >= PENDING_LIMIT {
         log_broker_event(
             "pending_limit_cancel",

@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::strings::LEAD_ACTOR;
 pub(crate) use crate::approvals::broker_state::ApprovalOpening;
 use crate::approvals::broker_state::{
-    DecisionState, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc, next_sequence,
-    pending_count, policy_allows, push_resolved,
+    DecisionState, GRANT_LIMIT, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc,
+    next_sequence, pending_count, policy_allows, push_resolved,
 };
 use crate::approvals::elicitation_request::{
     cancel_reply, cancel_reply_with_reason, invalid_params, parse_form,
