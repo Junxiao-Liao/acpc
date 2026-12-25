@@ -129,8 +129,8 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
     pty.write_str("/")?;
     let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
     assert!(
-        models_row.contains("main") && models_row.contains("<query>"),
-        "harness models row lacks source badge or input hint: {models_row}"
+        models_row.contains("[main]"),
+        "harness models row lacks its source badge: {models_row}"
     );
     assert!(
         models_row.contains("Search the harness model catalog"),

@@ -12,6 +12,7 @@ pub(crate) enum ToastKind {
     Info,
     Success,
     Error,
+    RefusedInput,
 }
 
 pub(crate) struct Toast {

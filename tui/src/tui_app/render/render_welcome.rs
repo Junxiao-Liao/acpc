@@ -73,10 +73,7 @@ pub(super) fn render_welcome(
             Span::styled(harness_label, text_strong_style()),
         ]),
         Line::from(vec![
-            Span::styled(
-                t!(app::WELCOME_WORKSPACE),
-                Style::default().fg(text_faint_color()),
-            ),
+            Span::styled(workspace_label, Style::default().fg(text_faint_color())),
             Span::styled(cwd, text_muted_style()),
         ]),
         Line::raw(""),

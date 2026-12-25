@@ -53,14 +53,12 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
     pty.write(DOWN)?;
     settle(150).await;
     wait_screen(pty, "Configure 1/2/3-tier harnesses, models, and effort", 5).await?;
-    let tiers_row = wait_slash_row(pty, "/tiers", "(/").await?;
+    wait_screen(pty, "/tiers (/tier, /fusion, /model, /effort)", 5).await?;
+    let tiers_row = slash_popup_row(&pty.screen_text(), "/tiers");
     assert!(
-        tiers_row.contains("/model") && tiers_row.contains("/effort"),
-        "/tiers aliases are not compact inline aliases: {tiers_row}"
-    );
-    assert!(
-        !tiers_row.contains('…') && !tiers_row.contains("(alias"),
-        "/tiers row is clipped or uses legacy alias chrome: {tiers_row}"
+        tiers_row.contains("Configure 1/2/3-tier harnesses, models, and effort")
+            && !tiers_row.contains('…'),
+        "/tiers row is clipped: {tiers_row}"
     );
     for command in [
         "/connect", "/tiers", "/theme", "/resume", "/new", "/bridge", "/copy", "/fork",

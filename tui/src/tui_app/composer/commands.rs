@@ -15,6 +15,7 @@ pub(crate) struct SlashCommand {
     pub completes_on_enter: bool,
     pub accepts_args: bool,
     pub input_hint_key: Option<&'static str>,
+    pub choices: &'static [(&'static str, Option<&'static str>)],
 }
 
 #[derive(Clone)]
@@ -35,6 +36,20 @@ impl SlashMatch {
     }
 }
 
+const THEME_CHOICES: &[(&str, Option<&str>)] = &[
+    ("auto", Some(commands::THEME_AUTO)),
+    ("light", None),
+    ("dark", None),
+    ("16-color", None),
+    ("high-contrast", None),
+];
+
+const COPY_CHOICES: &[(&str, Option<&str>)] = &[
+    ("last", Some(commands::COPY_LAST)),
+    ("code", Some(commands::COPY_CODE)),
+    ("all", Some(commands::COPY_ALL)),
+];
+
 pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     SlashCommand {
         name: "/connect",
@@ -43,6 +58,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/tiers",
@@ -51,6 +67,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: RESEARCH_COMMAND,
@@ -59,6 +76,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: true,
         accepts_args: true,
         input_hint_key: Some(commands::HINT_RESEARCH),
+        choices: &[],
     },
     SlashCommand {
         name: "/theme",
@@ -67,6 +85,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: true,
         accepts_args: true,
         input_hint_key: None,
+        choices: THEME_CHOICES,
     },
     SlashCommand {
         name: "/resume",
@@ -75,6 +94,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/new",
@@ -83,6 +103,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/bridge",
@@ -91,6 +112,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/copy",
@@ -99,6 +121,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: true,
         input_hint_key: None,
+        choices: COPY_CHOICES,
     },
     SlashCommand {
         name: "/fork",
@@ -107,6 +130,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/export",
@@ -115,6 +139,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: true,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/tree",
@@ -123,6 +148,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
     SlashCommand {
         name: "/help",
@@ -131,6 +157,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,
+        choices: &[],
     },
 ];
 
@@ -190,7 +217,66 @@ pub(crate) fn visible_slash_matches(
     if dismissed == Some(input) {
         return Vec::new();
     }
-    match_slash_commands(input, controls, harness)
+    let choices = command_choices(input);
+    if choices.is_empty() {
+        match_slash_commands(input, controls, harness)
+    } else {
+        choices
+    }
+}
+
+fn command_choices(input: &str) -> Vec<SlashMatch> {
+    let Some((token, typed)) = input.split_once(' ') else {
+        return Vec::new();
+    };
+    let typed = typed.trim().to_ascii_lowercase();
+    SLASH_COMMANDS
+        .iter()
+        .enumerate()
+        .filter(|(_, command)| command.name.eq_ignore_ascii_case(token))
+        .flat_map(|(index, command)| {
+            command
+                .choices
+                .iter()
+                .map(move |choice| (index, command.name, choice))
+        })
+        .filter(|(_, _, (choice, _))| choice.starts_with(&typed))
+        .map(|(index, name, (choice, description_key))| {
+            let line = format!("{name} {choice}");
+            SlashMatch {
+                unified: UnifiedSlashMatch {
+                    source: SlashCommandSource::BuiltIn { index },
+                    name: line.clone(),
+                    display_token: line.clone(),
+                    dispatch_text: line,
+                    matched_alias: None,
+                    aliases: Vec::new(),
+                    description: description_key.map(|key| t!(key).into_owned()),
+                    input_hint: None,
+                },
+                command: None,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn is_unknown_command(line: &str, controls: &SessionControls) -> bool {
+    let token = line.split_whitespace().next().unwrap_or_default();
+    let Some(name) = token.strip_prefix('/') else {
+        return false;
+    };
+    let looks_like_a_command = name
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+        && !name.contains(['/', '.']);
+    let offered = controls.commands.iter().any(|command| {
+        command
+            .name
+            .trim_start_matches('/')
+            .eq_ignore_ascii_case(name)
+    });
+    looks_like_a_command && !offered && resolve_slash_command(token).is_none()
 }
 
 pub(crate) fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {

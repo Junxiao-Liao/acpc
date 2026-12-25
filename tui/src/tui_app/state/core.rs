@@ -344,6 +344,7 @@ impl TuiState {
         harness: String,
         controls: SessionControls,
     ) {
+        self.notifications.notice.clear();
         self.session.logical_session_id = Some(logical_session_id);
         self.session.harness = harness;
         self.session.controls = controls;

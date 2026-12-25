@@ -30,10 +30,18 @@ impl SlashRow<'_> {
     fn description(&self) -> &str {
         self.item.unified.description.as_deref().unwrap_or("")
     }
+}
 
-    fn natural_width(&self) -> usize {
-        2 + self.label.width() + 2 + self.source.width() + 2 + 2 + self.description().width() + 4
-    }
+fn widest<'a>(texts: impl Iterator<Item = &'a str>) -> usize {
+    texts.map(UnicodeWidthStr::width).max().unwrap_or(0)
+}
+
+fn natural_width(rows: &[SlashRow<'_>]) -> usize {
+    let columns = 10
+        + widest(rows.iter().map(|row| row.label.as_str()))
+        + widest(rows.iter().map(|row| row.source.as_str()))
+        + widest(rows.iter().map(SlashRow::description));
+    columns.max(t!(commands::POPUP_HINTS).width() + 2)
 }
 
 struct SlashColumns {
@@ -61,15 +69,30 @@ fn slash_label(item: &SlashMatch) -> String {
     }
 }
 
+fn row_label(item: &SlashMatch) -> String {
+    match &item.unified.matched_alias {
+        Some(alias) => format!("{} ({alias})", item.unified.display_token),
+        None => item.unified.display_token.clone(),
+    }
+}
+
 fn slash_source(item: &SlashMatch) -> String {
     match &item.unified.source {
-        SlashCommandSource::BuiltIn { .. } => t!(commands::SOURCE_ACPC).into_owned(),
-        SlashCommandSource::Harness { harness, .. } => harness.clone(),
+        SlashCommandSource::BuiltIn { .. } => String::new(),
+        SlashCommandSource::Harness { harness, .. } => format!("[{harness}]"),
+    }
+}
+
+fn harness_name(item: &SlashMatch) -> &str {
+    match &item.unified.source {
+        SlashCommandSource::BuiltIn { .. } => "",
+        SlashCommandSource::Harness { harness, .. } => harness,
     }
 }
 
 fn slash_detail(item: &SlashMatch) -> Vec<String> {
-    let mut lines = vec![format!("{} [{}]", slash_label(item), slash_source(item))];
+    let title = format!("{} {}", slash_label(item), slash_source(item));
+    let mut lines = vec![title.trim_end().to_owned()];
     if let Some(description) = &item.unified.description
         && !description.trim().is_empty()
     {
@@ -101,18 +124,10 @@ fn harness_section_start(input: &str, matches: &[SlashMatch]) -> Option<usize> {
 }
 
 fn slash_columns(rows: &[SlashRow<'_>], row_width: usize) -> SlashColumns {
-    let natural_label = rows.iter().map(|row| row.label.width()).max().unwrap_or(0);
-    let natural_badge = rows
-        .iter()
-        .map(|row| row.source.width() + 2)
-        .max()
-        .unwrap_or(0);
+    let natural_label = widest(rows.iter().map(|row| row.label.as_str()));
+    let natural_badge = widest(rows.iter().map(|row| row.source.as_str()));
     let flexible = row_width.saturating_sub(6);
-    let badge = if flexible == 0 {
-        0
-    } else {
-        natural_badge.min((flexible / 3).max(1)).min(flexible)
-    };
+    let badge = natural_badge.min(flexible / 3);
     SlashColumns {
         row: row_width,
         label: natural_label.min(flexible.saturating_sub(badge)),
@@ -132,7 +147,7 @@ pub(crate) fn render_slash_popup(
         .iter()
         .map(|item| SlashRow {
             item,
-            label: slash_label(item),
+            label: row_label(item),
             source: slash_source(item),
         })
         .collect::<Vec<_>>();
@@ -140,8 +155,7 @@ pub(crate) fn render_slash_popup(
     let Some(focused_item) = matches.get(focused) else {
         return;
     };
-    let natural = rows.iter().map(SlashRow::natural_width).max().unwrap_or(32);
-    let (x, width) = popup_width(frame, anchor, natural.max(32));
+    let (x, width) = popup_width(frame, anchor, natural_width(&rows));
     let row_width = width.saturating_sub(2) as usize;
     if row_width < 8 {
         return;
@@ -177,7 +191,8 @@ pub(crate) fn render_slash_popup(
         .take(window.visible)
     {
         if section_start == Some(index) {
-            let section = t!(commands::HARNESS_SECTION, harness = row.source).into_owned();
+            let section =
+                t!(commands::HARNESS_SECTION, harness = harness_name(row.item)).into_owned();
             lines.push(section_line(&section, row_width));
         }
         hit_map.push_target(
@@ -208,11 +223,9 @@ fn slash_row_line(row: &SlashRow<'_>, selected: bool, columns: &SlashColumns) ->
         .bg(style.background)
         .add_modifier(style.focus);
     let label = pad_width(&truncate_width(&row.label, columns.label), columns.label);
-    let badge = pad_width(
-        &truncate_width(&format!("[{}]", row.source), columns.badge),
-        columns.badge,
-    );
-    let fixed_width = 2 + columns.label + 2 + columns.badge + 2;
+    let badge = pad_width(&truncate_width(&row.source, columns.badge), columns.badge);
+    let badge_gap = if columns.badge == 0 { 0 } else { 2 };
+    let fixed_width = 2 + columns.label + 2 + columns.badge + badge_gap;
     let description = truncate_width(row.description(), columns.row.saturating_sub(fixed_width));
     let spans = vec![
         style.marker_span(),
@@ -225,7 +238,7 @@ fn slash_row_line(row: &SlashRow<'_>, selected: bool, columns: &SlashColumns) ->
         ),
         style.blank_span(2),
         Span::styled(badge, muted),
-        style.blank_span(2),
+        style.blank_span(badge_gap),
         Span::styled(description, muted),
     ];
     style.filled_line(spans, columns.row)

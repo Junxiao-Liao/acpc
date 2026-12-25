@@ -356,7 +356,7 @@ pub(crate) fn toast_color(kind: ToastKind) -> Color {
     match kind {
         ToastKind::Info => tool_color(),
         ToastKind::Success => ok_color(),
-        ToastKind::Error => err_color(),
+        ToastKind::Error | ToastKind::RefusedInput => err_color(),
     }
 }
 
