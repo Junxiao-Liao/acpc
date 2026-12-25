@@ -139,6 +139,12 @@ fn start_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
     }
 }
 
+fn ends_active_turn(state: &TuiState, ended: Option<Uuid>) -> bool {
+    ended
+        .zip(state.session.active_turn)
+        .is_none_or(|(ended, active)| ended == active)
+}
+
 fn clear_active_turn(state: &mut TuiState) {
     state.flush_streaming();
     state.session.active_turn = None;
@@ -147,7 +153,7 @@ fn clear_active_turn(state: &mut TuiState) {
 }
 
 fn cancel_turn(state: &mut TuiState, turn_id: Uuid) {
-    if state.session.active_turn.is_none_or(|id| id == turn_id) {
+    if ends_active_turn(state, Some(turn_id)) {
         clear_active_turn(state);
     }
     if !end_research_turn(state, Some(turn_id), ResearchEndReason::Stopped, None) {
@@ -156,11 +162,10 @@ fn cancel_turn(state: &mut TuiState, turn_id: Uuid) {
 }
 
 fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
-    if turn_id.is_none_or(|id| state.session.active_turn == Some(id))
-        && state.session.active_turn.is_some()
-    {
-        clear_active_turn(state);
+    if !ends_active_turn(state, turn_id) {
+        return;
     }
+    clear_active_turn(state);
     if matches!(
         state.streaming.transcript.last(),
         Some(TranscriptItem::User { .. })
@@ -170,10 +175,7 @@ fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
 }
 
 fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) {
-    let ends_active_turn = turn_id
-        .zip(state.session.active_turn)
-        .is_none_or(|(failed, active)| failed == active);
-    if ends_active_turn {
+    if ends_active_turn(state, turn_id) {
         clear_active_turn(state);
     }
     let message = turn_failure_message(reason);
