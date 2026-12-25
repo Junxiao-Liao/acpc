@@ -1,17 +1,5 @@
 use super::support::*;
 
-pub async fn replace_main_scenario(data_dir: &Path, scenario: &Scenario) -> anyhow::Result<()> {
-    let connection = connect(data_dir).await?;
-    let changed = connection
-        .execute(
-            "UPDATE harness_env SET env_value = ? WHERE harness_id = 'main' AND env_key = 'ACPC_FAKE_SCENARIO'",
-            [scenario.to_json()],
-        )
-        .await?;
-    anyhow::ensure!(changed == 1, "main fake scenario row missing");
-    Ok(())
-}
-
 async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "hello a4").await?;
     wait_screen(pty, "echo(model-alpha): hello a4", 8).await?;
@@ -35,6 +23,24 @@ async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyh
     Ok(())
 }
 
+fn lead_effort_row(screen: &str) -> &str {
+    screen
+        .lines()
+        .find(|line| line.contains("Effort") && !line.to_lowercase().contains("model"))
+        .unwrap_or_default()
+}
+
+async fn wait_for_saved_effort(pty: &PtySessionHandle) -> String {
+    for _ in 0..50 {
+        settle(100).await;
+        let screen = pty.screen_text();
+        if !lead_effort_row(&screen).contains("default") {
+            return screen;
+        }
+    }
+    pty.screen_text()
+}
+
 async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for _ in 0..2 {
         pty.write(b"\x1b.")?;
@@ -44,12 +50,8 @@ async fn assert_alt_effort_shortcuts_are_unbound(pty: &PtySessionHandle) -> anyh
     }
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TOPOLOGY, 5).await?;
-    settle(250).await;
-    let screen = pty.screen_text();
-    let effort_row = screen
-        .lines()
-        .find(|line| line.contains("Effort") && !line.to_lowercase().contains("model"))
-        .unwrap_or_default();
+    let screen = wait_for_saved_effort(pty).await;
+    let effort_row = lead_effort_row(&screen);
     assert!(
         effort_row.contains(" low")
             && !effort_row.contains("medium")
@@ -233,7 +235,7 @@ async fn verify_reopened_effort(world: &AcpcWorld, records_file: &Path) -> anyho
         ack: None,
         steps: vec![text("effort(low)"), finish()],
     }];
-    replace_main_scenario(&world.data_dir, &reopened_scenario).await?;
+    world.write_harness_scenario("main", &reopened_scenario);
     let reopened = spawn_tui(world, ROWS)?;
     wait_screen(&reopened, COMPOSER_OFFLINE, 10).await?;
     type_line(&reopened, "effort probe").await?;
