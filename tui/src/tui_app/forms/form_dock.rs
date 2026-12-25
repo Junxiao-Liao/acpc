@@ -9,7 +9,7 @@ use unicode_width::UnicodeWidthStr;
 use super::form_body::{FormBody, FormInputRow, FormRow, plain_style, with_margin};
 use super::form_key_hints::form_key_hints;
 use super::question_rows::{push_question, push_review};
-use crate::strings::forms;
+use crate::strings::{app, forms};
 use crate::tui_app::form_state::{FieldsForm, FormFieldKind, FormLayout, FormState};
 use crate::tui_app::hit_targets::{HitMap, HitTarget};
 use crate::tui_app::markdown::wrap_text;
@@ -18,7 +18,7 @@ use crate::tui_app::render::render_hairline;
 use crate::tui_app::text_sanitize::pad_display_width;
 use crate::tui_app::theme::{
     accent_color, border_focus_color, err_style, filled_style, ok_color, surface_bg,
-    text_faint_color, text_muted_style, text_strong_style,
+    text_faint_color, text_muted_style, text_strong_style, warn_style,
 };
 use crate::tui_app::ui_chrome::preserve_inner_spaces;
 
@@ -31,15 +31,24 @@ const ERROR_ROWS: usize = 3;
 pub(crate) struct FormDock<'a> {
     form: &'a FormState,
     title: String,
+    hide_hint: Line<'static>,
     tabs: Option<&'a QuestionForm>,
     body: FormBody,
     error: Vec<Line<'static>>,
 }
 
 impl<'a> FormDock<'a> {
-    pub(crate) fn new(form: &'a FormState, width: u16) -> Self {
-        let hide_hint_width = t!(forms::HIDE).width() + 3;
-        let title_width = usize::from(width).saturating_sub(hide_hint_width);
+    pub(crate) fn new(form: &'a FormState, waiting_approvals: usize, width: u16) -> Self {
+        let approvals = (waiting_approvals > 0).then(|| {
+            let count = t!(app::WORKERS_NEED_APPROVAL, count = waiting_approvals);
+            Span::styled(format!("{count} · "), warn_style())
+        });
+        let hide_hint = Line::from_iter(
+            approvals
+                .into_iter()
+                .chain([Span::styled(t!(forms::HIDE), text_muted_style())]),
+        );
+        let title_width = usize::from(width).saturating_sub(hide_hint.width() + 3);
         let mut message = wrap_text(&form.message, title_width).into_iter();
         let title = message.next().unwrap_or_default();
         let mut body = FormBody::new(width);
@@ -69,6 +78,7 @@ impl<'a> FormDock<'a> {
         Self {
             form,
             title,
+            hide_hint,
             tabs,
             body,
             error,
@@ -110,7 +120,7 @@ impl<'a> FormDock<'a> {
             area,
         );
         render_hairline(frame, rule, border_focus_color());
-        render_title(frame, title, self.title, hit_map);
+        render_title(frame, title, self.title, self.hide_hint, hit_map);
         if let Some(questions) = self.tabs {
             render_question_tabs(frame, tabs, questions, hit_map);
         }
@@ -128,17 +138,21 @@ impl<'a> FormDock<'a> {
     }
 }
 
-fn render_title(frame: &mut Frame<'_>, area: Rect, title: String, hit_map: &mut HitMap) {
-    let hide = t!(forms::HIDE);
-    let hide_width = hide.width() as u16;
+fn render_title(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    title: String,
+    hide_hint: Line<'static>,
+    hit_map: &mut HitMap,
+) {
     let [title_area, hide_area, _] = Layout::horizontal([
         Constraint::Fill(1),
-        Constraint::Length(hide_width),
+        Constraint::Length(hide_hint.width() as u16),
         Constraint::Length(1),
     ])
     .areas(area);
     frame.render_widget(with_margin(title, text_strong_style()), title_area);
-    frame.render_widget(Span::styled(hide, text_muted_style()), hide_area);
+    frame.render_widget(hide_hint, hide_area);
     hit_map.push_target(hide_area, HitTarget::FormHide);
 }
 

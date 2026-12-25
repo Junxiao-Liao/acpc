@@ -1,11 +1,11 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
 pub use acpc_e2e::fake_acp_spec::{
-    AttachScript, PermissionOptionSpec, PermissionStep, PromptScript, Scenario, Step, finish,
-    standard_permission_options, text,
+    AttachScript, ElicitStep, PermissionOptionSpec, PermissionStep, PromptScript, Scenario, Step,
+    finish, standard_permission_options, text,
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    ENTER, ESC, RIGHT, assert_screen, assert_screen_absent, exit_tui, settle, wait_screen,
+    DOWN, ENTER, ESC, RIGHT, assert_screen, assert_screen_absent, exit_tui, settle, wait_screen,
     wait_screen_clear,
 };
 pub use serde_json::{Value, json};

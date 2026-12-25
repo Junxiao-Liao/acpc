@@ -110,7 +110,7 @@ fn render_screen_with_form(
     form: &FormState,
     metrics: &mut RenderMetrics,
 ) {
-    let dock = FormDock::new(form, area.width);
+    let dock = FormDock::new(form, state.overlay.approvals.cards.len(), area.width);
     let [header_area, header_rule_area, body_area, dock_area] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),

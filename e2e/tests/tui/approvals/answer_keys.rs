@@ -46,6 +46,61 @@ async fn typing_fills_the_message_and_never_answers() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn questions_show_that_a_request_waits_behind_them() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let may_finish = world.workspace.join("may-finish");
+    let request = PermissionStep {
+        no_wait: true,
+        ..permission("clean", command_call("Clean up", "rm -rf build"), None)
+    };
+    let question = ElicitStep {
+        id: "question".into(),
+        mode: "form".into(),
+        message: "About the build".into(),
+        requested_schema: Some(json!({
+            "type": "object",
+            "required": ["answer"],
+            "properties": {
+                "answer": {"type": "string", "title": "Keep it?", "enum": ["keep", "remove"]},
+            },
+        })),
+        expect_action: Some("accept".into()),
+        expect_content: Some(json!({"answer": "remove"})),
+        ..ElicitStep::default()
+    };
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![
+                Step::Permission(request),
+                Step::Elicit(question),
+                text("question answered"),
+                Step::WaitFile {
+                    path: may_finish.display().to_string(),
+                    timeout_ms: Some(30_000),
+                },
+                text("all done"),
+                finish(),
+            ],
+        )],
+    );
+    let pty = open(&world, NARROW, &[])?;
+    send(&pty, "go").await?;
+    wait_screen(&pty, "1 to approve · Ctrl+F hide", 10).await?;
+    press(&pty, DOWN).await?;
+    wait_screen(&pty, "▸ 2 ○ remove", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "question answered", 8).await?;
+    wait_screen(&pty, "$ rm -rf build", 5).await?;
+    press(&pty, ENTER).await?;
+    wait_screen(&pty, "Allowed once · Clean up", 5).await?;
+    std::fs::write(&may_finish, "")?;
+    wait_screen(&pty, "all done", 8).await?;
+    close(pty, &world).await
+}
+
+#[tokio::test]
 async fn a_second_request_keeps_the_chosen_answer_of_the_first() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let second_may_come = world.workspace.join("second-may-come");
