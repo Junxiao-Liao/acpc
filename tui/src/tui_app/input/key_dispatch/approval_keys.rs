@@ -30,7 +30,8 @@ pub(super) fn handle_approval_key(
     if !belongs_to_card || !state.approval_has_focus() {
         return None;
     }
-    if state.overlay.approvals.answers_delayed() {
+    let answers = matches!(key.code, KeyCode::Enter | KeyCode::Esc);
+    if answers && state.overlay.approvals.answers_delayed() {
         state.overlay.approvals.delay_answers();
         return Some(UiAction::None);
     }
