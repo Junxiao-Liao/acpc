@@ -3,7 +3,7 @@ pub use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub use acpc_e2e::acpc_world::{AcpcWorld, run_capture};
 pub use acpc_e2e::db_fixtures as db;
-pub use acpc_e2e::fake_acp_spec::{PromptScript, Scenario, Step, finish, text};
+pub use acpc_e2e::fake_acp_spec::{AttachScript, PromptScript, Scenario, Step, finish, text};
 pub use acpc_e2e::host_client::{HostClient, launch_host};
 pub use acpc_e2e::process::CliSession;
 pub use serde_json::{Value, json};

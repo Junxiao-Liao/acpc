@@ -192,7 +192,7 @@ async fn insert_padded_sessions(data_dir: &Path, rows: &[(String, i64)]) -> anyh
     for (id, created) in rows {
         connection
             .execute(
-                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, '/tmp/retention-gc', ?2)",
+                "INSERT INTO sessions (logical_session_id, cwd, created_at_ms, last_activity_ms) VALUES (?1, '/tmp/retention-gc', ?2, ?2)",
                 vec![
                     turso::Value::Text(id.clone()),
                     turso::Value::Integer(*created),
@@ -295,6 +295,52 @@ async fn retention_gc_size_cap_prunes_only_the_excess_and_stops_once_under_the_c
         total_sessions(&world.data_dir).await?,
         kept,
         "a second run deleted more history although the database was under its cap"
+    );
+    Ok(())
+}
+
+async fn age_every_session(data_dir: &Path) -> anyhow::Result<()> {
+    let connection = db::connect(data_dir).await?;
+    connection
+        .execute(
+            "UPDATE sessions SET created_at_ms = 1000, last_activity_ms = 1000",
+            (),
+        )
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn retention_gc_keeps_an_old_session_that_was_used_recently() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = simple_scenario("answer");
+    scenario.repeat_last_prompt = true;
+    scenario.capabilities.load = true;
+    scenario.attach = Some(AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    });
+    world.seed_fake_harness("retention-use", &scenario);
+    let unused = world.prompt("retention-use", "first").await;
+    let used = world.prompt("retention-use", "second").await;
+    let unused = unused.session_id().expect("unused session ID");
+    let used = used.session_id().expect("used session ID");
+    age_every_session(&world.data_dir).await?;
+    let resumed = world
+        .run(&["--resume", &used, "--prompt", "again"], 15)
+        .await;
+    assert!(resumed.success(), "resume failed: {resumed:?}");
+    allow_next_retention_run(&world.data_dir, 0).await?;
+    run_retention_through_host(&world).await?;
+    assert_eq!(
+        session_count(&world.data_dir, &unused).await?,
+        0,
+        "retention kept a session that was not used for years"
+    );
+    assert_eq!(
+        session_count(&world.data_dir, &used).await?,
+        1,
+        "retention deleted a session that was used moments ago"
     );
     Ok(())
 }

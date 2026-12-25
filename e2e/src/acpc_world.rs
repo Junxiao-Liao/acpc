@@ -86,7 +86,12 @@ impl AcpcWorld {
             .iter()
             .map(|expectation| (expectation.name.clone(), expectation.value.clone()))
             .collect();
-        env.push(crate::fake_acp_env(scenario));
+        let scenario_file = self.path(&format!("{id}.scenario.json"));
+        std::fs::write(&scenario_file, scenario.to_json()).expect("write fake harness scenario");
+        env.push((
+            "ACPC_FAKE_SCENARIO_FILE".into(),
+            scenario_file.display().to_string(),
+        ));
         crate::seed_harness(
             &self.data_dir,
             id,

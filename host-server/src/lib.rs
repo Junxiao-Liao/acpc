@@ -203,6 +203,10 @@ fn session_api() -> Router<HostState> {
             axum::routing::delete(local_routes::sessions::delete_session),
         )
         .route(
+            "/api/sessions/{id}/release",
+            axum::routing::post(local_routes::sessions::release_session),
+        )
+        .route(
             "/api/sessions/{id}/resume",
             axum::routing::post(local_routes::resume_session::resume_session),
         )

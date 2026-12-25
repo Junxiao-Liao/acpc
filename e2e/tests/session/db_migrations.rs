@@ -3,6 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
+const SCHEMA_VERSION: i64 = 5;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -13,7 +14,7 @@ async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Resul
         .create(id, world.workspace.to_str().expect("UTF-8 workspace"))
         .await?;
     drop(store);
-    assert_eq!(db::user_version(&world.data_dir).await?, 4);
+    assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
     let store = db::open_store(&world.data_dir).await?;
     assert_eq!(store.head(id).await?, 1);
     let settings = store.load_settings().await?;
@@ -84,7 +85,7 @@ async fn assert_legacy_settings(
 }
 
 async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
-    assert_eq!(db::user_version(&world.data_dir).await?, 4);
+    assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
     let store = db::open_store(&world.data_dir).await?;
     let rows = store.replay(LEGACY_SESSION.parse()?, 0).await?;
     assert_eq!(rows.len(), 1);
@@ -99,6 +100,16 @@ async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
     );
     assert_legacy_settings(world, &store).await?;
     assert_assignment_schema(world).await?;
+    assert_eq!(
+        db::scalar_count(
+            &world.data_dir,
+            &format!(
+                "SELECT last_activity_ms FROM sessions WHERE logical_session_id = '{LEGACY_SESSION}'"
+            )
+        )
+        .await?,
+        1000
+    );
     Ok(())
 }
 
@@ -119,9 +130,9 @@ async fn future_and_corrupt_databases_are_not_reinitialized() -> anyhow::Result<
     let output = future.run(&["harness", "list"], 15).await;
     assert!(!output.success());
     assert!(
-        output
-            .stderr
-            .contains("schema version 99 is newer than supported version 4"),
+        output.stderr.contains(&format!(
+            "schema version 99 is newer than supported version {SCHEMA_VERSION}"
+        )),
         "{}",
         output.stderr
     );
@@ -151,7 +162,7 @@ async fn stress_eight_processes_migrate_fresh_and_legacy_databases() -> anyhow::
         for output in outcomes {
             assert!(output.success(), "legacy={legacy}: {}", output.stderr);
         }
-        assert_eq!(db::user_version(&world.data_dir).await?, 4);
+        assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
         if legacy {
             assert_legacy_preserved(&world).await?;
         }

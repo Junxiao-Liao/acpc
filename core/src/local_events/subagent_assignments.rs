@@ -159,6 +159,7 @@ impl LocalEventStore {
         status: &str,
         failure_class: Option<&str>,
         last_summary: Option<&str>,
+        outcome_consumed: bool,
     ) -> anyhow::Result<bool> {
         let handle = handle.to_owned();
         let status = status.to_owned();
@@ -174,7 +175,7 @@ impl LocalEventStore {
             record.status = status;
             record.failure_class = failure_class;
             record.last_summary = last_summary;
-            record.outcome_consumed = false;
+            record.outcome_consumed = outcome_consumed;
             record.updated_at_ms = timestamp;
             record.ended_at_ms = Some(timestamp);
             upsert_assignment_record(&mut transaction, &record).await?;
@@ -215,6 +216,7 @@ impl LocalEventStore {
         session_id: &str,
         handle: &str,
     ) -> anyhow::Result<Vec<Event>> {
+        self.flush_pending_writes().await?;
         let mut db = self.db();
         let scoped = format!("%\"session_id\":\"{handle}\"%");
         let terminal = format!("%\"sessionId\":\"{handle}\"%");

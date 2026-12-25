@@ -1,7 +1,7 @@
 use super::{
-    DECISION_LIMIT, Event, FormOutcome, HandoffDecision, HandoffError, HandoffFacts,
-    HandoffPlanEntry, QuestionAnswerSummary, SessionEvent, Value, agent_text, clean, clean_limit,
-    compact_text, push_bounded_item, push_bounded_vec,
+    ACTIVE_PLAN_LIMIT, DECISION_LIMIT, Event, FormOutcome, HandoffDecision, HandoffError,
+    HandoffFacts, HandoffPlanEntry, QuestionAnswerSummary, SessionEvent, Value, agent_text, clean,
+    clean_limit, compact_text, push_bounded_item, push_bounded_vec,
 };
 
 impl HandoffFacts {
@@ -163,7 +163,7 @@ impl HandoffFacts {
                 });
             }
         }
-        entries.truncate(12);
+        crate::handoff::keep_unfinished_first(&mut entries, ACTIVE_PLAN_LIMIT);
         self.active_plan = entries;
     }
 }

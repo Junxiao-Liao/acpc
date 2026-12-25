@@ -283,14 +283,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 meta: &meta,
                 secrets: secrets.clone(),
                 fallback_enabled: child.fallback_enabled,
-                require_non_empty: child.tier == OrchestrationTier::Worker,
                 review_router: Some(std::sync::Arc::clone(&review_router)),
                 steering: None,
             },
         ))
         .await?;
         if child.tier != OrchestrationTier::Worker && child.fallback_enabled {
-            match parse_fallback(&answer) {
+            match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;
                     anyhow::ensure!(
@@ -329,8 +328,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
-        anyhow::ensure!(!answer.trim().is_empty(), "orchestration answer was empty");
-        return Ok(answer);
+        return answer.into_non_empty_text();
     }
 }
 

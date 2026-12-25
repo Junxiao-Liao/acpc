@@ -19,7 +19,6 @@ pub(crate) struct FusionApplyRequest {
     pub op_id: u64,
     pub apply: FusionApply,
     pub orchestration: Option<ActiveOrchestration>,
-    pub settings_to_save: Option<LocalSettings>,
     pub live: Option<LiveSession>,
     pub current_harness: String,
     pub current_model: Option<String>,
@@ -55,9 +54,8 @@ async fn apply_fusion(
     store: &LocalEventStore,
     request: FusionApplyRequest,
 ) -> anyhow::Result<Box<FusionOutcome>> {
-    if let Some(settings) = &request.settings_to_save {
-        store.save_settings(settings).await?;
-    }
+    let settings = settings_with_tiers(store.load_settings().await?, &request.apply);
+    store.save_settings(&settings).await?;
     save_tier_preferences(store, &request.apply).await?;
     save_harness_defaults(store, &request.apply).await?;
     let live_change = match &request.live {
@@ -67,11 +65,27 @@ async fn apply_fusion(
     Ok(Box::new(FusionOutcome {
         apply: request.apply,
         orchestration: request.orchestration,
-        saved_settings: request.settings_to_save,
+        saved_settings: Some(settings),
         switched_to: live_change.switched_to,
         controls: live_change.controls,
         model_error: live_change.model_error,
     }))
+}
+
+fn settings_with_tiers(saved: LocalSettings, apply: &FusionApply) -> LocalSettings {
+    LocalSettings {
+        tier_mode: apply.tier_mode,
+        lead_harness: Some(apply.lead_harness.clone()),
+        lead_model: apply.lead_model.clone(),
+        middle_harness: apply.middle_harness.clone(),
+        middle_model: apply.middle_model.clone(),
+        worker_harness: apply.worker_harness.clone(),
+        worker_model: apply.worker_model.clone(),
+        delegation_policy: apply.delegation_policy,
+        delegation_timeout_secs: apply.delegation_timeout_secs,
+        allow_automated_workers: apply.allow_automated_workers,
+        ..saved
+    }
 }
 
 async fn save_tier_preferences(store: &LocalEventStore, apply: &FusionApply) -> anyhow::Result<()> {

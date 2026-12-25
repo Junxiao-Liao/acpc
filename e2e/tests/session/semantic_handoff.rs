@@ -84,15 +84,15 @@ fn seed_handoff_harnesses(world: &AcpcWorld) {
                 },
                 Step::Update {
                     update: json!({
-                        "sessionUpdate":"plan_update",
-                        "plan":{"entries":[
+                        "sessionUpdate":"plan",
+                        "entries":[
                             {"content":"Inspect storage layer","status":"completed"},
                             {
                                 "content":"Harden session cache",
                                 "status":"in_progress",
                                 "priority":"high"
                             }
-                        ]}
+                        ]
                     }),
                 },
                 Step::Update {
@@ -144,21 +144,26 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
     let evidence = &artifact["evidence"];
     assert_eq!(evidence["objective"], "hello");
     let decisions = evidence["decisions"].as_array().expect("decision digest");
-    assert!(
-        decisions.iter().any(|decision| {
-            decision["question"] == "Storage approach" && decision["answer"] == "use sqlite"
-        }),
+    assert_eq!(
+        decisions,
+        &[json!({
+            "prompt":"Choose the storage approach",
+            "outcome":"accepted",
+            "answers":[{"question":"Storage approach","answer":"use sqlite"}]
+        })],
         "answered decision missing: {evidence}"
     );
     let files = evidence["touched_files"]
         .as_array()
         .expect("touched file digest");
-    for path in ["src/lib.rs", "src/main.rs"] {
-        assert!(
-            files.iter().any(|file| file.as_str() == Some(path)),
-            "touched file {path} missing: {evidence}"
-        );
-    }
+    assert_eq!(
+        files,
+        &[
+            json!({"path":"src/lib.rs","action":"read"}),
+            json!({"path":"src/main.rs","action":"edited"}),
+        ],
+        "touched files missing: {evidence}"
+    );
     let plan = evidence["active_plan"]
         .as_array()
         .expect("active plan digest");
@@ -175,21 +180,15 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
     let errors = evidence["open_errors"]
         .as_array()
         .expect("tool error digest");
-    assert!(
-        errors.iter().filter_map(Value::as_str).any(|error| {
-            error.contains("Edit src/main.rs")
-                && error.contains("edit")
-                && error.contains("src/main.rs")
-                && error.contains("permission denied writing src/main.rs")
-        }),
+    assert_eq!(
+        errors,
+        &[json!({
+            "source":"Edit src/main.rs",
+            "kind":"edit",
+            "paths":["src/main.rs"],
+            "error":"permission denied writing src/main.rs"
+        })],
         "redacted detailed tool error missing: {evidence}"
-    );
-    assert!(
-        !errors
-            .iter()
-            .filter_map(Value::as_str)
-            .any(|error| error == "A tool call failed"),
-        "generic tool error placeholder survived: {evidence}"
     );
     assert_eq!(prompts[1]["text"], "continue");
     Ok(())
@@ -222,5 +221,118 @@ async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Resul
         outcome.stderr
     );
     assert_handoff_artifact(&world)?;
+    Ok(())
+}
+
+const LONG_HISTORY_TURNS: usize = 7;
+const LONG_PLAN_STEPS: usize = 20;
+
+fn failed_edit(turn_marker: &str, index: usize) -> Step {
+    let path = format!("src/{}/{index}.rs", "nested/".repeat(20));
+    Step::Update {
+        update: json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":format!("edit-{index}"),
+            "title":format!("Edit {index}"),
+            "kind":"edit",
+            "status":"failed",
+            "locations":[{"path":path}],
+            "rawOutput":{"error":format!("{turn_marker} {}", "failure detail ".repeat(12))}
+        }),
+    }
+}
+
+fn long_plan() -> Step {
+    let entries = (0..LONG_PLAN_STEPS)
+        .map(|index| {
+            json!({
+                "content":format!("step {index} {}", "plan detail ".repeat(20)),
+                "status":if index < LONG_PLAN_STEPS - 3 { "completed" } else { "pending" }
+            })
+        })
+        .collect::<Vec<_>>();
+    Step::Update {
+        update: json!({"sessionUpdate":"plan","entries":entries}),
+    }
+}
+
+fn seed_long_history(world: &AcpcWorld) {
+    let mut source = Scenario::v1();
+    source.repeat_last_prompt = true;
+    let mut steps = vec![long_plan()];
+    steps.extend((0..5).map(|index| failed_edit("{{prompt_text}}", index)));
+    steps.extend([text("answer to {{prompt_text}}"), finish()]);
+    source.prompts = vec![script(None, steps)];
+    record_harness(world, "source", source, true);
+    let mut target = Scenario::v1();
+    target.prompts = vec![script(None, vec![finish()])];
+    record_harness(world, "target", target, false);
+}
+
+#[tokio::test]
+async fn oversized_handoff_keeps_the_newest_history_and_unfinished_plan() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_long_history(&world);
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--harness", "source"]);
+    let mut terminal = CliSession::spawn_command(command)?;
+    terminal.wait_stderr("Session: ", 1, 10).await?;
+    for turn in 1..=LONG_HISTORY_TURNS {
+        let request = format!("request {turn} {}", "more context ".repeat(45));
+        terminal.send_line(request.trim()).await?;
+        terminal
+            .wait_stdout(&format!("answer to request {turn} "), 1, 10)
+            .await?;
+    }
+    terminal.send_line("/switch target").await?;
+    terminal.wait_stderr("Harness: target", 1, 10).await?;
+    let outcome = terminal.wait_exit(10).await?;
+    assert!(outcome.success(), "handoff failed: {}", outcome.stderr);
+
+    let target = records(&world, "target")?;
+    let bootstrap = messages(&target, "prompt")[0]["text"]
+        .as_str()
+        .expect("target bootstrap prompt")
+        .strip_prefix(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
+        .expect("handoff template prefix")
+        .to_owned();
+    let artifact: Value = serde_json::from_str(&bootstrap)?;
+    let evidence = &artifact["evidence"];
+    assert!(serde_json::to_vec(evidence)?.len() <= 16 * 1024);
+    let newest = |list: &str| {
+        evidence[list]
+            .as_array()
+            .and_then(|items| items.last())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let last_request = format!("request {LONG_HISTORY_TURNS} ");
+    assert!(
+        newest("recent_user_requests")
+            .as_str()
+            .is_some_and(|text| text.starts_with(&last_request)),
+        "latest user request was dropped: {evidence}"
+    );
+    assert!(
+        newest("recent_agent_messages")
+            .as_str()
+            .is_some_and(|text| text.starts_with(&format!("answer to {last_request}"))),
+        "latest agent message was dropped: {evidence}"
+    );
+    let plan = evidence["active_plan"].as_array().expect("active plan");
+    assert!(
+        plan.len() < LONG_PLAN_STEPS,
+        "plan was not shortened: {evidence}"
+    );
+    for index in LONG_PLAN_STEPS - 3..LONG_PLAN_STEPS {
+        assert!(
+            plan.iter().any(|entry| entry["content"]
+                .as_str()
+                .is_some_and(|text| text.starts_with(&format!("step {index} ")))),
+            "unfinished step {index} was dropped: {evidence}"
+        );
+    }
     Ok(())
 }

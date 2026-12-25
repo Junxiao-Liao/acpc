@@ -60,33 +60,19 @@ async fn kill_fake_harness(world: &AcpcWorld) {
     }
 }
 
-async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let scenario = recovery_scenario(&world, version);
-    world.seed_fake_harness("recoverable", &scenario);
-    let workspace = world.workspace.display().to_string();
-    let mut command = world.command();
-    command.args(["--harness", "recoverable", "--cwd", &workspace]);
-    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
-    run.write_line("first").await.expect("write first");
-    run.wait_stdout_text("answer:first", 10)
-        .await
-        .expect("first answer streamed");
-    kill_fake_harness(&world).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    run.write_line("second").await.expect("write second");
-    run.wait_stdout_text("answer:second", 15)
-        .await
-        .expect("second answer recovered");
-    run.close_stdin();
-    let code = run.wait_exit(15).await.expect("exit");
-    assert_eq!(code, Some(0), "recovery run failed: {}", run.stderr_text());
-    assert!(
-        !run.stderr_text().contains("Session ended:"),
-        "idle death terminated the logical session: {}",
-        run.stderr_text()
-    );
-    world.assert_clean_fixture();
+async fn wait_for_finished_turn(world: &AcpcWorld) -> anyhow::Result<()> {
+    const FINISHED_TURNS: &str =
+        "SELECT COUNT(*) FROM session_events WHERE kind = 'prompt_finished'";
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while db::scalar_count(&world.data_dir, FINISHED_TURNS).await? == 0 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+fn assert_harness_got_each_prompt_once(world: &AcpcWorld, version: FakeVersion) {
     let rows = read_jsonl(&world.path("recovery-records.jsonl"));
     let prompts: Vec<_> = rows
         .iter()
@@ -113,6 +99,37 @@ async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
             .any(|row| row["text"].as_str() == Some("second")),
         "{rows:?}"
     );
+}
+
+async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = recovery_scenario(&world, version);
+    world.seed_fake_harness("recoverable", &scenario);
+    let workspace = world.workspace.display().to_string();
+    let mut command = world.command();
+    command.args(["--harness", "recoverable", "--cwd", &workspace]);
+    let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
+    run.write_line("first").await.expect("write first");
+    run.wait_stdout_text("answer:first", 10)
+        .await
+        .expect("first answer streamed");
+    wait_for_finished_turn(&world).await?;
+    kill_fake_harness(&world).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    run.write_line("second").await.expect("write second");
+    run.wait_stdout_text("answer:second", 15)
+        .await
+        .expect("second answer recovered");
+    run.close_stdin();
+    let code = run.wait_exit(15).await.expect("exit");
+    assert_eq!(code, Some(0), "recovery run failed: {}", run.stderr_text());
+    assert!(
+        !run.stderr_text().contains("Session ended:"),
+        "idle death terminated the logical session: {}",
+        run.stderr_text()
+    );
+    world.assert_clean_fixture();
+    assert_harness_got_each_prompt_once(&world, version);
     let stderr = run.stderr_text();
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).context("missing session id")?;
     let events = world.replay_events(&session_id, None).await;

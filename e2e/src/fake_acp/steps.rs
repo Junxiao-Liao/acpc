@@ -52,7 +52,7 @@ pub(crate) async fn run_step(
         Step::ExpectPromptContains { text } => expect_prompt_contains(shared, context, text),
         Step::WriteFile { path, content } => write_file(shared, context, path, content),
         Step::ExitIfFileMissing { path, code } => {
-            exit_if_file_missing(shared, context, path, *code);
+            exit_if_file_missing(shared, context, path, *code).await;
         }
         Step::WaitFile { path, timeout_ms } => {
             wait_for_file(shared, context, path, timeout_ms.unwrap_or(15_000)).await;
@@ -87,14 +87,11 @@ fn write_file(shared: &Shared, context: &StepContext, path: &str, content: &str)
     );
 }
 
-#[expect(
-    clippy::exit,
-    reason = "the scenario step simulates a harness process dying on its own"
-)]
-fn exit_if_file_missing(shared: &Shared, context: &StepContext, path: &str, code: i32) {
+async fn exit_if_file_missing(shared: &Shared, context: &StepContext, path: &str, code: i32) {
     let path = expand_with_vars(shared, path, context);
     if !std::path::Path::new(&path).exists() {
-        std::process::exit(code);
+        shared.request_exit(code);
+        std::future::pending::<()>().await;
     }
 }
 

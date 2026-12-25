@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared, ProjectionMeta,
     ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass,
-    SubagentOutcome, bounded_report, publish, redact_text, scoped_with_meta, session_message,
-    subagent,
+    SubagentOutcome, await_delivery, bounded_report, publish, redact_text, scoped_with_meta,
+    session_message, subagent,
 };
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
@@ -85,8 +85,13 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
                 resumable,
                 resume_instruction,
             },
+            nobody_awaits_outcome(request.active, request.status),
         )
         .await;
+}
+
+fn nobody_awaits_outcome(active: &ActiveContext, status: AssignmentOutcomeStatus) -> bool {
+    status == AssignmentOutcomeStatus::Cancelled && active.sender.cancellation.is_cancelled()
 }
 
 async fn terminal_report(
@@ -99,6 +104,7 @@ async fn terminal_report(
     let progress_snapshot = if status == AssignmentOutcomeStatus::Done {
         None
     } else {
+        await_delivery(&active.sender).await;
         crate::orchestration::recovery::compile_progress_snapshot(
             &active.config.store,
             &active.config.logical_session_id,
@@ -198,6 +204,7 @@ async fn persist_terminal(
             ledger_status,
             failure_class.map(SubagentFailureClass::as_str),
             Some(report),
+            nobody_awaits_outcome(active, status),
         )
         .await
     {

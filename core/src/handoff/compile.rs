@@ -46,14 +46,7 @@ pub async fn compile_handoff(
 fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
     let mut items = Vec::new();
     for entry in plan {
-        let status = entry.status.to_ascii_lowercase();
-        if matches!(
-            status.as_str(),
-            "completed" | "done" | "cancelled" | "canceled" | "snapshot"
-        ) {
-            continue;
-        }
-        if !items.contains(&entry.content) {
+        if !entry.is_finished() && !items.contains(&entry.content) {
             items.push(entry.content.clone());
         }
     }

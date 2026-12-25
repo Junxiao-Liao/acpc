@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use crate::capabilities::{SessionConfigChoice, SessionConfigOption, SessionConfigOptionKind};
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalPolicy {
     #[default]
@@ -157,6 +157,121 @@ pub fn match_requested_mode<'a>(
     }
     let policy = ApprovalPolicy::parse(trimmed)?;
     match_native_mode(policy, choices)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModeSelection {
+    pub native_mode: String,
+    pub mode_in_effect: String,
+}
+
+impl ModeSelection {
+    fn native(mode_id: &str) -> Self {
+        Self {
+            native_mode: mode_id.to_owned(),
+            mode_in_effect: mode_id.to_owned(),
+        }
+    }
+
+    fn client_policy(policy: ApprovalPolicy, native_mode: &str) -> Self {
+        Self {
+            native_mode: native_mode.to_owned(),
+            mode_in_effect: policy.as_str().to_owned(),
+        }
+    }
+}
+
+pub fn select_mode(
+    requested: &str,
+    current: Option<&str>,
+    choices: &[SessionConfigChoice],
+) -> Option<ModeSelection> {
+    let requested = requested.trim();
+    if let Some(exact) = choices
+        .iter()
+        .find(|choice| choice.value.eq_ignore_ascii_case(requested))
+    {
+        return Some(ModeSelection::native(&exact.value));
+    }
+    let Some(requested_policy) = ApprovalPolicy::parse(requested) else {
+        return match_requested_mode(requested, choices).map(ModeSelection::native);
+    };
+    let policy = if requested_policy == ApprovalPolicy::Auto
+        && match_native_mode(ApprovalPolicy::Auto, choices).is_none()
+    {
+        ApprovalPolicy::Manual
+    } else {
+        requested_policy
+    };
+    match_native_mode(policy, choices)
+        .map(ModeSelection::native)
+        .or_else(|| {
+            match_execution_mode(policy, choices)
+                .map(|native_mode| ModeSelection::client_policy(policy, native_mode))
+        })
+        .or_else(|| {
+            closest_mode(policy, current, choices).map(|(choice, fit)| {
+                if fit.leaves_decisions_to_client() {
+                    ModeSelection::client_policy(policy, &choice.value)
+                } else {
+                    ModeSelection::native(&choice.value)
+                }
+            })
+        })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum ModeFit {
+    WithinPolicy,
+    ReadOnly,
+    HarnessDefined,
+    Looser(ApprovalPolicy),
+    Planning,
+}
+
+impl ModeFit {
+    fn of(policy: ApprovalPolicy, choice: &SessionConfigChoice) -> Self {
+        if normalize_mode_id(&choice.value) == "plan" {
+            return Self::Planning;
+        }
+        if non_approval_native_mode(&choice.value) {
+            return Self::ReadOnly;
+        }
+        match mode_choice_policy(choice) {
+            Some(native) if native <= policy => Self::WithinPolicy,
+            Some(native) => Self::Looser(native),
+            None => Self::HarnessDefined,
+        }
+    }
+
+    fn leaves_decisions_to_client(self) -> bool {
+        matches!(
+            self,
+            Self::WithinPolicy | Self::ReadOnly | Self::HarnessDefined
+        )
+    }
+}
+
+fn closest_mode<'a>(
+    policy: ApprovalPolicy,
+    current: Option<&str>,
+    choices: &'a [SessionConfigChoice],
+) -> Option<(&'a SessionConfigChoice, ModeFit)> {
+    let rated = || {
+        choices
+            .iter()
+            .map(|choice| (choice, ModeFit::of(policy, choice)))
+    };
+    let active = rated().find(|(choice, _)| Some(choice.value.as_str()) == current);
+    active
+        .filter(|(_, fit)| fit.leaves_decisions_to_client())
+        .or_else(|| {
+            rated()
+                .filter(|(_, fit)| fit.leaves_decisions_to_client())
+                .min_by_key(|(_, fit)| *fit)
+        })
+        .or_else(|| active.filter(|(_, fit)| *fit == ModeFit::Planning))
+        .or_else(|| rated().min_by_key(|(_, fit)| *fit))
 }
 
 pub fn parse_v1_modes_option(modes: &Value) -> Option<SessionConfigOption> {

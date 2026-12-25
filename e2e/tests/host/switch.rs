@@ -278,6 +278,7 @@ async fn complete_gated_switch(
     assert_eq!(require(switched, 200), json!({"harness":"target"}));
     let compiled = next_event(feed).await?;
     let binding = next_event(feed).await?;
+    let mode = next_event(feed).await?;
     assert_eq!(
         compiled,
         json!({"seq":cursor+1,"logical_session_id":id,"kind":"handoff_compiled","from_harness":"fixture","to_harness":"target","summarized":false})
@@ -288,7 +289,12 @@ async fn complete_gated_switch(
     assert_eq!(binding["harness_id"], "target");
     assert_eq!(binding["native_session_id"], "target-native");
     assert_eq!(binding["cwd"].as_str().map(Path::new), Some(project));
-    assert_eq!(replay(client, id, cursor).await?, [compiled, binding]);
+    assert_eq!(mode["seq"], cursor + 3);
+    assert_eq!(
+        mode["update"],
+        json!({"sessionUpdate":"current_mode_update","currentModeId":"manual"})
+    );
+    assert_eq!(replay(client, id, cursor).await?, [compiled, binding, mode]);
     Ok(())
 }
 

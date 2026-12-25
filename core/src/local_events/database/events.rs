@@ -66,7 +66,7 @@ impl LocalEventStore {
             return;
         }
         let store = self.clone();
-        tokio::spawn(async move {
+        self.history_checkpoints.spawn(async move {
             loop {
                 let _ = store.advance_checkpoint(logical_session_id).await;
                 let rerun = {

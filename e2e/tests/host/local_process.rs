@@ -431,6 +431,14 @@ mod delegation {
         .await
         .context("cancelled worker survived until host shutdown")?;
         assert!(fs::read_to_string(cancelled)?.trim().parse::<u32>()? > 0);
+        let lead_prompts = parse_jsonl(&fs::read_to_string(world.path("lead.jsonl"))?)
+            .into_iter()
+            .filter(|row| row["kind"] == "prompt")
+            .count();
+        assert_eq!(
+            lead_prompts, 2,
+            "the lead was asked about a worker the user had already cancelled"
+        );
         stop(&world, host).await
     }
 

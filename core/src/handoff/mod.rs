@@ -5,6 +5,7 @@ mod summary;
 mod switch_session;
 pub(crate) mod workspace_git;
 
+pub(crate) use budget::keep_unfinished_first;
 pub use compile::{compile_handoff, format_handoff};
 
 pub struct HandoffSource<'a> {

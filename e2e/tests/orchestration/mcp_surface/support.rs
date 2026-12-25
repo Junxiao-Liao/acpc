@@ -9,6 +9,7 @@ pub use acpc_e2e::orchestration_support::validation::{
 };
 pub use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, simple_join_worker,
+    wait_until_workers_reported,
 };
 pub use acpc_protocol::orchestration::{
     AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, CancelSubagentStatus,

@@ -2,17 +2,17 @@ use std::path::Path;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, Step, VarExtraction,
+    ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, Step, VarExtraction, finish,
 };
 use acpc_e2e::orchestration_support::surface::{assert_mcp_surface, surface_request};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
-    simple_join_worker,
+    simple_join_worker, wait_until_workers_reported,
 };
 use serde_json::{Value, json};
 
 fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
-    vec![
+    let mut steps = vec![
         surface_request("initialize", "surface_initialize"),
         surface_request("tools/list", "surface_tools"),
         Step::McpCall(McpCallStep {
@@ -38,8 +38,10 @@ fn delegate_batch_steps(gate: &Path) -> Vec<Step> {
             path: gate.display().to_string(),
             content: "release".into(),
         },
-        Step::Finish { stop_reason: None },
-    ]
+    ];
+    steps.extend(wait_until_workers_reported(gate, &["alpha task"]));
+    steps.push(finish());
+    steps
 }
 
 fn join_prompt() -> PromptScript {

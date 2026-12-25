@@ -4,8 +4,8 @@ use super::{
     ApprovalOpening, CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError,
     Duration, FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage,
     Session, SteerOutcome, StreamExt, TurnOutcome, UNSUPPORTED_CLIENT_RPC, Value, Version,
-    cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc, parse_form,
-    redacted_delegation_params, reject_agent_request, t, timeout,
+    cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc,
+    own_session_update, parse_form, redacted_delegation_params, reject_agent_request, t, timeout,
 };
 
 use super::turn::{
@@ -359,14 +359,11 @@ impl Session {
         if method != "session/update" {
             return Ok(());
         }
-        if params.get("sessionId").and_then(Value::as_str) != Some(self.native_id.as_str()) {
-            return Ok(());
-        }
-        let Some(update) = params.get("update").filter(|value| value.is_object()) else {
+        let Some(update) = own_session_update(&params, &self.native_id) else {
             return Ok(());
         };
         (io.on_update)(update.clone()).await?;
-        self.controls.apply_session_update(update);
+        self.controls.apply_session_update(&update);
         if context.version != Version::V2 {
             return Ok(());
         }
@@ -374,9 +371,9 @@ impl Session {
             .get("sessionUpdate")
             .and_then(Value::as_str)
             .unwrap_or("");
-        record_failure_notice(runtime, update);
+        record_failure_notice(runtime, &update);
         if kind == "state_update" {
-            apply_state_update(runtime, update)?;
+            apply_state_update(runtime, &update)?;
         } else if is_prompt_evidence(kind) {
             runtime.prompt_evidence = true;
         }

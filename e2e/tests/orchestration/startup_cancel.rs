@@ -135,7 +135,7 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
         })
         .await
         .context("lead failed to request cancellation while startup was held")?;
-        let premature = timeout(Duration::from_millis(250), async {
+        let premature = timeout(Duration::from_millis(1500), async {
             while !returned.exists() {
                 sleep(Duration::from_millis(10)).await;
             }

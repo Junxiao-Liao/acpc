@@ -1,11 +1,10 @@
 use std::path::Path;
 
-use acpc_core::{HandoffPolicy, LocalEventStore};
+use acpc_core::{HandoffPolicy, LocalEventStore, LocalSettings, StorageSettings};
 use anyhow::anyhow;
 use rust_i18n::t;
 
-use crate::arguments::CliCommand;
-use crate::arguments::ConfigCommand;
+use crate::arguments::{CliCommand, ConfigCommand, HistoryLimitArguments};
 use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
@@ -63,6 +62,54 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
             write_stdout_line(t!(cli::CONFIG_DIRS_CLEARED))?;
             Ok(())
         }
+        ConfigCommand::Storage(limits) => run_history_limits(store, settings, limits).await,
+    }
+}
+
+const BYTES_PER_MIB: u64 = 1024 * 1024;
+
+async fn run_history_limits(
+    store: &LocalEventStore,
+    settings: LocalSettings,
+    limits: HistoryLimitArguments,
+) -> anyhow::Result<()> {
+    let current = settings.storage;
+    let requested = StorageSettings {
+        max_sessions: limits.max_sessions.unwrap_or(current.max_sessions),
+        max_session_age_days: limits.max_age_days.unwrap_or(current.max_session_age_days),
+        max_db_bytes: limits.max_db_mib.map_or(current.max_db_bytes, |mebibytes| {
+            mebibytes.saturating_mul(BYTES_PER_MIB)
+        }),
+    };
+    if requested != current {
+        store
+            .save_settings(&LocalSettings {
+                storage: requested.clone(),
+                ..settings
+            })
+            .await?;
+        write_stdout_line(t!(cli::CONFIG_STORAGE_UPDATED))?;
+    }
+    write_stdout_line(t!(
+        cli::CONFIG_STORAGE_MAX_SESSIONS,
+        limit = history_limit(requested.max_sessions)
+    ))?;
+    write_stdout_line(t!(
+        cli::CONFIG_STORAGE_MAX_AGE_DAYS,
+        limit = history_limit(requested.max_session_age_days)
+    ))?;
+    write_stdout_line(t!(
+        cli::CONFIG_STORAGE_MAX_DB_MIB,
+        limit = history_limit(requested.max_db_bytes.div_ceil(BYTES_PER_MIB))
+    ))?;
+    Ok(())
+}
+
+fn history_limit(value: u64) -> String {
+    if value == 0 {
+        t!(cli::CONFIG_STORAGE_NO_LIMIT).into_owned()
+    } else {
+        value.to_string()
     }
 }
 

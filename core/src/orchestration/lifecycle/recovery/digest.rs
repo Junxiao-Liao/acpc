@@ -219,6 +219,27 @@ impl TraceDigest {
             || !self.notices.is_empty()
     }
 
+    fn merge_tool_update(&mut self, update: &Value) {
+        let field = |names: &[&str]| {
+            names
+                .iter()
+                .find_map(|name| update.get(*name).and_then(Value::as_str))
+                .filter(|text| !text.trim().is_empty())
+        };
+        let title = field(&["title", "name"]);
+        let id = field(&["toolCallId", "id"]).or(title).unwrap_or("tool");
+        if !self.tool_calls.contains_key(id) {
+            self.tool_order.push(id.to_owned());
+        }
+        let tool = self.tool_calls.entry(id.to_owned()).or_default();
+        if let Some(title) = title {
+            title.clone_into(&mut tool.title);
+        }
+        if let Some(status) = field(&["status"]) {
+            status.clone_into(&mut tool.status);
+        }
+    }
+
     fn latest_assistant(&self) -> Option<&str> {
         self.assistant_order.iter().rev().find_map(|id| {
             self.assistant_messages
@@ -232,6 +253,15 @@ impl TraceDigest {
 struct ToolTrace {
     title: String,
     status: String,
+}
+
+impl Default for ToolTrace {
+    fn default() -> Self {
+        Self {
+            title: "tool".to_owned(),
+            status: "running".to_owned(),
+        }
+    }
 }
 
 fn collect_child_trace(events: &[Event], handle: &str) -> TraceDigest {
@@ -289,32 +319,7 @@ fn collect_child_trace(events: &[Event], handle: &str) -> TraceDigest {
                 }
             }
             "tool_call" | "tool_call_update" => {
-                let title = update
-                    .get("title")
-                    .or_else(|| update.get("name"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("tool")
-                    .to_owned();
-                let id = update
-                    .get("toolCallId")
-                    .or_else(|| update.get("id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or(title.as_str())
-                    .to_owned();
-                if !digest.tool_calls.contains_key(&id) {
-                    digest.tool_order.push(id.clone());
-                }
-                let status = update
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("running")
-                    .to_owned();
-                let entry = digest.tool_calls.entry(id).or_insert_with(|| ToolTrace {
-                    title: title.clone(),
-                    status: status.clone(),
-                });
-                entry.title = title;
-                entry.status = status;
+                digest.merge_tool_update(update);
                 collect_locations(update, &mut digest.locations, 0);
             }
             "notice" | "session_notice" => {

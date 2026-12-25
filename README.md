@@ -96,7 +96,7 @@ The workers pane is visible in multi-tier orchestration and hidden in solo mode.
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
 | `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults, including `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
-| `acpc config <handoff\|add-dir\|clear-dirs>` | Configure mid-session handoff summarization and extra workspace directories |
+| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
@@ -116,11 +116,13 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 
 Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one and shows the harness's own name for it; `-p/--prompt` runs always ask for Manual and print a warning when this happens. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
 
 ## Local history retention
 
-While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the newest 200, sessions created more than 90 days ago, and then the oldest sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
+While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the 200 most recently used, sessions not used for more than 90 days, and then the least recently used sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
+
+`acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` change them for the terminal and desktop apps that share the data directory. A limit of `0` switches that rule off, so setting all three to `0` keeps all history. New limits apply from the next daily check.
 
 ## Diagnostics
 
@@ -148,7 +150,7 @@ npm --prefix web run lint
 npm --prefix desktop run lint
 ```
 
-`e2e/src/` holds the shared harness, process, PTY and host support. `e2e/tests/` has one test target per feature (`disk`, `host`, `hosted`, `orchestration`, `session`, `tui`) and `code_rules`, which enforces architecture boundaries, disk safety, locale keys, and file size and layout limits. CI runs the whole Rust suite on Linux, macOS, and Windows. Web and desktop linting combines Biome with `tsc --noEmit`; their Playwright checks live in `web/checks/` and `desktop/checks/`.
+`e2e/src/` holds the shared harness, process, PTY and host support. `e2e/tests/` has one test target per feature (`disk`, `host`, `hosted`, `orchestration`, `session`, `tui`) and `code_rules`, which enforces architecture boundaries, disk safety, locale keys, file size and layout limits, and that no web or desktop module is left unused. CI runs the whole Rust suite on Linux, macOS, and Windows. Web and desktop linting combines Biome with `tsc --noEmit`; their Playwright checks live in `web/checks/` and `desktop/checks/`.
 
 Checks against real harnesses are ignored by default. To check parallel workers, native resume, and remembered model effort with `lh`, point `ACPC_LH_BIN` at an absolute path to a local build or release:
 

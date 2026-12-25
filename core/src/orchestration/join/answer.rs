@@ -28,12 +28,30 @@ pub(crate) struct AnswerCollection<'a> {
     pub meta: &'a ProjectionMeta,
     pub secrets: Vec<String>,
     pub fallback_enabled: bool,
-    pub require_non_empty: bool,
     pub review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
     pub steering: Option<&'a mut PromptSteering>,
 }
 
-pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Result<String> {
+pub(crate) struct Answer {
+    pub text: String,
+    failure_context: Option<String>,
+}
+
+impl Answer {
+    pub(crate) fn into_non_empty_text(self) -> anyhow::Result<String> {
+        if !self.text.trim().is_empty() {
+            return Ok(self.text);
+        }
+        match self.failure_context {
+            Some(context) => {
+                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
+            }
+            None => anyhow::bail!("orchestration answer was empty"),
+        }
+    }
+}
+
+pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Result<Answer> {
     let AnswerCollection {
         session,
         prompt,
@@ -42,7 +60,6 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         meta,
         secrets,
         fallback_enabled,
-        require_non_empty,
         review_router,
         steering,
     } = request;
@@ -120,7 +137,6 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         live_filter,
         collector,
         secrets: &secrets,
-        require_non_empty,
     })
     .await
 }
@@ -358,10 +374,9 @@ struct AnswerFinish<'a> {
     live_filter: std::sync::Arc<std::sync::Mutex<FallbackStreamFilter>>,
     collector: std::sync::Arc<std::sync::Mutex<AnswerCollector>>,
     secrets: &'a [String],
-    require_non_empty: bool,
 }
 
-async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<String> {
+async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
     let AnswerFinish {
         sender,
         scope,
@@ -370,7 +385,6 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<String> {
         live_filter,
         collector,
         secrets,
-        require_non_empty,
     } = request;
     if stream_filtered {
         let flushed = {
@@ -393,14 +407,8 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<String> {
         .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
     let collected = std::mem::take(&mut *guard);
     let failure_context = collected.failure_context();
-    let answer = redact_text(&collected.into_text(), secrets);
-    if require_non_empty && answer.trim().is_empty() {
-        match failure_context {
-            Some(context) => {
-                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
-            }
-            None => anyhow::bail!("orchestration answer was empty"),
-        }
-    }
-    Ok(answer)
+    Ok(Answer {
+        text: redact_text(&collected.into_text(), secrets),
+        failure_context,
+    })
 }

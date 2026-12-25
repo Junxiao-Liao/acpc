@@ -10,6 +10,7 @@ pub(crate) mod usage_update;
 pub(crate) mod worker_names;
 
 pub(crate) use events::{
-    OrchestrationUpdate, ProjectionMessage, ProjectionMeta, ProjectionSender, expand_message,
-    publish, publish_active, publish_usage, scoped, scoped_with_meta, session_message, subagent,
+    OrchestrationUpdate, ProjectionMessage, ProjectionMeta, ProjectionSender, await_delivery,
+    expand_message, publish, publish_active, publish_usage, scoped, scoped_with_meta,
+    session_message, subagent,
 };

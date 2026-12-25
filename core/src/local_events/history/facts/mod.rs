@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::diagnostics::redact_secrets;
 
 const RECENT_LIMIT: usize = 6;
+const ACTIVE_PLAN_LIMIT: usize = 12;
 const DECISION_LIMIT: usize = 8;
 const TOUCHED_FILE_LIMIT: usize = 32;
 const OPEN_ERROR_LIMIT: usize = 10;

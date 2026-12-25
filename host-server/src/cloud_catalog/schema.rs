@@ -220,6 +220,7 @@ const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
     from_version: 0,
     ddl: FRESH_DDL,
     legacy_columns: LEGACY_COLUMNS,
+    backfills: &[],
 };
 
 const V2_LEGACY_COLUMNS: &[LegacyColumn] = &[
@@ -249,6 +250,7 @@ const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
     from_version: 1,
     ddl: &[],
     legacy_columns: V2_LEGACY_COLUMNS,
+    backfills: &[],
 };
 
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {

@@ -1,0 +1,237 @@
+use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
+use acpc_e2e::db_fixtures as db;
+use acpc_e2e::fake_acp_spec::{
+    AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
+    Scenario, Step, finish, text,
+};
+use acpc_e2e::orchestration_support::read_jsonl;
+use acpc_e2e::process::CliSession;
+
+fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
+    values
+        .iter()
+        .map(|value| FakeOptionSpec {
+            value: (*value).into(),
+            name: (*value).into(),
+            description: None,
+            group: None,
+        })
+        .collect()
+}
+
+fn answer_script(steps: Vec<Step>) -> PromptScript {
+    PromptScript {
+        expect_text: None,
+        ack: None,
+        steps,
+    }
+}
+
+fn recorded_scenario(world: &AcpcWorld, id: &str) -> Scenario {
+    let mut scenario = standard_scenario(world, FakeVersion::V2);
+    scenario.session_id = format!("{id}-native");
+    scenario.records_file = Some(world.path(&format!("{id}.jsonl")).display().to_string());
+    scenario.record_config_options = true;
+    scenario.prompt_at_most_once = false;
+    scenario.repeat_last_prompt = true;
+    scenario.prompts = vec![answer_script(vec![text("fixture answer"), finish()])];
+    scenario
+}
+
+fn selected_values(world: &AcpcWorld, id: &str, option: &str) -> Vec<String> {
+    read_jsonl(&world.path(&format!("{id}.jsonl")))
+        .iter()
+        .filter(|row| row["kind"] == "set_config" && row["config"] == option)
+        .filter_map(|row| row["value"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn plain_session(world: &AcpcWorld, extra: &[&str]) -> anyhow::Result<CliSession> {
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .arg("--plain")
+        .args(extra);
+    CliSession::spawn_command(command)
+}
+
+#[tokio::test]
+async fn saved_lead_model_applies_only_to_the_lead_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for (id, model) in [("alpha", "alpha-model"), ("beta", "beta-model")] {
+        let mut scenario = recorded_scenario(&world, id);
+        scenario.controls.models = [model, "shared-model"]
+            .into_iter()
+            .map(|id| FakeModelSpec {
+                id: id.into(),
+                name: id.into(),
+                description: None,
+            })
+            .collect();
+        scenario.controls.current_model = "shared-model".into();
+        scenario.attach = Some(AttachScript {
+            steps: vec![
+                Step::State {
+                    state: "idle".into(),
+                    stop_reason: None,
+                },
+                finish(),
+            ],
+            ..AttachScript::default()
+        });
+        world.seed_fake_harness_as(id, &scenario, id == "alpha");
+    }
+    let saved = world
+        .run(
+            &[
+                "fusion",
+                "set",
+                "--mode",
+                "1",
+                "--lead",
+                "alpha",
+                "--lead-model",
+                "alpha-model",
+            ],
+            15,
+        )
+        .await;
+    assert!(saved.success(), "fusion set failed: {}", saved.stderr);
+
+    let beta = world.prompt("beta", "answer").await;
+    assert!(
+        beta.success(),
+        "beta launch failed: {}\n{}",
+        beta.stderr,
+        world.fixture_diagnostics()
+    );
+    let session = beta.session_id().expect("beta session id");
+    let resumed = world
+        .run_in(
+            &["--resume", &session, "--prompt", "answer again"],
+            &world.workspace,
+            15,
+        )
+        .await;
+    assert!(resumed.success(), "beta resume failed: {}", resumed.stderr);
+    assert_eq!(
+        selected_values(&world, "beta", "model"),
+        Vec::<String>::new(),
+        "the lead harness model was sent to another harness"
+    );
+    let bound = world.replay_events(&session, None).await;
+    assert!(
+        bound
+            .iter()
+            .filter(|event| event["kind"] == "harness_bound")
+            .all(|event| event["model_id"] == "shared-model"),
+        "{bound:?}"
+    );
+
+    let alpha = world.prompt("alpha", "answer").await;
+    assert!(alpha.success(), "alpha launch failed: {}", alpha.stderr);
+    assert_eq!(selected_values(&world, "alpha", "model"), ["alpha-model"]);
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_switch_keeps_the_saved_approval_mode() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for (id, default) in [("source", true), ("target", false)] {
+        let mut scenario = recorded_scenario(&world, id);
+        let edit = answer_script(vec![
+            Step::Permission(PermissionStep {
+                id: "permission".into(),
+                title: "Update notes".into(),
+                command: Some("update-notes write".into()),
+                expect_outcome: Some("selected".into()),
+                expect_option_id: Some("once".into()),
+                ..PermissionStep::default()
+            }),
+            text(format!("{id} finished")),
+            finish(),
+        ]);
+        let handoff = (!default).then(|| answer_script(vec![finish()]));
+        scenario.prompts = handoff.into_iter().chain([edit]).collect();
+        scenario.controls.modes = options(&["build", "plan"]);
+        scenario.controls.current_mode = "build".into();
+        world.seed_fake_harness_as(id, &scenario, default);
+    }
+    let store = db::open_store(&world.data_dir).await?;
+    let mut settings = store.load_settings().await?;
+    settings.approval_mode = "bypass".into();
+    store.save_settings(&settings).await?;
+    drop(store);
+
+    let mut session = plain_session(&world, &["--harness", "source"])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    session.send_line("first").await?;
+    session.wait_stdout("source finished", 1, 10).await?;
+    session.send_line("/switch target").await?;
+    session.wait_stderr("Harness: target", 1, 10).await?;
+    session.send_line("second").await?;
+    session.wait_stdout("target finished", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert!(
+        !outcome.stderr.contains("/approve"),
+        "a bypassed request was shown for approval: {}",
+        outcome.stderr
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_effort_steps_from_an_unknown_level_to_the_first() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = recorded_scenario(&world, "fixture");
+    scenario.controls.effort_options = options(&["low", "medium", "high"]);
+    scenario.controls.current_effort = "unreported".into();
+    world.seed_fake_harness("fixture", &scenario);
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    for (count, level) in ["low", "medium", "high", "high"].into_iter().enumerate() {
+        session.send_line("/effort").await?;
+        session.wait_stderr("Effort: ", count + 1, 10).await?;
+        assert!(
+            session
+                .stderr_so_far()
+                .trim_end()
+                .ends_with(&format!("Effort: {level}")),
+            "{}",
+            session.stderr_so_far()
+        );
+    }
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        selected_values(&world, "fixture", "effort"),
+        ["low", "medium", "high", "high"]
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("fixture", &recorded_scenario(&world, "fixture"));
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full")?;
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--prompt", "answer"])
+        .stdin(std::process::Stdio::null())
+        .stdout(full)
+        .stderr(std::process::Stdio::piped());
+    let outcome = run_capture(&mut command, 15).await;
+    assert!(
+        !outcome.success() && outcome.stderr.contains("No space left on device"),
+        "a lost answer was reported as success: {}",
+        outcome.stderr
+    );
+    Ok(())
+}

@@ -1,5 +1,7 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
-pub use acpc_e2e::fake_acp_spec::{FakeModelSpec, PermissionStep, PromptScript, Scenario, Step};
+pub use acpc_e2e::fake_acp_spec::{
+    FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step,
+};
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen};
 pub use acpc_e2e::{resolve_acpc_bin, resolve_fake_acp_bin};

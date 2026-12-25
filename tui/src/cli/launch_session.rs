@@ -67,6 +67,7 @@ async fn resume(
     )
     .await?;
     let preferences = LeadPreferences {
+        registry: input.registry,
         store: input.store,
         harness,
         harness_id: &binding.harness_id,
@@ -165,6 +166,7 @@ impl<'a> NewSessionTarget<'a> {
 
     fn preferences(&self, input: &LaunchInput<'a>) -> LeadPreferences<'a> {
         LeadPreferences {
+            registry: input.registry,
             store: input.store,
             harness: self.harness,
             harness_id: self.harness_id,
@@ -236,6 +238,7 @@ async fn open_lead_connection(
 }
 
 struct LeadPreferences<'a> {
+    registry: &'a Registry,
     store: &'a LocalEventStore,
     harness: &'a Harness,
     harness_id: &'a str,
@@ -296,7 +299,7 @@ impl LeadPreferences<'_> {
             self.model_id,
             settings
                 .as_ref()
-                .and_then(|settings| settings.lead_model.as_deref()),
+                .and_then(|settings| settings.lead_model_for(self.harness_id, self.registry)),
         )
         .await;
         let requested_model = resolution.model_id;

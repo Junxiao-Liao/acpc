@@ -44,6 +44,7 @@ pub fn batch_tasks() -> Value {
 
 pub fn stress_lead(world: &AcpcWorld) -> Scenario {
     let (mut lead, _, _) = orchestration_scenario(world, "lead", FakeVersion::V2, true);
+    offer_native_auto_mode(&mut lead);
     let extract = (0..8)
         .map(|index| VarExtraction {
             pointer: format!("/delegated/{index}/handle"),

@@ -2,6 +2,7 @@ use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
 };
 use acpc_core::{LocalEventStore, Session};
+use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::events::Event;
 use serde_json::Value;
 use uuid::Uuid;
@@ -37,7 +38,7 @@ pub(crate) async fn prompt(
     announce_posture(&posture);
     let broker = acpc_core::approvals::DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(posture);
-    session.set_mode("manual").await?;
+    enter_manual_mode(session).await?;
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
     let mut terminal_text = TerminalText::default();
@@ -239,6 +240,14 @@ pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) 
     if posture.allow_all {
         write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
     }
+}
+
+pub(crate) async fn enter_manual_mode(session: &mut Session) -> anyhow::Result<()> {
+    let mode = session.set_mode(ApprovalPolicy::Manual.as_str()).await?;
+    if session.controls().classify_mode(&mode) != ApprovalPolicy::Manual {
+        write_stderr_line(t!(cli::POSTURE_MODE_NOT_ENFORCED, mode = mode));
+    }
+    Ok(())
 }
 
 fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {

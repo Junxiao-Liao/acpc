@@ -1,7 +1,7 @@
 pub use acpc_core::LocalEventStore;
 pub use acpc_e2e::orchestration_support::{
-    assert_logs_clean, orchestration_capability_scenario, orchestration_scenario, read_jsonl,
-    role_paths,
+    assert_logs_clean, offer_native_auto_mode, orchestration_capability_scenario,
+    orchestration_scenario, read_jsonl, role_paths,
 };
 pub use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed, run_capture},

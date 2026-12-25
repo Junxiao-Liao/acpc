@@ -40,6 +40,15 @@ pub struct HandoffPlanEntry {
     pub content: String,
 }
 
+impl HandoffPlanEntry {
+    pub fn is_finished(&self) -> bool {
+        matches!(
+            self.status.to_ascii_lowercase().as_str(),
+            "completed" | "done" | "cancelled" | "canceled" | "snapshot"
+        )
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HandoffVerification {
     pub tool: String,

@@ -43,7 +43,7 @@ pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
         "session/load" | "session/resume" => handle_attach(shared, id, &params, &method),
         "session/prompt" => handle_prompt(shared, id, &params),
         "session/cancel" => handle_cancel(shared, id.as_ref(), &params),
-        "session/steer" => handle_steer(shared, id, &params).await,
+        "session/steer" => handle_steer(shared, id, &params),
         "session/set_model" => handle_set_model(shared, id, &params),
         "session/set_config_option" => handle_set_config_option(shared, id, &params),
         "session/set_mode" => handle_set_mode(shared, id, &params),

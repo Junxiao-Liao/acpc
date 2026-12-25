@@ -265,6 +265,16 @@ impl LocalSettings {
             .or_else(|| registry.harnesses.keys().next().map(String::as_str))
     }
 
+    pub fn lead_model_for(&self, harness_id: &str, registry: &Registry) -> Option<&str> {
+        let lead = self
+            .lead_harness
+            .as_deref()
+            .or_else(|| self.effective_lead(registry));
+        self.lead_model
+            .as_deref()
+            .filter(|_| lead == Some(harness_id))
+    }
+
     pub fn active_orchestration(&self) -> Option<ActiveOrchestration> {
         if !self.allow_automated_workers {
             return None;

@@ -93,7 +93,12 @@ impl ControlShared {
         self.state_changed.notify_waiters();
     }
 
-    pub(crate) async fn finish_assignment(&self, handle: &str, outcome: SubagentOutcome) {
+    pub(crate) async fn finish_assignment(
+        &self,
+        handle: &str,
+        outcome: SubagentOutcome,
+        outcome_consumed: bool,
+    ) {
         let mut state = self.state.lock().await;
         if let Some(entry) = state.assignments.get_mut(handle)
             && entry.outcome.is_none()
@@ -111,6 +116,7 @@ impl ControlShared {
                 }
             };
             entry.outcome = Some(outcome);
+            entry.outcome_consumed = outcome_consumed;
         }
         drop(state);
         self.notify_changed();

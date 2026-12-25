@@ -1,5 +1,6 @@
 use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -22,6 +23,19 @@ pub(crate) enum ProjectionMessage {
         session_id: String,
         patch: UsagePatch,
     },
+    Checkpoint(oneshot::Sender<()>),
+}
+
+pub(crate) async fn await_delivery(sink: &ProjectionSender) {
+    let (reached, delivered) = oneshot::channel();
+    if sink
+        .tx
+        .send(ProjectionMessage::Checkpoint(reached))
+        .await
+        .is_ok()
+    {
+        let _ = delivered.await;
+    }
 }
 
 pub(crate) async fn publish(
@@ -66,6 +80,10 @@ pub(crate) fn expand_message(
     usage: &mut UsageRollup,
 ) -> Vec<OrchestrationUpdate> {
     match message {
+        ProjectionMessage::Checkpoint(reached) => {
+            let _ = reached.send(());
+            Vec::new()
+        }
         ProjectionMessage::Usage { session_id, patch } => usage.apply(&session_id, patch),
         ProjectionMessage::Update(update) => {
             let mut changes = if update.update.get("sessionUpdate").and_then(Value::as_str)

@@ -1,6 +1,6 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 4;
+pub(crate) const SCHEMA_VERSION: i64 = 5;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -351,12 +351,14 @@ const MIGRATE_V0_TO_V1: MigrationStep = MigrationStep {
     from_version: 0,
     ddl: FRESH_DDL,
     legacy_columns: LEGACY_COLUMNS,
+    backfills: &[],
 };
 
 const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
     from_version: 1,
     ddl: V2_DDL,
     legacy_columns: V2_LEGACY_COLUMNS,
+    backfills: &[],
 };
 
 const V3_LEGACY_COLUMNS: &[LegacyColumn] = &[
@@ -386,6 +388,7 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
     from_version: 2,
     ddl: &[],
     legacy_columns: V3_LEGACY_COLUMNS,
+    backfills: &[],
 };
 
 const V4_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
@@ -398,6 +401,29 @@ const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
     from_version: 3,
     ddl: &[],
     legacy_columns: V4_LEGACY_COLUMNS,
+    backfills: &[],
+};
+
+const V5_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
+    table: "sessions",
+    column: "last_activity_ms",
+    alteration: "ALTER TABLE sessions ADD COLUMN last_activity_ms INTEGER NOT NULL DEFAULT 0",
+}];
+
+const V5_BACKFILLS: &[&str] = &["UPDATE sessions SET last_activity_ms = COALESCE(
+    (
+        SELECT MAX(updated_at_ms) FROM session_history_checkpoints
+        WHERE session_history_checkpoints.logical_session_id = sessions.logical_session_id
+            AND updated_at_ms > sessions.created_at_ms
+    ),
+    created_at_ms
+)"];
+
+const MIGRATE_V4_TO_V5: MigrationStep = MigrationStep {
+    from_version: 4,
+    ddl: &[],
+    legacy_columns: V5_LEGACY_COLUMNS,
+    backfills: V5_BACKFILLS,
 };
 
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
@@ -408,5 +434,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V1_TO_V2,
         MIGRATE_V2_TO_V3,
         MIGRATE_V3_TO_V4,
+        MIGRATE_V4_TO_V5,
     ],
 };
