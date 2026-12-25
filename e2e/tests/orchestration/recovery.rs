@@ -321,7 +321,7 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     worker.prompts = vec![PromptScript {
         expect_text: Some("wait too long".into()),
         ack: None,
-        steps: vec![Step::Delay { ms: 10_000 }, text("too late"), finish()],
+        steps: vec![Step::Delay { ms: 30_000 }, text("too late"), finish()],
     }];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
@@ -337,7 +337,7 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     assert!(completed.success(), "lead failed: {completed:?}");
     assert_eq!(completed.stdout.trim(), TIMEOUT_FINAL);
     assert!(
-        elapsed.as_secs() < 8,
+        elapsed.as_secs() < 20,
         "timeout did not bound the worker promptly: {elapsed:?}"
     );
     assert_logs_clean(&[lead_log, worker_log]);

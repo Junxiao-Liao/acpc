@@ -8,12 +8,23 @@ use crate::candidates::support::{
     save_limits, script,
 };
 
-fn slow_answer() -> PromptScript {
-    script(vec![Step::Delay { ms: 4_600 }, text("answered"), finish()])
+fn answer_after(delay_ms: u64, reported: String) -> PromptScript {
+    script(vec![
+        Step::Delay { ms: delay_ms },
+        text("answered"),
+        Step::WriteFile {
+            path: reported,
+            content: "reported".into(),
+        },
+        finish(),
+    ])
 }
 
-fn quick_answer() -> PromptScript {
-    script(vec![text("answered"), finish()])
+fn reported_file(world: &AcpcWorld, label: &str) -> String {
+    world
+        .path(&format!("{label}-reported"))
+        .display()
+        .to_string()
 }
 
 async fn finished_work(
@@ -34,15 +45,17 @@ async fn finished_work(
     Ok(outcomes)
 }
 
-fn lead_waits_for_all(tasks: &Value) -> Vec<PromptScript> {
-    vec![
-        script(vec![
-            delegate(json!({ "tasks": tasks }), "delegated"),
-            Step::Delay { ms: 7_000 },
-            finish(),
-        ]),
-        join_and_finish(),
-    ]
+fn lead_waits_for_all(world: &AcpcWorld, tasks: &Value) -> Vec<PromptScript> {
+    let labels = tasks.as_array().into_iter().flatten();
+    let reports = labels.map(|task| Step::WaitFile {
+        path: reported_file(world, task["label"].as_str().unwrap_or_default()),
+        timeout_ms: Some(20_000),
+    });
+    let steps = std::iter::once(delegate(json!({ "tasks": tasks }), "delegated"))
+        .chain(reports)
+        .chain([Step::Delay { ms: 1_500 }, finish()])
+        .collect();
+    vec![script(steps), join_and_finish()]
 }
 
 #[tokio::test]
@@ -50,15 +63,24 @@ async fn waiting_in_the_queue_does_not_use_up_the_time_limit() -> anyhow::Result
     let world = AcpcWorld::new();
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
-    lead.prompts = lead_waits_for_all(&json!([
-        {"label":"alpha","task":"alpha task"},
-        {"label":"beta","task":"beta task","timeout_secs":4},
-    ]));
+    lead.prompts = lead_waits_for_all(
+        &world,
+        &json!([
+            {"label":"alpha","task":"alpha task"},
+            {"label":"beta","task":"beta task","timeout_secs":4},
+        ]),
+    );
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts_by_task = [
-        ("alpha task".to_owned(), vec![slow_answer()]),
-        ("beta task".to_owned(), vec![quick_answer()]),
+        (
+            "alpha task".to_owned(),
+            vec![answer_after(4_600, reported_file(&world, "alpha"))],
+        ),
+        (
+            "beta task".to_owned(),
+            vec![answer_after(0, reported_file(&world, "beta"))],
+        ),
     ]
     .into();
     world.seed_fake_harness_as("lead", &lead, true);
@@ -83,32 +105,41 @@ async fn a_middle_agent_is_not_timed_while_all_its_workers_are_queued() -> anyho
     let world = AcpcWorld::new();
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
-    lead.prompts = lead_waits_for_all(&json!([
-        {"label":"first","task":"first part"},
-        {"label":"second","task":"second part","timeout_secs":4},
-    ]));
+    lead.prompts = lead_waits_for_all(
+        &world,
+        &json!([
+            {"label":"first","task":"first part"},
+            {"label":"second","task":"second part","timeout_secs":4},
+        ]),
+    );
     let (mut middle, middle_log, _) =
         orchestration_scenario(&world, "middle", FakeVersion::V1, true);
-    let part = |task: &str, delay_ms: u64| {
+    let part = |label: &str, task: &str, delay_ms: u64| {
         vec![
             script(vec![
                 Step::Delay { ms: delay_ms },
                 delegate(json!({"label":"worker","task":task}), "delegated"),
                 finish(),
             ]),
-            quick_answer(),
+            answer_after(0, reported_file(&world, label)),
         ]
     };
     middle.prompts_by_task = [
-        ("first part".to_owned(), part("slow task", 0)),
-        ("second part".to_owned(), part("quick task", 500)),
+        ("first part".to_owned(), part("first", "slow task", 0)),
+        ("second part".to_owned(), part("second", "quick task", 500)),
     ]
     .into();
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts_by_task = [
-        ("slow task".to_owned(), vec![slow_answer()]),
-        ("quick task".to_owned(), vec![quick_answer()]),
+        (
+            "slow task".to_owned(),
+            vec![answer_after(4_600, reported_file(&world, "slow"))],
+        ),
+        (
+            "quick task".to_owned(),
+            vec![answer_after(0, reported_file(&world, "quick"))],
+        ),
     ]
     .into();
     world.seed_fake_harness_as("lead", &lead, true);
