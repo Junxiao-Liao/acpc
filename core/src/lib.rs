@@ -53,10 +53,10 @@ pub use model_effort::{
 pub use native_connection::NativeConnection;
 pub use peer::Peer;
 pub use registry::{
-    ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE_RANK, DelegationPolicy,
-    FusionProfile, HandoffPolicy, Harness, HarnessDefaults, LocalSettings, MAX_INTELLIGENCE_RANK,
-    Registry, StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir,
-    validate_harness_id, validate_profile_name,
+    ActiveOrchestration, ConcurrencyLimit, DEFAULT_INTELLIGENCE, DelegationPolicy, FusionProfile,
+    HandoffPolicy, Harness, HarnessDefaults, LocalSettings, MAX_INTELLIGENCE, Registry,
+    StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir, validate_harness_id,
+    validate_profile_name,
 };
 pub use session::Session;
 pub use session_recovery::{

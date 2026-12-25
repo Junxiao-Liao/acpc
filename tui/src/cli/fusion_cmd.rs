@@ -164,10 +164,9 @@ async fn chosen_candidates(
         (Some(None), _) => TierCandidate::new(harness_id),
         (Some(model_id), _) => remembered_candidate(store, tier, harness_id, model_id).await,
     };
-    let intelligence_rank =
-        unchanged.map_or(candidate.intelligence_rank, |sole| sole.intelligence_rank);
+    let intelligence = unchanged.map_or(candidate.intelligence, |sole| sole.intelligence);
     Ok(vec![TierCandidate {
-        intelligence_rank,
+        intelligence,
         ..candidate
     }])
 }

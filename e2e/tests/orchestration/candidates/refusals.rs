@@ -8,7 +8,7 @@ use acpc_e2e::orchestration_support::{
 use serde_json::json;
 
 use super::support::{
-    OTHER, RANKED_LIST, SMALL, candidate, delegate, join_and_finish, ranked_workers,
+    OFFERED_LIST, OTHER, SMALL, candidate, delegate, join_and_finish, offered_workers,
     refused_delegate, row, run_lead, save_candidates, script, seed_answering_workers, started,
     started_assignments,
 };
@@ -38,7 +38,7 @@ async fn one_unknown_candidate_keeps_the_whole_batch_from_starting() -> anyhow::
     ])];
     world.seed_fake_harness_as("lead", &lead, true);
     seed_answering_workers(&world, &world.path("gate"));
-    save_candidates(&world, Vec::new(), ranked_workers()).await?;
+    save_candidates(&world, Vec::new(), offered_workers()).await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
     assert_eq!(completed.stdout, "nothing ran");
@@ -46,11 +46,11 @@ async fn one_unknown_candidate_keeps_the_whole_batch_from_starting() -> anyhow::
     let rows = read_jsonl(&lead_records);
     let unknown = row(&rows, "unknown")["text"].as_str().unwrap_or_default();
     assert!(
-        unknown.contains("\"worker/huge\" is not an agent") && unknown.contains(RANKED_LIST),
+        unknown.contains("\"worker/huge\" is not an agent") && unknown.contains(OFFERED_LIST),
         "{unknown}"
     );
     let missing = row(&rows, "missing")["text"].as_str().unwrap_or_default();
-    assert!(missing.contains(RANKED_LIST), "{missing}");
+    assert!(missing.contains(OFFERED_LIST), "{missing}");
     assert!(started_assignments(&world).await?.is_empty());
     for role in ["worker", "other"] {
         assert!(!role_paths(&world, role).2.exists(), "{role} was launched");

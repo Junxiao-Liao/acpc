@@ -8,8 +8,8 @@ use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario,
 use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 
-const FIRST_LIST: &str = "- alpha (rank 9)\n- beta (rank 4)";
-const SECOND_LIST: &str = "- gamma (rank 6)\n- beta (rank 4)";
+const FIRST_LIST: &str = "- alpha (intelligence 9)\n- beta (intelligence 4)";
+const SECOND_LIST: &str = "- gamma (intelligence 6)\n- beta (intelligence 4)";
 
 fn delegate(arguments: Value, record_as: &str, expect_error: bool) -> Step {
     Step::McpCall(McpCallStep {
@@ -96,8 +96,9 @@ async fn a_running_lead_learns_which_agents_it_can_choose_now() -> anyhow::Resul
         world.seed_fake_harness_as(role, &worker, false);
     }
     let (host, client, _) = launch_host(&world, true).await?;
-    let ranked = |name: &str, rank: u8| json!({"harness_id": name, "intelligence_rank": rank});
-    save_workers(&client, json!([ranked("alpha", 9)])).await?;
+    let with_intelligence =
+        |name: &str, intelligence: u8| json!({"harness_id": name, "intelligence": intelligence});
+    save_workers(&client, json!([with_intelligence("alpha", 9)])).await?;
     let created = client
         .create_session(json!({"harness":"lead","workspace":"project"}))
         .await?;
@@ -105,12 +106,15 @@ async fn a_running_lead_learns_which_agents_it_can_choose_now() -> anyhow::Resul
     let session = created.body["id"].as_str().expect("session id").to_owned();
     let mut stream = client.stream_sse(&session).await?;
     for (text, workers) in [
-        ("first task", json!([ranked("alpha", 9)])),
+        ("first task", json!([with_intelligence("alpha", 9)])),
         (
             "second task",
-            json!([ranked("beta", 4), ranked("alpha", 9)]),
+            json!([with_intelligence("beta", 4), with_intelligence("alpha", 9)]),
         ),
-        ("third task", json!([ranked("beta", 4), ranked("gamma", 6)])),
+        (
+            "third task",
+            json!([with_intelligence("beta", 4), with_intelligence("gamma", 6)]),
+        ),
     ] {
         save_workers(&client, workers).await?;
         let submitted = client.submit_prompt(&session, text).await?;

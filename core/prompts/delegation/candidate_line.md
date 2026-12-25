@@ -1,1 +1,1 @@
-- {{name}} (rank {{rank}})
+- {{name}} (intelligence {{intelligence}})

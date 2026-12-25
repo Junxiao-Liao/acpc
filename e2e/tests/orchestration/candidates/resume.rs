@@ -4,8 +4,8 @@ use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario,
 use serde_json::{Value, json};
 
 use super::support::{
-    FINAL, LARGE, SMALL, StartedAssignment, delegate, join_and_finish, ranked_workers, row,
-    run_lead, save_candidates, script, seed_ranked_workers, started, started_assignments,
+    FINAL, LARGE, SMALL, StartedAssignment, delegate, join_and_finish, offered_workers, row,
+    run_lead, save_candidates, script, seed_offered_workers, started, started_assignments,
 };
 
 fn crash_until_open(gate: &str) -> PromptScript {
@@ -54,8 +54,8 @@ async fn crashed_then_resumed(
         join_and_finish(),
     ];
     world.seed_fake_harness_as("lead", &lead, true);
-    seed_ranked_workers(&world, &crash_until_open(&gate));
-    save_candidates(&world, Vec::new(), ranked_workers()).await?;
+    seed_offered_workers(&world, &crash_until_open(&gate));
+    save_candidates(&world, Vec::new(), offered_workers()).await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
     assert_eq!(completed.stdout, FINAL);

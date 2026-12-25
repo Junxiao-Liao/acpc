@@ -101,12 +101,7 @@ pub(super) async fn load_candidates(
     Ok(rows
         .into_iter()
         .map(|row| {
-            candidate_from_columns(
-                row.harness_id,
-                &row.model_id,
-                &row.effort,
-                row.intelligence_rank,
-            )
+            candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
         })
         .collect())
 }
@@ -132,7 +127,7 @@ pub(super) async fn store_candidates(
             .harness_id(candidate.harness_id.clone())
             .model_id(candidate.model_id.clone().unwrap_or_default())
             .effort(candidate.effort.clone().unwrap_or_default())
-            .intelligence_rank(i64::from(candidate.intelligence_rank))
+            .intelligence(i64::from(candidate.intelligence))
             .exec(&mut *executor)
             .await?;
     }
@@ -287,13 +282,13 @@ pub(super) fn candidate_from_columns(
     harness_id: String,
     model_id: &str,
     effort: &str,
-    intelligence_rank: i64,
+    intelligence: i64,
 ) -> TierCandidate {
     let candidate = TierCandidate::new(harness_id)
         .with_model(optional_text(model_id))
         .with_effort(optional_text(effort));
     TierCandidate {
-        intelligence_rank: u8::try_from(intelligence_rank).unwrap_or(candidate.intelligence_rank),
+        intelligence: u8::try_from(intelligence).unwrap_or(candidate.intelligence),
         ..candidate
     }
 }

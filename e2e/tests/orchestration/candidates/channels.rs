@@ -9,7 +9,7 @@ use acpc_e2e::orchestration_support::{
 use serde_json::{Value, json};
 
 use super::support::{
-    FINAL, LARGE, OTHER, RANKED_LIST, SMALL, delegate, join_and_finish, ranked_workers,
+    FINAL, LARGE, OFFERED_LIST, OTHER, SMALL, delegate, join_and_finish, offered_workers,
     refused_delegate, row, run_lead, save_candidates, script, seed_answering_workers, started,
     started_assignments,
 };
@@ -86,7 +86,7 @@ async fn candidates_run_what_they_were_given(
     lead.prompts.push(join_and_finish());
     world.seed_fake_harness_as("lead", &lead, true);
     let worker_logs = seed_answering_workers(&world, &gate);
-    save_candidates(&world, Vec::new(), ranked_workers()).await?;
+    save_candidates(&world, Vec::new(), offered_workers()).await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
     assert_eq!(completed.stdout, FINAL);
@@ -104,7 +104,7 @@ async fn candidates_run_what_they_were_given(
     let told = row(&rows, "session_new")["system_text"]
         .as_str()
         .unwrap_or_default();
-    assert!(told.contains(RANKED_LIST), "{told}");
+    assert!(told.contains(OFFERED_LIST), "{told}");
     assert!(told.contains(channel.argument), "{told}");
     let mut finished: Vec<(&str, &str)> = row(&rows, "join")["outcomes"]
         .as_array()
@@ -149,7 +149,7 @@ async fn over_mcp(mcp_stdio: bool) -> anyhow::Result<()> {
     assert_schema_offers_the_candidates(row(&rows, "tools"));
     let refused = row(&rows, "refused")["text"].as_str().unwrap_or_default();
     assert!(refused.contains("Nothing was started"), "{refused}");
-    assert!(refused.contains(RANKED_LIST), "{refused}");
+    assert!(refused.contains(OFFERED_LIST), "{refused}");
     let alpha: Value = serde_json::from_str(row(&rows, "alpha")["text"].as_str().unwrap_or(""))?;
     assert_eq!(alpha["delegated"][0]["candidate"], SMALL);
     Ok(())
@@ -185,7 +185,7 @@ async fn shell_commands_run_the_named_candidates() -> anyhow::Result<()> {
         let mut steps = vec![
             Step::WorkerCommand(WorkerCommandStep {
                 expect_success: false,
-                expect_stderr_contains: Some(RANKED_LIST.into()),
+                expect_stderr_contains: Some(OFFERED_LIST.into()),
                 ..shell(&alpha, "refused")
             }),
             Step::WorkerCommand(shell(

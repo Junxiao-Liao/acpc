@@ -45,9 +45,14 @@ async fn store_with_harnesses(world: &AcpcWorld) -> anyhow::Result<LocalEventSto
     Ok(store)
 }
 
-fn candidate(harness_id: &str, model: &str, effort: Option<&str>, rank: u8) -> TierCandidate {
+fn candidate(
+    harness_id: &str,
+    model: &str,
+    effort: Option<&str>,
+    intelligence: u8,
+) -> TierCandidate {
     TierCandidate {
-        intelligence_rank: rank,
+        intelligence,
         ..TierCandidate::new(harness_id)
             .with_model(Some(model.to_owned()))
             .with_effort(effort.map(str::to_owned))
@@ -62,7 +67,7 @@ fn limit(harness_id: &str, model_id: Option<&str>, max_concurrent: u32) -> Concu
     }
 }
 
-fn ranked_setup() -> TierSetup {
+fn setup_with_candidates() -> TierSetup {
     TierSetup {
         tier_mode: TierMode::TwoTier,
         lead_harness: Some("alpha".to_owned()),
@@ -142,12 +147,12 @@ async fn tier_setup_is_saved_whole_and_survives_reopening() -> anyhow::Result<()
         effort: Some("medium".to_owned()),
     }];
     store
-        .save_tier_setup(ranked_setup(), defaults, None)
+        .save_tier_setup(setup_with_candidates(), defaults, None)
         .await?;
     drop(store);
 
     let store = db::open_store(&world.data_dir).await?;
-    assert_eq!(store.load_tier_setup().await?, ranked_setup());
+    assert_eq!(store.load_tier_setup().await?, setup_with_candidates());
     assert_eq!(
         store.list_harnesses().await?["beta"].default_model(),
         Some("beta-large")
@@ -163,7 +168,7 @@ async fn tier_setup_is_saved_whole_and_survives_reopening() -> anyhow::Result<()
     let solo = TierSetup {
         tier_mode: TierMode::Solo,
         lead_effort: None,
-        ..ranked_setup()
+        ..setup_with_candidates()
     };
     store
         .save_tier_setup(solo.clone(), Vec::new(), None)
@@ -177,17 +182,17 @@ async fn refused_tier_setup_changes_nothing() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let store = store_with_harnesses(&world).await?;
     store
-        .save_tier_setup(ranked_setup(), Vec::new(), None)
+        .save_tier_setup(setup_with_candidates(), Vec::new(), None)
         .await?;
     let with_workers = |worker_candidates| TierSetup {
         lead_harness: Some("beta".to_owned()),
         worker_candidates,
-        ..ranked_setup()
+        ..setup_with_candidates()
     };
     let with_limits = |concurrency_limits| TierSetup {
         lead_harness: Some("beta".to_owned()),
         concurrency_limits,
-        ..ranked_setup()
+        ..setup_with_candidates()
     };
     let twice = candidate("gamma", "gamma-large", None, 4);
     for (setup, expected) in [
@@ -212,7 +217,7 @@ async fn refused_tier_setup_changes_nothing() -> anyhow::Result<()> {
             .expect_err("invalid setup was saved")
             .to_string();
         assert!(error.contains(expected), "{error}");
-        assert_eq!(store.load_tier_setup().await?, ranked_setup());
+        assert_eq!(store.load_tier_setup().await?, setup_with_candidates());
     }
     Ok(())
 }
@@ -224,16 +229,16 @@ async fn tier_setup_based_on_an_old_revision_is_refused() -> anyhow::Result<()> 
     let opened = store.load_tier_setup().await?.revision()?;
     let saved_elsewhere = db::open_store(&world.data_dir).await?;
     saved_elsewhere
-        .save_tier_setup(ranked_setup(), Vec::new(), Some(opened.clone()))
+        .save_tier_setup(setup_with_candidates(), Vec::new(), Some(opened.clone()))
         .await?;
     let error = store
-        .save_tier_setup(ranked_setup(), Vec::new(), Some(opened))
+        .save_tier_setup(setup_with_candidates(), Vec::new(), Some(opened))
         .await
         .expect_err("a stale setup overwrote a newer one");
     assert!(error.is::<StaleTierSetup>(), "{error:#}");
-    let current = ranked_setup().revision()?;
+    let current = setup_with_candidates().revision()?;
     store
-        .save_tier_setup(ranked_setup(), Vec::new(), Some(current))
+        .save_tier_setup(setup_with_candidates(), Vec::new(), Some(current))
         .await?;
     Ok(())
 }
@@ -243,7 +248,7 @@ async fn deleting_a_harness_removes_its_candidates_and_limits() -> anyhow::Resul
     let world = AcpcWorld::new();
     let store = store_with_harnesses(&world).await?;
     store
-        .save_tier_setup(ranked_setup(), Vec::new(), None)
+        .save_tier_setup(setup_with_candidates(), Vec::new(), None)
         .await?;
     store
         .save_profile(&FusionProfile {
@@ -252,7 +257,7 @@ async fn deleting_a_harness_removes_its_candidates_and_limits() -> anyhow::Resul
             lead_harness: "alpha".to_owned(),
             lead_model: None,
             middle_candidates: Vec::new(),
-            worker_candidates: ranked_setup().worker_candidates,
+            worker_candidates: setup_with_candidates().worker_candidates,
             delegation_policy: acpc_core::DelegationPolicy::Flexible,
         })
         .await?;
@@ -274,7 +279,7 @@ async fn single_model_change_updates_only_a_sole_candidate() -> anyhow::Result<(
         .await?;
     let single = TierSetup {
         worker_candidates: vec![candidate("gamma", "gamma-small", None, 7)],
-        ..ranked_setup()
+        ..setup_with_candidates()
     };
     store.save_tier_setup(single, Vec::new(), None).await?;
     store
@@ -283,7 +288,7 @@ async fn single_model_change_updates_only_a_sole_candidate() -> anyhow::Result<(
     assert_eq!(
         store.load_settings().await?.worker_candidates,
         [candidate("gamma", "gamma-large", Some("high"), 7)],
-        "the remembered effort of the model and the rank are kept"
+        "the remembered effort of the model and the intelligence are kept"
     );
     store
         .set_tier_model_effort(Tier::Worker, "gamma", "gamma-large", "low")
@@ -294,14 +299,14 @@ async fn single_model_change_updates_only_a_sole_candidate() -> anyhow::Result<(
     );
 
     store
-        .save_tier_setup(ranked_setup(), Vec::new(), None)
+        .save_tier_setup(setup_with_candidates(), Vec::new(), None)
         .await?;
     store
         .set_tier_preferences(Tier::Worker, "gamma", Some("gamma-other"), None, None)
         .await?;
     assert_eq!(
         store.load_settings().await?.worker_candidates,
-        ranked_setup().worker_candidates
+        setup_with_candidates().worker_candidates
     );
     Ok(())
 }

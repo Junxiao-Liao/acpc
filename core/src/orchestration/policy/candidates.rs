@@ -12,7 +12,7 @@ pub(crate) enum CandidateProblem<'a> {
 
 pub(crate) struct OfferedCandidate {
     pub name: String,
-    pub intelligence_rank: u8,
+    pub intelligence: u8,
     pub free_slots: Option<u32>,
 }
 
@@ -20,7 +20,7 @@ impl From<&TierCandidate> for OfferedCandidate {
     fn from(candidate: &TierCandidate) -> Self {
         Self {
             name: candidate.name(),
-            intelligence_rank: candidate.intelligence_rank,
+            intelligence: candidate.intelligence,
             free_slots: None,
         }
     }
@@ -124,23 +124,23 @@ pub(crate) fn queue_note(
 
 fn candidate_list(candidates: &[OfferedCandidate]) -> anyhow::Result<String> {
     let mut smartest_first: Vec<&OfferedCandidate> = candidates.iter().collect();
-    smartest_first.sort_by_key(|candidate| Reverse(candidate.intelligence_rank));
+    smartest_first.sort_by_key(|candidate| Reverse(candidate.intelligence));
     let lines: Vec<String> = smartest_first
         .into_iter()
         .map(|candidate| {
-            let rank = candidate.intelligence_rank.to_string();
+            let intelligence = candidate.intelligence.to_string();
             match candidate.free_slots {
                 None => render_line(
                     "delegation/candidate_line.md",
                     prompts::CANDIDATE_LINE,
-                    &[("name", &candidate.name), ("rank", &rank)],
+                    &[("name", &candidate.name), ("intelligence", &intelligence)],
                 ),
                 Some(free) => render_line(
                     "delegation/candidate_line_with_slots.md",
                     prompts::CANDIDATE_LINE_WITH_SLOTS,
                     &[
                         ("name", &candidate.name),
-                        ("rank", &rank),
+                        ("intelligence", &intelligence),
                         ("free", &free.to_string()),
                     ],
                 ),

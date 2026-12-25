@@ -104,12 +104,7 @@ async fn load_profile_candidates(
     Ok(rows
         .into_iter()
         .map(|row| {
-            candidate_from_columns(
-                row.harness_id,
-                &row.model_id,
-                &row.effort,
-                row.intelligence_rank,
-            )
+            candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
         })
         .collect())
 }
@@ -142,7 +137,7 @@ async fn store_profile_candidates(
             .harness_id(candidate.harness_id)
             .model_id(candidate.model_id.unwrap_or_default())
             .effort(candidate.effort.unwrap_or_default())
-            .intelligence_rank(i64::from(candidate.intelligence_rank))
+            .intelligence(i64::from(candidate.intelligence))
             .exec(&mut *executor)
             .await?;
     }

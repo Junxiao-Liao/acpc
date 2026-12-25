@@ -8,7 +8,7 @@ use acpc_e2e::orchestration_support::{
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
-    FINAL, LARGE, SMALL, candidate, delegate, join_and_finish, limit, ranked_workers,
+    FINAL, LARGE, SMALL, candidate, delegate, join_and_finish, limit, offered_workers,
     refused_delegate, row, run_lead, save_candidates, save_limits, script, seed_answering_workers,
 };
 
@@ -80,7 +80,7 @@ async fn agents_over_a_harness_or_model_limit_wait_for_a_free_slot() -> anyhow::
     lead.prompts = vec![script(steps), join_and_finish()];
     world.seed_fake_harness_as("lead", &lead, true);
     let worker_logs = seed_answering_workers(&world, &gate);
-    save_candidates(&world, Vec::new(), ranked_workers()).await?;
+    save_candidates(&world, Vec::new(), offered_workers()).await?;
     save_limits(
         &world,
         vec![limit("worker", None, 2), limit("worker", Some("large"), 1)],
@@ -111,8 +111,8 @@ async fn agents_over_a_harness_or_model_limit_wait_for_a_free_slot() -> anyhow::
     );
     let refused = row(&rows, "refused")["text"].as_str().unwrap_or_default();
     assert!(
-        refused.contains("- worker/large (rank 9, free slots now: 0)")
-            && refused.contains("- other (rank 5)\n"),
+        refused.contains("- worker/large (intelligence 9, free slots now: 0)")
+            && refused.contains("- other (intelligence 5)\n"),
         "{refused}"
     );
     let outcomes = row(&rows, "join")["outcomes"].as_array().expect("outcomes");

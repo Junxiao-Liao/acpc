@@ -128,7 +128,7 @@ export type TierCandidate = {
   harness_id: string
   model_id: string | null
   effort: string | null
-  intelligence_rank?: number
+  intelligence?: number
 }
 export type LocalSettings = {
   tier_mode: TierMode

@@ -6,7 +6,7 @@ const CREATE_TIER_CANDIDATES: &str = "CREATE TABLE IF NOT EXISTS tier_candidates
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL DEFAULT '',
     effort TEXT NOT NULL DEFAULT '',
-    intelligence_rank INTEGER NOT NULL CHECK (intelligence_rank BETWEEN 1 AND 10),
+    intelligence INTEGER NOT NULL CHECK (intelligence BETWEEN 1 AND 10),
     PRIMARY KEY (tier, position),
     UNIQUE (tier, harness_id, model_id, effort),
     FOREIGN KEY (harness_id) REFERENCES harnesses (harness_id) ON DELETE CASCADE
@@ -34,7 +34,7 @@ const ASSIGNMENT_COLUMNS: &[LegacyColumn] = &[
 ];
 
 const SEED_MIDDLE_CANDIDATE: &str =
-    "INSERT INTO tier_candidates (tier, position, harness_id, model_id, effort, intelligence_rank)
+    "INSERT INTO tier_candidates (tier, position, harness_id, model_id, effort, intelligence)
 SELECT 'middle', 0, settings.middle_harness_id, COALESCE(
     (
         SELECT preference.model_id FROM tier_model_preferences AS preference
@@ -50,7 +50,7 @@ JOIN harnesses ON harnesses.harness_id = settings.middle_harness_id
 WHERE settings.id = 1";
 
 const SEED_WORKER_CANDIDATE: &str =
-    "INSERT INTO tier_candidates (tier, position, harness_id, model_id, effort, intelligence_rank)
+    "INSERT INTO tier_candidates (tier, position, harness_id, model_id, effort, intelligence)
 SELECT 'worker', 0, settings.worker_harness_id, COALESCE(
     (
         SELECT preference.model_id FROM tier_model_preferences AS preference
@@ -173,7 +173,7 @@ const CREATE_FUSION_PROFILE_CANDIDATES: &str = "CREATE TABLE fusion_profile_cand
     harness_id TEXT NOT NULL,
     model_id TEXT NOT NULL DEFAULT '',
     effort TEXT NOT NULL DEFAULT '',
-    intelligence_rank INTEGER NOT NULL CHECK (intelligence_rank BETWEEN 1 AND 10),
+    intelligence INTEGER NOT NULL CHECK (intelligence BETWEEN 1 AND 10),
     PRIMARY KEY (profile_name, tier, position),
     UNIQUE (profile_name, tier, harness_id, model_id, effort),
     FOREIGN KEY (profile_name) REFERENCES fusion_profiles (profile_name) ON DELETE CASCADE,
@@ -181,7 +181,7 @@ const CREATE_FUSION_PROFILE_CANDIDATES: &str = "CREATE TABLE fusion_profile_cand
 )";
 
 const SEED_PROFILE_MIDDLE_CANDIDATES: &str = "INSERT INTO fusion_profile_candidates (
-    profile_name, tier, position, harness_id, model_id, effort, intelligence_rank
+    profile_name, tier, position, harness_id, model_id, effort, intelligence
 )
 SELECT
     profile.profile_name,
@@ -198,7 +198,7 @@ FROM fusion_profiles_v5 AS profile
 JOIN harnesses ON harnesses.harness_id = profile.middle_harness_id";
 
 const SEED_PROFILE_WORKER_CANDIDATES: &str = "INSERT INTO fusion_profile_candidates (
-    profile_name, tier, position, harness_id, model_id, effort, intelligence_rank
+    profile_name, tier, position, harness_id, model_id, effort, intelligence
 )
 SELECT
     profile.profile_name,

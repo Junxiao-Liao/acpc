@@ -14,16 +14,17 @@ pub const FINAL: &str = "all agents answered";
 pub const SMALL: &str = "worker/small";
 pub const LARGE: &str = "worker/large";
 pub const OTHER: &str = "other";
-pub const RANKED_LIST: &str = "- worker/large (rank 9)\n- other (rank 5)\n- worker/small (rank 3)";
+pub const OFFERED_LIST: &str =
+    "- worker/large (intelligence 9)\n- other (intelligence 5)\n- worker/small (intelligence 3)";
 
-pub fn candidate(harness_id: &str, model: Option<&str>, rank: u8) -> TierCandidate {
+pub fn candidate(harness_id: &str, model: Option<&str>, intelligence: u8) -> TierCandidate {
     TierCandidate {
-        intelligence_rank: rank,
+        intelligence,
         ..TierCandidate::new(harness_id).with_model(model.map(str::to_owned))
     }
 }
 
-pub fn ranked_workers() -> Vec<TierCandidate> {
+pub fn offered_workers() -> Vec<TierCandidate> {
     vec![
         candidate("worker", Some("small"), 3),
         candidate("worker", Some("large"), 9),
@@ -67,7 +68,7 @@ pub async fn save_candidates(
     Ok(())
 }
 
-pub fn seed_ranked_workers(world: &AcpcWorld, script: &PromptScript) -> [PathBuf; 2] {
+pub fn seed_offered_workers(world: &AcpcWorld, script: &PromptScript) -> [PathBuf; 2] {
     ["worker", "other"].map(|role| {
         let (mut scenario, log, _) = orchestration_scenario(world, role, FakeVersion::V1, false);
         if role == "worker" {
@@ -81,7 +82,7 @@ pub fn seed_ranked_workers(world: &AcpcWorld, script: &PromptScript) -> [PathBuf
 }
 
 pub fn seed_answering_workers(world: &AcpcWorld, gate: &Path) -> [PathBuf; 2] {
-    seed_ranked_workers(world, &simple_join_worker(gate))
+    seed_offered_workers(world, &simple_join_worker(gate))
 }
 
 fn model(id: &str) -> FakeModelSpec {

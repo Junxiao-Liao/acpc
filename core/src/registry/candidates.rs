@@ -8,14 +8,14 @@ use sha2::{Digest, Sha256};
 use super::{ActiveOrchestration, DelegationPolicy, TierMode};
 use crate::strings::registry::{
     CANDIDATE_HARNESS_EMPTY, CANDIDATE_LISTED_TWICE, CONCURRENCY_LIMIT_LISTED_TWICE,
-    CONCURRENCY_LIMIT_TOO_LOW, INTELLIGENCE_RANK_OUT_OF_RANGE,
+    CONCURRENCY_LIMIT_TOO_LOW, INTELLIGENCE_OUT_OF_RANGE,
 };
 
-pub const DEFAULT_INTELLIGENCE_RANK: u8 = 5;
-pub const MAX_INTELLIGENCE_RANK: u8 = 10;
+pub const DEFAULT_INTELLIGENCE: u8 = 5;
+pub const MAX_INTELLIGENCE: u8 = 10;
 
-fn default_intelligence_rank() -> u8 {
-    DEFAULT_INTELLIGENCE_RANK
+fn default_intelligence() -> u8 {
+    DEFAULT_INTELLIGENCE
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,8 +25,8 @@ pub struct TierCandidate {
     pub model_id: Option<String>,
     #[serde(default)]
     pub effort: Option<String>,
-    #[serde(default = "default_intelligence_rank")]
-    pub intelligence_rank: u8,
+    #[serde(default = "default_intelligence")]
+    pub intelligence: u8,
 }
 
 impl TierCandidate {
@@ -35,7 +35,7 @@ impl TierCandidate {
             harness_id: harness_id.into(),
             model_id: None,
             effort: None,
-            intelligence_rank: DEFAULT_INTELLIGENCE_RANK,
+            intelligence: DEFAULT_INTELLIGENCE,
         }
     }
 
@@ -75,7 +75,7 @@ impl TierCandidate {
             harness_id: self.harness_id.trim().to_owned(),
             model_id: non_empty(self.model_id.as_deref()),
             effort: non_empty(self.effort.as_deref()),
-            intelligence_rank: self.intelligence_rank,
+            intelligence: self.intelligence,
         }
     }
 }
@@ -174,11 +174,11 @@ pub fn validate_tier_candidates(candidates: &[TierCandidate]) -> anyhow::Result<
             t!(CANDIDATE_HARNESS_EMPTY).to_string()
         );
         ensure!(
-            (1..=MAX_INTELLIGENCE_RANK).contains(&candidate.intelligence_rank),
+            (1..=MAX_INTELLIGENCE).contains(&candidate.intelligence),
             t!(
-                INTELLIGENCE_RANK_OUT_OF_RANGE,
+                INTELLIGENCE_OUT_OF_RANGE,
                 candidate = candidate.name(),
-                max = MAX_INTELLIGENCE_RANK
+                max = MAX_INTELLIGENCE
             )
             .to_string()
         );

@@ -124,7 +124,7 @@ impl TiersScreen {
         let previous = std::mem::replace(
             candidate,
             TierCandidate {
-                intelligence_rank: candidate.intelligence_rank,
+                intelligence: candidate.intelligence,
                 ..recalled
             },
         );

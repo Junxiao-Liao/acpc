@@ -1,1 +1,1 @@
-- {{name}} (rank {{rank}}, free slots now: {{free}})
+- {{name}} (intelligence {{intelligence}}, free slots now: {{free}})

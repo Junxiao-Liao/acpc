@@ -15,7 +15,7 @@ description = "One bounded independently checkable assignment."
 description = "Independent assignments to start in parallel."
 
 [params.candidate]
-description = "Agent that runs the assignment. Required for a new one; your delegation instructions give the rank of each agent."
+description = "Agent that runs the assignment. Required for a new one; your delegation instructions give the intelligence of each agent."
 
 [params.resume_handle]
 description = "Handle of a terminal failed, cancelled, or orphaned assignment to resume; task then becomes optional additional guidance."

@@ -4,8 +4,8 @@ use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario,
 use serde_json::json;
 
 use super::support::{
-    FINAL, LARGE, RANKED_LIST, candidate, delegate, join_and_finish, ranked_workers, row, run_lead,
-    save_candidates, script, seed_answering_workers, started, started_assignments,
+    FINAL, LARGE, OFFERED_LIST, candidate, delegate, join_and_finish, offered_workers, row,
+    run_lead, save_candidates, script, seed_answering_workers, started, started_assignments,
 };
 
 #[tokio::test]
@@ -37,7 +37,12 @@ async fn each_tier_chooses_only_among_the_agents_directly_below_it() -> anyhow::
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("middle", &middle, false);
     let worker_logs = seed_answering_workers(&world, &gate);
-    save_candidates(&world, vec![candidate("middle", None, 8)], ranked_workers()).await?;
+    save_candidates(
+        &world,
+        vec![candidate("middle", None, 8)],
+        offered_workers(),
+    )
+    .await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
     assert_eq!(completed.stdout, FINAL);
@@ -57,6 +62,6 @@ async fn each_tier_chooses_only_among_the_agents_directly_below_it() -> anyhow::
             .to_owned()
     };
     assert!(!told(&lead_records).contains("Several agents"));
-    assert!(told(&middle_records).contains(RANKED_LIST));
+    assert!(told(&middle_records).contains(OFFERED_LIST));
     Ok(())
 }
