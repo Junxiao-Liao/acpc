@@ -1,3 +1,4 @@
+pub mod lead_notices;
 pub mod streaming_thinking;
 pub mod support;
 pub mod tool_cards_and_copy;

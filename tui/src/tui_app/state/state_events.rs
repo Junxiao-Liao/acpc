@@ -172,6 +172,9 @@ fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) 
     if ends_active_turn {
         clear_active_turn(state);
     }
+    if reason.is_some_and(|reason| state.last_row_is_system(reason)) {
+        state.remove_transcript_item(state.streaming.transcript.len().saturating_sub(1));
+    }
     state.push_system(turn_failure_message(reason));
 }
 

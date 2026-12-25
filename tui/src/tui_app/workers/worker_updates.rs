@@ -118,41 +118,35 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
     state.streaming.transcript.push(TranscriptItem::System(row));
 }
 
-pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
-    let severity = update.get("severity").and_then(Value::as_str).unwrap_or("");
-    if severity == "info" {
-        return;
-    }
-    let title = update
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    let description = update
-        .get("description")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .trim();
-    let text = if title.is_empty() {
+pub(crate) fn important_notice_text(update: &Value) -> Option<String> {
+    let trimmed_text = |field: &str| {
         update
-            .get("message")
+            .get(field)
             .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_owned()
-    } else if description.is_empty() {
-        title.to_owned()
-    } else {
-        t!(
-            app::WORKER_NOTICE_DETAIL,
-            title = title,
-            description = description
-        )
-        .into_owned()
+            .map(str::trim)
+            .filter(|text| !text.is_empty())
     };
-    if text.is_empty() {
-        return;
+    if trimmed_text("severity") == Some("info") {
+        return None;
     }
+    match (trimmed_text("title"), trimmed_text("description")) {
+        (Some(title), Some(description)) => Some(
+            t!(
+                app::NOTICE_WITH_DETAIL,
+                title = title,
+                description = description
+            )
+            .into_owned(),
+        ),
+        (Some(title), None) => Some(title.to_owned()),
+        (None, _) => trimmed_text("message").map(str::to_owned),
+    }
+}
+
+pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
+    let Some(text) = important_notice_text(update) else {
+        return;
+    };
     let Some(key) = state.worker_key_for_session(session_id) else {
         return;
     };
@@ -160,7 +154,10 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         return;
     };
     let text = bounded_text(&text);
-    let warning = severity.eq_ignore_ascii_case("warning");
+    let warning = update
+        .get("severity")
+        .and_then(Value::as_str)
+        .is_some_and(|severity| severity.eq_ignore_ascii_case("warning"));
     if warning {
         node.warning = text.clone();
     } else {

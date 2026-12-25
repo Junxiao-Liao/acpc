@@ -7,7 +7,7 @@ use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::worker_display::active_actor_label;
 use crate::tui_app::worker_updates::{
     apply_worker_controls, apply_worker_notice, apply_worker_session_message,
-    apply_worker_snapshot, apply_worker_stream_update, apply_worker_usage,
+    apply_worker_snapshot, apply_worker_stream_update, apply_worker_usage, important_notice_text,
 };
 
 pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
@@ -32,6 +32,13 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
         "session_notice" => {
             if let Some(msg) = update.get("message").and_then(Value::as_str) {
                 state.push_system(msg);
+            }
+        }
+        "notice" => {
+            if let Some(text) = important_notice_text(update)
+                && !state.last_row_is_system(&text)
+            {
+                state.push_system(text);
             }
         }
         _ => {}
@@ -124,6 +131,7 @@ pub(crate) fn apply_orchestration_update(
         | "terminal_update"
         | "terminal_output_chunk"
         | "plan_update"
+        | "notice"
         | "session_notice" => {
             if is_lead_scoped(state, session_id) {
                 apply_agent_update(state, update);

@@ -328,6 +328,13 @@ impl TuiState {
         self.bump_transcript();
     }
 
+    pub(crate) fn last_row_is_system(&self, text: &str) -> bool {
+        matches!(
+            self.streaming.transcript.last(),
+            Some(TranscriptItem::System(shown)) if shown == text
+        )
+    }
+
     pub(crate) fn push_system(&mut self, text: impl Into<String>) {
         self.flush_streaming();
         self.streaming
