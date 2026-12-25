@@ -64,8 +64,16 @@ fn worker_that_waits_for(gate: &Path) -> PromptScript {
 }
 
 async fn save_limit(client: &HostClient, max_concurrent: u32) -> anyhow::Result<()> {
+    save_limit_of(client, "worker", max_concurrent).await
+}
+
+async fn save_limit_of(
+    client: &HostClient,
+    harness: &str,
+    max_concurrent: u32,
+) -> anyhow::Result<()> {
     let limits = json!([
-        {"harness_id":"worker","model_id":null,"max_concurrent":max_concurrent}
+        {"harness_id":harness,"model_id":null,"max_concurrent":max_concurrent}
     ]);
     let saved = client
         .put_json("/api/settings", json!({"concurrency_limits":limits}))
@@ -108,15 +116,24 @@ fn outcomes(records: &Path) -> Vec<(String, String)> {
 }
 
 async fn configure(client: &HostClient) -> anyhow::Result<String> {
+    save_two_tiers(client, "worker").await?;
+    save_limit(client, 1).await?;
+    new_session(client).await
+}
+
+async fn save_two_tiers(client: &HostClient, worker: &str) -> anyhow::Result<()> {
     let settings = json!({
         "tier_mode": "two_tier",
         "lead_harness": "lead",
-        "worker_candidates": [{"harness_id":"worker"}],
+        "worker_candidates": [{"harness_id":worker}],
         "allow_automated_workers": true,
     });
     let saved = client.put_json("/api/settings", settings).await?;
     ensure!(saved.ok(), "{}", saved.raw);
-    save_limit(client, 1).await?;
+    Ok(())
+}
+
+async fn new_session(client: &HostClient) -> anyhow::Result<String> {
     let created = client
         .create_session(json!({"harness":"lead","workspace":"project"}))
         .await?;
@@ -215,5 +232,59 @@ async fn a_cancelled_turn_frees_the_slots_of_running_and_queued_agents() -> anyh
     drop(stream);
     ensure!(host.wait_exit(20).await?.success());
     assert_eq!(working(&worker_records).len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_limit_counts_the_workers_of_one_session_but_not_its_lead() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    std::fs::create_dir(world.workspace.join("project"))?;
+    let gate = world.path("gate");
+    let gate_text = gate.display().to_string();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    lead.repeat_last_prompt = true;
+    lead.prompts = vec![
+        script(vec![
+            delegate(&["alpha", "beta"]),
+            Step::WaitFile {
+                path: gate_text,
+                timeout_ms: Some(20_000),
+            },
+            finish(),
+        ]),
+        record_outcomes(),
+    ];
+    for task in ["alpha task", "beta task"] {
+        lead.prompts_by_task
+            .insert(task.into(), vec![worker_that_waits_for(&gate)]);
+    }
+    world.seed_fake_harness_as("lead", &lead, true);
+    let (host, client, _) = launch_host(&world, true).await?;
+    save_two_tiers(&client, "lead").await?;
+    save_limit_of(&client, "lead", 1).await?;
+    let mut streams = Vec::new();
+    for _ in 0..2 {
+        let session = new_session(&client).await?;
+        streams.push(client.stream_sse(&session).await?);
+        ensure!(client.submit_prompt(&session, "root task").await?.ok());
+    }
+    assert_eq!(
+        wait_until_working(&lead_records, 2).await?,
+        ["alpha task", "alpha task"]
+    );
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(working(&lead_records).len(), 2);
+    std::fs::write(&gate, "open")?;
+    for stream in &mut streams {
+        let ended = stream.wait_for_json("\"kind\":\"prompt_f", 30).await?;
+        assert_eq!(ended["kind"], "prompt_finished", "{ended}");
+    }
+    drop(streams);
+    ensure!(host.wait_exit(20).await?.success());
+    let expected =
+        ["alpha", "alpha", "beta", "beta"].map(|label| (label.to_owned(), "done".to_owned()));
+    assert_eq!(outcomes(&lead_records), expected);
+    assert_logs_clean(&[lead_log]);
     Ok(())
 }
