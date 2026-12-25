@@ -1,6 +1,6 @@
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Check, ChevronRight, type LucideIcon } from 'lucide-react'
-import type { ReactElement, ReactNode, RefObject } from 'react'
+import { type ReactElement, type ReactNode, type RefObject, useRef } from 'react'
 
 import { classNames } from '../classNames'
 import { Icon } from '../Icon'
@@ -13,12 +13,20 @@ type Placement = {
 
 type FocusTarget = RefObject<HTMLElement | null>
 
+const focusWentElsewhere = (popup: HTMLElement | null): boolean => {
+  const { activeElement, body } = document
+  return activeElement !== null && activeElement !== body && popup?.contains(activeElement) !== true
+}
+
 function MenuPopup({
   side,
   align,
   focusAfter,
   children,
 }: Placement & { focusAfter?: FocusTarget; children: ReactNode }) {
+  const popup = useRef<HTMLDivElement>(null)
+  const nextFocus =
+    focusAfter && (() => (focusWentElsewhere(popup.current) ? false : focusAfter.current))
   return (
     <BaseMenu.Portal>
       <BaseMenu.Positioner
@@ -29,7 +37,8 @@ function MenuPopup({
         className="z-50"
       >
         <BaseMenu.Popup
-          finalFocus={focusAfter}
+          ref={popup}
+          finalFocus={nextFocus}
           className={classNames(
             POPUP_SURFACE,
             POPUP_MOTION,
