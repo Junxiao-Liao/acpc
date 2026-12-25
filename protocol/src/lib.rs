@@ -13,3 +13,4 @@ pub mod orchestration;
 pub mod remote_work;
 pub mod rpc;
 pub mod session_path;
+pub mod tool_call;

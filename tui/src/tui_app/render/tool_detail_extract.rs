@@ -1,3 +1,4 @@
+use acpc_protocol::tool_call::{file_changes, locations};
 use serde_json::Value;
 
 use super::tool_detail::TOOL_OUTPUT_CAP;
@@ -62,148 +63,21 @@ fn is_command_kind(kind: &str) -> bool {
         .any(|needle| lower.contains(needle))
 }
 
-pub(super) fn collect_locations(value: Option<&Value>, locations: &mut Vec<String>) {
-    let Some(value) = value else {
-        return;
-    };
-    if let Some(path) = value.as_str() {
-        locations.push(path.to_owned());
-        return;
-    }
-    if let Some(items) = value.as_array() {
-        for item in items {
-            collect_locations(Some(item), locations);
-        }
-        return;
-    }
-    let Some(object) = value.as_object() else {
-        return;
-    };
-    if let Some(path) = object
-        .get("path")
-        .or_else(|| object.get("file"))
-        .or_else(|| object.get("uri"))
-        .and_then(Value::as_str)
-    {
-        let mut location = path.to_owned();
-        if let Some(line) = object
-            .get("line")
-            .or_else(|| object.get("lineNumber"))
-            .and_then(Value::as_u64)
-        {
-            location.push(':');
-            location.push_str(&line.to_string());
-            if let Some(column) = object
-                .get("column")
-                .or_else(|| object.get("columnNumber"))
-                .and_then(Value::as_u64)
-            {
-                location.push(':');
-                location.push_str(&column.to_string());
-            }
-        }
-        locations.push(location);
-    }
+pub(super) fn tool_locations(value: Option<&Value>) -> Vec<String> {
+    value.map_or_default(locations)
 }
 
-pub(super) fn collect_diffs(value: Option<&Value>, diffs: &mut Vec<ToolDiff>) {
-    let Some(value) = value else {
-        return;
-    };
-    if let Some(items) = value.as_array() {
-        for item in items {
-            collect_diffs(Some(item), diffs);
-        }
-        return;
-    }
-    let Some(object) = value.as_object() else {
-        return;
-    };
-    let typed_diff = object
-        .get("type")
-        .and_then(Value::as_str)
-        .is_some_and(|kind| kind.eq_ignore_ascii_case("diff"));
-    let legacy_diff = object.contains_key("path")
-        && (object.contains_key("oldText") || object.contains_key("newText"));
-    if legacy_diff {
-        let path = object
-            .get("path")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let old_text = object
-            .get("oldText")
-            .or_else(|| object.get("old_text"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let new_text = object
-            .get("newText")
-            .or_else(|| object.get("new_text"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        diffs.push(ToolDiff {
-            path: path.to_owned(),
-            old_text: bounded_copy(old_text),
-            new_text: bounded_copy(new_text),
-            patch: String::new(),
-        });
-    } else if typed_diff {
-        let patch = object
-            .get("patch")
-            .and_then(diff_patch_text)
-            .map_or_default(bounded_copy);
-        let mut paths = Vec::new();
-        collect_diff_paths(object.get("changes"), &mut paths);
-        if let Some(path) = object.get("path").and_then(Value::as_str)
-            && !paths.iter().any(|existing| existing == path)
-        {
-            paths.push(path.to_owned());
-        }
-        let path = paths.first().cloned().unwrap_or_default();
-        if !patch.is_empty() || !path.is_empty() {
-            diffs.push(ToolDiff {
-                path,
-                old_text: String::new(),
-                new_text: String::new(),
-                patch,
-            });
-        }
-    }
-    for nested in object.values() {
-        if matches!(nested, Value::Object(_) | Value::Array(_)) {
-            collect_diffs(Some(nested), diffs);
-        }
-    }
-}
-
-fn diff_patch_text(value: &Value) -> Option<&str> {
+pub(super) fn tool_diffs(value: Option<&Value>) -> Vec<ToolDiff> {
     value
-        .as_str()
-        .or_else(|| value.get("text").and_then(Value::as_str))
-}
-
-fn collect_diff_paths(value: Option<&Value>, paths: &mut Vec<String>) {
-    let Some(value) = value else {
-        return;
-    };
-    if let Some(items) = value.as_array() {
-        for item in items {
-            collect_diff_paths(Some(item), paths);
-        }
-        return;
-    }
-    let Some(object) = value.as_object() else {
-        return;
-    };
-    if let Some(path) = object.get("path").and_then(Value::as_str)
-        && !paths.iter().any(|existing| existing == path)
-    {
-        paths.push(path.to_owned());
-    }
-    for nested in object.values() {
-        if matches!(nested, Value::Object(_) | Value::Array(_)) {
-            collect_diff_paths(Some(nested), paths);
-        }
-    }
+        .map_or_default(file_changes)
+        .into_iter()
+        .map(|change| ToolDiff {
+            path: change.paths.first().copied().unwrap_or_default().to_owned(),
+            old_text: bounded_copy(change.old_text),
+            new_text: bounded_copy(change.new_text),
+            patch: bounded_copy(change.patch),
+        })
+        .collect()
 }
 
 pub(super) fn dedupe_strings(values: Vec<String>) -> Vec<String> {
