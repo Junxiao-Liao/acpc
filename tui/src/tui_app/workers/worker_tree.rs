@@ -190,18 +190,18 @@ impl WorkerNode {
             if let Some(WorkerActivity::Text { text: existing, .. }) = self.activity.get_mut(index)
             {
                 if replace {
-                    *existing = beginning_of_text(text);
+                    *existing = end_of_text(text);
                 } else {
                     let mut combined = std::mem::take(existing);
                     combined.push_str(text);
-                    *existing = beginning_of_text(&combined);
+                    *existing = end_of_text(&combined);
                 }
             }
         } else if !text.is_empty() {
             self.push_activity(WorkerActivity::Text {
                 kind,
                 message_id: message_id.to_owned(),
-                text: beginning_of_text(text),
+                text: end_of_text(text),
             });
         }
     }
@@ -277,7 +277,7 @@ impl WorkerNode {
                     }
                 }
                 WorkerActivity::Text { text, .. } => {
-                    let label = first_nonempty_line(text);
+                    let label = headline(text);
                     if !label.is_empty() {
                         return label;
                     }
@@ -421,6 +421,17 @@ pub(crate) fn first_nonempty_line(text: &str) -> String {
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("")
+        .to_owned()
+}
+
+fn headline(text: &str) -> String {
+    if !text.starts_with(t!(app::BEGINNING_OF_TEXT_NOT_SHOWN).as_ref()) {
+        return first_nonempty_line(text);
+    }
+    text.lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
         .to_owned()
 }
 
