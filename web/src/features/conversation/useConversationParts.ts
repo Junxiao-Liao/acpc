@@ -7,7 +7,6 @@ import { turnState } from './timeline/turnState'
 import { useConversationScroll } from './useConversationScroll'
 import { useDraft } from './useDraft'
 import { useProjectedWorkers, useWorkerTreeRows } from './useProjectedWorkers'
-import { useRememberedFocus } from './useRememberedFocus'
 
 export function useConversationParts({
   conversationKey,
@@ -24,7 +23,6 @@ export function useConversationParts({
   const [draft, setDraft] = useDraft(conversationKey)
   const panel = useConversationPanel(conversationKey)
   const scroll = useConversationScroll(conversationKey, ready, rows)
-  useRememberedFocus(conversationKey, ready)
   const turns = useMemo(() => turnState(liveEvents), [liveEvents])
   const workers = useProjectedWorkers(everyEvent)
   const [changesIn] = useState(createSessionChanges)

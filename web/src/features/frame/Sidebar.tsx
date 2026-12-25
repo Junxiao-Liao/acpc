@@ -11,6 +11,7 @@ import { Icon } from '../../interface/Icon'
 import { Tooltip } from '../../interface/overlays/Tooltip'
 import { STRINGS } from '../../strings'
 import { type Route, routeAddress } from '../navigation/routes'
+import { openAgain } from '../navigation/useRoute'
 import { BrandMark } from './BrandMark'
 import type { ConversationEntry, EntryGroup } from './conversationEntry'
 import { SidebarRow } from './SidebarRow'
@@ -103,7 +104,10 @@ function NavigationLink({
         href={routeAddress(link.route)}
         aria-current={link.current === true ? 'page' : undefined}
         className={className}
-        onClick={onLeave}
+        onClick={() => {
+          onLeave()
+          if (link.current === true) openAgain()
+        }}
       >
         {content}
       </a>
@@ -251,6 +255,7 @@ export function Sidebar({
                   menu={rowMenu?.(entry)}
                   onSelect={() => {
                     onLeave()
+                    if (entry.id === currentId) openAgain()
                     onOpenEntry?.(entry)
                   }}
                 />

@@ -30,7 +30,7 @@ export function useLocalConversationView({
   const { draft, setDraft } = parts
   const [notice, setNotice] = useState('')
   const [modelControlSignal, setModelControlSignal] = useState(0)
-  const { approvals, forms } = useLocalConversationDecisions(active, id, events.liveEvents)
+  const decisions = useLocalConversationDecisions(active, id, events.liveEvents)
   const questions = useMemo(() => localQuestions(id), [id])
 
   const remote = useRemoteControl(id, active, harnessSlug ?? '')
@@ -65,8 +65,7 @@ export function useLocalConversationView({
     notice,
     modelControlSignal,
     remote,
-    approvals,
-    forms,
+    ...decisions,
     controlsState,
     actions,
     ...controlView,

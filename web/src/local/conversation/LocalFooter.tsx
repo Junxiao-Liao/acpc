@@ -57,7 +57,7 @@ export function LocalFooter({
         canSend: view.ready && !busy,
         control,
         problem: view.notice === '' ? undefined : view.notice,
-        focusOnOpen: starting,
+        focusOnOpen: view.ready && view.decisionsKnown,
         research: choice,
         placeholder: starting
           ? STRINGS.home.placeholder

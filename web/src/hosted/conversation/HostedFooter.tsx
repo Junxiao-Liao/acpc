@@ -71,7 +71,7 @@ export function HostedFooter({
         control,
         problem: view.notice ?? undefined,
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',
-        focusOnOpen: starting,
+        focusOnOpen: view.ready,
         research: choice,
         placeholder: starting
           ? STRINGS.home.placeholder

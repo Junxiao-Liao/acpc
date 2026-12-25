@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 
 import { classNames } from '../../../interface/classNames'
-import { coarsePointer } from '../../../interface/focus'
 import { STRINGS } from '../../../strings'
 import { AddMenu } from './AddMenu'
 import type { ComposerProps } from './composerTypes'
@@ -12,6 +11,7 @@ import { SlashMenuPopup } from './SlashMenuPopup'
 import { useComposerCompletions } from './useComposerCompletions'
 import { useComposerCursor } from './useComposerCursor'
 import { useComposerKeyDown } from './useComposerKeyDown'
+import { useFocusWhenOpened } from './useFocusWhenOpened'
 import { useResearchCommand } from './useResearchCommand'
 import { useSubmitMessage } from './useSubmitMessage'
 
@@ -94,9 +94,7 @@ export function Composer(props: ComposerProps) {
   const rests = resting && empty && !wanted
   const note = problem ?? (tooLong ? STRINGS.chat.composer.tooLong : props.problem)
 
-  useEffect(() => {
-    if (focusOnOpen && !coarsePointer()) areaRef.current?.focus()
-  }, [focusOnOpen, areaRef])
+  useFocusWhenOpened(areaRef, { opened: focusOnOpen, resting })
 
   useEffect(() => {
     if (!resting) setWanted(false)
