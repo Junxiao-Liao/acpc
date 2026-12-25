@@ -283,6 +283,7 @@ Examples:
 "cli.plain.no_active_decision" = "There is no active approval or input form for that decision."
 "cli.plain.turn_input_hint" = "Use plain text for a prompt, /answer <JSON object>, /decline, or /switch <harness>."
 "cli.plain.approval_line" = "Approval: %{subject}"
+"cli.plain.request_cancelled" = "Cancelled without an answer: %{subject}"
 "cli.plain.form_input_requested" = "Input requested: %{message}"
 "cli.plain.form_credential_warning" = "Do not enter credentials, tokens, passwords, keys, or recovery codes."
 "cli.plain.form_required" = "required"

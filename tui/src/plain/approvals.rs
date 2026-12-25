@@ -316,7 +316,14 @@ impl TurnDecisions<'_> {
         let pending = self.input.broker.cards().await;
         if !self.accepts_input() {
             for card in pending {
-                cancel_card(self.input.broker, &card).await?;
+                write_stderr_line(t!(
+                    cli::PLAIN_REQUEST_CANCELLED,
+                    subject = card_subject(&card)
+                ));
+                self.input
+                    .broker
+                    .cancel_decision(card.decision_id())
+                    .await?;
             }
             self.current = None;
             self.displayed = None;
@@ -379,26 +386,17 @@ fn show_approval(card: &PermissionCard, session_cwd: &Path) {
     );
 }
 
-async fn cancel_card(broker: &DecisionBroker, card: &BrokerCard) -> anyhow::Result<()> {
+fn card_subject(card: &BrokerCard) -> String {
     match card {
-        BrokerCard::Permission(card) => {
-            broker
-                .resolve(card.decision_id, PermissionDecision::Cancel)
-                .await?;
-        }
-        BrokerCard::Form(view) => {
-            broker
-                .resolve_form(view.card.decision_id, FormDecision::Cancel)
-                .await?;
-        }
+        BrokerCard::Permission(card) => card.summary(),
+        BrokerCard::Form(view) => view.card.message.clone(),
     }
-    Ok(())
 }
 
 async fn cancel_all(broker: &DecisionBroker) -> anyhow::Result<()> {
     let mut result = Ok(());
     for card in broker.cards().await {
-        if let Err(error) = cancel_card(broker, &card).await
+        if let Err(error) = broker.cancel_decision(card.decision_id()).await
             && result.is_ok()
         {
             result = Err(error);

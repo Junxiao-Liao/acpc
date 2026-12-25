@@ -2,6 +2,7 @@ use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{
     FakeVersion, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
+use acpc_e2e::interactive::InteractiveRun;
 use serde_json::{Value, json};
 
 struct AskedPermission {
@@ -350,4 +351,41 @@ async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
         deleted.last(),
         Some(&json!({"type": "more", "items": 41 - deleted.len()}))
     );
+}
+
+async fn ask_in_plain_mode(world: &AcpcWorld, steps: Vec<PermissionStep>) -> InteractiveRun {
+    world.seed_fake_harness("asker", &asking_scenario(world, steps));
+    let workspace = world.workspace.display().to_string();
+    let mut command = world.command();
+    command.args(["--harness", "asker", "--cwd", &workspace]);
+    let mut run = InteractiveRun::spawn(command).expect("spawn plain acpc");
+    run.write_line("go").await.expect("write prompt");
+    run
+}
+
+#[tokio::test]
+async fn a_request_that_nobody_can_answer_is_cancelled_and_named() {
+    let world = AcpcWorld::new();
+    let step = PermissionStep {
+        id: "push".into(),
+        tool_call: Some(execute(&json!({"command": "git push"}))),
+        ..PermissionStep::default()
+    };
+    let mut run = ask_in_plain_mode(&world, vec![step]).await;
+    run.close_stdin();
+    let code = run.wait_exit(15).await.expect("exit");
+    let stderr = run.stderr_text();
+    assert_eq!(code, Some(0), "plain run failed: {stderr}");
+    assert!(
+        stderr.contains("Cancelled without an answer: Run it · git push"),
+        "the cancelled request is not named:\n{stderr}"
+    );
+    let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
+    let events = world.replay_events(&session_id, None).await;
+    let resolved = events
+        .iter()
+        .find(|event| event["kind"] == "permission_resolved")
+        .expect("resolved request");
+    assert_eq!(resolved["decision"], "cancel");
+    assert_eq!(resolved.get("answered_by_user"), None);
 }

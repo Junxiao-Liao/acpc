@@ -5,7 +5,7 @@ impl DecisionBroker {
         self.state.lock().await.grants.clear();
     }
 
-    pub(crate) async fn cancel_decision(&self, id: Uuid) -> anyhow::Result<()> {
+    pub async fn cancel_decision(&self, id: Uuid) -> anyhow::Result<()> {
         let form = self.state.lock().await.forms.contains_key(&id);
         if form {
             self.resolve_form(id, FormDecision::Cancel).await?;

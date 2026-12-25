@@ -276,6 +276,7 @@ pub(crate) const PLAIN_FORM_ACTIONS_HINT: &str = "cli.plain.form_actions_hint";
 pub(crate) const PLAIN_NO_ACTIVE_DECISION: &str = "cli.plain.no_active_decision";
 pub(crate) const PLAIN_TURN_INPUT_HINT: &str = "cli.plain.turn_input_hint";
 pub(crate) const PLAIN_APPROVAL_LINE: &str = "cli.plain.approval_line";
+pub(crate) const PLAIN_REQUEST_CANCELLED: &str = "cli.plain.request_cancelled";
 pub(crate) const PLAIN_FORM_INPUT_REQUESTED: &str = "cli.plain.form_input_requested";
 pub(crate) const PLAIN_FORM_CREDENTIAL_WARNING: &str = "cli.plain.form_credential_warning";
 pub(crate) const PLAIN_FORM_REQUIRED: &str = "cli.plain.form_required";
