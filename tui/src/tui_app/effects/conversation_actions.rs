@@ -62,12 +62,7 @@ pub(super) async fn resolve_permission(
 pub(super) fn open_sessions_overlay(ctx: &mut IdleActionContext<'_>) {
     let sessions = ctx.state.session.cached_sessions.clone();
     spawn_load_sessions(ctx.store.clone(), ctx.bg_tx.clone());
-    ctx.state.overlay.overlay = Some(Overlay::Sessions {
-        sessions,
-        selected: 0,
-        scroll: 0,
-        query: Default::default(),
-    });
+    ctx.state.overlay.overlay = Some(Overlay::sessions(sessions, ctx.state.open_session_id()));
 }
 
 pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {

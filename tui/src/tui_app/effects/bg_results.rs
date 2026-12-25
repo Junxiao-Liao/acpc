@@ -11,7 +11,9 @@ use super::bg_results_setup::{apply_registry_synced, apply_setup_loaded};
 use crate::strings::app;
 use crate::tui_app::background::BgResult;
 use crate::tui_app::bg_results_harness::{apply_harness_deleted, apply_harness_saved};
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{
+    Overlay, row_of_session, session_at_row, suggested_session_row,
+};
 use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
@@ -92,13 +94,21 @@ fn apply_sessions_loaded(state: &mut TuiState, sessions: Result<Vec<LocalSession
         }
     };
     state.session.cached_sessions = sessions.clone();
+    let open_session = state.open_session_id();
     if let Some(Overlay::Sessions {
         sessions: shown,
         selected,
+        query,
         ..
     }) = state.overlay.overlay.as_mut()
     {
+        let untouched = *selected == suggested_session_row(shown, query.value(), open_session);
+        let chosen = session_at_row(shown, query.value(), *selected);
         *shown = sessions;
-        *selected = (*selected).min(shown.len().saturating_sub(1));
+        *selected = match chosen {
+            _ if untouched => suggested_session_row(shown, query.value(), open_session),
+            Some(id) => row_of_session(shown, query.value(), id).unwrap_or(0),
+            None => 0,
+        };
     }
 }

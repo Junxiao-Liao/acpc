@@ -90,7 +90,7 @@ fn handle_open_overlay_key(
                 scroll,
                 query,
             };
-            handle_sessions_key(&mut picker, key, keep_overlay)
+            handle_sessions_key(&mut picker, state.open_session_id(), key, keep_overlay)
         }
         Overlay::Tree(tree) => handle_tree_key(tree, key, keep_overlay),
         Overlay::WorkerInspector { worker, scroll } => {

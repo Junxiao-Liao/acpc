@@ -108,14 +108,6 @@ pub(super) fn popup_width(frame: &Frame<'_>, anchor: Rect, natural: usize) -> (u
     (x, width.max(1))
 }
 
-pub(super) fn pad_width(text: &str, width: usize) -> String {
-    let used = text.width();
-    if used >= width {
-        return text.to_owned();
-    }
-    format!("{}{}", text, " ".repeat(width - used))
-}
-
 pub(super) fn detail_lines(details: &[String], width: usize, maximum: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if width == 0 {

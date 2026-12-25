@@ -62,6 +62,7 @@ pub(crate) async fn local_sessions(
                 "id": item.id,
                 "cwd": item.cwd,
                 "created_at_ms": item.created_at_ms,
+                "last_activity_ms": item.last_activity_ms,
                 "active": active_ids.contains(&item.id),
             })
         })

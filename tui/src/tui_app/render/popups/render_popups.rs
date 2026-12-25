@@ -7,12 +7,12 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::completion_popup::{
-    CompletionRowStyle, detail_lines, muted_line, open_popup, pad_width, popup_width, popup_window,
+    CompletionRowStyle, detail_lines, muted_line, open_popup, popup_width, popup_window,
     render_popup_lines, rule_line,
 };
 use crate::strings::commands;
 use crate::tui_app::commands::SlashMatch;
-use crate::tui_app::render::truncate_width;
+use crate::tui_app::render::{pad_width, truncate_width};
 use crate::tui_app::theme::{
     accent_color, surface_bg, text_faint_color, text_muted_style, text_strong_color,
 };

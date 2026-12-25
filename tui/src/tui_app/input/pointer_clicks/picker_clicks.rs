@@ -3,7 +3,7 @@ use crate::tui_app::model_picker_input::{
     apply_model_picker_choice, resolve_picker_selection, sync_model_picker_row_change,
 };
 use crate::tui_app::overlay_state::{
-    ModelPickerState, ModelPickerTarget, Overlay, session_matches,
+    ModelPickerState, ModelPickerTarget, Overlay, matching_sessions, session_at_row,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
@@ -35,19 +35,15 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             scroll,
             query,
         }) => {
-            let visible: Vec<_> = sessions
-                .iter()
-                .filter(|item| session_matches(item, query.value()))
-                .collect();
             if selected == idx || is_double {
-                let Some(session_index) = idx.checked_sub(1) else {
+                if idx == 0 {
                     return UiAction::NewSession;
-                };
-                if let Some(item) = visible.get(session_index) {
-                    return UiAction::ResumeSession(item.id);
+                }
+                if let Some(id) = session_at_row(&sessions, query.value(), idx) {
+                    return UiAction::ResumeSession(id);
                 }
             }
-            let selected = idx.min(visible.len());
+            let selected = idx.min(matching_sessions(&sessions, query.value()).count());
             state.overlay.overlay = Some(Overlay::Sessions {
                 sessions,
                 selected,

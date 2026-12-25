@@ -91,6 +91,14 @@ pub(crate) fn render_hairline(frame: &mut Frame<'_>, area: Rect, color: Color) {
     );
 }
 
+pub(crate) fn pad_width(text: &str, width: usize) -> String {
+    let used = text.width();
+    if used >= width {
+        return text.to_owned();
+    }
+    format!("{}{}", text, " ".repeat(width - used))
+}
+
 pub(crate) fn truncate_width(text: &str, width: usize) -> String {
     if width == 0 {
         return String::new();

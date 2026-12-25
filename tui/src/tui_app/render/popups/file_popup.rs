@@ -8,11 +8,12 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use acpc_core::workspace_files::WorkspaceFileMatch;
 
 use super::completion_popup::{
-    CompletionRowStyle, detail_lines, muted_line, open_popup, pad_width, popup_width, popup_window,
+    CompletionRowStyle, detail_lines, muted_line, open_popup, popup_width, popup_window,
     render_popup_lines, rule_line,
 };
 use crate::strings::commands;
 use crate::tui_app::file_completion::{at_token_at_cursor, match_files};
+use crate::tui_app::render::pad_width;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_color, text_faint_color, text_strong_color};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};

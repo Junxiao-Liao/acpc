@@ -1,9 +1,10 @@
 use acpc_protocol::capabilities::SessionConfigChoice;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use uuid::Uuid;
 
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::session_matches;
+use crate::tui_app::overlay_state::{matching_sessions, session_at_row, suggested_session_row};
 use crate::tui_app::text_input::TextInput;
 
 pub(super) struct SessionPicker<'a> {
@@ -40,15 +41,11 @@ pub(super) fn handle_mode_picker_key(
 
 pub(super) fn handle_sessions_key(
     picker: &mut SessionPicker<'_>,
+    open_session: Option<Uuid>,
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
-    let visible = picker
-        .sessions
-        .iter()
-        .filter(|item| session_matches(item, picker.query.value()))
-        .count()
-        + 1;
+    let visible = matching_sessions(picker.sessions, picker.query.value()).count() + 1;
     let moves_filter_cursor =
         matches!(key.code, KeyCode::Home | KeyCode::End) && !picker.query.is_empty();
     if !moves_filter_cursor
@@ -60,26 +57,25 @@ pub(super) fn handle_sessions_key(
         return open_selected_session(picker, keep_overlay);
     }
     if picker.query.handle_key(key) {
-        *picker.selected = 0;
+        *picker.selected =
+            suggested_session_row(picker.sessions, picker.query.value(), open_session);
         *picker.scroll = 0;
     }
     UiAction::None
 }
 
 fn open_selected_session(picker: &SessionPicker<'_>, keep_overlay: &mut bool) -> UiAction {
-    let Some(session_index) = picker.selected.checked_sub(1) else {
+    if *picker.selected == 0 {
         *keep_overlay = false;
         return UiAction::NewSession;
-    };
-    let chosen = picker
-        .sessions
-        .iter()
-        .filter(|item| session_matches(item, picker.query.value()))
-        .nth(session_index);
-    chosen.map_or(UiAction::None, |item| {
-        *keep_overlay = false;
-        UiAction::ResumeSession(item.id)
-    })
+    }
+    session_at_row(picker.sessions, picker.query.value(), *picker.selected).map_or(
+        UiAction::None,
+        |id| {
+            *keep_overlay = false;
+            UiAction::ResumeSession(id)
+        },
+    )
 }
 
 fn move_list_selection(

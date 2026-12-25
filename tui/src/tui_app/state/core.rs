@@ -268,6 +268,12 @@ impl TuiState {
         }
     }
 
+    pub(crate) fn open_session_id(&self) -> Option<Uuid> {
+        self.session
+            .logical_session_id
+            .filter(|_| self.session.session_connected)
+    }
+
     pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {
         self.notifications.pending_op.as_ref().map(|op| &op.kind)
     }

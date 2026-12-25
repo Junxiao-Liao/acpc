@@ -149,12 +149,16 @@ impl LocalEventStore {
                 field(1).ok_or_else(|| anyhow!("session row is missing its cwd"))?,
             )
             .ok_or_else(|| anyhow!("session cwd is not text"))?;
-            let created_at_ms = crate::db::value_as_i64(
-                field(2).ok_or_else(|| anyhow!("session row is missing its timestamp"))?,
-            )
-            .ok_or_else(|| anyhow!("session timestamp is not an integer"))?;
-            let prompt_payload = field(3).and_then(crate::db::value_as_string);
-            let binding_payload = field(4).and_then(crate::db::value_as_string);
+            let timestamp = |index: usize| {
+                crate::db::value_as_i64(
+                    field(index).ok_or_else(|| anyhow!("session row is missing its timestamp"))?,
+                )
+                .ok_or_else(|| anyhow!("session timestamp is not an integer"))
+            };
+            let created_at_ms = timestamp(2)?;
+            let last_activity_ms = timestamp(3)?;
+            let prompt_payload = field(4).and_then(crate::db::value_as_string);
+            let binding_payload = field(5).and_then(crate::db::value_as_string);
             let title = prompt_payload.and_then(|payload| {
                 serde_json::from_str::<Event>(&payload)
                     .ok()
@@ -178,6 +182,7 @@ impl LocalEventStore {
                 id: Uuid::parse_str(&id)?,
                 cwd,
                 created_at_ms,
+                last_activity_ms,
                 title,
                 harness,
             });
@@ -189,6 +194,7 @@ impl LocalEventStore {
         let mut db = self.db.clone();
         let row = orm::SessionRow::filter(orm::SessionRow::fields().cwd().eq(cwd.to_owned()))
             .order_by((
+                orm::SessionRow::fields().last_activity_ms().desc(),
                 orm::SessionRow::fields().created_at_ms().desc(),
                 orm::SessionRow::fields().logical_session_id().desc(),
             ))

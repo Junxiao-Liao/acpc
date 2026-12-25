@@ -19,12 +19,7 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
         }) => {
             if !query.is_empty() {
                 query.clear();
-                state.overlay.overlay = Some(Overlay::Sessions {
-                    sessions,
-                    selected: 0,
-                    scroll: 0,
-                    query,
-                });
+                state.overlay.overlay = Some(Overlay::sessions(sessions, state.open_session_id()));
             }
             UiAction::None
         }

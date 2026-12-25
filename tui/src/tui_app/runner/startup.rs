@@ -128,12 +128,7 @@ async fn open_resume_picker(store: &LocalEventStore, state: &mut TuiState) {
     match store.recent_sessions().await {
         Ok(sessions) => {
             state.session.cached_sessions = sessions.clone();
-            state.overlay.overlay = Some(Overlay::Sessions {
-                sessions,
-                selected: 0,
-                scroll: 0,
-                query: Default::default(),
-            });
+            state.overlay.overlay = Some(Overlay::sessions(sessions, None));
         }
         Err(error) => {
             state.show_lasting_error(&t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error));
