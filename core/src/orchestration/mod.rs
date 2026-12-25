@@ -26,6 +26,7 @@ pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, TurnRequest,
     consumer_subscription_warning, orchestrate_turn,
 };
+pub use lifecycle::temp_artifacts::remove_leftover_directories_in_background;
 pub use mcp_bridge::{
     MCP_PROTOCOL_VERSIONS, subagent_server_instructions, subagent_tool_definitions,
 };

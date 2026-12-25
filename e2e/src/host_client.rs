@@ -13,13 +13,22 @@ pub async fn launch_host(
     world: &AcpcWorld,
     shutdown_on_eof: bool,
 ) -> anyhow::Result<(CliSession, HostClient, String)> {
+    launch_host_with_env(world, shutdown_on_eof, &[]).await
+}
+
+pub async fn launch_host_with_env(
+    world: &AcpcWorld,
+    shutdown_on_eof: bool,
+    env: &[(&str, String)],
+) -> anyhow::Result<(CliSession, HostClient, String)> {
     let token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
     command
         .args(["--port", "0", "--data-dir"])
         .arg(&world.data_dir)
         .arg("--workspace-root")
-        .arg(&world.workspace);
+        .arg(&world.workspace)
+        .envs(env.iter().map(|(name, value)| (*name, value)));
     if shutdown_on_eof {
         command.arg("--shutdown-on-stdin-eof");
     }
