@@ -1,4 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const PROMPT_LIMIT = 64 * 1024
+
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
 const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
@@ -136,7 +138,7 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
       : null,
   decisions: sessionAction('GET', '/decisions'),
   prompt: (args) =>
-    args.length === 2 && isUuid(args[0]) && isTrimmedBoundedString(args[1], 3000)
+    args.length === 2 && isUuid(args[0]) && isTrimmedBoundedString(args[1], PROMPT_LIMIT)
       ? ['POST', `/api/sessions/${args[0]}/prompts`, { text: args[1] }]
       : null,
   cancelTurn: (args) =>

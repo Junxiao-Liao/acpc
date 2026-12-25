@@ -8,6 +8,7 @@ import { openLocalBridge } from './local_bridge'
 import { localRequest } from './local_requests'
 import type { Sidecar, SidecarPaths } from './local_sidecar'
 import { launchSidecar } from './local_sidecar'
+import { openLinksInBrowser } from './outside_links'
 import { STRINGS } from './strings'
 
 type LauncherForEvent = (event: IpcMainInvokeEvent) => BrowserWindowType | null
@@ -51,7 +52,7 @@ function createLocalWindow(localSession: Session): BrowserWindowType {
       webviewTag: false,
     },
   })
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  openLinksInBrowser(window, { askFirst: false })
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-redirect', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())

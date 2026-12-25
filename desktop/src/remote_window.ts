@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
 
 import { createCloudCache } from './cloud_cache_sync'
+import { openLinksInBrowser } from './outside_links'
 
 type NavigationEvent = {
   url: string
@@ -44,7 +45,7 @@ export function createRemoteWindow(origin: string): BrowserWindow {
     )
       event.preventDefault()
   }
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  openLinksInBrowser(window, { askFirst: true })
   contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))
   contents.on('will-redirect', (event) => {
     const navigation = event as unknown as NavigationEvent

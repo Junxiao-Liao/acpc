@@ -108,7 +108,7 @@ test('desktop composer slash commands and file completion use live harness contr
     const commands = local.getByRole('listbox')
     await expect(commands).toBeVisible()
     await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
-    await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
+    await expect(commands.getByText('fixture commands')).toBeVisible()
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
     await expect(commands.getByRole('option', { name: /\/models/ })).toContainText(
       'Search the harness model catalog',

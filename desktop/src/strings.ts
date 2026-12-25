@@ -1,4 +1,9 @@
 export const STRINGS = {
+  outsideLinks: {
+    question: 'Open this address in your browser?',
+    open: 'Open',
+    cancel: 'Cancel',
+  },
   launcher: {
     windowTitle: 'acpc Desktop',
     wordmark: 'acpc',

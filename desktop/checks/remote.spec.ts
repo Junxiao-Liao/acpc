@@ -125,6 +125,40 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
         }
       })
     }, fixture.origin)
+    await app.evaluate(({ dialog, shell }) => {
+      const seen = globalThis as typeof globalThis & { __asked?: string[]; __opened?: string[] }
+      seen.__asked = []
+      seen.__opened = []
+      const agreeing = [1, 0]
+      Object.assign(dialog, {
+        showMessageBox: async (_window: unknown, { detail }: { detail: string }) => {
+          seen.__asked?.push(detail)
+          return { response: agreeing.shift() ?? 1, checkboxChecked: false }
+        },
+      })
+      Object.assign(shell, {
+        openExternal: async (address: string) => {
+          seen.__opened?.push(address)
+        },
+      })
+    })
+    const outsideLinks = () =>
+      app.evaluate(() => {
+        const seen = globalThis as typeof globalThis & { __asked?: string[]; __opened?: string[] }
+        return { asked: seen.__asked, opened: seen.__opened }
+      })
+    await remote.evaluate(() => {
+      window.open('file:///etc/hosts')
+      window.open('https://example.test/refused')
+    })
+    await expect.poll(outsideLinks).toEqual({ asked: ['https://example.test/refused'], opened: [] })
+    await remote.evaluate(() => {
+      window.open('https://example.test/agreed')
+    })
+    await expect.poll(outsideLinks).toEqual({
+      asked: ['https://example.test/refused', 'https://example.test/agreed'],
+      opened: ['https://example.test/agreed'],
+    })
     const redirectsBefore = fixture.counters.redirectRequests
     await remote.evaluate((blockedUrl) => {
       window.open(blockedUrl)
