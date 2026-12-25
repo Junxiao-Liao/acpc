@@ -1,20 +1,16 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
+import { goTo } from '../../features/navigation/useRoute'
 import { useHosted } from '../auth/store'
 import type { Conversation, RemoteWorkSummary } from '../types'
 
 type WorkspaceSecretLifecycleOptions = {
   email: string | undefined
-  select: (active: Conversation | null) => void
-  setWorks: Dispatch<SetStateAction<RemoteWorkSummary[]>>
+  setWorks: Dispatch<SetStateAction<RemoteWorkSummary[] | null>>
 }
 
-export function useWorkspaceSecretLifecycle({
-  email,
-  select,
-  setWorks,
-}: WorkspaceSecretLifecycleOptions) {
+export function useWorkspaceSecretLifecycle({ email, setWorks }: WorkspaceSecretLifecycleOptions) {
   const [secret, setSecret] = useState<Conversation | null>(null)
   const conversationClosed = useCallback(
     (id: string) => {
@@ -22,10 +18,13 @@ export function useWorkspaceSecretLifecycle({
       const wasSecret = secret?.id === id || (current?.id === id && current.kind === 'secret')
       if (wasSecret) purgeDrafts(draftKey(email ?? 'hosted', 'secret', id))
       setSecret((existing) => (existing?.id === id ? null : existing))
-      setWorks((currentWorks) => currentWorks.filter((item) => item.id !== id))
-      if (current !== null && current.id === id) select(null)
+      setWorks((currentWorks) => currentWorks?.filter((item) => item.id !== id) ?? null)
+      if (current !== null && current.id === id) {
+        useHosted.getState().select(null)
+        goTo({ page: current.kind === 'work' ? 'sessions' : 'new' }, { replace: true })
+      }
     },
-    [email, secret?.id, select, setWorks],
+    [email, secret?.id, setWorks],
   )
 
   useEffect(() => {

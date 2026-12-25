@@ -1,79 +1,129 @@
-import type { ReactNode, RefObject } from 'react'
+import { type ReactNode, useMemo } from 'react'
 
-import type { Artifact } from '../../hosted/artifacts/artifacts'
+import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
-import { ReadingPane } from './ReadingPane'
-import { Transcript } from './Transcript'
-import type { TimelineRow } from './timeline'
-import type { SessionEvent } from './types'
+import { type ConversationActionsValue, ConversationContext } from './ConversationContext'
+import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
+import { LoadingConversation } from './LoadingConversation'
+import { ReportOfRoute } from './research/report/ReportOfRoute'
+import type { Row } from './timeline/rows'
+import type { TurnState } from './timeline/turnState'
+import { Transcript } from './transcript/Transcript'
+import { TurnStatus } from './transcript/TurnStatus'
+import type { ConversationScroll } from './useConversationScroll'
 import type { WorkerNode } from './workers'
+import { WorkersContext } from './workers/WorkersContext'
 
-type ConversationShellProps = {
-  title: string
-  label: string
-  attention?: ReactNode
-  actions?: ReactNode
-  scrollRef: RefObject<HTMLDivElement | null>
-  onScroll: () => void
-  inspector?: ReactNode
-  footer?: ReactNode
-  history?: ReactNode
-  events: SessionEvent[]
-  rows?: readonly TimelineRow[]
-  workers: readonly WorkerNode[]
-  onOpenWorker: (workerId: string) => void
-  onPreview: (artifact: Artifact) => void
-  afterTranscript?: ReactNode
-  showJump: boolean
+type ConversationHistory = {
+  canLoadOlder: boolean
+  loadingOlder: boolean
+  loadOlder: () => void
   atLatest: boolean
-  onJump: () => void
+  returnToLatest: () => void
+}
+
+type ConversationShellProps = Omit<
+  ConversationFrameProps,
+  'children' | 'label' | 'scroll' | 'jump'
+> & {
+  loading: boolean
+  scroll: ConversationScroll
+  history: ConversationHistory
+  historyStart?: string
+  rows: readonly Row[]
+  turns?: TurnState
+  asking: boolean
+  workers: readonly WorkerNode[]
+  context: ConversationActionsValue
+  afterTranscript?: ReactNode
+}
+
+const stepsAreRunning = (rows: readonly Row[]): boolean => {
+  const last = rows[rows.length - 1]?.kind
+  return last === 'tool' || last === 'thought' || last === 'research'
+}
+
+function jumpTo(history: ConversationHistory, scroll: ConversationScroll) {
+  if (!scroll.away && history.atLatest) return undefined
+  return {
+    label: history.atLatest
+      ? STRINGS.chat.history.jumpToLatest
+      : STRINGS.chat.history.returnToLatest,
+    go: () => {
+      history.returnToLatest()
+      scroll.follow()
+    },
+  }
+}
+
+function HistoryStart({
+  history,
+  scroll,
+  text,
+}: {
+  history: ConversationHistory
+  scroll: ConversationScroll
+  text?: string
+}) {
+  if (history.canLoadOlder)
+    return (
+      <div className="flex justify-center pb-4">
+        <Button
+          variant="ghost"
+          size="small"
+          working={history.loadingOlder}
+          onClick={() => {
+            scroll.keepPlace()
+            history.loadOlder()
+          }}
+        >
+          {STRINGS.chat.history.loadOlder}
+        </Button>
+      </div>
+    )
+  if (text === undefined) return null
+  return <p className="pb-4 text-center text-note text-text-tertiary">{text}</p>
 }
 
 export function ConversationShell({
-  title,
-  label,
-  attention,
-  actions,
-  scrollRef,
-  onScroll,
-  inspector,
-  footer,
+  loading,
+  scroll,
   history,
-  events,
+  historyStart,
   rows,
+  turns,
+  asking,
   workers,
-  onOpenWorker,
-  onPreview,
+  context,
   afterTranscript,
-  showJump,
-  atLatest,
-  onJump,
+  ...frame
 }: ConversationShellProps) {
+  const workersById = useMemo(
+    () => new Map(workers.map((worker) => [worker.id, worker])),
+    [workers],
+  )
   return (
-    <ReadingPane
-      title={title}
-      label={label}
-      attention={attention}
-      actions={actions}
-      scrollRef={scrollRef}
-      onScroll={onScroll}
-      inspector={inspector}
-      footer={footer}
-    >
-      {history}
-      <Transcript
-        events={events}
-        rows={rows}
-        workers={workers}
-        onOpenWorker={onOpenWorker}
-        onPreview={onPreview}
-      />
-      {afterTranscript}
-      {(showJump || !atLatest) && (
-        <button type="button" className="jump-latest" onClick={onJump}>
-          {atLatest ? STRINGS.chat.history.jumpToLatest : STRINGS.chat.history.returnToLatest}
-        </button>
-      )}
-    </ReadingPane>
+    <ConversationContext value={context}>
+      <WorkersContext value={workersById}>
+        <ConversationFrame
+          {...frame}
+          label={STRINGS.chat.conversation.conversation}
+          scroll={scroll}
+          jump={jumpTo(history, scroll)}
+        >
+          <HistoryStart history={history} scroll={scroll} text={historyStart} />
+          {loading ? (
+            <LoadingConversation />
+          ) : (
+            <Transcript rows={rows} active={turns !== undefined && turns.active !== null} />
+          )}
+          {afterTranscript}
+          {turns !== undefined && (
+            <TurnStatus turns={turns} asking={asking} stepsRunning={stepsAreRunning(rows)} />
+          )}
+        </ConversationFrame>
+        <ReportOfRoute rows={rows} loading={loading} />
+      </WorkersContext>
+    </ConversationContext>
   )
 }

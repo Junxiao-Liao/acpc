@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ComposerFileMatch } from './Composer'
 import { atTokenAtCursor } from './composerCompletionUtils'
+import type { ComposerFileMatch } from './composerTypes'
 
 type FileCompletionParams = {
   draft: string

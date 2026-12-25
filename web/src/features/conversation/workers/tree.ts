@@ -1,7 +1,7 @@
-import { formatActor } from '../../../hosted/projection/activityProjection'
 import { joinParts, STRINGS } from '../../../strings'
-import { firstLine } from './text'
+import { agentName } from '../../models/agentNames'
 import type { WorkerNode, WorkerTreeRow } from './types'
+import { firstLine } from './updates'
 
 export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): WorkerTreeRow[] {
   const byId = new Map(workers.map((worker) => [worker.id, worker]))
@@ -33,33 +33,27 @@ export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): 
   return rows
 }
 
-export function workerAttention(worker: WorkerNode): boolean {
-  return (
-    worker.status === 'failed' || worker.status === 'cancelled' || worker.approvalIds.length > 0
-  )
-}
+export const workerAttention = (worker: WorkerNode): boolean =>
+  worker.status === 'failed' || workerAsks(worker)
 
 export function workerActive(worker: WorkerNode): boolean {
   return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
-function latestWorkerActivity(worker: WorkerNode): string {
-  if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
-  if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
-  if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
-    return firstLine(worker.summary, 120)
-  if (worker.currentTool !== undefined) return worker.currentTool
-  for (let index = worker.activities.length - 1; index >= 0; index -= 1) {
-    const text = worker.activities[index].text
-    if (text !== undefined && text.trim() !== '') return firstLine(text, 120)
-  }
-  return worker.summary !== '' ? worker.summary : firstLine(worker.task, 120)
-}
+export const workerAsks = ({ approvalIds }: WorkerNode): boolean => approvalIds.length > 0
 
-export function workerDetails(worker: WorkerNode): string {
-  const actor = formatActor(worker.harness, worker.model) ?? ''
-  const activity = latestWorkerActivity(worker)
-  return activity.startsWith(actor) ? activity : joinParts([activity, actor])
+export const workerStateLabel = (worker: WorkerNode): string =>
+  workerAsks(worker) ? STRINGS.frame.states.waiting : STRINGS.common.status[worker.status]
+
+export const workerModel = (worker: WorkerNode): string => agentName(worker) ?? ''
+
+export function workerActivity(worker: WorkerNode): string {
+  if (worker.atOnce !== undefined) return STRINGS.chat.workers.waitsForPlace(worker.atOnce)
+  const active = workerActive(worker)
+  const now = active
+    ? (worker.runningTools.at(-1)?.title ?? firstLine(worker.said?.text ?? ''))
+    : ''
+  return now || worker.summary || worker.failure || firstLine(worker.task)
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
@@ -78,7 +72,7 @@ export function workerUsageLabel(worker: WorkerNode): string {
     parts.push(
       STRINGS.common.workers.costUsageLabel(
         worker.usage.partialCost,
-        worker.usage.costAmount.toFixed(4),
+        worker.usage.costAmount,
         worker.usage.costCurrency,
       ),
     )

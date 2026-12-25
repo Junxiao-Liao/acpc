@@ -1,0 +1,208 @@
+.markdown-body {
+  overflow-wrap: anywhere;
+  font-size: var(--text-conversation);
+  line-height: var(--text-conversation--line-height);
+}
+
+.markdown-body > :first-child {
+  margin-top: 0;
+}
+
+.markdown-body > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown-body :is(p, ul, ol, blockquote, table, pre, hr) {
+  margin-block: 0.875rem;
+}
+
+.markdown-body :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5rem 0 0.5rem;
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.35;
+}
+
+.markdown-body h1 {
+  font-size: 1.375rem;
+}
+
+.markdown-body h2 {
+  font-size: 1.1875rem;
+}
+
+.markdown-body h3 {
+  font-size: 1.0625rem;
+}
+
+.markdown-body :is(ul, ol) {
+  padding-inline-start: 1.5rem;
+}
+
+.markdown-body ul {
+  list-style: disc;
+}
+
+.markdown-body ol {
+  list-style: decimal;
+}
+
+.markdown-body li + li {
+  margin-top: 0.3rem;
+}
+
+.markdown-body li::marker {
+  color: var(--color-text-tertiary);
+}
+
+.markdown-body li > :is(ul, ol, p) {
+  margin-block: 0.3rem;
+}
+
+.markdown-body strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.markdown-body a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.markdown-body blockquote {
+  border-inline-start: 3px solid var(--color-border-strong);
+  padding-inline-start: 1rem;
+  color: var(--color-text-secondary);
+}
+
+.markdown-body hr {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.markdown-table {
+  margin-block: 0.875rem;
+}
+
+.markdown-body table {
+  width: max-content;
+  max-width: none;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: var(--text-interface);
+  line-height: 1.5;
+}
+
+.markdown-body :is(th, td) {
+  min-width: 5rem;
+  max-width: 28rem;
+  border-bottom: 1px solid var(--color-border);
+  padding: 0.5rem 1.25rem 0.5rem 0;
+  overflow-wrap: break-word;
+  text-align: start;
+  vertical-align: top;
+}
+
+.markdown-body :is(th, td).align-center {
+  text-align: center;
+}
+
+.markdown-body :is(th, td).align-right {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body th {
+  border-bottom-color: var(--color-border-strong);
+  font-weight: var(--font-weight-semibold);
+}
+
+.markdown-body code {
+  border-radius: var(--radius-small);
+  background: var(--color-surface-hover);
+  padding: 0.125rem 0.3125rem;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+.markdown-body .task-item {
+  position: relative;
+  list-style: none;
+}
+
+.markdown-body .task-mark {
+  position: absolute;
+  inset-inline-start: -1.5rem;
+  top: 0.25rem;
+}
+
+.markdown-quiet {
+  font-size: var(--text-interface);
+  line-height: 1.55;
+}
+
+.code-block {
+  overflow: hidden;
+  margin-block: 0.875rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.code-block figcaption {
+  display: flex;
+  min-height: 2.25rem;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.375rem 0 1rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--text-note);
+  line-height: 1rem;
+}
+
+.markdown-body pre {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 0.25rem 1rem 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: normal;
+}
+
+.markdown-body pre code {
+  background: none;
+  padding: 0;
+  font-size: var(--text-meta);
+}
+
+:is(.hljs-keyword, .hljs-literal, .hljs-selector-tag, .hljs-meta, .hljs-section) {
+  color: var(--color-syntax-keyword);
+}
+
+:is(.hljs-string, .hljs-regexp, .hljs-addition, .hljs-symbol, .hljs-link) {
+  color: var(--color-syntax-string);
+}
+
+:is(.hljs-number, .hljs-bullet, .hljs-variable, .hljs-template-variable, .hljs-deletion) {
+  color: var(--color-syntax-number);
+}
+
+:is(.hljs-title, .hljs-name, .hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-class) {
+  color: var(--color-syntax-name);
+}
+
+:is(.hljs-type, .hljs-built_in, .hljs-class, .hljs-selector-id) {
+  color: var(--color-syntax-type);
+}
+
+:is(.hljs-comment, .hljs-quote) {
+  color: var(--color-syntax-comment);
+}
+
+.hljs-strong {
+  font-weight: var(--font-weight-semibold);
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}

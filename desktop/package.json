@@ -20,7 +20,7 @@
     "check:remote": "playwright test --workers=1 checks/remote.spec.ts",
     "check:desktop": "playwright test --workers=1",
     "build": "cd ../web && npm run build:desktop && cd ../desktop && npm run build:main",
-    "build:main": "tsc -p tsconfig.build.json && tsc -p tsconfig.launcher.json && tsc -p tsconfig.scripts.json"
+    "build:main": "tsc -p tsconfig.build.json && tsc -p tsconfig.scripts.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

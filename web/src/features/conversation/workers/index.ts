@@ -1,18 +1,15 @@
-export { workerMark, workerStatusLabel } from './marks'
 export { createWorkerProjector } from './projection'
 export {
   workerActive,
+  workerActivity,
+  workerAsks,
   workerAttention,
-  workerDetails,
   workerElapsedLabel,
+  workerModel,
+  workerStateLabel,
   workerTreeRows,
   workerUsageLabel,
 } from './tree'
-export type {
-  WorkerActivity,
-  WorkerMessage,
-  WorkerNode,
-  WorkerStatus,
-  WorkerTreeRow,
-  WorkerUsage,
-} from './types'
+export type { WorkerNode, WorkerTreeRow, WorkerUsage } from './types'
+export { failedStep } from './workerFailure'
+export { askerName, workerName } from './workerName'

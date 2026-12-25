@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { purgeDrafts } from './features/conversation/useDraft'
 import { SignIn } from './hosted/auth/SignIn'
+import { SignInFrame } from './hosted/auth/SignInFrame'
 import { useHosted } from './hosted/auth/store'
 import { HostedError, session } from './hosted/catalog/api'
 import { Workspace } from './hosted/Workspace'
+import { Button } from './interface/actions/Button'
 import { STRINGS } from './strings'
 
 export default function App() {
@@ -78,33 +80,26 @@ export default function App() {
     }
   }, [loadSession])
 
-  if (!checked) {
+  if (!checked) return <SignInFrame />
+  if (failed)
     return (
-      <main className="auth-shell">
-        <p className="brand-mark">{STRINGS.common.brand}</p>
-      </main>
+      <div role="alert">
+        <SignInFrame title={STRINGS.auth.errors.hostedServiceUnreachable}>
+          <div className="flex justify-center">
+            <Button
+              variant="primary"
+              onClick={() => {
+                setChecked(false)
+                setFailed(false)
+                loadSession()
+              }}
+            >
+              {STRINGS.common.actions.retry}
+            </Button>
+          </div>
+        </SignInFrame>
+      </div>
     )
-  }
-  if (failed) {
-    return (
-      <main className="auth-shell">
-        <div className="auth-card">
-          <p className="brand-mark">{STRINGS.common.brand}</p>
-          <p role="alert">{STRINGS.auth.errors.hostedServiceUnreachable}</p>
-          <button
-            type="button"
-            onClick={() => {
-              setChecked(false)
-              setFailed(false)
-              loadSession()
-            }}
-          >
-            {STRINGS.common.actions.retry}
-          </button>
-        </div>
-      </main>
-    )
-  }
   if (identity === null) return <SignIn />
   return <Workspace key={identity.email} />
 }

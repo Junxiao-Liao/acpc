@@ -1,0 +1,149 @@
+import type { Page, Route } from '@playwright/test'
+
+import {
+  ATTENTION,
+  CHAT_IDS,
+  CHATS,
+  controlsOf,
+  DECISION_ID,
+  PROJECT_FILES,
+  PROJECTS,
+  QUESTION_ID,
+  SAMPLE_EMAIL,
+  SAMPLE_NOW,
+  SECRET_ID,
+  TARGETS,
+  WORK_IDS,
+  WORKS,
+} from './samples/catalog'
+import {
+  artifactConversation,
+  failedConversation,
+  repairConversation,
+  runningConversation,
+} from './samples/conversations'
+import { approvalConversation, questionConversation, questionForm } from './samples/decisions'
+import type { SampleEvent } from './samples/eventLog'
+import { workerConversation } from './samples/workers'
+
+export type HostedState = {
+  signedIn?: boolean
+  empty?: boolean
+  catalogFails?: boolean
+  secret?: SampleEvent[]
+}
+
+const CONVERSATIONS: Record<string, SampleEvent[]> = {
+  [CHAT_IDS.repair]: repairConversation(CHAT_IDS.repair),
+  [CHAT_IDS.failed]: failedConversation(CHAT_IDS.failed),
+  [CHAT_IDS.artifact]: artifactConversation(CHAT_IDS.artifact),
+  [WORK_IDS.running]: runningConversation(WORK_IDS.running),
+  [WORK_IDS.approval]: approvalConversation(WORK_IDS.approval, DECISION_ID),
+  [WORK_IDS.workers]: workerConversation(WORK_IDS.workers),
+  [WORK_IDS.offline]: repairConversation(WORK_IDS.offline),
+  [WORK_IDS.question]: questionConversation(WORK_IDS.question, QUESTION_ID),
+  [WORK_IDS.changed]: repairConversation(WORK_IDS.changed),
+}
+
+const QUIET_STREAM = {
+  contentType: 'text/event-stream',
+  body: 'retry: 600000\n: open\n\n',
+}
+
+type Answer = Parameters<Route['fulfill']>[0]
+type Handler = (url: URL, state: HostedState, method: string) => Answer
+
+const json = (value: unknown): Answer => ({ json: value })
+const MISSING: Answer = { status: 404, body: 'not found' }
+
+function conversationAnswer(url: URL, state: HostedState): Answer {
+  const [, group, id, part] =
+    /^\/api\/(cloud\/chats|works|secret-chats)\/([^/]+)\/([a-z]+)/.exec(url.pathname) ?? []
+  const events = id === SECRET_ID ? (state.secret ?? []) : (CONVERSATIONS[id] ?? [])
+  if (group === 'cloud/chats' && !CHATS.some((chat) => chat.id === id)) return MISSING
+  const controls = controlsOf(WORKS.find((work) => work.id === id)?.harness)
+  const after = Number(url.searchParams.get('after_seq') ?? 0)
+  const answers: Record<string, Answer> = {
+    events: json(events.filter((event) => event.seq > after)),
+    history: json({
+      version: 1,
+      logical_session_id: id,
+      head: events.length,
+      floor: 1,
+      before: null,
+      state: [],
+      events,
+    }),
+    stream: QUIET_STREAM,
+    preview: QUIET_STREAM,
+    targets: json(TARGETS),
+    controls: json(controls),
+    models: json({ matches: controls.models, total_available: controls.models.length }),
+    status: json({ id, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
+    forms: json(questionForm(QUESTION_ID)),
+    files: json({
+      files: [{ path: 'import/stations.rs' }, { path: 'import/compare.rs' }],
+      truncated: false,
+    }),
+  }
+  return answers[part] ?? MISSING
+}
+
+const list =
+  (values: unknown[]): Handler =>
+  (url, state) => {
+    if (state.catalogFails === true) return { status: 503, body: 'unavailable' }
+    if (state.empty === true || url.searchParams.has('before')) return json([])
+    const project = url.searchParams.get('project_id')
+    return json(
+      project === null
+        ? values
+        : values.filter((value) => (value as { project_id?: string }).project_id === project),
+    )
+  }
+
+const ROUTES: Record<string, Handler> = {
+  '/api/cloud/projects': list(PROJECTS),
+  '/api/cloud/chats': list(CHATS),
+  '/api/works': list(WORKS),
+  '/api/attention': list(ATTENTION),
+  '/api/cloud/targets': () => json(TARGETS),
+  '/api/cloud/catalog/changes': () => QUIET_STREAM,
+  '/api/live/changes': () => QUIET_STREAM,
+  '/api/secret-chats': () => json({ id: SECRET_ID, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
+  '/api/auth/otp/request': () => ({ status: 202, json: { status: 'accepted' } }),
+  '/api/auth/otp/verify': () => ({ status: 401, json: { error: 'invalid code' } }),
+  '/api/auth/logout': () => ({ status: 204 }),
+}
+
+export async function openHostedPage(page: Page, state: HostedState = {}, address = '/') {
+  await page.clock.setFixedTime(SAMPLE_NOW)
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      onopen: (() => void) | null = null
+      constructor() {
+        super()
+        setTimeout(() => {
+          this.dispatchEvent(new Event('open'))
+          this.onopen?.()
+        })
+      }
+      close() {}
+    } as unknown as typeof EventSource
+  })
+  await page.route('**/api/**', (route) => {
+    const url = new URL(route.request().url())
+    const method = route.request().method()
+    if (url.pathname === '/api/auth/session')
+      return route.fulfill(
+        state.signedIn === false ? { status: 401 } : { json: { email: SAMPLE_EMAIL } },
+      )
+    if (/^\/api\/cloud\/projects\/[^/]+\/files$/.test(url.pathname))
+      return route.fulfill(json(PROJECT_FILES))
+    const handler = ROUTES[url.pathname]
+    return route.fulfill(
+      handler === undefined ? conversationAnswer(url, state) : handler(url, state, method),
+    )
+  })
+  await page.goto(address)
+}

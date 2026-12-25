@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useMemo, useState } from 'react'
-import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
+import type { ComposerBuiltinCommand } from '../../features/conversation/composer/composerTypes'
 import { projectSlashState } from '../../features/conversation/slashCommands'
 import { fetchWorkFiles } from '../catalog/api'
 import { liveControlValues, modeControl, thoughtLevelControl } from '../controls/modelEffort'
@@ -9,7 +9,7 @@ import type { Conversation as Selection, SessionControls, SessionEvent } from '.
 type HostedControlViewOptions = {
   selection: Selection
   closed: boolean
-  liveEvents: SessionEvent[]
+  liveEvents: readonly SessionEvent[]
   secretControls: SessionControls | null
   setModelControlSignal: Dispatch<SetStateAction<number>>
 }
@@ -67,6 +67,14 @@ export function useHostedControlView({
   const modelKey = `${selection.id}\0${liveControls.model ?? ''}\0${effectiveControls?.current_model ?? ''}`
   const [optimisticEffort, setOptimisticEffort] = useKeyedOptimisticValue(effortKey)
   const [optimisticModel, setOptimisticModel] = useKeyedOptimisticValue(modelKey)
+  const modelId = optimisticModel ?? liveControls.model ?? effectiveControls?.current_model
+  const currentModel =
+    modelId === undefined
+      ? undefined
+      : (effectiveControls?.models.find(({ id }) => id === modelId) ?? {
+          id: modelId,
+          name: undefined,
+        })
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const slashState = useMemo(
     () =>
@@ -121,7 +129,7 @@ export function useHostedControlView({
     liveControls,
     optimisticEffort,
     setOptimisticEffort,
-    optimisticModel,
+    currentModel,
     setOptimisticModel,
     controlEffortOptions,
     slashState,
@@ -133,6 +141,7 @@ export function useHostedControlView({
     currentMode,
     builtinCommands,
     handleBuiltinCommand,
+    openModelControl,
     canSearchFiles,
     searchSessionFiles,
   }

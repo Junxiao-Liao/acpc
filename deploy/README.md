@@ -1,6 +1,6 @@
 # Hosted ingress
 
-The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so Secret Chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work.
+The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so temporary chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work.
 
 Two ingress modes are available:
 
@@ -114,7 +114,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ## Optional hosted agent runtime
 
-The Compose templates intentionally omit agent execution. Durable hosted chat turns, Secret Chats, target validation, context budgeting, and hosted compaction require a separate rootless-Podman runtime configuration passed with `--secret-chat-runtime`; without it those routes fail closed with `404 hosted runtime unavailable` while sign-in, catalog, replay, and live bridge control remain available.
+The Compose templates intentionally omit agent execution. Durable hosted chat turns, temporary chats, target validation, context budgeting, and hosted compaction require a separate rootless-Podman runtime configuration passed with `--secret-chat-runtime`; without it those routes fail closed with `404 hosted runtime unavailable` while sign-in, catalog, replay, and live bridge control remain available.
 
 Copy `runtime.example.json` privately, replace the image digest, command, model IDs, and token budgets, then validate it on the host before enabling it:
 

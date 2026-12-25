@@ -65,8 +65,6 @@ build({
     },
     files: [
       'build/**',
-      'assets/launcher.html',
-      'assets/launcher.css',
       'package.json',
       '!src/**',
       '!scripts/**',

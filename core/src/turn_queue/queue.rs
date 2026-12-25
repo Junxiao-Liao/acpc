@@ -25,6 +25,7 @@ struct State {
     waiting: VecDeque<QueuedTurn>,
     active: Option<QueuedTurn>,
     finishing: HashSet<Uuid>,
+    handed_over: HashSet<Uuid>,
 }
 
 #[derive(Clone)]
@@ -46,6 +47,7 @@ impl TurnQueue {
                 waiting: VecDeque::new(),
                 active: None,
                 finishing: HashSet::new(),
+                handed_over: HashSet::new(),
             })),
             mutation: Arc::new(Mutex::new(())),
             events,
@@ -115,15 +117,27 @@ impl TurnQueue {
         Ok(id)
     }
 
-    pub(crate) async fn waiting_texts(&self) -> Vec<String> {
+    pub(crate) async fn message_waits_first(&self) -> bool {
         self.state
             .lock()
             .await
             .waiting
+            .front()
+            .is_some_and(|turn| turn.research.is_none())
+    }
+
+    pub(crate) async fn hand_over_waiting(&self, already_handed_over: usize) -> Vec<String> {
+        let _mutation = self.mutation.lock().await;
+        let mut state = self.state.lock().await;
+        let turns: Vec<_> = state
+            .waiting
             .iter()
             .take_while(|turn| turn.research.is_none())
-            .map(|turn| turn.text.clone())
-            .collect()
+            .skip(already_handed_over)
+            .map(|turn| (turn.id, turn.text.clone()))
+            .collect();
+        state.handed_over.extend(turns.iter().map(|(id, _)| *id));
+        turns.into_iter().map(|(_, text)| text).collect()
     }
 
     pub(crate) async fn promote_waiting_front(
@@ -225,6 +239,7 @@ impl TurnQueue {
             .ok_or_else(|| anyhow::anyhow!(t!(QUEUED_PROMPT_DISAPPEARED).to_string()))?;
         ensure!(popped.id == next.id, t!(QUEUED_PROMPT_CHANGED).to_string());
         state.active = Some(popped.clone());
+        state.handed_over.clear();
         let _ = self.events.send(committed);
         Ok(Some(popped))
     }
@@ -309,6 +324,26 @@ impl TurnQueue {
         Ok(true)
     }
 
+    pub async fn withdraw(&self, id: Uuid) -> anyhow::Result<bool> {
+        let _mutation = self.mutation.lock().await;
+        {
+            let state = self.state.lock().await;
+            if state.handed_over.contains(&id) || !state.waiting.iter().any(|turn| turn.id == id) {
+                return Ok(false);
+            }
+        }
+        let committed = self
+            .store
+            .append(
+                self.session_id,
+                Event::QueuedPromptDiscarded { turn_id: id },
+            )
+            .await?;
+        self.state.lock().await.waiting.retain(|turn| turn.id != id);
+        let _ = self.events.send(committed);
+        Ok(true)
+    }
+
     pub(crate) async fn cancel_active_turn(&self) {
         if let Some(active) = self.state.lock().await.active.as_ref() {
             active.cancellation.cancel();
@@ -329,7 +364,10 @@ impl TurnQueue {
                 .collect::<Vec<_>>()
         };
         let committed = self.store.append_batch(self.session_id, events).await?;
-        self.state.lock().await.waiting.clear();
+        let mut state = self.state.lock().await;
+        state.waiting.clear();
+        state.handed_over.clear();
+        drop(state);
         for event in committed {
             let _ = self.events.send(event);
         }

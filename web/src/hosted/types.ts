@@ -1,3 +1,7 @@
+import type { HistoryPage, SessionEvent } from '../features/conversation/types'
+
+export type { HistoryPage, SessionEvent }
+
 export type Identity = { email: string }
 export type Metadata = { id: string; title: string; created_at_ms: number }
 export type Project = Metadata & {
@@ -21,7 +25,7 @@ export type SessionConfigChoice = {
   description?: string
   group?: string
 }
-export type SessionConfigOption = {
+type SessionConfigOption = {
   id: string
   name: string
   description?: string
@@ -37,7 +41,7 @@ export type SessionControls = {
   config_options: SessionConfigOption[]
   commands: SessionCommand[]
 }
-export type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
+type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
 export type WorkspaceFilesResult = {
   files: WorkspaceFileMatch[]
   truncated?: boolean
@@ -53,10 +57,13 @@ export type RemoteWorkSummary = {
   id: string
   title: string
   harness: string
+  computer?: string
   cwd: string
   origin: 'local' | 'hosted'
   active: boolean
+  working?: boolean
   created_at_ms: number
+  last_activity_ms?: number
   controls?: SessionControls
   bridge_capabilities?: string[]
   expires_at_ms?: number
@@ -67,24 +74,12 @@ export type Conversation = {
   title: string
   origin?: 'local' | 'hosted'
   harness?: string
+  computer?: string
   cwd?: string
   controls?: SessionControls
   bridge_capabilities?: string[]
   expires_at_ms?: number
-}
-export type SessionEvent = {
-  logical_session_id: string
-  seq: number
-  kind: string
-  text?: unknown
-  update?: unknown
-  session_id?: unknown
-  card?: unknown
-  decision_id?: unknown
-  turn_id?: unknown
-  source_turn_id?: unknown
-  harness_id?: unknown
-  model_id?: unknown
+  offline?: boolean
 }
 
 export type AttemptPreview = {
@@ -104,7 +99,7 @@ export type AttemptPreview = {
   error?: string | null
 }
 
-export type TargetChoice = {
+type TargetChoice = {
   harness: string
   models: string[]
   default_model?: string | null
@@ -121,22 +116,12 @@ export type TargetsResponse = {
 }
 
 export type AttentionItem = {
-  kind: string
+  kind: Conversation['kind']
   id: string
   decision_id: string
   type: string
   origin?: string | null
   expires_at_ms?: number | null
-}
-
-export type HistoryPage = {
-  version: number
-  logical_session_id: string
-  head: number
-  floor: number
-  before: number | null
-  state: SessionEvent[]
-  events: SessionEvent[]
 }
 
 export type BridgeSnapshot = {

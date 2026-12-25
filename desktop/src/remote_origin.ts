@@ -1,8 +1,9 @@
 export function remoteOrigin(value: unknown): string | null {
   if (typeof value !== 'string') return null
+  const address = value.trim()
   let url: URL
   try {
-    url = new URL(value.trim())
+    url = new URL(address.includes('://') ? address : `https://${address}`)
   } catch {
     return null
   }

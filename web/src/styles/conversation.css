@@ -1,0 +1,17 @@
+.transcript {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.turn {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.turn-earlier {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20rem;
+}

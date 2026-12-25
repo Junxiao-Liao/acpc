@@ -1,8 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { createTimeline } from '../../../../features/conversation/timeline'
+import type { Timeline } from '../../../../features/conversation/timeline/timeline'
 import { STRINGS } from '../../../../strings'
 import { fetchCloudHistory, fetchEvents, HostedError } from '../../../catalog/api'
-import { validHistoryPage } from '../../../projection/conversationValidation'
 import type { Conversation, SessionEvent } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
 
@@ -14,7 +13,7 @@ type ConversationAttachOptions = {
   closedRef: Ref<boolean>
   cursorRef: Ref<number>
   readyRef: Ref<boolean>
-  timeline: ReturnType<typeof createTimeline>
+  timeline: Timeline
   syncTimeline: () => void
   snapshotAttempted: Ref<boolean>
   catchingUp: Ref<boolean>
@@ -47,7 +46,7 @@ async function attachCloudHistory(
   try {
     const page = await fetchCloudHistory(options.id, undefined, options.signal)
     if (!options.alive() || options.closedRef.current) return 'stop'
-    if (!validHistoryPage(page, options.id) || !options.timeline.open(page)) {
+    if (!options.timeline.open(page)) {
       options.failHistory(STRINGS.errors.hosted.verifyConversationHistory)
       return 'stop'
     }

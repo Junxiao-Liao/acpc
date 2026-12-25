@@ -24,10 +24,16 @@ pub struct RemoteWorkSummary {
     pub id: Uuid,
     pub title: String,
     pub harness: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<String>,
     pub cwd: String,
     pub origin: RemoteWorkOrigin,
     pub active: bool,
+    #[serde(default)]
+    pub working: bool,
     pub created_at_ms: i64,
+    #[serde(default)]
+    pub last_activity_ms: i64,
     #[serde(default)]
     pub controls: SessionControls,
     #[serde(default)]
@@ -49,6 +55,8 @@ pub enum BridgeClientMessage {
         id: Uuid,
         title: String,
         harness: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        computer: Option<String>,
         cwd: String,
         #[serde(default)]
         controls: SessionControls,

@@ -268,7 +268,7 @@ async fn secret_chat_limit_rejects_ninth_and_close_reclaims_slot() -> anyhow::Re
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     let text = body.as_str().context("conflict body was not text")?;
     assert!(
-        text.contains("secret chat limit reached"),
+        text.contains("temporary chat limit reached"),
         "unexpected conflict body: {text}"
     );
     let removed = ids[0].clone();

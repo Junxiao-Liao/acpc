@@ -235,9 +235,8 @@ impl LiveSession {
         if admission.closed || admission.switching {
             return Ok(false);
         }
-        let result = self.inner.queue.cancel_active(id).await;
-        drop(admission);
-        result
+        let queue = &self.inner.queue;
+        Ok(queue.cancel_active(id).await? || queue.withdraw(id).await?)
     }
 
     pub async fn switch_local_harness(

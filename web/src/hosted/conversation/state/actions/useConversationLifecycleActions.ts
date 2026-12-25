@@ -1,13 +1,7 @@
 import { useCallback } from 'react'
 import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
-import {
-  cancelSecretTurn,
-  cancelWorkTurn,
-  closeSecret,
-  closeWork,
-  HostedError,
-} from '../../../catalog/api'
+import { cancelSecretTurn, cancelWorkTurn, HostedError } from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
 
 function notifyClosedIfActive(id: string, onClosed: (id: string) => void) {
@@ -33,39 +27,8 @@ function handleLifecycleError(
   setNotice(fallbackMessage)
 }
 
-function canRunLifecycleAction(
-  signal: AbortSignal | undefined,
-  kind: ConversationActionContext['kind'],
-): signal is AbortSignal {
-  return signal !== undefined && !signal.aborted && (kind === 'secret' || kind === 'work')
-}
-
 export function useConversationLifecycleActions(context: ConversationActionContext) {
-  const { kind, id, closed, closing, lifetimeRef, setIdentity, setClosing, setNotice, onClosed } =
-    context
-
-  const closeChat = useCallback(async () => {
-    const signal = lifetimeRef.current?.signal
-    if (!canRunLifecycleAction(signal, kind) || closing) return
-    setClosing(true)
-    try {
-      const close = kind === 'work' ? closeWork : closeSecret
-      await close(id, signal)
-      if (!signal.aborted) notifyClosedIfActive(id, onClosed)
-    } catch (error) {
-      if (!signal.aborted)
-        handleLifecycleError(
-          error,
-          id,
-          setIdentity,
-          onClosed,
-          setNotice,
-          STRINGS.errors.hosted.closeFailed,
-        )
-    } finally {
-      if (!signal.aborted) setClosing(false)
-    }
-  }, [closing, id, kind, lifetimeRef, onClosed, setClosing, setIdentity, setNotice])
+  const { kind, id, closed, lifetimeRef, setIdentity, setNotice, onClosed } = context
 
   const stopTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
@@ -99,5 +62,18 @@ export function useConversationLifecycleActions(context: ConversationActionConte
     [closed, id, kind, lifetimeRef, onClosed, setIdentity, setNotice],
   )
 
-  return { closeChat, stopTurn }
+  const withdrawMessage = useCallback(
+    async (turnId: string): Promise<boolean> => {
+      const signal = lifetimeRef.current?.signal
+      if (signal === undefined || kind === 'cloud') return false
+      const cancel = kind === 'work' ? cancelWorkTurn : cancelSecretTurn
+      return await cancel(id, turnId, signal).then(
+        ({ requested }) => requested === true,
+        () => false,
+      )
+    },
+    [id, kind, lifetimeRef],
+  )
+
+  return { stopTurn, withdrawMessage }
 }

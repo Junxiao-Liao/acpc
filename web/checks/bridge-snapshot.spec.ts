@@ -94,10 +94,10 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
   await page.route('**/api/**', handleRoute)
 
   await page.goto('/')
-  await page.getByRole('button', { name: /Long local work/ }).click()
-  await expect(page.getByText('Earlier history unavailable.')).toBeVisible()
+  await page.getByRole('link', { name: /Long local work/ }).click()
+  await expect(page.getByText('Earlier messages are not available')).toBeVisible()
   await expect(page.getByText('Snapshot tail answer')).toBeVisible()
-  await expect(page.getByText('Approve the retained decision')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Approve the retained decision' })).toBeVisible()
   await expect.poll(() => snapshotRequests).toBe(1)
   await expect.poll(() => streamCursors.at(-1)).toBe(4097)
 })

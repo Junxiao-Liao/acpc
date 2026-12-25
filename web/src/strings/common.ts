@@ -2,6 +2,33 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return count === 1 ? singular : plural
 }
 
+const compactNumber = (value: number): string =>
+  new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+
+function money(amount: number, currency: string): string {
+  const belowOneCent = amount !== 0 && Math.abs(amount) < 0.01
+  const format = (style: Intl.NumberFormatOptions) =>
+    new Intl.NumberFormat('en-GB', {
+      ...style,
+      ...(belowOneCent ? { maximumSignificantDigits: 2 } : {}),
+    }).format(amount)
+  try {
+    return format({ style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+  } catch {
+    return `${format({ maximumFractionDigits: 2 })} ${currency}`
+  }
+}
+
+const NAME_LENGTH = 48
+
+export function quoted(name: string): string {
+  const letters = [...name]
+  if (letters.length <= NAME_LENGTH) return `“${name}”`
+  const start = letters.slice(0, NAME_LENGTH).join('')
+  const lastSpace = start.lastIndexOf(' ')
+  return `“${lastSpace > NAME_LENGTH / 2 ? start.slice(0, lastSpace) : start}…”`
+}
+
 export function joinParts(
   parts: readonly (string | null | undefined | false)[],
   separator = ' · ',
@@ -13,42 +40,30 @@ export function joinParts(
 
 export const COMMON_STRINGS = {
   brand: 'acpc',
+  locale: 'en-GB',
   actions: {
+    add: 'Add',
+    back: 'Back',
+    more: 'More',
     close: 'Close',
-    retry: 'Retry',
+    copy: 'Copy',
+    copied: 'Copied',
+    download: 'Download',
+    retry: 'Try again',
     cancel: 'Cancel',
     edit: 'Edit',
     remove: 'Remove',
     save: 'Save',
-    more: 'More',
-  },
-  labels: {
-    conversations: 'Conversations',
-  },
-  roles: {
-    lead: 'Lead',
-    middle: 'Middle',
-    worker: 'Worker',
   },
   status: {
-    pending: 'Pending',
     running: 'Running',
-    paused: 'Paused',
-    completed: 'Completed',
     failed: 'Failed',
     cancelled: 'Cancelled',
-    unavailable: 'Status unavailable',
     waiting: 'Waiting',
     queued: 'Queued',
     done: 'Done',
   },
-  tiers: {
-    solo: '1-tier',
-    two: '2-tier',
-    three: '3-tier',
-  },
   workers: {
-    treeBranch: '↳',
     defaultCostCurrency: 'USD',
     elapsedLabel: (seconds: number) =>
       seconds < 60
@@ -57,12 +72,12 @@ export const COMMON_STRINGS = {
           ? `${Math.floor(seconds / 60)}m`
           : `${Math.floor(seconds / 3600)}h`,
     contextUsageLabel: (used: number, size?: number) =>
-      size === undefined ? `ctx ${used}` : `ctx ${used}/${size}`,
-    costUsageLabel: (partial: boolean, amount: string, currency: string) =>
-      `${partial ? '~' : ''}${amount} ${currency}`,
+      size === undefined ? compactNumber(used) : `${compactNumber(used)} of ${compactNumber(size)}`,
+    costUsageLabel: (partial: boolean, amount: number, currency: string) =>
+      `${partial ? '~' : ''}${money(amount, currency)}`,
   },
   separators: {
-    middleDot: ' · ',
-    middleDotSuffix: (value: string) => ` · ${value}`,
+    colon: ': ',
+    dot: ' · ',
   },
 } as const

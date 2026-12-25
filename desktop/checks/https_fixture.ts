@@ -1,12 +1,12 @@
-import { execFileSync } from 'node:child_process'
-import { X509Certificate } from 'node:crypto'
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, statSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import https from 'node:https'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { createCertificate } from './certificate'
+
 const MIME: Record<string, string> = {
+  '.woff2': 'font/woff2',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -251,33 +251,7 @@ async function handleFixtureRequest(
 }
 
 export async function openFixture() {
-  const directory = mkdtempSync(path.join(tmpdir(), 'acpc-desktop-'))
-  const keyPath = path.join(directory, 'key.pem')
-  const certPath = path.join(directory, 'cert.pem')
-  execFileSync(
-    'openssl',
-    [
-      'req',
-      '-x509',
-      '-newkey',
-      'rsa:2048',
-      '-nodes',
-      '-keyout',
-      keyPath,
-      '-out',
-      certPath,
-      '-subj',
-      '/CN=127.0.0.1',
-      '-addext',
-      'subjectAltName=IP:127.0.0.1',
-      '-days',
-      '1',
-    ],
-    { stdio: 'pipe' },
-  )
-  const key = readFileSync(keyPath)
-  const cert = readFileSync(certPath)
-  const fingerprint = new X509Certificate(cert).fingerprint256
+  const { key, cert, fingerprint, remove } = createCertificate()
   const dist = path.join(__dirname, '..', '..', 'web', 'dist')
   const counters = {
     redirectRequests: 0,
@@ -338,7 +312,7 @@ export async function openFixture() {
       blocked.closeAllConnections()
       await new Promise<void>((resolve) => server.close(() => resolve()))
       await new Promise<void>((resolve) => blocked.close(() => resolve()))
-      rmSync(directory, { recursive: true, force: true })
+      remove()
     },
   }
 }

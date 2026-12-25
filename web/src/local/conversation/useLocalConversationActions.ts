@@ -1,29 +1,20 @@
 import { useCallback, useState } from 'react'
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import { getDraft } from '../../features/conversation/useDraft'
-import type { PermissionDecision } from '../../hosted/auth/permissions'
+import type { PermissionDecision } from '../../features/decisions/permissions'
 import { STRINGS } from '../../strings'
-import type { Harness } from '../api'
 import { replyError } from '../api'
-import { useLocalBridgeActions } from './useLocalBridgeActions'
 
 type LocalConversationActionsOptions = {
   id: string
   active: boolean
   busy: boolean
-  harnesses: Harness[]
   draft: string
   draftId: string
   setDraft: (value: string) => void
   setNotice: (value: string) => void
   onResume: () => Promise<boolean>
   refreshControls: () => Promise<void>
-  switchTarget: string
-  setSwitchTarget: (value: string) => void
-  bridgeHost: string
-  bridgeToken: string
-  setBridgeToken: (value: string) => void
-  setShowBridge: (value: boolean) => void
-  setBridged: (value: boolean) => void
 }
 
 async function ensureSessionActive(
@@ -32,7 +23,6 @@ async function ensureSessionActive(
   setNotice: (value: string) => void,
 ): Promise<boolean> {
   if (active) return true
-  setNotice(STRINGS.works.localConversation.resumingBeforeSend)
   const resumed = await onResume()
   if (!resumed) setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
   return resumed
@@ -44,39 +34,31 @@ function canSendLocalMessage(
   busy: boolean,
   original: string,
 ): api is NonNullable<typeof window.acpcLocal> {
-  return api !== undefined && !sending && !busy && original.trim() !== '' && original.length <= 3000
+  return api !== undefined && !sending && !busy && original.trim() !== ''
 }
 
 export function useLocalConversationActions({
   id,
   active,
   busy,
-  harnesses,
   draft,
   draftId,
   setDraft,
   setNotice,
   onResume,
   refreshControls,
-  switchTarget,
-  setSwitchTarget,
-  bridgeHost,
-  bridgeToken,
-  setBridgeToken,
-  setShowBridge,
-  setBridged,
 }: LocalConversationActionsOptions) {
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
 
-  const send = async (textOverride?: string): Promise<boolean> => {
+  const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
     const api = window.acpcLocal
     const original = textOverride ?? draft
     if (!canSendLocalMessage(api, sending, busy, original)) return false
     setSending(true)
     try {
       if (!(await ensureSessionActive(active, onResume, setNotice))) return false
-      const reply = await api.prompt(id, original)
+      const reply = await api.prompt(id, original, research)
       if (reply.status === 202) {
         if (getDraft(draftId) === original) setDraft('')
         setNotice('')
@@ -109,7 +91,7 @@ export function useLocalConversationActions({
     [active, id, setNotice],
   )
 
-  const stopTurn = useCallback(
+  const cancelTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
       const api = window.acpcLocal
       if (api === undefined || !active) return false
@@ -123,16 +105,14 @@ export function useLocalConversationActions({
     [active, id],
   )
 
-  const switchHarness = async () => {
+  const switchHarness = async (switchTarget: string) => {
     const api = window.acpcLocal
-    if (api === undefined || !active || switchTarget === '' || actionBusy) return
+    if (api === undefined || !active || actionBusy) return
     setActionBusy(true)
-    setNotice(STRINGS.works.localConversation.switchingHarness(switchTarget))
+    setNotice('')
     try {
       const reply = await api.switchHarness(id, switchTarget)
       if (reply.status >= 200 && reply.status < 300) {
-        setNotice(STRINGS.works.localConversation.switchedHarness(switchTarget))
-        setSwitchTarget('')
         await refreshControls()
       } else {
         setNotice(replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget))
@@ -144,29 +124,12 @@ export function useLocalConversationActions({
     }
   }
 
-  const { connectBridge, disconnectBridge } = useLocalBridgeActions({
-    id,
-    active,
-    actionBusy,
-    harnesses,
-    switchTarget,
-    bridgeHost,
-    bridgeToken,
-    setNotice,
-    setActionBusy,
-    setBridgeToken,
-    setShowBridge,
-    setBridged,
-  })
-
   return {
     sending,
     actionBusy,
     send,
     decidePermission,
-    stopTurn,
+    cancelTurn,
     switchHarness,
-    connectBridge,
-    disconnectBridge,
   }
 }

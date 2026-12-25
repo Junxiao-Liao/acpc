@@ -16,6 +16,7 @@ dependencies = [
  "dirs",
  "flate2",
  "futures-util",
+ "gethostname",
  "hex",
  "pulldown-cmark",
  "ratatui",

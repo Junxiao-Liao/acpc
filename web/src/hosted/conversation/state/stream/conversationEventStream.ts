@@ -2,7 +2,7 @@ import { STRINGS } from '../../../../strings'
 import type { SessionEvent } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
 
-export type StreamApplyResult = 'applied' | 'stale' | 'gap'
+type StreamApplyResult = 'applied' | 'stale' | 'gap'
 
 type EventStreamOptions = {
   endpoint: string
@@ -43,7 +43,7 @@ export function openConversationEventStream({
     } catch {
       return
     }
-    if (apply(parsed) === 'gap') {
+    if (apply({ ...parsed, receivedAt: Date.now() }) === 'gap') {
       stream.close()
       if (streamRef.current === stream) streamRef.current = null
       readyRef.current = false

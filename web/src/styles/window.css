@@ -1,0 +1,36 @@
+:root {
+  --bar-before: env(titlebar-area-x, 0px);
+  --bar-after: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+}
+
+.window-bar {
+  -webkit-app-region: drag;
+  padding-right: calc(var(--bar-padding, 0.5rem) + var(--bar-after));
+  padding-left: calc(var(--bar-padding, 0.5rem) + var(--bar-before));
+}
+
+.window-bar :is(a, button, input, [role="tab"]),
+:where(body > :not(#root), body > :not(#root) *) {
+  -webkit-app-region: no-drag;
+}
+
+.window-column:has(~ .window-column) {
+  --bar-after: 0px;
+}
+
+.window-column ~ .window-column {
+  --bar-before: 0px;
+}
+
+.window-column.window-rail ~ .window-column {
+  --bar-before: max(0px, calc(env(titlebar-area-x, 0px) - 3.25rem));
+}
+
+.window-buttons-room {
+  -webkit-app-region: drag;
+  height: min(var(--bar-before), 3.25rem);
+}
+
+.window-below-bar {
+  padding-top: max(1rem, env(titlebar-area-height, 0px));
+}

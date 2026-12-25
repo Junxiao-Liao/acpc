@@ -1,0 +1,142 @@
+@import "./diagram.css";
+
+:root {
+  --canvas: light-dark(#fdfdfc, #1f1f1d);
+  --surface: light-dark(#f7f7f5, #292927);
+  --text: light-dark(#1d1d1b, #edece7);
+  --quiet: light-dark(#66655f, #a5a39a);
+  --line: light-dark(#d2d1ca, #4c4b47);
+  --accent: light-dark(#17634f, #62bba4);
+
+  color-scheme: light dark;
+  background: var(--canvas);
+  color: var(--text);
+  font:
+    0.9375rem / 1.65 system-ui,
+    "Segoe UI",
+    sans-serif;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  padding: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+body > :first-child {
+  margin-top: 0;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 1.4em 0 0.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+h1 {
+  font-size: 1.5rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+}
+
+h3 {
+  font-size: 1.0625rem;
+}
+
+p,
+ul,
+ol,
+dl,
+table,
+pre,
+blockquote,
+details {
+  margin: 0.75em 0;
+}
+
+ul,
+ol {
+  padding-left: 1.4em;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+blockquote {
+  margin-inline: 0;
+  padding-left: 1rem;
+  border-left: 2px solid var(--line);
+  color: var(--quiet);
+}
+
+code,
+pre {
+  font:
+    0.8125rem / 1.6 ui-monospace,
+    "SF Mono",
+    "Cascadia Mono",
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+pre {
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.45rem 1.25rem 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  font-weight: 600;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+[data-kind="json"] :is(ul, p) {
+  margin: 0.15em 0;
+  list-style: none;
+}
+
+[data-kind="svg"] body {
+  background: #fff;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+}

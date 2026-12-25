@@ -1,8 +1,24 @@
-import type { FormEvent } from 'react'
 import { useState } from 'react'
+
+import { CodeField } from '../../features/signIn/CodeField'
+import { ResendButton } from '../../features/signIn/ResendButton'
+import { useResendWait } from '../../features/signIn/useResendWait'
+import { Button } from '../../interface/actions/Button'
+import { TextField } from '../../interface/fields/TextField'
 import { STRINGS } from '../../strings'
 import { HostedError, requestCode, verifyCode } from '../catalog/api'
+import { SignInFrame } from './SignInFrame'
 import { useHosted } from './store'
+
+const TEXT = STRINGS.auth
+
+function Problem({ text }: { text: string | null }) {
+  return (
+    <p role="alert" className="mt-3 text-center text-danger empty:hidden">
+      {text}
+    </p>
+  )
+}
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
@@ -11,101 +27,96 @@ export function SignIn() {
   const [stage, setStage] = useState<'email' | 'code'>('email')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [wait, startWait] = useResendWait()
 
-  const sendCode = async (event: FormEvent) => {
-    event.preventDefault()
+  const attempt = async (work: () => Promise<void>, problem: (failure: unknown) => string) => {
     if (pending) return
     setPending(true)
     setError(null)
     try {
-      await requestCode(email)
-      setCode('')
-      setStage('code')
-    } catch {
-      setError(STRINGS.auth.errors.sendCode)
-    } finally {
-      setPending(false)
-    }
-  }
-
-  const verify = async (event: FormEvent) => {
-    event.preventDefault()
-    if (pending) return
-    setPending(true)
-    setError(null)
-    try {
-      const identity = await verifyCode(email, code)
-      setCode('')
-      setIdentity(identity)
+      await work()
     } catch (failure) {
-      setCode('')
-      if (failure instanceof HostedError && failure.status === 401)
-        setError(STRINGS.auth.errors.invalidOrExpiredCode)
-      else setError(STRINGS.auth.errors.verifyCode)
+      setError(problem(failure))
     } finally {
+      setCode('')
       setPending(false)
     }
   }
 
-  const startOver = () => {
-    setCode('')
-    setError(null)
-    setStage('email')
-  }
+  const sendCode = () =>
+    attempt(
+      async () => {
+        await requestCode(email)
+        setStage('code')
+        startWait()
+      },
+      () => TEXT.errors.sendCode,
+    )
+
+  const verify = (typed: string) =>
+    attempt(
+      async () => setIdentity(await verifyCode(email, typed)),
+      (failure) =>
+        failure instanceof HostedError && failure.status === 401
+          ? TEXT.errors.invalidOrExpiredCode
+          : TEXT.errors.verifyCode,
+    )
+
+  if (stage === 'code')
+    return (
+      <SignInFrame title={TEXT.checkEmail} detail={TEXT.codeSentTo(email)}>
+        <form onSubmit={(event) => event.preventDefault()}>
+          <CodeField
+            value={code}
+            onChange={setCode}
+            onComplete={(typed) => void verify(typed)}
+            disabled={pending}
+          />
+          <Problem text={error} />
+          <div className="mt-6 flex justify-center gap-1">
+            <ResendButton wait={wait} disabled={pending} onSend={() => void sendCode()} />
+            <Button
+              variant="ghost"
+              size="small"
+              disabled={pending}
+              onClick={() => {
+                setError(null)
+                setStage('email')
+              }}
+            >
+              {TEXT.changeEmail}
+            </Button>
+          </div>
+        </form>
+      </SignInFrame>
+    )
 
   return (
-    <main className="auth-shell">
-      <div className="auth-card">
-        <p className="brand-mark">{STRINGS.common.brand}</p>
-        <p className="brand-note">{STRINGS.auth.signIn}</p>
-        {stage === 'email' ? (
-          <form onSubmit={sendCode} className="auth-form">
-            <label htmlFor="signin-email">{STRINGS.auth.emailAddress}</label>
-            <input
-              id="signin-email"
-              type="email"
-              autoComplete="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-            <button type="submit" disabled={pending}>
-              {STRINGS.auth.sendCode}
-            </button>
-          </form>
-        ) : (
-          <form onSubmit={verify} className="auth-form">
-            <label htmlFor="signin-code">{STRINGS.auth.verificationCode}</label>
-            <input
-              id="signin-code"
-              type="text"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              required
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-            />
-            <div className="auth-actions">
-              <button type="submit" disabled={pending}>
-                {STRINGS.auth.verifyCode}
-              </button>
-              <button
-                type="button"
-                className="quiet-button"
-                onClick={(event) => void sendCode(event)}
-                disabled={pending}
-              >
-                {STRINGS.auth.resendCode}
-              </button>
-              <button type="button" className="quiet-button" onClick={startOver} disabled={pending}>
-                {STRINGS.auth.changeEmail}
-              </button>
-            </div>
-          </form>
-        )}
-        {error !== null && <p role="alert">{error}</p>}
-      </div>
-    </main>
+    <SignInFrame title={TEXT.signIn}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          void sendCode()
+        }}
+        className="flex flex-col gap-3"
+      >
+        <TextField
+          label={TEXT.emailAddress}
+          hideLabel
+          type="email"
+          autoComplete="email"
+          placeholder={TEXT.emailAddress}
+          autoFocus
+          required
+          value={email}
+          onChange={(event) => setEmail(event.currentTarget.value)}
+          className="h-11 text-center"
+        />
+        <Button type="submit" variant="primary" working={pending} className="h-11 w-full">
+          {TEXT.sendCode}
+        </Button>
+        <Problem text={error} />
+      </form>
+    </SignInFrame>
   )
 }

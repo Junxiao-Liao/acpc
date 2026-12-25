@@ -9,7 +9,7 @@ export type SlashCommandSpec = {
   inputHint?: string
 }
 
-export type SlashCommandSource =
+type SlashCommandSource =
   { kind: 'builtin'; index: number } | { kind: 'harness'; index: number; harness: string }
 
 export type SlashCommandMatch = {

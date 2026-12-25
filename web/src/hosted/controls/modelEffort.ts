@@ -1,34 +1,11 @@
-import { STRINGS } from '../../strings'
-import { record } from '../projection/activityProjection'
+import { record } from '../../features/conversation/timeline/values'
+import { APPROVAL_MODES } from '../../features/models/approvalModes'
 import type { SessionConfigChoice, SessionControls, SessionEvent } from '../types'
 
-export type ThoughtLevelControl = {
+type ThoughtLevelControl = {
   current?: string
   options: SessionConfigChoice[]
 }
-
-export const CLIENT_MODE_OPTIONS: SessionConfigChoice[] = [
-  {
-    value: 'manual',
-    name: STRINGS.settings.executionModes.manual.name,
-    description: STRINGS.settings.executionModes.manual.description,
-  },
-  {
-    value: 'allow_edits',
-    name: STRINGS.settings.executionModes.allowEdits.name,
-    description: STRINGS.settings.executionModes.allowEdits.description,
-  },
-  {
-    value: 'auto',
-    name: STRINGS.settings.executionModes.auto.name,
-    description: STRINGS.settings.executionModes.auto.description,
-  },
-  {
-    value: 'bypass',
-    name: STRINGS.settings.executionModes.bypass.name,
-    description: STRINGS.settings.executionModes.bypass.description,
-  },
-]
 
 type ModeChoiceCarrier = SessionControls & { mode_choices?: SessionConfigChoice[] }
 
@@ -50,7 +27,7 @@ export function modeControl(controls: SessionControls | undefined): ThoughtLevel
   }
   return {
     current: undefined,
-    options: CLIENT_MODE_OPTIONS.filter((option) => option.value !== 'auto'),
+    options: APPROVAL_MODES.filter((option) => option.value !== 'auto'),
   }
 }
 

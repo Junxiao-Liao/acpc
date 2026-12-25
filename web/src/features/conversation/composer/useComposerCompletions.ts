@@ -1,8 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useEffect, useId, useState } from 'react'
 
-import type { SessionCommand } from '../../../hosted/types'
-import type { ComposerBuiltinCommand, ComposerFileMatch } from './Composer'
+import type { ComposerCommands, ComposerFileMatch } from './composerTypes'
 import { useFileCompletions } from './useFileCompletions'
 import { useSlashCompletions } from './useSlashCompletions'
 
@@ -12,10 +11,7 @@ type ComposerCompletionParams = {
   setDraft: (value: string) => void
   setDraftAtCursor: (value: string, position: number) => void
   onSend: (text?: string) => Promise<boolean>
-  slashCommands?: readonly SessionCommand[]
-  harnessSlug?: string
-  builtinCommands?: readonly ComposerBuiltinCommand[]
-  onBuiltinCommand?: (command: ComposerBuiltinCommand) => void
+  commands?: ComposerCommands
   searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
 }
 

@@ -1,6 +1,9 @@
+import { classNames } from '../../../interface/classNames'
+import { POPUP_LABEL } from '../../../interface/overlays/popupStyles'
 import { STRINGS } from '../../../strings'
 import type { SlashCommandMatch } from '../slashCommands'
-import { slashLabel, slashSource } from './composerCompletionUtils'
+import { CompletionList, CompletionOption } from './CompletionList'
+import { slashExtra, slashSource } from './composerCompletionUtils'
 
 type SlashMenuPopupProps = {
   listId: string
@@ -19,56 +22,38 @@ export function SlashMenuPopup({
   setSelected,
   activateSlash,
 }: SlashMenuPopupProps) {
-  const hasBuiltinSlash = matches.some((item) => item.source.kind === 'builtin')
-  const hasHarnessSlash = matches.some((item) => item.source.kind === 'harness')
-  const useSlashSections = draft === '/' && hasBuiltinSlash && hasHarnessSlash
-  let slashSectionInserted = false
-  const selectedSlash = matches[Math.min(selected, matches.length - 1)]
-
+  const firstOfHarness = matches.findIndex((item) => item.source.kind === 'harness')
+  const sectioned = draft === '/' && firstOfHarness > 0
   return (
-    <div
-      className="composer-completion"
-      role="listbox"
-      id={listId}
-      aria-label={STRINGS.chat.composer.commandsLabel}
-    >
-      {matches.map((item, index) => {
-        const section = useSlashSections && !slashSectionInserted && item.source.kind === 'harness'
-        if (section) slashSectionInserted = true
-        return (
-          <div key={`${item.source.kind}:${item.source.index}`} className="completion-row-group">
-            {section && (
-              <div className="completion-section">
-                {STRINGS.chat.composer.harnessCommandsLabel(slashSource(item))}
-              </div>
-            )}
-            <button
-              type="button"
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={selected === index}
-              data-highlighted={selected === index}
-              className="completion-row"
-              onMouseEnter={() => setSelected(index)}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => activateSlash(item)}
+    <CompletionList listId={listId} label={STRINGS.chat.composer.commandsLabel}>
+      {matches.map((item, index) => (
+        <div key={`${item.source.kind}:${item.source.index}`} role="presentation">
+          {sectioned && index === firstOfHarness && (
+            <div className={POPUP_LABEL}>
+              {STRINGS.chat.composer.harnessCommandsLabel(slashSource(item))}
+            </div>
+          )}
+          <CompletionOption
+            id={`${listId}-${index}`}
+            selected={selected === index}
+            onPoint={() => setSelected(index)}
+            onChoose={() => activateSlash(item)}
+          >
+            <span className="shrink-0">
+              <span className="font-medium">{item.displayToken}</span>
+              <span className="text-text-tertiary">{slashExtra(item)}</span>
+            </span>
+            <span
+              className={classNames(
+                'min-w-0 flex-1 text-text-secondary',
+                selected !== index && 'truncate',
+              )}
             >
-              <span className="completion-token">{slashLabel(item)}</span>
-              <span className="completion-badge">{slashSource(item)}</span>
-              <span className="completion-description">{item.description ?? ''}</span>
-            </button>
-          </div>
-        )
-      })}
-      <div className="completion-footer">
-        {selectedSlash !== undefined && (
-          <div className="completion-detail">
-            {slashLabel(selectedSlash)} [{slashSource(selectedSlash)}]
-            {selectedSlash.description !== undefined && <div>{selectedSlash.description}</div>}
-          </div>
-        )}
-        <div className="popover-hint">{STRINGS.chat.composer.slashHint}</div>
-      </div>
-    </div>
+              {item.description ?? ''}
+            </span>
+          </CompletionOption>
+        </div>
+      ))}
+    </CompletionList>
   )
 }

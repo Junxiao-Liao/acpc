@@ -1,6 +1,8 @@
-import type { PermissionDecision, PermissionStatus } from '../hosted/auth/permissions'
-import type { FormDecision, FormView } from '../hosted/projection/formProjection'
+import type { ResearchRequest } from '../features/conversation/research/researchTypes'
+import type { PermissionDecision, PermissionStatus } from '../features/decisions/permissions'
+import type { FormDecision, FormView } from '../features/decisions/questionFields'
 import type {
+  HistoryPage,
   ModelSearchResult,
   SessionConfigChoice,
   SessionControls,
@@ -15,20 +17,13 @@ export type Summary = {
   id: string
   cwd: string
   created_at_ms: number
+  last_activity_ms?: number
   active?: boolean
+  working?: boolean
   title?: string
   harness?: string
 }
-export type HistoryPage = {
-  version: number
-  logical_session_id: string
-  head: number
-  floor: number
-  before: number | null
-  state: SessionEvent[]
-  events: SessionEvent[]
-}
-export type HarnessLoginConfig = { command: string; args: string[] }
+type HarnessLoginConfig = { command: string; args: string[] }
 export type Harness = {
   id: string
   command: string
@@ -37,13 +32,14 @@ export type Harness = {
   login: HarnessLoginConfig | null
   consumer_subscription: boolean
   default_model: string | null
+  installed?: boolean
   models?: SessionModel[]
   effort_options?: SessionConfigChoice[]
   model_effort_options?: Record<string, SessionConfigChoice[]>
 }
 export type HarnessInput = Omit<
   Harness,
-  'id' | 'models' | 'effort_options' | 'model_effort_options'
+  'id' | 'installed' | 'models' | 'effort_options' | 'model_effort_options'
 >
 export type RegistryResolution =
   | { kind: 'local_binary'; command: string; args: string[] }
@@ -81,14 +77,15 @@ export type HarnessProbeReply =
       effort_options?: SessionConfigChoice[]
       current_effort?: string | null
       session_note?: string | null
+      sign_in_required?: boolean
       resolved_command?: string
       resolved_args?: string[]
     }
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
 export type DelegationPolicy = 'flexible' | 'coordinator'
-export type HandoffPolicy = { summarize_with: string; minimum_events: number }
-export type StorageSettings = {
+type HandoffPolicy = { summarize_with: string; minimum_events: number }
+type StorageSettings = {
   max_sessions?: number
   max_session_age_days?: number
   max_db_bytes?: number
@@ -134,24 +131,21 @@ export type LocalSettings = {
   handoff: HandoffPolicy | null
   additional_directories: string[]
 }
-export type FusionProfile = {
-  name: string
-  tier_mode: TierMode
-  lead_harness: string
-  lead_model: string | null
-  middle_candidates?: TierCandidate[]
-  worker_candidates?: TierCandidate[]
-  delegation_policy?: DelegationPolicy
-}
-export type SkillSummary = { name: string; description: string }
-export type PromptAccepted = { turn_id: string }
-export type WorkspaceFilesReply = WorkspaceFilesResult
+type SkillSummary = { name: string; description: string }
+type PromptAccepted = { turn_id: string }
+type WorkspaceFilesReply = WorkspaceFilesResult
 export type LoginStatus =
   | { state: 'pending' }
   | { state: 'awaiting_user'; url?: string; code?: string; message: string }
   | { state: 'succeeded'; message: string }
   | { state: 'failed'; message: string }
-export type LoginPoll = { attempt_id: string; status: LoginStatus }
+type LoginPoll = { attempt_id: string; status: LoginStatus }
+export type BridgeState =
+  'connecting' | 'on' | 'reconnecting' | 'ended' | 'refused' | 'not_accepted' | 'unreachable'
+export type BridgeStatus = { state: BridgeState; address: string }
+export type RemoteAccount = { address: string; email: string; hasToken: boolean }
+export type RemoteAnswer = { ok: boolean; error: string | null }
+export type WindowCommand = 'new-session' | 'search' | 'settings' | 'sidebar'
 export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
   registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
@@ -163,9 +157,6 @@ export type LocalApi = {
   saveSettings: (changes: Partial<LocalSettings>) => Promise<Reply<null>>
   tierSetup: () => Promise<Reply<TierSetupReply>>
   saveTierSetup: (setup: TierSetup, expectedRevision: string) => Promise<Reply<TierSetupReply>>
-  profiles: () => Promise<Reply<FusionProfile[]>>
-  saveProfile: (name: string, profile: FusionProfile) => Promise<Reply<null>>
-  deleteProfile: (name: string) => Promise<Reply<null>>
   sessions: () => Promise<Reply<Summary[]>>
   skills: () => Promise<Reply<SkillSummary[]>>
   create: (harness: string) => Promise<Reply<{ id: string }>>
@@ -188,7 +179,7 @@ export type LocalApi = {
     onEvent: (event: SessionEvent) => void,
     onEnd?: (status: number) => void,
   ) => () => void
-  prompt: (id: string, text: string) => Promise<Reply<PromptAccepted>>
+  prompt: (id: string, text: string, research?: ResearchRequest) => Promise<Reply<PromptAccepted>>
   cancelTurn: (id: string, turnId: string) => Promise<Reply<{ requested: boolean }>>
   resolvePermission: (
     id: string,
@@ -210,14 +201,21 @@ export type LocalApi = {
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
-  bridgeConnect: (
-    sessionId: string,
-    harness: string,
-    hostOrigin: string,
-    token: string,
-  ) => Promise<{ ok: boolean; error: string | null }>
+  workspaceFolder?: () => Promise<string | null>
+  openOtherFolder?: () => Promise<void>
+  hasOwnMenu?: () => boolean
+  openMenu?: (x: number, y: number) => Promise<void>
+  showTheme?: (theme: string) => Promise<boolean>
+  watchCommands?: (onCommand: (command: WindowCommand) => void) => () => void
+  remoteAccount: () => Promise<RemoteAccount | null>
+  sendRemoteCode: (address: string, email: string) => Promise<RemoteAnswer>
+  signInRemote: (address: string, email: string, code: string) => Promise<RemoteAnswer>
+  signInRemoteByToken: (address: string, token: string) => Promise<RemoteAnswer>
+  signOutRemote: () => Promise<boolean>
+  bridgeConnect: (sessionId: string, harness: string) => Promise<RemoteAnswer>
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
-  bridgeStatus: (sessionId: string) => Promise<boolean>
+  bridgeStatus: (sessionId: string) => Promise<BridgeStatus | null>
+  watchBridge: (sessionId: string, onChange: (status: BridgeStatus | null) => void) => () => void
 }
 
 declare global {
@@ -250,4 +248,4 @@ export function requireData<T>(reply: Reply<T>): T {
   return reply.data
 }
 
-export type { SessionEvent, SessionModel }
+export type { HistoryPage, SessionEvent, SessionModel }

@@ -1,0 +1,76 @@
+import { pluralize } from './common'
+
+const inDuration = (duration: string): string => (duration === '' ? '' : `in ${duration}`)
+
+export const RESEARCH_STRINGS = {
+  name: 'Deep research',
+  of: (question: string) => `Deep research: ${question}`,
+  placeholder: 'What should be researched?',
+  addPlaceholder: 'Add something to this research',
+  description: 'Research on the web and write a report with sources',
+  depth: (name: string) => `Depth: ${name}`,
+  depths: {
+    standard: { name: 'Standard', limits: 'Up to 6 questions, 20 minutes' },
+    deep: { name: 'Deep', limits: 'Up to 12 questions, 60 minutes' },
+  },
+  planning: 'Planning',
+  steps: {
+    research: 'Researching',
+    write: 'Writing the report',
+    check: 'Checking the citations',
+    repair: 'Correcting the report',
+  },
+  reading: (page: string) => `Reading ${page}`,
+  searching: (words: string) => `Searching “${words}”`,
+  questionStates: { open: 'Open', answered: 'Answered', unanswered: 'No answer found' },
+  stop: 'Stop',
+  stopping: 'Stopping',
+  clock: (seconds: number) =>
+    `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+  sources: (count: number) => `${count} ${pluralize(count, 'source')}`,
+  researched: (sources: string, duration: string) =>
+    ['Researched', sources, inDuration(duration)].filter(Boolean).join(' '),
+  sourcesIn: (sources: string, duration: string) =>
+    [sources, inDuration(duration)].filter(Boolean).join(' '),
+  ends: {
+    completed: 'No report was written',
+    time_limit: 'Time limit reached',
+    no_web_access: 'No web access',
+    stopped: 'Research stopped',
+    failed: 'The research failed',
+  },
+  continue: 'Continue',
+  continueText: 'Continue the research',
+  activity: 'Activity',
+  sourcesTab: 'Sources',
+  nothingYet: 'Nothing read yet',
+  noSources: 'No sources yet',
+  notCited: 'Not cited',
+  notOpened: 'page not opened',
+  passages: {
+    supported: 'The passage says this',
+    not_supported: 'The passage does not say this',
+    not_checked: 'Not checked',
+  },
+  because: (state: string, reason: string) => `${state}: ${reason}`,
+  mark: (number: number, title: string, state: string) => `Source ${number}, ${title}, ${state}`,
+  citationsNotSupported: (count: number) =>
+    `${count} ${pluralize(count, 'citation')} not supported`,
+  citationsNotChecked: (count: number) => `${count} ${pluralize(count, 'citation')} not checked`,
+  nothingChecked: 'No citation was checked',
+  nothingCited: 'This report cites no source',
+  checkedBy: (agent: string) => `Citations compared with their passages by ${agent}`,
+  uncited: (count: number) => `${count} ${pluralize(count, 'paragraph')} without a source`,
+  report: 'Report',
+  openReport: 'Open report',
+  openReportNamed: (title: string) => `Open report: ${title}`,
+  contents: 'Contents',
+  download: 'Download as Markdown',
+  print: 'Print',
+  backToConversation: 'Back to the conversation',
+  showInText: (number: number) => `Show source ${number} in the text`,
+  wholePassage: 'Show the whole passage',
+  shortPassage: 'Show less',
+  fileName: 'report',
+  updateComputer: 'Update acpc on that computer to use deep research there.',
+} as const

@@ -11,6 +11,12 @@ export type SessionEvent = {
   source_turn_id?: unknown
   harness_id?: unknown
   model_id?: unknown
+  reason?: unknown
+  research?: unknown
+  decision?: unknown
+  outcome?: unknown
+  answers?: unknown
+  receivedAt?: number
 }
 
 export type HistoryPage = {

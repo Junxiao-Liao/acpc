@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { openTemporaryChat } from './support/actions'
+
 test('secret chat approvals post decisions and dismiss across tabs', async ({ page }) => {
   const context = page.context()
   const secret = { id: 'a3c276f4-74f9-4f39-8f67-5f9a2f8c22e1' }
@@ -62,32 +64,31 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
   })
 
   try {
-    await page.goto('/')
     const second = await context.newPage()
-    await second.goto('/')
     for (const current of [page, second]) {
-      await current.getByText('More actions').click()
-      await current.getByRole('button', { name: 'New Secret Chat' }).click()
-      const region = current.getByRole('region', { name: 'Pending decisions' })
+      await openTemporaryChat(current)
+      const region = current.getByRole('region', { name: 'Waiting for your answer' })
       await expect(region).toBeVisible()
       await expect(region.getByText('<b>Read fixture</b>')).toBeVisible()
       expect(await region.locator('b').count()).toBe(0)
-      await expect(region.getByRole('button', { name: 'Approve once' })).toBeEnabled()
+      await expect(region.getByRole('button', { name: 'Allow once' })).toBeEnabled()
       await expect(region.getByRole('button', { name: 'Deny' })).toBeVisible()
-      await expect(region.getByRole('button', { name: 'Cancel request' })).toBeVisible()
-      await expect(region.getByRole('button', { name: 'Always this session' })).toHaveCount(0)
+      await expect(region.getByRole('button', { name: 'Dismiss' })).toBeVisible()
+      await expect(
+        region.getByRole('button', { name: 'Always allow in this session' }),
+      ).toHaveCount(0)
     }
     expect(decisions).toEqual([])
-    await page.getByRole('button', { name: 'Approve once' }).click()
+    await page.getByRole('button', { name: 'Allow once' }).click()
     await expect.poll(() => decisions.length).toBe(1)
     expect(decisions[0]).toEqual({ decision: 'approve' })
-    await expect(page.getByRole('button', { name: 'Approve once' })).toBeDisabled()
-    await expect(second.getByRole('button', { name: 'Approve once' })).toBeEnabled()
-    await expect(page.getByRole('region', { name: 'Pending decisions' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Allow once' })).toBeDisabled()
+    await expect(second.getByRole('button', { name: 'Allow once' })).toBeEnabled()
+    await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toBeVisible()
 
     releaseStream()
-    await expect(page.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
-    await expect(second.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toHaveCount(0)
+    await expect(second.getByRole('region', { name: 'Waiting for your answer' })).toHaveCount(0)
   } finally {
     releaseStream()
   }

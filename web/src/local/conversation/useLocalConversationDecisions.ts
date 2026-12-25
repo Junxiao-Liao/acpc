@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { pendingPermissions } from '../../hosted/auth/permissions'
-import { pendingForms } from '../../hosted/projection/formProjection'
+import { pendingPermissions } from '../../features/decisions/permissions'
+import { pendingForms } from '../../features/decisions/questionFields'
 import { STRINGS } from '../../strings'
 import type { SessionEvent } from '../api'
 
@@ -34,7 +34,7 @@ function notifyPendingItems(
 export function useLocalConversationDecisions(
   active: boolean,
   id: string,
-  liveEvents: SessionEvent[],
+  liveEvents: readonly SessionEvent[],
 ) {
   const notifiedIds = useRef<Set<string>>(new Set())
   const projectedApprovals = useMemo(
@@ -45,7 +45,7 @@ export function useLocalConversationDecisions(
     () => (active ? pendingForms(liveEvents) : []),
     [active, liveEvents],
   )
-  const [liveDecisionIds, setLiveDecisionIds] = useState<ReadonlySet<string> | null>(null)
+  const [live, setLive] = useState<{ key: string; ids: ReadonlySet<string> | null } | null>(null)
 
   const decisionKey = [
     ...projectedApprovals.map((card) => `p:${card.id}`),
@@ -60,13 +60,14 @@ export function useLocalConversationDecisions(
 
   useEffect(() => {
     let cancelled = false
+    const show = (ids: ReadonlySet<string> | null) => setLive({ key: decisionKey, ids })
     if (!active || decisionKey === '') {
-      setLiveDecisionIds(decisionKey === '' ? new Set() : null)
+      show(decisionKey === '' ? new Set() : null)
       return
     }
     const api = window.acpcLocal
     if (api === undefined) {
-      setLiveDecisionIds(null)
+      show(null)
       return
     }
     const loadDecisions = async () => {
@@ -74,12 +75,12 @@ export function useLocalConversationDecisions(
         const reply = await api.decisions(id)
         if (cancelled) return
         if (reply.status !== 200 || reply.data === null) {
-          setLiveDecisionIds(null)
+          show(null)
           return
         }
-        setLiveDecisionIds(extractDecisionIds(reply.data))
+        show(extractDecisionIds(reply.data))
       } catch {
-        if (!cancelled) setLiveDecisionIds(null)
+        if (!cancelled) show(null)
       }
     }
     void loadDecisions()
@@ -88,12 +89,9 @@ export function useLocalConversationDecisions(
     }
   }, [active, decisionKey, id])
 
-  const approvals =
-    liveDecisionIds === null
-      ? []
-      : projectedApprovals.filter((card) => liveDecisionIds.has(card.id))
-  const forms =
-    liveDecisionIds === null ? [] : projectedForms.filter((form) => liveDecisionIds.has(form.id))
+  const ids = live?.ids
+  const approvals = projectedApprovals.filter((card) => ids?.has(card.id))
+  const forms = projectedForms.filter((form) => ids?.has(form.id))
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -112,5 +110,5 @@ export function useLocalConversationDecisions(
     )
   }, [active, approvals, forms])
 
-  return { approvals, forms }
+  return { approvals, forms, decisionsKnown: live?.key === decisionKey }
 }

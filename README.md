@@ -6,8 +6,8 @@ This is a monorepo of:
 
 - **[`tui/`](tui/)** (`acpc`) — frameless [Ratatui](https://ratatui.rs/) terminal client with inline approvals, structured ACP forms, and `--plain` fallback
 - **[`desktop/`](desktop/)** (`acpc-desktop`) — [Electron](https://www.electronjs.org/) desktop app sharing the same local [Turso](https://turso.tech/) database (`acpc.db`) via a local `acpc-host` sidecar
-- **[`web/`](web/)** (`acpc-web`) — [React](https://react.dev/) + [Vite](https://vite.dev/) PWA for hosted Chats/Projects, ephemeral Secret Chats, and live bridged local works
-- **[`host-server/`](host-server/)** (`acpc-host`) — [Axum](https://github.com/tokio-rs/axum) server powering local desktop SSE/RPC, hosted cloud catalog, remote-control bridge, and Linux rootless-Podman runtimes
+- **[`web/`](web/)** (`acpc-web`) — [React](https://react.dev/) + [Vite](https://vite.dev/) PWA for hosted chats and projects, temporary chats that are never saved, and live sessions of your computers
+- **[`host-server/`](host-server/)** (`acpc-host`) — [Axum](https://github.com/tokio-rs/axum) server powering local desktop SSE/RPC, hosted cloud catalog, remote control, and Linux rootless-Podman runtimes
 - **[`core/`](core/) & [`protocol/`](protocol/)** (`acpc-core`, `acpc-protocol`) — shared Rust ACP client, orchestration engine, event store, and wire types, alongside [`deploy/`](deploy/) templates and bundled [`skills/`](skills/)
 
 ## Architecture conventions
@@ -23,7 +23,7 @@ This is a monorepo of:
 - **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
-- **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence. A text too large for the bridge arrives shortened and says so; the computer that runs the session keeps all of it
+- **Live remote control & hosted Web PWA**: optional cloud chats and projects with sandboxed previews and Web Push, temporary chats that are never saved, and live sessions of your computers that the cloud never stores. A text too large for the bridge arrives shortened and says so; the computer that runs the session keeps all of it
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
 
 ## Harness subagents
@@ -70,6 +70,8 @@ Download an installer from [GitHub Releases](https://github.com/Junxiao-Liao/acp
 - **Windows (x64)**: `acpc-desktop-windows-x64-setup.exe`
 - **Linux (x64)**: `acpc-desktop-linux-x86_64.AppImage` or `acpc-desktop-linux-amd64.deb`
 
+The app starts with the choice between a folder of this computer and a server, below it the recent ones. A new folder needs one harness: the app offers those it finds installed and helps with the sign-in. Sessions, harnesses and tiers are the same as in the terminal, unless you choose another data folder at the bottom of the start page.
+
 ### Host server & Web PWA
 
 Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` from [GitHub Releases](https://github.com/Junxiao-Liao/acpc/releases/latest), and follow [deploy/README.md](deploy/README.md).
@@ -92,9 +94,15 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
 
-The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes, each labelled with its source. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
+The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels each with its source, and Web and Desktop list the commands of the harness below the built-in ones. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
 In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
+
+In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
+
+In Web and Desktop, deep research starts from the `+` menu or with `/deep-research` and is offered for sessions on a computer: local ones in the desktop app, and shared ones whose computer can do it. The report opens as a page of its own with its contents and sources, and can be copied, downloaded as Markdown and printed. A citation mark shows the saved passage and whether a second agent compared the statement with it. Such a comparison says what the passage says, not that it is true.
+
+`Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The first time you sign in to the server with an email code or an access token; after that one click is enough while the sign-in lasts. `Settings` lists the server and signs out. The desktop app remembers the address, and the sign-in only where the operating system can encrypt it. The hosted sessions page lists each session with its computer, folder, harness and state.
 
 The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, `Enter` and `Esc` do not answer a waiting approval; its letter keys still do.
 

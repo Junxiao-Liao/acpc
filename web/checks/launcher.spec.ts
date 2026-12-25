@@ -1,0 +1,54 @@
+import { expect, type Page, test } from '@playwright/test'
+
+import { openLauncherPage } from './gallery/launcherPage'
+
+const calls = (page: Page) =>
+  page.evaluate(() => (window as unknown as { launcherCalls: unknown[][] }).launcherCalls)
+
+test('the launcher opens folders and servers, new and recent', async ({ page }) => {
+  await openLauncherPage(page)
+  await page.getByRole('button', { name: 'Open folder' }).click()
+  await page.getByRole('button', { name: 'orders', exact: true }).click()
+  await page.getByRole('button', { name: 'acpc.example.com', exact: true }).click()
+  await page.getByRole('button', { name: 'Connect to a server' }).click()
+  await page.getByLabel('Server address').fill('other.example.com')
+  await page.getByLabel('Server address').press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(await calls(page)).toEqual([
+    ['openFolder', undefined],
+    ['openFolder', '/home/reader/work/orders'],
+    ['connect', 'https://acpc.example.com'],
+    ['connect', 'other.example.com'],
+  ])
+})
+
+test('the launcher forgets an entry and keeps its data where it is told', async ({ page }) => {
+  await openLauncherPage(page)
+  const recent = page.getByRole('region', { name: 'Recent' })
+  await expect(recent.getByRole('listitem')).toHaveCount(4)
+  await expect(recent.getByText('~/import')).toBeVisible()
+  await expect(recent.getByText('/srv/www/import')).toBeVisible()
+  await expect(recent.getByText('work/orders')).toHaveCount(0)
+  await expect(recent.getByTitle('/home/reader/work/orders')).toHaveText('orders')
+  await recent.getByRole('listitem').filter({ hasText: 'orders' }).hover()
+  await page.getByRole('button', { name: 'Remove orders from this list' }).click()
+  await expect(recent.getByRole('listitem')).toHaveCount(3)
+
+  await page.getByRole('button', { name: 'Data shared with the terminal' }).click()
+  await page.getByRole('menuitem', { name: 'Choose a data folder' }).click()
+  await page.getByRole('button', { name: 'Data in acpc' }).click()
+  await page.getByRole('menuitem', { name: 'Data shared with the terminal' }).click()
+  await expect(page.getByRole('button', { name: 'Data shared with the terminal' })).toBeVisible()
+})
+
+test('the launcher says why something did not open', async ({ page }) => {
+  await openLauncherPage(page, { fails: true })
+  await page.getByRole('button', { name: 'orders', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('This folder no longer exists.')
+  await page.getByRole('button', { name: 'Connect to a server' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Connect to a server' })
+  await dialog.getByLabel('Server address').fill('http://other.example.com')
+  await dialog.getByRole('button', { name: 'Connect' }).click()
+  await expect(dialog.getByText('Enter an https address without a path.')).toBeVisible()
+  await expect(dialog).toBeVisible()
+})

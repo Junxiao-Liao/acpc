@@ -88,7 +88,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   })
 
   await page.goto('/')
-  await page.getByRole('button', { name: /Composer fixture work/ }).click()
+  await page.getByRole('link', { name: /Composer fixture work/ }).click()
   const composer = page.getByLabel('Message')
   await expect(composer).toBeEnabled()
   const typeComposer = async (text: string) => {
@@ -99,10 +99,8 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await typeComposer('/')
   const commands = page.getByRole('listbox')
   await expect(commands).toBeVisible()
-  await expect(
-    commands.getByRole('option', { name: /\/tiers \(\/tier, \/fusion, \/model, \/effort\)/ }),
-  ).toBeVisible()
-  await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('fixture')
+  await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
+  await expect(commands.getByText('fixture commands')).toBeVisible()
   await expect(commands.getByRole('option', { name: /\/models/ })).toContainText('<query>')
   await expect(commands.getByRole('option', { name: /\/models/ })).toContainText(
     'Search the harness model catalog',
@@ -111,7 +109,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await expect(commands).not.toContainText('…')
 
   await typeComposer('/mod')
-  await expect(commands.getByRole('option', { name: /\/tiers/ })).toBeVisible()
+  await expect(commands.getByRole('option', { name: /\/tiers/ })).toContainText('/model')
   await expect(commands.getByRole('option', { name: /\/models/ })).toBeVisible()
   await typeComposer('/help')
   await commands.getByRole('option', { name: /\/help/ }).click()

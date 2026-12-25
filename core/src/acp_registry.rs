@@ -241,6 +241,18 @@ pub async fn cached_registry_catalog(
     })
 }
 
+pub async fn commands_on_this_computer(commands: Vec<String>) -> anyhow::Result<Vec<bool>> {
+    tokio::task::spawn_blocking(move || {
+        let index = cached_path_index();
+        commands
+            .iter()
+            .map(|command| index.find(command.trim()).is_some())
+            .collect()
+    })
+    .await
+    .map_err(|_| anyhow!(t!(PATH_RESOLUTION_TASK_FAILED).to_string()))
+}
+
 fn shared_http_client() -> anyhow::Result<&'static reqwest::Client> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     if let Some(client) = CLIENT.get() {

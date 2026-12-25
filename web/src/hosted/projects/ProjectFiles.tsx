@@ -1,0 +1,188 @@
+import { FileText, Plus, Trash2 } from 'lucide-react'
+import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+
+import { SettingBox } from '../../features/settings/SettingBox'
+import { Button } from '../../interface/actions/Button'
+import { IconButton } from '../../interface/actions/IconButton'
+import { TextArea } from '../../interface/fields/TextArea'
+import { TextField } from '../../interface/fields/TextField'
+import { Icon } from '../../interface/Icon'
+import { ListRow } from '../../interface/layout/ListRow'
+import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
+import { Dialog } from '../../interface/overlays/Dialog'
+import { useToast } from '../../interface/overlays/Toast'
+import { STRINGS } from '../../strings'
+import { addProjectFile, deleteProjectFile, listProjectFiles } from '../catalog/api'
+import type { ProjectFile } from '../types'
+
+const TEXT = STRINGS.projects
+const MOST_CHARACTERS = 32_000
+
+function AddFileDialog({
+  onAdd,
+  onClose,
+}: {
+  onAdd: (name: string, content: string) => Promise<boolean>
+  onClose: () => void
+}) {
+  const formId = useId()
+  const picker = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState('')
+  const [content, setContent] = useState('')
+  const [working, setWorking] = useState(false)
+  const complete = name.trim() !== '' && content.trim() !== ''
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!complete || working) return
+    setWorking(true)
+    if (await onAdd(name.trim(), content)) onClose()
+    else setWorking(false)
+  }
+  const take = async (file: File | undefined) => {
+    if (file === undefined) return
+    setName(file.name)
+    setContent((await file.text()).slice(0, MOST_CHARACTERS))
+  }
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      width="medium"
+      title={TEXT.addFile}
+      footer={
+        <>
+          <Button onClick={onClose}>{STRINGS.common.actions.cancel}</Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            working={working}
+            disabled={!complete}
+          >
+            {TEXT.addFile}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          onChange={(event) => void take(event.currentTarget.files?.[0])}
+        />
+        <Button className="self-start" onClick={() => picker.current?.click()}>
+          {TEXT.chooseFile}
+        </Button>
+        <TextField
+          label={TEXT.name}
+          value={name}
+          maxLength={120}
+          placeholder={TEXT.fileNamePlaceholder}
+          onChange={(event) => setName(event.currentTarget.value)}
+        />
+        <TextArea
+          label={TEXT.fileText}
+          value={content}
+          rows={8}
+          maxLength={MOST_CHARACTERS}
+          onChange={(event) => setContent(event.currentTarget.value)}
+        />
+      </form>
+    </Dialog>
+  )
+}
+
+export function ProjectFiles({
+  projectId,
+  onOpen,
+}: {
+  projectId: string
+  onOpen: (file: ProjectFile) => void
+}) {
+  const toast = useToast()
+  const [files, setFiles] = useState<ProjectFile[]>([])
+  const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<ProjectFile | null>(null)
+
+  const load = useCallback(async () => {
+    try {
+      setFiles(await listProjectFiles(projectId))
+    } catch {
+      toast(STRINGS.errors.project.loadReferenceFiles, 'error')
+    }
+  }, [projectId, toast])
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const change = async (action: () => Promise<unknown>, failure: string) => {
+    try {
+      await action()
+      await load()
+      return true
+    } catch {
+      toast(failure, 'error')
+      return false
+    }
+  }
+  return (
+    <SettingBox
+      title={TEXT.files}
+      trailing={
+        <IconButton icon={Plus} size="small" label={TEXT.addFile} onClick={() => setAdding(true)} />
+      }
+    >
+      {files.length > 0 && (
+        <ul className="-mx-2">
+          {files.map((file) => (
+            <li key={file.id}>
+              <ListRow
+                title={file.name}
+                leading={<Icon icon={FileText} className="text-text-tertiary" />}
+                className="min-h-9 px-2 touch:min-h-11"
+                onSelect={() => onOpen(file)}
+                actions={
+                  <IconButton
+                    icon={Trash2}
+                    size="small"
+                    label={TEXT.removeFile(file.name)}
+                    className="not-touch:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => setRemoving(file)}
+                  />
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {adding && (
+        <AddFileDialog
+          onClose={() => setAdding(false)}
+          onAdd={(name, content) =>
+            change(
+              () => addProjectFile(projectId, name, content),
+              STRINGS.errors.project.addReferenceFile,
+            )
+          }
+        />
+      )}
+      {removing !== null && (
+        <ConfirmDialog
+          open
+          danger
+          title={TEXT.removeTitle(removing.name)}
+          confirm={TEXT.removeFileButton}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => {
+            setRemoving(null)
+            void change(
+              () => deleteProjectFile(projectId, removing.id),
+              STRINGS.errors.project.deleteReferenceFile,
+            )
+          }}
+        />
+      )}
+    </SettingBox>
+  )
+}

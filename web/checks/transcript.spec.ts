@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { openTemporaryChat } from './support/actions'
+import { expectNoSidewaysScroll } from './support/pageChecks'
+
 test('projects activity cards and corrected messages in a secret chat transcript', async ({
   page,
 }) => {
@@ -150,19 +153,15 @@ test('projects activity cards and corrected messages in a secret chat transcript
   })
 
   try {
-    await page.goto('/')
-    await page.getByText('More actions').click()
-    await page.getByRole('button', { name: 'New Secret Chat' }).click()
+    await openTemporaryChat(page)
     const transcript = page.getByRole('list', { name: 'Transcript' })
     await expect(transcript.getByText('Provisional reply')).toBeVisible()
-    const cards = transcript.locator('.transcript-activity')
-    await expect(cards).toHaveCount(2)
-    const toolCard = cards.nth(0)
-    const workerCard = cards.nth(1)
-    await expect(toolCard).toContainText('<img src=/unexpected>')
-    await expect(toolCard.locator('.activity-status')).toHaveText('Running')
-    await expect(workerCard).toContainText('Scout')
-    await expect(workerCard.locator('.activity-status')).toHaveText('Running')
+    const step = transcript.getByRole('button', { name: /<img src=\/unexpected>/ })
+    const worker = transcript.getByRole('region', { name: 'Workers' }).getByRole('listitem')
+    await expect(step).toHaveCount(1)
+    await expect(worker).toHaveCount(1)
+    await expect(worker).toContainText('Scout')
+    await expect(worker).toContainText('Running')
     await expect(transcript.locator('img')).toHaveCount(0)
     await expect(transcript.locator('a')).toHaveCount(0)
     await expect(transcript.getByText('rawInput-sentinel-value')).toHaveCount(0)
@@ -172,36 +171,33 @@ test('projects activity cards and corrected messages in a secret chat transcript
     await expect(transcript.getByText('Corrected reply', { exact: true })).toBeVisible()
     await expect(transcript.getByText('Separate reply')).toBeVisible()
     await expect(transcript.getByText('Provisional reply')).toHaveCount(0)
-    await expect(toolCard.locator('.activity-status')).toHaveText('Completed')
-    await expect(toolCard).toContainText('<img src=/unexpected>')
-    await expect(workerCard.locator('.activity-status')).toHaveText('Cancelled')
-    await expect(workerCard).toContainText('Scout')
-    await expect(cards).toHaveCount(2)
+    await expect(worker).toContainText('Cancelled')
+    await expect(worker).toContainText('Scout')
+    await expect(step).toHaveCount(1)
     await expect(transcript.getByText('rawOutput-sentinel-value')).toHaveCount(0)
+    await step.click()
+    await expect(transcript.getByText('rawInput-sentinel-value')).toBeVisible()
+    await expect(transcript.getByText('rawOutput-sentinel-value')).toBeVisible()
+    await step.click()
+    await expect(transcript.getByText('rawInput-sentinel-value')).toHaveCount(0)
     await expect(transcript.getByText('non-text-sentinel-value')).toHaveCount(0)
 
     await page.setViewportSize({ width: 390, height: 844 })
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    )
-    expect(overflow).toBe(false)
+    await expectNoSidewaysScroll(page)
 
-    await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
-    const emptyTranscript = page.getByRole('list', { name: 'Transcript' })
-    await expect(emptyTranscript).toHaveCount(1)
-    await expect(
-      emptyTranscript.getByText('No notes yet. Start the conversation below.'),
-    ).toBeVisible()
-    await page.getByRole('button', { name: 'Conversations' }).click()
-    await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('link', { name: 'Fixture cloud chat' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixture cloud chat')
+    await expect(page.getByRole('list', { name: 'Transcript' })).toHaveCount(1)
+    await expect(step).toHaveCount(0)
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('link', { name: 'Temporary chat' }).click()
     const revisited = page.getByRole('list', { name: 'Transcript' })
     await expect(revisited.getByText('Corrected reply (final)', { exact: true })).toBeVisible()
     await expect(revisited.getByText('Corrected reply', { exact: true })).toHaveCount(0)
     await expect(revisited.getByText('Separate reply')).toBeVisible()
-    const revisitedCards = revisited.locator('.transcript-activity')
-    await expect(revisitedCards).toHaveCount(2)
-    await expect(revisitedCards.nth(0).locator('.activity-status')).toHaveText('Completed')
-    await expect(revisitedCards.nth(1).locator('.activity-status')).toHaveText('Cancelled')
+    await expect(step).toHaveCount(1)
+    await expect(worker).toContainText('Cancelled')
   } finally {
     releaseStream()
   }

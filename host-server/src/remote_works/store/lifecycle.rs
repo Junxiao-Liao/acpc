@@ -16,7 +16,7 @@ use crate::local_routes::live_changes::LiveChanges;
 use crate::remote_works::notifications::maybe_push_event;
 use crate::remote_works::store::{
     HOSTED_DEATH_POLL_INTERVAL, Inner, MAX_WORKS_PER_OWNER, RemoteWorks, WorkBackend, WorkEntry,
-    apply_summary_control_event, now_ms, sanitize_title,
+    now_ms, sanitize_title,
 };
 use crate::remote_works::strings::{
     FALLBACK_HOSTED_WORK_TITLE, HOSTED_WORK_LAUNCH_FAILED, HOSTED_WORK_RECORDING_FAILED,
@@ -72,14 +72,18 @@ impl RemoteWorks {
             ));
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
+        let now = now_ms();
         let summary = RemoteWorkSummary {
             id,
             title: sanitize_title(&title, &t!(FALLBACK_HOSTED_WORK_TITLE)),
             harness: "hosted".to_owned(),
+            computer: None,
             cwd: "/workspace".to_owned(),
             origin: RemoteWorkOrigin::Hosted,
             active: true,
-            created_at_ms: now_ms(),
+            working: false,
+            created_at_ms: now,
+            last_activity_ms: now,
             controls,
             bridge_capabilities: vec!["set_mode".to_owned()],
         };
@@ -99,6 +103,7 @@ impl RemoteWorks {
         let entry = WorkEntry {
             owner,
             summary: summary.clone(),
+            unnamed: title.trim().is_empty(),
             changes,
             closed,
             backend: WorkBackend::Hosted { session, store },
@@ -167,20 +172,16 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
                     let Ok(batch) = batch else {
                         break;
                     };
-                    let mut controls_changed = false;
+                    let mut summary_changed = false;
                     {
                         let mut works = works.works.lock().await;
                         if let Some(entry) = works.get_mut(&id) {
                             for event in batch.iter() {
-                                controls_changed |= apply_summary_control_event(
-                                    &mut entry.summary,
-                                    id,
-                                    event,
-                                );
+                                summary_changed |= entry.follow(id, event);
                             }
                         }
                     }
-                    if controls_changed {
+                    if summary_changed {
                         live.notify(&owner);
                     }
                     for event in batch.iter() {

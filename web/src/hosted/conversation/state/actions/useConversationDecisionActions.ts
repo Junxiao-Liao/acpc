@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
+import type { PermissionDecision } from '../../../../features/decisions/permissions'
 import { STRINGS } from '../../../../strings'
-import type { PermissionDecision } from '../../../auth/permissions'
 import { useHosted } from '../../../auth/store'
 import {
   HostedError,
@@ -100,7 +100,7 @@ export function useConversationDecisionActions({
       try {
         if (kind === 'secret') await setSecretModel(id, modelId, signal)
         else await setWorkModel(id, modelId, signal)
-        setNotice(STRINGS.chat.conversation.modelSwitched(modelId))
+        setNotice(null)
         return true
       } catch {
         if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeModelNow)
@@ -118,7 +118,7 @@ export function useConversationDecisionActions({
       try {
         if (kind === 'secret') await setSecretEffort(id, thoughtLevel, signal)
         else await setWorkEffort(id, thoughtLevel, signal)
-        setNotice(STRINGS.chat.conversation.effortSwitched(thoughtLevel))
+        setNotice(null)
         return true
       } catch {
         if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeEffortNow)
@@ -136,7 +136,7 @@ export function useConversationDecisionActions({
       try {
         if (kind === 'secret') await setSecretMode(id, modeId, signal)
         else await setWorkMode(id, modeId, signal)
-        setNotice(STRINGS.chat.conversation.executionModeSwitched(modeId))
+        setNotice(null)
         return true
       } catch {
         if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeExecutionModeNow)

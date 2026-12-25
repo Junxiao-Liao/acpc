@@ -1,25 +1,20 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { TimelineRow } from '../../../features/conversation/timeline'
-import { createTimeline } from '../../../features/conversation/timeline'
+import { createTimeline } from '../../../features/conversation/timeline/timeline'
 import type { AttemptPreview, SessionControls, SessionEvent } from '../../types'
 
 export function useConversationState(id: string) {
-  const [events, setEvents] = useState<SessionEvent[]>([])
-  const [controlEvents, setControlEvents] = useState<readonly SessionEvent[]>([])
-  const [workerEvents, setWorkerEvents] = useState<readonly SessionEvent[]>([])
-  const [rows, setRows] = useState<readonly TimelineRow[]>([])
+  const timeline = useMemo(() => createTimeline(id), [id])
+  const [snapshot, setSnapshot] = useState(() => timeline.snapshot())
   const [ready, setReady] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
   const [sending, setSending] = useState(false)
-  const [closing, setClosing] = useState(false)
   const [preview, setPreview] = useState<AttemptPreview | null>(null)
   const [secretControls, setSecretControls] = useState<SessionControls | null>(null)
   const [earlierHistoryUnavailable, setEarlierHistoryUnavailable] = useState(false)
   const [canLoadOlder, setCanLoadOlder] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
-  const [atLatest, setAtLatest] = useState(true)
-  const eventsRef = useRef<SessionEvent[]>([])
+  const eventsRef = useRef<readonly SessionEvent[]>([])
   const cursorRef = useRef(0)
   const floorRef = useRef(1)
   const readyRef = useRef(false)
@@ -32,12 +27,11 @@ export function useConversationState(id: string) {
   const previewReconcileRef = useRef(new Set<string>())
   const lifetimeRef = useRef<AbortController | null>(null)
   const publishRef = useRef<(urgent?: boolean) => void>(() => {})
-  const timeline = useMemo(() => createTimeline(id), [id])
   const syncTimeline = useCallback(() => {
-    const snapshot = timeline.snapshot()
-    eventsRef.current = snapshot.events
+    const current = timeline.snapshot()
+    eventsRef.current = current.liveEvents
     cursorRef.current = timeline.cursor()
-    floorRef.current = snapshot.floor
+    floorRef.current = current.floor
   }, [timeline])
   const streamState = useMemo(
     () => ({
@@ -56,41 +50,31 @@ export function useConversationState(id: string) {
       publishRef,
       timeline,
       syncTimeline,
-      setEvents,
-      setControlEvents,
-      setWorkerEvents,
-      setRows,
+      setSnapshot,
       setReady,
       setNotice,
       setClosed,
       setSending,
-      setClosing,
       setPreview,
       setSecretControls,
       setEarlierHistoryUnavailable,
       setCanLoadOlder,
       setLoadingOlder,
-      setAtLatest,
     }),
     [timeline, syncTimeline],
   )
 
   return {
-    events,
-    controlEvents,
-    workerEvents,
-    rows,
+    snapshot,
     ready,
     notice,
     closed,
     sending,
-    closing,
     preview,
     secretControls,
     earlierHistoryUnavailable,
     canLoadOlder,
     loadingOlder,
-    atLatest,
     eventsRef,
     cursorRef,
     floorRef,
@@ -106,21 +90,16 @@ export function useConversationState(id: string) {
     publishRef,
     timeline,
     syncTimeline,
-    setEvents,
-    setControlEvents,
-    setWorkerEvents,
-    setRows,
+    setSnapshot,
     setReady,
     setNotice,
     setClosed,
     setSending,
-    setClosing,
     setPreview,
     setSecretControls,
     setEarlierHistoryUnavailable,
     setCanLoadOlder,
     setLoadingOlder,
-    setAtLatest,
     streamState,
   }
 }

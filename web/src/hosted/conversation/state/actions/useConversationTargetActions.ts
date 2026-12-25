@@ -35,7 +35,7 @@ export function useConversationTargetActions(context: ConversationActionContext)
         }
         if (kind === 'work') {
           await switchWorkHarness(id, harness, signal)
-          setNotice(STRINGS.chat.conversation.switchedHarness(harness))
+          setNotice(null)
           return true
         }
         return false
@@ -63,8 +63,7 @@ export function useConversationTargetActions(context: ConversationActionContext)
         return false
       try {
         await switchCloudChat(id, harness, model, signal)
-        if (!signal.aborted)
-          setNotice(STRINGS.chat.conversation.savedTargetSwitched(harness, model))
+        if (!signal.aborted) setNotice(null)
         return !signal.aborted
       } catch (error) {
         if (!signal.aborted) handleTargetSwitchError(error, setIdentity, setNotice)

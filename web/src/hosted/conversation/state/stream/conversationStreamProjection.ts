@@ -1,5 +1,5 @@
+import { urgentEvent, validEvent } from '../../../../features/conversation/timeline/historyPages'
 import { fetchEvents } from '../../../catalog/api'
-import { urgentEvent, validSessionEvent } from '../../../projection/conversationValidation'
 import type { AttemptPreview, Conversation, SessionEvent } from '../../../types'
 import type { ConversationState } from '../useConversationState'
 
@@ -58,7 +58,7 @@ export function createConversationStreamProjection({
     eventsRef.current.some((event) => event.turn_id === turnId && isTerminalEvent(event))
 
   const applyBatch = (batch: SessionEvent[]): 'applied' | 'stale' | 'gap' => {
-    if (batch.some((event) => !validSessionEvent(id, event))) return 'stale'
+    if (batch.some((event) => !validEvent(id, event))) return 'stale'
     if (batch.every((event) => event.seq <= cursorRef.current)) return 'stale'
     const before = cursorRef.current
     if (!timeline.apply(batch)) return 'gap'

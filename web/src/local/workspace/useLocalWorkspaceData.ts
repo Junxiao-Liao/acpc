@@ -1,95 +1,96 @@
-import { useCallback, useEffect, useState } from 'react'
-import { rememberTheme } from '../../features/appearance/theme'
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { useActivity } from '../../features/frame/activity'
 import { STRINGS } from '../../strings'
 import type { Harness, LocalApi, LocalSettings, Summary } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
 
-export type ActivePanel = 'none' | 'harnesses' | 'tiers' | 'models'
+function sameMembers(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((id) => right.has(id))
+}
 
-export function useLocalWorkspaceData(api: LocalApi | undefined) {
+function activeAmong(sessions: readonly Summary[], current: ReadonlySet<string>) {
+  const next = new Set(
+    sessions.filter(({ id, active }) => active ?? current.has(id)).map(({ id }) => id),
+  )
+  return sameMembers(next, current) ? current : next
+}
+
+function tellWorking(
+  sessions: readonly Summary[],
+  setWorking: (id: string, working: boolean) => void,
+) {
+  for (const { id, working } of sessions) if (working !== undefined) setWorking(id, working)
+}
+
+async function loadLists(api: LocalApi) {
+  const [harnesses, settings, sessions] = await Promise.all([
+    api.harnesses(),
+    api.settings(),
+    api.sessions(),
+  ])
+  return {
+    harnesses: requireData(requireSuccess(harnesses)),
+    settings: requireData(requireSuccess(settings)),
+    sessions: requireData(requireSuccess(sessions)),
+  }
+}
+
+export function useLocalWorkspaceData(
+  api: LocalApi | undefined,
+  report: (message: string) => void,
+) {
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [settings, setSettings] = useState<LocalSettings | null>(null)
-  const [savingTheme, setSavingTheme] = useState(false)
   const [sessions, setSessions] = useState<Summary[] | null>(null)
-  const [harness, setHarness] = useState('')
-  const [panel, setPanel] = useState<ActivePanel>('none')
-  const [notice, setNotice] = useState('')
+  const [failed, setFailed] = useState(false)
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set())
+  const latest = useRef(0)
+  const loaded = useRef(false)
+  const failing = useRef(false)
+  const setWorking = useActivity((state) => state.setWorking)
 
   const refresh = useCallback(async () => {
     if (api === undefined) return
+    latest.current += 1
+    const request = latest.current
     try {
-      const [harnessReply, settingsReply, sessionReply] = await Promise.all([
-        api.harnesses(),
-        api.settings(),
-        api.sessions(),
-      ])
-      const harnessList = requireData(requireSuccess(harnessReply))
-      const loadedSettings = requireData(requireSuccess(settingsReply))
-      const sessionList = requireData(requireSuccess(sessionReply))
-      setHarnesses(harnessList)
-      setSettings(loadedSettings)
-      setSessions(sessionList)
-      setActiveIds((current) => {
-        const next = new Set<string>()
-        for (const session of sessionList) {
-          if (session.active === true || (session.active === undefined && current.has(session.id)))
-            next.add(session.id)
-        }
-        if (next.size === current.size && [...next].every((id) => current.has(id))) return current
-        return next
-      })
-      const preferred =
-        loadedSettings.lead_harness &&
-        harnessList.some((item) => item.id === loadedSettings.lead_harness)
-          ? loadedSettings.lead_harness
-          : (harnessList[0]?.id ?? '')
-      setHarness((current) =>
-        harnessList.some((item) => item.id === current) ? current : preferred,
-      )
-      if (harnessList.length === 0) setPanel('harnesses')
-      setNotice('')
+      const lists = await loadLists(api)
+      if (request !== latest.current) return
+      setHarnesses(lists.harnesses)
+      setSettings(lists.settings)
+      setSessions(lists.sessions)
+      setActiveIds((current) => activeAmong(lists.sessions, current))
+      tellWorking(lists.sessions, setWorking)
+      setFailed(false)
+      loaded.current = true
+      failing.current = false
     } catch (error) {
-      setNotice(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+      if (request !== latest.current) return
+      setFailed(true)
+      if (loaded.current && !failing.current)
+        report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+      failing.current = true
     }
-  }, [api])
+  }, [api, report, setWorking])
 
   useEffect(() => {
     void refresh()
+    const visible = () => {
+      if (document.visibilityState === 'visible') void refresh()
+    }
+    document.addEventListener('visibilitychange', visible)
+    return () => document.removeEventListener('visibilitychange', visible)
   }, [refresh])
 
-  const chooseTheme = useCallback(
-    (choice: 'auto' | 'light' | 'dark') => {
-      rememberTheme(choice)
-      if (api === undefined || settings === null || savingTheme) return
-      setSettings({ ...settings, theme: choice })
-      setSavingTheme(true)
-      void api
-        .saveSettings({ theme: choice })
-        .then((reply) => {
-          if (reply.status < 200 || reply.status >= 300)
-            setNotice(reply.error ?? STRINGS.errors.local.saveThemePreference)
-        })
-        .catch(() => setNotice(STRINGS.errors.local.saveThemePreference))
-        .finally(() => setSavingTheme(false))
-    },
-    [api, settings, savingTheme],
-  )
+  const markActive = useCallback((id: string, active: boolean) => {
+    setActiveIds((current) => {
+      const next = new Set(current)
+      if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }, [])
 
-  return {
-    harnesses,
-    settings,
-    savingTheme,
-    sessions,
-    harness,
-    setHarness,
-    panel,
-    setPanel,
-    notice,
-    setNotice,
-    activeIds,
-    setActiveIds,
-    refresh,
-    chooseTheme,
-  }
+  return { harnesses, settings, setSettings, sessions, failed, activeIds, markActive, refresh }
 }

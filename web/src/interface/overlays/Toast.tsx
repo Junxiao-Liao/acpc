@@ -1,0 +1,60 @@
+import { Toast as BaseToast } from '@base-ui/react/toast'
+import { X } from 'lucide-react'
+import { type ReactNode, useCallback } from 'react'
+
+import { STRINGS } from '../../strings'
+import { IconButton } from '../actions/IconButton'
+import { classNames } from '../classNames'
+import { POPUP_SURFACE } from './popupStyles'
+
+const TOAST_MS = 5000
+
+function ToastList() {
+  const { toasts } = BaseToast.useToastManager()
+  return toasts.map((toast) => (
+    <BaseToast.Root
+      key={toast.id}
+      toast={toast}
+      swipeDirection={['down', 'right']}
+      className={classNames(
+        POPUP_SURFACE,
+        'pointer-events-auto w-full transition-[opacity,translate] data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0',
+      )}
+    >
+      <BaseToast.Content className="flex items-center gap-2 py-1.5 pr-1.5 pl-4">
+        <BaseToast.Title
+          className={classNames(
+            'min-w-0 flex-1 py-1 font-medium',
+            toast.type === 'error' && 'text-danger',
+          )}
+        />
+        <BaseToast.Close
+          render={<IconButton size="small" icon={X} label={STRINGS.common.actions.close} />}
+        />
+      </BaseToast.Content>
+    </BaseToast.Root>
+  ))
+}
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  return (
+    <BaseToast.Provider timeout={TOAST_MS} limit={3}>
+      {children}
+      <BaseToast.Portal>
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-sm flex-col gap-2">
+          <ToastList />
+        </BaseToast.Viewport>
+      </BaseToast.Portal>
+    </BaseToast.Provider>
+  )
+}
+
+export function useToast(): (message: string, type?: 'info' | 'error') => void {
+  const { add } = BaseToast.useToastManager()
+  return useCallback(
+    (message, type = 'info') => {
+      add({ id: message, title: message, type })
+    },
+    [add],
+  )
+}

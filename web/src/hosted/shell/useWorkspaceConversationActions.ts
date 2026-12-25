@@ -1,9 +1,13 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useState } from 'react'
 import { purgeDrafts } from '../../features/conversation/useDraft'
+import { useActivity } from '../../features/frame/activity'
+import { goTo } from '../../features/navigation/useRoute'
 import { STRINGS } from '../../strings'
 import { createHostedWork, createSecret, HostedError, logout } from '../catalog/api'
 import type { Conversation, Identity, RemoteWorkSummary } from '../types'
+import { workConversation } from './conversationRoutes'
+import { useOpenConversation } from './useRoutedConversation'
 import { workspaceActionFailure } from './workspaceActionFailure'
 
 type WorkspaceConversationActionsOptions = {
@@ -11,7 +15,6 @@ type WorkspaceConversationActionsOptions = {
   lifetime: RefObject<AbortController | null>
   setIdentity: (identity: Identity | null) => void
   setCatalogNotice: Dispatch<SetStateAction<string | null>>
-  select: (active: Conversation | null) => void
   secret: Conversation | null
   setSecret: Dispatch<SetStateAction<Conversation | null>>
   beginPending: () => boolean
@@ -24,7 +27,6 @@ export function useWorkspaceConversationActions({
   lifetime,
   setIdentity,
   setCatalogNotice,
-  select,
   secret,
   setSecret,
   beginPending,
@@ -32,9 +34,12 @@ export function useWorkspaceConversationActions({
   refreshWorks,
 }: WorkspaceConversationActionsOptions) {
   const [signingOut, setSigningOut] = useState(false)
+  const openConversation = useOpenConversation()
 
   const clearIdentity = () => {
     purgeDrafts(`${identity?.email ?? 'hosted'}\n`)
+    useActivity.getState().clear()
+    goTo({ page: 'new' }, { replace: true })
     setIdentity(null)
   }
 
@@ -66,12 +71,13 @@ export function useWorkspaceConversationActions({
       const conversation = {
         kind: 'secret' as const,
         id: created.id,
-        title: STRINGS.works.hostedWorkspace.secretChat,
+        title: STRINGS.frame.temporary,
         expires_at_ms: created.expires_at_ms,
       }
       setSecret(conversation)
-      select(conversation)
+      openConversation(conversation, { replace: true })
     } catch (error) {
+      if (!signal.aborted) goTo({ page: 'new' }, { replace: true })
       workspaceActionFailure(
         error,
         STRINGS.errors.hosted.createSecretChat,
@@ -88,22 +94,10 @@ export function useWorkspaceConversationActions({
     const signal = lifetime.current?.signal
     if (signal === undefined || signal.aborted || !beginPending()) return
     try {
-      const created = await createHostedWork(
-        STRINGS.works.hostedWorkspace.hostedAgenticWork,
-        signal,
-      )
+      const created = await createHostedWork(STRINGS.frame.session, signal)
       if (signal.aborted) return
       await refreshWorks()
-      select({
-        kind: 'work',
-        id: created.id,
-        title: created.title,
-        origin: created.origin,
-        harness: created.harness,
-        cwd: created.cwd,
-        controls: created.controls,
-        bridge_capabilities: created.bridge_capabilities,
-      })
+      openConversation(workConversation(created))
     } catch (error) {
       workspaceActionFailure(
         error,

@@ -24,7 +24,7 @@ export function applyTheme(choice: ThemeChoice) {
     (choice === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches)
   document
     .querySelector('meta[name="theme-color"]')
-    ?.setAttribute('content', dark ? '#141b19' : '#f8f6ef')
+    ?.setAttribute('content', dark ? '#1f1f1d' : '#fdfdfc')
 }
 
 export function rememberTheme(choice: ThemeChoice) {

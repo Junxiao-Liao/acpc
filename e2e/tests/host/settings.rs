@@ -213,7 +213,13 @@ async fn completed_turn(client: &HostClient, id: &str, prompt: &str) -> anyhow::
     ))?)
 }
 
-async fn assert_listed(client: &HostClient, id: &str, project: &Path) -> anyhow::Result<()> {
+async fn assert_listed(
+    client: &HostClient,
+    id: &str,
+    project: &Path,
+    title: Option<&str>,
+    active: bool,
+) -> anyhow::Result<()> {
     let listed = require(client.get("/api/sessions").await?, 200);
     let rows = listed.as_array().context("session list")?;
     assert_eq!(rows.len(), 1);
@@ -224,6 +230,11 @@ async fn assert_listed(client: &HostClient, id: &str, project: &Path) -> anyhow:
             .as_i64()
             .is_some_and(|value| value > 0)
     );
+    assert!(rows[0]["last_activity_ms"].as_i64() >= rows[0]["created_at_ms"].as_i64());
+    assert_eq!(rows[0]["harness"], "fixture");
+    assert_eq!(rows[0]["title"].as_str(), title);
+    assert_eq!(rows[0]["active"], active);
+    assert_eq!(rows[0]["working"], false);
     Ok(())
 }
 
@@ -344,7 +355,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     let base = format!("/api/sessions/{id}");
     let resume = format!("{base}/resume");
     let release = format!("{base}/release");
-    assert_listed(&client, &id, &project).await?;
+    assert_listed(&client, &id, &project, None, true).await?;
     assert_effort_switches_from_high_to_medium(&client, &id).await?;
     let saved = completed_turn(&client, &id, "before release").await?;
     require(client.post_json(&resume, json!({})).await?, 409);
@@ -356,7 +367,7 @@ async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effo
     };
     assert!(!records()?.iter().any(|row| row["kind"] == "session_attach"));
     require(client.post_json(&release, json!({})).await?, 204);
-    assert_listed(&client, &id, &project).await?;
+    assert_listed(&client, &id, &project, Some("before release"), false).await?;
     assert_eq!(
         require(client.events(&id, Some(0)).await?, 200),
         json!(saved)

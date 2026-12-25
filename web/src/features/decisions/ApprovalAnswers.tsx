@@ -1,0 +1,61 @@
+import { useRef, useState } from 'react'
+
+import { Button } from '../../interface/actions/Button'
+import { STRINGS } from '../../strings'
+import { useConversationContext } from '../conversation/ConversationContext'
+import { lastingChoice } from './approvalText'
+import type { PermissionCard, PermissionDecision } from './permissions'
+
+const TEXT = STRINGS.chat.permission
+
+export type DecidePermission = (id: string, decision: PermissionDecision) => Promise<boolean>
+
+export function usePermissionDecision(id: string, decide: DecidePermission) {
+  const locked = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const choose = async (decision: PermissionDecision) => {
+    if (locked.current) return
+    locked.current = true
+    setBusy(true)
+    if (await decide(id, decision)) return
+    locked.current = false
+    setBusy(false)
+  }
+  return { busy, choose: (decision: PermissionDecision) => void choose(decision) }
+}
+
+export function ApprovalAnswers({
+  card,
+  busy,
+  choose,
+}: {
+  card: PermissionCard
+  busy: boolean
+  choose: (decision: PermissionDecision) => void
+}) {
+  const { folder } = useConversationContext()
+  return (
+    <div className="flex flex-wrap items-center gap-2 max-md:flex-col max-md:items-stretch">
+      {card.canApprove && (
+        <Button data-answer variant="primary" disabled={busy} onClick={() => choose('approve')}>
+          {TEXT.approveOnce}
+        </Button>
+      )}
+      {card.canAlways && (
+        <Button
+          data-answer
+          size="wrapping"
+          disabled={busy}
+          onClick={() => choose('always_this_session')}
+        >
+          {lastingChoice(card, folder)}
+        </Button>
+      )}
+      {card.canDeny && (
+        <Button data-answer disabled={busy} onClick={() => choose('deny')}>
+          {TEXT.deny}
+        </Button>
+      )}
+    </div>
+  )
+}

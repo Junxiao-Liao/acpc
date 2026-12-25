@@ -1,6 +1,5 @@
 pub(crate) const UNSUPPORTED_SCHEME: &str = "bridge.unsupported_scheme";
 pub(crate) const INVALID_TOKEN_HEADER: &str = "bridge.invalid_token_header";
-pub(crate) const WORK_TITLE: &str = "bridge.work_title";
 pub(crate) const PLAIN_STATUS: &str = "bridge.plain_status";
 pub(crate) const CONNECT_FAILED: &str = "bridge.connect_failed";
 pub(crate) const ERROR_TIER_NOT_ACTIVE: &str = "bridge.error_tier_not_active";

@@ -74,7 +74,7 @@ export function useLocalSessionControls(
             setControls((current) =>
               current === undefined ? current : { ...current, current_model: modelId },
             )
-          setNotice(STRINGS.works.controls.modelChanged(modelId))
+          setNotice('')
           return true
         } else {
           setNotice(replyError(reply, STRINGS.errors.local.changeModel))
@@ -101,7 +101,7 @@ export function useLocalSessionControls(
             setControls((current) =>
               current === undefined ? current : controlsWithThoughtLevel(current, thoughtLevel),
             )
-          setNotice(STRINGS.works.controls.effortChanged(thoughtLevel))
+          setNotice('')
         } else {
           setNotice(replyError(reply, STRINGS.errors.local.changeEffort))
         }
@@ -128,7 +128,7 @@ export function useLocalSessionControls(
             setControls((current) =>
               current === undefined ? current : controlsWithMode(current, resolved),
             )
-          setNotice(STRINGS.works.controls.modeChanged(resolved))
+          setNotice('')
         } else {
           setNotice(replyError(reply, STRINGS.errors.local.changeMode))
         }

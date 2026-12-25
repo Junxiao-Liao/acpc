@@ -1,23 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import type { TimelineRow } from '../../features/conversation/timeline'
 import {
   createTimeline,
-  liveControlEvents,
-  projectionEvents,
-} from '../../features/conversation/timeline'
+  type TimelineSnapshot,
+} from '../../features/conversation/timeline/timeline'
 import type { SessionEvent } from '../api'
 import { openLocalEventStream } from './localEventStream'
 
-type LocalEventsState = {
-  events: SessionEvent[]
-  liveEvents: SessionEvent[]
-  workerEvents: readonly SessionEvent[]
-  rows: readonly TimelineRow[]
+type LocalEventsState = Omit<TimelineSnapshot, 'floor'> & {
   ready: boolean
   failed: boolean
   canLoadOlder: boolean
   loadingOlder: boolean
-  atLatest: boolean
   loadOlder: () => void
   returnToLatest: () => void
 }
@@ -134,19 +127,12 @@ export function useLocalEvents(id: string): LocalEventsState {
     timeline.showLatest()
   }, [timeline])
 
-  const liveEvents = useMemo(() => liveControlEvents(snapshot), [snapshot])
-  const workerEvents = useMemo(() => projectionEvents(snapshot), [snapshot])
-
   return {
-    events: snapshot.events,
-    liveEvents,
-    workerEvents,
-    rows: snapshot.rows,
+    ...snapshot,
     ready: status.ready,
     failed: status.failed,
     canLoadOlder: snapshot.floor > 1,
     loadingOlder: status.loadingOlder,
-    atLatest: snapshot.atLatest,
     loadOlder,
     returnToLatest,
   }

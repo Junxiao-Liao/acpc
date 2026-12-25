@@ -25,8 +25,7 @@ type CatalogSyncOptions = {
   setIdentity: (identity: Identity | null) => void
   setProjects: Dispatch<SetStateAction<Project[] | null>>
   setChats: Dispatch<SetStateAction<Chat[] | null>>
-  setCatalogNotice: Dispatch<SetStateAction<string | null>>
-  setStaleOlder: Dispatch<SetStateAction<boolean>>
+  setFailed: Dispatch<SetStateAction<boolean>>
   setHasMoreChats: Dispatch<SetStateAction<boolean>>
   setHasMoreProjects: Dispatch<SetStateAction<boolean>>
   lifetime: RefObject<AbortController | null>
@@ -35,7 +34,6 @@ type CatalogSyncOptions = {
   chatCursor: RefObject<string | null>
   projectMore: RefObject<boolean>
   chatMore: RefObject<boolean>
-  olderLoaded: RefObject<boolean>
 }
 
 function lastCursor<T extends Parameters<typeof catalogCursor>[0]>(
@@ -44,16 +42,9 @@ function lastCursor<T extends Parameters<typeof catalogCursor>[0]>(
   return items.length === 0 ? null : catalogCursor(items[items.length - 1])
 }
 
-function catalogErrorMessage(error: unknown): string {
-  return error instanceof HostedError && error.status === 404
-    ? STRINGS.errors.hosted.catalogUnavailable
-    : STRINGS.errors.hosted.catalogLoadFailed
-}
-
 async function fetchCatalogSnapshot(
   options: CatalogSyncOptions,
   signal: AbortSignal,
-  initialLoad: boolean,
 ): Promise<boolean> {
   try {
     const [newProjects, newChats] = await Promise.all([
@@ -69,12 +60,7 @@ async function fetchCatalogSnapshot(
     options.chatMore.current = newChats.length === 50
     options.setHasMoreProjects(options.projectMore.current)
     options.setHasMoreChats(options.chatMore.current)
-    const stale =
-      !initialLoad &&
-      options.olderLoaded.current &&
-      (options.projectMore.current || options.chatMore.current)
-    options.setStaleOlder((current) => current || stale)
-    options.setCatalogNotice(null)
+    options.setFailed(false)
     return true
   } catch (error) {
     if (signal.aborted) return false
@@ -82,7 +68,7 @@ async function fetchCatalogSnapshot(
       options.setIdentity(null)
       return false
     }
-    options.setCatalogNotice(catalogErrorMessage(error))
+    options.setFailed(true)
     return true
   }
 }
@@ -99,14 +85,12 @@ function useCatalogSync(options: CatalogSyncOptions) {
     let inFlight: Promise<void> | null = null
     let probing = false
     let lastProbe = 0
-    let initialLoad = true
 
     const load = async () => {
       while (dirty && !signal.aborted) {
         dirty = false
-        const keepRunning = await fetchCatalogSnapshot(optionsRef.current, signal, initialLoad)
+        const keepRunning = await fetchCatalogSnapshot(optionsRef.current, signal)
         if (!keepRunning) return
-        initialLoad = false
       }
     }
 
@@ -159,8 +143,9 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [chats, setChats] = useState<Chat[] | null>(null)
   const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
-  const [staleOlder, setStaleOlder] = useState(false)
+  const [failed, setFailed] = useState(false)
   const [hasMoreChats, setHasMoreChats] = useState(false)
+  const [loadingChats, setLoadingChats] = useState(false)
   const [hasMoreProjects, setHasMoreProjects] = useState(false)
   const [projectChatMore, setProjectChatMore] = useState<Record<string, boolean>>({})
   const lifetime = useRef<AbortController | null>(null)
@@ -170,7 +155,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const projectMore = useRef(true)
   const chatMore = useRef(true)
   const projectChatCursors = useRef(new Map<string, string | null>())
-  const olderLoaded = useRef(false)
 
   const authFailure = useCallback(
     (error: unknown): boolean => {
@@ -189,8 +173,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     setIdentity,
     setProjects,
     setChats,
-    setCatalogNotice,
-    setStaleOlder,
+    setFailed,
     setHasMoreChats,
     setHasMoreProjects,
     lifetime,
@@ -199,7 +182,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     chatCursor,
     projectMore,
     chatMore,
-    olderLoaded,
   })
 
   const loadMoreProjects = useCallback(async () => {
@@ -212,7 +194,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       })
       if (signal.aborted) return
       setProjects((current) => appendPage(current, page))
-      olderLoaded.current = true
       projectMore.current = page.length === 50
       setHasMoreProjects(projectMore.current)
       if (page.length > 0) projectCursor.current = catalogCursor(page[page.length - 1])
@@ -224,6 +205,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const loadMoreChats = useCallback(async () => {
     const signal = lifetime.current?.signal
     if (!chatMore.current || signal === undefined || signal.aborted) return
+    setLoadingChats(true)
     try {
       const page = await catalogPage<Chat>('/api/cloud/chats', {
         before: chatCursor.current,
@@ -231,12 +213,13 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       })
       if (signal.aborted) return
       setChats((current) => appendPage(current, page))
-      olderLoaded.current = true
       chatMore.current = page.length === 50
       setHasMoreChats(chatMore.current)
       if (page.length > 0) chatCursor.current = catalogCursor(page[page.length - 1])
     } catch (error) {
       if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadMoreChats)
+    } finally {
+      if (!signal.aborted) setLoadingChats(false)
     }
   }, [authFailure])
 
@@ -249,7 +232,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
         const page = await catalogPage<Chat>('/api/cloud/chats', { before, projectId, signal })
         if (signal.aborted) return
         setChats((current) => (reset ? mergeById(current, page) : appendPage(current, page)))
-        if (!reset) olderLoaded.current = true
         projectChatCursors.current.set(projectId, lastCursor(page))
         setProjectChatMore((current) => ({ ...current, [projectId]: page.length === 50 }))
       } catch (error) {
@@ -259,16 +241,28 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     [authFailure],
   )
 
+  const forgetChat = useCallback((id: string) => {
+    setChats((current) => current?.filter((chat) => chat.id !== id) ?? null)
+  }, [])
+
+  const forgetProject = useCallback((id: string) => {
+    setProjects((current) => current?.filter((project) => project.id !== id) ?? null)
+    setChats((current) => current?.filter((chat) => chat.project_id !== id) ?? null)
+  }, [])
+
   return {
     projects,
     chats,
+    failed,
+    forgetChat,
+    forgetProject,
     catalogNotice,
     setCatalogNotice,
     reload,
     lifetime,
-    staleOlder,
     hasMoreProjects,
     hasMoreChats,
+    loadingChats,
     projectChatMore,
     loadMoreProjects,
     loadMoreChats,

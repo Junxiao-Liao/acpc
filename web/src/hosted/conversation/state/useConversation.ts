@@ -1,40 +1,32 @@
-import { useMemo } from 'react'
-import type { TimelineRow } from '../../../features/conversation/timeline'
-import type { PermissionDecision } from '../../auth/permissions'
+import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
+import type { TimelineSnapshot } from '../../../features/conversation/timeline/timeline'
+import type { PermissionDecision } from '../../../features/decisions/permissions'
+import { STRINGS } from '../../../strings'
 import { useHosted } from '../../auth/store'
-import type {
-  AttemptPreview,
-  Conversation,
-  ModelSearchResult,
-  SessionControls,
-  SessionEvent,
-} from '../../types'
+import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'
+import { canResearch } from '../canResearch'
 import { useConversationActions } from './actions/useConversationActions'
 import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
 
-export type ConversationView = {
-  events: SessionEvent[]
-  liveEvents: SessionEvent[]
-  workerEvents: readonly SessionEvent[]
-  rows: readonly TimelineRow[]
+type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
   ready: boolean
   notice: string | null
+  missing: boolean
+  reconnecting: boolean
   closed: boolean
   sending: boolean
-  closing: boolean
   preview: AttemptPreview | null
   earlierHistoryUnavailable: boolean
   canLoadOlder: boolean
   loadingOlder: boolean
-  atLatest: boolean
   loadOlder: () => void
   returnToLatest: () => void
-  send: (text: string) => Promise<boolean>
-  closeChat: () => Promise<void>
+  send: (text: string, research?: ResearchRequest) => Promise<boolean>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
+  withdrawMessage: (turnId: string) => Promise<boolean>
   switchHarness: (harness: string) => Promise<boolean>
   searchModels: (query: string) => Promise<ModelSearchResult>
   selectModel: (modelId: string) => Promise<boolean>
@@ -60,22 +52,11 @@ export function useConversation(
     state,
     setIdentity,
   })
-  const {
-    send,
-    closeChat,
-    decidePermission,
-    stopTurn,
-    switchHarness,
-    searchModels,
-    selectModel,
-    selectEffort,
-    selectMode,
-    switchCloudTarget,
-  } = useConversationActions({
+  const actions = useConversationActions({
     kind,
     id,
     closed: state.closed,
-    closing: state.closing,
+    canResearch: canResearch(selection),
     previewStatus: state.preview?.status ?? null,
     lifetimeRef: state.lifetimeRef,
     readyRef: state.readyRef,
@@ -87,44 +68,31 @@ export function useConversation(
     timeline: state.timeline,
     setIdentity,
     setSending: state.setSending,
-    setClosing: state.setClosing,
     setNotice: state.setNotice,
     setPreview: state.setPreview,
     onClosed,
   })
 
-  const liveEvents = useMemo(
-    () => [...state.controlEvents, ...state.events],
-    [state.controlEvents, state.events],
-  )
+  const missing =
+    state.notice === STRINGS.chat.conversation.conversationUnavailable &&
+    state.snapshot.rows.length === 0
+  const reconnecting = state.notice === STRINGS.chat.conversation.reconnecting
 
   return {
-    events: state.events,
-    liveEvents,
-    workerEvents: state.workerEvents,
-    rows: state.rows,
+    ...state.snapshot,
     ready: state.ready,
-    notice: state.notice,
+    notice: reconnecting || missing ? null : state.notice,
+    missing,
+    reconnecting,
     closed: state.closed,
     sending: state.sending,
-    closing: state.closing,
     preview: state.preview,
     earlierHistoryUnavailable: state.earlierHistoryUnavailable,
     canLoadOlder: state.canLoadOlder,
     loadingOlder: state.loadingOlder,
-    atLatest: state.atLatest,
     loadOlder,
     returnToLatest,
-    send,
-    closeChat,
-    decidePermission,
-    stopTurn,
-    switchHarness,
-    searchModels,
-    selectModel,
-    selectEffort,
-    selectMode,
-    switchCloudTarget,
+    ...actions,
     secretControls,
   }
 }

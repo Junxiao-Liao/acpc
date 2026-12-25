@@ -1,8 +1,9 @@
 import { STRINGS } from '../../../strings'
+import { harnessName } from '../../models/agentNames'
 import type { SlashCommandMatch, SlashCommandSpec } from '../slashCommands'
-import type { ComposerBuiltinCommand } from './Composer'
+import type { ComposerBuiltinCommand } from './composerTypes'
 
-export type AtToken = {
+type AtToken = {
   start: number
   end: number
   query: string
@@ -23,10 +24,7 @@ export const BUILTIN_COMMANDS: Record<ComposerBuiltinCommand, SlashCommandSpec> 
     name: '/bridge',
     description: STRINGS.chat.composer.builtinDescriptions.bridge,
   },
-}
-
-export function coarsePointer(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
+  'deep-research': { name: '/deep-research', description: STRINGS.research.description },
 }
 
 function whitespace(char: string | undefined): boolean {
@@ -48,19 +46,12 @@ export function atTokenAtCursor(text: string, cursor: number): AtToken | undefin
   return { start, end, query: text.slice(start + 1, position) }
 }
 
-export function slashLabel(item: SlashCommandMatch): string {
-  const aliases = [...item.aliases]
-  if (item.matchedAlias !== undefined) {
-    const index = aliases.indexOf(item.matchedAlias)
-    if (index >= 0) aliases.splice(index, 1)
-    aliases.unshift(item.matchedAlias)
-  }
-  const base =
-    aliases.length === 0 ? item.displayToken : `${item.displayToken} (${aliases.join(', ')})`
-  return item.inputHint === undefined ? base : `${base} ${item.inputHint}`
+export function slashExtra(item: SlashCommandMatch): string {
+  const more = item.matchedAlias ?? item.inputHint
+  return more === undefined ? '' : ` ${more}`
 }
 
 export function slashSource(item: SlashCommandMatch): string {
   const source = item.source
-  return source.kind === 'builtin' ? STRINGS.common.brand : source.harness
+  return source.kind === 'builtin' ? STRINGS.common.brand : harnessName(source.harness)
 }

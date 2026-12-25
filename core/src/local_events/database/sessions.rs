@@ -155,6 +155,9 @@ impl LocalEventStore {
             .ok_or_else(|| anyhow!("session timestamp is not an integer"))?;
             let prompt_payload = field(3).and_then(crate::db::value_as_string);
             let binding_payload = field(4).and_then(crate::db::value_as_string);
+            let last_activity_ms = field(5)
+                .and_then(crate::db::value_as_i64)
+                .ok_or_else(|| anyhow!("session activity is not an integer"))?;
             let title = prompt_payload.and_then(|payload| {
                 serde_json::from_str::<Event>(&payload)
                     .ok()
@@ -178,6 +181,7 @@ impl LocalEventStore {
                 id: Uuid::parse_str(&id)?,
                 cwd,
                 created_at_ms,
+                last_activity_ms,
                 title,
                 harness,
             });

@@ -114,6 +114,8 @@ async fn assert_concurrent_approvals_resolve_once(
     id: &str,
     decision: &str,
 ) -> anyhow::Result<()> {
+    let listed = client.get("/api/sessions").await?;
+    assert_eq!(listed.body[0]["working"], true, "{listed:?}");
     let cards = client.get(&format!("/api/sessions/{id}/decisions")).await?;
     assert_eq!(cards.status, 200, "{cards:?}");
     let pending = cards.body.as_array().context("missing pending cards")?;

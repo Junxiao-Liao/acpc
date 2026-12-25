@@ -37,7 +37,8 @@ pub mod native_delegation;
 
 pub use acp_registry::{
     CachedRegistryAgent, OFFICIAL_ACP_REGISTRY_URL, RegistryAgentCandidate,
-    RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog, sync_official_registry,
+    RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog,
+    commands_on_this_computer, sync_official_registry,
 };
 pub use bridge_messages::{encode_bridge_event, encode_bridge_message};
 pub use harness_probe::{

@@ -32,7 +32,7 @@ impl<'a> SteeringFlow<'a> {
         if steering_supported {
             return self.forward_waiting().await;
         }
-        if self.queue.waiting_texts().await.is_empty() {
+        if !self.queue.message_waits_first().await {
             return Ok(());
         }
         if self.queue.cancel_active(turn.id).await? {
@@ -77,8 +77,7 @@ impl<'a> SteeringFlow<'a> {
     }
 
     async fn forward_waiting(&mut self) -> anyhow::Result<()> {
-        let waiting = self.queue.waiting_texts().await;
-        for text in waiting.into_iter().skip(self.forwarded.len()) {
+        for text in self.queue.hand_over_waiting(self.forwarded.len()).await {
             self.sender
                 .send(text.clone())
                 .map_err(|_| anyhow!(t!(STEERING_CHANNEL_CLOSED).to_string()))?;

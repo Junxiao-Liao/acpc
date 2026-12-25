@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useMemo } from 'react'
 
-import type { ComposerBuiltinCommand } from '../../features/conversation/composer/Composer'
+import type { ComposerBuiltinCommand } from '../../features/conversation/composer/composerTypes'
 import { projectSlashState } from '../../features/conversation/slashCommands'
 import {
   liveControlValues,
@@ -15,7 +15,7 @@ type LocalConversationControlViewOptions = {
   id: string
   active: boolean
   harnessSlug: string | undefined
-  liveEvents: SessionEvent[]
+  liveEvents: readonly SessionEvent[]
   controlsState: ReturnType<typeof useLocalSessionControls>
   setModelControlSignal: Dispatch<SetStateAction<number>>
   openBridge: () => void
@@ -87,5 +87,6 @@ export function useLocalConversationControlView({
     currentMode,
     builtinCommands,
     handleBuiltinCommand,
+    openModelControl,
   }
 }

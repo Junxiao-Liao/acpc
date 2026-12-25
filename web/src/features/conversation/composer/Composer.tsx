@@ -1,204 +1,192 @@
-import type { FormEvent, ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
-import type { SessionCommand } from '../../../hosted/types'
+import { classNames } from '../../../interface/classNames'
 import { STRINGS } from '../../../strings'
-import { harnessQualifiedCommand } from '../slashCommands'
+import { AddMenu } from './AddMenu'
+import type { ComposerProps } from './composerTypes'
 import { FileMentionPopup } from './FileMentionPopup'
+import { ChosenPills } from './pills/ChosenPills'
+import { SendButton } from './SendButton'
 import { SlashMenuPopup } from './SlashMenuPopup'
 import { useComposerCompletions } from './useComposerCompletions'
 import { useComposerCursor } from './useComposerCursor'
 import { useComposerKeyDown } from './useComposerKeyDown'
+import { useFocusWhenOpened } from './useFocusWhenOpened'
+import { useResearchCommand } from './useResearchCommand'
+import { useSubmitMessage } from './useSubmitMessage'
 
-export type ComposerFileMatch = {
-  path: string
-  deprioritized?: boolean
+export const COMPOSER_AREA_ID = 'composer-message'
+
+const MESSAGE_BYTES = 64 * 1024
+
+const MAX_BYTES_OF_CHARACTER = 3
+
+const exceedsBytes = (text: string, limit: number): boolean =>
+  text.length * MAX_BYTES_OF_CHARACTER > limit && new TextEncoder().encode(text).byteLength > limit
+
+const BOX = {
+  usual: 'border-border-strong bg-surface focus-within:border-text-tertiary',
+  temporary: 'border-text bg-surface',
+  resting: 'border-border bg-surface',
 }
 
-export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge'
+const completingAttributes = (listId: string, selected: number, count: number) => ({
+  role: 'combobox',
+  'aria-autocomplete': 'list' as const,
+  'aria-controls': listId,
+  'aria-expanded': true,
+  'aria-activedescendant':
+    count === 0 ? undefined : `${listId}-${String(Math.min(selected, count - 1))}`,
+})
 
-type ComposerProps = {
-  draft: string
-  setDraft: (value: string) => void
-  onSend: (text?: string) => Promise<boolean>
-  disabled: boolean
-  sending: boolean
-  placeholder?: string
-  label?: string
-  control?: ReactNode
-  slashCommands?: readonly SessionCommand[]
-  harnessSlug?: string
-  builtinCommands?: readonly ComposerBuiltinCommand[]
-  onBuiltinCommand?: (command: ComposerBuiltinCommand) => void
-  searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
-}
+const separated = (before: string): string =>
+  before === '' || /\s$/.test(before) ? before : `${before} `
 
-export function Composer({
-  draft,
-  setDraft,
-  onSend,
-  disabled,
-  sending,
-  placeholder = STRINGS.chat.composer.writeMessage,
-  label = STRINGS.chat.composer.message,
-  control,
-  slashCommands,
-  harnessSlug,
-  builtinCommands,
-  onBuiltinCommand,
-  searchFiles,
-}: ComposerProps) {
-  const [commandNotice, setCommandNotice] = useState('')
-  const [composing, setComposing] = useState(false)
-  const { areaRef, cursor, setDraftAtCursor, updateCursor } = useComposerCursor(draft, setDraft)
+export function Composer(props: ComposerProps) {
   const {
-    listId,
-    selected,
-    setSelected,
-    completionKind,
-    completionCount,
-    slash,
-    file,
-    activateCompletion,
-    dismissCompletion,
-  } = useComposerCompletions({
+    draft,
+    setDraft,
+    onSend,
+    sending,
+    disabled = false,
+    canSend = true,
+    maxBytes = MESSAGE_BYTES,
+    placeholder = STRINGS.chat.composer.placeholder,
+    research,
+    tools,
+    control,
+    added = [],
+    chosen = [],
+    tone = 'usual',
+    resting = false,
+    focusOnOpen = false,
+    turn,
+    searchFiles,
+  } = props
+  const asked = useResearchCommand(research, props.commands)
+  const { commands } = asked
+  const [composing, setComposing] = useState(false)
+  const [wanted, setWanted] = useState(false)
+  const { areaRef, cursor, setDraftAtCursor, updateCursor } = useComposerCursor(draft, setDraft)
+  const completions = useComposerCompletions({
     draft,
     cursor,
     setDraft,
     setDraftAtCursor,
     onSend,
-    slashCommands,
-    harnessSlug,
-    builtinCommands,
-    onBuiltinCommand,
+    commands,
     searchFiles,
   })
+  const { listId, selected, setSelected, completionKind, completionCount, slash, file } =
+    completions
+  const tooLong = exceedsBytes(draft, maxBytes)
+  const blocked = disabled || sending || tooLong || !canSend
+  const { submit, problem, clearProblem } = useSubmitMessage({
+    draft,
+    setDraft,
+    onSend,
+    commands,
+    blocked,
+    slash,
+  })
+  const keyDown = useComposerKeyDown({ ...completions, composing })
+  const empty = draft.trim() === ''
+  const rests = resting && empty && !wanted
+  const note = problem ?? (tooLong ? STRINGS.chat.composer.tooLong : props.problem)
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    if (disabled || sending || draft.trim() === '') return
-    const builtin = slash.builtinSubmission()
-    if (builtin === 'args') {
-      const token = /^\S+/.exec(draft.trimEnd())?.[0] ?? ''
-      setCommandNotice(STRINGS.chat.composer.takesNoArgs(token))
-      return
-    }
-    if (builtin !== undefined) {
-      setCommandNotice('')
-      setDraft('')
-      onBuiltinCommand?.(builtin)
-      return
-    }
-    const scoped = harnessQualifiedCommand(draft, harnessSlug ?? '')
-    if (scoped !== undefined && scoped !== draft) {
-      setDraft(scoped)
-      void onSend(scoped)
-      return
-    }
-    void onSend()
+  useFocusWhenOpened(areaRef, { opened: focusOnOpen, resting })
+
+  useEffect(() => {
+    if (!resting) setWanted(false)
+  }, [resting])
+
+  const insert = (character: '@' | '/') => {
+    const start = separated(draft.slice(0, cursor))
+    setDraftAtCursor(`${start}${character}${draft.slice(cursor)}`, start.length + 1)
   }
 
-  const keyDown = useComposerKeyDown({
-    completionKind,
-    completionCount,
-    composing,
-    setSelected,
-    activateCompletion,
-    dismissCompletion,
-  })
-
   return (
-    <form className="composer" onSubmit={submit}>
-      <label className="composer-label" htmlFor="composer-message">
-        {label}
+    <form onSubmit={submit} className="w-full">
+      <label className="sr-only" htmlFor={COMPOSER_AREA_ID}>
+        {STRINGS.chat.composer.message}
       </label>
-      {control !== undefined && <div className="composer-control">{control}</div>}
-      {commandNotice !== '' && (
-        <p className="conversation-notice" role="status">
-          {commandNotice}
-        </p>
-      )}
-      <div className="composer-row">
-        <div className="composer-input-wrap">
-          {completionKind === 'slash' && (
-            <SlashMenuPopup
-              listId={listId}
-              draft={draft}
-              matches={slash.slashMatches}
-              selected={selected}
-              setSelected={setSelected}
-              activateSlash={slash.activateSlash}
-            />
+      <div
+        className={classNames(
+          'relative rounded-composer border transition-colors',
+          rests ? BOX.resting : classNames(BOX[tone], 'shadow-composer'),
+          rests && 'flex items-center',
+        )}
+      >
+        {completionKind === 'slash' && (
+          <SlashMenuPopup
+            listId={listId}
+            draft={draft}
+            matches={slash.slashMatches}
+            selected={selected}
+            setSelected={setSelected}
+            activateSlash={slash.activateSlash}
+          />
+        )}
+        {completionKind === 'file' && (
+          <FileMentionPopup
+            listId={listId}
+            matches={file.visibleFileMatches}
+            loading={file.filesLoading}
+            selected={selected}
+            setSelected={setSelected}
+            acceptFile={file.acceptFile}
+          />
+        )}
+        <textarea
+          ref={areaRef}
+          id={COMPOSER_AREA_ID}
+          rows={1}
+          value={draft}
+          placeholder={asked.placeholder ?? placeholder}
+          className={classNames(
+            'field-sizing-content block max-h-[40dvh] min-h-7 w-full resize-none overflow-y-auto bg-transparent px-4.5 text-conversation leading-6 outline-none disabled:text-text-tertiary touch:text-[1rem]',
+            rests ? 'min-w-0 flex-1 py-2' : 'pt-3.5 pb-1',
           )}
-          {completionKind === 'file' && (
-            <FileMentionPopup
-              listId={listId}
-              matches={file.visibleFileMatches}
-              loading={file.filesLoading}
-              selected={selected}
-              setSelected={setSelected}
-              acceptFile={file.acceptFile}
-            />
+          {...(completionKind === undefined
+            ? {}
+            : completingAttributes(listId, selected, completionCount))}
+          onChange={(event) => {
+            updateCursor(event.currentTarget)
+            clearProblem()
+            setDraft(asked.typed(event.target.value))
+          }}
+          onSelect={(event) => updateCursor(event.currentTarget)}
+          onClick={(event) => updateCursor(event.currentTarget)}
+          onFocus={() => setWanted(resting)}
+          onKeyDown={keyDown}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+          disabled={disabled}
+        />
+        {!rests && <ChosenPills place="above" chosen={chosen} research={research} />}
+        <div className={classNames('flex items-center gap-1', rests ? 'p-1.5' : 'px-2 pt-1 pb-2')}>
+          {!rests && (
+            <>
+              <AddMenu
+                areaRef={areaRef}
+                disabled={disabled}
+                canAddFile={searchFiles !== undefined}
+                canAddCommand={slash.hasCommands && empty}
+                others={[...asked.added, ...added]}
+                insert={insert}
+              />
+              {tools}
+              <ChosenPills place="beside" chosen={chosen} research={research} />
+              <div className="min-w-0 flex-1" />
+              {control}
+            </>
           )}
-          {completionKind === undefined ? (
-            <textarea
-              ref={areaRef}
-              id="composer-message"
-              rows={2}
-              maxLength={3000}
-              value={draft}
-              placeholder={placeholder}
-              onChange={(event) => {
-                updateCursor(event.currentTarget)
-                setCommandNotice('')
-                setDraft(event.target.value)
-              }}
-              onSelect={(event) => updateCursor(event.currentTarget)}
-              onClick={(event) => updateCursor(event.currentTarget)}
-              onKeyDown={keyDown}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              disabled={disabled}
-            />
-          ) : (
-            <textarea
-              ref={areaRef}
-              id="composer-message"
-              role="combobox"
-              rows={2}
-              maxLength={3000}
-              value={draft}
-              placeholder={placeholder}
-              aria-autocomplete="list"
-              aria-controls={listId}
-              aria-expanded={true}
-              aria-activedescendant={
-                completionCount === 0
-                  ? undefined
-                  : `${listId}-${Math.min(selected, completionCount - 1)}`
-              }
-              onChange={(event) => {
-                updateCursor(event.currentTarget)
-                setCommandNotice('')
-                setDraft(event.target.value)
-              }}
-              onSelect={(event) => updateCursor(event.currentTarget)}
-              onClick={(event) => updateCursor(event.currentTarget)}
-              onKeyDown={keyDown}
-              onCompositionStart={() => setComposing(true)}
-              onCompositionEnd={() => setComposing(false)}
-              disabled={disabled}
-            />
-          )}
+          <SendButton empty={empty} disabled={blocked} sending={sending} turn={turn} />
         </div>
-        <button
-          className="send-button"
-          type="submit"
-          disabled={disabled || sending || draft.trim() === ''}
-        >
-          {STRINGS.chat.composer.send}
-        </button>
       </div>
+      <p role="status" className="px-4 pt-2 text-center text-note text-text-secondary empty:hidden">
+        {note}
+      </p>
     </form>
   )
 }
