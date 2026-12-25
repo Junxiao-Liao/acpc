@@ -1,4 +1,5 @@
 pub mod composer_keyboard_parity;
+pub mod help_scrolling;
 pub mod hover_highlight;
 pub mod keyboard_effort_theme_mouse;
 pub mod scroll_anchoring;
