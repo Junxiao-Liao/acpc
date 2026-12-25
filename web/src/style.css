@@ -3,6 +3,7 @@
 @import "@fontsource-variable/inter";
 @import "./styles/tokens.css";
 @import "./styles/base.css";
+@import "./styles/window.css" layer(components);
 @import "./styles/markdown.css" layer(components);
 @import "./styles/conversation.css" layer(components);
 @import "./styles/report.css" layer(components);

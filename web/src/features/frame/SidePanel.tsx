@@ -50,8 +50,8 @@ export function PanelPage({
 }) {
   return (
     <>
-      <header className="flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5 pr-2 pl-4">
-        <div className="min-w-0 flex-1">
+      <header className="window-bar flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5">
+        <div className="min-w-0 flex-1 pl-2">
           <PanelTitle title={title} menu={menu} />
           {detail !== undefined && (
             <div className="truncate text-meta text-text-tertiary">{detail}</div>
@@ -102,7 +102,7 @@ export function SidePanel({
       aria-label={label}
       tabIndex={-1}
       style={{ width }}
-      className="relative flex max-w-[50%] shrink-0 flex-col bg-canvas outline-none"
+      className="window-column relative flex max-w-[50%] shrink-0 flex-col bg-canvas outline-none"
     >
       <PanelResizer width={width} onChange={setWidth} onEnd={rememberPanelWidth} />
       {children}

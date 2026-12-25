@@ -26,7 +26,7 @@ const TITLE_HEIGHT = 72
 
 type Sheet = 'contents' | 'sources'
 
-export type FinishedReport = { research: Research; report: ResearchReport; text: string }
+type FinishedReport = { research: Research; report: ResearchReport; text: string }
 
 function useShownSource(sheetOpen: boolean) {
   const [shown, setShown] = useState<{ number: number } | null>(null)
@@ -88,7 +88,7 @@ export default function ReportPage({
     <FullPage label={report.title} onClose={onClose} className="report-page" focusAtFirst={area}>
       <header
         className={classNames(
-          'report-tools flex h-13 shrink-0 items-center gap-1 border-b px-2 transition-colors md:px-3',
+          'window-bar report-tools flex h-13 shrink-0 items-center gap-1 border-b transition-colors md:[--bar-padding:0.75rem]',
           titlePassed ? 'border-border' : 'border-transparent',
         )}
       >

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 
 import { Drawer } from '../../interface/overlays/Drawer'
 import { STRINGS } from '../../strings'
@@ -10,9 +10,11 @@ import { NO_ROOM_FOR_SIDEBAR_AND_PANEL, PHONE, useMediaQuery } from './useMediaQ
 export function AppFrame({
   address,
   sidebar,
+  watchSidebarCommand,
   children,
 }: {
   address: string
+  watchSidebarCommand?: (onCommand: () => void) => () => void
   sidebar: (layout: SidebarLayout) => ReactNode
   children: ReactNode
 }) {
@@ -34,14 +36,23 @@ export function AppFrame({
     [phone, address],
   )
 
-  const toggle = () => {
+  const toggle = useCallback(() => {
     if (yieldsToPanel) {
       setOpenBesidePanel((open) => !open)
       return
     }
     setCollapsed(!collapsed)
     rememberSidebar(!collapsed)
-  }
+  }, [yieldsToPanel, collapsed])
+
+  useEffect(
+    () =>
+      watchSidebarCommand?.(() => {
+        if (phone) setDrawerAddress((shown) => (shown === address ? null : address))
+        else toggle()
+      }),
+    [watchSidebarCommand, phone, address, toggle],
+  )
 
   return (
     <FrameContext value={frame}>
@@ -62,7 +73,7 @@ export function AppFrame({
             toggle,
           })
         )}
-        <main className="flex min-w-0 flex-1">{children}</main>
+        <main className="window-column flex min-w-0 flex-1">{children}</main>
       </div>
     </FrameContext>
   )

@@ -30,7 +30,7 @@ export function Dialog({
     <BaseDialog.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={classNames(BACKDROP, 'z-40')} />
-        <BaseDialog.Viewport className="fixed inset-0 z-40 flex items-center justify-center p-4">
+        <BaseDialog.Viewport className="window-below-bar fixed inset-0 z-40 flex items-center justify-center p-4">
           <BaseDialog.Popup
             className={classNames(
               POPUP_SURFACE,

@@ -42,7 +42,7 @@ export function ConversationFrame({
   const starting = intro !== undefined
   return (
     <>
-      <section aria-label={label} className="flex min-w-0 flex-1 flex-col">
+      <section aria-label={label} className="window-column flex min-w-0 flex-1 flex-col">
         <PageHeader
           title={title}
           detail={detail}

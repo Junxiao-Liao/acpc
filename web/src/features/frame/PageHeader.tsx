@@ -1,12 +1,11 @@
-import { ChevronDown, Menu as MenuIcon } from 'lucide-react'
+import { Menu as MenuIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { IconButton } from '../../interface/actions/IconButton'
 import { classNames } from '../../interface/classNames'
-import { Icon } from '../../interface/Icon'
-import { Menu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import { useFrame } from './frameContext'
+import { TitleMenu } from './TitleMenu'
 
 export function PageHeader({
   title,
@@ -28,7 +27,7 @@ export function PageHeader({
   return (
     <header
       className={classNames(
-        'flex h-13 shrink-0 items-center gap-2 border-b px-2 transition-colors md:px-4',
+        'window-bar flex h-13 shrink-0 items-center gap-2 border-b transition-colors md:[--bar-padding:1rem]',
         lined ? 'border-border' : 'border-transparent',
       )}
     >
@@ -47,24 +46,16 @@ export function PageHeader({
           {menu === undefined ? (
             <span className="block truncate px-1">{title}</span>
           ) : (
-            <Menu
-              trigger={
-                <button
-                  type="button"
-                  className={classNames(
-                    'flex max-w-full items-center gap-1 rounded-control px-2 transition-colors hover:bg-surface-hover data-popup-open:bg-surface-hover',
-                    placeBelow
-                      ? 'relative h-6 after:absolute after:inset-x-0 after:-top-2 after:-bottom-4'
-                      : 'h-8 touch:h-11',
-                  )}
-                >
-                  <span className="truncate">{title}</span>
-                  <Icon icon={ChevronDown} className="text-text-tertiary" />
-                </button>
+            <TitleMenu
+              title={title}
+              className={
+                placeBelow
+                  ? 'relative h-6 after:absolute after:inset-x-0 after:-top-2 after:-bottom-4'
+                  : 'h-8 touch:h-11'
               }
             >
               {menu}
-            </Menu>
+            </TitleMenu>
           )}
         </h1>
         {place !== undefined && (

@@ -20,6 +20,7 @@ export const FRAME_STRINGS = {
   temporary: 'Temporary chat',
   session: 'Session',
   account: 'Account',
+  menu: 'Menu',
   rowActions: (title: string) => `More for ${title}`,
   states: { working: 'Working', waiting: 'Waiting for you', unread: 'New answer' },
   groups: {

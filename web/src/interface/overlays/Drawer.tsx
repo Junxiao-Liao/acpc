@@ -9,13 +9,13 @@ const SIDES = {
     swipe: 'left',
     viewport: 'justify-start',
     popup:
-      'h-full w-[min(20rem,86vw)] transform-[translateX(var(--drawer-swipe-movement-x,0))] data-ending-style:-translate-x-full data-starting-style:-translate-x-full',
+      '[--bar-after:0px] h-full w-[min(20rem,86vw)] transform-[translateX(var(--drawer-swipe-movement-x,0))] data-ending-style:-translate-x-full data-starting-style:-translate-x-full',
   },
   right: {
     swipe: 'right',
     viewport: 'justify-end',
     popup:
-      'h-full w-full transform-[translateX(var(--drawer-swipe-movement-x,0))] data-ending-style:translate-x-full data-starting-style:translate-x-full sm:w-[28rem]',
+      '[--bar-before:0px] h-full w-full transform-[translateX(var(--drawer-swipe-movement-x,0))] data-ending-style:translate-x-full data-starting-style:translate-x-full sm:w-[28rem]',
   },
 } as const
 

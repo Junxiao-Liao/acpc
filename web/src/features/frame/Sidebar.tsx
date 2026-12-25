@@ -1,4 +1,4 @@
-import { type LucideIcon, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import { ChevronDown, type LucideIcon, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Button } from '../../interface/actions/Button'
@@ -18,7 +18,7 @@ import { SidebarRow } from './SidebarRow'
 export type SidebarLayout =
   { kind: 'drawer'; close: () => void } | { kind: 'column' | 'rail'; toggle: () => void }
 
-export type SidebarLink = {
+type SidebarLink = {
   label: string
   icon: LucideIcon
   route?: Route
@@ -28,8 +28,11 @@ export type SidebarLink = {
   shortcut?: string
 }
 
+type OpenWindowMenu = (x: number, y: number) => void
+
 type SidebarProps = {
   layout: SidebarLayout
+  onMenu?: OpenWindowMenu
   links: readonly SidebarLink[]
   groups: readonly EntryGroup[] | null
   problem?: { text: string; retry: () => void }
@@ -114,23 +117,50 @@ function NavigationLink({
   )
 }
 
-function SidebarTop({ layout }: { layout: SidebarLayout }) {
+function Brand({ onMenu }: { onMenu?: OpenWindowMenu }) {
+  const content = (
+    <>
+      <BrandMark />
+      <span className="text-[1.0625rem] font-semibold tracking-tight">{STRINGS.common.brand}</span>
+    </>
+  )
+  if (onMenu === undefined) return <div className="flex items-center gap-2 pl-2">{content}</div>
+  return (
+    <button
+      type="button"
+      aria-haspopup="menu"
+      onClick={({ currentTarget }) => {
+        const { left, bottom } = currentTarget.getBoundingClientRect()
+        onMenu(Math.round(left), Math.round(bottom))
+      }}
+      className="flex h-9 items-center gap-2 rounded-control px-2 transition-colors hover:bg-surface-hover"
+    >
+      {content}
+      <span className="sr-only">{STRINGS.frame.menu}</span>
+      <Icon icon={ChevronDown} className="text-text-tertiary" />
+    </button>
+  )
+}
+
+function SidebarTop({ layout, onMenu }: { layout: SidebarLayout; onMenu?: OpenWindowMenu }) {
   if (layout.kind === 'rail')
     return (
-      <div className="flex h-13 shrink-0 items-center justify-center">
-        <IconButton
-          icon={PanelLeftOpen}
-          label={STRINGS.frame.openSidebar}
-          onClick={layout.toggle}
-        />
-      </div>
+      <>
+        <div className="window-buttons-room shrink-0" />
+        <div className="flex h-13 shrink-0 items-center justify-center">
+          <IconButton
+            icon={PanelLeftOpen}
+            label={STRINGS.frame.openSidebar}
+            onClick={layout.toggle}
+          />
+        </div>
+      </>
     )
   return (
-    <div className="flex h-13 shrink-0 items-center gap-2 pr-2 pl-4">
-      <BrandMark />
-      <span className="flex-1 text-[1.0625rem] font-semibold tracking-tight">
-        {STRINGS.common.brand}
-      </span>
+    <div className="window-bar flex h-13 shrink-0 items-center">
+      <div className="flex min-w-0 flex-1">
+        <Brand onMenu={onMenu} />
+      </div>
       {layout.kind === 'drawer' ? (
         <IconButton icon={X} label={STRINGS.common.actions.close} onClick={layout.close} />
       ) : (
@@ -168,6 +198,7 @@ function LoadingProblem({ text, retry }: { text: string; retry: () => void }) {
 
 export function Sidebar({
   layout,
+  onMenu,
   links,
   groups,
   problem,
@@ -186,12 +217,12 @@ export function Sidebar({
       aria-label={STRINGS.frame.sidebar}
       className={classNames(
         'flex h-full min-h-0 shrink-0 flex-col bg-sidebar',
-        layout.kind !== 'drawer' && 'border-r border-border',
+        layout.kind !== 'drawer' && 'window-column border-r border-border',
         layout.kind === 'column' && 'w-68',
-        rail && 'w-13',
+        rail && 'window-rail w-13',
       )}
     >
-      <SidebarTop layout={layout} />
+      <SidebarTop layout={layout} onMenu={onMenu} />
       <nav aria-label={STRINGS.frame.pages} className="flex shrink-0 flex-col px-2">
         {links.map((link) => (
           <NavigationLink key={link.label} link={link} rail={rail} onLeave={onLeave} />
