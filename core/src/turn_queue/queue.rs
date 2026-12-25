@@ -84,6 +84,7 @@ impl TurnQueue {
                 Event::PromptQueued {
                     turn_id: id,
                     text: text.clone(),
+                    research: None,
                 },
             )
             .await?;
@@ -143,6 +144,7 @@ impl TurnQueue {
                     turn_id: Some(active_id),
                     source_turn_id: Some(next.id),
                     steered: true,
+                    research: None,
                 },
             )
             .await?;
@@ -184,6 +186,7 @@ impl TurnQueue {
                     turn_id: Some(next.id),
                     source_turn_id: Some(next.id),
                     steered: false,
+                    research: None,
                 },
             )
             .await?;

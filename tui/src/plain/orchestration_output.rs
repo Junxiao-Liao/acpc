@@ -31,6 +31,7 @@ pub(crate) async fn prompt(
                 turn_id: None,
                 source_turn_id: None,
                 steered: false,
+                research: None,
             },
         )
         .await?;

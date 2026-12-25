@@ -1,5 +1,6 @@
 mod assignments;
 mod requests;
+mod research;
 mod updates;
 
 pub use assignments::{
@@ -11,6 +12,7 @@ pub use requests::{
     DELEGATION_TASK_LIMIT_BYTES, DelegatedTask, DelegationOperation, ReviewResponse,
     parse_delegation_operation, parse_fallback_operations,
 };
+pub use research::{ResearchDepth, ResearchRequest};
 pub use updates::{
     CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, ReviewResolutionOutput,
     ReviewResolutionStatus, SubagentReview, SubagentReviewKind,

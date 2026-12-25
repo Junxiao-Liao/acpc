@@ -30,7 +30,7 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             to_harness,
             summarized,
         } => announce_handoff(state, from_harness, to_harness, *summarized),
-        Event::PromptQueued { turn_id, text } => {
+        Event::PromptQueued { turn_id, text, .. } => {
             if live {
                 count_queued_prompt(state, *turn_id, text);
             }

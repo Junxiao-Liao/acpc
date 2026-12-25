@@ -407,6 +407,7 @@ async fn sparse_state_compacts_hundreds_of_terminal_subagents() -> anyhow::Resul
                 turn_id: None,
                 source_turn_id: None,
                 steered: false,
+                research: None,
             },
             Event::PromptFinished { turn_id: None },
         ];
