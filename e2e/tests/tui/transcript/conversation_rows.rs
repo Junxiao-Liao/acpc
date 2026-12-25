@@ -1,0 +1,141 @@
+use super::support::*;
+
+const PLAN: [(&str, &str); 3] = [
+    ("Read the parser", "completed"),
+    ("Keep quoted text together", "in_progress"),
+    ("Run the tests", "pending"),
+];
+
+fn plan(steps: &[(&str, &str)]) -> Step {
+    let entries: Vec<_> = steps
+        .iter()
+        .map(
+            |(content, status)| json!({"content": content, "status": status, "priority": "medium"}),
+        )
+        .collect();
+    Step::Update {
+        update: json!({
+            "sessionUpdate": "plan_update",
+            "plan": {"type": "items", "planId": "plan-1", "entries": entries},
+        }),
+    }
+}
+
+fn prompt(expected: &str, steps: Vec<Step>) -> PromptScript {
+    PromptScript {
+        expect_text: Some(expected.into()),
+        ack: None,
+        steps,
+    }
+}
+
+fn answers(world: &AcpcWorld, prompts: Vec<PromptScript>) -> Scenario {
+    let mut scenario = pty_mock_scenario(world);
+    scenario.prompts = prompts;
+    scenario
+}
+
+#[tokio::test]
+async fn the_plan_of_the_lead_is_shown_once_with_its_progress() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let first = [(PLAN[0].0, "in_progress"), (PLAN[1].0, "pending"), PLAN[2]];
+    let steps = vec![
+        plan(&first),
+        plan(&PLAN),
+        text("One step is left."),
+        finish(),
+    ];
+    let scenario = answers(&world, vec![prompt("fix the parser", steps)]);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "fix the parser").await?;
+    wait_screen(&pty, "One step is left.", 10).await?;
+    let screen = pty.screen_text();
+    for (step, _) in PLAN {
+        assert_eq!(screen.matches(step).count(), 1, "{step}:\n{screen}");
+    }
+    assert_eq!(screen.matches("Plan 1/3").count(), 1, "{screen}");
+    exit_success(pty, "plan TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn prompts_that_wait_stand_below_the_running_answer() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let finish_file = world.path("finish-turn");
+    let slow = vec![
+        text("first words"),
+        Step::WaitFile {
+            path: finish_file.display().to_string(),
+            timeout_ms: Some(20_000),
+        },
+        text(" and the last words"),
+        finish(),
+    ];
+    let mut scenario = answers(
+        &world,
+        vec![
+            prompt("begin", slow),
+            echo_prompt_script(),
+            echo_prompt_script(),
+        ],
+    );
+    scenario.capabilities.mid_turn_prompts = false;
+    scenario.capabilities.mid_turn_steer = false;
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "begin").await?;
+    wait_screen(&pty, "first words", 10).await?;
+    type_line(&pty, "/deep-research which parser is fastest").await?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    std::fs::write(&finish_file, "")?;
+    wait_screen(&pty, "and the last words", 10).await?;
+    wait_screen_clear(&pty, &["1 queued"], 10).await?;
+    let screen = pty.screen_text();
+    let place = |words: &str| {
+        screen
+            .find(words)
+            .unwrap_or_else(|| panic!("{words}:\n{screen}"))
+    };
+    assert!(
+        place("and the last words") < place("which parser is fastest"),
+        "{screen}"
+    );
+    exit_tui(&pty).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn long_words_move_to_the_next_line_whole() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let title = "Rearrange the configuration of every registered harness before \
+        synchronisation begins";
+    let steps = vec![
+        Step::Update {
+            update: json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "call-1",
+                "title": title,
+                "kind": "edit",
+                "status": "completed",
+            }),
+        },
+        text("Everything is arranged."),
+        finish(),
+    ];
+    let scenario = answers(&world, vec![prompt("arrange", steps)]);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_sized_tui(&world, 60, 20)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "arrange").await?;
+    wait_screen(&pty, "Everything is arranged.", 10).await?;
+    for word in title.split_whitespace() {
+        assert_screen(&pty, word);
+    }
+    exit_success(pty, "long title TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}

@@ -12,6 +12,7 @@ pub(crate) mod popups;
 pub(crate) mod render_transcript;
 pub(crate) mod render_welcome;
 pub(crate) mod screen_selection;
+mod tool_card;
 pub(crate) mod tool_detail;
 mod tool_detail_extract;
 mod transcript_blocks;

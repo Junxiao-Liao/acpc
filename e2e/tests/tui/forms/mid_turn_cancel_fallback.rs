@@ -15,6 +15,7 @@ async fn mid_turn_cancel_fallback() -> anyhow::Result<()> {
                     content: "dispatched".into(),
                 },
                 Step::WaitCancel,
+                Step::Delay { ms: 700 },
                 Step::Finish {
                     stop_reason: Some("cancelled".into()),
                 },
@@ -30,8 +31,9 @@ async fn mid_turn_cancel_fallback() -> anyhow::Result<()> {
     settle(800).await;
     pty.write_str("slow cancel\r")?;
     wait_for_file(&marker, 5).await?;
+    wait_screen(&pty, "working", 6).await?;
     pty.write_str("follow up\r")?;
-    wait_screen(&pty, "Cancelling turn", 2).await?;
+    wait_screen(&pty, "cancelling", 2).await?;
     wait_screen(&pty, "echo(model-alpha): follow up", 5).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(10).await?;

@@ -312,6 +312,10 @@ class Timeline {
       return
     }
     if (event.kind !== 'agent_update' && !rootOrchestrationUpdate(event)) return
+    if (update.sessionUpdate === 'state_update') {
+      this.anonymousKey = null
+      return
+    }
     this.applyMessageUpdate(event, update)
   }
 

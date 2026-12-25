@@ -11,10 +11,16 @@ use crate::tui_app::state::pending_approvals::PendingApprovals;
 
 const DISPLAYED_PAGE_LIMIT: usize = 4;
 
+struct ShownError {
+    after_seq: i64,
+    message: String,
+}
+
 #[derive(Default)]
 pub(crate) struct SessionHistoryView {
     pages: VecDeque<HistoryPage>,
     live_events: BTreeMap<i64, SessionEvent>,
+    errors: Vec<ShownError>,
     pub loading_older: bool,
     pub truncated_newer: bool,
 }
@@ -23,6 +29,7 @@ impl SessionHistoryView {
     pub(crate) fn clear(&mut self) {
         self.pages.clear();
         self.live_events.clear();
+        self.errors.clear();
         self.loading_older = false;
         self.truncated_newer = false;
     }
@@ -64,6 +71,13 @@ impl SessionHistoryView {
         self.live_events.insert(event.seq, event.clone());
     }
 
+    pub(crate) fn remember_error(&mut self, after_seq: i64, message: &str) {
+        self.errors.push(ShownError {
+            after_seq,
+            message: message.to_owned(),
+        });
+    }
+
     pub(crate) fn events(&self) -> Vec<SessionEvent> {
         let mut by_seq = BTreeMap::new();
         if let Some(oldest) = self.pages.front() {
@@ -102,8 +116,15 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.session.local_cwd.clone());
     projection.session.harness = state.session.harness.clone();
+    let mut errors = state.session.session_history.errors.iter().peekable();
     for event in events {
+        while let Some(error) = errors.next_if(|error| error.after_seq < event.seq) {
+            projection.push_error(&error.message);
+        }
         projection.apply_historical_event(&event);
+    }
+    for error in errors {
+        projection.push_error(&error.message);
     }
     for node in projection.streaming.workers.values_mut() {
         if !node.status.terminal() {
@@ -125,7 +146,6 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     state.streaming.streaming_message_id = projection.streaming.streaming_message_id;
     state.streaming.message_positions = projection.streaming.message_positions;
     state.streaming.binding_start_index = projection.streaming.binding_start_index;
-    state.session.queued_prompt_rows.clear();
     state.streaming.workers = projection.streaming.workers;
     state.notifications.usage_summary = projection.notifications.usage_summary;
     if live {
@@ -148,7 +168,8 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.notifications.usage_summary.clear();
     state.session.active_turn = None;
     state.session.turn_started_at = None;
-    state.session.queued_count = 0;
+    state.session.cancelling_turn = false;
+    state.session.waiting_prompts.clear();
     state.overlay.approvals = PendingApprovals::default();
     state.overlay.pending_forms.clear();
     state.scroll_transcript_bottom();

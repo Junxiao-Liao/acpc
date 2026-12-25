@@ -7,10 +7,10 @@ use acpc_protocol::orchestration::ResearchEndReason;
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::strings::{app, approvals, forms, research};
+use crate::strings::{app, approvals, forms};
 use crate::tui_app::research_runs::{apply_report_message, end_research_turn, start_research};
 use crate::tui_app::state::overlay::DecisionSubject;
-use crate::tui_app::state::{ToastKind, TranscriptItem, TuiState};
+use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
 
 const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
@@ -32,45 +32,30 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             to_harness,
             summarized,
         } => announce_handoff(state, from_harness, to_harness, *summarized),
-        Event::PromptQueued {
-            turn_id,
-            text,
-            research,
-        } => {
+        Event::PromptQueued { turn_id, text, .. } => {
             if live {
-                count_queued_prompt(state, *turn_id, text, research.is_some());
+                state.session.waiting_prompts.push((*turn_id, text.clone()));
+                state.bump_transcript();
             }
         }
         Event::PromptSubmitted {
             text,
             turn_id,
             source_turn_id,
-            steered,
             research,
+            ..
         } => {
             state.flush_streaming();
-            let queued_row = source_turn_id
-                .or(*turn_id)
-                .and_then(|id| state.session.queued_prompt_rows.remove(&id));
-            if live && *steered && state.research_is_active() {
-                state.set_toast(t!(research::TEXT_ADDED).into_owned(), ToastKind::Info);
+            if let Some(submitted) = source_turn_id.or(*turn_id) {
+                forget_waiting_prompt(state, submitted);
             }
             if live {
                 start_turn(state, *turn_id);
             }
-            if queued_row.is_none() || !*steered {
-                if let Some(row) = queued_row {
-                    state.remove_transcript_item(row);
-                }
-                push_user_prompt(state, text);
-            }
+            state.push_row(TranscriptItem::User(text.clone()));
             if let Some(turn_id) = turn_id.filter(|_| research.is_some()) {
                 start_research(state, turn_id, live);
             }
-            if !*steered {
-                move_waiting_prompts_to_the_end(state);
-            }
-            state.bump_transcript();
         }
         Event::AgentUpdate { update } => {
             state.session.controls.apply_session_update(update);
@@ -82,12 +67,12 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             apply_orchestration_update(state, session_id, update, live);
         }
         Event::PromptCancelRequested { .. } => {
-            state.set_toast(t!(app::CANCELLING_TURN).into_owned(), ToastKind::Info);
+            state.session.cancelling_turn = live;
         }
         Event::PromptCancelled { turn_id } => cancel_turn(state, *turn_id),
         Event::PromptFinished { turn_id } => finish_turn(state, *turn_id),
         Event::PromptFailed { turn_id, reason } => fail_turn(state, *turn_id, reason.as_deref()),
-        Event::QueuedPromptDiscarded { turn_id } => discard_queued_prompt(state, *turn_id),
+        Event::QueuedPromptDiscarded { turn_id } => forget_waiting_prompt(state, *turn_id),
         Event::PermissionRequested { card } => request_permission(state, card, live),
         Event::PermissionResolved {
             decision_id,
@@ -137,57 +122,15 @@ fn announce_handoff(state: &mut TuiState, from: &str, to: &str, summarized: bool
     state.push_system(t!(app::HANDOFF_SWITCHED, from = from, to = to, kind = kind).into_owned());
 }
 
-fn push_user_prompt(state: &mut TuiState, text: &str) {
+fn forget_waiting_prompt(state: &mut TuiState, turn_id: Uuid) {
     state
-        .streaming
-        .transcript
-        .push(TranscriptItem::User(text.to_owned()));
-}
-
-fn count_queued_prompt(state: &mut TuiState, turn_id: Uuid, text: &str, is_research: bool) {
-    let others_wait = state.session.queued_count > 0;
-    state.session.queued_count = state.session.queued_count.saturating_add(1);
-    if state.session.active_turn.is_some() {
-        let message = if is_research || others_wait || state.research_is_active() {
-            t!(app::PROMPT_WAITS)
-        } else {
-            t!(app::STEERING_INPUT)
-        };
-        state.set_toast(message.into_owned(), ToastKind::Info);
-        let index = state.streaming.transcript.len();
-        push_user_prompt(state, text);
-        state.session.queued_prompt_rows.insert(turn_id, index);
-        state.bump_transcript();
-    }
-}
-
-fn move_waiting_prompts_to_the_end(state: &mut TuiState) {
-    let mut waiting: Vec<_> = state
         .session
-        .queued_prompt_rows
-        .iter()
-        .map(|(turn_id, row)| (*row, *turn_id))
-        .collect();
-    waiting.sort_unstable();
-    for (_, turn_id) in waiting {
-        let row = state.session.queued_prompt_rows.get(&turn_id).copied();
-        if let Some(prompt) = row.and_then(|row| state.remove_transcript_item(row)) {
-            let last = state.streaming.transcript.len();
-            state.session.queued_prompt_rows.insert(turn_id, last);
-            state.streaming.transcript.push(prompt);
-        }
-    }
-}
-
-fn discard_queued_prompt(state: &mut TuiState, turn_id: Uuid) {
-    state.session.queued_count = state.session.queued_count.saturating_sub(1);
-    if let Some(index) = state.session.queued_prompt_rows.remove(&turn_id) {
-        state.remove_transcript_item(index);
-    }
+        .waiting_prompts
+        .retain(|(waiting, _)| *waiting != turn_id);
+    state.bump_transcript();
 }
 
 fn start_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
-    state.session.queued_count = state.session.queued_count.saturating_sub(1);
     state.session.active_turn = turn_id;
     if state.session.turn_started_at.is_none() {
         state.session.turn_started_at = Some(Instant::now());
@@ -198,6 +141,7 @@ fn clear_active_turn(state: &mut TuiState) {
     state.flush_streaming();
     state.session.active_turn = None;
     state.session.turn_started_at = None;
+    state.session.cancelling_turn = false;
 }
 
 fn cancel_turn(state: &mut TuiState, turn_id: Uuid) {
@@ -229,10 +173,10 @@ fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) 
     if end_research_turn(state, turn_id, failed, Some(message.clone())) {
         return;
     }
-    if reason.is_some_and(|reason| state.last_row_is_system(reason)) {
+    if reason.is_some_and(|reason| state.last_row_says(reason)) {
         state.remove_transcript_item(state.streaming.transcript.len().saturating_sub(1));
     }
-    state.push_system(message);
+    state.push_error(message);
 }
 
 fn turn_failure_message(reason: Option<&str>) -> String {

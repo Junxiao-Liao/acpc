@@ -38,8 +38,8 @@ async fn scroll_anchoring() -> anyhow::Result<()> {
         "streaming dragged the viewport while scrolled up: before row {before}, after row {after:?}\n{}",
         pty.screen_text()
     );
-    assert_screen(&pty, "new");
     assert_screen(&pty, "↓");
+    assert_screen(&pty, "below");
     pty.write(b"\x1b[F")?;
     wait_screen(&pty, "stream end", 4).await?;
     settle(350).await;

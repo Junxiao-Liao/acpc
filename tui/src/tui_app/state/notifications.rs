@@ -5,7 +5,7 @@ use rust_i18n::t;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
 use crate::tui_app::background::PendingOp;
-use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::state::TuiState;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToastKind {
@@ -91,15 +91,12 @@ impl TuiState {
     }
 
     fn keep_error_in_transcript(&mut self, message: &str) {
-        let already_last = matches!(
-            self.streaming.transcript.last(),
-            Some(TranscriptItem::System(last)) if last == message
-        );
-        if !already_last {
-            self.streaming
-                .transcript
-                .push(TranscriptItem::System(message.to_owned()));
-            self.bump_transcript();
+        if !self.last_row_says(message) {
+            self.push_error(message);
+            let shown_after = self.session.last_seq;
+            self.session
+                .session_history
+                .remember_error(shown_after, message);
         }
     }
 

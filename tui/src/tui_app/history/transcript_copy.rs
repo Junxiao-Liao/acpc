@@ -1,6 +1,7 @@
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::render_transcript::plan_text;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 
 pub(crate) fn last_assistant_message(state: &TuiState) -> Option<String> {
@@ -178,7 +179,8 @@ fn render_item_text(item: &TranscriptItem, out: &mut String, include_detail: boo
             out.push('\n');
         }
         TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => {}
-        TranscriptItem::System(text) => {
+        TranscriptItem::Plan(steps) => push_block(out, &plan_text(steps)),
+        TranscriptItem::System(text) | TranscriptItem::Error(text) => {
             push_block(out, &format!("· {}", text.trim_end()));
         }
     }

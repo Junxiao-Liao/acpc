@@ -76,8 +76,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         "Task",
         "Report",
         "worker inspects the task",
-        "worker tool",
-        "completed",
+        "✓ worker tool",
         "worker-done",
     ] {
         wait_screen(pty, marker, 5).await?;

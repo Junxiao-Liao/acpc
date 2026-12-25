@@ -9,6 +9,12 @@ pub(crate) enum SubmittedPrompt {
 }
 
 impl SubmittedPrompt {
+    pub(crate) fn text(&self) -> &str {
+        match self {
+            Self::Message(text) | Self::Research(text) => text,
+        }
+    }
+
     pub(crate) fn into_text(self) -> String {
         match self {
             Self::Message(text) | Self::Research(text) => text,

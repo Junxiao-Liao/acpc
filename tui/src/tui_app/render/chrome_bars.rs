@@ -243,10 +243,13 @@ fn status_message(state: &TuiState) -> StatusMessage {
             .session
             .turn_started_at
             .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
-        return StatusMessage::new(
-            t!(app::WORKING, spin = spinner_frame(state), elapsed = elapsed),
-            accent_color(),
-        );
+        let spin = spinner_frame(state);
+        let progress = if state.session.cancelling_turn {
+            t!(app::CANCELLING_TURN, spin = spin, elapsed = elapsed)
+        } else {
+            t!(app::WORKING, spin = spin, elapsed = elapsed)
+        };
+        return StatusMessage::new(progress, accent_color());
     }
     StatusMessage::new(String::new(), text_faint_color())
 }
@@ -317,7 +320,8 @@ pub(crate) fn bridge_status_color(status: &BridgeStatus) -> Color {
 fn status_badges(state: &TuiState) -> Vec<StatusBadge> {
     let topology = compact_topology_label(state)
         .map(|label| StatusBadge::new(label, accent_color(), Some(HitTarget::StatusFusion)));
-    let queued_prompts = state.session.queued_count + state.session.queued_launch_prompts.len();
+    let queued_prompts =
+        state.session.waiting_prompts.len() + state.session.queued_launch_prompts.len();
     let queued = (queued_prompts > 0).then(|| {
         StatusBadge::new(
             t!(app::QUEUED_BADGE, count = queued_prompts),

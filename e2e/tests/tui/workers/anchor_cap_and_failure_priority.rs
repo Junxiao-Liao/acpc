@@ -96,8 +96,10 @@ async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 10).await?;
     wait_for(&pty, "failed worker terminal rows", 6, |screen| {
         let left: Vec<String> = screen.lines().map(|line| char_prefix(line, 76)).collect();
-        left.iter().any(|line| line.contains("· w5 failed"))
-            && left.iter().any(|line| line.contains("worker 'w5' failed"))
+        left.iter().any(|line| line.contains("× w5 failed"))
+            && left
+                .iter()
+                .any(|line| line.contains("the agent's answer was empty"))
     })
     .await?;
     let mut found_anchor = {

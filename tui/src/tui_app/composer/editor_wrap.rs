@@ -22,15 +22,20 @@ pub(super) fn byte_index_at_char_col(line: &str, col: usize) -> usize {
         .map_or(line.len(), |(idx, _)| idx)
 }
 
-pub(super) fn wrap_chars(text: &str, max_width: usize) -> Vec<Vec<char>> {
+pub(super) fn wrap_typed_words(text: &str, max_width: usize) -> Vec<Vec<char>> {
     let mut rows = Vec::new();
     let mut current = Vec::new();
     let mut width = 0usize;
     for ch in text.chars() {
         let cw = cell_width(ch);
-        if !current.is_empty() && cw > 0 && width + cw > max_width {
-            rows.push(std::mem::take(&mut current));
-            width = 0;
+        if ch != ' ' && !current.is_empty() && cw > 0 && width + cw > max_width {
+            let word_start = current
+                .iter()
+                .rposition(|character| *character == ' ')
+                .map_or(current.len(), |space| space + 1);
+            let word = current.split_off(word_start);
+            width = word.iter().map(|character| cell_width(*character)).sum();
+            rows.push(std::mem::replace(&mut current, word));
         }
         current.push(ch);
         width += cw;

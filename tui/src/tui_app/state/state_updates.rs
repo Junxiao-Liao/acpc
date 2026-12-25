@@ -1,12 +1,13 @@
 use acpc_protocol::orchestration::RESEARCH_UPDATE;
 use serde_json::Value;
 
+use super::plan::apply_plan;
 pub(crate) use super::terminal_output::{apply_terminal_event, link_terminal_calls};
 pub(crate) use super::tool_calls::remove_tool_call;
 use super::tool_calls::{apply_tool_call, apply_tool_call_content_chunk};
 use crate::notice_text::notice_text;
 use crate::tui_app::research_runs::apply_research_update;
-use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::state::TuiState;
 use crate::tui_app::worker_display::active_actor_label;
 use crate::tui_app::worker_updates::{
     apply_worker_controls, apply_worker_notice, apply_worker_session_message,
@@ -25,6 +26,8 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
             }
         }
         "tool_call_content_chunk" => apply_tool_call_content_chunk(state, update),
+        "plan_update" => apply_plan(state, update),
+        "state_update" => state.flush_streaming(),
         "usage_update" => state.update_usage_summary(update),
         "current_mode_update" => {
             if let Some(mode) = current_mode_id(update) {
@@ -39,7 +42,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
         }
         "notice" => {
             if let Some(text) = notice_text(update)
-                && !state.last_row_is_system(&text)
+                && !state.last_row_says(&text)
             {
                 state.push_system(text);
             }
@@ -59,6 +62,7 @@ fn apply_thought(state: &mut TuiState, kind: &str, update: &Value) {
     let Some(text) = update.get("content").and_then(message_text) else {
         return;
     };
+    state.set_answer_aside();
     if state.streaming.streaming_actor.is_none() {
         state.streaming.streaming_actor = active_actor_label(state);
     }
@@ -71,9 +75,7 @@ fn apply_thought(state: &mut TuiState, kind: &str, update: &Value) {
 }
 
 fn apply_message(state: &mut TuiState, kind: &str, update: &Value) {
-    if state.commit_streaming_thought() {
-        state.bump_transcript();
-    }
+    state.commit_streaming_thought();
     let message_id = update
         .get("messageId")
         .and_then(Value::as_str)
@@ -135,6 +137,7 @@ pub(crate) fn apply_orchestration_update(
         | "terminal_update"
         | "terminal_output_chunk"
         | "plan_update"
+        | "state_update"
         | "notice"
         | "session_notice" => {
             if is_lead_scoped(state, session_id) {
@@ -163,14 +166,8 @@ fn append_message_chunk(state: &mut TuiState, message_id: &str, text: &str) {
         state.bump_transcript();
         return;
     }
-    if !state.streaming.streaming_assistant.is_empty() {
-        state.flush_streaming();
-    }
-    if !message_id.is_empty()
-        && let Some(index) = state.streaming.message_positions.get(message_id).copied()
-        && let Some(TranscriptItem::Assistant { text: existing, .. }) =
-            state.streaming.transcript.get_mut(index)
-    {
+    state.set_answer_aside();
+    if let Some(existing) = state.pushed_message_mut(message_id) {
         existing.push_str(text);
         state.bump_transcript();
         return;
@@ -188,11 +185,7 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
             state.streaming.streaming_assistant.clear();
             state.streaming.streaming_actor = None;
         }
-        if !message_id.is_empty()
-            && let Some(index) = state.streaming.message_positions.get(message_id).copied()
-        {
-            state.remove_transcript_item(index);
-        }
+        state.remove_pushed_message(message_id);
         state.bump_transcript();
         return;
     }
@@ -204,30 +197,13 @@ fn apply_full_message(state: &mut TuiState, message_id: &str, content: Option<&V
         state.bump_transcript();
         return;
     }
-    if !message_id.is_empty()
-        && let Some(index) = state.streaming.message_positions.get(message_id).copied()
-        && let Some(TranscriptItem::Assistant { text: existing, .. }) =
-            state.streaming.transcript.get_mut(index)
-    {
+    if let Some(existing) = state.pushed_message_mut(message_id) {
         *existing = text;
         state.bump_transcript();
         return;
     }
-    if !state.streaming.streaming_assistant.is_empty() {
-        state.flush_streaming();
-    }
-    let index = state.streaming.transcript.len();
-    state.streaming.transcript.push(TranscriptItem::Assistant {
-        text,
-        actor: active_actor_label(state),
-    });
-    if !message_id.is_empty() {
-        state
-            .streaming
-            .message_positions
-            .insert(message_id.to_owned(), index);
-    }
-    state.bump_transcript();
+    let actor = active_actor_label(state);
+    state.push_message(message_id.to_owned(), text, actor);
 }
 
 fn current_mode_id(update: &Value) -> Option<&str> {

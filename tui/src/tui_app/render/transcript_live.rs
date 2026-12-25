@@ -3,7 +3,8 @@ use ratatui::text::Span;
 use rust_i18n::t;
 
 use super::render_transcript::shared_edge_lengths;
-use super::transcript_blocks::{ToolLine, ToolLineKind, assistant_actor_line, thought_body_lines};
+use super::tool_card::{ToolLine, ToolLineKind};
+use super::transcript_blocks::{assistant_actor_line, end_compact_rows, thought_body_lines};
 use crate::strings::app;
 use crate::tui_app::markdown::render_markdown_wrapped;
 use crate::tui_app::selection::RenderedLine;
@@ -240,6 +241,7 @@ fn append_live_assistant(
     text: &str,
     actor: Option<&str>,
 ) {
+    end_compact_rows(lines);
     lines.extend(
         actor
             .filter(|actor| !actor.is_empty())

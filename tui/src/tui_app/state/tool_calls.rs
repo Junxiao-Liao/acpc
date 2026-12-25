@@ -97,7 +97,7 @@ fn push_tool_call(
         replace_bounded(&mut output, text);
     }
     let actor = active_actor_label(state);
-    state.streaming.transcript.push(TranscriptItem::Tool {
+    state.push_row(TranscriptItem::Tool {
         call_id: call_id.to_owned(),
         title,
         status,

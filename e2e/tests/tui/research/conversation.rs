@@ -35,10 +35,12 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     send(&pty, "hello").await?;
     wait_screen(&pty, "Hello.", 20).await?;
     send(&pty, COMMAND).await?;
-    wait_screen(&pty, "Queued", 5).await?;
+    wait_screen(&pty, "1 queued", 5).await?;
     send(&pty, LATER).await?;
     wait_screen(&pty, "2 queued", 5).await?;
-    assert_screen(&pty, "Queued");
+    for waiting in [QUESTION, LATER] {
+        assert_screen(&pty, &format!("◌ {waiting}"));
+    }
     assert_screen_absent(&pty, "Deep research");
     std::fs::write(world.path("answer-may-end"), "")?;
 
@@ -51,7 +53,7 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     assert_eq!(screen.matches(QUESTION).count(), 1, "{screen}");
 
     send(&pty, ADDED).await?;
-    wait_screen(&pty, "Added to the research", 10).await?;
+    wait_screen(&pty, &format!("› {ADDED}"), 10).await?;
     std::fs::write(world.path("lead-may-go-on"), "")?;
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
     assert_screen(&pty, ADDED);

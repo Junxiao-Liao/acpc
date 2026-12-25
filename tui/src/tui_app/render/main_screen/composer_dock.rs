@@ -16,6 +16,7 @@ use crate::tui_app::render::render_hairline;
 use crate::tui_app::render_popups::render_slash_popup;
 use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
 use crate::tui_app::theme::{accent_color, accent_style, border_color, border_focus_color};
+use crate::tui_app::transcript_folds::line_count_label;
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
 pub(super) fn render_composer_rule(
@@ -25,7 +26,7 @@ pub(super) fn render_composer_rule(
     metrics: &mut RenderMetrics,
 ) {
     render_hairline(frame, area, composer_rule_color(state));
-    render_unread_jump(frame, area, state, metrics);
+    render_jump_to_end(frame, area, state, metrics);
 }
 
 fn composer_rule_color(state: &TuiState) -> Color {
@@ -38,7 +39,7 @@ fn composer_rule_color(state: &TuiState) -> Color {
     }
 }
 
-fn render_unread_jump(
+fn render_jump_to_end(
     frame: &mut Frame<'_>,
     rule_area: Rect,
     state: &TuiState,
@@ -47,11 +48,11 @@ fn render_unread_jump(
     let max_scroll = metrics
         .total_lines
         .saturating_sub(metrics.transcript_area.height as usize);
-    let unread_lines = state.transcript_unread_lines(metrics).min(max_scroll);
-    if unread_lines == 0 {
+    let lines_below = state.transcript_lines_below(metrics).min(max_scroll);
+    if lines_below == 0 {
         return;
     }
-    let jump = t!(app::SCROLL_NEW, count = unread_lines).into_owned();
+    let jump = t!(app::LINES_BELOW, lines = line_count_label(lines_below)).into_owned();
     let jump_width = jump.width() as u16;
     if rule_area.width <= jump_width + 2 {
         return;

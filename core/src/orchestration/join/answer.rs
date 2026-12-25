@@ -1,6 +1,6 @@
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::message_content::{
@@ -85,6 +85,8 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         !sender.cancellation.is_cancelled(),
         "orchestration turn cancelled"
     );
+    let now_working = json!({"sessionUpdate":"state_update","state":"running"});
+    publish_active(sender, scoped_with_meta(scope, &meta, now_working)).await?;
     let leads_research = matches!(research, Some((_, None)));
     let origin = match meta.worker_name.as_deref() {
         Some(name) if leads_research => name.to_owned(),

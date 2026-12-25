@@ -291,7 +291,7 @@ fn push_wrapped_atoms(
     }
 }
 
-pub(crate) fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
+fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
     if text.is_empty() {
         return vec![String::new()];
     }

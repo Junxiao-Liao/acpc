@@ -197,7 +197,7 @@ impl AppEventLoop {
         state.show_lasting_error(&t!(app::SESSION_DRIVER_STOPPED, error = error));
         state.session.active_turn = None;
         state.session.turn_started_at = None;
-        state.session.queued_count = 0;
+        state.session.waiting_prompts.clear();
         state.overlay.approvals = PendingApprovals::default();
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;

@@ -19,20 +19,32 @@ pub(super) fn dispatch_prefix(actor: &str) -> String {
     format!("→ {actor} · ")
 }
 
-pub(super) fn already_reported_since_dispatch(state: &TuiState, actor: &str, report: &str) -> bool {
+pub(super) fn already_shown_since_dispatch(
+    state: &TuiState,
+    session_id: &str,
+    actor: &str,
+    report: &str,
+) -> bool {
     let dispatch = dispatch_prefix(actor);
-    state
-        .streaming
-        .transcript
+    let rows = &state.streaming.transcript;
+    let given_task = rows.iter().rposition(|row| match row {
+        TranscriptItem::System(text) => text.starts_with(&dispatch),
+        TranscriptItem::WorkerAnchor(anchored) => anchored == session_id,
+        _ => false,
+    });
+    let without_gaps = |text: &str| text.split_whitespace().collect::<String>();
+    let shown = rows
         .iter()
-        .rev()
-        .take_while(
-            |item| !matches!(item, TranscriptItem::System(text) if text.starts_with(&dispatch)),
-        )
-        .any(|item| {
-            matches!(item, TranscriptItem::Assistant { text, actor: row_actor }
-                if text == report && row_actor.as_deref() == Some(actor))
+        .skip(given_task.unwrap_or_default())
+        .filter_map(|row| match row {
+            TranscriptItem::Assistant {
+                text,
+                actor: row_actor,
+            } if row_actor.as_deref() == Some(actor) => Some(without_gaps(text)),
+            _ => None,
         })
+        .collect::<String>();
+    shown.ends_with(&without_gaps(report))
 }
 
 pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {
@@ -60,35 +72,19 @@ pub(crate) fn flush_worker_streaming(state: &mut TuiState, session_id: &str) {
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
     if !buffer.thought.is_empty() {
-        let expanded = state
-            .streaming
-            .expanded_streaming_thoughts
-            .remove(session_id);
-        let index = state.streaming.transcript.len();
-        state.streaming.transcript.push(TranscriptItem::Thought {
-            text: buffer.thought,
-            actor: actor.clone(),
-        });
-        if expanded {
-            state.streaming.expanded_transcript_folds.insert(index);
-        }
+        state.push_thought(session_id, buffer.thought, actor.clone());
     }
     if !buffer.assistant.is_empty() {
-        let index = state.streaming.transcript.len();
-        state.streaming.transcript.push(TranscriptItem::Assistant {
-            text: buffer.assistant,
-            actor,
-        });
-        if let Some(id) = buffer.message_id
-            && !id.is_empty()
-        {
-            state
-                .streaming
-                .message_positions
-                .insert(scoped_stream_key(session_id, &id), index);
-        }
+        let key = message_key(session_id, buffer.message_id.as_deref());
+        state.push_message(key, buffer.assistant, actor);
     }
     state.bump_transcript();
+}
+
+fn message_key(session_id: &str, message_id: Option<&str>) -> String {
+    message_id
+        .filter(|id| !id.is_empty())
+        .map_or_default(|id| scoped_stream_key(session_id, id))
 }
 
 fn worker_buffer<'a>(
@@ -122,6 +118,7 @@ pub(crate) fn mirror_worker_stream_row(
         "agent_message_chunk" => mirror_message(state, session_id, update, TextWrite::Append),
         "agent_message" => mirror_message(state, session_id, update, TextWrite::Replace),
         "tool_call" | "tool_call_update" => mirror_tool_call(state, session_id, update),
+        "state_update" => flush_worker_streaming(state, session_id),
         "terminal_update" | "terminal_output_chunk" => {
             if !apply_terminal_event(state, session_id, update) {
                 mirror_tool_content_chunk(state, session_id, update);
@@ -180,7 +177,7 @@ fn mirror_message(state: &mut TuiState, session_id: &str, update: &Value, write:
         write.apply(&mut worker_buffer(state, session_id).assistant, &text);
         return;
     }
-    if let Some(existing) = finished_message_mut(state, session_id, id) {
+    if let Some(existing) = state.pushed_message_mut(&message_key(session_id, Some(id))) {
         write.apply(existing, &text);
         return;
     }
@@ -191,7 +188,10 @@ fn mirror_message(state: &mut TuiState, session_id: &str, update: &Value, write:
             buffer.message_id = (!id.is_empty()).then(|| id.to_owned());
             buffer.assistant.push_str(&text);
         }
-        TextWrite::Replace => push_finished_message(state, session_id, id, text),
+        TextWrite::Replace => {
+            let actor = named_row_actor(state, session_id);
+            state.push_message(message_key(session_id, Some(id)), text, actor);
+        }
     }
 }
 
@@ -205,47 +205,7 @@ fn retract_message(state: &mut TuiState, session_id: &str, id: &str) {
         buffer.assistant.clear();
         buffer.message_id = None;
     }
-    if id.is_empty() {
-        return;
-    }
-    let scoped = scoped_stream_key(session_id, id);
-    if let Some(index) = state.streaming.message_positions.get(&scoped).copied() {
-        state.remove_transcript_item(index);
-    }
-    state.streaming.message_positions.remove(&scoped);
-}
-
-fn finished_message_mut<'a>(
-    state: &'a mut TuiState,
-    session_id: &str,
-    id: &str,
-) -> Option<&'a mut String> {
-    if id.is_empty() {
-        return None;
-    }
-    let index = *state
-        .streaming
-        .message_positions
-        .get(&scoped_stream_key(session_id, id))?;
-    match state.streaming.transcript.get_mut(index)? {
-        TranscriptItem::Assistant { text, .. } => Some(text),
-        _ => None,
-    }
-}
-
-fn push_finished_message(state: &mut TuiState, session_id: &str, id: &str, text: String) {
-    let actor = named_row_actor(state, session_id);
-    let index = state.streaming.transcript.len();
-    state
-        .streaming
-        .transcript
-        .push(TranscriptItem::Assistant { text, actor });
-    if !id.is_empty() {
-        state
-            .streaming
-            .message_positions
-            .insert(scoped_stream_key(session_id, id), index);
-    }
+    state.remove_pushed_message(&message_key(session_id, Some(id)));
 }
 
 fn named_row_actor(state: &TuiState, session_id: &str) -> Option<String> {
@@ -291,7 +251,7 @@ fn mirror_tool_call(state: &mut TuiState, session_id: &str, update: &Value) {
             named_row_actor(state, session_id),
             patch,
         );
-        state.streaming.transcript.push(row);
+        state.push_row(row);
     }
     link_terminal_calls(state, session_id, &scoped, &terminals);
 }
@@ -350,18 +310,7 @@ pub(crate) fn flush_worker_thought_row(state: &mut TuiState, session_id: &str) {
         buffer.actor.clone()
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
-    let expanded = state
-        .streaming
-        .expanded_streaming_thoughts
-        .remove(session_id);
-    let index = state.streaming.transcript.len();
-    state
-        .streaming
-        .transcript
-        .push(TranscriptItem::Thought { text, actor });
-    if expanded {
-        state.streaming.expanded_transcript_folds.insert(index);
-    }
+    state.push_thought(session_id, text, actor);
 }
 
 pub(crate) fn flush_worker_message_row(state: &mut TuiState, session_id: &str) {
@@ -379,17 +328,6 @@ pub(crate) fn flush_worker_message_row(state: &mut TuiState, session_id: &str) {
         buffer.actor.clone()
     };
     let actor = if actor.is_empty() { None } else { Some(actor) };
-    let index = state.streaming.transcript.len();
-    state
-        .streaming
-        .transcript
-        .push(TranscriptItem::Assistant { text, actor });
-    if let Some(id) = message_id
-        && !id.is_empty()
-    {
-        state
-            .streaming
-            .message_positions
-            .insert(scoped_stream_key(session_id, &id), index);
-    }
+    let key = message_key(session_id, message_id.as_deref());
+    state.push_message(key, text, actor);
 }
