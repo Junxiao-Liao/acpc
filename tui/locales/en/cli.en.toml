@@ -298,7 +298,7 @@ Examples:
 "cli.plain.mode_not_changed" = "Mode %{mode} could not be set: %{error}"
 "cli.plain.recovery_failed" = "Harness could not be restarted: %{error}"
 
-"cli.worker.text_start" = "%{name} › "
+"cli.worker.text_line" = "%{name} › %{text}"
 "cli.worker.report_line" = "%{name} report: %{text}"
 "cli.worker.state_line" = "%{name}: %{state}"
 "cli.worker.warning_line" = "%{name} warning: %{message}"

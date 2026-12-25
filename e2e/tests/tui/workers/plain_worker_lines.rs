@@ -118,3 +118,51 @@ async fn one_shot_runs_print_what_a_worker_writes_on_lines_with_its_name() -> an
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn one_shot_runs_keep_the_lines_of_two_busy_workers_whole() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let begin = vec![delegate("api", "task"), delegate("ui", "task"), finish()];
+    let finished = script(vec![text("lead-final"), finish()]);
+    let lead = lead_scenario(&world, vec![script(begin), finished]);
+    let steps: Vec<Step> = ["One ", "two ", "three\n\n", "four ", "five"]
+        .iter()
+        .flat_map(|word| {
+            let piece = Step::Chunks {
+                pieces: vec![(*word).into()],
+                message_id: Some("worker-text".into()),
+            };
+            [piece, Step::Delay { ms: 100 }]
+        })
+        .chain([finish()])
+        .collect();
+    let worker = worker_scenario(&world, steps);
+    let main = main_scenario(&world);
+    seed_harnesses(
+        &world,
+        &[
+            ("main", &main, true),
+            ("lead", &lead, false),
+            ("worker", &worker, false),
+        ],
+    );
+    mark_worker_consumer(&world).await?;
+    let workers = ["--worker", "worker", "--allow-automated-workers"];
+    let completed = world.prompt_extra("lead", "tidy up", &workers).await;
+    ensure!(completed.success(), "{}", completed.stderr);
+    let mut written: Vec<&str> = completed
+        .stderr
+        .lines()
+        .filter(|line| line.contains(" › "))
+        .collect();
+    written.sort_unstable();
+    let whole_lines = [
+        "api › One two three",
+        "api › four five",
+        "ui › One two three",
+        "ui › four five",
+    ];
+    ensure!(written == whole_lines, "{}", completed.stderr);
+    assert_logs_clean(&world, &["lead", "worker"]);
+    Ok(())
+}

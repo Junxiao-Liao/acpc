@@ -34,9 +34,3 @@ pub(crate) fn write_stderr_line(line: impl Display) {
     let line_end = if continues_answer { "\n" } else { "" };
     let _ = writeln!(stderr, "{line_end}{line}");
 }
-
-pub(crate) fn write_stderr_text(text: impl Display) {
-    let mut stderr = io::stderr().lock();
-    let _ = write!(stderr, "{text}");
-    let _ = stderr.flush();
-}

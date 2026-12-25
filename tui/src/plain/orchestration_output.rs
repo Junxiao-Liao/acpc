@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
 };
@@ -11,7 +13,7 @@ use uuid::Uuid;
 use rust_i18n::t;
 
 use super::session_output::record_prompt_outcome;
-use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
+use crate::cli::terminal_output::write_stderr_line;
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 use crate::terminal_text::{TerminalText, visible_text};
@@ -103,41 +105,79 @@ async fn record_and_show(
 
 #[derive(Default)]
 pub(super) struct WorkerOutput {
-    writing: Option<String>,
+    unfinished_lines: HashMap<String, UnfinishedLine>,
+}
+
+struct UnfinishedLine {
+    message: String,
+    text: String,
 }
 
 impl WorkerOutput {
     pub(super) fn show(&mut self, event: &OrchestrationUpdate, lead_scoped: bool, full: bool) {
         let update = &event.update;
+        let name = worker_name(update);
+        let text = stream_text(update).filter(|_| full && !lead_scoped);
+        if let Some(text) = text {
+            self.show_text(&event.session_id, name, &message_of(update), &text);
+            return;
+        }
         let warning = || worker_warning_line(update).filter(|_| !lead_scoped);
-        if let Some(line) = worker_line(update).or_else(warning) {
-            self.end_line();
+        let line = worker_line(update).or_else(warning);
+        if line.is_some() || is_tool_call(update) {
+            self.finish_line(worker_session(event), name);
+        }
+        if let Some(line) = line {
             write_stderr_line(line);
         }
-        let Some(text) = stream_text(update).filter(|text| !text.is_empty()) else {
-            return;
+    }
+
+    fn show_text(&mut self, session_id: &str, name: &str, message: &str, text: &str) {
+        let begun = match self.unfinished_lines.remove(session_id) {
+            Some(line) if line.message == message => line.text,
+            Some(line) => line.text + "\n",
+            None => String::new(),
         };
-        if lead_scoped {
-            self.end_line();
-        } else if full {
-            self.show_text(&event.session_id, worker_name(update), &visible_text(&text));
-        }
+        let written = begun + &visible_text(text);
+        let (lines, rest) = written.rsplit_once('\n').unwrap_or(("", &written));
+        write_worker_text(name, lines);
+        let unfinished = UnfinishedLine {
+            message: message.to_owned(),
+            text: rest.to_owned(),
+        };
+        self.unfinished_lines
+            .insert(session_id.to_owned(), unfinished);
     }
 
-    fn show_text(&mut self, session_id: &str, name: &str, text: &str) {
-        if self.writing.as_deref() != Some(session_id) {
-            self.end_line();
-            write_stderr_text(t!(cli::WORKER_TEXT_START, name = name));
+    fn finish_line(&mut self, session_id: &str, name: &str) {
+        if let Some(line) = self.unfinished_lines.remove(session_id) {
+            write_worker_text(name, &line.text);
         }
-        write_stderr_text(text);
-        self.writing = (!text.ends_with('\n')).then(|| session_id.to_owned());
     }
+}
 
-    fn end_line(&mut self) {
-        if self.writing.take().is_some() {
-            write_stderr_text("\n");
-        }
+fn write_worker_text(name: &str, text: &str) {
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        write_stderr_line(t!(cli::WORKER_TEXT_LINE, name = name, text = line));
     }
+}
+
+fn worker_session(event: &OrchestrationUpdate) -> &str {
+    ["senderSessionId", "sessionId"]
+        .into_iter()
+        .find_map(|key| event.update.get(key).and_then(Value::as_str))
+        .unwrap_or(&event.session_id)
+}
+
+fn message_of(update: &Value) -> String {
+    let text_of = |field: &str| update.get(field).and_then(Value::as_str);
+    let kind = text_of("sessionUpdate").unwrap_or_default();
+    let id = text_of("messageId").unwrap_or_default();
+    format!("{}:{id}", kind.trim_end_matches("_chunk"))
+}
+
+fn is_tool_call(update: &Value) -> bool {
+    update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call")
 }
 
 pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> bool {
