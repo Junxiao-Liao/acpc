@@ -269,6 +269,7 @@ Examples:
 "cli.plain.message_cleared" = "\n[message cleared]\n"
 "cli.plain.message_replaced" = "\n[message replaced]\n%{text}"
 "cli.plain.session_ended" = "Session ended: %{error}"
+"cli.plain.recovery_failed" = "Harness could not be restarted: %{error}"
 
 "cli.worker.report_line" = "%{title} report: %{text}"
 "cli.worker.subagent_line" = "Subagent %{title}: %{state}%{suffix}"

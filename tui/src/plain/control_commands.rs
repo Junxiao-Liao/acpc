@@ -3,7 +3,6 @@ use std::sync::atomic::Ordering;
 use acpc_core::model_effort::{
     persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
 };
-use acpc_core::orchestration::OrchestrationSession;
 use acpc_core::{LocalEventStore, Session};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -12,17 +11,6 @@ use super::export::export_plain_transcript;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::cli;
 use crate::terminal_session::TerminalSessionContext;
-
-pub(super) async fn reset_orchestration_after_switch(
-    previous_harness: &str,
-    context: &TerminalSessionContext,
-    orch_session: &mut OrchestrationSession,
-) {
-    if context.current_harness != previous_harness {
-        let old = std::mem::take(orch_session);
-        old.shutdown().await;
-    }
-}
 
 pub(super) async fn handle_model_command(
     session: &mut Session,

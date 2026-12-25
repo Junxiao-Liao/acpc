@@ -8,10 +8,9 @@ use rust_i18n::t;
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
 
-use super::strings::{IDLE_HARNESS_DISCONNECTED, SESSION_RECOVERY_UNAVAILABLE};
+use super::strings::SESSION_RECOVERY_UNAVAILABLE;
 use crate::approvals::DecisionBroker;
 use crate::driver_error::{DriverError, classify_driver_error};
-use crate::handoff::{HandoffSource, record_switch, stage_switch};
 use crate::live_session::driver_turn::{execute_turn, orchestration_plan};
 use crate::live_session::handle::Shared;
 use crate::live_session::switch_driver;
@@ -19,13 +18,15 @@ use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
 use crate::local_events::LocalEventStore;
-use crate::logical_resume::resume_logical_session;
 use crate::model_effort::{
     persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
 };
 use crate::orchestration::OrchestrationSession;
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
+use crate::session_recovery::{
+    LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
+};
 use crate::turn_queue::{TurnOutcome, TurnQueue};
 
 #[derive(Clone)]
@@ -161,7 +162,7 @@ async fn handle_idle_update(
     idle: anyhow::Result<Option<serde_json::Value>>,
 ) -> anyhow::Result<()> {
     let update = match idle {
-        Err(error) if input.local_cwd.is_some() && harness_disconnected(&error) => {
+        Err(error) if input.local_cwd.is_some() && harness_was_lost(&error) => {
             disconnect_harness(harness, input, error).await;
             return Ok(());
         }
@@ -351,36 +352,12 @@ async fn record_model_config_applied(
     }
 }
 
-fn harness_disconnected(error: &anyhow::Error) -> bool {
-    matches!(
-        classify_driver_error(error),
-        Some(DriverError::HarnessDisconnected(_) | DriverError::HarnessCrashed(_))
-    )
-}
-
 async fn disconnect_harness(harness: &mut HarnessState, input: &DriverInput, error: anyhow::Error) {
     let previous = mem::replace(harness, HarnessState::Disconnected);
     if let HarnessState::Connected(session) = previous {
         session.shutdown().await;
     }
-    crate::diagnostics::log_error(
-        "live_session",
-        "idle_harness_disconnected",
-        format!("idle harness disconnected: {error:#}"),
-        &crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
-    );
-    let _ = input
-        .store
-        .append(
-            input.logical_session_id,
-            Event::AgentUpdate {
-                update: serde_json::json!({
-                    "sessionUpdate": "session_notice",
-                    "message": t!(IDLE_HARNESS_DISCONNECTED).to_string(),
-                }),
-            },
-        )
-        .await;
+    record_harness_loss(&input.store, input.logical_session_id, &error).await;
 }
 
 async fn recover_harness(
@@ -394,41 +371,15 @@ async fn recover_harness(
     let Some(cwd) = input.local_cwd.clone() else {
         return Err(anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string()));
     };
-    let binding = input.store.latest_binding(input.logical_session_id).await?;
-    let registry = input.store.load_registry().await?;
     let orchestration = orchestration_plan(input).await?.map(|plan| plan.active);
-    let registered = registry.harness(&binding.harness_id)?;
-    let native =
-        resume_logical_session(registered, &cwd, &binding, forms, orchestration.as_ref()).await;
-    let mut recovered = match native {
-        Ok(session) => session,
-        Err(native_error) => {
-            crate::diagnostics::log_error(
-                "live_session",
-                "native_resume_failed",
-                format!("native harness resume failed during idle recovery: {native_error:#}"),
-                &crate::diagnostics::LogFields::new()
-                    .session(input.logical_session_id.to_string())
-                    .harness(binding.harness_id.clone()),
-            );
-            let (session, events) = Box::pin(stage_switch(
-                crate::handoff::SwitchContext {
-                    store: &input.store,
-                    logical_session_id: input.logical_session_id,
-                    registry: &registry,
-                    local_cwd: &cwd,
-                },
-                HandoffSource {
-                    harness_id: &binding.harness_id,
-                    is_local: true,
-                },
-                &binding.harness_id,
-                orchestration,
-            ))
-            .await?;
-            record_switch(&input.store, input.logical_session_id, session, events).await?
-        }
-    };
+    let mut recovered = Box::pin(reopen_lost_session(LostSession {
+        store: &input.store,
+        logical_session_id: input.logical_session_id,
+        local_cwd: &cwd,
+        forms,
+        orchestration,
+    }))
+    .await?;
     if let Some(mode) = input.shared.desired_mode.lock().await.clone() {
         let resolved = match recovered.set_mode_or_manual_fallback(&mode).await {
             Ok(resolved) => resolved,

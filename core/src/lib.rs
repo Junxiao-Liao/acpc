@@ -20,6 +20,7 @@ pub mod registry;
 pub mod session;
 mod session_controls;
 mod session_delegation;
+mod session_recovery;
 pub mod skills;
 pub mod slash_commands;
 pub(crate) mod strings;

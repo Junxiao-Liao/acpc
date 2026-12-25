@@ -7,5 +7,6 @@ pub(crate) mod peer;
 pub(crate) mod registry;
 pub(crate) mod session_controls;
 pub(crate) mod session_delegation;
+pub(crate) mod session_recovery;
 pub(crate) mod skills;
 pub(crate) mod stdio;
