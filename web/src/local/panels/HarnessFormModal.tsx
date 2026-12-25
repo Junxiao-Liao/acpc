@@ -96,9 +96,7 @@ export function HarnessFormModal({
         <datalist id="harness-form-models">
           {formModelOptions.map((model) => (
             <option key={model.id} value={model.id}>
-              {model.name !== model.id
-                ? STRINGS.settings.fusion.modelDisplayName(model.name, model.id)
-                : model.id}
+              {model.name}
             </option>
           ))}
         </datalist>

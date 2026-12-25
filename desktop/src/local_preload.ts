@@ -23,8 +23,9 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   deleteHarness: (id: string) => request('deleteHarness', [id]),
   settings: () => request('settings', []),
   saveSettings: (settings: unknown) => request('saveSettings', [settings]),
-  tierTargets: () => request('tierTargets', []),
-  setTierPreferences: (body: unknown) => request('setTierPreferences', [body]),
+  tierSetup: () => request('tierSetup', []),
+  saveTierSetup: (setup: unknown, expectedRevision: string) =>
+    request('saveTierSetup', [setup, expectedRevision]),
   profiles: () => request('profiles', []),
   saveProfile: (name: string, profile: unknown) => request('saveProfile', [name, profile]),
   deleteProfile: (name: string) => request('deleteProfile', [name]),

@@ -69,37 +69,6 @@ export type RegistryCatalogSnapshot = {
   synced_at_ms: number | null
   agents: RegistryAgentCandidate[]
 }
-export type TierTarget = {
-  tier: 'lead' | 'middle' | 'worker'
-  active: boolean
-  harness_id: string | null
-  model_id?: string | null
-  effort?: string | null
-  revision?: number
-  effective_model?: string | null
-  effective_effort?: string | null
-  source?: string | null
-  model_choices?: Array<{ id: string; name?: string }>
-}
-
-export type TierTargetsReply = { targets: TierTarget[] }
-
-export type TierPreferencesInput = {
-  tier: 'lead' | 'middle' | 'worker'
-  harness_id: string
-  expected_revision?: number
-  model_id?: string
-  thought_level?: string
-}
-
-export type TierPreferenceValues = {
-  tier: string
-  harness_id: string
-  model_id: string | null
-  effort: string | null
-  revision: number
-}
-
 export type HarnessProbeReply =
   | {
       ok: true
@@ -128,8 +97,27 @@ export type TierCandidate = {
   harness_id: string
   model_id: string | null
   effort: string | null
-  intelligence?: number
+  intelligence: number
 }
+export type ConcurrencyLimit = {
+  harness_id: string
+  model_id: string | null
+  max_concurrent: number
+}
+export type TierSetup = {
+  tier_mode: TierMode
+  lead_harness: string | null
+  lead_model: string | null
+  lead_effort: string | null
+  middle_candidates: TierCandidate[]
+  worker_candidates: TierCandidate[]
+  concurrency_limits: ConcurrencyLimit[]
+  delegation_policy: DelegationPolicy
+  delegation_timeout_secs: number
+  delegation_include_session_brief: boolean
+  allow_automated_workers: boolean
+}
+export type TierSetupReply = { setup: TierSetup; revision: string }
 export type LocalSettings = {
   tier_mode: TierMode
   lead_harness: string | null
@@ -172,9 +160,9 @@ export type LocalApi = {
   saveHarness: (id: string, harness: HarnessInput) => Promise<Reply<null>>
   deleteHarness: (id: string) => Promise<Reply<null>>
   settings: () => Promise<Reply<LocalSettings>>
-  saveSettings: (settings: LocalSettings) => Promise<Reply<null>>
-  tierTargets: () => Promise<Reply<TierTargetsReply>>
-  setTierPreferences: (body: TierPreferencesInput) => Promise<Reply<TierPreferenceValues>>
+  saveSettings: (changes: Partial<LocalSettings>) => Promise<Reply<null>>
+  tierSetup: () => Promise<Reply<TierSetupReply>>
+  saveTierSetup: (setup: TierSetup, expectedRevision: string) => Promise<Reply<TierSetupReply>>
   profiles: () => Promise<Reply<FusionProfile[]>>
   saveProfile: (name: string, profile: FusionProfile) => Promise<Reply<null>>
   deleteProfile: (name: string) => Promise<Reply<null>>

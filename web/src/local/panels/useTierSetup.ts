@@ -1,0 +1,75 @@
+import type { FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { STRINGS } from '../../strings'
+import type { Harness, TierSetup } from '../api'
+import { errorMessage, requireData, requireSuccess } from '../api'
+import { toSave } from './tierSetup'
+
+const CONFLICT = 409
+
+function withLead(setup: TierSetup, harnesses: Harness[]): TierSetup {
+  const known = harnesses.some((harness) => harness.id === setup.lead_harness)
+  return known ? setup : { ...setup, lead_harness: harnesses[0]?.id ?? null }
+}
+
+export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>) {
+  const api = window.acpcLocal
+  const [draft, setDraft] = useState<TierSetup | null>(null)
+  const [revision, setRevision] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [status, setStatus] = useState('')
+
+  const load = useCallback(async () => {
+    const localApi = window.acpcLocal
+    if (localApi === undefined) return null
+    return requireData(requireSuccess(await localApi.tierSetup()))
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    load()
+      .then((stored) => {
+        if (cancelled || stored === null) return
+        setDraft(stored.setup)
+        setRevision(stored.revision)
+      })
+      .catch((error) => {
+        if (!cancelled) setStatus(errorMessage(error, STRINGS.errors.local.loadTiers))
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [load])
+
+  const change = (update: (current: TierSetup) => TierSetup) => {
+    setStatus('')
+    setDraft((current) => (current === null ? null : update(current)))
+  }
+
+  const setup = draft === null ? null : withLead(draft, harnesses)
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault()
+    if (api === undefined || setup === null || saving) return
+    setSaving(true)
+    try {
+      const reply = await api.saveTierSetup(toSave(setup), revision)
+      if (reply.status === CONFLICT) {
+        setRevision((await load())?.revision ?? revision)
+        setStatus(STRINGS.settings.tiers.changedElsewhere)
+        return
+      }
+      const saved = requireData(requireSuccess(reply))
+      setDraft(saved.setup)
+      setRevision(saved.revision)
+      await onSaved()
+      setStatus(STRINGS.settings.tiers.saved)
+    } catch (error) {
+      setStatus(errorMessage(error, STRINGS.errors.local.saveTierSettings))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return { setup, change, save, saving, status }
+}

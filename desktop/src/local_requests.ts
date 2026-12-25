@@ -1,7 +1,6 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
 const PROFILE = /^[A-Za-z0-9._ -]{1,64}$/
-const TIER = /^(lead|middle|worker)$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
 export type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
@@ -32,10 +31,6 @@ function isTrimmedBoundedString(value: unknown, maxLength: number): value is str
   return typeof value === 'string' && value.trim().length >= 1 && value.length <= maxLength
 }
 
-function isOptionalString(value: unknown): boolean {
-  return value === undefined || typeof value === 'string'
-}
-
 const noArg =
   (request: LocalRequest): RequestBuilder =>
   (args) =>
@@ -64,25 +59,9 @@ const buildProbeHarness: RequestBuilder = (args) => {
   return ['POST', '/api/harnesses/probe', body, 30_000]
 }
 
-const buildSetTierPreferences: RequestBuilder = (args) => {
-  if (args.length !== 1 || !isRecord(args[0])) return null
-  const body = args[0]
-  if (typeof body.tier !== 'string' || !TIER.test(body.tier) || !isHarnessId(body.harness_id))
-    return null
-  if (body.expected_revision !== undefined && !isSafeIntAtLeast(body.expected_revision, 0))
-    return null
-  if (!isOptionalString(body.model_id) || !isOptionalString(body.thought_level)) return null
-  return [
-    'POST',
-    '/api/tier-preferences',
-    {
-      tier: body.tier,
-      harness_id: body.harness_id,
-      expected_revision: body.expected_revision,
-      model_id: body.model_id,
-      thought_level: body.thought_level,
-    },
-  ]
+const buildSaveTierSetup: RequestBuilder = (args) => {
+  if (args.length !== 2 || !isRecord(args[0]) || !isTrimmedBoundedString(args[1], 64)) return null
+  return ['PUT', '/api/tier-setup', { setup: args[0], expected_revision: args[1] }]
 }
 
 const buildHistory: RequestBuilder = (args) => {
@@ -126,8 +105,8 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   settings: noArg(['GET', '/api/settings']),
   saveSettings: (args) =>
     args.length === 1 && isRecord(args[0]) ? ['PUT', '/api/settings', args[0]] : null,
-  tierTargets: noArg(['GET', '/api/tier-targets']),
-  setTierPreferences: buildSetTierPreferences,
+  tierSetup: noArg(['GET', '/api/tier-setup']),
+  saveTierSetup: buildSaveTierSetup,
   profiles: noArg(['GET', '/api/profiles']),
   saveProfile: (args) =>
     args.length === 2 && isProfileName(args[0]) && isRecord(args[1])

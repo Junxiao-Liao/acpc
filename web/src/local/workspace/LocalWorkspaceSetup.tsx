@@ -1,6 +1,6 @@
 import { STRINGS } from '../../strings'
-import { FusionPanel } from '../FusionPanel'
 import { HarnessesPanel } from '../HarnessesPanel'
+import { TiersPanel } from '../TiersPanel'
 import type { useLocalWorkspace } from './useLocalWorkspace'
 
 type LocalWorkspaceState = ReturnType<typeof useLocalWorkspace>
@@ -139,7 +139,7 @@ export function LocalWorkspaceSetup({
   workspace: LocalWorkspaceState
   tierBadge: string
 }) {
-  const { harnesses, settings, panel, notice } = workspace
+  const { harnesses, panel, notice } = workspace
   const showStepper = panel !== 'none' || (harnesses !== null && harnesses.length === 0)
   return (
     <>
@@ -153,14 +153,12 @@ export function LocalWorkspaceSetup({
           onStartSession={() => void workspace.create()}
         />
       )}
-      {(panel === 'tiers' || panel === 'models') && settings !== null && (
-        <FusionPanel
+      {(panel === 'tiers' || panel === 'models') && (
+        <TiersPanel
           harnesses={harnesses ?? []}
-          settings={settings}
-          initialTab={panel}
+          view={panel}
           onSaved={workspace.refresh}
           onClose={() => workspace.setPanel('none')}
-          onStartSession={() => void workspace.create()}
         />
       )}
       <LoginStatusCard workspace={workspace} />
