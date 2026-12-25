@@ -28,7 +28,7 @@ impl SubmittedPrompt {
                 if let Some((request, question)) =
                     command.request(store, logical_session_id).await?
                 {
-                    live.submit_research(question, request).await?;
+                    live.submit_prompt(question, Some(request)).await?;
                 }
                 return Ok(());
             }

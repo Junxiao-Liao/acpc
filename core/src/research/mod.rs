@@ -21,6 +21,7 @@ pub(crate) use added_text::AddedText;
 pub(crate) use checker::ResearchLead;
 pub use command::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 pub use conversation::{REPORT_MESSAGE_PREFIX, prompt_with_reports};
+pub(crate) use earlier_run::continued_question;
 pub(crate) use instructions::{no_edits, no_tools, research_instructions, time_nearly_up};
 pub use run::{
     LEAD_LABEL, ResearchEnd, ResearchTurn, research_delegation, research_lead, run_research,

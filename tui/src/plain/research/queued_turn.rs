@@ -23,7 +23,7 @@ pub(in crate::plain) async fn queue_research(
     command: ResearchCommand,
 ) {
     let queued = match command.request(store, logical_session_id).await {
-        Ok(Some((request, question))) => queue.submit_research(question, request).await,
+        Ok(Some((request, question))) => queue.submit_prompt(question, Some(request)).await,
         Ok(None) => return write_stderr_line(t!(strings::USAGE)),
         Err(error) => Err(error),
     };

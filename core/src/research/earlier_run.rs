@@ -31,16 +31,37 @@ pub(super) async fn continue_research(
         Some((prompt.turn_id?, request))
     });
     let (turn_id, request) = last.ok_or_else(no_earlier_run)?;
-    let text = if instruction.is_empty() {
-        first_request(&prompts, turn_id)?.to_owned()
-    } else {
-        instruction
-    };
     let request = ResearchRequest {
         depth: request.depth,
         continues: Some(turn_id),
     };
-    Ok((request, text))
+    Ok((
+        request,
+        instruction_or_first_request(&prompts, turn_id, instruction)?,
+    ))
+}
+
+pub(crate) async fn continued_question(
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+    turn_id: Uuid,
+    instruction: String,
+) -> anyhow::Result<String> {
+    let prompts = store.prompts_of_conversation(logical_session_id).await?;
+    instruction_or_first_request(&prompts, turn_id, instruction)
+}
+
+fn instruction_or_first_request(
+    prompts: &[PromptOfConversation],
+    turn_id: Uuid,
+    instruction: String,
+) -> anyhow::Result<String> {
+    let first_request = first_request(prompts, turn_id)?;
+    Ok(if instruction.trim().is_empty() {
+        first_request.to_owned()
+    } else {
+        instruction
+    })
 }
 
 impl EarlierRun {

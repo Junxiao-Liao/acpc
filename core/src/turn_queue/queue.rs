@@ -14,6 +14,7 @@ use super::strings::{
     QUEUED_PROMPT_SIZE_LIMIT, QUEUED_PROMPT_WHITESPACE, TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
 };
 use crate::local_events::LocalEventStore;
+use crate::research::continued_question;
 use crate::turn_queue::{QueuedTurn, TurnOutcome};
 
 const WAITING_LIMIT: usize = 16;
@@ -61,18 +62,20 @@ impl TurnQueue {
     }
 
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
-        self.add(text, None).await
+        self.submit_prompt(text, None).await
     }
 
-    pub async fn submit_research(
+    pub async fn submit_prompt(
         &self,
-        question: String,
-        request: ResearchRequest,
+        text: String,
+        research: Option<ResearchRequest>,
     ) -> anyhow::Result<Uuid> {
-        self.add(question, Some(request)).await
-    }
-
-    async fn add(&self, text: String, research: Option<ResearchRequest>) -> anyhow::Result<Uuid> {
+        let text = match research.as_ref().and_then(|request| request.continues) {
+            Some(run) => {
+                Box::pin(continued_question(&self.store, self.session_id, run, text)).await?
+            }
+            None => text,
+        };
         ensure!(
             !text.trim().is_empty(),
             t!(QUEUED_PROMPT_WHITESPACE).to_string()

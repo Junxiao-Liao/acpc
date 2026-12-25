@@ -191,19 +191,19 @@ impl LiveSession {
     }
 
     pub async fn submit(&self, text: String) -> anyhow::Result<Uuid> {
-        self.admit(self.inner.queue.submit(text)).await
+        self.submit_prompt(text, None).await
     }
 
-    pub async fn submit_research(
+    pub async fn submit_prompt(
         &self,
-        question: String,
-        request: ResearchRequest,
+        text: String,
+        research: Option<ResearchRequest>,
     ) -> anyhow::Result<Uuid> {
         anyhow::ensure!(
-            self.inner.switch_requests.is_some(),
+            research.is_none() || self.inner.switch_requests.is_some(),
             t!(RESEARCH_NEEDS_LOCAL_SESSION).to_string()
         );
-        self.admit(self.inner.queue.submit_research(question, request))
+        self.admit(self.inner.queue.submit_prompt(text, research))
             .await
     }
 
