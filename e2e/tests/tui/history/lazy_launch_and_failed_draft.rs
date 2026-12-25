@@ -86,7 +86,7 @@ async fn failed_launch_returns_every_unsent_prompt_to_the_composer() -> anyhow::
     pty.write_str("first request\r")?;
     wait_screen(&pty, "Connecting", 5).await?;
     pty.write_str("second request\r")?;
-    wait_screen(&pty, "Prompt queued until the session connects.", 5).await?;
+    wait_screen(&pty, "1 queued", 5).await?;
     pty.write_str("unfinished draft")?;
     wait_screen(&pty, "Launch failed", 10).await?;
     for text in ["first request", "second request", "unfinished draft"] {

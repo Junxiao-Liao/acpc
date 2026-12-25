@@ -325,9 +325,10 @@ fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
 fn status_badges(state: &TuiState) -> Vec<StatusBadge> {
     let topology = compact_topology_label(state)
         .map(|label| StatusBadge::new(label, accent_color(), Some(HitTarget::StatusFusion)));
-    let queued = (state.session.queued_count > 0).then(|| {
+    let queued_prompts = state.session.queued_count + state.session.queued_launch_prompts.len();
+    let queued = (queued_prompts > 0).then(|| {
         StatusBadge::new(
-            t!(app::QUEUED_BADGE, count = state.session.queued_count),
+            t!(app::QUEUED_BADGE, count = queued_prompts),
             warn_color(),
             None,
         )
