@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::Context;
@@ -25,9 +26,12 @@ impl Drop for PrivateDirectory {
     }
 }
 
-pub(super) fn write_file(file: &PrivateFile) -> anyhow::Result<WrittenFile> {
+pub(super) fn write_file(
+    file: &PrivateFile,
+    env: &BTreeMap<String, String>,
+) -> anyhow::Result<WrittenFile> {
     let content = match &file.copy_of {
-        Some(config) => copied_config(config)?,
+        Some(config) => copied_config(config, env)?,
         None => file.content.clone(),
     };
     scavenge_orphans_once();
@@ -43,8 +47,8 @@ pub(super) fn write_file(file: &PrivateFile) -> anyhow::Result<WrittenFile> {
     })
 }
 
-fn copied_config(config: &UserConfig) -> anyhow::Result<String> {
-    let mut values = match user_config_path(config) {
+fn copied_config(config: &UserConfig, env: &BTreeMap<String, String>) -> anyhow::Result<String> {
+    let mut values = match user_config_path(config, env) {
         Some(path) => {
             let text = std::fs::read_to_string(path)
                 .with_context(|| t!(USER_CONFIG_UNREADABLE).to_string())?;
@@ -68,11 +72,21 @@ fn parsed_config(text: &str) -> anyhow::Result<Map<String, Value>> {
     }
 }
 
-fn user_config_path(config: &UserConfig) -> Option<PathBuf> {
-    let dot_config = dirs::home_dir().map(|home| home.join(".config"));
-    [dot_config, dirs::config_dir()]
-        .into_iter()
-        .flatten()
-        .map(|directory| directory.join(&config.path))
-        .find(|path| path.exists())
+fn user_config_path(config: &UserConfig, env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    let configured = |name: &str| env.get(name).map(PathBuf::from);
+    let own_home = configured("HOME");
+    let shared_config = own_home.is_none().then(dirs::config_dir).flatten();
+    let dot_config = own_home
+        .or_else(dirs::home_dir)
+        .map(|home| home.join(".config"));
+    [
+        configured("XDG_CONFIG_HOME"),
+        configured("APPDATA"),
+        dot_config,
+        shared_config,
+    ]
+    .into_iter()
+    .flatten()
+    .map(|directory| directory.join(&config.path))
+    .find(|path| path.exists())
 }

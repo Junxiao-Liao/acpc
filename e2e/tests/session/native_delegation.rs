@@ -376,3 +376,33 @@ async fn a_rule_for_every_tool_is_not_replaced_by_the_switch() -> anyhow::Result
     assert!(was_instructed(&world));
     Ok(())
 }
+
+#[tokio::test]
+async fn private_config_copy_follows_the_home_of_the_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let second_home = world.path("second-account");
+    for (home, model) in [(world.root.path(), "first"), (&second_home, "second")] {
+        let directory = home.join(".config/devin");
+        std::fs::create_dir_all(&directory)?;
+        std::fs::write(
+            directory.join("config.json"),
+            json!({"model": model}).to_string(),
+        )?;
+    }
+    let mut scenario = scenario(&world);
+    scenario.record_launch_env = Some(Vec::new());
+    let program = harness_named(&world, "devin")?;
+    let home = second_home.display().to_string();
+    seed(&world, &program, &["acp"], &[("HOME", &home)], &scenario)?;
+    let run = ask(&world).await?;
+    assert!(run.success(), "{run:?}");
+    let launch = records(&world, "launch").pop().context("launch")?;
+    let copy = launch["args"][1].as_str().context("copied file")?;
+    let copied: Value =
+        serde_json::from_str(launch["files"][copy].as_str().context("copied content")?)?;
+    assert_eq!(
+        copied,
+        json!({"model": "second", "subagents_enabled": false})
+    );
+    Ok(())
+}

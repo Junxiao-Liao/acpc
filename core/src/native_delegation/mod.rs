@@ -86,7 +86,7 @@ pub fn prepare_launch(
     let file = match (&switch.file, place) {
         (None, _) => None,
         (Some(_), LaunchPlace::Container) => return PreparedLaunch::as_configured(args, env),
-        (Some(file), LaunchPlace::ThisMachine) => match write_file(file) {
+        (Some(file), LaunchPlace::ThisMachine) => match write_file(file, env) {
             Ok(written) => Some(written),
             Err(error) => {
                 report_unapplied(command, &error);
