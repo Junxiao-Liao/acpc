@@ -43,6 +43,7 @@ function samples(state: DesktopState) {
   return {
     hostFails: state.hostFails === true,
     conversations: CONVERSATIONS,
+    attention: ATTENTION,
     lists: {
       harnesses: state.noHarness === true ? [] : HARNESSES,
       registryCatalog: REGISTRY,
@@ -80,10 +81,17 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
     const known: Record<string, unknown> = {
       history,
       events: () => reply([]),
-      decisions: () => reply([]),
+      decisions: (id: string) =>
+        reply(
+          sample.attention
+            .filter((item) => item.id === id)
+            .map(({ type, decision_id }) => ({ type, card: { decision_id } })),
+        ),
       subscribeSession: () => () => {},
       bridgeStatus: () => Promise.resolve(false),
       notify: () => Promise.resolve(true),
+      workspaceFolder: () => Promise.resolve('/home/reader/import'),
+      openOtherFolder: () => Promise.resolve(true),
     }
     Object.assign(window, {
       acpcLocal: new Proxy(known, {

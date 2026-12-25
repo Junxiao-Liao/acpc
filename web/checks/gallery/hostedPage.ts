@@ -111,11 +111,25 @@ const ROUTES: Record<string, Handler> = {
   '/api/live/changes': () => QUIET_STREAM,
   '/api/secret-chats': () => json({ id: SECRET_ID, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
   '/api/auth/otp/request': () => ({ status: 202, json: { status: 'accepted' } }),
+  '/api/auth/otp/verify': () => ({ status: 401, json: { error: 'invalid code' } }),
   '/api/auth/logout': () => ({ status: 204 }),
 }
 
 export async function openHostedPage(page: Page, state: HostedState = {}, address = '/') {
   await page.clock.setFixedTime(SAMPLE_NOW)
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      onopen: (() => void) | null = null
+      constructor() {
+        super()
+        setTimeout(() => {
+          this.dispatchEvent(new Event('open'))
+          this.onopen?.()
+        })
+      }
+      close() {}
+    } as unknown as typeof EventSource
+  })
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url())
     const method = route.request().method()

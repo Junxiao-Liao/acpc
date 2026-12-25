@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { expect, type Page, test } from '@playwright/test'
 
-import { expectAccessible, expectNoSidewaysScroll } from './pageChecks'
+import { expectAccessible, expectNoSidewaysScroll } from '../support/pageChecks'
 
 const PICTURES = process.env.ACPC_GALLERY_DIR
 const COLOR_SCHEMES = ['light', 'dark'] as const
@@ -52,6 +52,14 @@ const STATES: Array<{ name: string; open: (page: Page) => Promise<void> }> = [
     open: async (page) => {
       await page.getByRole('combobox', { name: 'Model', exact: true }).click()
       await expect(page.getByRole('option', { name: 'Claude Opus 5' })).toBeVisible()
+    },
+  },
+  {
+    name: 'combobox',
+    open: async (page) => {
+      await page.getByRole('combobox', { name: 'Search a model' }).click()
+      await page.getByRole('combobox', { name: 'Search models' }).fill('opus')
+      await expect(page.getByRole('option')).toHaveCount(1)
     },
   },
   {

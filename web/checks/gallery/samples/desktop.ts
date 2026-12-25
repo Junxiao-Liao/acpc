@@ -12,13 +12,22 @@ export const SESSION_IDS = {
   failed: uuid(6),
 } as const
 
-const session = (id: string, title: string, harness: string, age: number, active: boolean) => ({
+const session = (
+  id: string,
+  title: string,
+  harness: string,
+  age: number,
+  active: boolean,
+  working = false,
+) => ({
   id,
   title,
   harness,
   active,
+  working,
   cwd: '/home/reader/import',
-  created_at_ms: SAMPLE_NOW - age,
+  created_at_ms: SAMPLE_NOW - age - HOUR / 4,
+  last_activity_ms: SAMPLE_NOW - age,
 })
 
 export const SESSIONS = [
@@ -29,9 +38,9 @@ export const SESSIONS = [
     HOUR / 2,
     true,
   ),
-  session(SESSION_IDS.running, 'Repair the import', 'codex', HOUR, true),
+  session(SESSION_IDS.running, 'Repair the import', 'codex', HOUR, true, true),
   session(SESSION_IDS.approval, 'Release to the build server', 'codex', 2 * HOUR, true),
-  session(SESSION_IDS.workers, 'Split the parser work', 'claude', 3 * HOUR, true),
+  session(SESSION_IDS.workers, 'Split the parser work', 'claude', 3 * HOUR, true, true),
   session(SESSION_IDS.question, 'Weekly report', 'claude', 27 * HOUR, true),
   session(SESSION_IDS.failed, 'Compare the two timetables', 'claude', 70 * HOUR, false),
   session(uuid(7), 'Names for the staff pages', 'gemini', 200 * HOUR, false),

@@ -1,27 +1,27 @@
 import type { Page } from '@playwright/test'
 
+import { openDetails } from '../support/actions'
+import { openWorkerRows } from '../support/workers'
 import { type DesktopState, openDesktopPage } from './desktopPage'
 import { type HostedState, openHostedPage } from './hostedPage'
-import { WORKS } from './samples/catalog'
+import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
 import { SESSION_IDS } from './samples/desktop'
-import { LONG_TITLE } from './samples/texts'
 
 export type GalleryState = { name: string; open: (page: Page) => Promise<void> }
 
-const press = (page: Page, name: string | RegExp) =>
-  page
-    .getByRole('button', { name, includeHidden: true })
-    .first()
-    .dispatchEvent('click', undefined, { timeout: 5000 })
+type Prepare = (page: Page) => Promise<void>
+
+const nothing: Prepare = async () => {}
 
 const hosted = (
   name: string,
-  prepare: (page: Page) => Promise<void> = async () => {},
+  address = '#/',
+  prepare: Prepare = nothing,
   state: HostedState = {},
 ): GalleryState => ({
   name: `hosted-${name}`,
   open: async (page) => {
-    await openHostedPage(page, state)
+    await openHostedPage(page, state, `/${address}`)
     await page.waitForLoadState('networkidle')
     await prepare(page)
   },
@@ -29,76 +29,153 @@ const hosted = (
 
 const desktop = (
   name: string,
-  prepare: (page: Page) => Promise<void> = async () => {},
+  address = '#/',
+  prepare: Prepare = nothing,
   state: DesktopState = {},
 ): GalleryState => ({
   name: `desktop-${name}`,
   open: async (page) => {
-    await openDesktopPage(page, state)
+    await openDesktopPage(page, state, address)
     await page.waitForLoadState('networkidle')
     await prepare(page)
   },
 })
 
-const savedChat = (title: string) => async (page: Page) => {
-  for (const group of await page.locator('.nav-group').all()) {
-    const chats = group.getByRole('button', { name: 'Chats', includeHidden: true })
-    if ((await chats.count()) > 0) await chats.first().dispatchEvent('click')
+const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 768
+
+const showSidebar: Prepare = async (page) => {
+  if (isPhone(page)) await page.getByRole('button', { name: 'Open navigation' }).click()
+  await page.getByRole('complementary', { name: 'Sidebar' }).waitFor()
+}
+
+const press =
+  (name: string | RegExp): Prepare =>
+  (page) =>
+    page.getByRole('button', { name }).first().click()
+
+const openMenu =
+  (name: string | RegExp): Prepare =>
+  async (page) => {
+    await press(name)(page)
+    await page.getByRole('menu').waitFor()
   }
-  await press(page, title)
+
+const openModels: Prepare = async (page) => {
+  await press(/^Model/)(page)
+  await page.getByPlaceholder('Search models').waitFor()
 }
 
-const openPhoneSidebar = async (page: Page) => {
-  if ((page.viewportSize()?.width ?? 0) < 850) await page.locator('.nav-toggle').click()
+const inTurn =
+  (...steps: Prepare[]): Prepare =>
+  async (page) => {
+    for (const step of steps) await step(page)
+  }
+
+const search =
+  (text: string): Prepare =>
+  async (page) => {
+    await page.keyboard.press('Control+k')
+    await page.getByRole('dialog').getByRole('combobox').fill(text)
+  }
+
+const enterEmail: Prepare = async (page) => {
+  await page.getByLabel('Email address').fill('reader@example.test')
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await page.getByLabel('Verification code').fill('418')
 }
 
-const localSession = (id: string) => (page: Page) => press(page, `Saved session ${id}`)
-
-const advanced = (name: string) => async (page: Page) => {
-  const size = page.viewportSize()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.getByText('Advanced setup').click()
-  await page.getByRole('button', { name, exact: true }).click()
-  if (size !== null) await page.setViewportSize(size)
+const enterWrongCode: Prepare = async (page) => {
+  await enterEmail(page)
+  await page.getByLabel('Verification code').fill('418207')
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('alert').waitFor()
 }
 
-export const GALLERY_STATES: GalleryState[] = [
-  hosted('sign-in', undefined, { signedIn: false }),
-  hosted(
-    'sign-in-code',
-    async (page) => {
-      await page.getByLabel('Email address').fill('reader@example.test')
-      await page.getByRole('button', { name: 'Send code' }).click()
-      await page.getByLabel('Verification code').waitFor()
-    },
-    { signedIn: false },
-  ),
+const openTitleMenu: Prepare = async (page) => {
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click()
+  await page.getByRole('menu').waitFor()
+}
+
+const openWorker: Prepare = async (page) => {
+  const rows = await openWorkerRows(page)
+  await rows.filter({ hasText: 'parser' }).first().getByRole('button').click()
+  await page.getByRole('button', { name: /^Back/ }).waitFor()
+}
+
+const openPreview =
+  (tab: 'Preview' | 'Source'): Prepare =>
+  async (page) => {
+    await press('Preview HTML 1')(page)
+    await page.getByRole('tab', { name: tab }).click()
+  }
+
+const openProjectModels: Prepare = async (page) => {
+  await page.getByRole('combobox', { name: 'Model', exact: true }).click()
+  await page.getByRole('option').first().waitFor()
+}
+
+const chat = (id: string) => `#/chat/${id}`
+const session = (id: string) => `#/session/${id}`
+
+const HOSTED: GalleryState[] = [
+  hosted('sign-in', '#/', nothing, { signedIn: false }),
+  hosted('sign-in-code', '#/', enterEmail, { signedIn: false }),
+  hosted('sign-in-wrong-code', '#/', enterWrongCode, { signedIn: false }),
   hosted('new-chat'),
-  hosted('new-chat-empty', undefined, { empty: true }),
-  hosted('catalog-error', undefined, { catalogFails: true }),
-  hosted('sidebar', openPhoneSidebar),
-  hosted('more-actions', async (page) => {
-    await openPhoneSidebar(page)
-    await page.getByText('More actions').first().click()
+  hosted('new-chat-empty', '#/', showSidebar, { empty: true }),
+  hosted('new-chat-models', '#/', openModels),
+  hosted('new-chat-project', '#/', openMenu(/^Project/)),
+  hosted('catalog-error', '#/', nothing, { catalogFails: true }),
+  hosted('sidebar', '#/', showSidebar),
+  hosted('account-menu', '#/', inTurn(showSidebar, openMenu(/^Account/))),
+  hosted('search', '#/', search('')),
+  hosted('search-results', '#/', search('import')),
+  hosted('temporary-chat', `#/temporary/${SECRET_ID}`),
+  hosted('projects', '#/projects'),
+  hosted('projects-empty', '#/projects', nothing, { empty: true }),
+  hosted('new-project', '#/projects', press('New project')),
+  hosted('project', `#/project/${PROJECTS[0].id}`),
+  hosted('project-models', `#/project/${PROJECTS[0].id}`, openProjectModels),
+  hosted('sessions', '#/sessions'),
+  hosted('sessions-empty', '#/sessions', nothing, { empty: true }),
+  hosted('session-missing', session('99999999-0000-4000-8000-000000000099')),
+  hosted('settings', '#/settings'),
+  hosted('settings-notifications', '#/settings/notifications'),
+  hosted('settings-account', '#/settings/account'),
+  hosted('chat', chat(CHAT_IDS.repair)),
+  hosted('chat-menu', chat(CHAT_IDS.repair), openTitleMenu),
+  hosted('chat-failed', chat(CHAT_IDS.failed)),
+  hosted('chat-details', chat(CHAT_IDS.repair), async (page) => {
+    await openDetails(page)
   }),
-  hosted('project', (page) => press(page, /^Project settings/)),
-  hosted('chat', savedChat(LONG_TITLE)),
-  hosted('chat-failed', savedChat('Compare the two timetables')),
-  hosted('chat-artifact', savedChat('A small page with the rows per run')),
-  ...['running', 'approval', 'workers', 'question', 'offline'].map((name, index) =>
-    hosted(`session-${name}`, (page) => press(page, new RegExp(WORKS[index].title))),
-  ),
-  desktop('new-session'),
-  desktop('first-start', undefined, { noHarness: true, noSessions: true }),
-  desktop('no-sessions', undefined, { noSessions: true }),
-  desktop('host-error', undefined, { hostFails: true }),
-  desktop('conversation', localSession(SESSION_IDS.repair)),
-  desktop('running', localSession(SESSION_IDS.running)),
-  desktop('approval', localSession(SESSION_IDS.approval)),
-  desktop('workers', localSession(SESSION_IDS.workers)),
-  desktop('question', localSession(SESSION_IDS.question)),
-  desktop('failed', localSession(SESSION_IDS.failed)),
-  desktop('harnesses', advanced('Harnesses')),
-  desktop('tiers', advanced('Tiers')),
-  desktop('models', advanced('Models')),
+  hosted('chat-artifact', chat(CHAT_IDS.artifact)),
+  hosted('chat-preview', chat(CHAT_IDS.artifact), openPreview('Preview')),
+  hosted('chat-source', chat(CHAT_IDS.artifact), openPreview('Source')),
+  ...Object.entries(WORK_IDS).map(([name, id]) => hosted(`session-${name}`, session(id))),
 ]
+
+const DESKTOP: GalleryState[] = [
+  desktop('new-session'),
+  desktop('new-session-models', '#/', openModels),
+  desktop('new-session-folder', '#/', openMenu(/^Folder/)),
+  desktop('first-start', '#/', nothing, { noHarness: true, noSessions: true }),
+  desktop('no-sessions', '#/', nothing, { noSessions: true }),
+  desktop('host-error', '#/', nothing, { hostFails: true }),
+  desktop('sidebar', '#/', showSidebar),
+  desktop('search', '#/', search('')),
+  desktop('sessions', '#/sessions'),
+  desktop('conversation', session(SESSION_IDS.repair)),
+  desktop('running', session(SESSION_IDS.running)),
+  desktop('approval', session(SESSION_IDS.approval)),
+  desktop('workers', session(SESSION_IDS.workers)),
+  desktop('worker', session(SESSION_IDS.workers), openWorker),
+  desktop('question', session(SESSION_IDS.question)),
+  desktop('failed', session(SESSION_IDS.failed)),
+  desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/)),
+  desktop('settings', '#/settings'),
+  desktop('harnesses', '#/settings/harnesses'),
+  desktop('tiers', '#/settings/tiers'),
+  desktop('models', '#/settings/models'),
+]
+
+export const GALLERY_STATES: GalleryState[] = [...HOSTED, ...DESKTOP]

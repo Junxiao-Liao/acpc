@@ -156,7 +156,7 @@ const work = (
   active,
   created_at_ms: ago(age),
   controls: CONTROLS,
-  bridge_capabilities: ['model', 'effort', 'mode', 'files', 'snapshot', 'forms'],
+  bridge_capabilities: ['set_mode', 'file_search', 'snapshot'],
 })
 
 export const WORKS = [
