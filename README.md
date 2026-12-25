@@ -156,7 +156,7 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 |---|---|
 | *(none)* | Read-only: every write, command, and tool request is denied with a structured reason the agent can adapt to |
 | `--allow-write` | Auto-approve edit/write tools whose target paths stay inside the workspace |
-| `--allow-web` | Auto-approve web searches and reading `http` and `https` pages. Requests that name a local, private or `.local`/`.internal` address stay denied; a public name that leads to such an address, or redirects there, is not recognised |
+| `--allow-web` | Auto-approve web searches and reading `http` and `https` pages. Requests that name a local or private address stay denied, also by a name such as `nas.local`, `wiki.corp` or `vault.internal`; a public name that leads to such an address, or redirects there, is not recognised |
 | `--allow-exec <exe[:sub1,sub2]>` | Auto-approve matching shell commands (repeatable). Commands containing shell operators (`&&`, `;`, `\|`, `>`, `<`, `$(...)`, backticks) never match, and neither do commands routed through a shell wrapper such as `sh -c` |
 | `--dangerously-allow-all` | Approve every request without scoping; prints a warning and cannot be saved in configuration |
 

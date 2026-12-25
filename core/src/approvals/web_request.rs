@@ -3,7 +3,17 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use serde_json::{Map, Value};
 use url::{Host, Url};
 
-const PRIVATE_NAME_ENDINGS: [&str; 3] = [".localhost", ".local", ".internal"];
+const PRIVATE_NAME_ENDINGS: [&str; 9] = [
+    ".localhost",
+    ".local",
+    ".internal",
+    ".intranet",
+    ".private",
+    ".corp",
+    ".home",
+    ".lan",
+    ".home.arpa",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum WebRequest {
@@ -15,41 +25,56 @@ pub(super) fn web_request(tool_call: Option<&Map<String, Value>>) -> Option<WebR
     let tool_call = tool_call?;
     let kind = tool_call.get("kind").and_then(Value::as_str)?;
     let input = tool_call.get("rawInput").unwrap_or(&Value::Null);
-    let fetches = kind.eq_ignore_ascii_case("fetch");
-    let searches = kind.eq_ignore_ascii_case("search")
-        && input.get("path").is_none()
-        && input.get("pattern").is_none();
-    if !fetches && !searches {
+    let searches = only_searches_for_words(input);
+    let web =
+        kind.eq_ignore_ascii_case("fetch") || (kind.eq_ignore_ascii_case("search") && searches);
+    if !web || !only_reads(input) {
         return None;
     }
-    let title = tool_call.get("title").unwrap_or(&Value::Null);
     let mut addresses = named_addresses("", input);
-    if addresses.is_empty() {
-        addresses = named_addresses("", title);
+    if addresses.is_empty() && !searches {
+        addresses = named_addresses("", tool_call.get("title").unwrap_or(&Value::Null));
     }
-    if !addresses.is_empty() {
-        let public = addresses.iter().all(|address| is_public(address));
-        return Some(if public {
-            WebRequest::Public
-        } else {
-            WebRequest::NotPublic
-        });
-    }
-    if searches && input.get("query").is_some_and(Value::is_string) {
-        return Some(WebRequest::Public);
-    }
-    fetches.then_some(WebRequest::NotPublic)
+    let public = if addresses.is_empty() {
+        searches
+    } else {
+        addresses.iter().all(|address| is_public(address))
+    };
+    Some(if public {
+        WebRequest::Public
+    } else {
+        WebRequest::NotPublic
+    })
+}
+
+fn only_searches_for_words(input: &Value) -> bool {
+    input.as_object().is_some_and(|input| {
+        input.get("query").is_some_and(Value::is_string)
+            && input.iter().all(|(name, value)| {
+                name == "query"
+                    || name.contains("domain")
+                    || value.is_number()
+                    || value.is_boolean()
+                    || value.is_null()
+            })
+    })
+}
+
+fn only_reads(input: &Value) -> bool {
+    input
+        .get("method")
+        .and_then(Value::as_str)
+        .is_none_or(|method| ["get", "head"].contains(&method.to_ascii_lowercase().as_str()))
 }
 
 fn named_addresses(name: &str, value: &Value) -> Vec<String> {
     match value {
         Value::String(text) => {
-            let found: Vec<String> = addresses_in(text).map(str::to_owned).collect();
             let name = name.to_ascii_lowercase();
-            if found.is_empty() && (name.contains("url") || name.contains("uri")) {
+            if name.contains("url") || name.contains("uri") {
                 vec![text.clone()]
             } else {
-                found
+                addresses_in(text).map(str::to_owned).collect()
             }
         }
         Value::Array(items) => items
@@ -90,11 +115,15 @@ fn is_public(address: &str) -> bool {
 }
 
 fn is_public_name(name: &str) -> bool {
-    let name = name.trim_end_matches('.').to_ascii_lowercase();
-    name.contains('.')
-        && name
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '.' | '_'))
+    let name = name.strip_suffix('.').unwrap_or(name);
+    let complete = name.split('.').all(|label| {
+        !label.is_empty()
+            && label
+                .chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+    });
+    complete
+        && name.contains('.')
         && !PRIVATE_NAME_ENDINGS
             .iter()
             .any(|ending| name.ends_with(ending))

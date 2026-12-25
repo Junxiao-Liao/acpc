@@ -1,6 +1,6 @@
 use super::support::*;
 
-const NOT_PUBLIC: [&str; 14] = [
+const NOT_PUBLIC: [&str; 18] = [
     "http://localhost:8080/admin",
     "http://tower.localhost/",
     "http://127.0.0.1/",
@@ -14,6 +14,10 @@ const NOT_PUBLIC: [&str; 14] = [
     "http://[::ffff:10.0.0.1]/",
     "http://printer.local/",
     "http://vault.internal/",
+    "http://nas.home.arpa/",
+    "http://router.lan/",
+    "http://wiki.corp/",
+    "https://example.com\t.vault.internal/",
     "file:///etc/passwd",
 ];
 
@@ -35,50 +39,88 @@ fn fetch(url: &str) -> Value {
     json!({"title":"Fetch a page","kind":"fetch","rawInput":{"url":url,"prompt":"read it"}})
 }
 
-fn web_requests() -> Vec<Step> {
-    let mut steps = vec![
-        asks("page", fetch(PAGE), true, None),
-        asks(
-            "query",
-            json!({"title":"Search","kind":"search","rawInput":{"query":"tower height"}}),
-            true,
+fn kinds_of_web_requests() -> Vec<Step> {
+    let outside = Some("outside the granted scope");
+    let not_public = Some("public http and https addresses");
+    let requests = [
+        (fetch(PAGE), None),
+        (
+            json!({"title":format!("Fetch {PAGE}"),"kind":"fetch"}),
             None,
         ),
-        asks(
-            "grep",
+        (
+            json!({"title":"Search","kind":"search","rawInput":{"query":"tower height","limit":5}}),
+            None,
+        ),
+        (
+            json!({
+                "name":"WebSearch",
+                "title":"Search \"tower height\"",
+                "kind":"fetch",
+                "rawInput":{"query":"tower height","allowed_domains":["example.com"]},
+            }),
+            None,
+        ),
+        (
             json!({"title":"Search files","kind":"search","rawInput":{"pattern":PAGE,"path":"/etc"}}),
-            false,
-            Some("outside the granted scope"),
+            outside,
         ),
-        asks(
-            "no-address",
-            json!({"title":"Fetch","kind":"fetch","rawInput":{"url":"tower"}}),
-            false,
-            Some("public http and https addresses"),
+        (
+            json!({"title":"Search files","kind":"search","rawInput":{"regex":PAGE,"dir":"/etc"}}),
+            outside,
         ),
-        asks(
-            "hidden",
+        (
+            json!({"title":"Search files","kind":"search","rawInput":{"query":"tower","folder":"/etc"}}),
+            outside,
+        ),
+        (
+            json!({"title":"Send","kind":"fetch","rawInput":{"url":PAGE,"method":"POST","body":"x"}}),
+            outside,
+        ),
+        (fetch("tower"), not_public),
+        (
             json!({"title":"Fetch","kind":"fetch","rawInput":{"url":PAGE,"proxy":"http://10.0.0.1/"}}),
-            false,
-            Some("public http and https addresses"),
+            not_public,
+        ),
+        (
+            json!({"title":"Fetch https://vault.inter...","kind":"fetch"}),
+            not_public,
         ),
     ];
-    steps.extend(NOT_PUBLIC.iter().enumerate().map(|(number, url)| {
-        asks(
-            &format!("private-{number}"),
-            fetch(url),
-            false,
-            Some("public http and https addresses"),
-        )
-    }));
-    steps
+    requests
+        .into_iter()
+        .enumerate()
+        .map(|(number, (request, refused))| {
+            asks(
+                &format!("web-{number}"),
+                request,
+                refused.is_none(),
+                refused,
+            )
+        })
+        .collect()
+}
+
+fn requests_for_private_addresses() -> Vec<Step> {
+    NOT_PUBLIC
+        .iter()
+        .enumerate()
+        .map(|(number, url)| {
+            asks(
+                &format!("private-{number}"),
+                fetch(url),
+                false,
+                Some("public http and https addresses"),
+            )
+        })
+        .collect()
 }
 
 #[tokio::test]
 async fn allow_web_covers_public_pages_and_searches_only() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    let mut steps = web_requests();
+    let mut steps = kinds_of_web_requests();
     steps.extend([
         page_opened("open", PAGE, FACT),
         save(PAGE, FACT),
@@ -103,17 +145,18 @@ async fn allow_web_covers_public_pages_and_searches_only() {
 
 #[tokio::test]
 async fn ordinary_prompts_can_be_allowed_to_read_the_web_too() {
-    let world = AcpcWorld::new();
-    let mut agent = harness(&world, "lead");
-    let mut steps = web_requests();
-    steps.extend([text("done"), finish()]);
-    agent.prompts = vec![script(steps)];
-    world.seed_fake_harness_as("lead", &agent, true);
+    for mut steps in [kinds_of_web_requests(), requests_for_private_addresses()] {
+        let world = AcpcWorld::new();
+        let mut agent = harness(&world, "lead");
+        steps.extend([text("done"), finish()]);
+        agent.prompts = vec![script(steps)];
+        world.seed_fake_harness_as("lead", &agent, true);
 
-    let completed = world.prompt_extra("lead", QUESTION, &["--allow-web"]).await;
+        let completed = world.prompt_extra("lead", QUESTION, &["--allow-web"]).await;
 
-    assert_logs_clean(&[role_paths(&world, "lead").0]);
-    assert!(completed.success(), "{}", completed.stderr);
+        assert_logs_clean(&[role_paths(&world, "lead").0]);
+        assert!(completed.success(), "{}", completed.stderr);
+    }
 }
 
 #[tokio::test]
@@ -135,6 +178,7 @@ async fn research_sessions_use_their_own_tools_but_change_no_files() {
                 true,
                 None,
             ),
+            asks(&format!("{role}-page"), fetch(PAGE), true, None),
         ]
     };
     let mut lead = requests("lead");
