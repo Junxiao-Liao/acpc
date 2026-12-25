@@ -172,7 +172,12 @@ pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid
         BridgeServerMessage::SwitchHarness {
             request_id,
             harness,
-        } => Some((request_id, BridgeAction::SwitchHarness { harness })),
+        } => Some((
+            request_id,
+            BridgeAction::SwitchHarness {
+                harness: harness.trim().to_owned(),
+            },
+        )),
         BridgeServerMessage::SetModel {
             request_id,
             model_id,

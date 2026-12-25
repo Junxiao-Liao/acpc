@@ -19,7 +19,7 @@ fn permission(id: &str, option: &str) -> Step {
     })
 }
 
-fn script(steps: Vec<Step>) -> PromptScript {
+pub fn script(steps: Vec<Step>) -> PromptScript {
     PromptScript {
         expect_text: None,
         ack: None,
@@ -56,7 +56,7 @@ fn scenario(world: &AcpcWorld, prompts: Vec<PromptScript>) -> Scenario {
     scenario
 }
 
-async fn bridged_plain_session(
+pub async fn bridged_plain_session(
     world: &AcpcWorld,
     prompts: Vec<PromptScript>,
 ) -> anyhow::Result<(InteractiveRun, BridgedWork)> {
