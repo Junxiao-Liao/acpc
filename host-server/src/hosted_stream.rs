@@ -11,6 +11,7 @@ use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::{Stream, StreamExt, stream};
 use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::time::timeout;
 
 use crate::ApiError;
 use crate::hosted_auth::{self, HostedAuth, SessionRecord};
@@ -18,6 +19,7 @@ use crate::hosted_auth::{self, HostedAuth, SessionRecord};
 pub(crate) struct StreamAccess {
     auth: HostedAuth,
     record: SessionRecord,
+    session: watch::Receiver<()>,
     _slot: OwnedSemaphorePermit,
 }
 
@@ -32,9 +34,19 @@ impl StreamAccess {
                     crate::strings::HOSTED_STREAM_LIMIT_REACHED,
                 )
             })?;
+        let session = auth
+            .state
+            .lock()
+            .await
+            .watch_session(&record)
+            .ok_or(ApiError(
+                StatusCode::UNAUTHORIZED,
+                crate::strings::UNAUTHORIZED,
+            ))?;
         Ok(Self {
             auth,
             record,
+            session,
             _slot: slot,
         })
     }
@@ -49,6 +61,14 @@ impl StreamAccess {
             .lock()
             .await
             .validate_session(&self.record, jsonwebtoken::get_current_timestamp())
+    }
+
+    pub(crate) async fn ended(&mut self) {
+        let remaining = self
+            .record
+            .expires_at
+            .saturating_sub(jsonwebtoken::get_current_timestamp());
+        let _ = timeout(Duration::from_secs(remaining), self.session.changed()).await;
     }
 }
 
@@ -76,7 +96,7 @@ where
     );
     let stream = stream::unfold(
         state,
-        |(access, mut cursor, mut queue, mut changes, mut closed, mut load, mut load_next)| async move {
+        |(mut access, mut cursor, mut queue, mut changes, mut closed, mut load, mut load_next)| async move {
             loop {
                 if let Some(closed) = &closed
                     && (*closed.borrow() || closed.has_changed().is_err())
@@ -108,7 +128,8 @@ where
                         }
                         load_next = true;
                     }
-                    _ = wait_closed(&mut closed) => return None
+                    _ = wait_closed(&mut closed) => return None,
+                    () = access.ended() => return None,
                 }
             }
         },
@@ -125,7 +146,7 @@ pub(crate) fn subscription_feed(
     let state = (access, subscription, VecDeque::new(), closed);
     let stream = stream::unfold(
         state,
-        |(access, mut subscription, mut queue, mut closed)| async move {
+        |(mut access, mut subscription, mut queue, mut closed)| async move {
             loop {
                 if let Some(closed) = &closed
                     && (*closed.borrow() || closed.has_changed().is_err())
@@ -146,6 +167,7 @@ pub(crate) fn subscription_feed(
                         }
                     }
                     _ = wait_closed(&mut closed) => return None,
+                    () = access.ended() => return None,
                 }
             }
         },

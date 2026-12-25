@@ -6,7 +6,6 @@ use axum::http::HeaderMap;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
-use tokio::time::sleep;
 
 use super::store::CloudCatalog;
 use crate::ApiError;
@@ -22,7 +21,7 @@ pub(super) async fn changes(
     let changes = catalog.watch_catalog(access.owner());
     let feed = stream::unfold(
         (access, changes, true),
-        |(access, mut changes, mut notify)| async move {
+        |(mut access, mut changes, mut notify)| async move {
             loop {
                 if !access.valid().await {
                     return None;
@@ -38,7 +37,7 @@ pub(super) async fn changes(
                         changed.ok()?;
                         notify = true;
                     }
-                    _ = sleep(Duration::from_secs(1)) => {}
+                    () = access.ended() => return None,
                 }
             }
         },
