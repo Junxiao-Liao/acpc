@@ -1,7 +1,5 @@
 use acpc_protocol::orchestration::Tier;
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
@@ -139,76 +137,58 @@ async fn open_target_connection(
     }
 }
 
-async fn start_handoff_session(
+pub async fn start_handoff_session(
     connection: NativeConnection,
     delegation: Option<SessionDelegation>,
     wire_cwd: &str,
     handoff: &str,
     additional_directories: &[String],
 ) -> anyhow::Result<Session> {
-    let capabilities = connection.capabilities();
-    let session = if capabilities.system_prompt {
-        match delegation {
-            Some(delegation) => {
-                connection
-                    .new_session_with_context_and_delegation(
-                        wire_cwd,
-                        Some(handoff),
-                        additional_directories,
-                        delegation,
-                    )
-                    .await?
-            }
-            None => {
-                connection
-                    .new_session_with_context(wire_cwd, Some(handoff), additional_directories)
-                    .await?
-            }
+    let takes_context = connection.capabilities().system_prompt;
+    let context = takes_context.then_some(handoff);
+    let mut session = match delegation {
+        Some(delegation) => {
+            connection
+                .new_session_with_context_and_delegation(
+                    wire_cwd,
+                    context,
+                    additional_directories,
+                    delegation,
+                )
+                .await?
         }
-    } else {
-        let mut session = match delegation {
-            Some(delegation) => {
-                connection
-                    .new_session_with_context_and_delegation(
-                        wire_cwd,
-                        None,
-                        additional_directories,
-                        delegation,
-                    )
-                    .await?
-            }
-            None => {
-                connection
-                    .new_session_with_context(wire_cwd, None, additional_directories)
-                    .await?
-            }
-        };
-        let handoff_prompt = match session
-            .delegation
-            .as_ref()
-            .filter(|delegation| delegation.bootstrap_pending)
-        {
-            Some(delegation) => {
-                crate::orchestration::policy::first_prompt(&delegation.instructions, handoff)?
-            }
-            None => handoff.to_owned(),
-        };
-        let result = {
-            let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> = Box::pin(
-                session.prompt(&handoff_prompt, async |_| -> anyhow::Result<()> { Ok(()) }),
-            );
-            prompt.await
-        };
-        if let Err(error) = result {
-            session.shutdown().await;
-            return Err(error);
+        None => {
+            connection
+                .new_session_with_context(wire_cwd, context, additional_directories)
+                .await?
         }
-        if let Some(delegation) = session.delegation.as_mut() {
-            delegation.bootstrap_pending = false;
-        }
-        session
     };
+    if takes_context {
+        return Ok(session);
+    }
+    if let Err(error) = send_as_first_prompt(&mut session, handoff).await {
+        session.shutdown().await;
+        return Err(error);
+    }
     Ok(session)
+}
+
+async fn send_as_first_prompt(session: &mut Session, handoff: &str) -> anyhow::Result<()> {
+    let awaits_instructions = session
+        .delegation
+        .as_ref()
+        .filter(|delegation| delegation.bootstrap_pending);
+    let prompt = match awaits_instructions {
+        Some(delegation) => {
+            crate::orchestration::policy::first_prompt(&delegation.instructions, handoff)?
+        }
+        None => handoff.to_owned(),
+    };
+    Box::pin(session.prompt(&prompt, async |_| -> anyhow::Result<()> { Ok(()) })).await?;
+    if let Some(delegation) = session.delegation.as_mut() {
+        delegation.bootstrap_pending = false;
+    }
+    Ok(())
 }
 
 async fn apply_target_configuration(

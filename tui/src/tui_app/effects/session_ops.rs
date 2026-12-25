@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
-use acpc_core::local_events::lineage;
+use acpc_core::local_events::lineage::ForkPoint;
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
@@ -164,51 +164,38 @@ pub(crate) fn spawn_resume_session(
 
 pub(crate) fn spawn_fork_session(
     op: LaunchOp,
-    source_session_id: Uuid,
+    source: Uuid,
     up_to_seq: Option<i64>,
     local_cwd: PathBuf,
 ) {
     spawn_launch(op, async move |store, orchestration| {
-        let head = match up_to_seq {
+        let up_to_seq = match up_to_seq {
             Some(seq) => seq,
-            None => store.head(source_session_id).await?,
+            None => store.head(source).await?,
         };
-        let fork_id = lineage::fork_session_events(
-            &store,
-            source_session_id,
-            head,
-            &local_cwd.to_string_lossy(),
-        )
-        .await?;
-        let prefix = lineage::compile_verbatim_prefix(
-            &store,
-            source_session_id,
-            head,
-            lineage::DEFAULT_PREFIX_BUDGET_CHARS,
-        )
-        .await?;
         let registry = store.load_registry().await?;
-        let source_harness = store
-            .latest_binding(source_session_id)
-            .await
-            .map(|binding| binding.harness_id)
-            .ok();
+        let binding = store.latest_binding(source).await?;
         let launched = Box::pin(launch_session::fork_launch(
             LaunchInput {
                 registry: &registry,
                 store: &store,
                 cwd: Some(local_cwd.as_path()),
-                harness_id: source_harness.as_deref(),
+                harness_id: Some(&binding.harness_id),
                 model_id: None,
                 resume: None,
                 forms: true,
                 orchestration: orchestration.as_ref(),
             },
-            fork_id,
-            Some(prefix),
+            ForkPoint {
+                session: source,
+                up_to_seq,
+            },
         ))
         .await?;
-        let notice = t!(app::FORKED_NOTICE, short = short_id(fork_id));
+        let notice = t!(
+            app::FORKED_NOTICE,
+            short = short_id(launched.logical_session_id)
+        );
         Ok((launched, notice.into_owned()))
     });
 }

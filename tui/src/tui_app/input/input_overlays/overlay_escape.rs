@@ -23,6 +23,11 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             }
             UiAction::None
         }
+        Some(Overlay::Tree(mut tree)) if tree.confirming => {
+            tree.confirming = false;
+            state.overlay.overlay = Some(Overlay::Tree(tree));
+            UiAction::None
+        }
         Some(Overlay::Form(mut form)) => {
             handle_form_esc(&mut form);
             state.overlay.overlay = Some(Overlay::Form(form));

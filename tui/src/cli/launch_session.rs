@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use acpc_core::handoff::start_handoff_session;
 use acpc_core::local_events::LocalEventStore;
+use acpc_core::local_events::lineage::{
+    DEFAULT_PREFIX_BUDGET_CHARS, ForkPoint, compile_verbatim_prefix, fork_session_events,
+};
 use acpc_core::orchestration::{SessionDelegation, open_delegated_connection};
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::tier_preferences::resolve_lead_model;
@@ -106,33 +110,32 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
 
 pub(crate) async fn fork_launch(
     input: LaunchInput<'_>,
-    forked_logical_session_id: Uuid,
-    verbatim_prefix: Option<String>,
+    point: ForkPoint,
 ) -> anyhow::Result<LaunchedSession> {
-    let target = NewSessionTarget::claim(&input, forked_logical_session_id).await?;
+    let target = NewSessionTarget::claim(&input, Uuid::new_v4()).await?;
+    let conversation =
+        compile_verbatim_prefix(input.store, point, DEFAULT_PREFIX_BUDGET_CHARS).await?;
     let (connection, delegation) = open_lead_connection(&input, &target).await?;
-    let handoff = verbatim_prefix.filter(|prefix| !prefix.trim().is_empty());
-    let session = match delegation {
-        Some(delegation) => {
-            connection
-                .new_session_with_context_and_delegation(
-                    &target.wire_cwd,
-                    handoff.as_deref(),
-                    &[],
-                    delegation,
-                )
-                .await
-        }
-        None => {
-            connection
-                .new_session_with_context(&target.wire_cwd, handoff.as_deref(), &[])
-                .await
-        }
+    let session = if conversation.trim().is_empty() {
+        select_session(connection, &target.wire_cwd, delegation).await
+    } else {
+        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation, &[]).await
     }?;
     let (session, requested_model) = target
         .preferences(&input)
         .apply_or_shut_down(session)
         .await?;
+    let copied = fork_session_events(
+        input.store,
+        point,
+        target.logical_session_id,
+        &target.wire_cwd,
+    )
+    .await;
+    if let Err(error) = copied {
+        session.shutdown().await;
+        return Err(error);
+    }
     target.bind(&input, session, requested_model).await
 }
 

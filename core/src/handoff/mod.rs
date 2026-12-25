@@ -13,5 +13,5 @@ pub struct HandoffSource<'a> {
     pub is_local: bool,
 }
 
-pub use switch_session::{SwitchContext, prepare_switch};
+pub use switch_session::{SwitchContext, prepare_switch, start_handoff_session};
 pub(crate) use switch_session::{record_switch, stage_switch};

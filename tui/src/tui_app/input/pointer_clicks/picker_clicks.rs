@@ -6,6 +6,7 @@ use crate::tui_app::overlay_state::{
     ModelPickerState, ModelPickerTarget, Overlay, matching_sessions, session_at_row,
 };
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::tree_overlay::choose_turn;
 use crate::tui_app::ui_chrome::HitTarget;
 
 pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool) -> UiAction {
@@ -51,6 +52,17 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
                 query,
             });
             UiAction::None
+        }
+        Some(Overlay::Tree(mut tree)) => {
+            let mut keep_overlay = true;
+            let action = if (tree.selected == idx || is_double) && !tree.confirming {
+                choose_turn(&mut tree, &mut keep_overlay)
+            } else {
+                UiAction::None
+            };
+            tree.selected = idx.min(tree.turns.len().saturating_sub(1));
+            state.overlay.overlay = Some(Overlay::Tree(tree));
+            action
         }
         other => {
             state.overlay.overlay = other;
