@@ -256,8 +256,8 @@ impl<'a> TiersRows<'a> {
 
 fn wrap_name(name: &str, width: usize) -> Vec<String> {
     let width = width.max(8);
-    name.split_inclusive(['/', '-', '_', ' '])
-        .flat_map(|part| wrap_source_plain(part, width))
+    name.split_inclusive(" · ")
+        .flat_map(|part| wrap_long_part(part, width))
         .fold(Vec::new(), |mut rows: Vec<String>, part| {
             match rows.last_mut() {
                 Some(row) if row.width() + part.trim_end().width() <= width => row.push_str(&part),
@@ -267,6 +267,15 @@ fn wrap_name(name: &str, width: usize) -> Vec<String> {
         })
         .into_iter()
         .map(|row| row.trim_end().to_owned())
+        .collect()
+}
+
+fn wrap_long_part(part: &str, width: usize) -> Vec<String> {
+    if part.trim_end().width() <= width {
+        return vec![part.to_owned()];
+    }
+    part.split_inclusive(['/', '-', '_', ' '])
+        .flat_map(|piece| wrap_source_plain(piece, width))
         .collect()
 }
 
