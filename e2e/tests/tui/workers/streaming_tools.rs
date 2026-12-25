@@ -187,7 +187,7 @@ async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details() ->
 
     wait_screen(&pty, "WORKER_TOOL_COMMAND", 8).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "running");
-    acpc_e2e::tui_support::assert_screen(&pty, "WORKER_TOOL_OUTPUT_01");
+    wait_screen(&pty, "WORKER_TOOL_OUTPUT_01", 8).await?;
     acpc_e2e::tui_support::assert_screen_absent(&pty, "WORKER_TOOL_OUTPUT_05");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "lead-final:");
     std::fs::write(&release_tool, "release")?;
