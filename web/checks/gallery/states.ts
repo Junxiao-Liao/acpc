@@ -1,19 +1,41 @@
 import type { Page } from '@playwright/test'
 
 import { openDetails } from '../support/actions'
-import { openWorkerRows } from '../support/workers'
 import { type DesktopState, openDesktopPage } from './desktopPage'
 import { type HostedState, openHostedPage } from './hostedPage'
+import { type LauncherState, openLauncherPage } from './launcherPage'
+import {
+  addOwnCommand,
+  askForRemoteCode,
+  connectToServer,
+  enterEmail,
+  enterWrongCode,
+  harnessesChecked,
+  inTurn,
+  isPhone,
+  nothing,
+  openMenu,
+  openModels,
+  openPreview,
+  openProjectModels,
+  openSteps,
+  openTitleMenu,
+  openWorker,
+  openWorkerMenu,
+  type Prepare,
+  press,
+  refuseRemoteControl,
+  search,
+  showSidebar,
+  threeTiers,
+  typeMessage,
+} from './pageSteps'
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
 import { temporaryConversation } from './samples/conversations'
 import { RESEARCH_SESSION, SESSION_IDS } from './samples/desktop'
 import { type ResearchEnding, reportAddress } from './samples/research'
 
 export type GalleryState = { name: string; open: (page: Page) => Promise<void> }
-
-type Prepare = (page: Page) => Promise<void>
-
-const nothing: Prepare = async () => {}
 
 const hosted = (
   name: string,
@@ -43,106 +65,17 @@ const desktop = (
   },
 })
 
-const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 768
-
-const showSidebar: Prepare = async (page) => {
-  if (isPhone(page)) await page.getByRole('button', { name: 'Open navigation' }).click()
-  await page.getByRole('complementary', { name: 'Sidebar' }).waitFor()
-}
-
-const press =
-  (name: string | RegExp): Prepare =>
-  (page) =>
-    page.getByRole('button', { name }).first().click()
-
-const openMenu =
-  (name: string | RegExp): Prepare =>
-  async (page) => {
-    await press(name)(page)
-    await page.getByRole('menu').waitFor()
-  }
-
-const openModels: Prepare = async (page) => {
-  await press(/^Model/)(page)
-  await page.getByPlaceholder('Search models').waitFor()
-}
-
-const inTurn =
-  (...steps: Prepare[]): Prepare =>
-  async (page) => {
-    for (const step of steps) await step(page)
-  }
-
-const search =
-  (text: string): Prepare =>
-  async (page) => {
-    await page.keyboard.press('Control+k')
-    await page.getByRole('dialog').getByRole('combobox').fill(text)
-  }
-
-const enterEmail: Prepare = async (page) => {
-  await page.getByLabel('Email address').fill('reader@example.test')
-  await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('Verification code').fill('418')
-}
-
-const enterWrongCode: Prepare = async (page) => {
-  await enterEmail(page)
-  await page.getByLabel('Verification code').fill('418207')
-  await page.getByRole('button', { name: 'Continue' }).click()
-  await page.getByRole('alert').waitFor()
-}
-
-const openTitleMenu: Prepare = async (page) => {
-  await page.getByRole('heading', { level: 1 }).getByRole('button').click()
-  await page.getByRole('menu').waitFor()
-}
-
-const openWorker =
-  (name: string): Prepare =>
-  async (page) => {
-    const rows = await openWorkerRows(page)
-    await rows.filter({ hasText: name }).first().getByRole('button').click()
-    await page.getByRole('list', { name: 'Conversation of the worker' }).waitFor()
-  }
-
-const openWorkerMenu: Prepare = async (page) => {
-  await page.getByRole('heading', { name: 'parser', exact: true }).getByRole('button').click()
-  await page.getByRole('menu').waitFor()
-}
-
-const openPreview =
-  (tab: 'Preview' | 'Source'): Prepare =>
-  async (page) => {
-    await press('Preview HTML')(page)
-    await page.getByRole('tab', { name: tab }).click()
-  }
-
-const openSteps: Prepare = async (page) => {
-  const groups = page.getByRole('list', { name: 'Transcript' })
-  await groups.getByRole('button', { name: 'Ran 2 commands, edited 1 file' }).click()
-  await groups.getByRole('button', { name: /^Edited/ }).click()
-  await groups
-    .getByRole('button', { name: /^Ran cargo test/ })
-    .first()
-    .click()
-}
-
-const typeMessage =
-  (text: string): Prepare =>
-  (page) =>
-    page.getByLabel('Message').pressSequentially(text)
-
-const openProjectModels: Prepare = async (page) => {
-  await page.getByRole('combobox', { name: 'Model', exact: true }).click()
-  await page.getByRole('option').first().waitFor()
-}
-
-const refuseRemoteControl: Prepare = async (page) => {
-  await press(/^Remote control/)(page)
-  await page.getByRole('button', { name: 'Connect' }).click()
-  await page.getByText('The server does not accept this token.').waitFor()
-}
+const launcher = (
+  name: string,
+  prepare: Prepare = nothing,
+  state: LauncherState = {},
+): GalleryState => ({
+  name: `launcher${name}`,
+  open: async (page) => {
+    await openLauncherPage(page, state)
+    await prepare(page)
+  },
+})
 
 const chat = (id: string) => `#/chat/${id}`
 const session = (id: string) => `#/session/${id}`
@@ -168,12 +101,13 @@ const HOSTED: GalleryState[] = [
   hosted('projects-empty', '#/projects', nothing, { empty: true }),
   hosted('new-project', '#/projects', press('New project')),
   hosted('project', `#/project/${PROJECTS[0].id}`),
+  hosted('project-file', `#/project/${PROJECTS[0].id}`, press(/\.md$/)),
   hosted('project-models', `#/project/${PROJECTS[0].id}`, openProjectModels),
   hosted('sessions', '#/sessions'),
   hosted('sessions-empty', '#/sessions', nothing, { empty: true }),
   hosted('session-missing', session('99999999-0000-4000-8000-000000000099')),
   hosted('settings', '#/settings'),
-  hosted('settings-notifications', '#/settings/notifications'),
+  hosted('settings-general', '#/settings/general'),
   hosted('settings-account', '#/settings/account'),
   hosted('chat', chat(CHAT_IDS.repair)),
   hosted('chat-menu', chat(CHAT_IDS.repair), openTitleMenu),
@@ -184,11 +118,20 @@ const HOSTED: GalleryState[] = [
   hosted('chat-artifact', chat(CHAT_IDS.artifact)),
   hosted('chat-preview', chat(CHAT_IDS.artifact), openPreview('Preview')),
   hosted('chat-source', chat(CHAT_IDS.artifact), openPreview('Source')),
+  hosted('chat-preview-diagram', chat(CHAT_IDS.artifact), openPreview('Preview', 'Mermaid')),
+  hosted('chat-preview-table', chat(CHAT_IDS.artifact), openPreview('Preview', 'CSV table')),
+  hosted('chat-preview-note', chat(CHAT_IDS.artifact), openPreview('Preview', 'Markdown')),
+  hosted('chat-preview-data', chat(CHAT_IDS.artifact), openPreview('Preview', 'JSON')),
   hosted('changes', session(WORK_IDS.changed), press(/^Changes/)),
   ...Object.entries(WORK_IDS).map(([name, id]) => hosted(`session-${name}`, session(id))),
 ]
 
 const DESKTOP: GalleryState[] = [
+  launcher(''),
+  launcher('-first', nothing, { nothingRecent: true }),
+  launcher('-problem', press('orders'), { fails: true }),
+  launcher('-server', connectToServer, { fails: true }),
+  launcher('-data', openMenu(/^Data/)),
   desktop('new-session'),
   desktop('new-session-models', '#/', openModels),
   desktop('new-session-folder', '#/', openMenu(/^Folder/)),
@@ -221,7 +164,10 @@ const DESKTOP: GalleryState[] = [
   desktop('changes', session(SESSION_IDS.repair), press(/^Changes/)),
   desktop('question', session(SESSION_IDS.question)),
   desktop('failed', session(SESSION_IDS.failed)),
-  desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/)),
+  desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/), {
+    newServer: true,
+  }),
+  desktop('remote-control-code', session(SESSION_IDS.repair), askForRemoteCode),
   desktop('remote-control-refused', session(SESSION_IDS.repair), refuseRemoteControl),
   desktop('remote-control-on', session(SESSION_IDS.repair), press(/^Remote control/), {
     remote: 'on',
@@ -233,9 +179,22 @@ const DESKTOP: GalleryState[] = [
     remote: 'refused',
   }),
   desktop('settings', '#/settings'),
-  desktop('harnesses', '#/settings/harnesses'),
+  desktop('settings-general', '#/settings/general'),
+  desktop('harnesses', '#/settings/harnesses', harnessesChecked),
+  desktop('harnesses-states', '#/settings/harnesses', harnessesChecked, { moreHarnesses: true }),
+  desktop('harness-add', '#/settings/harnesses', press('Add harness')),
+  desktop(
+    'harness-package',
+    '#/settings/harnesses',
+    inTurn(press('Add harness'), press('Add Goose')),
+  ),
+  desktop('harness-command', '#/settings/harnesses', addOwnCommand),
+  desktop('harness-sign-in', '#/settings/harnesses', inTurn(harnessesChecked, press('Sign in'))),
   desktop('tiers', '#/settings/tiers'),
+  desktop('tiers-three', '#/settings/tiers', threeTiers),
   desktop('models', '#/settings/models'),
+  desktop('remote-setting', '#/settings/remote'),
+  desktop('remote-setting-empty', '#/settings/remote', nothing, { newServer: true }),
 ]
 
 const research = (

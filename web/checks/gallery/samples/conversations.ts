@@ -162,13 +162,55 @@ const PAGE_SOURCE = `<!doctype html>
 <tr><td>13 December</td><td>48,226</td></tr><tr><td>14 December</td><td>48,231</td></tr></table>
 </html>`
 
+const DIAGRAM_SOURCE = `flowchart TD
+  start([Nightly run]) --> fetch[Fetch the export]
+  fetch --> check{All rows there?}
+  check -->|yes| write[(Write the table)]
+  check -.->|no| retry[Fetch again]
+  retry --> fetch
+  subgraph Store
+    write
+  end`
+
+const TABLE_SOURCE = `Run,Rows,Seconds
+12 December,"48,210",41
+13 December,"48,226",44
+14 December,"48,231",43`
+
+const NOTES_SOURCE = `# Hand-over
+
+The nightly import runs again. **Nothing is left to repair.**
+
+- The export is fetched twice at most
+- Rows are counted before they are written
+
+| Run | Rows |
+| --- | --- |
+| 14 December | 48,231 |
+
+> Look at the count first when a run fails.
+
+\`\`\`sh
+cargo run -- import --check
+\`\`\``
+
+const fenced = (language: string, source: string) => `~~~${language}\n${source}\n~~~`
+
 export function artifactConversation(sessionId: string): SampleEvent[] {
   return eventLog(sessionId, [
     harnessBound('claude', 'claude-opus-5'),
     asked('turn-1', 'Make a small page with the rows per run.'),
     answered(
       'message-1',
-      `Here is the page.\n\n\`\`\`html\n${PAGE_SOURCE}\n\`\`\`\n\nIt has no script and loads nothing from outside.`,
+      [
+        `Here is the page.`,
+        fenced('html', PAGE_SOURCE),
+        'It has no script and loads nothing from outside.',
+        fenced('mermaid', DIAGRAM_SOURCE),
+        fenced('csv', TABLE_SOURCE),
+        fenced('markdown', NOTES_SOURCE),
+        fenced('json', '{"run":"14 December","rows":48231,"steps":["fetch","write"]}'),
+      ].join('\n\n'),
     ),
     finished('turn-1'),
   ])

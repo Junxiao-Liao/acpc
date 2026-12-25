@@ -17,7 +17,8 @@ import {
 import {
   HARNESSES,
   LOCAL_CONTROLS,
-  PROFILES,
+  MORE_HARNESSES,
+  PROBES,
   REGISTRY,
   RESEARCH_SESSION,
   researchSession,
@@ -36,10 +37,12 @@ type Card = { decision_id: string }
 
 export type DesktopState = {
   noHarness?: boolean
+  moreHarnesses?: boolean
   noSessions?: boolean
   hostFails?: boolean
   research?: ResearchEnding
   remote?: 'on' | 'reconnecting' | 'refused'
+  newServer?: boolean
 }
 
 export const REMOTE_ADDRESS = 'https://acpc.example.com'
@@ -92,6 +95,11 @@ const ATTENTION = [
 const researchEvents = ({ research }: DesktopState) =>
   research === undefined ? [] : researchConversation(RESEARCH_SESSION, research)
 
+function shownHarnesses({ noHarness, moreHarnesses }: DesktopState) {
+  if (noHarness === true) return []
+  return moreHarnesses === true ? MORE_HARNESSES : HARNESSES
+}
+
 function samples(state: DesktopState) {
   const research = researchEvents(state)
   const loaded = STILL_RUNNING.includes(state.research) ? BEFORE_RESEARCH : research.length
@@ -102,13 +110,16 @@ function samples(state: DesktopState) {
     conversations: { ...CONVERSATIONS, [RESEARCH_SESSION]: research.slice(0, loaded) },
     decisions: openDecisions({ ...CONVERSATIONS, [RESEARCH_SESSION]: research }),
     remote: state.remote === undefined ? null : { state: state.remote, address: REMOTE_ADDRESS },
-    account: { address: REMOTE_ADDRESS, hasToken: true },
+    account:
+      state.newServer === true
+        ? null
+        : { address: REMOTE_ADDRESS, email: 'reader@example.test', hasToken: false },
+    probes: PROBES,
     lists: {
-      harnesses: state.noHarness === true ? [] : HARNESSES,
+      harnesses: shownHarnesses(state),
       registryCatalog: REGISTRY,
       settings: SETTINGS,
       tierSetup: { setup: TIER_SETUP, revision: 'first' },
-      profiles: PROFILES,
       sessions: state.noSessions === true ? [] : shown,
       attention: state.noSessions === true ? [] : ATTENTION,
       controls: LOCAL_CONTROLS,
@@ -146,13 +157,33 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
         return () => {}
       },
       bridgeStatus: () => Promise.resolve(sample.remote),
-      bridgeAccount: () => Promise.resolve(sample.account),
-      bridgeConnect: () =>
-        Promise.resolve({ ok: false, error: 'The server does not accept this token.' }),
+      remoteAccount: () => Promise.resolve(sample.account),
+      sendRemoteCode: () => Promise.resolve({ ok: true, error: null }),
+      signInRemote: () =>
+        Promise.resolve({ ok: false, error: 'This code is wrong or has expired.' }),
+      signOutRemote: () => Promise.resolve(true),
+      bridgeConnect: () => Promise.resolve({ ok: true, error: null }),
+      hasOwnMenu: () => false,
+      watchCommands: () => () => {},
       watchBridge: () => () => {},
       notify: () => Promise.resolve(true),
+      probeHarness: ({ command }: { command: string }) => reply(sample.probes[command]),
+      saveHarness: () => reply(null),
+      saveSettings: () => reply(null),
+      saveTierSetup: (setup: unknown) => reply({ setup, revision: 'next' }),
+      startLogin: () =>
+        reply({
+          attempt_id: 'one',
+          status: {
+            state: 'awaiting_user',
+            url: 'https://example.test/device',
+            code: 'KFPX-72LD',
+            message: 'Enter the code on the sign-in page.',
+          },
+        }),
+      pollLogin: () => new Promise(() => {}),
       workspaceFolder: () => Promise.resolve('/home/reader/import'),
-      openOtherFolder: () => Promise.resolve(true),
+      openOtherFolder: () => Promise.resolve(),
     }
     Object.assign(window, {
       acpcLocal: new Proxy(known, {

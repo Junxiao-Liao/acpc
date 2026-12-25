@@ -74,10 +74,27 @@ const harness = (id: string, command: string, models: unknown[], consumer: boole
   login: consumer ? { command, args: ['login'] } : null,
   consumer_subscription: consumer,
   default_model: null,
+  installed: true,
   models,
   effort_options: LEVELS,
   model_effort_options: {},
 })
+
+const answers = (models: number, signIn = false) => ({
+  ok: true,
+  protocol_version: 'v1',
+  agent_name: null,
+  agent_version: null,
+  summary: `${models} models`,
+  sign_in_required: signIn,
+})
+
+export const PROBES: Record<string, unknown> = {
+  'codex-acp': answers(4),
+  'claude-code-acp': answers(3),
+  gemini: answers(1, true),
+  'qwen-code': { ok: false, error: 'The process ended before it answered: node 20 is too old' },
+}
 
 export const HARNESSES = [
   harness('codex', 'codex-acp', MODELS, true),
@@ -91,7 +108,17 @@ export const HARNESSES = [
     ],
     true,
   ),
-  harness('gemini', 'gemini', [{ id: 'gemini-4-pro', name: 'Gemini 4 Pro' }], false),
+  {
+    ...harness('gemini', 'gemini', [{ id: 'gemini-4-pro', name: 'Gemini 4 Pro' }], false),
+    args: ['--experimental-acp'],
+    login: { command: 'gemini', args: ['login'] },
+  },
+]
+
+export const MORE_HARNESSES = [
+  ...HARNESSES,
+  harness('qwen-code', 'qwen-code', [], false),
+  { ...harness('goose', 'goose', [], false), args: ['acp'], installed: false },
 ]
 
 const agent = (id: string, name: string, description: string, installed: boolean) => ({
@@ -117,6 +144,7 @@ export const REGISTRY = {
   synced_at_ms: SAMPLE_NOW - 3 * HOUR,
   agents: [
     agent('opencode', 'OpenCode', 'Open source coding agent for the terminal', true),
+    agent('codex', 'Codex', 'Coding agent of OpenAI', true),
     agent('goose', 'Goose', 'Extensible agent that runs on your computer', false),
     agent('qwen-code', 'Qwen Code', 'Coding agent for Qwen models', false),
   ],
@@ -150,21 +178,10 @@ export const TIER_SETUP = {
 export const SETTINGS = {
   ...TIER_SETUP,
   theme: 'auto',
-  approval_mode: 'ask',
+  approval_mode: 'manual',
   handoff: null,
   additional_directories: [],
   storage: {},
 }
-
-export const PROFILES = [
-  {
-    name: 'Careful',
-    tier_mode: 'three_tier',
-    lead_harness: 'claude',
-    lead_model: 'claude-opus-5',
-    middle_candidates: TIER_SETUP.middle_candidates,
-    worker_candidates: TIER_SETUP.worker_candidates,
-  },
-]
 
 export const LOCAL_CONTROLS = CONTROLS
