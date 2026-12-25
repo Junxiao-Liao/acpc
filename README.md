@@ -141,7 +141,7 @@ Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` swi
 
 Every finding is saved with its page and a quotation, and `acpc` itself writes the citation numbers and the list of sources from these passages. It does not yet check whether a passage supports the statement that cites it, and the report says so.
 
-| | Workers at once | Workers in total | Passages | No new workers after | Ends after |
+| | Workers at once | Workers in total | Passages | Workers stop after | Run ends after |
 |---|---|---|---|---|---|
 | default | 3 | 8 | 60 | 12 min | 20 min |
 | `--deep` | 6 | 24 | 120 | 40 min | 60 min |
