@@ -4,7 +4,7 @@ use super::hosted_bridge_push_and_projects::snapshot_at_head;
 use super::support::*;
 
 const FINISHED_WORKERS: usize = 320;
-const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
+pub const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
 const STATE_LIMIT: usize = 256;
 
 fn worker_update(worker: &str, update: &Value) -> Value {
@@ -23,7 +23,7 @@ fn worker_state(worker: &str, state: &Value) -> Value {
     )
 }
 
-fn finished_worker(index: usize) -> [Value; 4] {
+pub fn finished_worker(index: usize) -> [Value; 4] {
     let worker = format!("worker-{index}");
     [
         worker_state(&worker, &json!({"state":"running"})),
@@ -39,7 +39,7 @@ fn finished_worker(index: usize) -> [Value; 4] {
     ]
 }
 
-fn workers_in(snapshot: &Value, kind: &str) -> Vec<String> {
+pub fn workers_in(snapshot: &Value, kind: &str) -> Vec<String> {
     snapshot["state"]
         .as_array()
         .into_iter()

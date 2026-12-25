@@ -5,10 +5,12 @@ use acpc_protocol::orchestration::{
     ResearchPassage, ResearchQuestion, ResearchStep, ResearchUpdate,
 };
 
+use super::bridge_long_history::{EVENTS_KEPT_BY_THE_HOST, finished_worker, workers_in};
 use super::hosted_bridge_push_and_projects::{snapshot_at_head, spawn_post, work_event};
 use super::support::*;
 
-const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
+const WORKERS_OF_A_DEEP_RUN: usize = 24;
+const PASSAGES_OF_A_CONTINUED_DEEP_RUN: usize = 240;
 
 async fn sent_to_client(
     host: &HostedHost,
@@ -190,5 +192,57 @@ async fn a_long_research_keeps_its_plan_and_passages_until_it_ends() -> anyhow::
     let head = send(window).await?;
     let snapshot = snapshot_at_head(&host, &token, id, head).await?;
     assert_eq!(snapshot["state"], json!([]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn many_passages_do_not_push_finished_workers_out() -> anyhow::Result<()> {
+    let root = TempDir::new()?;
+    let (host, token) = HostedHost::start_and_login(root.path()).await?;
+    let (bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
+    let turn_id = Uuid::new_v4();
+    let submitted = json!({
+        "kind":"prompt_submitted",
+        "turn_id":turn_id,
+        "text":QUESTION,
+        "research":{"depth":"deep"},
+    });
+    let update = |part: ResearchPart| {
+        json!({
+            "kind":"orchestration_update",
+            "session_id":id,
+            "update":ResearchUpdate { turn_id, part }.to_update(),
+        })
+    };
+    let passages = (1..=PASSAGES_OF_A_CONTINUED_DEEP_RUN)
+        .map(|number| update(passage(&format!("p{number}"), "The tower")));
+    let window = update(ResearchPart::Activity {
+        id: "a1".into(),
+        kind: ResearchActivityKind::Page,
+        text: PAGE.into(),
+        worker: None,
+    });
+    let events: Vec<Value> = std::iter::once(submitted)
+        .chain((0..WORKERS_OF_A_DEEP_RUN).flat_map(finished_worker))
+        .chain(passages)
+        .chain(std::iter::repeat_n(window, EVENTS_KEPT_BY_THE_HOST))
+        .collect();
+    let head = i64::try_from(events.len())?;
+    for (seq, mut event) in (1..).zip(events) {
+        event["logical_session_id"] = json!(id);
+        event["seq"] = json!(seq);
+        bridge
+            .send_json(&json!({"type":"event","event":event}))
+            .await?;
+    }
+
+    let snapshot = snapshot_at_head(&host, &token, id, head).await?;
+    let kept = updates_in_state(&snapshot)
+        .iter()
+        .filter(|update| update["part"] == "passage")
+        .count();
+    assert_eq!(kept, PASSAGES_OF_A_CONTINUED_DEEP_RUN);
+    let workers = workers_in(&snapshot, "subagent_update");
+    assert_eq!(workers.len(), WORKERS_OF_A_DEEP_RUN, "{workers:?}");
     Ok(())
 }

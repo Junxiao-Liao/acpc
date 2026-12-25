@@ -120,8 +120,16 @@ impl SparseState {
         self.events.values().cloned().collect()
     }
 
+    fn is_over_limit(&self) -> bool {
+        let without_research = || {
+            let events = self.events.values();
+            events.filter(|event| research_key(event).is_none()).count()
+        };
+        self.events.len() > MAX_SPARSE_STATE && without_research() > MAX_SPARSE_STATE
+    }
+
     fn compact_terminal_subagents(&mut self) {
-        if self.events.len() <= MAX_SPARSE_STATE {
+        if !self.is_over_limit() {
             return;
         }
         let finished = self
@@ -132,7 +140,7 @@ impl SparseState {
             .collect::<Vec<_>>();
         let excess = finished.len().saturating_sub(MAX_TERMINAL_SUBAGENTS);
         for (index, (seq, worker)) in finished.into_iter().enumerate() {
-            if index >= excess && self.events.len() <= MAX_SPARSE_STATE {
+            if index >= excess && !self.is_over_limit() {
                 break;
             }
             self.events.remove(&seq);
