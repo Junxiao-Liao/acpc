@@ -5,6 +5,7 @@
     reason = "a panic is how an E2E scenario reports a failed expectation"
 )]
 
+pub mod approval_content;
 pub mod approvals_and_posture;
 pub mod db_concurrency;
 pub mod db_migrations;

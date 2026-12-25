@@ -172,7 +172,7 @@ pub(super) fn is_delegation_mcp_tool_call(tool_call: &Value, params: &Value) -> 
     false
 }
 
-pub(super) fn mcp_prefixed_parts(name: &str) -> Option<(String, String)> {
+pub(crate) fn mcp_prefixed_parts(name: &str) -> Option<(String, String)> {
     let stripped = name.strip_prefix("mcp__")?;
     let (server, tool) = stripped.split_once("__")?;
     if server.is_empty() || tool.is_empty() {

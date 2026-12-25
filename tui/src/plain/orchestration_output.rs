@@ -247,7 +247,7 @@ pub(crate) fn spawn_posture_supervisor(
     let broker = broker.clone();
     let mut events = broker.subscribe();
     tokio::spawn(async move {
-        let mut titles = std::collections::HashMap::new();
+        let mut subjects = std::collections::HashMap::new();
         let mut denials = 0usize;
         loop {
             let event = match events.recv().await {
@@ -257,17 +257,18 @@ pub(crate) fn spawn_posture_supervisor(
             };
             match event.event {
                 Event::PermissionRequested { card } => {
-                    titles.insert(card.decision_id, card.title);
+                    subjects.insert(card.decision_id, card.summary());
                 }
                 Event::PermissionResolved {
                     decision_id,
                     decision,
+                    ..
                 } => {
                     if decision != acpc_protocol::approvals::PermissionDecision::Deny {
                         continue;
                     }
                     denials += 1;
-                    let title = titles.remove(&decision_id).unwrap_or_else(|| {
+                    let title = subjects.remove(&decision_id).unwrap_or_else(|| {
                         t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned()
                     });
                     write_stderr_line(t!(cli::POSTURE_DENIED_LINE, title = title));

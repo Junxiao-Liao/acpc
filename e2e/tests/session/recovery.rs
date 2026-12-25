@@ -203,6 +203,8 @@ fn dangling_events(
                 can_deny: true,
                 can_always_this_session: true,
                 origin: None,
+                content: Vec::new(),
+                always_applies_to: None,
             },
         },
         Event::ElicitationRequested {

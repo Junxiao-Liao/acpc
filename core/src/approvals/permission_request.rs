@@ -4,6 +4,7 @@ use rust_i18n::t;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::approval_content::{always_applies_to, approval_content, approval_title};
 use super::strings::PERMISSION_REQUESTED;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -160,6 +161,7 @@ fn request_subject(
 struct ParsedOptions {
     allow_once: Option<String>,
     allow_always: Option<String>,
+    allow_always_name: Option<String>,
     reject_once: Option<String>,
 }
 
@@ -170,7 +172,8 @@ fn parse_options(params: &Value) -> Option<ParsedOptions> {
     }
     let mut ids = Vec::new();
     let mut allow_once = None;
-    let mut allow_fallback = None;
+    let mut allow_always = None;
+    let mut allow_always_name = None;
     let mut reject_once = None;
     let mut reject_fallback = None;
     for option in options {
@@ -185,7 +188,13 @@ fn parse_options(params: &Value) -> Option<ParsedOptions> {
         ids.push(id);
         match option.get("kind").and_then(Value::as_str).unwrap_or("") {
             "allow_once" if allow_once.is_none() => allow_once = Some(id.to_owned()),
-            "allow_always" if allow_fallback.is_none() => allow_fallback = Some(id.to_owned()),
+            "allow_always" if allow_always.is_none() => {
+                allow_always = Some(id.to_owned());
+                allow_always_name = option
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(ToOwned::to_owned);
+            }
             "reject_once" if reject_once.is_none() => reject_once = Some(id.to_owned()),
             "reject_always" if reject_fallback.is_none() => reject_fallback = Some(id.to_owned()),
             _ => {}
@@ -193,7 +202,8 @@ fn parse_options(params: &Value) -> Option<ParsedOptions> {
     }
     Some(ParsedOptions {
         allow_once,
-        allow_always: allow_fallback,
+        allow_always,
+        allow_always_name,
         reject_once: reject_once.or(reject_fallback),
     })
 }
@@ -204,24 +214,20 @@ pub(super) fn parse_request(
     version: Version,
 ) -> Option<PermissionRequest> {
     let (tool_call, raw_title) = request_subject(params, version);
-    let title: String = raw_title
-        .unwrap_or_default()
-        .chars()
-        .filter(|character| !character.is_control())
-        .take(200)
-        .collect();
-    let title = if title.trim().is_empty() {
-        t!(PERMISSION_REQUESTED).to_string()
-    } else {
-        title
-    };
-    let parsed_options = parse_options(params)?;
-    let allow_once = parsed_options.allow_once;
-    let allow_always = parsed_options.allow_always;
-    let reject_once = parsed_options.reject_once;
+    let raw_title = raw_title.unwrap_or_default();
+    let title = Some(approval_title(raw_title))
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| t!(PERMISSION_REQUESTED).to_string());
+    let ParsedOptions {
+        allow_once,
+        allow_always,
+        allow_always_name,
+        reject_once,
+    } = parse_options(params)?;
     let grant_key = grant_key_for(tool_call, params, version);
     let workspace_edit = is_workspace_edit(tool_call);
     let tool_call_value = tool_call.map(|map| Value::Object(map.clone()));
+    let content = approval_content(params, tool_call_value.as_ref(), version, raw_title);
     let write_paths = if workspace_edit {
         crate::approvals::posture::write_path_strings(tool_call_value.as_ref())
     } else {
@@ -237,6 +243,11 @@ pub(super) fn parse_request(
             can_deny: reject_once.is_some(),
             can_always_this_session: approvable && grant_key.is_some(),
             origin: None,
+            content,
+            always_applies_to: grant_key
+                .as_ref()
+                .filter(|_| approvable)
+                .map(|grant| always_applies_to(grant, allow_always_name.as_deref())),
         },
         allow_once,
         allow_always,
