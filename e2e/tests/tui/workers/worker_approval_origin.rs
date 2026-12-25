@@ -1,8 +1,10 @@
 use super::support::*;
 
 async fn look_at_the_worker_without_answering(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    acpc_e2e::tui_support::assert_screen(pty, "[Esc] Cancel");
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
+    acpc_e2e::tui_support::assert_screen_absent(pty, "[Esc] Cancel");
     pty.write(ENTER)?;
     wait_screen(pty, "running · approval required", 5).await?;
     pty.write(ESC)?;

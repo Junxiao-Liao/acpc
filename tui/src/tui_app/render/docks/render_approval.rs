@@ -117,7 +117,11 @@ pub(crate) fn render_approval_card(
         } else {
             text_muted_style()
         };
-        let text = format!(" [{key}] {label} ");
+        let text = if selected.is_none() && *key == "Esc" {
+            format!(" {label} ")
+        } else {
+            format!(" [{key}] {label} ")
+        };
         let w = text.width() as u16;
         hit_map.push_target(Rect::new(col, btn_y, w, 1), HitTarget::ApprovalChoice(idx));
         button_spans.push(Span::styled(text, style));
