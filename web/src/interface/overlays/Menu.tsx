@@ -86,7 +86,7 @@ export function MenuItem({
   leading,
   danger = false,
   disabled = false,
-  current = false,
+  current,
   detail,
   hint,
   onSelect,
@@ -118,9 +118,9 @@ export function MenuItem({
       {icon !== undefined && <Icon icon={icon} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {detail !== undefined && <span className="text-meta text-text-tertiary">{detail}</span>}
-      {current && (
-        <span className="text-accent">
-          <Icon icon={Check} />
+      {current !== undefined && (
+        <span className="grid size-4 shrink-0 place-items-center text-accent">
+          {current && <Icon icon={Check} />}
         </span>
       )}
     </BaseMenu.Item>
