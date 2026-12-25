@@ -422,7 +422,7 @@ impl AppEventLoop {
             attempt.cancel();
         }
         if let Some(bridge) = self.bridge {
-            bridge.cancel.cancel();
+            bridge.close().await;
         }
         if let Some(live) = self.active {
             let _ = tokio::time::timeout(SESSION_SHUTDOWN_LIMIT, live.shutdown()).await;

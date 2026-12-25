@@ -104,6 +104,27 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
 }
 
 #[tokio::test]
+async fn quitting_takes_the_session_off_the_host() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--bridge-host",
+            &host.origin,
+            "--bridge-token",
+            "quit-token",
+        ],
+    )?;
+    let work = host.register_work().await?;
+    let (exited, unregistered) = tokio::join!(exit_tui(&pty), work.wait_unregistered());
+    exited?;
+    unregistered?;
+    ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
     let world = seeded_world();
     let host = FakeBridgeHost::bind().await?;
