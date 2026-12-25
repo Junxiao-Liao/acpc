@@ -72,6 +72,7 @@ impl RemoteWorks {
             ));
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
+        let created_at_ms = now_ms();
         let summary = RemoteWorkSummary {
             id,
             title: sanitize_title(&title, &t!(FALLBACK_HOSTED_WORK_TITLE)),
@@ -79,7 +80,8 @@ impl RemoteWorks {
             cwd: "/workspace".to_owned(),
             origin: RemoteWorkOrigin::Hosted,
             active: true,
-            created_at_ms: now_ms(),
+            created_at_ms,
+            last_activity_ms: created_at_ms,
             controls,
             bridge_capabilities: vec!["set_mode".to_owned()],
         };
@@ -171,6 +173,7 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
                     {
                         let mut works = works.works.lock().await;
                         if let Some(entry) = works.get_mut(&id) {
+                            entry.summary.last_activity_ms = now_ms();
                             for event in batch.iter() {
                                 controls_changed |= apply_summary_control_event(
                                     &mut entry.summary,

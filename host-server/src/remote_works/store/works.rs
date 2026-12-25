@@ -19,7 +19,7 @@ impl RemoteWorks {
             .filter(|entry| entry.owner == owner)
             .map(|entry| entry.summary.clone())
             .collect();
-        items.sort_by_key(|item| std::cmp::Reverse(item.created_at_ms));
+        items.sort_by_key(|item| std::cmp::Reverse((item.last_activity_ms, item.created_at_ms)));
         items
     }
 

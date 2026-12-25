@@ -27,6 +27,8 @@ pub struct RemoteWorkSummary {
     pub active: bool,
     pub created_at_ms: i64,
     #[serde(default)]
+    pub last_activity_ms: i64,
+    #[serde(default)]
     pub controls: SessionControls,
     #[serde(default)]
     pub bridge_capabilities: Vec<String>,

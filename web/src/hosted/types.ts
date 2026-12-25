@@ -58,6 +58,7 @@ export type RemoteWorkSummary = {
   origin: 'local' | 'hosted'
   active: boolean
   created_at_ms: number
+  last_activity_ms?: number
   controls?: SessionControls
   bridge_capabilities?: string[]
   expires_at_ms?: number

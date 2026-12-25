@@ -44,12 +44,14 @@ impl RemoteWorks {
         let mut works = self.inner.works.lock().await;
         let mut history = BridgeHistory::default();
         let mut created_at_ms = now_ms();
+        let mut last_activity_ms = created_at_ms;
         if let Some(existing) = works.get(&id) {
             if existing.owner != owner {
                 return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
             }
             let reclaimed = reclaim_bridge_history(existing).await?;
             created_at_ms = reclaimed.0;
+            last_activity_ms = existing.summary.last_activity_ms;
             history = reclaimed.1;
         }
         let owner_count = works.values().filter(|entry| entry.owner == owner).count();
@@ -82,6 +84,7 @@ impl RemoteWorks {
             origin: RemoteWorkOrigin::Local,
             active: true,
             created_at_ms,
+            last_activity_ms,
             controls,
             bridge_capabilities: capabilities,
         };
@@ -128,6 +131,7 @@ impl RemoteWorks {
                 .lock()
                 .await
                 .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
+            entry.summary.last_activity_ms = now_ms();
             apply_summary_control_event(&mut entry.summary, id, &event);
             entry.changes.clone()
         };

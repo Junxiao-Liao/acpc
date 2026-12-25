@@ -15,6 +15,7 @@ export type Summary = {
   id: string
   cwd: string
   created_at_ms: number
+  last_activity_ms?: number
   active?: boolean
   title?: string
   harness?: string
