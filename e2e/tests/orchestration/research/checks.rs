@@ -222,8 +222,8 @@ async fn an_answer_from_memory_is_not_a_report() {
     );
     for (answer, shown) in [
         (
-            "My web tools are missing.",
-            "Error: My web tools are missing.",
+            "My \u{1b}[31mweb tools are missing.",
+            "Error: My [31mweb tools are missing.",
         ),
         (long.as_str(), "Error: No web page was read."),
     ] {

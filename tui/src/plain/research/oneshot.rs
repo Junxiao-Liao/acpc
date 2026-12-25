@@ -137,6 +137,7 @@ fn show_result(end: ResearchEnd, posture: &HeadlessPosture) -> anyhow::Result<()
         | ResearchEndReason::NoWebAccess
         | ResearchEndReason::Failed => end.message.unwrap_or_default(),
     };
+    let reason = visible_text(&reason);
     anyhow::bail!(reason)
 }
 
