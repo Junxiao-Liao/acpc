@@ -1,4 +1,62 @@
 import { expect, test } from '@playwright/test'
+import { pendingPermissions } from '../src/hosted/auth/permissions'
+
+function requestedCard(decisionId: string, card: Record<string, unknown>) {
+  return {
+    logical_session_id: 'session',
+    seq: 1,
+    kind: 'permission_requested',
+    card: {
+      decision_id: decisionId,
+      title: 'Run it',
+      can_approve: true,
+      can_deny: true,
+      can_always_this_session: true,
+      ...card,
+    },
+  }
+}
+
+test('an approval keeps what the tool call will do', () => {
+  const [detailed, older] = pendingPermissions([
+    requestedCard('detailed', {
+      content: [
+        { type: 'command', command: { text: 'rm -rf build', omitted_characters: 12 }, cwd: '/srv' },
+        { type: 'change', path: 'notes.txt', diff: { text: '-old\n+new' } },
+        { type: 'arguments', tool: 'tracker · create', arguments: { text: 'title: Broken' } },
+        { type: 'path', action: 'delete', path: 'a.txt' },
+        { type: 'from_a_newer_version' },
+        { type: 'more', items: 3 },
+      ],
+      always_applies_to: 'rm …',
+    }),
+    requestedCard('older', {}),
+  ])
+  expect(detailed.content).toEqual([
+    { type: 'command', command: { text: 'rm -rf build', omittedCharacters: 12 }, cwd: '/srv' },
+    { type: 'change', path: 'notes.txt', diff: { text: '-old\n+new', omittedCharacters: 0 } },
+    {
+      type: 'arguments',
+      tool: 'tracker · create',
+      arguments: { text: 'title: Broken', omittedCharacters: 0 },
+    },
+    { type: 'path', action: 'delete', path: 'a.txt' },
+    { type: 'more', items: 1 },
+    { type: 'more', items: 3 },
+  ])
+  expect(detailed.alwaysAppliesTo).toBe('rm …')
+  expect(older.content).toEqual([])
+})
+
+test('a withdrawn approval is no longer pending', () => {
+  const withdrawn = {
+    logical_session_id: 'session',
+    seq: 2,
+    kind: 'permission_withdrawn',
+    decision_id: 'moved-to-a-reviewer',
+  }
+  expect(pendingPermissions([requestedCard('moved-to-a-reviewer', {}), withdrawn])).toEqual([])
+})
 
 test('secret chat approvals post decisions and dismiss across tabs', async ({ page }) => {
   const context = page.context()

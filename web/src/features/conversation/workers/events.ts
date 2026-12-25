@@ -1,3 +1,4 @@
+import { closesPermission } from '../../../hosted/auth/permissions'
 import { record } from '../../../hosted/projection/activityProjection'
 import { STRINGS } from '../../../strings'
 import type { SessionEvent } from '../types'
@@ -99,7 +100,7 @@ function applyPermissionEvent(
   event: SessionEvent,
   dirty?: Set<string>,
 ) {
-  if (event.kind === 'permission_resolved') {
+  if (closesPermission(event)) {
     resolveWorkerPermission(workers, event.decision_id, dirty)
     return
   }
