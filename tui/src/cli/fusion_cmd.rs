@@ -165,6 +165,9 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         })
         .await?;
     write_stdout_line(t!(cli::FUSION_SAVED, mode = settings.tier_mode.label()))?;
+    if settings.tier_mode != TierMode::Solo && !settings.allow_automated_workers {
+        write_stdout_line(t!(cli::FUSION_WORKERS_STAY_OFF))?;
+    }
     Ok(())
 }
 

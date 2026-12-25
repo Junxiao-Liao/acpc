@@ -57,6 +57,8 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
     )
     .await;
     assert!(saved.success(), "{}", saved.stderr);
+    let works_alone = "works alone until you add --allow-automated-workers true";
+    assert!(saved.stdout.contains(works_alone), "{}", saved.stdout);
 
     let settings = db::open_store(&world.data_dir)
         .await?
@@ -100,10 +102,13 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
             "harness=worker,max=none",
             "--limit",
             "harness=other,max=2",
+            "--allow-automated-workers",
+            "true",
         ],
     )
     .await;
     assert!(changed.success(), "{}", changed.stderr);
+    assert!(!changed.stdout.contains(works_alone), "{}", changed.stdout);
     let settings = db::open_store(&world.data_dir)
         .await?
         .load_settings()

@@ -162,6 +162,7 @@ Examples:
 "cli.tier.number_expected" = "%{field} must be a number"
 "cli.fusion.invalid_mode" = "invalid mode '%{mode}'; use solo, 2-tier, or 3-tier"
 "cli.fusion.saved" = "Saved Fusion settings (%{mode})."
+"cli.fusion.workers_stay_off" = "The lead works alone until you add --allow-automated-workers true."
 
 "cli.config.summarize_with_required" = "--summarize-with is required unless --clear is set"
 "cli.config.handoff_updated" = "Updated handoff configuration."

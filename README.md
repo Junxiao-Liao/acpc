@@ -79,7 +79,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | Command | Description |
 |---|---|
 | `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client persists the default lead and hands off a live session |
-| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Configure topology, delegation, per-tier harness/model/effort assignments, and harness defaults with single-axis vertical navigation; valid edits persist and apply together automatically on exit, and effort can be stepped without pinning an explicit model |
+| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | Open the session picker and resume a previous session |
 | `/new` (`/clear`) | Start a new session |
@@ -96,7 +96,7 @@ The `/` menu in the TUI, Web, and Desktop composers merges built-in commands wit
 
 In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
 
-The workers pane is visible in multi-tier orchestration and hidden in solo mode. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer.
+The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer.
 
 ## CLI commands
 
@@ -104,18 +104,35 @@ The workers pane is visible in multi-tier orchestration and hidden in solo mode.
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
-| `acpc --worker <id> [--middle <id>]` | Run with 2-tier or 3-tier orchestration (`--allow-automated-workers`, `--delegation-policy`) |
+| `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc --list-native` | List native harness sessions as JSONL |
 | `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
-| `acpc fusion <show\|set>` | Inspect or configure saved 1/2/3-tier orchestration defaults, including `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
+| `acpc fusion <show\|set>` | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List recent local sessions |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
 Install, update, and uninstall operations render concise stage and byte-progress status bars in interactive non-TUI terminals while remaining machine-readable when output is piped.
+
+## Tiers
+
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session.
+
+A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one.
+
+```sh
+acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
+  --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
+  --worker-candidate harness=devin,intelligence=6 \
+  --limit harness=codex,max=2
+```
+
+A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count.
+
+Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
 
 ## Non-interactive permission posture
 

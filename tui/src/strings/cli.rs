@@ -152,6 +152,7 @@ pub(crate) const FUSION_SESSION_BRIEF_DISABLED: &str = "cli.fusion.session_brief
 pub(crate) const FUSION_MODEL_NEEDS_ONE_CANDIDATE: &str = "cli.fusion.model_needs_one_candidate";
 pub(crate) const FUSION_INVALID_MODE: &str = "cli.fusion.invalid_mode";
 pub(crate) const FUSION_SAVED: &str = "cli.fusion.saved";
+pub(crate) const FUSION_WORKERS_STAY_OFF: &str = "cli.fusion.workers_stay_off";
 
 pub(crate) const CONFIG_SUMMARIZE_WITH_REQUIRED: &str = "cli.config.summarize_with_required";
 pub(crate) const CONFIG_HANDOFF_UPDATED: &str = "cli.config.handoff_updated";
