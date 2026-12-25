@@ -1,0 +1,9 @@
+pub(super) const RESUME_FLAGS_REQUIRE_JSON: &str = "worker_process.resume_flags_require_json";
+pub(super) const USAGE: &str = "worker_process.usage";
+pub(super) const TOKEN_NOT_CONFIGURED: &str = "worker_process.token_not_configured";
+pub(super) const SOCKET_NOT_CONFIGURED: &str = "worker_process.socket_not_configured";
+pub(super) const LABEL_REQUIRES_TASK: &str = "worker_process.label_requires_task";
+pub(super) const MALFORMED_DELEGATE_JSON: &str = "worker_process.malformed_delegate_json";
+pub(super) const DELEGATE_JSON_SHAPE: &str = "worker_process.delegate_json_shape";
+pub(super) const DELEGATE_ACTION_INVALID: &str = "worker_process.delegate_action_invalid";
+pub(super) const MALFORMED_REVIEW_JSON: &str = "worker_process.malformed_review_json";

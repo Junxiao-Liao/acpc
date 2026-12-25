@@ -61,6 +61,10 @@ struct Arguments {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+        return outcome;
+    }
     let args = Arguments::parse();
     if let Some(config) = args.check_hosted_runtime {
         return hosted_entry::check_hosted_runtime(&config).await;
