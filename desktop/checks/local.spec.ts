@@ -193,10 +193,11 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(local.locator('.transcript')).toContainText('second check', { timeout: 15_000 })
 
     await local.locator('.reading-pane .desk-more summary').click()
+    const stoppedPid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
     await local.getByRole('button', { name: 'Stop session' }).click()
-    await expect(local.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(1, {
-      timeout: 15_000,
-    })
+    await expect.poll(() => alive(stoppedPid), { timeout: 20_000 }).toBe(false)
+    await local.locator('.reading-pane .desk-more summary').click()
+    await expect(local.getByRole('button', { name: 'Connect', exact: true })).toBeVisible()
     await local.reload()
     await local.waitForLoadState('domcontentloaded')
     await local
