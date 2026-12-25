@@ -237,23 +237,19 @@ impl TuiState {
     }
 
     pub(crate) fn cancel_pending_op(&mut self) -> bool {
-        if self
+        let Some(op) = self
             .notifications
             .pending_op
-            .as_ref()
-            .is_some_and(|op| matches!(op.kind, PendingOpKind::LoadingSetup))
-        {
+            .take_if(|op| op.kind.can_be_cancelled())
+        else {
             return false;
-        }
-        if let Some(op) = self.notifications.pending_op.take() {
-            op.cancel.cancel();
-            self.set_toast(
-                t!(app::OP_CANCELLED, label = op.label).into_owned(),
-                ToastKind::Info,
-            );
-            return true;
-        }
-        false
+        };
+        op.cancel.cancel();
+        self.set_toast(
+            t!(app::OP_CANCELLED, label = op.label).into_owned(),
+            ToastKind::Info,
+        );
+        true
     }
 
     pub(crate) fn approval_in_grace(&self) -> bool {
