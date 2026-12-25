@@ -23,7 +23,7 @@ function harness(id: string, consumer: boolean) {
     env: {},
     login: null,
     consumer_subscription: consumer,
-    default_model: null,
+    default_model: null as string | null,
     models: [{ id: `${id}-large`, name: `${id} large`, description: null }],
     effort_options: [level(`${id}-low`), level(`${id}-high`)],
     model_effort_options: {},
@@ -34,11 +34,15 @@ function tierSetup(workers: Candidate[]) {
   return {
     tier_mode: 'two_tier',
     lead_harness: 'alpha',
-    lead_model: null,
-    lead_effort: 'alpha-high',
+    lead_model: null as string | null,
+    lead_effort: 'alpha-high' as string | null,
     middle_candidates: [],
     worker_candidates: workers,
-    concurrency_limits: [],
+    concurrency_limits: [] as Array<{
+      harness_id: string
+      model_id: string | null
+      max_concurrent: number
+    }>,
     delegation_policy: 'flexible',
     delegation_timeout_secs: 600,
     delegation_include_session_brief: true,
@@ -46,25 +50,46 @@ function tierSetup(workers: Candidate[]) {
   }
 }
 
-async function openTiers(page: Page, workers: Candidate[], refusedSaves = 0) {
+type StoredSetup = ReturnType<typeof tierSetup>
+
+type LocalWindow = {
+  tierSaves: Array<{ setup: StoredSetup; revision: string }>
+  heldSave?: Promise<void>
+  finishSave?: () => void
+}
+
+async function openSetup(page: Page, setup: StoredSetup, refusedSaves = 0) {
   await page.addInitScript(
     ({ harnesses, setup, refused }) => {
       const ok = (data: unknown) => Promise.resolve({ status: 200, data })
       const stored = { setup, revision: 'first' }
       const saves: unknown[] = []
+      const changeDefaultModel = (id: string, model: string | null) => {
+        for (const harness of harnesses) if (harness.id === id) harness.default_model = model
+      }
       const known: Record<string, (...args: unknown[]) => Promise<unknown>> = {
         harnesses: () => ok(harnesses),
         settings: () => ok({ ...stored.setup, theme: 'light' }),
         tierSetup: () => ok({ ...stored }),
-        saveTierSetup: (next, revision) => {
+        saveTierSetup: async (next, revision) => {
+          await (window as unknown as LocalWindow).heldSave
           saves.push({ setup: next, revision })
           if (saves.length <= refused) {
             stored.revision = 'second'
-            return Promise.resolve({ status: 409, data: null, error: 'changed' })
+            return { status: 409, data: null, error: 'changed' }
           }
           stored.setup = next as typeof setup
           stored.revision = 'saved'
           return ok({ ...stored })
+        },
+        saveHarness: (id, config) => {
+          const model = (config as { default_model: string | null }).default_model
+          changeDefaultModel(String(id), model)
+          return ok(null)
+        },
+        probeHarness: (_, id) => {
+          changeDefaultModel(String(id), `${id}-changed-elsewhere`)
+          return ok({ ok: true, models: [] })
         },
       }
       Object.assign(window, {
@@ -76,7 +101,7 @@ async function openTiers(page: Page, workers: Candidate[], refusedSaves = 0) {
     },
     {
       harnesses: [harness('alpha', false), harness('beta', true)],
-      setup: tierSetup(workers),
+      setup,
       refused: refusedSaves,
     },
   )
@@ -86,11 +111,12 @@ async function openTiers(page: Page, workers: Candidate[], refusedSaves = 0) {
   await expect(page.getByRole('region', { name: 'Tiers' })).toBeVisible()
 }
 
+function openTiers(page: Page, workers: Candidate[], refusedSaves = 0) {
+  return openSetup(page, tierSetup(workers), refusedSaves)
+}
+
 function saves(page: Page) {
-  return page.evaluate(
-    () =>
-      (window as unknown as { tierSaves: Array<{ setup: unknown; revision: string }> }).tierSaves,
-  )
+  return page.evaluate(() => (window as unknown as LocalWindow).tierSaves)
 }
 
 test('candidates, intelligence and limits are saved together', async ({ page }) => {
@@ -160,5 +186,34 @@ test('changes made elsewhere are not replaced without telling', async ({ page })
     ...tierSetup([candidate('beta')]),
     tier_mode: 'solo',
     allow_automated_workers: false,
+  })
+})
+
+test('edits made while a save is running are kept', async ({ page }) => {
+  await openTiers(page, [candidate('beta')])
+  await page.evaluate(() => {
+    const local = window as unknown as LocalWindow
+    local.heldSave = new Promise((resolve) => {
+      local.finishSave = resolve
+    })
+  })
+  await page.getByLabel('Delegation').selectOption('coordinator')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByLabel('Worker model').fill('beta-large')
+  await page.evaluate(() => (window as unknown as LocalWindow).finishSave?.())
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeEnabled()
+  await expect(page.getByLabel('Worker model')).toHaveValue('beta-large')
+  await expect(page.getByText('Saved.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  const [first, second] = await saves(page)
+  expect(first.setup).toEqual({
+    ...tierSetup([candidate('beta')]),
+    delegation_policy: 'coordinator',
+  })
+  expect([first.revision, second.revision]).toEqual(['first', 'saved'])
+  expect(second.setup).toEqual({
+    ...tierSetup([{ ...candidate('beta'), model_id: 'beta-large' }]),
+    delegation_policy: 'coordinator',
   })
 })

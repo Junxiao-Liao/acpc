@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
 import type { Harness, TierSetup } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
@@ -18,6 +18,7 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
   const [revision, setRevision] = useState('')
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
+  const editCount = useRef(0)
 
   const load = useCallback(async () => {
     const localApi = window.acpcLocal
@@ -42,6 +43,7 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
   }, [load])
 
   const change = (update: (current: TierSetup) => TierSetup) => {
+    editCount.current += 1
     setStatus('')
     setDraft((current) => (current === null ? null : update(current)))
   }
@@ -51,6 +53,7 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
   const save = async (event: FormEvent) => {
     event.preventDefault()
     if (api === undefined || setup === null || saving) return
+    const savedEdit = editCount.current
     setSaving(true)
     try {
       const reply = await api.saveTierSetup(toSave(setup), revision)
@@ -60,10 +63,10 @@ export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>)
         return
       }
       const saved = requireData(requireSuccess(reply))
-      setDraft(saved.setup)
+      if (editCount.current === savedEdit) setDraft(saved.setup)
       setRevision(saved.revision)
       await onSaved()
-      setStatus(STRINGS.settings.tiers.saved)
+      if (editCount.current === savedEdit) setStatus(STRINGS.settings.tiers.saved)
     } catch (error) {
       setStatus(errorMessage(error, STRINGS.errors.local.saveTierSettings))
     } finally {
