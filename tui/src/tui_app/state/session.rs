@@ -9,6 +9,7 @@ use uuid::Uuid;
 
 use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::history_view::SessionHistoryView;
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 #[derive(Default)]
 pub(crate) struct SessionState {
@@ -27,5 +28,5 @@ pub(crate) struct SessionState {
     pub session_history: SessionHistoryView,
     pub queued_count: usize,
     pub queued_prompt_rows: HashMap<Uuid, usize>,
-    pub queued_launch_prompts: Vec<String>,
+    pub queued_launch_prompts: Vec<SubmittedPrompt>,
 }

@@ -1,3 +1,4 @@
+use acpc_core::research::RESEARCH_COMMAND;
 use acpc_core::slash_commands::{
     self, SlashCommandMatch as UnifiedSlashMatch, SlashCommandSource, SlashCommandSpec,
 };
@@ -13,6 +14,7 @@ pub(crate) struct SlashCommand {
     pub description_key: &'static str,
     pub completes_on_enter: bool,
     pub accepts_args: bool,
+    pub input_hint_key: Option<&'static str>,
 }
 
 #[derive(Clone)]
@@ -40,6 +42,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_CONNECT,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/tiers",
@@ -47,6 +50,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_TIERS,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
+    },
+    SlashCommand {
+        name: RESEARCH_COMMAND,
+        aliases: &[],
+        description_key: commands::DESCRIPTION_RESEARCH,
+        completes_on_enter: true,
+        accepts_args: true,
+        input_hint_key: Some(commands::HINT_RESEARCH),
     },
     SlashCommand {
         name: "/theme",
@@ -54,6 +66,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_THEME,
         completes_on_enter: true,
         accepts_args: true,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/resume",
@@ -61,6 +74,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_RESUME,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/new",
@@ -68,6 +82,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_NEW,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/bridge",
@@ -75,6 +90,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_BRIDGE,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/copy",
@@ -82,6 +98,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_COPY,
         completes_on_enter: false,
         accepts_args: true,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/fork",
@@ -89,6 +106,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_FORK,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/export",
@@ -96,6 +114,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_EXPORT,
         completes_on_enter: false,
         accepts_args: true,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/tree",
@@ -103,6 +122,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_TREE,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
     SlashCommand {
         name: "/help",
@@ -110,6 +130,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         description_key: commands::DESCRIPTION_HELP,
         completes_on_enter: false,
         accepts_args: false,
+        input_hint_key: None,
     },
 ];
 
@@ -138,7 +159,7 @@ fn builtin_specs() -> Vec<SlashCommandSpec> {
                 .map(|alias| (*alias).to_owned())
                 .collect(),
             description: Some(t!(command.description_key).into_owned()),
-            input_hint: None,
+            input_hint: command.input_hint_key.map(|key| t!(key).into_owned()),
         })
         .collect()
 }

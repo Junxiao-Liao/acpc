@@ -7,6 +7,7 @@ use crossterm::event::KeyEvent;
 use uuid::Uuid;
 
 use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
 use crate::tui_app::ui_chrome::ScrollZone;
 
@@ -18,7 +19,7 @@ pub(crate) struct FusionApply {
 
 pub(crate) enum UiAction {
     None,
-    SubmitPrompt(String),
+    SubmitPrompt(SubmittedPrompt),
     ForkSession {
         up_to_seq: Option<i64>,
     },

@@ -14,6 +14,7 @@ use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -232,8 +233,15 @@ impl TuiState {
         self.return_prompts_to_composer(queued);
     }
 
-    pub(crate) fn return_prompts_to_composer(&mut self, prompts: impl IntoIterator<Item = String>) {
-        let unsent = prompts.into_iter().collect::<Vec<_>>().join("\n\n");
+    pub(crate) fn return_prompts_to_composer(
+        &mut self,
+        prompts: impl IntoIterator<Item = SubmittedPrompt>,
+    ) {
+        let unsent = prompts
+            .into_iter()
+            .map(SubmittedPrompt::into_text)
+            .collect::<Vec<_>>()
+            .join("\n\n");
         if !unsent.is_empty() {
             self.composer.editor.insert_before_draft(&unsent);
         }

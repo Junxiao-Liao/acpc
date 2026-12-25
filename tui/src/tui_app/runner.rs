@@ -208,7 +208,7 @@ impl AppEventLoop {
     async fn release_held_prompts(&mut self) {
         let held = !self.state.session.queued_launch_prompts.is_empty();
         if held && !self.state.pending_op_holds_prompts() {
-            release_held_prompts(self.active.as_ref(), &mut self.state).await;
+            release_held_prompts(self.active.as_ref(), &self.store, &mut self.state).await;
             self.dirty = true;
         }
     }
