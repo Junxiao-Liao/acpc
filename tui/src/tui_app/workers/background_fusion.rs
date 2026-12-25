@@ -42,7 +42,7 @@ pub(crate) fn spawn_apply_fusion(
 ) {
     tokio::spawn(async move {
         let op_id = req.op_id;
-        if let Some(outcome) = apply_or_restore(&store, req, &cancel).await {
+        if let Some(outcome) = Box::pin(apply_or_restore(&store, req, &cancel)).await {
             let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
         }
     });
