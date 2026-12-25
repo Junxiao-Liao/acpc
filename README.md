@@ -155,6 +155,8 @@ While it runs, `acpc` checks local history at most once a day and deletes sessio
 
 `acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` change them for the terminal and desktop apps that share the data directory. A limit of `0` switches that rule off, so setting all three to `0` keeps all history. New limits apply from the next daily check.
 
+Do not open `acpc.db` with another SQLite program while `acpc` runs. Such a program can remove the log file `acpc.db-wal` when it closes; the running `acpc` keeps working and saves everything when it ends, but no other `acpc` starts until then.
+
 ## Diagnostics
 
 Healthy runs write no log files. Genuine failures (harness crashes with their captured `stderr` tail, ACP JSON-RPC errors, MCP/IPC rejections, approval auto-cancellations, store write errors) are appended to `<data-dir>/logs/errors.jsonl` (`0o700` directory, `0o600` files, rotated at 2 MB with two backups).
