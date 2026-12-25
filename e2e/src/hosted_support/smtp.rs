@@ -154,7 +154,7 @@ async fn receive_message_data(io: &mut TlsReader, line: &mut String) -> anyhow::
         if content == "." {
             break;
         }
-        data.push(content);
+        data.push(content.strip_prefix('.').unwrap_or(&content).to_owned());
     }
     write_line(io, "250 accepted").await?;
     Ok(data.join("\n"))

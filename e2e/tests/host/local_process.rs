@@ -480,6 +480,7 @@ mod delegation {
             ),
             script(None, vec![text("lead final after approvals"), finish()]),
         ];
+        lead.repeat_last_prompt = true;
         let mut worker = Scenario::v1();
         worker.prompts = vec![script(
             None,
