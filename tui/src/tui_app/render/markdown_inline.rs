@@ -36,9 +36,13 @@ pub(crate) fn atom_spans<'a>(atoms: &'a [InlineAtom]) -> impl Iterator<Item = Sp
 }
 
 pub(crate) fn wrap_atoms(atoms: &[InlineAtom], max_width: usize) -> Vec<WrappedAtoms> {
-    if atoms.is_empty() {
-        return Vec::new();
-    }
+    atoms
+        .split(|atom| atom.text == "\n")
+        .flat_map(|line| wrap_line(line, max_width))
+        .collect()
+}
+
+fn wrap_line(atoms: &[InlineAtom], max_width: usize) -> Vec<WrappedAtoms> {
     let mut rows = Vec::new();
     let mut current: Vec<InlineAtom> = Vec::new();
     let mut used = 0usize;

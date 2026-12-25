@@ -105,6 +105,13 @@ impl ComposerEditor {
         self.text = value;
     }
 
+    pub(crate) fn insert_before_draft(&mut self, earlier: &str) {
+        self.snapshot();
+        let separator = if self.text.is_empty() { "" } else { "\n\n" };
+        self.text.insert_str(0, &format!("{earlier}{separator}"));
+        self.cursor += earlier.len() + separator.len();
+    }
+
     pub(crate) fn clear(&mut self) {
         if !self.text.is_empty() {
             self.snapshot();

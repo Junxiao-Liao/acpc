@@ -2,7 +2,9 @@ use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
-use crate::tui_app::input::core::{scroll_approval_by, scroll_approval_page};
+use crate::tui_app::input::core::{
+    approval_fits_its_card, scroll_approval_by, scroll_approval_page,
+};
 use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -22,6 +24,9 @@ pub(super) fn handle_approval_key(
     match key.code {
         KeyCode::Up => scroll_approval_by(state, metrics, -1),
         KeyCode::Down => scroll_approval_by(state, metrics, 1),
+        KeyCode::PageUp | KeyCode::PageDown if approval_fits_its_card(state, metrics) => {
+            return None;
+        }
         KeyCode::PageUp => scroll_approval_page(state, metrics, -1),
         KeyCode::PageDown => scroll_approval_page(state, metrics, 1),
         KeyCode::Left => {

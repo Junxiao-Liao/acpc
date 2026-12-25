@@ -74,16 +74,16 @@ fn scroll_text_overlay(
     metrics: &RenderMetrics,
     count_lines: impl FnOnce() -> usize,
 ) {
-    match code {
-        KeyCode::Up => *scroll = scroll.saturating_sub(1),
-        KeyCode::Down => *scroll = scroll.saturating_add(1),
-        KeyCode::PageUp => *scroll = scroll.saturating_sub(8),
-        KeyCode::PageDown => *scroll = scroll.saturating_add(8),
-        KeyCode::Home => *scroll = 0,
-        KeyCode::End => {
-            let viewport = usize::from(metrics.screen_area.height.saturating_sub(4)).max(1);
-            *scroll = count_lines().saturating_sub(viewport);
-        }
-        _ => {}
-    }
+    let viewport = usize::from(metrics.screen_area.height.saturating_sub(4)).max(1);
+    let last_offset = count_lines().saturating_sub(viewport);
+    let current = (*scroll).min(last_offset);
+    *scroll = match code {
+        KeyCode::Up => current.saturating_sub(1),
+        KeyCode::Down => current.saturating_add(1).min(last_offset),
+        KeyCode::PageUp => current.saturating_sub(8),
+        KeyCode::PageDown => current.saturating_add(8).min(last_offset),
+        KeyCode::Home => 0,
+        KeyCode::End => last_offset,
+        _ => current,
+    };
 }

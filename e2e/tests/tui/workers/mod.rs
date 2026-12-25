@@ -4,6 +4,7 @@ pub mod failure_status;
 pub mod interactive_orchestration_with_worker_model;
 pub mod keyboard_focus;
 pub mod lead_streaming_fallback;
+pub mod running_time_in_transcript;
 pub mod streaming_tools;
 pub mod support;
 pub mod three_tier_and_narrow_strip;

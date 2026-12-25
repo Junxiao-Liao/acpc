@@ -92,6 +92,9 @@ pub fn generic_echo_scenario(world: &AcpcWorld) -> Scenario {
     scenario
 }
 pub fn spawn_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
+    spawn_tui_with_rows(world, ROWS)
+}
+pub fn spawn_tui_with_rows(world: &AcpcWorld, rows: u16) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
         acpc_e2e::resolve_acpc_bin().to_str().expect("UTF-8 binary"),
         &[
@@ -103,7 +106,7 @@ pub fn spawn_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
         &[],
         &world.workspace,
         COLS,
-        ROWS,
+        rows,
     )
 }
 pub fn seed_fake_harness_with_options(

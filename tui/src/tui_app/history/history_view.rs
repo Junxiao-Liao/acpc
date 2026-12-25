@@ -113,11 +113,13 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     }
     state.streaming.transcript = projection.streaming.transcript;
     state.streaming.expanded_transcript_folds.clear();
+    state.streaming.focused_transcript_item = None;
     state.streaming.streaming_assistant = projection.streaming.streaming_assistant;
     state.streaming.streaming_thought = projection.streaming.streaming_thought;
     state.streaming.streaming_message_id = projection.streaming.streaming_message_id;
     state.streaming.message_positions = projection.streaming.message_positions;
     state.streaming.binding_start_index = projection.streaming.binding_start_index;
+    state.session.queued_prompt_rows.clear();
     state.streaming.workers = projection.streaming.workers;
     state.notifications.usage_summary = projection.notifications.usage_summary;
     if live {
@@ -132,6 +134,7 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.logical_session_id = None;
     state.streaming.transcript.clear();
     state.streaming.expanded_transcript_folds.clear();
+    state.streaming.focused_transcript_item = None;
     state.streaming.streaming_assistant.clear();
     state.streaming.streaming_thought.clear();
     state.clear_worker_tree();

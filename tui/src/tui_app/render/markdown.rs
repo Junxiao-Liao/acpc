@@ -310,3 +310,45 @@ pub(crate) fn wrap_source_plain(text: &str, max_width: usize) -> Vec<String> {
     rows.push(current);
     rows
 }
+
+#[derive(Default)]
+pub(crate) struct WrappedRow {
+    pub text: String,
+    pub join_with_previous: Option<&'static str>,
+}
+
+pub(crate) fn wrap_words(text: &str, max_width: usize) -> Vec<WrappedRow> {
+    let mut rows: Vec<WrappedRow> = Vec::new();
+    for word_with_space in text.split_inclusive(' ') {
+        let word = word_with_space.trim_end();
+        let fits = rows
+            .last()
+            .is_some_and(|row| text_width(&row.text) + text_width(word) <= max_width);
+        if !fits {
+            let space_before = (!rows.is_empty()).then_some(" ");
+            rows.extend(
+                wrap_source_plain(word, max_width)
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, chunk)| WrappedRow {
+                        text: chunk,
+                        join_with_previous: if index == 0 { space_before } else { Some("") },
+                    }),
+            );
+        }
+        if let Some(row) = rows.last_mut() {
+            row.text.push_str(if fits {
+                word_with_space
+            } else {
+                word_with_space.strip_prefix(word).unwrap_or_default()
+            });
+        }
+    }
+    for row in &mut rows {
+        row.text.truncate(row.text.trim_end().len());
+    }
+    if rows.is_empty() {
+        rows.push(WrappedRow::default());
+    }
+    rows
+}

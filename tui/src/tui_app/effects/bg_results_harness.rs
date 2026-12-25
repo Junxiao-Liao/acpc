@@ -14,24 +14,25 @@ pub(super) fn apply_harness_saved(
     note: Option<String>,
     error: Option<String>,
 ) {
-    state.finish_pending_op(op_id);
+    let is_current = state.finish_pending_op(op_id);
     if let Some(error) = error {
-        show_save_failure(state, error);
+        show_save_failure(state, error, is_current);
         return;
     }
     let message = match note {
         Some(extra) => t!(app::SAVED_WITH_NOTE, id = id, note = extra).into_owned(),
         None => t!(app::SAVED_ID, id = id).into_owned(),
     };
-    if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
+    if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
         connect.form = None;
         connect.pending_consent = None;
     }
     show_changed_setup(state, snapshot, message, ToastKind::Success);
 }
 
-fn show_save_failure(state: &mut TuiState, error: String) {
-    if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
+fn show_save_failure(state: &mut TuiState, error: String, is_current: bool) {
+    if is_current
+        && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
         && let Some(form) = connect.form.as_mut()
     {
         form.error = error;

@@ -1,8 +1,9 @@
 mod bridge_clicks;
 mod form_clicks;
-mod overlay_close;
 mod picker_clicks;
 mod transcript_clicks;
+
+use crossterm::event::KeyCode;
 
 use super::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, insert_file_completion,
@@ -10,26 +11,24 @@ use super::completion_popup::{
 };
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input::UiAction;
+use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::input_clipboard::hotkey_to_decision;
+use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_connect_clicks::{
     dispatch_connect_click, dispatch_connect_form_click, is_connect_target,
 };
 use crate::tui_app::pointer_tiers_clicks::{dispatch_tiers_click, is_tiers_target};
 use crate::tui_app::render_approval::approval_choices;
-use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_submit};
 use form_clicks::{
     click_form_field, click_form_note, click_form_option, click_form_submit, click_form_tab,
     decline_form, dismiss_form,
 };
-use overlay_close::close_overlay;
 use picker_clicks::{click_picker_action, click_picker_row, click_picker_search_input};
-use transcript_clicks::{
-    copy_code_block, open_worker_inspector, toggle_streaming_thought, toggle_tool_card,
-    toggle_transcript_fold,
-};
+use transcript_clicks::{copy_code_block, open_worker_inspector, toggle_streaming_thought};
 
 pub(crate) fn dispatch_click(
     state: &mut TuiState,
@@ -64,7 +63,7 @@ pub(crate) fn dispatch_click(
             state.notifications.toast = None;
             UiAction::None
         }
-        HitTarget::CloseOverlay => close_overlay(state),
+        HitTarget::CloseOverlay => handle_overlay_key(state, KeyCode::Esc.into(), metrics),
         HitTarget::StatusFusion
         | HitTarget::StatusHarnesses
         | HitTarget::StatusModel
@@ -109,15 +108,16 @@ pub(crate) fn dispatch_click(
         HitTarget::FormSubmit => click_form_submit(state),
         HitTarget::FormDecline => decline_form(state),
         HitTarget::FormCancel => dismiss_form(state),
+        HitTarget::FormHide => {
+            state.overlay.hide_open_form();
+            UiAction::None
+        }
         _ => UiAction::None,
     }
 }
 
 fn place_composer_cursor(state: &mut TuiState, metrics: &RenderMetrics, col: u16, row: u16) {
-    state.unfocus_workers();
-    if state.streaming.focused_tool_card.take().is_some() {
-        state.bump_transcript();
-    }
+    state.focus_composer();
     let area = metrics.composer_area;
     state.composer.editor.move_to_visual_position(
         area.width as usize,
@@ -184,9 +184,13 @@ fn click_status_item(state: &mut TuiState, target: &HitTarget) -> UiAction {
 
 fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &RenderMetrics) {
     match target {
-        HitTarget::TranscriptFold(key) => toggle_transcript_fold(state, *key),
+        HitTarget::TranscriptFold(key) => {
+            toggle_transcript_item(state, FocusedTranscriptItem::Thought(*key));
+        }
         HitTarget::StreamingThought(key) => toggle_streaming_thought(state, key),
-        HitTarget::ToolCard(key) => toggle_tool_card(state, key),
+        HitTarget::ToolCard(key) => {
+            toggle_transcript_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
+        }
         HitTarget::WorkerInspector(session_id) => open_worker_inspector(state, session_id),
         HitTarget::CopyCodeBlock(idx) => copy_code_block(state, *idx, metrics),
         _ => {}

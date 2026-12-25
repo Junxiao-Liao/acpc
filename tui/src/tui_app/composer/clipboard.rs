@@ -1,8 +1,12 @@
 use std::io::{self, Write};
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use base64::Engine as _;
 
 const MAX_OSC52_RAW_BYTES: usize = 100_000;
+
+static OS_CLIPBOARD: OnceLock<Option<Sender<String>>> = OnceLock::new();
 
 pub(crate) fn copy_text(text: &str) -> io::Result<()> {
     let osc_result = if text.len() <= MAX_OSC52_RAW_BYTES {
@@ -10,12 +14,9 @@ pub(crate) fn copy_text(text: &str) -> io::Result<()> {
     } else {
         Ok(())
     };
-    let owned = text.to_owned();
-    let _ = std::thread::Builder::new()
-        .name("acpc-clipboard".to_owned())
-        .spawn(move || {
-            let _ = try_os_clipboard(&owned);
-        });
+    if let Some(os_clipboard) = OS_CLIPBOARD.get_or_init(start_os_clipboard) {
+        let _ = os_clipboard.send(text.to_owned());
+    }
     osc_result
 }
 
@@ -32,8 +33,20 @@ fn write_osc52(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
-fn try_os_clipboard(text: &str) -> bool {
-    arboard::Clipboard::new()
-        .and_then(|mut clipboard| clipboard.set_text(text.to_owned()))
-        .is_ok()
+fn start_os_clipboard() -> Option<Sender<String>> {
+    let (sender, copied_texts) = channel();
+    std::thread::Builder::new()
+        .name("acpc-clipboard".to_owned())
+        .spawn(move || serve_os_clipboard(&copied_texts))
+        .ok()
+        .map(|_| sender)
+}
+
+fn serve_os_clipboard(copied_texts: &Receiver<String>) {
+    let mut clipboard = None;
+    for text in copied_texts {
+        clipboard = clipboard
+            .or_else(|| arboard::Clipboard::new().ok())
+            .and_then(|mut opened| opened.set_text(text).is_ok().then_some(opened));
+    }
 }

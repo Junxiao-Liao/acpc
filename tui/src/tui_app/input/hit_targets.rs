@@ -36,6 +36,7 @@ pub(crate) enum HitTarget {
     FormSubmit,
     FormDecline,
     FormCancel,
+    FormHide,
     FormToggleAdvanced,
     FormProbeButton,
     FormSaveButton,

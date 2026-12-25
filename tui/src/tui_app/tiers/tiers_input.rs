@@ -10,7 +10,7 @@ use crate::tui_app::tiers_state::{
     HarnessDropdown, TiersRow, TiersScreen, step_cycle, step_delegation_timeout,
 };
 
-pub(crate) fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
+fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApply {
     let draft = &screen.draft;
     let harness_defaults = screen
         .configured
@@ -67,12 +67,18 @@ pub(crate) fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -
     }
 }
 
+pub(crate) fn apply_unsaved_tiers(screen: &TiersScreen, apply_to_session: bool) -> UiAction {
+    if screen.dirty() {
+        UiAction::ApplyFusion(build_fusion_apply(screen, apply_to_session))
+    } else {
+        UiAction::None
+    }
+}
+
 pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     let Some(Overlay::Tiers(mut screen)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
-    let has_live = state.session.session_connected;
-
     if key.code == KeyCode::Esc {
         if !screen.loading && state.cancel_pending_op() {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
@@ -82,10 +88,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        if screen.dirty() {
-            return UiAction::ApplyFusion(build_fusion_apply(&screen, has_live));
-        }
-        return UiAction::None;
+        return apply_unsaved_tiers(&screen, state.session.session_connected);
     }
 
     if let Some(dropdown) = screen.dropdown {
@@ -213,7 +216,7 @@ fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key:
         }
         KeyCode::Enter | KeyCode::Char(' ') => {
             if let Some(chosen) = names.get(dropdown.selected).cloned() {
-                set_tier_harness(screen, dropdown.tier, chosen);
+                screen.set_tier_harness(dropdown.tier, chosen);
             }
             screen.dropdown = None;
         }
@@ -229,16 +232,7 @@ fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key:
     }
 }
 
-pub(crate) fn set_tier_harness(screen: &mut TiersScreen, tier: Tier, harness_id: String) {
-    if screen.draft.harness(tier) == harness_id {
-        return;
-    }
-    screen.draft.set_harness(tier, harness_id);
-    screen.draft.set_model(tier, String::new());
-    screen.draft.set_effort(tier, String::new());
-}
-
-pub(crate) fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
+fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isize) {
     let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
     if names.is_empty() {
         return;
@@ -249,7 +243,7 @@ pub(crate) fn step_tier_harness(screen: &mut TiersScreen, tier: Tier, delta: isi
         current.as_str(),
         delta,
     );
-    set_tier_harness(screen, tier, next.to_owned());
+    screen.set_tier_harness(tier, next.to_owned());
 }
 
 fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {

@@ -3,8 +3,10 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::fake_acp_spec::Scenario;
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
+use acpc_e2e::tui_support::wait_screen_clear;
 
 const ESC: &[u8] = b"\x1b[27u";
+const BACKSPACE: &[u8] = b"\x7f";
 const COMPOSER: &str = "Type a message";
 const TOPOLOGY: &str = "Topology";
 
@@ -83,6 +85,8 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
         "noncanonical listing: {view}"
     );
     pty.write(ESC)?;
+    wait_screen_clear(&pty, &["Connect, configure, and authenticate"], 5).await?;
+    pty.write(BACKSPACE)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/login")?;
     wait_compact_alias(&pty, "/connect", "/login").await?;
