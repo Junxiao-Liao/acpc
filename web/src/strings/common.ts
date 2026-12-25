@@ -21,21 +21,11 @@ export const COMMON_STRINGS = {
     close: 'Close',
     copy: 'Copy',
     copied: 'Copied',
-    delete: 'Delete',
     retry: 'Try again',
     cancel: 'Cancel',
     edit: 'Edit',
     remove: 'Remove',
     save: 'Save',
-    more: 'More',
-  },
-  labels: {
-    conversations: 'Conversations',
-  },
-  roles: {
-    lead: 'Lead',
-    middle: 'Middle',
-    worker: 'Worker',
   },
   status: {
     pending: 'Pending',

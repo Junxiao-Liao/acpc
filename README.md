@@ -6,7 +6,7 @@ This is a monorepo of:
 
 - **[`tui/`](tui/)** (`acpc`) — frameless [Ratatui](https://ratatui.rs/) terminal client with inline approvals, structured ACP forms, and `--plain` fallback
 - **[`desktop/`](desktop/)** (`acpc-desktop`) — [Electron](https://www.electronjs.org/) desktop app sharing the same local [Turso](https://turso.tech/) database (`acpc.db`) via a local `acpc-host` sidecar
-- **[`web/`](web/)** (`acpc-web`) — [React](https://react.dev/) + [Vite](https://vite.dev/) PWA for hosted Chats/Projects, ephemeral Secret Chats, and live bridged local works
+- **[`web/`](web/)** (`acpc-web`) — [React](https://react.dev/) + [Vite](https://vite.dev/) PWA for hosted chats and projects, temporary chats that are never saved, and live sessions of your computers
 - **[`host-server/`](host-server/)** (`acpc-host`) — [Axum](https://github.com/tokio-rs/axum) server powering local desktop SSE/RPC, hosted cloud catalog, remote-control bridge, and Linux rootless-Podman runtimes
 - **[`core/`](core/) & [`protocol/`](protocol/)** (`acpc-core`, `acpc-protocol`) — shared Rust ACP client, orchestration engine, event store, and wire types, alongside [`deploy/`](deploy/) templates and bundled [`skills/`](skills/)
 
@@ -23,7 +23,7 @@ This is a monorepo of:
 - **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
-- **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
+- **Live remote control & hosted Web PWA**: optional cloud chats and projects with sandboxed previews and Web Push, temporary chats that are never saved, and live sessions of your computers that the cloud never stores
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
 
 ## Harness subagents
