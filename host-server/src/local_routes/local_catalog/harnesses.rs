@@ -2,8 +2,8 @@ use super::{
     Deserialize, DetailedError, HARNESS_COMMAND_EMPTY, HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND,
     HARNESSES_UNAVAILABLE, Harness, HostState, INVALID_HARNESS_CONFIGURATION, Json, JsonRejection,
     Path, PathRejection, REGISTRY_CACHE_UNAVAILABLE, REGISTRY_SYNC_FAILED, RegistryCatalogSnapshot,
-    State, StatusCode, Value, cached_registry_catalog, json, json_body, path_value,
-    probe_harness_auto, record_model_effort_options, sync_official_registry, t,
+    State, StatusCode, Value, cached_registry_catalog, commands_on_this_computer, json, json_body,
+    path_value, probe_harness_auto, record_model_effort_options, sync_official_registry, t,
 };
 
 #[derive(Deserialize)]
@@ -35,9 +35,17 @@ pub(crate) async fn harnesses(
         .list_all_harness_model_effort_options()
         .await
         .unwrap_or_default();
+    let commands = harnesses
+        .values()
+        .map(|harness| harness.command.clone())
+        .collect();
+    let installed = commands_on_this_computer(commands)
+        .await
+        .unwrap_or_else(|_| vec![true; harnesses.len()]);
     let items: Vec<Value> = harnesses
         .into_iter()
-        .map(|(id, harness)| {
+        .zip(installed)
+        .map(|((id, harness), installed)| {
             let models = cached_models.remove(&id).unwrap_or_default();
             let effort_options = cached_effort_options.remove(&id).unwrap_or_default();
             let model_effort_options = cached_model_effort_options.remove(&id).unwrap_or_default();
@@ -49,6 +57,7 @@ pub(crate) async fn harnesses(
                 "login": harness.login,
                 "consumer_subscription": harness.consumer_subscription,
                 "default_model": harness.default_model,
+                "installed": installed,
                 "models": models,
                 "effort_options": effort_options,
                 "model_effort_options": model_effort_options,
@@ -136,6 +145,7 @@ pub(crate) async fn probe_harness_config(
                 "effort_options": result.effort_options,
                 "current_effort": result.current_effort,
                 "session_note": result.session_note,
+                "sign_in_required": result.sign_in_required,
                 "resolved_command": resolved.command,
                 "resolved_args": resolved.args,
             })))

@@ -1,6 +1,7 @@
 use acpc_core::{
     FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot, cached_registry_catalog,
-    probe_harness_auto, record_model_effort_options, sync_official_registry,
+    commands_on_this_computer, probe_harness_auto, record_model_effort_options,
+    sync_official_registry,
 };
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};

@@ -21,6 +21,7 @@ use crate::strings::harness_probe::{
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
 const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const AUTHENTICATION_REQUIRED: &str = "-32000";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct HarnessProbeResult {
@@ -38,6 +39,24 @@ pub struct HarnessProbeResult {
     pub current_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_note: Option<String>,
+    #[serde(default)]
+    pub sign_in_required: bool,
+}
+
+struct SessionProbe {
+    controls: SessionControls,
+    note: Option<String>,
+    sign_in_required: bool,
+}
+
+impl SessionProbe {
+    fn without_controls(note: Option<String>) -> Self {
+        Self {
+            controls: SessionControls::default(),
+            note,
+            sign_in_required: false,
+        }
+    }
 }
 
 impl HarnessProbeResult {
@@ -146,8 +165,11 @@ pub async fn probe_harness_for_model(
         bail!(t!(SESSIONS_UNSUPPORTED).to_string());
     }
 
-    let (controls, session_note) =
-        probe_session_controls(&mut peer, harness, local_cwd, negotiated.version, model_id).await;
+    let SessionProbe {
+        controls,
+        note: session_note,
+        sign_in_required,
+    } = probe_session_controls(&mut peer, harness, local_cwd, negotiated.version, model_id).await;
     peer.shutdown().await;
 
     let info = response
@@ -184,6 +206,7 @@ pub async fn probe_harness_for_model(
         effort_options,
         current_effort,
         session_note,
+        sign_in_required,
     })
 }
 
@@ -367,9 +390,9 @@ async fn probe_session_controls(
     local_cwd: &Path,
     version: Version,
     model_id: Option<&str>,
-) -> (SessionControls, Option<String>) {
+) -> SessionProbe {
     let Ok(wire_cwd) = harness.wire_cwd(local_cwd) else {
-        return (SessionControls::default(), None);
+        return SessionProbe::without_controls(None);
     };
     let mut controls = SessionControls::default();
     let params = if version == Version::V1 {
@@ -419,15 +442,18 @@ async fn probe_session_controls(
                 )
                 .await;
             }
-            (controls, probe_note)
+            SessionProbe {
+                controls,
+                note: probe_note,
+                sign_in_required: false,
+            }
         }
-        Ok(Err(error)) => (
-            SessionControls::default(),
-            Some(t!(MODELS_UNAVAILABLE, error = error).to_string()),
-        ),
-        Err(_) => (
-            SessionControls::default(),
-            Some(t!(MODEL_DISCOVERY_TIMED_OUT).to_string()),
-        ),
+        Ok(Err(error)) => SessionProbe {
+            sign_in_required: error.to_string().contains(AUTHENTICATION_REQUIRED),
+            ..SessionProbe::without_controls(Some(
+                t!(MODELS_UNAVAILABLE, error = error).to_string(),
+            ))
+        },
+        Err(_) => SessionProbe::without_controls(Some(t!(MODEL_DISCOVERY_TIMED_OUT).to_string())),
     }
 }
