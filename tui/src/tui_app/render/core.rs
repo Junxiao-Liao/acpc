@@ -67,6 +67,7 @@ pub(super) fn is_fullscreen_overlay(overlay: &Overlay) -> bool {
             | Overlay::Connect(_)
             | Overlay::Help { .. }
             | Overlay::WorkerInspector { .. }
+            | Overlay::Research(_)
     )
 }
 

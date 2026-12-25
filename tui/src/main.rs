@@ -4,6 +4,7 @@ mod bridge;
 mod cli;
 mod export_file;
 mod plain;
+mod research_text;
 mod strings;
 mod tui_app;
 mod update;

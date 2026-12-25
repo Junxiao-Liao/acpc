@@ -15,15 +15,16 @@ mod statements;
 mod strings;
 mod tools;
 
-pub(crate) const RESEARCH_SCOPE: &str = "research:";
+pub const RESEARCH_SCOPE: &str = "research:";
 
 pub(crate) use added_text::AddedText;
 pub(crate) use checker::ResearchLead;
 pub use command::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
-pub use conversation::prompt_with_reports;
+pub use conversation::{REPORT_MESSAGE_PREFIX, prompt_with_reports};
 pub(crate) use instructions::{no_edits, no_tools, research_instructions, time_nearly_up};
 pub use run::{
-    ResearchEnd, ResearchTurn, research_delegation, research_lead, run_research, turn_outcome,
+    LEAD_LABEL, ResearchEnd, ResearchTurn, research_delegation, research_lead, run_research,
+    turn_outcome,
 };
 pub(crate) use seat::{ResearchHandle, ResearchRole, ResearchSeat};
 pub(crate) use tools::{research_server_instructions, research_tool_definitions};

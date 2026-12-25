@@ -3,14 +3,14 @@ use std::collections::HashSet;
 use acpc_core::research::ResearchEnd;
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::{
-    QuestionState, ResearchEndReason, ResearchPart, ResearchPassage, ResearchQuestion,
-    ResearchUpdate,
+    ResearchEndReason, ResearchPart, ResearchPassage, ResearchQuestion, ResearchUpdate,
 };
 use rust_i18n::t;
 use serde_json::Value;
 
 use crate::cli::terminal_output::write_answer_text;
 use crate::orchestration_output::worker_state_line;
+use crate::research_text::{question_mark, run_time, source_count};
 use crate::strings::research as strings;
 use crate::terminal_text::visible_text;
 
@@ -46,23 +46,15 @@ impl ResearchDisplay {
         let lines = questions
             .iter()
             .filter(|question| !self.questions.contains(question))
-            .map(|question| {
-                let mark = match question.state {
-                    QuestionState::Open => "○",
-                    QuestionState::Answered => "✓",
-                    QuestionState::Unanswered => "–",
-                };
-                format!("{mark} {}", question.text)
-            })
+            .map(|question| format!("{} {}", question_mark(question.state), question.text))
             .collect();
         self.questions = questions;
         lines
     }
 
     fn new_page(&mut self, passage: &ResearchPassage) -> Option<String> {
-        let page = passage.url.split('#').next().unwrap_or(&passage.url);
         self.pages
-            .insert(page.to_owned())
+            .insert(passage.page().to_owned())
             .then(|| format!("{} · {}", passage.title, passage.url))
     }
 
@@ -70,13 +62,7 @@ impl ResearchDisplay {
         let Some(sources) = self.cited_sources else {
             return Vec::new();
         };
-        let seconds = elapsed_ms / 1000;
-        let time = format!("{}:{:02}", seconds / 60, seconds % 60);
-        let summary = match sources {
-            1 => t!(strings::ONE_SOURCE, time = time),
-            sources => t!(strings::SOURCES, sources = sources, time = time),
-        }
-        .into_owned();
+        let summary = format!("{} · {}", source_count(sources), run_time(elapsed_ms));
         vec![summary, String::new()]
     }
 }

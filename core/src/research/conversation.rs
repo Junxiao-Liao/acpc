@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::instructions::{report_cut, report_for_lead};
 use crate::local_events::{LocalEventStore, PromptOfConversation};
 
-pub(super) const REPORT_MESSAGE_PREFIX: &str = "research-";
+pub const REPORT_MESSAGE_PREFIX: &str = "research-";
 const REPORT_LIMIT_BYTES: usize = 64 * 1024;
 
 pub async fn prompt_with_reports(

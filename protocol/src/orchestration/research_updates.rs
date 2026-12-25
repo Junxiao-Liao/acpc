@@ -58,6 +58,14 @@ pub struct ResearchPassage {
     pub origin: PassageOrigin,
 }
 
+impl ResearchPassage {
+    pub fn page(&self) -> &str {
+        self.url
+            .split_once('#')
+            .map_or(self.url.as_str(), |(page, _)| page)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PassageOrigin {

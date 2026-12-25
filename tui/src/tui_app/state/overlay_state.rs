@@ -10,6 +10,7 @@ pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 
 use crate::strings::{bridge, tiers};
 use crate::tui_app::form_state::FormState;
+use crate::tui_app::research_view::ResearchView;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
@@ -207,5 +208,6 @@ pub(crate) enum Overlay {
         worker: WorkerKey,
         scroll: usize,
     },
+    Research(Box<ResearchView>),
     Tree(Box<crate::tui_app::tree_overlay::TreeState>),
 }

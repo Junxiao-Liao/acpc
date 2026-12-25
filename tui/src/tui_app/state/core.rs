@@ -50,6 +50,7 @@ pub(crate) enum TranscriptItem {
         diffs: Vec<ToolDiff>,
     },
     WorkerAnchor(String),
+    Research(Uuid),
     System(String),
 }
 
@@ -59,7 +60,7 @@ pub(crate) struct TranscriptCache {
     pub wrap_width: usize,
     pub full_detail: bool,
     pub shows_actors: bool,
-    pub running_worker_times: Vec<String>,
+    pub running_times: Vec<String>,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
@@ -286,6 +287,7 @@ impl TuiState {
         self.session.harness = harness;
         self.session.controls = controls;
         self.streaming.transcript.clear();
+        self.streaming.research_runs.clear();
         self.streaming.expanded_transcript_folds.clear();
         self.streaming.expanded_streaming_thoughts.clear();
         self.streaming.expanded_tool_cards.clear();

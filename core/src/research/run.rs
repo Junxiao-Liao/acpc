@@ -36,7 +36,7 @@ use crate::session::Session;
 use crate::tier_preferences::resolve_candidate;
 use crate::turn_queue::{TurnOutcome, TurnQueue};
 
-const LEAD_LABEL: &str = "research";
+pub const LEAD_LABEL: &str = "research";
 const REASON_LIMIT_BYTES: usize = 300;
 
 pub struct ResearchTurn<'a> {

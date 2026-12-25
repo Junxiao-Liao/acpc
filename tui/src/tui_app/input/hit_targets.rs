@@ -1,4 +1,7 @@
 use ratatui::layout::Rect;
+use uuid::Uuid;
+
+use crate::tui_app::research_view::ResearchPane;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HitTarget {
@@ -20,6 +23,9 @@ pub(crate) enum HitTarget {
     StreamingThought(String),
     ToolCard(String),
     WorkerInspector(String),
+    Research(Uuid),
+    ResearchPane(ResearchPane),
+    ResearchSource(usize),
     TreeRow(usize),
     ToastDismiss,
     ConnectAddCustom,
@@ -170,6 +176,13 @@ impl HitMap {
             .rev()
             .find(|(rect, _)| rect_contains(*rect, col, row))
             .map(|(_, target)| target)
+    }
+
+    pub(crate) fn lowest_target<T>(&self, pick: impl Fn(&HitTarget) -> Option<T>) -> Option<T> {
+        self.targets
+            .iter()
+            .rev()
+            .find_map(|(_, target)| pick(target))
     }
 
     pub(crate) fn rect_for_target(&self, target: &HitTarget) -> Option<Rect> {

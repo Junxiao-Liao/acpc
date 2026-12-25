@@ -111,6 +111,11 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
             node.current_tool.clear();
         }
     }
+    for (turn_id, run) in &mut projection.streaming.research_runs {
+        let shown = state.streaming.research_runs.get(turn_id);
+        run.started_at = shown.and_then(|shown| shown.started_at);
+    }
+    state.streaming.research_runs = projection.streaming.research_runs;
     state.streaming.transcript = projection.streaming.transcript;
     state.streaming.expanded_transcript_folds.clear();
     state.streaming.focused_transcript_item = None;
@@ -133,6 +138,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
 pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.logical_session_id = None;
     state.streaming.transcript.clear();
+    state.streaming.research_runs.clear();
     state.streaming.expanded_transcript_folds.clear();
     state.streaming.focused_transcript_item = None;
     state.streaming.streaming_assistant.clear();
