@@ -23,6 +23,7 @@ use super::runner_support::{
     BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
     next_decision_event, next_history_batch, poll_login,
 };
+use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
@@ -400,12 +401,14 @@ impl AppEventLoop {
         }
     }
 
-    async fn finish_saving_settings(&mut self) {
-        while self
-            .state
+    fn is_saving_settings(&self) -> bool {
+        self.state
             .pending_op_kind()
             .is_some_and(PendingOpKind::saves_settings)
-        {
+    }
+
+    async fn finish_saving_settings(&mut self) {
+        while self.is_saving_settings() {
             match self.bg_rx.recv().await {
                 Some(result) => apply_bg_result(result, &mut self.state),
                 None => return,
@@ -414,7 +417,13 @@ impl AppEventLoop {
     }
 
     async fn shut_down(mut self) {
-        let _ = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if self.is_saving_settings() {
+            write_stderr_line(t!(app::SAVING_BEFORE_EXIT));
+        }
+        let saved = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if saved.is_err() {
+            write_stderr_line(t!(app::SAVING_TOOK_TOO_LONG));
+        }
         if let Some(op) = self
             .state
             .notifications
