@@ -1,6 +1,6 @@
 import { Combobox } from '@base-ui/react/combobox'
 import { Check, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { Spinner } from '../../interface/feedback/Spinner'
@@ -140,6 +140,18 @@ function ModelRow({
   )
 }
 
+function useSearch() {
+  const results = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const [height, setHeight] = useState<number>()
+  const search = (next: string) => {
+    if (query === '') setHeight(results.current?.clientHeight)
+    if (next === '') setHeight(undefined)
+    setQuery(next)
+  }
+  return { query, search, results, height }
+}
+
 export function ModelMenuContent({
   source,
   current,
@@ -150,7 +162,7 @@ export function ModelMenuContent({
   onChoose,
   onClose,
 }: ModelMenuContentProps) {
-  const [query, setQuery] = useState('')
+  const { query, search, results, height } = useSearch()
   const [pending, setPending] = useState<ModelChoice | null>(null)
   const [working, setWorking] = useState(false)
   const { groups, guidance, working: searching } = useModelGroups(source, query)
@@ -192,7 +204,7 @@ export function ModelMenuContent({
       value={choiceOf(shown, current)}
       isItemEqualToValue={sameChoice}
       inputValue={query}
-      onInputValueChange={setQuery}
+      onInputValueChange={search}
       autoHighlight
     >
       <SearchModels working={working || searching} />
@@ -201,39 +213,41 @@ export function ModelMenuContent({
           {problem ?? guidance}
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
-        {!searching && (
-          <Combobox.Empty>
-            <p className="px-2.5 py-4 text-text-tertiary">
-              {STRINGS.chat.modelSearch.noMatchingModels}
-            </p>
-          </Combobox.Empty>
-        )}
-        <Combobox.List aria-label={STRINGS.chat.modelSearch.matchingModels}>
-          {(group: ModelGroup) => (
-            <Combobox.Group
-              key={group.items[0]?.typed === true ? TYPED : group.harness}
-              items={group.items}
-            >
-              {group.harness !== '' && (
-                <Combobox.GroupLabel className={POPUP_LABEL}>
-                  {harnessName(group.harness)}
-                </Combobox.GroupLabel>
-              )}
-              <Combobox.Collection>
-                {(choice: ModelChoice) => (
-                  <ModelRow
-                    key={choice.id}
-                    choice={choice}
-                    nameShared={shared.has(placeOf(choice))}
-                    disabled={working}
-                    onChoose={() => choose(choice)}
-                  />
-                )}
-              </Combobox.Collection>
-            </Combobox.Group>
+      <div ref={results} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <div style={{ minHeight: height }} className="p-1.5">
+          {!searching && (
+            <Combobox.Empty>
+              <p className="px-2.5 py-4 text-text-tertiary">
+                {STRINGS.chat.modelSearch.noMatchingModels}
+              </p>
+            </Combobox.Empty>
           )}
-        </Combobox.List>
+          <Combobox.List aria-label={STRINGS.chat.modelSearch.matchingModels}>
+            {(group: ModelGroup) => (
+              <Combobox.Group
+                key={group.items[0]?.typed === true ? TYPED : group.harness}
+                items={group.items}
+              >
+                {group.harness !== '' && (
+                  <Combobox.GroupLabel className={POPUP_LABEL}>
+                    {harnessName(group.harness)}
+                  </Combobox.GroupLabel>
+                )}
+                <Combobox.Collection>
+                  {(choice: ModelChoice) => (
+                    <ModelRow
+                      key={choice.id}
+                      choice={choice}
+                      nameShared={shared.has(placeOf(choice))}
+                      disabled={working}
+                      onChoose={() => choose(choice)}
+                    />
+                  )}
+                </Combobox.Collection>
+              </Combobox.Group>
+            )}
+          </Combobox.List>
+        </div>
       </div>
       {effort !== undefined && effort.options.length > 0 && (
         <div className="shrink-0 border-t border-border px-3.5 pt-2.5 pb-3">
