@@ -126,7 +126,7 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "Workers · focused", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, ERROR_LINE, 5).await?;
+    wait_screen(&pty, "Live activity", 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let error_index = lines

@@ -20,7 +20,7 @@ use crate::tui_app::ui_chrome::{
 use crate::tui_app::worker_display::{tier_label, worker_configuration, worker_status_color};
 use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
-    WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, worker_error_detail,
+    WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, first_nonempty_line, worker_error_detail,
 };
 
 pub(crate) fn render_worker_inspector(
@@ -99,7 +99,7 @@ pub(crate) fn worker_inspector_line_count(
 fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     let mut lines = inspector_header_lines(state, node, width);
     lines.extend(inspector_status_lines(node, width));
-    let error = worker_error_detail(node);
+    let error = banner_error(node);
     if !error.is_empty() {
         push_notice(&mut lines, &error, width, "×", err_color());
     }
@@ -115,6 +115,15 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
     push_text_or_placeholder(&mut lines, &node.report, t!(app::NO_REPORT).as_ref(), width);
     lines
+}
+
+fn banner_error(node: &WorkerNode) -> String {
+    let error = worker_error_detail(node);
+    if node.report.contains(&error) {
+        first_nonempty_line(&error)
+    } else {
+        error
+    }
 }
 
 fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
