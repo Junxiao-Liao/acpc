@@ -1,11 +1,13 @@
 import { Trash2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
+import { ARTIFACT_PARTS, ArtifactPane } from '../../features/artifacts/ArtifactPane'
 import { fileArtifact } from '../../features/artifacts/artifacts'
 import { Composer } from '../../features/conversation/composer/Composer'
 import { type ConversationEntry, shownTime } from '../../features/frame/conversationEntry'
 import { Page } from '../../features/frame/Page'
 import { SidePanel } from '../../features/frame/SidePanel'
+import { useLoadAhead } from '../../features/navigation/loadAhead'
 import { routeAddress } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
 import { Button } from '../../interface/actions/Button'
@@ -19,10 +21,6 @@ import FirstTurn from '../home/FirstTurn'
 import { useNewChatComposer } from '../home/useNewChatComposer'
 import type { Conversation, Project, ProjectFile } from '../types'
 import { ProjectSettings } from './ProjectSettings'
-
-const ArtifactPane = lazy(async () => ({
-  default: (await import('../../features/artifacts/ArtifactPane')).ArtifactPane,
-}))
 
 function ProjectChats({
   entries,
@@ -124,6 +122,7 @@ export default function ProjectPage({
     project,
     onCreated,
   })
+  useLoadAhead(ARTIFACT_PARTS)
   useEffect(() => {
     void loadChats(project.id, true)
   }, [loadChats, project.id])
@@ -166,9 +165,7 @@ export default function ProjectPage({
       </Page>
       {shownArtifact !== null && (
         <SidePanel label={shownArtifact.label} onClose={() => setShownFile(null)}>
-          <Suspense fallback={null}>
-            <ArtifactPane artifact={shownArtifact} onClose={() => setShownFile(null)} />
-          </Suspense>
+          <ArtifactPane artifact={shownArtifact} onClose={() => setShownFile(null)} />
         </SidePanel>
       )}
       {deleting && (

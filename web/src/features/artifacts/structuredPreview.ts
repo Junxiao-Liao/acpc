@@ -24,14 +24,31 @@ function newlineLength(source: string, index: number): number {
   return source[index] === '\n' ? 1 : 0
 }
 
-function parseUnquotedField(source: string, start: number): CsvField {
+const SEPARATORS = [',', ';', '\t']
+
+const countIn = (text: string, part: string): number => text.split(part).length - 1
+
+function separatorOf(source: string): string {
+  const [firstLine = ''] = source.trimStart().split(/\r\n?|\n/, 1)
+  const outsideQuotes = firstLine.replace(/"(?:[^"]|"")*"/g, '')
+  return SEPARATORS.reduce((best, separator) =>
+    countIn(outsideQuotes, separator) > countIn(outsideQuotes, best) ? separator : best,
+  )
+}
+
+function endOfField(source: string, start: number, separator: string): number {
   let index = start
-  while (index < source.length && source[index] !== ',' && newlineLength(source, index) === 0)
+  while (index < source.length && source[index] !== separator && newlineLength(source, index) === 0)
     index += 1
+  return index
+}
+
+function parseUnquotedField(source: string, start: number, separator: string): CsvField {
+  const index = endOfField(source, start, separator)
   return { value: source.slice(start, index).trim(), index }
 }
 
-function parseQuotedField(source: string, start: number): CsvField {
+function parseQuotedField(source: string, start: number, separator: string): CsvField {
   let index = start + 1
   let value = ''
   while (index < source.length) {
@@ -45,26 +62,20 @@ function parseQuotedField(source: string, start: number): CsvField {
       index += 2
       continue
     }
-    index += 1
-    while (index < source.length && source[index] !== ',' && newlineLength(source, index) === 0)
-      index += 1
-    return { value, index }
+    return { value, index: endOfField(source, index + 1, separator) }
   }
   return { value, index }
 }
 
-function parseField(source: string, start: number): CsvField {
-  return source[start] === '"' ? parseQuotedField(source, start) : parseUnquotedField(source, start)
-}
-
-function parseRecord(source: string, start: number): CsvRecord {
+function parseRecord(source: string, start: number, separator: string): CsvRecord {
   const cells: string[] = []
   let index = start
   for (;;) {
-    const field = parseField(source, index)
+    const parse = source[index] === '"' ? parseQuotedField : parseUnquotedField
+    const field = parse(source, index, separator)
     cells.push(field.value)
     index = field.index
-    if (source[index] === ',') {
+    if (source[index] === separator) {
       index += 1
       continue
     }
@@ -75,10 +86,11 @@ function parseRecord(source: string, start: number): CsvRecord {
 }
 
 function parseCsv(source: string, maxRows = 200): string[][] {
+  const separator = separatorOf(source)
   const rows: string[][] = []
   let index = 0
   while (index < source.length && rows.length < maxRows) {
-    const record = parseRecord(source, index)
+    const record = parseRecord(source, index, separator)
     if (record.cells.length !== 1 || record.cells[0] !== '') rows.push(record.cells)
     if (record.index === index) break
     index = record.index

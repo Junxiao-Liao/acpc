@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import { STRINGS } from '../../../strings'
-import { ArtifactPane } from '../../artifacts/ArtifactPane'
+import { ARTIFACT_PARTS, ArtifactPane } from '../../artifacts/ArtifactPane'
 import { SidePanel } from '../../frame/SidePanel'
+import { useLoadAhead } from '../../navigation/loadAhead'
 import { ChangesPanel } from '../changes/ChangesPanel'
 import type { SessionChanges } from '../changes/sessionChanges'
 import { ResearchPanel } from '../research/ResearchPanel'
@@ -88,6 +89,7 @@ function shownPanel(props: ConversationPanelProps): { label: string; page: React
 }
 
 export function ConversationPanel(props: ConversationPanelProps) {
+  useLoadAhead(ARTIFACT_PARTS)
   const shown = shownPanel(props)
   if (shown === null) return null
   return (

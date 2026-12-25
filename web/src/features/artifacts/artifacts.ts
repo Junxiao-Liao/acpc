@@ -23,6 +23,7 @@ const KINDS: Record<string, ArtifactKind> = {
   markdown: 'markdown',
   mermaid: 'mermaid',
   csv: 'csv',
+  tsv: 'csv',
   json: 'json',
 }
 
