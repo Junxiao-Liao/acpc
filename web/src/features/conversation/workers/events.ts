@@ -15,6 +15,7 @@ import {
   emptyWorker,
   metadata,
 } from './updates'
+import { workerName } from './workerName'
 
 const textOf = (value: unknown): string | undefined => identifier(value) ?? undefined
 
@@ -118,7 +119,7 @@ function isTerminalStatus(status: WorkerNode['status']): boolean {
 
 function applySubagentUpdate(worker: WorkerNode, update: Fields, at: number | undefined) {
   const title = textOf(update.title)
-  if (title !== undefined) worker.title = title
+  if (title !== undefined) worker.title = workerName(title)
   const state = record(update.state)
   const previous = worker.status
   const { status, stopReason } = workerStatusIn(update)

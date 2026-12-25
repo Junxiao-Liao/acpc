@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../gallery/desktopPage'
-import { SESSION_IDS } from '../gallery/samples/desktop'
+import { RESEARCH_SESSION, SESSION_IDS } from '../gallery/samples/desktop'
 import { expectNoSidewaysScroll } from '../support/pageChecks'
 
 const waiting = (page: Page) => page.getByRole('region', { name: 'Waiting for your answer' })
@@ -13,6 +13,14 @@ test('a request for a tool names the tool and keeps its raw name in the card', a
   await card.getByRole('button', { name: 'Next request' }).click()
   await expect(card.getByRole('heading')).toHaveText('Use Send message from chat?')
   await expect(card.getByText('mcp__chat__send_message')).toBeVisible()
+})
+
+test('a page is asked for in one short question with its whole address below', async ({ page }) => {
+  await openDesktopPage(page, { research: 'asking' }, `#/session/${RESEARCH_SESSION}`)
+  const card = waiting(page)
+  await expect(card.getByRole('heading')).toHaveText('Open this page?')
+  await expect(card.getByRole('region', { name: 'Address' })).toHaveText(/^https:\/\/\S+$/)
+  await expect(card.getByText('research', { exact: true })).toHaveCount(0)
 })
 
 for (const size of [

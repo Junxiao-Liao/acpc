@@ -89,7 +89,7 @@ export const CHAT_STRINGS = {
     },
   },
   workerInspector: {
-    ariaLabel: (title: string) => `Worker ${title}`,
+    ariaLabel: (title: string) => (/^Worker /.test(title) ? title : `Worker ${title}`),
     conversation: 'Conversation of the worker',
     task: 'Task',
     waitsForYou: 'Waiting for your approval',
@@ -102,6 +102,7 @@ export const CHAT_STRINGS = {
   workers: {
     toolCall: 'Tool call',
     waitsForPlace: (atOnce: number) => `Waiting for a free place · ${atOnce} at once`,
+    numbered: (number: string) => `Worker ${number}`,
     permissionTier: (tier: string) =>
       tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : '',
     permissionOriginSuffix: (part: string) => ` · ${part}`,
@@ -148,6 +149,7 @@ export const CHAT_STRINGS = {
     alwaysAllow: (what: string) => `Always allow ${what} in this session`,
     remembered: (request: string) => `“${request}”`,
     runCommand: 'Run a command',
+    openPage: 'Open this page',
     question: (request: string) => (/[.?!]$/.test(request) ? request : `${request}?`),
     ask: {
       use: (what: string) => `Use ${what}`,
@@ -156,7 +158,6 @@ export const CHAT_STRINGS = {
       create: (what: string) => `Create ${what}`,
       delete: (what: string) => `Delete ${what}`,
       move: (what: string) => `Move ${what}`,
-      fetch: (what: string) => `Open ${what}`,
     },
     cancelRequest: 'Dismiss',
   },

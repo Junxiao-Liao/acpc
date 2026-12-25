@@ -4,6 +4,7 @@ import { settled, toolStatus } from '../timeline/toolCall'
 import { messageText, planOf } from '../timeline/updateText'
 import { type Fields, firstNumber, firstText, identifier, record } from '../timeline/values'
 import type { WorkerNode } from './types'
+import { workerName } from './workerName'
 
 const MAX_SAID_CHARS = 2048
 
@@ -41,7 +42,7 @@ export function metadata(worker: WorkerNode, update: Fields) {
   const name = identifier(update.worker_name)
   if (name !== null) {
     worker.name = name
-    worker.title = name
+    worker.title = workerName(name)
   }
   worker.cwd = firstText(update.cwd) ?? worker.cwd
   worker.harness = firstText(update.harness_id, update.harness) ?? worker.harness

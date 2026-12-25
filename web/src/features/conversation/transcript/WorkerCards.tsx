@@ -5,7 +5,7 @@ import { STRINGS } from '../../../strings'
 import { useConversationContext } from '../ConversationContext'
 import type { RowOf } from '../timeline/rows'
 import { sameRows } from '../timeline/sameRows'
-import { workerActive, workerAttention } from '../workers'
+import { workerActive, workerAttention, workerName } from '../workers'
 import { WorkerRow, WorkerWithoutConversation } from '../workers/WorkerRow'
 import { useWorker, useWorkers } from '../workers/WorkersContext'
 
@@ -22,7 +22,7 @@ function WorkerOfRow({ row }: { row: RowOf<'worker'> }) {
     <li>
       {worker === undefined || openWorker === undefined ? (
         <WorkerWithoutConversation
-          title={row.title === '' ? row.workerId : row.title}
+          title={workerName(row.title === '' ? row.workerId : row.title)}
           status={row.status}
         />
       ) : (

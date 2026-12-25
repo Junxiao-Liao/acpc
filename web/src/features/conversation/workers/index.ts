@@ -12,3 +12,4 @@ export {
 } from './tree'
 export type { WorkerNode, WorkerTreeRow, WorkerUsage } from './types'
 export { failedStep } from './workerFailure'
+export { askerName, workerName } from './workerName'

@@ -8,6 +8,7 @@ import { fileDiff } from '../changes/lineDiff'
 import { Markdown } from '../markdown/Markdown'
 import type { RowOf } from '../timeline/rows'
 import { callFailed, type ToolCall } from '../timeline/toolCall'
+import { askerName } from '../workers/workerName'
 import { LineCounts } from './LineCounts'
 import { RowButton } from './RowButton'
 import { hasStepDetail, StepDetail } from './StepDetail'
@@ -122,7 +123,7 @@ export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: Row
       <RowButton
         icon={allowed ? ShieldCheck : ShieldX}
         open={false}
-        result={row.origin === undefined ? undefined : row.origin}
+        result={row.origin === undefined ? undefined : askerName(row.origin)}
       >
         {joinParts([STRINGS.steps.decisions[row.decision], shownTool(row.subject)], ' ')}
       </RowButton>

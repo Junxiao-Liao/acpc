@@ -1,6 +1,7 @@
 import type { ToolCall } from '../conversation/timeline/toolCall'
 import { type Fields, firstText, identifier, record } from '../conversation/timeline/values'
 import type { SessionEvent } from '../conversation/types'
+import { askerName } from '../conversation/workers/workerName'
 import { approvalCall } from './approvalCall'
 
 export type PermissionDecision = 'approve' | 'deny' | 'always_this_session' | 'cancel'
@@ -30,14 +31,16 @@ export function pendingPermissions(events: readonly SessionEvent[]): PermissionC
   }
   return [...pending].map(([id, card]) => {
     const title = String(card.title)
+    const origin = firstText(card.origin)
+    const allowsWebForResearch = card.web_for_research === true
     return {
       id,
       title,
       canApprove: card.can_approve === true,
       canDeny: card.can_deny === true,
       canAlways: card.can_always_this_session === true,
-      allowsWebForResearch: card.web_for_research === true,
-      origin: firstText(card.origin),
+      allowsWebForResearch,
+      origin: allowsWebForResearch || origin === undefined ? undefined : askerName(origin),
       call: approvalCall(events, card, title),
     }
   })

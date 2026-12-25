@@ -58,6 +58,7 @@ export const STEP_STRINGS = {
   input: 'Arguments',
   output: 'Output',
   command: 'Command',
+  address: 'Address',
   changesOf: (path: string) => `Changes of ${path}`,
   showAll: (lines: number) => `Show all ${lines} lines`,
   showLess: 'Show less',

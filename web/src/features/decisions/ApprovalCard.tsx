@@ -1,10 +1,18 @@
 import { joinParts, STRINGS } from '../../strings'
 import { useConversationContext } from '../conversation/ConversationContext'
+import { OutputBlock } from '../conversation/steps/OutputBlock'
 import { hasStepDetail, StepDetail } from '../conversation/steps/StepDetail'
+import type { ToolCall } from '../conversation/timeline/toolCall'
+import { record } from '../conversation/timeline/values'
 import { ApprovalAnswers, type DecidePermission, usePermissionDecision } from './ApprovalAnswers'
-import { approvalHeading, approvalNote, headingSaysAll } from './approvalText'
+import { approvalHeading, approvalNote, askedAddress } from './approvalText'
 import { DecisionCard, type DecisionPlace } from './DecisionCard'
 import type { PermissionCard } from './permissions'
+
+function besideAddress(call: ToolCall, address: string): ToolCall {
+  const others = Object.entries(record(call.input) ?? {}).filter(([, value]) => value !== address)
+  return { ...call, input: Object.fromEntries(others) }
+}
 
 export function ApprovalCard({
   card,
@@ -18,6 +26,9 @@ export function ApprovalCard({
   const { folder } = useConversationContext()
   const { busy, choose } = usePermissionDecision(card.id, decide)
   const heading = approvalHeading(card, folder)
+  const address = askedAddress(card)
+  const call = address === undefined ? card.call : besideAddress(card.call, address)
+  const detailed = hasStepDetail(call)
   return (
     <DecisionCard
       place={place}
@@ -30,8 +41,13 @@ export function ApprovalCard({
       }}
       answers={<ApprovalAnswers card={card} busy={busy} choose={choose} />}
     >
-      {hasStepDetail(card.call) && !headingSaysAll(card, heading) && (
-        <StepDetail call={card.call} whole />
+      {(address !== undefined || detailed) && (
+        <div className="flex flex-col gap-2">
+          {address !== undefined && (
+            <OutputBlock label={STRINGS.steps.address} text={address} whole />
+          )}
+          {detailed && <StepDetail call={call} whole />}
+        </div>
       )}
     </DecisionCard>
   )

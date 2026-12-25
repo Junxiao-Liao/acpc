@@ -38,7 +38,7 @@ const decided = (
   { subject, origin, webForResearch = false }: Requested,
 ): Pick<RowOf<'decision'>, 'decision' | 'subject' | 'origin'> =>
   webForResearch && decision === 'always_this_session'
-    ? { decision: 'web_for_research', subject: '', origin }
+    ? { decision: 'web_for_research', subject: '' }
     : { decision, subject, origin }
 
 export function createRowProjection(rootId: string, scopeId = rootId): RowProjection {
