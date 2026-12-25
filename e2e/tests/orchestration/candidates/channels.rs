@@ -9,7 +9,7 @@ use acpc_e2e::orchestration_support::{
 use serde_json::{Value, json};
 
 use super::support::{
-    FINAL, LARGE, OFFERED_LIST, OTHER, SMALL, delegate, join_and_finish, offered_workers,
+    FINAL, LARGE, OFFERED_LIST, OTHER, SMALL, delegate, join_and_finish, model, offered_workers,
     refused_delegate, row, run_lead, save_candidates, script, seed_answering_workers, started,
     started_assignments,
 };
@@ -241,5 +241,117 @@ async fn text_blocks_run_the_named_candidates() -> anyhow::Result<()> {
         ]
     })
     .await?;
+    Ok(())
+}
+
+const BRACKETS: &str = "org/größe:v1[effort=low,fast]";
+const QUOTES: &str = "模型 \"new\" 'x'";
+
+#[tokio::test]
+async fn every_channel_understands_names_with_special_characters() -> anyhow::Result<()> {
+    let names = [BRACKETS, QUOTES].map(|model| format!("worker/{model}"));
+    let in_shell = shell(
+        &[
+            "delegate",
+            "--task",
+            "alpha task",
+            "--label",
+            "alpha",
+            "--candidate",
+            &names[0],
+        ],
+        "alpha",
+    );
+    let as_json = json!([{"label":"beta","task":"beta task","candidate":names[1]}]);
+    let channels = [
+        (
+            true,
+            vec![
+                delegate(
+                    json!({"label":"alpha","task":"alpha task","candidate":names[0]}),
+                    "alpha",
+                ),
+                delegate(json!({"tasks":as_json}), "beta"),
+            ],
+        ),
+        (
+            false,
+            vec![
+                Step::WorkerCommand(in_shell),
+                Step::WorkerCommand(shell(
+                    &["delegate", "--tasks-json", &as_json.to_string()],
+                    "beta",
+                )),
+            ],
+        ),
+        (
+            false,
+            vec![block(&json!({"actions":[
+                {"action":"delegate","label":"alpha","task":"alpha task","candidate":names[0]},
+                {"action":"delegate","tasks":as_json},
+            ]}))],
+        ),
+    ];
+    for (mcp_http, mut steps) in channels {
+        let world = AcpcWorld::new();
+        let (mut lead, lead_log, _) = orchestration_capability_scenario(
+            &world,
+            "lead",
+            FakeVersion::V1,
+            true,
+            mcp_http,
+            false,
+        );
+        if !mcp_http {
+            lead.expect_delegation_env = None;
+        }
+        steps.push(finish());
+        lead.prompts = vec![script(steps), script(vec![text(FINAL), finish()])];
+        lead.repeat_last_prompt = true;
+        world.seed_fake_harness_as("lead", &lead, true);
+        let (mut worker, worker_log, _) = orchestration_capability_scenario(
+            &world,
+            "worker",
+            FakeVersion::V1,
+            false,
+            false,
+            false,
+        );
+        worker.controls.models = [BRACKETS, QUOTES].map(model).to_vec();
+        worker.controls.current_model = BRACKETS.into();
+        worker.prompts = vec![script(vec![text("answered"), finish()])];
+        world.seed_fake_harness_as("worker", &worker, false);
+        let candidates = [BRACKETS, QUOTES].map(|model| format!("harness=worker,model={model}"));
+        let saved = world
+            .run(
+                &[
+                    "fusion",
+                    "set",
+                    "--mode",
+                    "2-tier",
+                    "--lead",
+                    "lead",
+                    "--worker-candidate",
+                    &candidates[0],
+                    "--worker-candidate",
+                    &candidates[1],
+                    "--allow-automated-workers",
+                    "true",
+                ],
+                15,
+            )
+            .await;
+        assert!(saved.success(), "{}", saved.stderr);
+        let completed = run_lead(&world).await;
+        assert!(completed.success(), "{}", completed.stderr);
+        assert_eq!(
+            started_assignments(&world).await?,
+            [
+                started("alpha", "worker", Some(BRACKETS), 1),
+                started("beta", "worker", Some(QUOTES), 1),
+            ]
+        );
+        assert_logs_clean(&[lead_log, worker_log]);
+    }
     Ok(())
 }
