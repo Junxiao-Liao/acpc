@@ -1,10 +1,10 @@
-import { lazy, type ReactNode, useCallback, useState } from 'react'
+import { type ReactNode, useCallback, useState } from 'react'
 import { LoadingConversationPage } from '../features/conversation/LoadingConversation'
 import { AppFrame } from '../features/frame/AppFrame'
 import { Page } from '../features/frame/Page'
 import { PageBoundary } from '../features/frame/PageBoundary'
+import { loadAhead, useLoadAhead } from '../features/navigation/loadAhead'
 import { type Route, routeAddress } from '../features/navigation/routes'
-import { usePreload } from '../features/navigation/usePreload'
 import { goTo, useRoute } from '../features/navigation/useRoute'
 import { SearchLauncher } from '../features/search/SearchLauncher'
 import { searchGroups } from '../features/search/searchItems'
@@ -17,10 +17,9 @@ import { LocalSidebar } from './LocalSidebar'
 import { type LocalWorkspaceState, useLocalWorkspace } from './workspace/useLocalWorkspace'
 import { useWindowCommands } from './workspace/useWindowCommands'
 
-const loadConversation = () => import('./LocalConversation')
-
-const LocalConversation = lazy(loadConversation)
-const LocalSettings = lazy(() => import('./settings/LocalSettings'))
+const LocalConversation = loadAhead(async () => (await import('./LocalConversation')).default)
+const LocalSettings = loadAhead(async () => (await import('./settings/LocalSettings')).default)
+const PAGES = [LocalConversation, LocalSettings]
 
 function OpenSession({ id, workspace }: { id: string; workspace: LocalWorkspaceState }) {
   const { sessions, activeIds, attention, busy, harnesses } = workspace
@@ -100,7 +99,7 @@ export function LocalWorkspace() {
     workspace.api,
     useCallback(() => setSearching(true), []),
   )
-  usePreload(loadConversation)
+  useLoadAhead(PAGES)
   if (workspace.api === undefined)
     return (
       <main className="flex h-dvh items-center justify-center">

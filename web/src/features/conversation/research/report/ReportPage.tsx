@@ -42,7 +42,7 @@ function useShownSource(sheetOpen: boolean) {
   return { number: shown?.number, show: useCallback((number: number) => setShown({ number }), []) }
 }
 
-export default function ReportPage({
+export function ReportPage({
   research,
   report,
   text,

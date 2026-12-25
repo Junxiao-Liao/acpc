@@ -1,9 +1,8 @@
-import { lazy } from 'react'
-
 import type { ThemeChoice } from '../features/appearance/theme'
 import { LoadingConversationPage } from '../features/conversation/LoadingConversation'
 import { Page } from '../features/frame/Page'
 import { PageBoundary } from '../features/frame/PageBoundary'
+import { loadAhead } from '../features/navigation/loadAhead'
 import { type Route, routeAddress } from '../features/navigation/routes'
 import { SessionsPage } from '../features/sessions/SessionsPage'
 import type { SessionEntry } from '../features/sessions/sessionEntry'
@@ -15,12 +14,12 @@ import { NewChat } from './home/NewChat'
 import { StartingTemporaryChat } from './home/StartingTemporaryChat'
 import type { WorkspaceShell } from './shell/useWorkspaceShell'
 
-export const loadConversation = () => import('./conversation/Conversation')
+const Conversation = loadAhead(async () => (await import('./conversation/Conversation')).default)
+const HostedSettings = loadAhead(async () => (await import('./HostedSettings')).default)
+const ProjectPage = loadAhead(async () => (await import('./projects/ProjectPage')).default)
+const ProjectsPage = loadAhead(async () => (await import('./projects/ProjectsPage')).default)
 
-const Conversation = lazy(loadConversation)
-const HostedSettings = lazy(() => import('./HostedSettings'))
-const ProjectPage = lazy(() => import('./projects/ProjectPage'))
-const ProjectsPage = lazy(() => import('./projects/ProjectsPage'))
+export const PAGES = [Conversation, HostedSettings, ProjectPage, ProjectsPage]
 
 function MissingPage({ title, back, route }: { title: string; back: string; route: Route }) {
   return (

@@ -3,15 +3,15 @@ import { useState } from 'react'
 import { useStoredTheme } from '../features/appearance/useTheme'
 import { AppFrame } from '../features/frame/AppFrame'
 import { PageBoundary } from '../features/frame/PageBoundary'
+import { useLoadAhead } from '../features/navigation/loadAhead'
 import { routeAddress } from '../features/navigation/routes'
-import { usePreload } from '../features/navigation/usePreload'
 import { useRoute } from '../features/navigation/useRoute'
 import { SearchLauncher } from '../features/search/SearchLauncher'
 import { searchGroups } from '../features/search/searchItems'
 import { STRINGS } from '../strings'
 import { HostedSidebar } from './HostedSidebar'
 import { useWorkspaceShell } from './shell/useWorkspaceShell'
-import { loadConversation, WorkspacePage } from './WorkspacePage'
+import { PAGES, WorkspacePage } from './WorkspacePage'
 
 export function Workspace() {
   const route = useRoute()
@@ -19,7 +19,7 @@ export function Workspace() {
   const { catalog, entries } = workspace
   const [theme, setTheme] = useStoredTheme()
   const [searching, setSearching] = useState(false)
-  usePreload(loadConversation)
+  useLoadAhead(PAGES)
 
   return (
     <>

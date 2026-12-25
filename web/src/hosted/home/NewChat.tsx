@@ -1,10 +1,11 @@
 import { GhostIcon } from 'lucide-react'
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
 
 import { ConversationFrame } from '../../features/conversation/ConversationFrame'
 import { COMPOSER_AREA_ID, Composer } from '../../features/conversation/composer/Composer'
 import { Greeting } from '../../features/home/Greeting'
 import { Suggestions } from '../../features/home/Suggestions'
+import { loadAhead } from '../../features/navigation/loadAhead'
 import { goTo } from '../../features/navigation/useRoute'
 import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
@@ -12,7 +13,7 @@ import type { Conversation, Project } from '../types'
 import { ProjectMenu } from './ProjectMenu'
 import { useNewChatComposer } from './useNewChatComposer'
 
-const FirstTurn = lazy(() => import('./FirstTurn'))
+const FirstTurn = loadAhead(async () => (await import('./FirstTurn')).default)
 
 export function NewChat({
   identity,
