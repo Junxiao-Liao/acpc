@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { chooseFromAccountMenu } from './support/actions'
+import { expectNoSidewaysScroll, expectNothingStored } from './support/pageChecks'
+
 test('signs in, continues a durable chat and clears it on sign-out', async ({ page }) => {
   const email = 'reader@example.test'
   const project = {
@@ -123,10 +126,13 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   await page.getByLabel('Email address').fill(email)
   await page.getByRole('button', { name: 'Send code' }).click()
   await page.getByLabel('Verification code').fill('123456')
-  await page.getByRole('button', { name: 'Verify code' }).click()
-  await expect(page.getByRole('heading', { name: 'Station notes' })).toBeVisible()
-  await page.getByRole('button', { name: 'Chats' }).click()
-  await page.getByRole('button', { name: 'First conversation' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await page.getByRole('link', { name: 'Projects', exact: true }).click()
+  await page.getByRole('link', { name: /Station notes/ }).click()
+  await page
+    .getByRole('region', { name: 'Chats' })
+    .getByRole('link', { name: /First conversation/ })
+    .click()
   await expect(page.getByText('A note from yesterday.')).toBeVisible()
   await page.getByRole('textbox', { name: 'Message' }).fill('Add the next note.')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -135,14 +141,12 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  )
-  expect(overflow).toBe(false)
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expectNoSidewaysScroll(page)
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await chooseFromAccountMenu(page, 'Sign out')
   await expect(page.getByLabel('Email address')).toBeVisible()
   await expect(page.getByText('A note from yesterday.')).toHaveCount(0)
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  await expectNothingStored(page)
   await page.reload()
   await expect(page.getByLabel('Email address')).toBeVisible()
   expect(errors).toEqual([])

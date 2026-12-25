@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { openTemporaryChat } from './support/actions'
+import { expectNoSidewaysScroll } from './support/pageChecks'
+
 test('projects activity cards and corrected messages in a secret chat transcript', async ({
   page,
 }) => {
@@ -150,9 +153,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
   })
 
   try {
-    await page.goto('/')
-    await page.getByText('More actions').click()
-    await page.getByRole('button', { name: 'New Secret Chat' }).click()
+    await openTemporaryChat(page)
     const transcript = page.getByRole('list', { name: 'Transcript' })
     await expect(transcript.getByText('Provisional reply')).toBeVisible()
     const cards = transcript.locator('.transcript-activity')
@@ -181,19 +182,15 @@ test('projects activity cards and corrected messages in a secret chat transcript
     await expect(transcript.getByText('non-text-sentinel-value')).toHaveCount(0)
 
     await page.setViewportSize({ width: 390, height: 844 })
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth > window.innerWidth,
-    )
-    expect(overflow).toBe(false)
+    await expectNoSidewaysScroll(page)
 
-    await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
-    const emptyTranscript = page.getByRole('list', { name: 'Transcript' })
-    await expect(emptyTranscript).toHaveCount(1)
-    await expect(
-      emptyTranscript.getByText('No notes yet. Start the conversation below.'),
-    ).toBeVisible()
-    await page.getByRole('button', { name: 'Conversations' }).click()
-    await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('link', { name: 'Fixture cloud chat' }).click()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixture cloud chat')
+    await expect(page.getByRole('list', { name: 'Transcript' })).toHaveCount(1)
+    await expect(cards).toHaveCount(0)
+    await page.getByRole('button', { name: 'Open navigation' }).click()
+    await page.getByRole('link', { name: 'Temporary chat' }).click()
     const revisited = page.getByRole('list', { name: 'Transcript' })
     await expect(revisited.getByText('Corrected reply (final)', { exact: true })).toBeVisible()
     await expect(revisited.getByText('Corrected reply', { exact: true })).toHaveCount(0)

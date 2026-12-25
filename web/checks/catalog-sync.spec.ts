@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { chooseFromAccountMenu } from './support/actions'
+import { expectNothingStored } from './support/pageChecks'
+
 test('synchronizes catalog invalidations across tabs without stream metadata', async ({
   context,
 }) => {
@@ -97,20 +100,21 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
 
   const pageA = await context.newPage()
   const pageB = await context.newPage()
-  await pageA.goto('/')
-  await pageB.goto('/')
-  await expect(pageA.getByRole('heading', { name: 'Fixture project' })).toBeVisible()
-  await expect(pageB.getByRole('heading', { name: 'Fixture project' })).toBeVisible()
+  await pageA.goto('/#/projects')
+  await pageB.goto('/#/projects')
+  await expect(pageA.getByRole('link', { name: /Fixture project/ })).toBeVisible()
+  await expect(pageB.getByRole('link', { name: /Fixture project/ })).toBeVisible()
   await expect.poll(() => streamRequests, { timeout: 10000 }).toBeGreaterThanOrEqual(2)
 
-  await pageA.getByText('More actions').click()
   await pageA.getByRole('button', { name: 'New project', exact: true }).click()
-  await pageA.getByLabel('Project title').fill('Cross-tab project')
+  await pageA.getByLabel('Name').fill('Cross-tab project')
   const readsBefore = catalogReads
   await pageA.getByRole('button', { name: 'Create project', exact: true }).click()
 
-  await expect(pageB.getByRole('heading', { name: 'Cross-tab project' })).toBeVisible()
+  await expect(pageB.getByRole('link', { name: /Cross-tab project/ })).toBeVisible()
   await expect(pageA.getByRole('heading', { name: 'Cross-tab project' })).toBeVisible()
+  await pageA.getByRole('link', { name: 'Projects', exact: true }).click()
+  await expect(pageA.getByRole('link', { name: /Cross-tab project/ })).toBeVisible()
   expect(catalogReads).toBeGreaterThan(readsBefore)
   expect(streamBodies.length).toBeGreaterThanOrEqual(1)
   for (const body of streamBodies) {
@@ -126,14 +130,11 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
     created_at_ms: 99,
   })
   releaseStreams()
-  await expect(pageB.getByRole('heading', { name: 'External project' })).toBeVisible()
-  await expect(pageA.getByRole('heading', { name: 'External project' })).toBeVisible()
+  await expect(pageB.getByRole('link', { name: /External project/ })).toBeVisible()
+  await expect(pageA.getByRole('link', { name: /External project/ })).toBeVisible()
 
-  await pageA.getByRole('button', { name: 'Sign out', exact: true }).click()
+  await chooseFromAccountMenu(pageA, 'Sign out')
   await expect(pageA.getByLabel('Email address')).toBeVisible()
   await expect(pageB.getByLabel('Email address')).toBeVisible()
-  const storageSize = await pageA.evaluate(
-    () => window.localStorage.length + window.sessionStorage.length,
-  )
-  expect(storageSize).toBe(0)
+  await expectNothingStored(pageA)
 })

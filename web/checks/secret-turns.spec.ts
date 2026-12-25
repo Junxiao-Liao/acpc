@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
 
+import { openTemporaryChat } from './support/actions'
+
 test('secret chat shows queued prompts and stops the active reply', async ({ page }) => {
   const secret = { id: '7b2e0c3f-3c21-4e9f-9a56-2e6f1c5a8b44' }
   const chat = {
@@ -89,41 +91,48 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
   })
 
   try {
-    await page.goto('/')
-    await page.getByText('More actions').click()
-    await page.getByRole('button', { name: 'New Secret Chat' }).click()
-    const turns = page.getByRole('region', { name: 'Secret Chat turns' })
-    await expect(turns.getByText('Reply in progress')).toBeVisible()
-    await expect(turns.getByText('1 prompt queued')).toBeVisible()
-    await expect(turns.getByRole('button', { name: 'Stop reply' })).toBeEnabled()
+    await openTemporaryChat(page)
+    const status = page.getByRole('status', { name: 'Reply status' })
+    const stop = page.getByRole('button', { name: 'Stop', exact: true })
+    const queue = page.getByText('1 message waiting')
+    await expect(status).toHaveText('Working')
+    await expect(queue).toBeVisible()
+    await expect(stop).toBeEnabled()
 
-    await turns.getByRole('button', { name: 'Stop reply' }).click()
+    await stop.click()
     await expect.poll(() => cancels.length).toBe(1)
     expect(cancels[0].url.endsWith(`/turns/${turnA}/cancel`)).toBe(true)
     expect(cancels[0].body).toBeNull()
-    await expect(turns.getByRole('button', { name: 'Stop reply' })).toBeDisabled()
-    await expect(turns.getByText('Stopping reply')).toHaveCount(0)
-    await expect(turns.getByText('Reply cancelled', { exact: true })).toHaveCount(0)
-    await expect(turns.getByText('Previous reply cancelled')).toHaveCount(0)
+    await expect(stop).toBeDisabled()
+    await expect(status).toHaveText('Working')
 
     releaseStream()
-    await expect(turns.getByText('Stopping reply')).toBeVisible()
-    await expect(turns.getByRole('button', { name: 'Stop requested' })).toBeDisabled()
-    await expect(turns.getByText('Reply cancelled', { exact: true })).toHaveCount(0)
+    await expect(status).toHaveText('Stopping')
+    await expect(stop).toBeDisabled()
+
+    const leaveAndReturn = async () => {
+      const sidebar = page.getByRole('navigation', { name: 'Conversations' })
+      await sidebar.getByRole('link', { name: 'Fixture cloud chat' }).click()
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Fixture cloud chat')
+      await expect(status).toHaveCount(0)
+      await expect(stop).toHaveCount(0)
+      await sidebar.getByRole('link', { name: 'Temporary chat' }).click()
+    }
 
     replay = [...initial, stopping, ...completion]
-    await page.getByRole('button', { name: 'Fixture cloud chat' }).click()
-    await expect(page.getByRole('region', { name: 'Secret Chat turns' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Secret chat', exact: true }).click()
-    const revisited = page.getByRole('region', { name: 'Secret Chat turns' })
-    await expect(revisited.getByText('Previous reply cancelled')).toBeVisible()
-    await expect(revisited.getByText('Reply in progress')).toBeVisible()
-    await expect(revisited.getByText('1 prompt queued')).toHaveCount(0)
-    await expect(revisited.getByRole('button', { name: 'Stop reply' })).toBeEnabled()
+    await leaveAndReturn()
+    await expect(status).toHaveText('Working')
+    await expect(queue).toHaveCount(0)
+    await expect(stop).toBeEnabled()
 
-    await revisited.getByRole('button', { name: 'Stop reply' }).click()
+    await stop.click()
     await expect.poll(() => cancels.length).toBe(2)
     expect(cancels[1].url.endsWith(`/turns/${turnB}/cancel`)).toBe(true)
+
+    replay = [...replay, event(9, 'prompt_cancelled', turnB)]
+    await leaveAndReturn()
+    await expect(status).toHaveText('Stopped')
+    await expect(stop).toHaveCount(0)
   } finally {
     releaseStream()
   }

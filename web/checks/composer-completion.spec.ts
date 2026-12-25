@@ -88,7 +88,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   })
 
   await page.goto('/')
-  await page.getByRole('button', { name: /Composer fixture work/ }).click()
+  await page.getByRole('link', { name: /Composer fixture work/ }).click()
   const composer = page.getByLabel('Message')
   await expect(composer).toBeEnabled()
   const typeComposer = async (text: string) => {

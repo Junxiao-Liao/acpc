@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test'
 
+import { openTemporaryChat } from './support/actions'
+import { expectNothingStored } from './support/pageChecks'
+
 test('secret chat forms render typed fields and post exact wire values', async ({ page }) => {
   const secret = { id: 'e4f1a2b3-6c7d-4e8f-9a0b-1c2d3e4f5a66' }
   const decisionId = 'f5a6b7c8-7d8e-4f9a-8b0c-2d3e4f5a6b77'
@@ -117,35 +120,33 @@ test('secret chat forms render typed fields and post exact wire values', async (
     },
   }
   try {
-    await page.goto('/')
-    await page.getByText('More actions').click()
-    await page.getByRole('button', { name: 'New Secret Chat' }).click()
-    const region = page.getByRole('region', { name: 'Pending decisions' })
+    await openTemporaryChat(page)
+    const region = page.getByRole('region', { name: 'Waiting for your answer' })
     await expect(region).toBeVisible()
     await expect(region.getByText('<b>Ordinary details</b>')).toBeVisible()
     expect(await region.locator('b').count()).toBe(0)
-    await expect(region.getByText('Do not enter credentials or secrets.')).toBeVisible()
+    await expect(region.getByText('Do not enter passwords or keys here.')).toBeVisible()
 
     await region.getByLabel(/Approach/).selectOption({ label: 'Friendly label' })
     await region.getByLabel(/Enable flag/).selectOption({ label: 'No' })
     await region.getByLabel(/Count/).fill('0')
     await region.getByLabel(/Tags/).selectOption([{ label: 'Alpha' }, { label: 'Beta' }])
     await region.getByLabel(/Note/).fill('browser-answer')
-    await region.getByRole('button', { name: 'Submit answers' }).click()
+    await region.getByRole('button', { name: 'Send answer' }).click()
     await expect.poll(() => decisions.length).toBe(1)
     expect(decisions[0]).toEqual(expected)
-    await expect(region.getByText('Check the form fields and try again.')).toBeVisible()
-    await expect(region.getByRole('button', { name: 'Submit answers' })).toBeEnabled()
+    await expect(region.getByText('Check your answers and try again.')).toBeVisible()
+    await expect(region.getByRole('button', { name: 'Send answer' })).toBeEnabled()
 
-    await region.getByRole('button', { name: 'Submit answers' }).click()
+    await region.getByRole('button', { name: 'Send answer' }).click()
     await expect.poll(() => decisions.length).toBe(2)
     expect(decisions[1]).toEqual(expected)
-    await expect(region.getByText('Waiting for confirmation.')).toBeVisible()
+    await expect(region.getByText('Sent, waiting for confirmation')).toBeVisible()
 
     releaseStream()
-    await expect(page.getByRole('region', { name: 'Pending decisions' })).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toHaveCount(0)
     await expect(page.getByText('browser-answer')).toHaveCount(0)
-    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+    await expectNothingStored(page)
   } finally {
     releaseStream()
   }

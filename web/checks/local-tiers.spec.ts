@@ -1,6 +1,8 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
 
+import { expectNoSidewaysScroll } from './support/pageChecks'
+
 const LOCAL_PAGE = 'http://localhost:4174/desktop-local.html'
 
 type Candidate = {
@@ -106,9 +108,7 @@ async function openSetup(page: Page, setup: StoredSetup, refusedSaves = 0) {
       refused: refusedSaves,
     },
   )
-  await page.goto(LOCAL_PAGE)
-  await page.getByText('Advanced setup').click()
-  await page.getByRole('button', { name: 'Tiers', exact: true }).click()
+  await page.goto(`${LOCAL_PAGE}#/settings/tiers`)
   await expect(page.getByRole('region', { name: 'Tiers' })).toBeVisible()
 }
 
@@ -274,18 +274,21 @@ test('a row of the tier panel keeps its fields and its button together', async (
 
 test('the harness list fits a phone', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
-  await page.getByRole('button', { name: '1 · Harnesses (2)' }).click()
-  const panel = page.getByRole('region', { name: 'Harnesses' })
-  await expect(panel).toContainText('beta beta 1 model · consumer subscription')
-  await expect(page.getByRole('button', { name: '▶ Start Session' })).toHaveCount(1)
+  await page.getByRole('link', { name: 'Harnesses' }).click()
+  const row = page
+    .getByRole('region', { name: 'Harnesses' })
+    .getByRole('listitem')
+    .filter({ hasText: 'beta' })
+  await expect(row).toContainText('1 model')
+  await expect(row).toContainText('Consumer subscription')
+  await expect(row.getByRole('button', { name: 'Test' })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
-  const width = await page.evaluate(() => document.documentElement.scrollWidth)
-  expect(width).toBeLessThanOrEqual(390)
+  await expectNoSidewaysScroll(page)
 })
 
 test('a saved default model does not hide later changes', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
-  await page.getByRole('button', { name: '3 · Models' }).click()
+  await page.getByRole('link', { name: 'Models' }).click()
   const model = page.getByLabel('Default model of alpha')
   await model.fill('alpha-large')
   await page.getByRole('button', { name: 'Save', exact: true }).first().click()
