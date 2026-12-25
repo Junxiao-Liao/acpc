@@ -8,6 +8,13 @@ const ORIGIN = `${SCHEME}://app`
 
 export const PAGE = `${ORIGIN}/desktop-local.html`
 
+const ASSET_CONTENT_TYPES: Record<string, string> = {
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  svg: 'image/svg+xml',
+  woff2: 'font/woff2',
+}
+
 const assetDirectory = () =>
   path.join(
     app.isPackaged
@@ -44,11 +51,11 @@ function resolveLocalAsset(pathname: string): { file: string; contentType: strin
       contentType: 'text/html; charset=utf-8',
     }
   }
-  const asset = /^\/assets\/([A-Za-z0-9_.-]+\.(js|css))$/.exec(pathname)
+  const asset = /^\/assets\/([A-Za-z0-9_.-]+\.(js|css|svg|woff2))$/.exec(pathname)
   if (asset === null) return null
   return {
     file: path.join(assetDirectory(), 'assets', asset[1]),
-    contentType: asset[2] === 'js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8',
+    contentType: ASSET_CONTENT_TYPES[asset[2]],
   }
 }
 
