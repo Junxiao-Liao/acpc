@@ -171,13 +171,14 @@ fn mirror_message(state: &mut TuiState, session_id: &str, update: &Value, write:
 }
 
 fn retract_message(state: &mut TuiState, session_id: &str, id: &str) {
-    let clears_buffer = state
+    if let Some(buffer) = state
         .streaming
         .worker_streaming
-        .get(session_id)
-        .is_some_and(|buffer| id.is_empty() || buffer.message_id.as_deref() == Some(id));
-    if clears_buffer {
-        state.streaming.worker_streaming.remove(session_id);
+        .get_mut(session_id)
+        .filter(|buffer| id.is_empty() || buffer.message_id.as_deref() == Some(id))
+    {
+        buffer.assistant.clear();
+        buffer.message_id = None;
     }
     if id.is_empty() {
         return;
