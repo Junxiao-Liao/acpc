@@ -263,9 +263,8 @@ async fn a_killed_run_is_closed_when_its_session_is_opened_again() -> anyhow::Re
         assert_no_process_left(&running.world).await;
 
         let world = running.world;
-        let (log, _, _) = role_paths(&world, "lead");
-        std::fs::write(&log, "")?;
         let mut agent = harness(&world, "lead");
+        agent.log_file = Some(wp(&world, "resumed.log"));
         agent.capabilities.load = true;
         agent.attach = Some(AttachScript {
             steps: vec![finish()],
@@ -283,7 +282,7 @@ async fn a_killed_run_is_closed_when_its_session_is_opened_again() -> anyhow::Re
 
         assert!(completed.success(), "{}", completed.stderr);
         assert_eq!(completed.stdout, "nothing is waiting");
-        assert_logs_clean(&[log]);
+        assert_logs_clean(&[world.path("resumed.log")]);
         let sockets_and_shims = artifact_entries(&running.tmp_dir, "acpc-");
         assert!(sockets_and_shims.is_empty(), "{sockets_and_shims:?}");
         assert_ledger_is_closed(&world.data_dir).await?;
