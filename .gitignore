@@ -8,3 +8,4 @@ playwright-report/
 /desktop/build/
 /desktop/release-dist/
 /web/local-dist/
+/web/components-dist/

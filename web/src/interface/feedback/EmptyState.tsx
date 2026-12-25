@@ -1,0 +1,29 @@
+import type { LucideIcon } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+import { Icon } from '../Icon'
+
+export function EmptyState({
+  icon,
+  title,
+  text,
+  action,
+}: {
+  icon?: LucideIcon
+  title: string
+  text?: ReactNode
+  action?: ReactNode
+}) {
+  return (
+    <div className="mx-auto flex max-w-sm flex-col items-center px-4 py-16 text-center">
+      {icon !== undefined && (
+        <span className="mb-4 flex size-11 items-center justify-center rounded-card bg-surface-hover text-text-secondary">
+          <Icon icon={icon} size="medium" />
+        </span>
+      )}
+      <h2 className="text-heading font-medium">{title}</h2>
+      {text !== undefined && <div className="mt-1.5 text-text-secondary">{text}</div>}
+      {action !== undefined && <div className="mt-5">{action}</div>}
+    </div>
+  )
+}

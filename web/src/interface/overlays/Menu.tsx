@@ -1,0 +1,212 @@
+import { Menu as BaseMenu } from '@base-ui/react/menu'
+import { Check, ChevronRight, type LucideIcon } from 'lucide-react'
+import type { ReactElement, ReactNode } from 'react'
+
+import { classNames } from '../classNames'
+import { Icon } from '../Icon'
+import { POPUP_LABEL, POPUP_MOTION, POPUP_ROW, POPUP_SURFACE } from './popupStyles'
+
+type Placement = {
+  side?: 'top' | 'bottom' | 'left' | 'right'
+  align?: 'start' | 'center' | 'end'
+}
+
+function MenuPopup({ side, align, children }: Placement & { children: ReactNode }) {
+  return (
+    <BaseMenu.Portal>
+      <BaseMenu.Positioner
+        side={side}
+        align={align}
+        sideOffset={6}
+        collisionPadding={8}
+        className="z-50"
+      >
+        <BaseMenu.Popup
+          className={classNames(
+            POPUP_SURFACE,
+            POPUP_MOTION,
+            'max-h-(--available-height) min-w-52 max-w-80 overflow-y-auto p-1.5',
+          )}
+        >
+          {children}
+        </BaseMenu.Popup>
+      </BaseMenu.Positioner>
+    </BaseMenu.Portal>
+  )
+}
+
+export function Menu({
+  trigger,
+  side = 'bottom',
+  align = 'start',
+  children,
+}: Placement & { trigger: ReactElement; children: ReactNode }) {
+  return (
+    <BaseMenu.Root modal={false}>
+      <BaseMenu.Trigger render={trigger} />
+      <MenuPopup side={side} align={align}>
+        {children}
+      </MenuPopup>
+    </BaseMenu.Root>
+  )
+}
+
+export function MenuItem({
+  icon,
+  danger = false,
+  disabled = false,
+  detail,
+  onSelect,
+  children,
+}: {
+  icon?: LucideIcon
+  danger?: boolean
+  disabled?: boolean
+  detail?: string
+  onSelect: () => void
+  children: ReactNode
+}) {
+  return (
+    <BaseMenu.Item
+      disabled={disabled}
+      onClick={onSelect}
+      className={classNames(
+        POPUP_ROW,
+        danger && 'text-danger data-highlighted:bg-danger-soft',
+        !danger && '[&>svg]:text-text-secondary',
+      )}
+    >
+      {icon !== undefined && <Icon icon={icon} />}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {detail !== undefined && <span className="text-meta text-text-tertiary">{detail}</span>}
+    </BaseMenu.Item>
+  )
+}
+
+export function MenuLink({
+  icon,
+  href,
+  children,
+}: {
+  icon?: LucideIcon
+  href: string
+  children: ReactNode
+}) {
+  return (
+    <BaseMenu.LinkItem
+      href={href}
+      closeOnClick
+      className={classNames(POPUP_ROW, '[&>svg]:text-text-secondary')}
+    >
+      {icon !== undefined && <Icon icon={icon} />}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+    </BaseMenu.LinkItem>
+  )
+}
+
+export function MenuLabel({ children }: { children: ReactNode }) {
+  return <div className={classNames(POPUP_LABEL, 'truncate')}>{children}</div>
+}
+
+export function MenuSeparator() {
+  return <BaseMenu.Separator className="mx-2.5 my-1.5 h-px bg-border" />
+}
+
+export function MenuToggle({
+  icon,
+  checked,
+  onChange,
+  children,
+}: {
+  icon?: LucideIcon
+  checked: boolean
+  onChange: (checked: boolean) => void
+  children: ReactNode
+}) {
+  return (
+    <BaseMenu.CheckboxItem
+      checked={checked}
+      onCheckedChange={onChange}
+      className={classNames(POPUP_ROW, '[&>svg]:text-text-secondary')}
+    >
+      {icon !== undefined && <Icon icon={icon} />}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      <BaseMenu.CheckboxItemIndicator className="text-accent">
+        <Icon icon={Check} />
+      </BaseMenu.CheckboxItemIndicator>
+    </BaseMenu.CheckboxItem>
+  )
+}
+
+export type MenuChoice<Value extends string> = {
+  value: Value
+  label: string
+  description?: string
+  icon?: LucideIcon
+  danger?: boolean
+}
+
+export function MenuChoices<Value extends string>({
+  value,
+  choices,
+  onChange,
+}: {
+  value: Value | undefined
+  choices: readonly MenuChoice<Value>[]
+  onChange: (value: Value) => void
+}) {
+  return (
+    <BaseMenu.RadioGroup value={value ?? ''} onValueChange={(next) => onChange(next as Value)}>
+      {choices.map((choice) => (
+        <BaseMenu.RadioItem
+          key={choice.value}
+          value={choice.value}
+          closeOnClick
+          className={classNames(POPUP_ROW, choice.danger === true && 'text-danger')}
+        >
+          {choice.icon !== undefined && <Icon icon={choice.icon} />}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{choice.label}</span>
+            {choice.description !== undefined && (
+              <span className="block text-meta text-text-tertiary">{choice.description}</span>
+            )}
+          </span>
+          <BaseMenu.RadioItemIndicator className="text-accent">
+            <Icon icon={Check} />
+          </BaseMenu.RadioItemIndicator>
+        </BaseMenu.RadioItem>
+      ))}
+    </BaseMenu.RadioGroup>
+  )
+}
+
+export function Submenu({
+  icon,
+  label,
+  detail,
+  children,
+}: {
+  icon?: LucideIcon
+  label: string
+  detail?: string
+  children: ReactNode
+}) {
+  return (
+    <BaseMenu.SubmenuRoot>
+      <BaseMenu.SubmenuTrigger
+        className={classNames(
+          POPUP_ROW,
+          'data-popup-open:bg-surface-hover [&>svg]:text-text-secondary',
+        )}
+      >
+        {icon !== undefined && <Icon icon={icon} />}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {detail !== undefined && <span className="text-meta text-text-tertiary">{detail}</span>}
+        <Icon icon={ChevronRight} />
+      </BaseMenu.SubmenuTrigger>
+      <MenuPopup side="right" align="start">
+        {children}
+      </MenuPopup>
+    </BaseMenu.SubmenuRoot>
+  )
+}

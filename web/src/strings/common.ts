@@ -15,7 +15,10 @@ export const COMMON_STRINGS = {
   brand: 'acpc',
   actions: {
     close: 'Close',
-    retry: 'Retry',
+    copy: 'Copy',
+    copied: 'Copied',
+    delete: 'Delete',
+    retry: 'Try again',
     cancel: 'Cancel',
     edit: 'Edit',
     remove: 'Remove',

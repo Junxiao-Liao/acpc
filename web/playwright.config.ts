@@ -19,5 +19,11 @@ export default defineConfig({
       url: 'http://localhost:4174/desktop-local.html',
       reuseExistingServer: false,
     },
+    {
+      command:
+        'npm run build:components && npm run preview -- --config vite.components.config.ts --host localhost --port 4175 --strictPort',
+      url: 'http://localhost:4175',
+      reuseExistingServer: false,
+    },
   ],
 })
