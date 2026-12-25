@@ -33,7 +33,7 @@ pub(crate) struct BridgeCommand {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum BridgeStatus {
     Connecting,
-    Unreachable(String),
+    CannotConnect(String),
     Connected,
     Reconnecting,
     AuthFailed,
@@ -44,7 +44,7 @@ impl BridgeStatus {
     pub(crate) fn label(&self) -> Cow<'static, str> {
         match self {
             Self::Connecting => t!(bridge::STATE_CONNECTING),
-            Self::Unreachable(_) => t!(bridge::STATE_UNREACHABLE),
+            Self::CannotConnect(_) => t!(bridge::STATE_CANNOT_CONNECT),
             Self::Connected => t!(bridge::STATE_CONNECTED),
             Self::Reconnecting => t!(bridge::STATE_RECONNECTING),
             Self::AuthFailed => t!(bridge::STATE_AUTH_FAILED),

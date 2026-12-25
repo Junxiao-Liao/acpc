@@ -36,6 +36,7 @@ pub(crate) use update::self_update;
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
+use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_core::{ActiveOrchestration, NativeConnection, default_data_dir};
 use anyhow::{anyhow, bail};
 use arguments::Arguments;
@@ -84,7 +85,10 @@ async fn main() -> anyhow::Result<()> {
     );
     let store = LocalEventStore::open(&data_dir).await?;
     let maintenance = args.command.is_none() && args.replay.is_none() && !args.list_native;
-    let retention = maintenance.then(|| store.spawn_retention_maintenance());
+    let retention = maintenance.then(|| {
+        remove_leftover_directories_in_background();
+        store.spawn_retention_maintenance()
+    });
     let result = Box::pin(local_main(args, bridge_token, store.clone())).await;
     if let Some(retention) = retention {
         retention.abort();

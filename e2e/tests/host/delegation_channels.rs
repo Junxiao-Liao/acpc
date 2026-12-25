@@ -124,20 +124,20 @@ async fn delegate_from_the_host(channel: Channel) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_host_session_delegates_over_stdio_mcp() -> anyhow::Result<()> {
-    delegate_from_the_host(Channel {
+    Box::pin(delegate_from_the_host(Channel {
         mcp_stdio: true,
         delegate: Step::McpCall(McpCallStep {
             tool: "delegate".into(),
             arguments: json!({"tasks":[{"label":"alpha","task":"alpha task"}]}),
             ..McpCallStep::default()
         }),
-    })
+    }))
     .await
 }
 
 #[tokio::test]
 async fn a_host_session_delegates_over_the_shell_command() -> anyhow::Result<()> {
-    delegate_from_the_host(Channel {
+    Box::pin(delegate_from_the_host(Channel {
         mcp_stdio: false,
         delegate: Step::WorkerCommand(WorkerCommandStep {
             args: ["delegate", "--label", "alpha", "--task", "alpha task"]
@@ -145,6 +145,6 @@ async fn a_host_session_delegates_over_the_shell_command() -> anyhow::Result<()>
                 .into(),
             ..WorkerCommandStep::default()
         }),
-    })
+    }))
     .await
 }

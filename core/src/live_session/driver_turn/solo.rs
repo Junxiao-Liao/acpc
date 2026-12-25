@@ -1,6 +1,6 @@
 use super::{
-    ActiveOrchestration, Arc, DriverInput, Event, OrchestrationSession, Session, SteeringFlow,
-    TurnOutcome, TurnWaitContext, mem, mpsc, wait_solo,
+    ActiveOrchestration, DriverInput, Event, OrchestrationSession, Session, SteeringFlow,
+    TurnOutcome, TurnWaitContext, follow_lead_update, mem, mpsc, wait_solo,
 };
 
 pub(super) async fn execute_solo_turn(
@@ -15,9 +15,10 @@ pub(super) async fn execute_solo_turn(
         *last_orch = None;
     }
     session.detach_delegation();
-    let update_store = input.store.clone();
-    let update_session_id = input.logical_session_id;
-    let controls_lock = Arc::clone(&input.shared.controls);
+    let store = input.store.clone();
+    let logical_session_id = input.logical_session_id;
+    let shared = input.shared.clone();
+    let broker = input.broker.clone();
     let prompt_cancellation = turn.cancellation.child_token();
     let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
     let (steer_request_tx, mut steer_request_rx) = mpsc::unbounded_channel();
@@ -27,25 +28,10 @@ pub(super) async fn execute_solo_turn(
         Some(&input.broker),
         prompt_cancellation.clone(),
         async move |update| {
-            let kind = update
-                .get("sessionUpdate")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let is_control = matches!(
-                kind,
-                "available_commands_update"
-                    | "current_model_update"
-                    | "current_mode_update"
-                    | "config_option_update"
-            );
-            let control_update = is_control.then(|| update.clone());
-            update_store
-                .enqueue_update(update_session_id, Event::AgentUpdate { update })
-                .await?;
-            if let Some(update) = control_update {
-                let mut controls = controls_lock.write().await;
-                controls.apply_session_update(&update);
-                drop(controls);
+            for update in follow_lead_update(&shared, &broker, update).await {
+                store
+                    .enqueue_update(logical_session_id, Event::AgentUpdate { update })
+                    .await?;
             }
             Ok(())
         },

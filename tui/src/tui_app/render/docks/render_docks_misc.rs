@@ -13,8 +13,9 @@ use rust_i18n::t;
 use super::super::chrome_bars::bridge_status_color;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{bridge, overlays};
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
     accent_color, err_style, row_focus_bg, surface_bg, text_color, text_faint_color,
@@ -176,10 +177,11 @@ pub(crate) fn render_bridge_dock(
     status: Option<&BridgeStatus>,
     hit_map: &mut HitMap,
 ) {
+    let error_lines = bridge_error_lines(&ov.error, area.width as usize);
     let inner = render_dock_chrome(
         frame,
         area,
-        9,
+        8 + error_lines.len().max(1) as u16,
         t!(bridge::DOCK_TITLE).as_ref(),
         t!(bridge::DOCK_HINT).as_ref(),
         hit_map,
@@ -226,13 +228,22 @@ pub(crate) fn render_bridge_dock(
     lines.push(Line::raw(""));
     let button_y = inner.y + lines.len() as u16;
     lines.push(bridge_button_line(ov, inner.x, button_y, hit_map));
-    if !ov.error.is_empty() {
-        lines.push(Line::from(Span::styled(
-            format!("  × {}", ov.error),
-            err_style(),
-        )));
-    }
+    lines.extend(error_lines);
     frame.render_widget(Paragraph::new(lines), inner);
+}
+
+fn bridge_error_lines(error: &str, width: usize) -> Vec<Line<'static>> {
+    if error.is_empty() {
+        return Vec::new();
+    }
+    wrap_words(&on_one_line(error), width.saturating_sub(4).max(8))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let marker = if index == 0 { "  × " } else { "    " };
+            Line::styled(format!("{marker}{}", row.text), err_style())
+        })
+        .collect()
 }
 
 struct BridgeField<'a> {

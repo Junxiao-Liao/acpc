@@ -29,6 +29,7 @@ pub(crate) struct Admission {
     pub switching: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct Shared {
     pub admission: Arc<Mutex<Admission>>,
     pub notify: Arc<Notify>,
@@ -141,16 +142,6 @@ impl LiveSession {
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::new(store.clone(), id);
-        let controls = Arc::new(RwLock::new(session.controls().clone()));
-        let initial_mode = session.approval_policy().map(str::to_owned).or_else(|| {
-            session
-                .controls()
-                .mode_option()
-                .and_then(|option| option.current_value_str().map(str::to_owned))
-        });
-        let desired_mode = Arc::new(Mutex::new(initial_mode));
-        let desired_mode_pending = Arc::new(Mutex::new(false));
-        let failure = Arc::new(Mutex::new(None));
         let orchestration_override = Arc::new(Mutex::new(orchestration_override));
         let shared = Shared {
             admission: Arc::new(Mutex::new(Admission {
@@ -159,20 +150,12 @@ impl LiveSession {
             })),
             notify: Arc::new(Notify::new()),
             cancellation: CancellationToken::new(),
-            controls: Arc::clone(&controls),
-            desired_mode: Arc::clone(&desired_mode),
-            desired_mode_pending: Arc::clone(&desired_mode_pending),
-            failure: Arc::clone(&failure),
+            controls: Arc::new(RwLock::new(session.controls().clone())),
+            desired_mode: Arc::new(Mutex::new(session.mode_in_effect().map(str::to_owned))),
+            desired_mode_pending: Arc::new(Mutex::new(false)),
+            failure: Arc::new(Mutex::new(None)),
         };
-        let driver_shared = Shared {
-            admission: Arc::clone(&shared.admission),
-            notify: Arc::clone(&shared.notify),
-            cancellation: shared.cancellation.clone(),
-            controls,
-            desired_mode,
-            desired_mode_pending,
-            failure,
-        };
+        let driver_shared = shared.clone();
         let driver_queue = queue.clone();
         let driver_broker = broker.clone();
         let driver_failure = Arc::clone(&driver_shared.failure);
@@ -379,8 +362,9 @@ impl LiveSession {
                 .supports_native_auto_mode(),
         );
         self.inner.broker.set_policy(policy).await;
+        let mut pending = self.inner.shared.desired_mode_pending.lock().await;
         *self.inner.shared.desired_mode.lock().await = Some(mode_id);
-        *self.inner.shared.desired_mode_pending.lock().await = true;
+        *pending = true;
         Ok(())
     }
 

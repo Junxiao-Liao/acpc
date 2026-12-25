@@ -1,10 +1,7 @@
 use acpc_protocol::orchestration::Tier;
 use std::path::Path;
-use std::sync::Arc;
 
-use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
-use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
@@ -25,7 +22,7 @@ mod dispatch;
 mod step;
 
 use dispatch::{
-    apply_control_events, capped_events, capped_updates, essential_update, output_updates,
+    capped_events, capped_updates, essential_update, follow_lead_updates, output_updates,
     usage_for, write_orchestration_events,
 };
 
@@ -58,7 +55,6 @@ pub(crate) struct StoreTurnRequest<'a> {
     pub broker: DecisionBroker,
     pub cancellation: CancellationToken,
     pub steering: Option<&'a mut PromptSteering>,
-    pub shared_controls: Arc<RwLock<SessionControls>>,
 }
 
 pub fn consumer_subscription_warning(
@@ -184,6 +180,7 @@ impl OrchestrationSession {
         &mut self,
         lead: &mut Session,
         request: StoreTurnRequest<'_>,
+        mut follow_lead_update: impl AsyncFnMut(serde_json::Value) -> Vec<serde_json::Value>,
     ) -> anyhow::Result<()> {
         let StoreTurnRequest {
             config,
@@ -193,7 +190,6 @@ impl OrchestrationSession {
             broker,
             cancellation,
             steering,
-            shared_controls,
         } = request;
         validate_config(config)?;
         let (tx, mut receiver) = tokio::sync::mpsc::channel(PROJECTION_CHANNEL_CAPACITY);
@@ -217,8 +213,12 @@ impl OrchestrationSession {
         let delivery = async {
             let mut failure = None;
             while let Some(event) = next_projection(&mut receiver, &turn_over).await {
-                let events = capped_events(event, usage, &mut budget);
-                apply_control_events(&events, &root_scope, &shared_controls).await;
+                let events = follow_lead_updates(
+                    capped_events(event, usage, &mut budget),
+                    &root_scope,
+                    &mut follow_lead_update,
+                )
+                .await;
                 if failure.is_none()
                     && let Err(error) =
                         write_orchestration_events(store, logical_session_id, events).await

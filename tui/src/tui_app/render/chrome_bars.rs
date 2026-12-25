@@ -306,7 +306,7 @@ pub(crate) fn bridge_status_color(status: &BridgeStatus) -> Color {
         BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => {
             warn_color()
         }
-        BridgeStatus::Unreachable(_) | BridgeStatus::AuthFailed => err_color(),
+        BridgeStatus::CannotConnect(_) | BridgeStatus::AuthFailed => err_color(),
     }
 }
 

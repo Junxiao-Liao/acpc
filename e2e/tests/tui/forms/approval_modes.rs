@@ -2,10 +2,10 @@ use super::support::*;
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::orchestration_support::read_jsonl;
 
-const MANUAL: (&str, &str) = ("manual", "Manual");
-const ACCEPT_EDITS: (&str, &str) = ("acceptEdits", "Allow Edits");
+pub(super) const MANUAL: (&str, &str) = ("manual", "Manual");
+pub(super) const ACCEPT_EDITS: (&str, &str) = ("acceptEdits", "Allow Edits");
 const MORE_AUTO: (&str, &str) = ("more_auto", "Auto");
-const BYPASS_PERMISSIONS: (&str, &str) = ("bypassPermissions", "Bypass");
+pub(super) const BYPASS_PERMISSIONS: (&str, &str) = ("bypassPermissions", "Bypass");
 
 fn mode_options(modes: &[(&str, &str)]) -> Vec<FakeOptionSpec> {
     modes
@@ -19,7 +19,7 @@ fn mode_options(modes: &[(&str, &str)]) -> Vec<FakeOptionSpec> {
         .collect()
 }
 
-fn mode_scenario(world: &AcpcWorld, modes: &[(&str, &str)], current: &str) -> Scenario {
+pub(super) fn mode_scenario(world: &AcpcWorld, modes: &[(&str, &str)], current: &str) -> Scenario {
     let mut scenario = base_scenario(world);
     scenario.records_file = Some(
         world
@@ -35,7 +35,7 @@ fn mode_scenario(world: &AcpcWorld, modes: &[(&str, &str)], current: &str) -> Sc
     scenario
 }
 
-fn mode_records(world: &AcpcWorld) -> Vec<String> {
+pub(super) fn mode_records(world: &AcpcWorld) -> Vec<String> {
     read_jsonl(&world.path("approval-mode-records.jsonl"))
         .iter()
         .filter(|row| {
@@ -45,7 +45,7 @@ fn mode_records(world: &AcpcWorld) -> Vec<String> {
         .collect()
 }
 
-async fn connect_with_message(pty: &PtySessionHandle) -> anyhow::Result<()> {
+pub(super) async fn connect_with_message(pty: &PtySessionHandle) -> anyhow::Result<()> {
     wait_screen(pty, "Type a message", 10).await?;
     pty.write_str("hello\r")?;
     wait_screen(pty, "echo(model-alpha): hello", 10).await?;
@@ -220,7 +220,7 @@ async fn persisted_auto_falls_back_to_manual_and_is_shown_as_manual() -> anyhow:
     Ok(())
 }
 
-fn permission_script(prompt: &str, answer: &str) -> PromptScript {
+pub(super) fn permission_script(prompt: &str, answer: &str) -> PromptScript {
     PromptScript {
         expect_text: Some(prompt.into()),
         ack: None,

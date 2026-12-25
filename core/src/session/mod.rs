@@ -116,12 +116,8 @@ impl Session {
         self.forms
     }
 
-    pub fn approval_policy(&self) -> Option<&str> {
-        self.approval_policy.as_deref()
-    }
-
     pub fn mode_in_effect(&self) -> Option<&str> {
-        self.approval_policy().or_else(|| {
+        self.approval_policy.as_deref().or_else(|| {
             self.controls
                 .mode_option()
                 .and_then(|option| option.current_value_str())

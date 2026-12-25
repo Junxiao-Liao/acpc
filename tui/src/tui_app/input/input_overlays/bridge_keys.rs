@@ -1,6 +1,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rust_i18n::t;
 
+use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::BridgeOverlay;
@@ -62,13 +63,24 @@ fn activate_bridge_slot(ov: &mut BridgeOverlay, keep_overlay: &mut bool) -> UiAc
             UiAction::ClearBridge
         };
     }
+    let action = submit_bridge(ov);
+    *keep_overlay = matches!(action, UiAction::None);
+    action
+}
+
+pub(in crate::tui_app::input) fn submit_bridge(ov: &mut BridgeOverlay) -> UiAction {
     if !ov.inputs_valid() {
         ov.error = t!(bridge::INPUTS_REQUIRED).into_owned();
         return UiAction::None;
     }
-    *keep_overlay = false;
-    UiAction::EnableBridge {
-        origin: ov.origin.value().trim().to_owned(),
-        token: ov.resolved_token(),
+    match validate_origin(ov.origin.value()) {
+        Ok(origin) => UiAction::EnableBridge {
+            origin,
+            token: ov.resolved_token(),
+        },
+        Err(error) => {
+            ov.error = error.to_string();
+            UiAction::None
+        }
     }
 }

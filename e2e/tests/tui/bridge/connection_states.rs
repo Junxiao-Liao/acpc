@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use acpc_e2e::bridge_host::FakeBridgeHost;
+use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::tui_support::{
     DOWN, ENTER, ESC, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear,
 };
@@ -12,7 +13,7 @@ use tokio::time::timeout;
 use super::support::{open_bridge_screen, seeded_world, spawn_tui};
 
 const CONNECTING: &str = "bridge: connecting";
-const UNREACHABLE: &str = "bridge: host unreachable";
+const CANNOT_CONNECT: &str = "bridge: cannot connect";
 const RECONNECTING: &str = "bridge: reconnecting";
 const CLOSED: &str = "bridge: closed by host";
 
@@ -33,11 +34,11 @@ async fn a_silent_bridge_host_does_not_block_the_screen() -> anyhow::Result<()> 
     wait_screen(&pty, CONNECTING, 5).await?;
     pty.write_str("typed while connecting")?;
     wait_screen(&pty, "typed while connecting", 3).await?;
-    wait_screen(&pty, UNREACHABLE, 15).await?;
+    wait_screen(&pty, CANNOT_CONNECT, 15).await?;
     wait_screen(&pty, "no answer within 10 seconds", 3).await?;
 
     let work = host.register_work().await?;
-    wait_screen_clear(&pty, &[UNREACHABLE], 5).await?;
+    wait_screen_clear(&pty, &[CANNOT_CONNECT], 5).await?;
     drop(work);
     wait_screen(&pty, RECONNECTING, 5).await?;
     let _again = host.register_work().await?;
@@ -75,6 +76,34 @@ async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()>
 }
 
 #[tokio::test]
+async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() -> anyhow::Result<()>
+{
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--bridge-host",
+            &host.origin,
+            "--bridge-token",
+            "slow-token",
+        ],
+    )?;
+    let mut work = host.receive_registration().await?;
+    wait_screen(&pty, CONNECTING, 5).await?;
+    open_bridge_screen(&pty).await?;
+    for key in [DOWN, DOWN, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(&pty, "Saved bridge credentials cleared", 5).await?;
+    work.confirm_registration().await?;
+    work.wait_unregistered().await?;
+    exit_tui(&pty).await?;
+    ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
     let world = seeded_world();
     let host = FakeBridgeHost::bind().await?;
@@ -103,5 +132,35 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
     wait_screen_clear(&pty, &["Status: "], 5).await?;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_session_the_host_does_not_accept_is_never_called_connected() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--plain", "--bridge-host", &host.origin])
+        .args(["--bridge-token", "refused-token"]);
+    let mut run = InteractiveRun::spawn(command)?;
+    for _ in 0..3 {
+        drop(host.receive_registration().await?);
+    }
+    let work = host.register_work().await?;
+    run.wait_stderr_count("Bridge: connected", 1, 5).await?;
+    let shown = run.stderr_text();
+    ensure!(!shown.contains("Bridge: reconnecting"), "{shown}");
+    ensure!(
+        shown
+            .matches("the host did not accept this session")
+            .count()
+            == 1,
+        "{shown}"
+    );
+    run.close_stdin();
+    ensure!(run.wait_exit(10).await? == Some(0), "{}", run.stderr_text());
+    drop(work);
     Ok(())
 }

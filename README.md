@@ -83,7 +83,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | Open the session picker and resume a previous session |
 | `/new` (`/clear`) | Start a new session |
-| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, refused or closed by the host |
+| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, unable to connect, refused or closed by the host |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |
@@ -130,7 +130,7 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 
 Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one and shows the harness's own name for it; `-p/--prompt` runs always ask for Manual and print a warning when this happens. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one and shows the harness's own name for it; `-p/--prompt` runs always ask for Manual and print a warning when this happens. When the harness changes its mode by itself, the TUI and the desktop app show the new mode, and `acpc` approves no more than both that mode and your last choice allow. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
 
 ## Local history retention
 

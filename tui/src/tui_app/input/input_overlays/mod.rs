@@ -14,6 +14,7 @@ use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_input::handle_tiers_key;
 use crate::tui_app::tree_overlay::handle_tree_key;
 use bridge_keys::handle_bridge_key;
+pub(super) use bridge_keys::submit_bridge;
 use overlay_escape::handle_overlay_escape;
 use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
 use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_question_form};

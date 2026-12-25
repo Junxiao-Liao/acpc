@@ -33,6 +33,10 @@ pub(crate) fn write_pid_marker(directory: &Path) -> std::io::Result<()> {
     )
 }
 
+pub fn remove_leftover_directories_in_background() {
+    tokio::task::spawn_blocking(scavenge_orphans_once);
+}
+
 pub(crate) fn scavenge_orphans_once() {
     static SCAN: Once = Once::new();
     SCAN.call_once(|| {
