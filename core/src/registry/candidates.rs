@@ -118,6 +118,7 @@ pub struct TierSetup {
     pub concurrency_limits: Vec<ConcurrencyLimit>,
     pub delegation_policy: DelegationPolicy,
     pub delegation_timeout_secs: u64,
+    pub delegation_include_session_brief: bool,
     pub allow_automated_workers: bool,
 }
 

@@ -1,7 +1,6 @@
 use acpc_core::{
-    DEFAULT_MODEL_EFFORT_KEY, FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot,
-    cached_registry_catalog, probe_harness_auto, record_model_effort_options,
-    sync_official_registry,
+    FusionProfile, Harness, LocalSettings, RegistryCatalogSnapshot, cached_registry_catalog,
+    probe_harness_auto, record_model_effort_options, sync_official_registry,
 };
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -13,14 +12,10 @@ use serde_json::{Value, json};
 
 use crate::extract::{json_body, path_value};
 use crate::strings::{
-    EFFORT_PREFERENCE_SAVE_FAILED, EMPTY_TIER_CHANGE, HARNESS_COMMAND_EMPTY,
-    HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND, HARNESSES_UNAVAILABLE,
+    HARNESS_COMMAND_EMPTY, HARNESS_DELETION_FAILED, HARNESS_NOT_FOUND, HARNESSES_UNAVAILABLE,
     INVALID_HARNESS_CONFIGURATION, INVALID_PROFILE, INVALID_SETTINGS,
-    LOCAL_SESSION_CATALOG_UNAVAILABLE, PREFERENCE_SAVE_FAILED, PREFERENCES_UNAVAILABLE,
-    PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND, PROFILES_UNAVAILABLE, REGISTRY_CACHE_UNAVAILABLE,
-    REGISTRY_SYNC_FAILED, REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, TIER_HARNESS_MISMATCH,
-    TIER_HARNESS_NOT_CONFIGURED, TIER_HAS_SEVERAL_CANDIDATES, TIER_NOT_ACTIVE,
-    TIER_PREFERENCES_CHANGED, UNKNOWN_TIER, UNKNOWN_TIER_MODEL,
+    LOCAL_SESSION_CATALOG_UNAVAILABLE, PROFILE_DELETION_FAILED, PROFILE_NOT_FOUND,
+    PROFILES_UNAVAILABLE, REGISTRY_CACHE_UNAVAILABLE, REGISTRY_SYNC_FAILED, SETTINGS_UNAVAILABLE,
 };
 use crate::{DetailedError, HostState};
 
@@ -35,7 +30,7 @@ pub(crate) use harnesses::{
 };
 pub(crate) use profiles::{delete_profile, list_profiles, save_profile};
 pub(crate) use settings::{get_settings, save_settings};
-pub(crate) use tiers::{set_tier_preferences_route, tier_targets};
+pub(crate) use tiers::{save_tier_setup, tier_setup};
 
 pub(crate) async fn local_sessions(
     State(state): State<HostState>,

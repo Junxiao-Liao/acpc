@@ -142,6 +142,7 @@ impl LocalSettings {
             concurrency_limits: self.concurrency_limits.clone(),
             delegation_policy: self.delegation_policy,
             delegation_timeout_secs: self.delegation_timeout_secs,
+            delegation_include_session_brief: self.delegation_include_session_brief,
             allow_automated_workers: self.allow_automated_workers,
         }
     }
@@ -155,6 +156,7 @@ impl LocalSettings {
         self.concurrency_limits = setup.concurrency_limits;
         self.delegation_policy = setup.delegation_policy;
         self.delegation_timeout_secs = setup.delegation_timeout_secs;
+        self.delegation_include_session_brief = setup.delegation_include_session_brief;
         self.allow_automated_workers = setup.allow_automated_workers;
     }
 }

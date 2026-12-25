@@ -31,7 +31,6 @@ pub(crate) enum TiersRow {
     TierHarness(CandidateSlot),
     TierModel(CandidateSlot),
     TierEffort(CandidateSlot),
-    CandidateIntelligence(CandidateSlot),
     CandidateLimit(CandidateSlot),
     RemoveCandidate(CandidateSlot),
     AddCandidate(Tier),
@@ -44,7 +43,7 @@ pub(crate) enum TiersRow {
 }
 
 impl TiersRow {
-    pub(crate) fn has_steps(self) -> bool {
+    pub(super) fn has_steps(self) -> bool {
         !matches!(
             self,
             Self::TierModel(_)
@@ -75,6 +74,7 @@ pub(crate) struct TiersDraft {
     pub tier_mode: TierMode,
     pub delegation_policy: DelegationPolicy,
     pub delegation_timeout_secs: u64,
+    pub include_session_brief: bool,
     pub lead: TierCandidate,
     pub middle: Vec<TierCandidate>,
     pub worker: Vec<TierCandidate>,
@@ -91,6 +91,7 @@ impl TiersDraft {
             tier_mode: setup.tier_mode,
             delegation_policy: setup.delegation_policy,
             delegation_timeout_secs: setup.delegation_timeout_secs,
+            include_session_brief: setup.delegation_include_session_brief,
             lead: TierCandidate::new(setup.lead_harness.clone().unwrap_or_default())
                 .with_model(setup.lead_model.clone())
                 .with_effort(setup.lead_effort.clone()),
@@ -112,6 +113,7 @@ impl TiersDraft {
             concurrency_limits: self.concurrency_limits.clone(),
             delegation_policy: self.delegation_policy,
             delegation_timeout_secs: self.delegation_timeout_secs,
+            delegation_include_session_brief: self.include_session_brief,
             allow_automated_workers: self.tier_mode != TierMode::Solo,
         }
     }

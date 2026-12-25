@@ -152,12 +152,9 @@ fn catalog_api() -> Router<HostState> {
                 .put(local_routes::local_catalog::save_settings),
         )
         .route(
-            "/api/tier-targets",
-            axum::routing::get(local_routes::local_catalog::tier_targets),
-        )
-        .route(
-            "/api/tier-preferences",
-            axum::routing::post(local_routes::local_catalog::set_tier_preferences_route),
+            "/api/tier-setup",
+            axum::routing::get(local_routes::local_catalog::tier_setup)
+                .put(local_routes::local_catalog::save_tier_setup),
         )
         .route(
             "/api/profiles",

@@ -85,6 +85,7 @@ fn setup_with_candidates() -> TierSetup {
         ],
         delegation_policy: acpc_core::DelegationPolicy::Coordinator,
         delegation_timeout_secs: 900,
+        delegation_include_session_brief: false,
         allow_automated_workers: true,
     }
 }

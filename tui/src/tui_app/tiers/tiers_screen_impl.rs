@@ -1,8 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_core::{
-    DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, LocalSettings, TierCandidate, TierMode,
-};
+use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalSettings, TierCandidate};
 use acpc_protocol::capabilities::SessionConfigChoice;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
@@ -22,16 +20,10 @@ impl TiersScreen {
             harness_model_efforts: BTreeMap::new(),
             harness_current_effort: BTreeMap::new(),
             tier_preferences: BTreeMap::new(),
-            draft: TiersDraft {
-                tier_mode: TierMode::Solo,
-                delegation_policy: DelegationPolicy::Flexible,
-                delegation_timeout_secs: acpc_core::registry::default_delegation_timeout_secs(),
-                lead: TierCandidate::new(""),
-                middle: Vec::new(),
-                worker: Vec::new(),
-                concurrency_limits: Vec::new(),
-                defaults: BTreeMap::new(),
-            },
+            draft: TiersDraft::from_saved(
+                &LocalSettings::default().tier_setup(None),
+                BTreeMap::new(),
+            ),
             saved_draft: None,
             focused: TiersRow::Mode,
             opened: None,
