@@ -9,7 +9,7 @@ const MAX_SPARSE_STATE: usize = 256;
 const MAX_TERMINAL_SUBAGENTS: usize = 64;
 
 #[derive(Default)]
-pub(crate) struct SparseState {
+pub struct SparseState {
     events: BTreeMap<i64, SessionEvent>,
 }
 
@@ -26,7 +26,7 @@ impl SparseState {
         Ok(sparse)
     }
 
-    pub(crate) fn apply(&mut self, event: SessionEvent) -> anyhow::Result<()> {
+    pub fn apply(&mut self, event: SessionEvent) {
         match &event.event {
             Event::HarnessBound { .. } => {
                 self.events
@@ -96,20 +96,25 @@ impl SparseState {
             }
             Event::AgentUpdate { update } => {
                 let update = update.clone();
-                self.fold_update(event, &update, None)?;
+                self.fold_update(event, &update, None);
             }
             Event::OrchestrationUpdate { session_id, update } => {
                 let update = update.clone();
                 let session_id = session_id.clone();
-                self.fold_update(event, &update, Some(&session_id))?;
+                self.fold_update(event, &update, Some(&session_id));
             }
             _ => {}
         }
         self.compact_terminal_subagents();
-        Ok(())
     }
 
-    pub(crate) fn events(&self) -> Vec<SessionEvent> {
+    pub fn keep_latest(&mut self, limit: usize) {
+        while self.events.len() > limit {
+            self.events.pop_first();
+        }
+    }
+
+    pub fn events(&self) -> Vec<SessionEvent> {
         self.events.values().cloned().collect()
     }
 
@@ -117,26 +122,24 @@ impl SparseState {
         if self.events.len() <= MAX_SPARSE_STATE {
             return;
         }
-        let terminal = self
+        let finished = self
             .events
             .iter()
             .filter(|(_, event)| terminal_subagent_event(event))
-            .map(|(seq, _)| *seq)
+            .filter_map(|(seq, event)| worker_key(event).map(|(_, worker)| (*seq, worker)))
             .collect::<Vec<_>>();
-        let overflow = self.events.len().saturating_sub(MAX_SPARSE_STATE);
-        let excess_terminal = terminal.len().saturating_sub(MAX_TERMINAL_SUBAGENTS);
-        let remove_count = overflow.max(excess_terminal).min(terminal.len());
-        for seq in terminal.into_iter().take(remove_count) {
+        let excess = finished.len().saturating_sub(MAX_TERMINAL_SUBAGENTS);
+        for (index, (seq, worker)) in finished.into_iter().enumerate() {
+            if index >= excess && self.events.len() <= MAX_SPARSE_STATE {
+                break;
+            }
             self.events.remove(&seq);
+            self.events
+                .retain(|_, existing| !is_usage_or_control_of(existing, &worker));
         }
     }
 
-    fn fold_update(
-        &mut self,
-        event: SessionEvent,
-        update: &Value,
-        scope: Option<&String>,
-    ) -> anyhow::Result<()> {
+    fn fold_update(&mut self, event: SessionEvent, update: &Value, scope: Option<&String>) {
         match update.get("sessionUpdate").and_then(Value::as_str) {
             Some("usage_update") => {
                 let scope = scope.cloned();
@@ -183,7 +186,6 @@ impl SparseState {
             }
             _ => {}
         }
-        Ok(())
     }
 }
 
@@ -217,6 +219,11 @@ fn terminal_subagent_event(event: &SessionEvent) -> bool {
             .and_then(|state| state.get("stopReason"))
             .and_then(Value::as_str)
             .is_some()
+}
+
+fn is_usage_or_control_of(event: &SessionEvent, worker: &str) -> bool {
+    let scope = usage_scope(event).or_else(|| control_key(event).map(|(scope, _)| scope));
+    scope.flatten().as_deref() == Some(worker)
 }
 
 fn usage_scope(event: &SessionEvent) -> Option<Option<String>> {

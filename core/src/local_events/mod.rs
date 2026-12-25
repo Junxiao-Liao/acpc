@@ -20,6 +20,6 @@ pub use binding::StoredBinding;
 pub use config_store::TierPreferenceValues;
 pub use database::LocalEventStore;
 pub(crate) use database::now_ms;
-pub use history::EventSubscription;
+pub use history::{EventSubscription, SparseState};
 pub use prompt_history_store::PROMPT_HISTORY_LIMIT;
 pub use session_lease::SessionLease;

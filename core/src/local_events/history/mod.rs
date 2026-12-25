@@ -4,4 +4,5 @@ pub(crate) mod page;
 mod subscription;
 pub(crate) mod writer;
 
+pub use fold::SparseState;
 pub use subscription::EventSubscription;

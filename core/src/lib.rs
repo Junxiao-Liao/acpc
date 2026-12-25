@@ -41,7 +41,8 @@ pub use harness_probe::{
 };
 pub use live_session::LiveSession;
 pub use local_events::{
-    EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, TierPreferenceValues,
+    EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
+    TierPreferenceValues,
 };
 pub use logical_resume::resume_logical_session;
 pub use model_effort::{
