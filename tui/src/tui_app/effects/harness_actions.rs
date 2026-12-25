@@ -9,6 +9,7 @@ use crate::tui_app::background::{
     PendingOpKind, ProbeRequest, SaveHarnessRequest, spawn_delete_harness, spawn_probe_harness,
     spawn_save_harness, spawn_sync_registry,
 };
+use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{SwitchHarnessRequest, SwitchRequester, spawn_switch_harness};
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -78,6 +79,9 @@ pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String
         if ctx.active.is_none() {
             ctx.state.session.harness = id;
             ctx.state.session.controls.current_model = default_model;
+            if ctx.state.pending_op_kind() == Some(&PendingOpKind::ConnectingSession) {
+                spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
+            }
         }
         return;
     };

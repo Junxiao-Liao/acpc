@@ -165,3 +165,22 @@ async fn messages_typed_during_the_start_are_answered_together() -> anyhow::Resu
     assert_screen_absent(&pty, "cancelled");
     close(pty).await
 }
+
+#[tokio::test]
+async fn a_harness_chosen_during_the_start_gets_the_message() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut slow = resume_scenario(&world);
+    slow.open_delay_ms = 20_000;
+    world.seed_fake_harness("slow", &slow);
+    world.seed_fake_harness_as("quick", &echo_scenario(&world), false);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("fix the parser\r")?;
+    wait_screen(&pty, "Connecting to 'slow'", 5).await?;
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "2 client(s)", 5).await?;
+    focus_row_down(&pty, "quick", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "echo(model-alpha): fix the parser", 10).await?;
+    close(pty).await
+}
