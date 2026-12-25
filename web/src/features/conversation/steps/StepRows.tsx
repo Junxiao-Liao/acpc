@@ -1,0 +1,133 @@
+import { Lightbulb, ShieldCheck, ShieldX } from 'lucide-react'
+import { memo, useMemo, useState } from 'react'
+
+import { classNames } from '../../../interface/classNames'
+import { joinParts, STRINGS } from '../../../strings'
+import { useConversationContext } from '../ConversationContext'
+import { fileDiff } from '../changes/lineDiff'
+import { Markdown } from '../markdown/Markdown'
+import type { RowOf } from '../timeline/rows'
+import type { ToolCall } from '../timeline/toolCall'
+import { LineCounts } from './LineCounts'
+import { RowButton } from './RowButton'
+import { hasStepDetail, StepDetail } from './StepDetail'
+import { STEP_ICONS } from './stepIcons'
+import { durationText, secondsBetween, stepText } from './stepText'
+
+const DETAIL = 'pt-1 pb-2 pl-6.5'
+
+function StepResult({ call }: { call: ToolCall }) {
+  const counts = useMemo(
+    () =>
+      call.changes.map(fileDiff).reduce(
+        (total, diff) => ({
+          added: total.added + diff.added,
+          removed: total.removed + diff.removed,
+        }),
+        { added: 0, removed: 0 },
+      ),
+    [call.changes],
+  )
+  const failed = call.status === 'failed' || (call.exitCode ?? 0) !== 0
+  const exit = call.exitCode === undefined || call.exitCode === 0 ? undefined : call.exitCode
+  return (
+    <>
+      {failed ? (
+        <span className="text-danger">
+          {exit === undefined ? STRINGS.steps.failed : STRINGS.steps.exitCode(exit)}
+        </span>
+      ) : (
+        <LineCounts {...counts} />
+      )}
+      {call.status === 'stopped' && <span>{STRINGS.steps.stopped}</span>}
+      {call.status === 'waiting' && <span>{STRINGS.steps.waiting}</span>}
+      <span>{durationText(secondsBetween(call.startedAt, call.endedAt))}</span>
+    </>
+  )
+}
+
+export function StepLabel({ call }: { call: ToolCall }) {
+  const { folder } = useConversationContext()
+  const { verb, object, code } = stepText(call, folder)
+  return (
+    <>
+      {verb !== '' && `${verb} `}
+      <span className={classNames(code && 'font-mono text-meta')}>{object}</span>
+    </>
+  )
+}
+
+export const callFailed = (call: ToolCall): boolean =>
+  call.status === 'failed' || (call.exitCode ?? 0) !== 0
+
+export const ToolStepRow = memo(function ToolStepRow({
+  row,
+  working,
+}: {
+  row: RowOf<'tool'>
+  working: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const { call } = row
+  const { folder } = useConversationContext()
+  const detailed = hasStepDetail(call)
+  return (
+    <li className="min-w-0">
+      <RowButton
+        icon={STEP_ICONS[stepText(call, folder).kind]}
+        open={open}
+        onToggle={detailed ? () => setOpen(!open) : undefined}
+        failed={callFailed(call)}
+        working={working}
+        result={<StepResult call={call} />}
+      >
+        <StepLabel call={call} />
+      </RowButton>
+      {open && (
+        <div className={DETAIL}>
+          <StepDetail call={call} />
+        </div>
+      )}
+    </li>
+  )
+})
+
+export const ThoughtStepRow = memo(function ThoughtStepRow({
+  row,
+  working,
+}: {
+  row: RowOf<'thought'>
+  working: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const seconds = secondsBetween(row.startedAt, row.endedAt)
+  const done =
+    seconds < 1 ? STRINGS.steps.thought : STRINGS.steps.thoughtFor(STRINGS.steps.duration(seconds))
+  return (
+    <li className="min-w-0">
+      <RowButton icon={Lightbulb} open={open} onToggle={() => setOpen(!open)} working={working}>
+        {working ? STRINGS.steps.thinking : done}
+      </RowButton>
+      {open && (
+        <div className={classNames(DETAIL, 'text-text-secondary')}>
+          <Markdown source={row.text} quiet />
+        </div>
+      )}
+    </li>
+  )
+})
+
+export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: RowOf<'decision'> }) {
+  const allowed = row.decision === 'approve' || row.decision === 'always_this_session'
+  return (
+    <li className="min-w-0">
+      <RowButton
+        icon={allowed ? ShieldCheck : ShieldX}
+        open={false}
+        result={row.origin === undefined ? undefined : row.origin}
+      >
+        {joinParts([STRINGS.steps.decisions[row.decision], row.subject], ' ')}
+      </RowButton>
+    </li>
+  )
+})

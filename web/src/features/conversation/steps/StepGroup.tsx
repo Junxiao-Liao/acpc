@@ -1,0 +1,86 @@
+import { ListChecks } from 'lucide-react'
+import { memo, useState } from 'react'
+
+import { STRINGS } from '../../../strings'
+import { sameRows } from '../timeline/sameRows'
+import { settled } from '../timeline/toolCall'
+import type { StepRow } from '../timeline/turns'
+import { RowButton } from './RowButton'
+import { callFailed, DecisionStepRow, StepLabel, ThoughtStepRow, ToolStepRow } from './StepRows'
+import { durationText, secondsBetween, stepsSummary, thoughtText } from './stepText'
+
+const MAX_STANDING_ROWS = 3
+
+const isWorking = (row: StepRow): boolean =>
+  (row.kind === 'tool' && !settled(row.call.status)) || (row.kind === 'thought' && !row.ended)
+
+const standsOut = (row: StepRow): boolean =>
+  row.kind === 'decision' || (row.kind === 'tool' && callFailed(row.call))
+
+function StepOfGroup({ row, active }: { row: StepRow; active: boolean }) {
+  if (row.kind === 'decision') return <DecisionStepRow row={row} />
+  const working = active && isWorking(row)
+  return row.kind === 'tool' ? (
+    <ToolStepRow row={row} working={working} />
+  ) : (
+    <ThoughtStepRow row={row} working={working} />
+  )
+}
+
+function groupSeconds(rows: readonly StepRow[]): number {
+  const times = rows.flatMap((row) => {
+    if (row.kind === 'decision') return []
+    const { startedAt, endedAt } = row.kind === 'tool' ? row.call : row
+    return startedAt === undefined || endedAt === undefined ? [] : [{ startedAt, endedAt }]
+  })
+  if (times.length === 0) return 0
+  return secondsBetween(
+    Math.min(...times.map(({ startedAt }) => startedAt)),
+    Math.max(...times.map(({ endedAt }) => endedAt)),
+  )
+}
+
+const waitingText = (current: StepRow | undefined): string | undefined =>
+  current?.kind === 'tool' && current.call.status === 'waiting' ? STRINGS.steps.waiting : undefined
+
+function GroupLabel({ rows, current }: { rows: readonly StepRow[]; current?: StepRow }) {
+  if (current?.kind === 'tool') return <StepLabel call={current.call} />
+  if (current?.kind === 'thought') return STRINGS.steps.thinking
+  return rows.some((row) => row.kind === 'tool') ? stepsSummary(rows) : thoughtText(rows)
+}
+
+export const StepGroup = memo(
+  function StepGroup({ rows, active }: { rows: readonly StepRow[]; active: boolean }) {
+    const [open, setOpen] = useState(false)
+    if (rows.length === 1)
+      return (
+        <ol>
+          <StepOfGroup row={rows[0]} active={active} />
+        </ol>
+      )
+    const current = active ? rows.findLast(isWorking) : undefined
+    const standing = rows.filter(standsOut).slice(-MAX_STANDING_ROWS)
+    const shown = open ? rows : standing
+    return (
+      <div>
+        <RowButton
+          icon={ListChecks}
+          open={open}
+          onToggle={() => setOpen(!open)}
+          working={active}
+          result={active ? waitingText(current) : durationText(groupSeconds(rows))}
+        >
+          <GroupLabel rows={rows} current={current} />
+        </RowButton>
+        {shown.length > 0 && (
+          <ol className="ml-2 border-l border-border pl-4.5">
+            {shown.map((row) => (
+              <StepOfGroup key={row.key} row={row} active={active} />
+            ))}
+          </ol>
+        )}
+      </div>
+    )
+  },
+  (before, after) => before.active === after.active && sameRows(before.rows, after.rows),
+)
