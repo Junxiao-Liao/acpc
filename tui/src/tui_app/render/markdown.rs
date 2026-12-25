@@ -353,6 +353,13 @@ pub(crate) fn wrap_words(text: &str, max_width: usize) -> Vec<WrappedRow> {
     rows
 }
 
+pub(crate) fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
+    text.lines()
+        .flat_map(|line| wrap_words(line, max_width))
+        .map(|row| row.text)
+        .collect()
+}
+
 pub(crate) fn wrap_name(name: &str, width: usize) -> Vec<String> {
     let width = width.max(8);
     name.split_inclusive(" · ")

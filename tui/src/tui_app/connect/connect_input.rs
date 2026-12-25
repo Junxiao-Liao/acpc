@@ -10,7 +10,7 @@ use crate::strings::connect;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::form_input_connect::{handle_connect_form_key, take_connect_form_model_picker};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent};
+use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent, RunnerPackage};
 use crate::tui_app::state::TuiState;
 
 pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
@@ -316,11 +316,9 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
             connect.pending_consent = Some(Box::new(RunnerConsent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                runner: t!(connect::RUNNER_LOCAL_BINARY).into_owned(),
-                package: String::new(),
+                package: None,
                 command: command.clone(),
                 args: args.clone(),
-                runner_available: true,
             }));
             UiAction::None
         }
@@ -334,11 +332,13 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
             connect.pending_consent = Some(Box::new(RunnerConsent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                runner: runner.clone(),
-                package: package.clone(),
+                package: Some(RunnerPackage {
+                    runner: runner.clone(),
+                    name: package.clone(),
+                    runner_available: *runner_available,
+                }),
                 command: command.clone(),
                 args: args.clone(),
-                runner_available: *runner_available,
             }));
             UiAction::None
         }
