@@ -5,6 +5,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::TuiState;
@@ -128,24 +129,32 @@ pub(crate) fn worker_anchor_lines(
             None,
         )];
     };
-    let summary = worker_anchor_summary(state, node);
-    let color = worker_status_color(node.status);
-    let shown_summary = truncate_width(&summary, width.saturating_sub(4).max(8));
-    let mut lines = vec![
-        RenderedLine::plain(
-            Line::from(vec![
-                Span::styled(
-                    format!("  {} ", node.status.glyph()),
-                    Style::default().fg(color).add_modifier(Modifier::BOLD),
-                ),
-                Span::styled(shown_summary.clone(), text_muted_style()),
-            ]),
-            shown_summary,
-            4,
-            None,
-        )
-        .with_worker_session(session_id),
-    ];
+    let glyph_style = Style::default()
+        .fg(worker_status_color(node.status))
+        .add_modifier(Modifier::BOLD);
+    let summary_width = width.saturating_sub(4).max(8);
+    let summary = worker_anchor_summary(state, node, summary_width);
+    let mut lines: Vec<RenderedLine> = wrap_words(&summary, summary_width)
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let gutter = if index == 0 {
+                format!("  {} ", node.status.glyph())
+            } else {
+                "    ".to_owned()
+            };
+            RenderedLine::plain(
+                Line::from(vec![
+                    Span::styled(gutter, glyph_style),
+                    Span::styled(row.text.clone(), text_muted_style()),
+                ]),
+                row.text,
+                4,
+                row.join_with_previous,
+            )
+            .with_worker_session(session_id)
+        })
+        .collect();
     let activity = worker_anchor_activity(state, node);
     if !activity.is_empty() && width >= 24 {
         let detail = truncate_width(&activity, width.saturating_sub(7).max(8));
@@ -165,7 +174,7 @@ pub(crate) fn worker_anchor_lines(
     lines
 }
 
-fn worker_anchor_summary(state: &TuiState, node: &WorkerNode) -> String {
+fn worker_anchor_summary(state: &TuiState, node: &WorkerNode, width: usize) -> String {
     let title = format!("{} · {}", tier_label(&node.tier), node.name);
     let status = node.status.label().into_owned();
     let parts = match worker_failure_reason(node) {
@@ -173,7 +182,7 @@ fn worker_anchor_summary(state: &TuiState, node: &WorkerNode) -> String {
         None => vec![
             title,
             worker_actor_label(node, state),
-            first_nonempty_line(&node.task),
+            truncate_width(&first_nonempty_line(&node.task), width),
             tool_count_label(node.tool_count),
             node.elapsed_label(),
             status,

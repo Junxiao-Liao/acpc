@@ -7,7 +7,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::transcript_live::{concise_detail_indices, diff_detail_lines};
 use crate::strings::app;
-use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain};
+use crate::tui_app::markdown::{render_markdown_wrapped, wrap_source_plain, wrap_words};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, ToolDiff, TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::{sanitize_single_line, sanitize_terminal_text};
@@ -198,16 +198,16 @@ fn system_lines(text: &str, wrap_width: usize) -> Vec<RenderedLine> {
     let body_width = wrap_width.saturating_sub(4).max(8);
     let mut lines = Vec::new();
     for raw in sanitize_terminal_text(text).lines() {
-        for wrapped in wrap_source_plain(raw, body_width) {
+        for wrapped in wrap_words(raw, body_width) {
             let prefix = if lines.is_empty() { "  · " } else { "    " };
             lines.push(RenderedLine::plain(
                 Line::from(vec![
                     Span::styled(prefix, faint_style()),
-                    Span::styled(wrapped.clone(), text_muted_style()),
+                    Span::styled(wrapped.text.clone(), text_muted_style()),
                 ]),
-                wrapped,
+                wrapped.text,
                 4,
-                None,
+                wrapped.join_with_previous,
             ));
         }
     }
