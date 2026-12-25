@@ -96,6 +96,28 @@ pub(crate) fn shell_has_operators(input: &str) -> bool {
     false
 }
 
+pub(crate) fn has_outside_single_quotes(input: &str, wanted: impl Fn(char) -> bool) -> bool {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut chars = input.chars();
+    while let Some(ch) = chars.next() {
+        if in_single {
+            in_single = ch != '\'';
+            continue;
+        }
+        let escaped = if ch == '\\' { chars.next() } else { None };
+        if wanted(ch) || escaped.is_some_and(&wanted) {
+            return true;
+        }
+        match ch {
+            '"' => in_double = !in_double,
+            '\'' if !in_double => in_single = true,
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(crate) fn shell_word_list(input: &str) -> Option<Vec<String>> {
     shell_words(input)
 }
