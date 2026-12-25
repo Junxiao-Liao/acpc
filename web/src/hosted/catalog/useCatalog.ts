@@ -26,6 +26,7 @@ type CatalogSyncOptions = {
   setProjects: Dispatch<SetStateAction<Project[] | null>>
   setChats: Dispatch<SetStateAction<Chat[] | null>>
   setCatalogNotice: Dispatch<SetStateAction<string | null>>
+  setFailed: Dispatch<SetStateAction<boolean>>
   setHasMoreChats: Dispatch<SetStateAction<boolean>>
   setHasMoreProjects: Dispatch<SetStateAction<boolean>>
   lifetime: RefObject<AbortController | null>
@@ -67,6 +68,7 @@ async function fetchCatalogSnapshot(
     options.setHasMoreProjects(options.projectMore.current)
     options.setHasMoreChats(options.chatMore.current)
     options.setCatalogNotice(null)
+    options.setFailed(false)
     return true
   } catch (error) {
     if (signal.aborted) return false
@@ -75,6 +77,7 @@ async function fetchCatalogSnapshot(
       return false
     }
     options.setCatalogNotice(catalogErrorMessage(error))
+    options.setFailed(true)
     return true
   }
 }
@@ -149,6 +152,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [chats, setChats] = useState<Chat[] | null>(null)
   const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
   const [hasMoreChats, setHasMoreChats] = useState(false)
   const [loadingChats, setLoadingChats] = useState(false)
   const [hasMoreProjects, setHasMoreProjects] = useState(false)
@@ -179,6 +183,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     setProjects,
     setChats,
     setCatalogNotice,
+    setFailed,
     setHasMoreChats,
     setHasMoreProjects,
     lifetime,
@@ -258,6 +263,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   return {
     projects,
     chats,
+    failed,
     forgetChat,
     forgetProject,
     catalogNotice,

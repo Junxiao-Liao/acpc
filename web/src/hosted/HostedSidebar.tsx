@@ -73,6 +73,14 @@ export function HostedSidebar({
           },
         ]}
         groups={groups}
+        problem={
+          catalog.failed
+            ? {
+                text: STRINGS.errors.hosted.catalogLoadFailed,
+                retry: () => void catalog.reload(),
+              }
+            : undefined
+        }
         currentId={'id' in route ? route.id : null}
         rowMenu={(entry) => {
           const leave = leaveChoice(selectionOf(entry))

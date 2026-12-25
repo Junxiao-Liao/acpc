@@ -9,6 +9,33 @@ function sameMembers(left: ReadonlySet<string>, right: ReadonlySet<string>): boo
   return left.size === right.size && [...left].every((id) => right.has(id))
 }
 
+function activeAmong(sessions: readonly Summary[], current: ReadonlySet<string>) {
+  const next = new Set(
+    sessions.filter(({ id, active }) => active ?? current.has(id)).map(({ id }) => id),
+  )
+  return sameMembers(next, current) ? current : next
+}
+
+function tellWorking(
+  sessions: readonly Summary[],
+  setWorking: (id: string, working: boolean) => void,
+) {
+  for (const { id, working } of sessions) if (working !== undefined) setWorking(id, working)
+}
+
+async function loadLists(api: LocalApi) {
+  const [harnesses, settings, sessions] = await Promise.all([
+    api.harnesses(),
+    api.settings(),
+    api.sessions(),
+  ])
+  return {
+    harnesses: requireData(requireSuccess(harnesses)),
+    settings: requireData(requireSuccess(settings)),
+    sessions: requireData(requireSuccess(sessions)),
+  }
+}
+
 export function useLocalWorkspaceData(
   api: LocalApi | undefined,
   report: (message: string) => void,
@@ -19,6 +46,7 @@ export function useLocalWorkspaceData(
   const [failed, setFailed] = useState(false)
   const [activeIds, setActiveIds] = useState<ReadonlySet<string>>(new Set())
   const latest = useRef(0)
+  const loaded = useRef(false)
   const setWorking = useActivity((state) => state.setWorking)
 
   const refresh = useCallback(async () => {
@@ -26,32 +54,19 @@ export function useLocalWorkspaceData(
     latest.current += 1
     const request = latest.current
     try {
-      const [harnessReply, settingsReply, sessionReply] = await Promise.all([
-        api.harnesses(),
-        api.settings(),
-        api.sessions(),
-      ])
-      const harnessList = requireData(requireSuccess(harnessReply))
-      const loadedSettings = requireData(requireSuccess(settingsReply))
-      const sessionList = requireData(requireSuccess(sessionReply))
+      const lists = await loadLists(api)
       if (request !== latest.current) return
-      setHarnesses(harnessList)
-      setSettings(loadedSettings)
-      setSessions(sessionList)
-      setActiveIds((current) => {
-        const next = new Set(
-          sessionList
-            .filter(({ id, active }) => active ?? current.has(id))
-            .map((session) => session.id),
-        )
-        return sameMembers(next, current) ? current : next
-      })
-      for (const { id, working } of sessionList) if (working !== undefined) setWorking(id, working)
+      setHarnesses(lists.harnesses)
+      setSettings(lists.settings)
+      setSessions(lists.sessions)
+      setActiveIds((current) => activeAmong(lists.sessions, current))
+      tellWorking(lists.sessions, setWorking)
       setFailed(false)
+      loaded.current = true
     } catch (error) {
       if (request !== latest.current) return
       setFailed(true)
-      report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+      if (loaded.current) report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
     }
   }, [api, report, setWorking])
 

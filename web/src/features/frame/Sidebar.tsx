@@ -32,6 +32,7 @@ type SidebarProps = {
   layout: SidebarLayout
   links: readonly SidebarLink[]
   groups: readonly EntryGroup[] | null
+  problem?: { text: string; retry: () => void }
   currentId: string | null
   rowMenu?: (entry: ConversationEntry) => ReactNode
   onOpenEntry?: (entry: ConversationEntry) => void
@@ -154,10 +155,22 @@ function LoadingRows() {
   )
 }
 
+function LoadingProblem({ text, retry }: { text: string; retry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2.5 px-2.5 pt-6 text-text-secondary">
+      <p>{text}</p>
+      <Button size="small" onClick={retry}>
+        {STRINGS.common.actions.retry}
+      </Button>
+    </div>
+  )
+}
+
 export function Sidebar({
   layout,
   links,
   groups,
+  problem,
   currentId,
   rowMenu,
   onOpenEntry,
@@ -191,7 +204,8 @@ export function Sidebar({
           aria-label={STRINGS.frame.conversations}
           className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-4"
         >
-          {groups === null && <LoadingRows />}
+          {groups === null &&
+            (problem === undefined ? <LoadingRows /> : <LoadingProblem {...problem} />)}
           {groups?.map((group) => (
             <section key={group.label} aria-label={group.label} className="pt-4">
               <h2 className="px-2.5 pb-1 text-note font-medium text-text-tertiary">
