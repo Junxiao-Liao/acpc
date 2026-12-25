@@ -1,5 +1,5 @@
 use acpc_core::LocalEventStore;
-use acpc_protocol::approval_mode::{ApprovalPolicy, match_requested_mode};
+use acpc_protocol::approval_mode::{ApprovalPolicy, client_mode_choices, match_requested_mode};
 use acpc_protocol::capabilities::SessionConfigChoice;
 
 use rust_i18n::t;
@@ -27,9 +27,10 @@ pub(crate) fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy)
     let mode_id = effective_mode_id(state);
     let (choices, _) = state.session.controls.effective_mode_choices();
     let label = choices
-        .iter()
+        .into_iter()
+        .chain(client_mode_choices())
         .find(|choice| choice.value.eq_ignore_ascii_case(&mode_id))
-        .map_or_else(|| mode_id.clone(), |choice| choice.name.clone());
+        .map_or_else(|| mode_id.clone(), |choice| choice.name);
     (label, state.session.controls.classify_mode(&mode_id))
 }
 

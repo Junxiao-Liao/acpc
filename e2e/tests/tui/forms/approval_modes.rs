@@ -158,6 +158,7 @@ async fn persisted_auto_falls_back_to_manual_and_is_shown_as_manual() -> anyhow:
     store.save_settings(&settings).await?;
     drop(store);
     let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "mode:Auto", 10).await?;
     connect_with_message(&pty).await?;
     wait_screen(&pty, "mode:Manual", 5).await?;
     assert!(
