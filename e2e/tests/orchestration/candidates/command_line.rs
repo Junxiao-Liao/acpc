@@ -81,19 +81,24 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
         ]
     );
     let shown = fusion(&world, &["show"]).await;
-    for line in [
-        "worker:  worker (large[effort=high,context=200k], effort high) · intelligence 9/10",
-        "worker:  other (default) · intelligence 5/10",
-        "limit:   worker · 4 at once",
-        "limit:   worker/large[effort=high,context=200k] · 1 at once",
-        "delegation: required",
-    ] {
-        assert!(
-            shown.stdout.lines().any(|shown| shown == line),
-            "{line:?} is missing:\n{}",
-            shown.stdout
-        );
-    }
+    let expected = "\
+mode:              2-tier
+lead:              other (default)
+worker:            worker (large[effort=high,context=200k], effort high) · intelligence 9/10
+worker:            other (default) · intelligence 5/10
+limit:             worker · 4 at once
+limit:             worker/large[effort=high,context=200k] · 1 at once
+delegation:        required
+task timeout:      600s
+automated workers: not authorized
+session brief:     enabled
+";
+    assert_eq!(shown.stdout, expected);
+    assert!(
+        saved.stdout.starts_with(expected),
+        "set does not show what it saved:\n{}",
+        saved.stdout
+    );
 
     let changed = fusion(
         &world,

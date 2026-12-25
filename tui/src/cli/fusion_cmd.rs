@@ -1,3 +1,5 @@
+use std::fmt::Display;
+
 use acpc_core::tier_preferences::remembered_candidate;
 use acpc_core::{
     ConcurrencyLimit, LocalEventStore, LocalSettings, Registry, TierCandidate, TierMode,
@@ -23,26 +25,37 @@ pub(super) async fn run_fusion(
 }
 
 async fn show_fusion(store: &LocalEventStore) -> anyhow::Result<()> {
-    let settings = store.load_settings().await?;
+    write_settings(&store.load_settings().await?)?;
+    Ok(())
+}
+
+fn write_settings(settings: &LocalSettings) -> std::io::Result<()> {
     let lead = settings
         .lead_harness
         .as_deref()
         .map(|harness_id| TierCandidate::new(harness_id).with_model(settings.lead_model.clone()));
-    write_stdout_line(t!(cli::FUSION_MODE_LINE, mode = settings.tier_mode.label()))?;
-    show_candidates(cli::FUSION_LEAD_LINE, lead.as_slice())?;
+    write_field(cli::FUSION_FIELD_MODE, settings.tier_mode.label())?;
+    write_candidates(cli::FUSION_FIELD_LEAD, lead.as_slice())?;
     if settings.tier_mode == TierMode::ThreeTier {
-        show_candidates(cli::FUSION_MIDDLE_LINE, &settings.middle_candidates)?;
+        write_candidates(cli::FUSION_FIELD_MIDDLE, &settings.middle_candidates)?;
     }
     if settings.tier_mode != TierMode::Solo {
-        show_worker_delegation(&settings)?;
+        write_candidates(cli::FUSION_FIELD_WORKER, &settings.worker_candidates)?;
+        write_limits(&settings.concurrency_limits)?;
+        write_delegation(settings)?;
     }
     Ok(())
 }
 
-fn show_candidates(line: &str, candidates: &[TierCandidate]) -> std::io::Result<()> {
+fn write_field(name: &str, value: impl Display) -> std::io::Result<()> {
+    let name = format!("{}:", t!(name));
+    write_stdout_line(format!("{name:<19}{value}"))
+}
+
+fn write_candidates(name: &str, candidates: &[TierCandidate]) -> std::io::Result<()> {
     let several = candidates.len() > 1;
     if candidates.is_empty() {
-        return write_stdout_line(t!(line, candidate = "-"));
+        return write_field(name, "-");
     }
     candidates.iter().try_for_each(|candidate| {
         let mut shown = composition(candidate);
@@ -52,7 +65,7 @@ fn show_candidates(line: &str, candidates: &[TierCandidate]) -> std::io::Result<
                 intelligence = candidate.intelligence
             ));
         }
-        write_stdout_line(t!(line, candidate = shown))
+        write_field(name, shown)
     })
 }
 
@@ -71,45 +84,42 @@ fn composition(candidate: &TierCandidate) -> String {
     format!("{} ({details})", candidate.harness_id)
 }
 
-fn show_limits(limits: &[ConcurrencyLimit]) -> std::io::Result<()> {
+fn write_limits(limits: &[ConcurrencyLimit]) -> std::io::Result<()> {
     limits.iter().try_for_each(|limit| {
         let agents = TierCandidate::new(limit.harness_id.clone())
             .with_model(limit.model_id.clone())
             .name();
-        write_stdout_line(t!(
-            cli::FUSION_LIMIT_LINE,
+        let value = t!(
+            cli::FUSION_LIMIT,
             agents = agents,
             max = limit.max_concurrent
-        ))
+        );
+        write_field(cli::FUSION_FIELD_LIMIT, value)
     })
 }
 
-fn show_worker_delegation(settings: &LocalSettings) -> std::io::Result<()> {
-    show_candidates(cli::FUSION_WORKER_LINE, &settings.worker_candidates)?;
-    show_limits(&settings.concurrency_limits)?;
-    write_stdout_line(t!(
-        cli::FUSION_DELEGATION_LINE,
-        policy = settings.delegation_policy.label()
-    ))?;
-    write_stdout_line(t!(
-        cli::FUSION_DELEGATION_TIMEOUT_LINE,
-        seconds = settings.delegation_timeout_secs
-    ))?;
-    let workers_state = if settings.allow_automated_workers {
+fn write_delegation(settings: &LocalSettings) -> std::io::Result<()> {
+    let workers = if settings.allow_automated_workers {
         t!(cli::FUSION_WORKERS_AUTHORIZED)
     } else {
         t!(cli::FUSION_WORKERS_NOT_AUTHORIZED)
     };
-    write_stdout_line(t!(cli::FUSION_WORKERS_LINE, state = workers_state.as_ref()))?;
-    let brief_state = if settings.delegation_include_session_brief {
+    let brief = if settings.delegation_include_session_brief {
         t!(cli::FUSION_SESSION_BRIEF_ENABLED)
     } else {
         t!(cli::FUSION_SESSION_BRIEF_DISABLED)
     };
-    write_stdout_line(t!(
-        cli::FUSION_SESSION_BRIEF_LINE,
-        state = brief_state.as_ref()
-    ))
+    let timeout = t!(
+        cli::FUSION_TASK_TIMEOUT,
+        seconds = settings.delegation_timeout_secs
+    );
+    write_field(
+        cli::FUSION_FIELD_DELEGATION,
+        settings.delegation_policy.label(),
+    )?;
+    write_field(cli::FUSION_FIELD_TASK_TIMEOUT, timeout)?;
+    write_field(cli::FUSION_FIELD_AUTOMATED_WORKERS, workers)?;
+    write_field(cli::FUSION_FIELD_SESSION_BRIEF, brief)
 }
 
 async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> anyhow::Result<()> {
@@ -168,7 +178,7 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
             Ok(())
         })
         .await?;
-    write_stdout_line(t!(cli::FUSION_SAVED, mode = settings.tier_mode.label()))?;
+    write_settings(&settings)?;
     if settings.tier_mode != TierMode::Solo && !settings.allow_automated_workers {
         write_stdout_line(t!(cli::FUSION_WORKERS_STAY_OFF))?;
     }
