@@ -105,7 +105,7 @@ impl TurnDisplay<'_> {
         let lead_scoped = is_lead_update(&event, self.root_scope);
         show_worker_line(&event.update, lead_scoped);
         if lead_scoped {
-            self.input.note_controls(&event.update);
+            self.input.follow_controls(&event.update).await;
             self.text.show(&event.update)?;
         } else if self.detail_full.load(Ordering::Relaxed)
             && let Some(chunk) = stream_text(&event.update)

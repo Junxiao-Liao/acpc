@@ -17,6 +17,7 @@ pub(crate) struct SessionState {
     pub local_cwd: PathBuf,
     pub harness: String,
     pub approval_mode: String,
+    pub next_mode: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
     pub controls: SessionControls,
     pub active_turn: Option<Uuid>,
@@ -29,4 +30,11 @@ pub(crate) struct SessionState {
     pub queued_count: usize,
     pub queued_prompt_rows: HashMap<Uuid, usize>,
     pub queued_launch_prompts: Vec<SubmittedPrompt>,
+}
+
+impl SessionState {
+    pub(crate) fn enter_mode(&mut self, mode_id: String) {
+        self.approval_mode = mode_id;
+        self.next_mode = None;
+    }
 }

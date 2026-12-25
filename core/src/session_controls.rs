@@ -1,14 +1,18 @@
-use acpc_protocol::approval_mode::{ApprovalPolicy, match_requested_mode, select_mode};
+use acpc_protocol::approval_mode::{
+    ApprovalPolicy, classify_mode_id, match_requested_mode, select_mode,
+};
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionConfigOption};
+use acpc_protocol::events::Event;
 use acpc_protocol::negotiation::Version;
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use serde_json::{Value, json};
 
-use crate::session::Session;
+use crate::session::{ChosenMode, Session};
 use crate::strings::session_controls::{
     CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
-    THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
+    NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING,
+    THOUGHT_LEVEL_UNAVAILABLE,
 };
 
 impl Session {
@@ -163,9 +167,40 @@ impl Session {
         self.set_config_option(&option.id, level).await
     }
 
-    fn note_approval_policy(&mut self, value: String) -> String {
-        self.approval_policy = Some(value.clone());
-        value
+    fn remember_mode(&mut self, in_effect: String, policy: ApprovalPolicy) -> String {
+        self.chosen_mode = Some(ChosenMode {
+            in_effect: in_effect.clone(),
+            policy,
+        });
+        in_effect
+    }
+
+    pub fn decision_policy(&self) -> ApprovalPolicy {
+        self.chosen_mode.as_ref().map_or_default(|chosen| {
+            self.controls
+                .classify_mode(&chosen.in_effect)
+                .min(chosen.policy)
+        })
+    }
+
+    pub fn looser_mode_event(&self) -> Option<Event> {
+        self.looser_mode_notice().map(|message| Event::AgentUpdate {
+            update: json!({"sessionUpdate": "session_notice", "message": message}),
+        })
+    }
+
+    pub fn looser_mode_notice(&self) -> Option<String> {
+        let chosen = self.chosen_mode.as_ref()?;
+        if self.controls.classify_mode(&chosen.in_effect) <= chosen.policy {
+            return None;
+        }
+        let mode = self
+            .native_modes()
+            .iter()
+            .find(|choice| choice.value == chosen.in_effect)
+            .map_or(chosen.in_effect.as_str(), |choice| choice.name.as_str());
+        let chosen = chosen.policy.label();
+        Some(t!(NO_MODE_AS_STRICT, chosen = chosen, mode = mode).to_string())
     }
 
     pub async fn set_mode_or_manual_fallback(&mut self, mode_id: &str) -> anyhow::Result<String> {
@@ -194,7 +229,9 @@ impl Session {
             .filter(|_| !self.native_modes().is_empty())
             .cloned()
         else {
-            return Ok(self.note_approval_policy(client_only_mode(mode_id)));
+            let mode = client_only_mode(mode_id);
+            let policy = classify_mode_id(&mode);
+            return Ok(self.remember_mode(mode, policy));
         };
         let selection = select_mode(mode_id, option.current_value_str(), self.native_modes())
             .ok_or_else(|| anyhow!(t!(MODE_NOT_ADVERTISED).to_string()))?;
@@ -202,7 +239,7 @@ impl Session {
             self.request_native_mode(&option, &selection.native_mode)
                 .await?;
         }
-        Ok(self.note_approval_policy(selection.mode_in_effect))
+        Ok(self.remember_mode(selection.mode_in_effect, selection.chosen_policy))
     }
 
     async fn request_native_mode(

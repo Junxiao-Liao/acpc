@@ -181,12 +181,15 @@ impl<'a> NewSessionTarget<'a> {
         requested_model: Option<String>,
     ) -> anyhow::Result<LaunchedSession> {
         let active_model = session.controls().current_model.clone().or(requested_model);
-        let events = vec![Event::HarnessBound {
+        let binding = Event::HarnessBound {
             harness_id: self.harness_id.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(self.wire_cwd),
             model_id: active_model,
-        }];
+        };
+        let events = std::iter::once(binding)
+            .chain(session.looser_mode_event())
+            .collect();
         if let Err(error) = input
             .store
             .append_batch(self.logical_session_id, events)

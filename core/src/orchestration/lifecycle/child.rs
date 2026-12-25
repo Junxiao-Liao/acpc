@@ -258,8 +258,5 @@ async fn configure_child_native(
         )
         .await;
     }
-    if let Some(mode_id) = config.approval_mode.as_deref() {
-        native.set_mode_or_manual_fallback(mode_id).await?;
-    }
     Ok(requested_model)
 }

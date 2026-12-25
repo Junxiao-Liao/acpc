@@ -194,7 +194,6 @@ pub(crate) enum Overlay {
     ModelPicker(Box<ModelPickerState>),
     ModePicker {
         modes: Vec<SessionConfigChoice>,
-        native: bool,
         selected: usize,
         scroll: usize,
     },

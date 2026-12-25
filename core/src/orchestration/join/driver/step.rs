@@ -25,7 +25,6 @@ pub(crate) async fn runtime_orchestration(
         logical_session_id: logical_session_id.to_owned(),
         active: config.active.clone(),
         delegation_timeout_secs,
-        approval_mode: config.approval_mode.map(str::to_owned),
         root_scope: logical_session_id.to_owned(),
         slots,
         research: None,

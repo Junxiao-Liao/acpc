@@ -12,7 +12,7 @@ use super::strings::SESSION_RECOVERY_UNAVAILABLE;
 use crate::approvals::DecisionBroker;
 use crate::driver_error::{DriverError, classify_driver_error};
 use crate::live_session::admission::Shared;
-use crate::live_session::driver_turn::{execute_turn, orchestration_plan};
+use crate::live_session::driver_turn::{ModeOwner, execute_turn, orchestration_plan};
 use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
@@ -45,6 +45,17 @@ pub(super) struct DriverInput {
     pub switches: mpsc::Receiver<SwitchRequest>,
     pub model_configs: mpsc::Receiver<ModelConfigRequest>,
     pub orchestration_override: Arc<Mutex<OrchestrationOverride>>,
+}
+
+impl DriverInput {
+    pub(super) fn mode_owner(&self) -> ModeOwner<'_> {
+        ModeOwner {
+            store: &self.store,
+            logical_session_id: self.logical_session_id,
+            shared: &self.shared,
+            broker: &self.broker,
+        }
+    }
 }
 
 enum HarnessState {
@@ -231,12 +242,7 @@ async fn handle_switch(
     };
     if Box::pin(switch_driver::switch(
         session,
-        switch_driver::SwitchArgs {
-            store: &input.store,
-            id: input.logical_session_id,
-            shared: &input.shared,
-            broker: &input.broker,
-        },
+        input.mode_owner(),
         request,
         orchestration,
     ))
@@ -283,28 +289,8 @@ async fn apply_model_config_request(
         ModelConfigRequestKind::SelectModel(model_id) => session.set_model(model_id).await,
         ModelConfigRequestKind::SetThoughtLevel(level) => session.set_thought_level(level).await,
         ModelConfigRequestKind::SetMode(mode_id) => {
-            let resolved = session.set_mode(mode_id).await?;
-            *input.shared.desired_mode.lock().await = Some(resolved.clone());
-            *input.shared.desired_mode_pending.lock().await = false;
-            input
-                .broker
-                .set_native_auto(session.controls().supports_native_auto_mode());
-            input
-                .broker
-                .set_policy(session.controls().classify_mode(&resolved))
-                .await;
-            let _ = input
-                .store
-                .append(
-                    input.logical_session_id,
-                    Event::AgentUpdate {
-                        update: serde_json::json!({
-                            "sessionUpdate": "current_mode_update",
-                            "currentModeId": resolved,
-                        }),
-                    },
-                )
-                .await;
+            session.set_mode(mode_id).await?;
+            input.mode_owner().adopt_changed_mode(session).await;
             Ok(())
         }
     }
@@ -394,7 +380,7 @@ async fn recover_harness(
             .set_native_auto(recovered.controls().supports_native_auto_mode());
         input
             .broker
-            .follow_harness_policy(recovered.controls().classify_mode(&resolved))
+            .follow_harness_policy(recovered.decision_policy())
             .await;
     }
     *input.shared.controls.write().await = recovered.controls().clone();

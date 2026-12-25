@@ -49,7 +49,6 @@ pub(crate) fn render_overlay(
         }
         Overlay::ModePicker {
             modes,
-            native,
             selected,
             scroll,
         } => render_mode_picker_dock(
@@ -58,7 +57,6 @@ pub(crate) fn render_overlay(
             state,
             modes,
             crate::tui_app::render_docks::ModePickerView {
-                native: *native,
                 selected: *selected,
                 scroll: *scroll,
             },

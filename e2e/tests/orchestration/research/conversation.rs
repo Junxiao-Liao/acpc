@@ -452,7 +452,7 @@ async fn an_agent_that_checks_citations_opens_in_manual() -> anyhow::Result<()> 
     let (mut agent, _, _) =
         orchestration_capability_scenario(&world, "lead", FakeVersion::V2, true, true, false);
     agent.record_config_options = true;
-    agent.controls.modes = ["default", "bypassPermissions"]
+    agent.controls.modes = ["default", "acceptEdits", "bypassPermissions"]
         .map(|mode| FakeOptionSpec {
             value: mode.into(),
             name: mode.into(),
@@ -460,7 +460,7 @@ async fn an_agent_that_checks_citations_opens_in_manual() -> anyhow::Result<()> 
             group: None,
         })
         .into();
-    agent.controls.current_mode = "default".into();
+    agent.controls.current_mode = "acceptEdits".into();
     research_lead(&mut agent, vec![script(found_and_published())]);
     agent.prompts = answering(&["1 yes"]);
     world.seed_fake_harness_as("lead", &agent, true);

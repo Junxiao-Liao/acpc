@@ -217,9 +217,9 @@ pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) 
 }
 
 pub(crate) async fn enter_manual_mode(session: &mut Session) -> anyhow::Result<()> {
-    let mode = session.set_mode(ApprovalPolicy::Manual.as_str()).await?;
-    if session.controls().classify_mode(&mode) != ApprovalPolicy::Manual {
-        write_stderr_line(t!(cli::POSTURE_MODE_NOT_ENFORCED, mode = mode));
+    session.set_mode(ApprovalPolicy::Manual.as_str()).await?;
+    if let Some(notice) = session.looser_mode_notice() {
+        write_stderr_line(t!(cli::POSTURE_MODE_NOT_ENFORCED, notice = notice));
     }
     Ok(())
 }

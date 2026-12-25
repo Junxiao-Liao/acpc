@@ -1,9 +1,9 @@
 use super::{
     ActiveOrchestration, AgentSlots, Arc, AssignmentLifecycle, AssignmentReview, BTreeMap,
-    CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore, Mutex, Notify,
-    OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle, ResearchOperation, ResearchRole,
-    ResearchSeat, ReviewResponse, StdMutex, SubagentDescriptor, SubagentOutcome, SubagentReview,
-    Tier, TierCandidate, Uuid,
+    BTreeSet, CountedAgent, DelegatedTask, DelegationOperation, IpcEndpoint, LocalEventStore,
+    Mutex, Notify, OnceLock, PathBuf, ProjectionSender, Registry, ResearchHandle,
+    ResearchOperation, ResearchRole, ResearchSeat, ReviewResponse, StdMutex, SubagentDescriptor,
+    SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
 
 #[derive(Clone)]
@@ -14,7 +14,6 @@ pub(crate) struct RuntimeOrchestration {
     pub logical_session_id: String,
     pub active: ActiveOrchestration,
     pub delegation_timeout_secs: u64,
-    pub approval_mode: Option<String>,
     pub root_scope: String,
     pub slots: AgentSlots,
     pub research: Option<ResearchHandle>,
@@ -178,6 +177,16 @@ pub(crate) struct ControlShared {
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
     pub(crate) research: OnceLock<ResearchSeat>,
+    pub(crate) warned_harnesses: StdMutex<BTreeSet<String>>,
+}
+
+impl ControlShared {
+    pub(crate) fn first_warning_about(&self, harness_id: &str) -> bool {
+        self.warned_harnesses
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(harness_id.to_owned())
+    }
 }
 
 #[derive(Clone)]

@@ -5,6 +5,7 @@ pub mod mid_turn_cancel_fallback;
 pub mod mid_turn_idle_requeue;
 pub mod mid_turn_orchestration;
 pub mod mid_turn_steering;
+pub mod mode_badge;
 pub mod modes_reported_by_harness;
 pub mod question_form_acceptance;
 pub mod question_form_keys;

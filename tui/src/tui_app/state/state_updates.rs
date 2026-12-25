@@ -28,7 +28,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
         "usage_update" => state.update_usage_summary(update),
         "current_mode_update" => {
             if let Some(mode) = current_mode_id(update) {
-                state.session.approval_mode = mode.to_owned();
+                state.session.enter_mode(mode.to_owned());
             }
             state.session.controls.apply_session_update(update);
         }
@@ -119,7 +119,7 @@ pub(crate) fn apply_orchestration_update(
                 if kind == "current_mode_update"
                     && let Some(mode) = current_mode_id(update)
                 {
-                    state.session.approval_mode = mode.to_owned();
+                    state.session.enter_mode(mode.to_owned());
                 }
             } else {
                 apply_worker_controls(state, session_id, update);

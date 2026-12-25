@@ -15,7 +15,6 @@ use crate::tui_app::ui_chrome::{
 
 #[derive(Clone, Copy)]
 pub(crate) struct ModePickerView {
-    pub native: bool,
     pub selected: usize,
     pub scroll: usize,
 }
@@ -28,22 +27,13 @@ pub(crate) fn render_mode_picker_dock(
     view: ModePickerView,
     hit_map: &mut HitMap,
 ) {
-    let ModePickerView {
-        native,
-        selected,
-        scroll,
-    } = view;
+    let ModePickerView { selected, scroll } = view;
     let desired = (modes.len().clamp(3, 10) + 2) as u16;
-    let title = if native {
-        t!(overlays::MODE_TITLE_NATIVE)
-    } else {
-        t!(overlays::MODE_TITLE_CLIENT)
-    };
     let inner = render_dock_chrome(
         frame,
         area,
         desired,
-        title.as_ref(),
+        t!(overlays::MODE_TITLE).as_ref(),
         t!(overlays::MODE_HINT).as_ref(),
         hit_map,
     );
@@ -61,19 +51,11 @@ pub(crate) fn render_mode_picker_dock(
         } else {
             choice.name.clone()
         };
-        let right = choice
-            .description
-            .as_deref()
-            .filter(|desc| !desc.is_empty())
-            .map_or_else(
-                || choice.value.clone(),
-                |desc| format!("{} · {desc}", choice.value),
-            );
         lines.push(full_row(
             abs == selected,
             content_w,
             &left,
-            &right,
+            choice.description.as_deref().unwrap_or_default(),
             if active { ok_color() } else { text_color() },
             text_muted_color(),
         ));

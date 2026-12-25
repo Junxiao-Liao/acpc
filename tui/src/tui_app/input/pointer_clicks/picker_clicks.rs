@@ -13,7 +13,6 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
         Some(Overlay::ModelPicker(picker)) => click_model_row(state, picker, idx, is_double),
         Some(Overlay::ModePicker {
             modes,
-            native,
             selected,
             scroll,
         }) => {
@@ -25,7 +24,6 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             let selected = idx.min(modes.len().saturating_sub(1));
             state.overlay.overlay = Some(Overlay::ModePicker {
                 modes,
-                native,
                 selected,
                 scroll,
             });

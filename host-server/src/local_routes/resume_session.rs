@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::path_value;
-use crate::local_routes::sessions::{SESSION_LIMIT, apply_initial_mode};
+use crate::local_routes::sessions::{SESSION_LIMIT, apply_approval_mode};
 use crate::local_routes::workspace::stored_workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
@@ -84,17 +84,11 @@ async fn resume_session_inner(
         &settings,
     )
     .await;
-    let (_, initial_mode) = match configured {
-        Ok(pair) => pair,
-        Err(error) => {
-            session.shutdown().await;
-            return Err(error);
-        }
-    };
-    let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
-    if let Some(mode) = initial_mode {
-        live.initialize_mode(mode).await;
+    if let Err(error) = configured {
+        session.shutdown().await;
+        return Err(error);
     }
+    let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {
@@ -117,7 +111,7 @@ async fn configure_resumed_session(
     harness: &acpc_core::Harness,
     harness_id: &str,
     settings: &acpc_core::LocalSettings,
-) -> Result<(Option<String>, Option<String>), DetailedError> {
+) -> Result<(), DetailedError> {
     if !session.controls().models.is_empty() {
         let _ = state
             .store
@@ -160,11 +154,12 @@ async fn configure_resumed_session(
         Some(acpc_protocol::orchestration::Tier::Lead),
     )
     .await;
-    match apply_initial_mode(session, &settings.approval_mode).await {
-        Ok(mode) => Ok((requested_model, mode)),
-        Err(error) => Err(DetailedError::message(
-            StatusCode::CONFLICT,
-            t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
-        )),
-    }
+    apply_approval_mode(session, &settings.approval_mode)
+        .await
+        .map_err(|error| {
+            DetailedError::message(
+                StatusCode::CONFLICT,
+                t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
+            )
+        })
 }

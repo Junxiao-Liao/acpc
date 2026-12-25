@@ -55,7 +55,6 @@ async fn run_oneshot(
                 store,
                 local_cwd: &context.local_cwd,
                 active,
-                approval_mode: None,
             },
             context.headless_posture.clone(),
         ))

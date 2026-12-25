@@ -12,6 +12,7 @@ use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridg
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
+use crate::tui_app::preference_actions::ChangedMode;
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, spawn_switch_harness,
 };
@@ -112,18 +113,13 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
     }
 
     async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
-        self.active.live.set_mode(mode_id.to_owned()).await?;
-        Ok(self
-            .active
-            .live
-            .active_mode()
-            .await
-            .unwrap_or_else(|| mode_id.to_owned()))
-    }
-
-    fn show_approval_mode(&mut self, mode_id: &str, controls: &SessionControls) {
-        mode_id.clone_into(&mut self.state.session.approval_mode);
-        self.state.session.controls = controls.clone();
+        let live = &self.active.live;
+        let change = live.set_mode(mode_id.to_owned()).await?;
+        let mode_in_effect = live.active_mode().await;
+        let mode_id = mode_in_effect.unwrap_or_else(|| mode_id.to_owned());
+        self.state.session.controls = live.controls().await;
+        ChangedMode::new(mode_id.clone(), change).show(self.state);
+        Ok(mode_id)
     }
 }
 

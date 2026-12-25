@@ -77,7 +77,6 @@ fn handle_open_overlay_key(
             modes,
             selected,
             scroll,
-            ..
         } => handle_mode_picker_key(modes, selected, scroll, key, keep_overlay),
         Overlay::Sessions {
             sessions,

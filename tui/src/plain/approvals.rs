@@ -45,9 +45,19 @@ pub(crate) struct TurnInput<'a> {
 }
 
 impl TurnInput<'_> {
-    pub(super) fn note_controls(&self, update: &Value) {
-        self.controls
-            .send_modify(|controls| controls.apply_session_update(update));
+    pub(super) async fn follow_controls(&self, update: &Value) {
+        let mut entered_policy = None;
+        self.controls.send_modify(|controls| {
+            let before = controls.current_mode().map(str::to_owned);
+            controls.apply_session_update(update);
+            entered_policy = controls
+                .current_mode()
+                .filter(|mode| before.as_deref() != Some(mode))
+                .map(|mode| controls.classify_mode(mode));
+        });
+        if let Some(policy) = entered_policy {
+            self.broker.follow_harness_policy(policy).await;
+        }
     }
 }
 

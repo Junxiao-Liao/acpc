@@ -26,7 +26,7 @@ mod research;
 mod solo;
 mod steering;
 
-pub(super) use mode::follow_lead_update;
+pub(super) use mode::{ModeOwner, follow_lead_update};
 use steering::{SteeringFlow, TurnSteering, TurnWaitContext, wait_for_outcome, wait_orchestrated};
 
 pub(super) struct OrchestrationPlan {

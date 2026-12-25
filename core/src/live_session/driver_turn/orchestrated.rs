@@ -24,7 +24,6 @@ pub(super) async fn execute_orchestrated_turn(
     let Some(orchestration) = orch_session.as_mut() else {
         return Err(anyhow!(t!(ORCHESTRATION_SESSION_UNAVAILABLE).to_string()));
     };
-    let active_mode = input.shared.desired_mode.lock().await.clone();
     let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
     let (steer_request_tx, steer_request_rx) = mpsc::unbounded_channel();
     let (steer_outcome_tx, steer_outcome_rx) = mpsc::unbounded_channel();
@@ -40,7 +39,6 @@ pub(super) async fn execute_orchestrated_turn(
                 store: &input.store,
                 local_cwd: &plan.cwd,
                 active: &plan.active,
-                approval_mode: active_mode.as_deref(),
             },
             text: &turn.text,
             store: &input.store,

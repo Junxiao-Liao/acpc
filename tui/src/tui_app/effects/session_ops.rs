@@ -401,11 +401,7 @@ pub(crate) async fn finalize_active(
     );
     live.set_orchestration_override(orchestration).await;
     if let Some(mode) = live.active_mode().await {
-        state.session.approval_mode = mode.clone();
-        live.initialize_mode(mode).await;
-    } else if !state.session.approval_mode.trim().is_empty() {
-        live.initialize_mode(state.session.approval_mode.clone())
-            .await;
+        state.session.enter_mode(mode);
     }
     let decision_events = live.broker().subscribe();
     ActiveSession {

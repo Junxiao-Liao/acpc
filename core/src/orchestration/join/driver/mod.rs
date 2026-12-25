@@ -34,7 +34,6 @@ pub struct OrchestrationConfig<'a> {
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
     pub active: &'a ActiveOrchestration,
-    pub approval_mode: Option<&'a str>,
 }
 
 pub struct TurnRequest<'a> {

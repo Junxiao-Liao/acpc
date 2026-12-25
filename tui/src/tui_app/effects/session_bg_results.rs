@@ -200,7 +200,7 @@ async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
     if let Some(live) = ctx.active.as_ref() {
         ctx.state.session.controls = live.live.controls().await;
         if let Some(mode) = live.live.active_mode().await {
-            ctx.state.session.approval_mode = mode;
+            ctx.state.session.enter_mode(mode);
         }
     }
     ctx.state.session.harness = target.to_owned();

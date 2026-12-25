@@ -75,8 +75,8 @@ async fn create_session_inner(
         .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE_ELSEWHERE))?;
     let mut session = open_target_session(&target, &settings).await?;
     let configured = configure_target_session(&mut session, &state, &target, &settings).await;
-    let (requested_model, initial_mode) = match configured {
-        Ok(pair) => pair,
+    let requested_model = match configured {
+        Ok(requested_model) => requested_model,
         Err(error) => {
             session.shutdown().await;
             return Err(error);
@@ -93,7 +93,10 @@ async fn create_session_inner(
             .store
             .create(logical_session_id, &target.wire_cwd)
             .await?;
-        state.store.append(logical_session_id, binding).await?;
+        let events = std::iter::once(binding)
+            .chain(session.looser_mode_event())
+            .collect();
+        state.store.append_batch(logical_session_id, events).await?;
         Ok::<(), anyhow::Error>(())
     }
     .await;
@@ -111,9 +114,6 @@ async fn create_session_inner(
         lease,
         workspace,
     );
-    if let Some(mode) = initial_mode {
-        live.initialize_mode(mode).await;
-    }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.len() >= SESSION_LIMIT {
@@ -220,7 +220,7 @@ async fn configure_target_session(
     state: &HostState,
     target: &CreateTarget,
     settings: &acpc_core::LocalSettings,
-) -> Result<(Option<String>, Option<String>), DetailedError> {
+) -> Result<Option<String>, DetailedError> {
     let harness_id = &target.harness_id;
     if !session.controls().models.is_empty() {
         let _ = state
@@ -265,8 +265,8 @@ async fn configure_target_session(
         Some(Tier::Lead),
     )
     .await;
-    match apply_initial_mode(session, &settings.approval_mode).await {
-        Ok(mode) => Ok((requested_model, mode)),
+    match apply_approval_mode(session, &settings.approval_mode).await {
+        Ok(()) => Ok(requested_model),
         Err(error) => Err(DetailedError::message(
             StatusCode::CONFLICT,
             t!(SESSION_LAUNCH_FAILED_WITH_ERROR, error = error).into_owned(),
@@ -338,20 +338,17 @@ async fn delete_session_inner(state: HostState, id: Uuid) -> Result<StatusCode, 
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(crate) async fn apply_initial_mode(
+pub(crate) async fn apply_approval_mode(
     session: &mut acpc_core::Session,
     approval_mode: &str,
-) -> anyhow::Result<Option<String>> {
-    if !approval_mode.trim().is_empty() {
-        return session
-            .set_mode_or_manual_fallback(approval_mode)
-            .await
-            .map(Some);
+) -> anyhow::Result<()> {
+    if approval_mode.trim().is_empty() {
+        return Ok(());
     }
-    Ok(session
-        .controls()
-        .mode_option()
-        .and_then(|option| option.current_value_str().map(str::to_owned)))
+    session
+        .set_mode_or_manual_fallback(approval_mode)
+        .await
+        .map(|_| ())
 }
 
 pub(crate) async fn live_session(state: &HostState, id: Uuid) -> Result<LiveSession, ApiError> {

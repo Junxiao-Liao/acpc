@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
+use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::negotiation::{Negotiated, Version};
 use acpc_protocol::rpc::{self, RpcMessage};
@@ -63,6 +64,11 @@ impl PromptSteering {
     }
 }
 
+pub(crate) struct ChosenMode {
+    pub(crate) in_effect: String,
+    pub(crate) policy: ApprovalPolicy,
+}
+
 pub struct Session {
     pub(crate) peer: Peer,
     pub negotiated: Negotiated,
@@ -71,7 +77,7 @@ pub struct Session {
     forms: bool,
     pub(crate) controls: SessionControls,
     pub(crate) delegation: Option<SessionDelegation>,
-    pub(crate) approval_policy: Option<String>,
+    pub(crate) chosen_mode: Option<ChosenMode>,
     first_prompt_note: Option<&'static str>,
     pub(crate) working_turn: Option<Arc<WorkingTurn>>,
 }
@@ -86,7 +92,7 @@ impl Session {
             forms,
             controls: SessionControls::default(),
             delegation: None,
-            approval_policy: None,
+            chosen_mode: None,
             first_prompt_note: None,
             working_turn: None,
         }
@@ -118,11 +124,21 @@ impl Session {
     }
 
     pub fn mode_in_effect(&self) -> Option<&str> {
-        self.approval_policy.as_deref().or_else(|| {
-            self.controls
-                .mode_option()
-                .and_then(|option| option.current_value_str())
-        })
+        self.chosen_mode
+            .as_ref()
+            .map(|chosen| chosen.in_effect.as_str())
+            .or_else(|| self.controls.current_mode())
+    }
+
+    pub(crate) fn follow_update(&mut self, update: &Value) {
+        let before = self.controls.current_mode().map(str::to_owned);
+        self.controls.apply_session_update(update);
+        if let Some(entered) = self.controls.current_mode()
+            && before.as_deref() != Some(entered)
+            && let Some(chosen) = self.chosen_mode.as_mut()
+        {
+            entered.clone_into(&mut chosen.in_effect);
+        }
     }
 
     pub(crate) fn attach_delegation(&mut self, delegation: SessionDelegation) {
@@ -138,7 +154,7 @@ impl Session {
             RpcMessage::Notification { method, params } if method == "session/update" => {
                 let update = own_session_update(&params, &self.native_id);
                 if let Some(update) = update.as_ref() {
-                    self.controls.apply_session_update(update);
+                    self.follow_update(update);
                 }
                 Ok(update)
             }

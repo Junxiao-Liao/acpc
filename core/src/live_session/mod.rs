@@ -6,4 +6,4 @@ mod strings;
 mod switch_driver;
 mod switch_request;
 
-pub use handle::LiveSession;
+pub use handle::{LiveSession, ModeChange};

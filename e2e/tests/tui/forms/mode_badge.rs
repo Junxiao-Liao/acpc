@@ -1,0 +1,99 @@
+use super::approval_modes::{MANUAL, connect_with_message, mode_records, mode_scenario};
+use super::support::*;
+
+const DEVIN_MODES: [(&str, &str); 5] = [
+    ("accept-edits", "Code"),
+    ("smart", "Smart"),
+    ("ask", "Ask"),
+    ("plan", "Plan"),
+    ("bypass", "Bypass Permissions"),
+];
+const NO_STRICT_MODE: &str = "no mode as strict as Manual";
+
+async fn close(pty: PtySessionHandle, world: &AcpcWorld) -> anyhow::Result<()> {
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "mode TUI exited with {:?}",
+        outcome.status
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_harness_that_cannot_ask_before_edits_says_so_once_and_keeps_working()
+-> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = mode_scenario(&world, &DEVIN_MODES, "ask");
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    connect_with_message(&pty).await?;
+    wait_screen(&pty, "mode:Code", 5).await?;
+    let screen = pty.screen_text();
+    assert_eq!(
+        screen.matches(NO_STRICT_MODE).count(),
+        1,
+        "the missing mode should be named once:\n{screen}"
+    );
+    for badge in [
+        "mode:Smart",
+        "mode:Bypass Permissions",
+        "mode:Ask",
+        "mode:Plan",
+        "mode:Code",
+    ] {
+        pty.write(SHIFT_TAB)?;
+        wait_screen(&pty, badge, 5).await?;
+    }
+    close(pty, &world).await?;
+    assert_eq!(
+        mode_records(&world),
+        [
+            "accept-edits",
+            "smart",
+            "bypass",
+            "ask",
+            "plan",
+            "accept-edits"
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_mode_picked_during_a_turn_is_shown_as_the_next_one() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = mode_scenario(&world, &[MANUAL, ("plan", "Plan")], "manual");
+    let finish_file = world.path("finish-turn");
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            text("still thinking"),
+            Step::WaitFile {
+                path: finish_file.display().to_string(),
+                timeout_ms: Some(20_000),
+            },
+            finish(),
+        ],
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("begin\r")?;
+    wait_screen(&pty, "still thinking", 10).await?;
+    pty.write(SHIFT_TAB)?;
+    wait_screen(&pty, "mode:Allow Edits", 5).await?;
+    pty.write(SHIFT_TAB)?;
+    pty.write(SHIFT_TAB)?;
+    wait_screen(&pty, "mode:Bypass / Yolo → Plan", 5).await?;
+    assert_eq!(mode_records(&world), Vec::<String>::new());
+    std::fs::write(&finish_file, "")?;
+    wait_screen(&pty, "mode:Plan", 10).await?;
+    wait_screen_clear(&pty, &["→ Plan"], 5).await?;
+    close(pty, &world).await?;
+    assert_eq!(mode_records(&world), ["plan"]);
+    Ok(())
+}

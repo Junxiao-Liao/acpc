@@ -50,7 +50,6 @@ pub struct ResearchTurn<'a> {
     pub lead: TierCandidate,
     pub delegation: ActiveOrchestration,
     pub broker: Option<DecisionBroker>,
-    pub approval_mode: Option<&'a str>,
     pub cancellation: CancellationToken,
     pub queue: Option<&'a TurnQueue>,
 }
@@ -212,7 +211,6 @@ impl ResearchTurn<'_> {
             store: self.store,
             local_cwd: self.local_cwd,
             active: &self.delegation,
-            approval_mode: self.approval_mode,
         };
         let slots = AgentSlots::start(self.store.clone());
         RuntimeOrchestration {
