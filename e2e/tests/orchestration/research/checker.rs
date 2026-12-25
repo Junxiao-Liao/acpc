@@ -359,6 +359,28 @@ async fn a_statement_is_checked_with_what_stands_before_it() {
 }
 
 #[tokio::test]
+async fn a_report_with_sixty_long_passages_is_checked_completely() {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    let facts: Vec<String> = (1..=60)
+        .map(|number| format!("Fact {number}: {}", "word ".repeat(220)))
+        .collect();
+    let mut lead = vec![page_opened("open", PAGE, &facts.join("\n"))];
+    lead.extend(facts.iter().map(|fact| save(PAGE, fact)));
+    let body: Vec<_> = (1..=60)
+        .map(|number| format!("Part {number} of the tower has a fact of its own [p{number}]."))
+        .collect();
+    lead.extend([publish(&body.join(" ")), finish()]);
+    research_lead(&mut agent, vec![script(lead)]);
+    let yes: Vec<_> = (1..=30).map(|number| format!("{number} yes")).collect();
+    checker(&mut agent, &yes.join("\n"));
+
+    let (_, events) = finished(&world, &agent).await;
+
+    assert_eq!(states(&events), vec![json!("supported"); 60]);
+}
+
+#[tokio::test]
 async fn answers_that_came_before_the_time_limit_count() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
