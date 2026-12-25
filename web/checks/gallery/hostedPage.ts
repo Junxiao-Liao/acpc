@@ -4,9 +4,8 @@ import {
   ATTENTION,
   CHAT_IDS,
   CHATS,
-  CONTROLS,
+  controlsOf,
   DECISION_ID,
-  MODELS,
   PROJECT_FILES,
   PROJECTS,
   QUESTION_ID,
@@ -62,6 +61,7 @@ function conversationAnswer(url: URL, state: HostedState): Answer {
     /^\/api\/(cloud\/chats|works|secret-chats)\/([^/]+)\/([a-z]+)/.exec(url.pathname) ?? []
   const events = id === SECRET_ID ? (state.secret ?? []) : (CONVERSATIONS[id] ?? [])
   if (group === 'cloud/chats' && !CHATS.some((chat) => chat.id === id)) return MISSING
+  const controls = controlsOf(WORKS.find((work) => work.id === id)?.harness)
   const after = Number(url.searchParams.get('after_seq') ?? 0)
   const answers: Record<string, Answer> = {
     events: json(events.filter((event) => event.seq > after)),
@@ -77,8 +77,8 @@ function conversationAnswer(url: URL, state: HostedState): Answer {
     stream: QUIET_STREAM,
     preview: QUIET_STREAM,
     targets: json(TARGETS),
-    controls: json(CONTROLS),
-    models: json({ matches: MODELS, total_available: MODELS.length }),
+    controls: json(controls),
+    models: json({ matches: controls.models, total_available: controls.models.length }),
     status: json({ id, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
     forms: json(questionForm(QUESTION_ID)),
     files: json({

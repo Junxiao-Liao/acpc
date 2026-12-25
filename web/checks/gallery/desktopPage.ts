@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 
-import { DECISION_ID, MODELS, QUESTION_ID, SAMPLE_NOW } from './samples/catalog'
+import { controlsOf, DECISION_ID, QUESTION_ID, SAMPLE_NOW } from './samples/catalog'
 import {
   failedConversation,
   longCodeConversation,
@@ -16,7 +16,6 @@ import {
 } from './samples/decisions'
 import {
   HARNESSES,
-  LOCAL_CONTROLS,
   MORE_HARNESSES,
   PROBES,
   REGISTRY,
@@ -115,6 +114,7 @@ function samples(state: DesktopState) {
         ? null
         : { address: REMOTE_ADDRESS, email: 'reader@example.test', hasToken: false },
     probes: PROBES,
+    controls: Object.fromEntries(shown.map(({ id, harness }) => [id, controlsOf(harness)])),
     lists: {
       harnesses: shownHarnesses(state),
       registryCatalog: REGISTRY,
@@ -122,8 +122,6 @@ function samples(state: DesktopState) {
       tierSetup: { setup: TIER_SETUP, revision: 'first' },
       sessions: state.noSessions === true ? [] : shown,
       attention: state.noSessions === true ? [] : ATTENTION,
-      controls: LOCAL_CONTROLS,
-      searchModels: { matches: MODELS, total_available: MODELS.length },
       searchFiles: { files: [{ path: 'import/stations.rs' }, { path: 'import/compare.rs' }] },
       skills: [{ name: 'release', description: 'Prepare a release' }],
       form: questionForm(QUESTION_ID),
@@ -151,6 +149,12 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
     const known: Record<string, unknown> = {
       history,
       events: () => reply([]),
+      controls: (id: string) => reply(sample.controls[id] ?? null),
+      searchModels: (id: string, query: string) => {
+        const models = sample.controls[id]?.models ?? []
+        const matches = models.filter(({ name }) => name.toLowerCase().includes(query))
+        return reply({ matches, total_available: models.length })
+      },
       decisions: (id: string) => reply(sample.decisions[id] ?? []),
       subscribeSession: (id: string, _after: number, onEvent: (event: unknown) => void) => {
         for (const event of sample.live) if (event.logical_session_id === id) onEvent(event)

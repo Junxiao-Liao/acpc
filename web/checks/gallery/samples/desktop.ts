@@ -1,4 +1,4 @@
-import { CONTROLS, MODELS, SAMPLE_NOW } from './catalog'
+import { MODELS, SAMPLE_NOW } from './catalog'
 
 const HOUR = 3_600_000
 const uuid = (index: number) => `99999999-0000-4000-8000-${String(index).padStart(12, '0')}`
@@ -192,5 +192,3 @@ export const SETTINGS = {
   additional_directories: [],
   storage: {},
 }
-
-export const LOCAL_CONTROLS = CONTROLS

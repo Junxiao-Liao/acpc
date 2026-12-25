@@ -19,7 +19,7 @@ const expectNoRawIds = async (page: Page) => {
 
 test('harnesses and models are shown by name', async ({ page }) => {
   await openDesktopPage(page, {}, `#/session/${SESSION_IDS.workers}`)
-  await expect(page.getByRole('button', { name: 'Model: GPT-5.5 High · Claude' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Model: Claude Opus 5 High' })).toBeVisible()
   await expectNoRawIds(page)
   for (const address of ['#/sessions', '#/settings/tiers', '#/settings/models']) {
     await showPage(page, address)

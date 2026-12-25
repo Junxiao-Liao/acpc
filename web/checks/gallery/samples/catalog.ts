@@ -40,7 +40,13 @@ export const PROJECT_FILES = [
     id: uuid('ffffffff', 1),
     project_id: PROJECTS[0].id,
     name: 'station-codes.csv',
-    content: 'code;name\nABC;Harbour\n',
+    content: [
+      'code;name;renamed',
+      'HRB;Harbour;2024-03-01',
+      'OLD;Old Town, North;2019-11-18',
+      'UNI;University;',
+      'AIR;Airport;2021-06-07',
+    ].join('\n'),
     created_at_ms: ago(2 * DAY),
   },
   {
@@ -101,12 +107,18 @@ export const MODELS = [
   { id: 'gpt-5.4-codex', name: 'GPT-5.4 Codex' },
 ]
 
+const CLAUDE_MODELS = [
+  { id: 'claude-opus-5', name: 'Claude Opus 5' },
+  { id: 'claude-sonnet-5', name: 'Claude Sonnet 5' },
+  { id: 'claude-haiku-5', name: 'Claude Haiku 5' },
+]
+
 const EFFORTS = ['low', 'medium', 'high', 'xhigh'].map((value) => ({
   value,
   name: value === 'xhigh' ? 'Extra high' : `${value[0].toUpperCase()}${value.slice(1)}`,
 }))
 
-export const CONTROLS = {
+const CONTROLS = {
   models: MODELS,
   current_model: 'gpt-5.5',
   model_config_id: 'model',
@@ -152,6 +164,11 @@ export const CONTROLS = {
   ],
 }
 
+export const controlsOf = (harness: string | undefined) =>
+  harness === 'claude'
+    ? { ...CONTROLS, models: CLAUDE_MODELS, current_model: CLAUDE_MODELS[0].id }
+    : CONTROLS
+
 const OLDER_CAPABILITIES = ['set_mode', 'file_search', 'snapshot']
 const CAPABILITIES = [...OLDER_CAPABILITIES, 'deep_research']
 
@@ -177,7 +194,7 @@ const work = (
   working,
   created_at_ms: ago(age + HOUR),
   last_activity_ms: ago(age),
-  controls: CONTROLS,
+  controls: controlsOf(harness),
   bridge_capabilities,
 })
 
@@ -265,7 +282,7 @@ export const TARGETS = {
     { harness: 'codex', models: MODELS.map((model) => model.id), default_model: 'gpt-5.5' },
     {
       harness: 'claude',
-      models: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-5'],
+      models: CLAUDE_MODELS.map((model) => model.id),
       default_model: 'claude-opus-5',
     },
   ],
