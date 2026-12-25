@@ -59,8 +59,11 @@ fn position(prompts: &[String], text: &str) -> usize {
 fn assert_carries_the_report(prompt: &str) {
     assert!(
         prompt.starts_with("The user ran a deep research in this conversation.")
+            && prompt.contains("\n<report>\n# Height of the tower\n")
             && prompt.contains(REPORT_LINE)
-            && prompt.trim_end().ends_with("what comes next"),
+            && prompt
+                .trim_end()
+                .ends_with("\n</report>\n\nwhat comes next"),
         "{prompt}"
     );
 }
