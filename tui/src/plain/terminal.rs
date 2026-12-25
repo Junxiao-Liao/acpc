@@ -73,6 +73,5 @@ pub(super) fn display_text(text: &str) -> io::Result<()> {
     }
     let mut stdout = io::stdout().lock();
     stdout.write_all(text.as_bytes())?;
-    let _ = stdout.flush();
-    Ok(())
+    stdout.flush()
 }

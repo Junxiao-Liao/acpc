@@ -1,4 +1,4 @@
-use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
+use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
     AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
@@ -211,5 +211,27 @@ async fn plain_effort_steps_from_an_unknown_level_to_the_first() -> anyhow::Resu
         ["low", "medium", "high", "high"]
     );
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("fixture", &recorded_scenario(&world, "fixture"));
+    let full = std::fs::OpenOptions::new().write(true).open("/dev/full")?;
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .args(["--prompt", "answer"])
+        .stdin(std::process::Stdio::null())
+        .stdout(full)
+        .stderr(std::process::Stdio::piped());
+    let outcome = run_capture(&mut command, 15).await;
+    assert!(
+        !outcome.success() && outcome.stderr.contains("No space left on device"),
+        "a lost answer was reported as success: {}",
+        outcome.stderr
+    );
     Ok(())
 }
