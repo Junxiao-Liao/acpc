@@ -3,12 +3,13 @@ use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, SessionEvent};
 use serde_json::Value;
 use std::future::Future;
 use std::io;
 
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::{self, error::RecvError};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use rust_i18n::t;
@@ -54,44 +55,28 @@ pub(crate) async fn drive_queued_turn(
     input_locked: bool,
 ) -> anyhow::Result<Option<String>> {
     let TurnInput { queue, broker, .. } = input;
-    let mut events = broker.subscribe();
-    tokio::pin!(prompt);
-    let result: anyhow::Result<Option<String>> = async {
-        let mut decisions = TurnDecisions {
-            broker,
-            queue,
-            input_locked,
-            input_ended: false,
-            current: None,
-            displayed: None,
-            deferred_switch: None,
-        };
-        let interrupt = tokio::signal::ctrl_c();
-        tokio::pin!(interrupt);
-        let mut interrupted = false;
-        loop {
-            tokio::select! {
-                result = &mut prompt => break result.map(|()| decisions.deferred_switch),
-                _ = &mut interrupt, if !interrupted => {
-                    interrupted = true;
-                    if queue.cancel_active(turn.id).await? {
-                        write_stderr_line(t!(cli::PLAIN_TURN_CANCELLATION_REQUESTED));
-                    }
-                }
-                event = events.recv() => {
-                    if decisions_may_have_changed(event.map(|event| event.event)) {
-                        decisions.refresh().await?;
-                    }
-                }
-                line = lines.next_line(), if decisions.accepts_input() => {
-                    decisions.handle_input(line?).await?;
-                }
-            }
-        }
-    }
-    .await;
+    let mut decisions = TurnDecisions {
+        broker,
+        queue,
+        input_locked,
+        input_ended: false,
+        current: None,
+        displayed: None,
+        deferred_switch: None,
+    };
+    let events = broker.subscribe();
+    let turn_over = CancellationToken::new();
+    let prompt = async {
+        prompt.await?;
+        turn_over.cancel();
+        Ok(())
+    };
+    let result = tokio::try_join!(
+        prompt,
+        decisions.follow_input(turn, lines, events, &turn_over)
+    );
     match result {
-        Ok(command) => Ok(command),
+        Ok(_) => Ok(decisions.deferred_switch),
         Err(error) => {
             cancel_all(broker).await.ok();
             queue.finish(turn.id, TurnOutcome::Failed).await.ok();
@@ -221,6 +206,38 @@ struct TurnDecisions<'a> {
 }
 
 impl TurnDecisions<'_> {
+    async fn follow_input(
+        &mut self,
+        turn: &QueuedTurn,
+        lines: &mut TerminalInput,
+        mut events: broadcast::Receiver<SessionEvent>,
+        turn_over: &CancellationToken,
+    ) -> anyhow::Result<()> {
+        let interrupt = tokio::signal::ctrl_c();
+        tokio::pin!(interrupt);
+        let mut interrupted = false;
+        loop {
+            tokio::select! {
+                biased;
+                _ = turn_over.cancelled() => return Ok(()),
+                _ = &mut interrupt, if !interrupted => {
+                    interrupted = true;
+                    if self.queue.cancel_active(turn.id).await? {
+                        write_stderr_line(t!(cli::PLAIN_TURN_CANCELLATION_REQUESTED));
+                    }
+                }
+                event = events.recv() => {
+                    if decisions_may_have_changed(event.map(|event| event.event)) {
+                        self.refresh().await?;
+                    }
+                }
+                line = lines.next_line(), if self.accepts_input() => {
+                    self.handle_input(line?).await?;
+                }
+            }
+        }
+    }
+
     fn accepts_input(&self) -> bool {
         !self.input_ended && !self.input_locked && self.deferred_switch.is_none()
     }
