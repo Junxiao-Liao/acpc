@@ -120,7 +120,9 @@ pub(crate) fn mirror_worker_stream_row(
         "agent_message" => mirror_message(state, session_id, update, TextWrite::Replace),
         "tool_call" | "tool_call_update" => mirror_tool_call(state, session_id, update),
         "terminal_update" | "terminal_output_chunk" => {
-            apply_terminal_event(state, session_id, update);
+            if !apply_terminal_event(state, session_id, update) {
+                mirror_tool_content_chunk(state, session_id, update);
+            }
         }
         "tool_call_content_chunk" => mirror_tool_content_chunk(state, session_id, update),
         _ => {}

@@ -109,7 +109,7 @@ async fn assert_inspector_keeps_tool_details(pty: &PtySessionHandle) -> anyhow::
         "exit 0",
         "worker-out-end-",
     ] {
-        acpc_e2e::tui_support::assert_screen(pty, marker);
+        wait_screen(pty, marker, 5).await?;
     }
     let screen = pty.screen_text();
     assert!(
@@ -190,7 +190,7 @@ async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details() ->
     acpc_e2e::tui_support::assert_screen_absent(&pty, "WORKER_TOOL_OUTPUT_05");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "lead-final:");
     std::fs::write(&release_tool, "release")?;
-    wait_screen(&pty, "WORKER_TOOL_OUTPUT_05", 8).await?;
+    wait_screen(&pty, "WORKER_TOOL_OUTPUT_08", 8).await?;
     wait_screen(&pty, "lead-final: worker stream synthesized", 10).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "WORKER_STREAM_BETA");
     let screen = pty.screen_text();
