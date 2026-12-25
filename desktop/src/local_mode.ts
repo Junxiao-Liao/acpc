@@ -4,12 +4,12 @@ import type { BrowserWindow as BrowserWindowType, IpcMainInvokeEvent, Session } 
 import { app, BrowserWindow, dialog, ipcMain, Notification, session } from 'electron'
 
 import { ORIGIN, PAGE, serveLocalAssets } from './local_assets'
-import { createLocalBridges } from './local_bridges'
 import { localRequest } from './local_requests'
 import type { Sidecar, SidecarPaths } from './local_sidecar'
 import { launchSidecar } from './local_sidecar'
 import { openLinksInBrowser } from './outside_links'
 import { allowCopyAndSave } from './page_permissions'
+import { createLocalBridges } from './remote_control/bridges'
 import { STRINGS } from './strings'
 
 type LauncherForEvent = (event: IpcMainInvokeEvent) => BrowserWindowType | null

@@ -1,8 +1,8 @@
-import { type BridgeState, openLocalBridge } from './local_bridge'
-import type { Sidecar } from './local_sidecar'
-import { createRemoteAccount } from './remote_account'
-import { remoteOrigin } from './remote_origin'
-import { STRINGS } from './strings'
+import type { Sidecar } from '../local_sidecar'
+import { remoteOrigin } from '../remote_origin'
+import { STRINGS } from '../strings'
+import { createRemoteAccount } from './account'
+import { type BridgeState, openLocalBridge } from './bridge'
 
 export type BridgeStatus = { state: BridgeState; address: string }
 

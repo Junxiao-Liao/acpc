@@ -1,14 +1,13 @@
 import { hostname } from 'node:os'
-
-import { type BridgeProblem, bridgeProblem } from './bridge_problem'
-import type { BridgeCommand } from './local_bridge_commands'
+import type { Sidecar } from '../local_sidecar'
+import { STRINGS } from '../strings'
+import type { BridgeCommand } from './bridge_commands'
 import {
   CONTROLS_REFRESHING_COMMANDS,
   executeBridgeCommand,
   fetchBridgeControls,
-} from './local_bridge_commands'
-import type { Sidecar } from './local_sidecar'
-import { STRINGS } from './strings'
+} from './bridge_commands'
+import { type BridgeProblem, bridgeProblem } from './problem'
 
 type BridgeWebSocket = {
   readonly readyState: number
