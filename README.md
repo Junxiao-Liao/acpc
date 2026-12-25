@@ -23,7 +23,7 @@ This is a monorepo of:
 - **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
-- **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence
+- **Live remote control & hosted Web PWA**: optional cloud Chats/Projects with sandboxed previews and Web Push, ephemeral Secret Chats, and live-bridged local Agentic Works excluded from cloud persistence. A text too large for the bridge arrives shortened and says so; the computer that runs the session keeps all of it
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
 
 ## Harness subagents
@@ -119,9 +119,9 @@ Install, update, and uninstall operations render concise stage and byte-progress
 
 ## Tiers
 
-With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session.
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session. Each lead harness keeps its own model when you change the lead.
 
-A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one.
+A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one, which it must do when that candidate was removed.
 
 ```sh
 acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
