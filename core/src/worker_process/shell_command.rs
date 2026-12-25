@@ -59,6 +59,18 @@ struct ResolveReviewArgs {
     response_json: Option<String>,
 }
 
+pub(super) fn is_valid(arguments: &[String]) -> bool {
+    let argv = std::iter::once("acpc-worker").chain(arguments.iter().map(String::as_str));
+    match WorkerCli::try_parse_from(argv).map(|parsed| parsed.command) {
+        Ok(WorkerCommand::Delegate(arguments)) => validate_delegate_arguments(&arguments).is_ok(),
+        Ok(WorkerCommand::Cancel(_)) => true,
+        Ok(WorkerCommand::ResolveReview(arguments)) => {
+            arguments.use_stdin != arguments.response_json.is_some()
+        }
+        Err(_) => false,
+    }
+}
+
 pub(super) async fn run_shell_command(arguments: &[String]) -> anyhow::Result<()> {
     if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
         bail!(t!(TOKEN_NOT_CONFIGURED).to_string());
@@ -99,6 +111,9 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
     {
         bail!(usage());
     }
+    if arguments.tasks_json.is_some() && arguments.label.is_some() {
+        bail!(t!(LABEL_REQUIRES_TASK).to_string());
+    }
     if json_input
         && (arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
@@ -121,9 +136,6 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
 
 fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     if let Some(raw) = arguments.tasks_json {
-        if arguments.label.is_some() {
-            bail!(t!(LABEL_REQUIRES_TASK).to_string());
-        }
         return delegate_json_arguments(&raw);
     }
     if arguments.use_stdin {
