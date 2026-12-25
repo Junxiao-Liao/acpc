@@ -1,4 +1,3 @@
-import { Bot } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { ConversationFrame } from '../../features/conversation/ConversationFrame'
@@ -10,43 +9,27 @@ import { type Suggestion, Suggestions } from '../../features/home/Suggestions'
 import { ModelMenu } from '../../features/models/ModelMenu'
 import type { ModelChoice } from '../../features/models/modelChoices'
 import { folderName } from '../../features/navigation/folderName'
-import { routeAddress } from '../../features/navigation/routes'
 import { Button } from '../../interface/actions/Button'
-import { LinkButton } from '../../interface/actions/LinkButton'
 import { EmptyState } from '../../interface/feedback/EmptyState'
 import { STRINGS } from '../../strings'
+import { modelGroups } from '../models/harnessModels'
 import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
+import { FirstHarness } from './FirstHarness'
 import { FolderMenu } from './FolderMenu'
-import { harnessGroups, usualTarget } from './startTargets'
+import { usualTarget } from './startTargets'
 import { useLocalStart } from './useLocalStart'
 
-function StartProblem({ workspace }: { workspace: LocalWorkspaceState }) {
+function HostUnreachable({ onRetry }: { onRetry: () => void }) {
   return (
-    <Page title={STRINGS.frame.newSession}>
-      {workspace.failed ? (
-        <EmptyState
-          title={STRINGS.works.localWorkspace.unreachable}
-          action={
-            <Button variant="primary" onClick={() => void workspace.refresh()}>
-              {STRINGS.common.actions.retry}
-            </Button>
-          }
-        />
-      ) : (
-        <EmptyState
-          icon={Bot}
-          title={STRINGS.home.noHarness}
-          text={STRINGS.home.noHarnessText}
-          action={
-            <LinkButton
-              variant="primary"
-              href={routeAddress({ page: 'settings', section: 'harnesses' })}
-            >
-              {STRINGS.home.addHarness}
-            </LinkButton>
-          }
-        />
-      )}
+    <Page title="">
+      <EmptyState
+        title={STRINGS.works.localWorkspace.unreachable}
+        action={
+          <Button variant="primary" onClick={onRetry}>
+            {STRINGS.common.actions.retry}
+          </Button>
+        }
+      />
     </Page>
   )
 }
@@ -54,7 +37,7 @@ function StartProblem({ workspace }: { workspace: LocalWorkspaceState }) {
 export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
   const { api, harnesses, settings, folder, report } = workspace
   const [chosen, setChosen] = useState<ModelChoice | null>(null)
-  const groups = useMemo(() => harnessGroups(harnesses), [harnesses])
+  const groups = useMemo(() => modelGroups(harnesses), [harnesses])
   const known = harnesses?.some(({ id }) => id === chosen?.harness) === true
   const target = known ? chosen : usualTarget(harnesses ?? [], settings)
   const start = useLocalStart({ api, target, onStarted: workspace.started, report })
@@ -64,8 +47,9 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
     start.setDraft(text)
     document.getElementById(COMPOSER_AREA_ID)?.focus()
   }
-  if (harnesses === null ? workspace.failed : harnesses.length === 0)
-    return <StartProblem workspace={workspace} />
+  if (harnesses === null && workspace.failed)
+    return <HostUnreachable onRetry={() => void workspace.refresh()} />
+  if (harnesses?.length === 0) return <FirstHarness workspace={workspace} />
   const openOther = api?.openOtherFolder
   return (
     <ConversationFrame

@@ -23,7 +23,7 @@ export type Summary = {
   title?: string
   harness?: string
 }
-export type HarnessLoginConfig = { command: string; args: string[] }
+type HarnessLoginConfig = { command: string; args: string[] }
 export type Harness = {
   id: string
   command: string
@@ -32,13 +32,14 @@ export type Harness = {
   login: HarnessLoginConfig | null
   consumer_subscription: boolean
   default_model: string | null
+  installed?: boolean
   models?: SessionModel[]
   effort_options?: SessionConfigChoice[]
   model_effort_options?: Record<string, SessionConfigChoice[]>
 }
 export type HarnessInput = Omit<
   Harness,
-  'id' | 'models' | 'effort_options' | 'model_effort_options'
+  'id' | 'installed' | 'models' | 'effort_options' | 'model_effort_options'
 >
 export type RegistryResolution =
   | { kind: 'local_binary'; command: string; args: string[] }
@@ -76,6 +77,7 @@ export type HarnessProbeReply =
       effort_options?: SessionConfigChoice[]
       current_effort?: string | null
       session_note?: string | null
+      sign_in_required?: boolean
       resolved_command?: string
       resolved_args?: string[]
     }

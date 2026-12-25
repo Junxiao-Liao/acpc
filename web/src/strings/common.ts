@@ -18,9 +18,12 @@ export const COMMON_STRINGS = {
   brand: 'acpc',
   locale: 'en-GB',
   actions: {
+    add: 'Add',
+    back: 'Back',
     close: 'Close',
     copy: 'Copy',
     copied: 'Copied',
+    download: 'Download',
     retry: 'Try again',
     cancel: 'Cancel',
     edit: 'Edit',

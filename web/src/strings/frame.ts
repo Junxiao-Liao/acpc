@@ -69,9 +69,6 @@ export const HOME_STRINGS = {
   folder: (name: string) => `Folder ${name}`,
   openOtherFolder: 'Open another folder',
   defaultModel: 'Default model',
-  addHarness: 'Add a harness',
-  noHarness: 'No coding agent yet',
-  noHarnessText: 'acpc works with the coding agents on this computer.',
   hostDefault: 'Default',
 } as const
 
