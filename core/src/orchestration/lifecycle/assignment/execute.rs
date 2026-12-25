@@ -7,6 +7,7 @@ use super::{
     error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
+use crate::orchestration::control::SubagentControl;
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
@@ -294,27 +295,12 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             },
         ))
         .await?;
-        if child.fallback_enabled {
-            match parse_fallback(&answer.text) {
-                FallbackDirective::Error(error) => {
-                    round += 1;
-                    anyhow::ensure!(round <= round_limit, "orchestration fallback round limit");
-                    prompt = error_prompt(&error)?;
-                    continue;
-                }
-                FallbackDirective::Delegate(actions) => {
-                    round += 1;
-                    anyhow::ensure!(round <= round_limit, "orchestration fallback round limit");
-                    let results = crate::orchestration::operations::invoke_batch(
-                        child.control.shared(),
-                        actions,
-                    )
-                    .await;
-                    prompt = results_prompt(&results)?;
-                    continue;
-                }
-                FallbackDirective::None => {}
-            }
+        if child.fallback_enabled
+            && let Some(results) =
+                answer_operations(&child.control, &answer.text, &mut round, round_limit).await?
+        {
+            prompt = results;
+            continue;
         }
         if let Some(join) = Box::pin(continuation_prompt(
             &child.control,
@@ -336,6 +322,28 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             return Ok(answer.text);
         }
         return answer.into_non_empty_text();
+    }
+}
+
+async fn answer_operations(
+    control: &SubagentControl,
+    answer: &str,
+    round: &mut usize,
+    round_limit: usize,
+) -> anyhow::Result<Option<String>> {
+    let directive = parse_fallback(answer);
+    if !matches!(directive, FallbackDirective::None) {
+        *round += 1;
+        anyhow::ensure!(*round <= round_limit, "orchestration fallback round limit");
+    }
+    match directive {
+        FallbackDirective::None => Ok(None),
+        FallbackDirective::Error(error) => error_prompt(&error).map(Some),
+        FallbackDirective::Delegate(actions) => {
+            let results =
+                crate::orchestration::operations::invoke_batch(control.shared(), actions).await;
+            results_prompt(&results).map(Some)
+        }
     }
 }
 
