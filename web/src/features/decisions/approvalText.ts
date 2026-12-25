@@ -1,0 +1,54 @@
+import { STRINGS } from '../../strings'
+import { commandOf, pathsOf, queryOf, shortPath, stepKind } from '../conversation/steps/callDetails'
+import type { ToolCall } from '../conversation/timeline/toolCall'
+import { firstText, record } from '../conversation/timeline/values'
+import type { PermissionCard } from './permissions'
+
+const TEXT = STRINGS.chat.permission
+
+const SHELLS = /^(?:.*\/)?(?:sh|bash|zsh|dash|fish|cmd|powershell|pwsh)$/
+
+const SHELL_OPERATORS = /[;&|<>`\n"'\\]|\$\(/
+
+const PLAIN_WORD = /^[\w.][\w.-]*$/
+
+function namedFiles(call: ToolCall, folder: string | undefined): string | undefined {
+  const paths = pathsOf(call).map((path) => shortPath(path, folder))
+  if (paths.length === 0) return undefined
+  return paths.length === 1 ? paths[0] : STRINGS.steps.moreFiles(paths[0], paths.length - 1)
+}
+
+export function approvalHeading(card: PermissionCard, folder: string | undefined): string {
+  const { call } = card
+  const kind = stepKind(call)
+  if (kind === 'run') return TEXT.runCommand
+  if (kind === 'use' || kind === 'search') return card.title
+  const object = kind === 'fetch' ? queryOf(call) : namedFiles(call, folder)
+  return object === undefined ? card.title : TEXT.ask[kind](object)
+}
+
+export function approvalNote(card: PermissionCard, heading: string): string | undefined {
+  const described = firstText(record(card.call.input)?.description)
+  if (described !== undefined) return described
+  const shown = `${heading}\n${commandOf(card.call) ?? ''}`
+  const title = card.title.replace(/^`|`$/g, '')
+  return shown.includes(title) || stepKind(card.call) !== 'run' ? undefined : card.title
+}
+
+function commandStart(command: string): string | undefined {
+  if (SHELL_OPERATORS.test(command)) return undefined
+  const [program, next] = command.trim().split(/\s+/)
+  if (program === '' || (SHELLS.test(program) && next?.startsWith('-'))) return undefined
+  return next !== undefined && PLAIN_WORD.test(next) ? `${program} ${next}` : program
+}
+
+export function rememberedText(
+  card: PermissionCard,
+  folder: string | undefined,
+): string | undefined {
+  const { call } = card
+  const kind = stepKind(call)
+  if (kind === 'run') return commandStart(commandOf(call) ?? '')
+  if (kind !== 'use' && kind !== 'fetch') return TEXT.remembered(approvalHeading(card, folder))
+  return call.name ?? firstText(card.title)
+}
