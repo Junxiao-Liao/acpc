@@ -50,8 +50,7 @@ pub(super) async fn start_app(
     state.session.harness = initial_harness(launch, &snapshot);
     state.session.controls.current_model = initial_model(launch, &snapshot, &state.session.harness);
     if let Some(error) = startup_error {
-        state.notifications.notice =
-            t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned();
+        state.show_lasting_error(t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error).into_owned());
     }
     let requested_bridge = launch.bridge_host.clone().zip(launch.bridge_token.clone());
     let bridge_config = match requested_bridge {
@@ -139,8 +138,9 @@ async fn open_resume_picker(store: &LocalEventStore, state: &mut TuiState) {
             });
         }
         Err(error) => {
-            state.notifications.notice =
-                t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned();
+            state.show_lasting_error(
+                t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error).into_owned(),
+            );
         }
     }
 }

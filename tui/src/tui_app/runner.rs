@@ -167,8 +167,8 @@ impl AppEventLoop {
     }
 
     fn show_subscription_failure(&mut self, error: &anyhow::Error) {
-        self.state.notifications.notice =
-            t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
+        self.state
+            .show_lasting_error(t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned());
     }
 
     async fn detach_stopped_driver(&mut self) {
@@ -188,7 +188,7 @@ impl AppEventLoop {
         }
         self.event_subscription = None;
         self.decision_subscription = None;
-        state.notifications.notice = t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
+        state.show_lasting_error(t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned());
         state.session.active_turn = None;
         state.session.turn_started_at = None;
         state.session.queued_count = 0;

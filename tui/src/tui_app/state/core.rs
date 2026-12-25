@@ -52,19 +52,6 @@ pub(crate) enum TranscriptItem {
     System(String),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ToastKind {
-    Info,
-    Success,
-    Error,
-}
-
-pub(crate) struct Toast {
-    pub message: String,
-    pub kind: ToastKind,
-    pub expires_at: Instant,
-}
-
 #[derive(Default)]
 pub(crate) struct TranscriptCache {
     pub version: u64,
@@ -197,27 +184,6 @@ impl TuiState {
     pub(crate) fn bump_transcript(&mut self) {
         self.streaming.transcript_version =
             self.streaming.transcript_version.wrapping_add(1).max(1);
-    }
-
-    pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
-        self.notifications.toast = Some(Toast {
-            message: message.into(),
-            kind,
-            expires_at: Instant::now() + Duration::from_secs(4),
-        });
-    }
-
-    pub(crate) fn prune_expired_toast(&mut self) -> bool {
-        if self
-            .notifications
-            .toast
-            .as_ref()
-            .is_some_and(|toast| Instant::now() >= toast.expires_at)
-        {
-            self.notifications.toast = None;
-            return true;
-        }
-        false
     }
 
     pub(crate) fn start_pending_op(
