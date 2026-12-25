@@ -1,4 +1,4 @@
-use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
+use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
     AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
@@ -227,7 +227,7 @@ async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Resul
         .stdin(std::process::Stdio::null())
         .stdout(full)
         .stderr(std::process::Stdio::piped());
-    let outcome = run_capture(&mut command, 15).await;
+    let outcome = acpc_e2e::acpc_world::run_capture(&mut command, 15).await;
     assert!(
         !outcome.success() && outcome.stderr.contains("No space left on device"),
         "a lost answer was reported as success: {}",

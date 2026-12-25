@@ -73,7 +73,7 @@ async fn crashed_then_resumed(
 
 #[tokio::test]
 async fn a_crashed_worker_resumes_on_its_original_candidate() -> anyhow::Result<()> {
-    let (assignment, outcome) = crashed_then_resumed(None).await?;
+    let (assignment, outcome) = Box::pin(crashed_then_resumed(None)).await?;
     assert_eq!(assignment, started("helper", "worker", Some("large"), 2));
     assert_eq!(outcome["candidate"], LARGE);
     Ok(())
@@ -81,7 +81,7 @@ async fn a_crashed_worker_resumes_on_its_original_candidate() -> anyhow::Result<
 
 #[tokio::test]
 async fn a_crashed_worker_can_be_resumed_on_another_candidate() -> anyhow::Result<()> {
-    let (assignment, outcome) = crashed_then_resumed(Some(SMALL)).await?;
+    let (assignment, outcome) = Box::pin(crashed_then_resumed(Some(SMALL))).await?;
     assert_eq!(assignment, started("helper", "worker", Some("small"), 2));
     assert_eq!(outcome["candidate"], SMALL);
     Ok(())
