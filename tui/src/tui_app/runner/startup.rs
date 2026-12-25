@@ -18,8 +18,6 @@ use crate::tui_app::session_ops::{
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
-const PROMPT_HISTORY_LIMIT: usize = 100;
-
 pub(super) struct StartupOutcome {
     pub(super) state: TuiState,
     pub(super) bridge_config: Option<(String, String)>,
@@ -34,7 +32,7 @@ pub(super) async fn start_app(
     let mut state = TuiState::new(launch.local_cwd.clone());
     state.composer.history_store = Some(store.clone());
     if let Ok(prompts) = store
-        .load_prompt_history(&launch.local_cwd.to_string_lossy(), PROMPT_HISTORY_LIMIT)
+        .load_prompt_history(&launch.local_cwd.to_string_lossy())
         .await
     {
         state.composer.history = prompts;

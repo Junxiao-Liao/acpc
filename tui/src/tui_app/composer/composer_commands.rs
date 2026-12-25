@@ -70,7 +70,7 @@ pub(crate) fn record_prompt_history(state: &mut TuiState, text: &str) {
         return;
     }
     state.composer.history.push(text.to_owned());
-    if state.composer.history.len() > 100 {
+    if state.composer.history.len() > acpc_core::PROMPT_HISTORY_LIMIT {
         state.composer.history.remove(0);
     }
     if let Some(store) = state.composer.history_store.clone() {
