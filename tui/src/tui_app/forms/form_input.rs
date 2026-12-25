@@ -81,13 +81,14 @@ pub(crate) fn handle_form_key(form: &mut FormState, key: KeyEvent) -> UiAction {
 }
 
 pub(crate) fn carry_out(form: &mut FormState, action: FormAction) -> UiAction {
-    if form.resolving || (action == FormAction::Submit && form.in_grace()) {
+    if form.resolving {
         return UiAction::None;
     }
     let decision = match action {
         FormAction::Decline => FormDecision::Decline,
         FormAction::Cancel => FormDecision::Cancel,
         FormAction::Submit => match form.build_answer() {
+            Ok(_) if form.in_grace() => return UiAction::None,
             Ok((content, notes)) => FormDecision::Accept {
                 content,
                 notes: (!notes.is_empty()).then_some(notes),
