@@ -109,7 +109,7 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
       </RowButton>
       {open && (
         <div className={classNames(DETAIL, 'text-text-secondary')}>
-          <Markdown source={row.text} quiet />
+          <Markdown source={row.text} growing={!row.ended} quiet />
         </div>
       )}
     </li>
