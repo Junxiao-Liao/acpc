@@ -1,11 +1,13 @@
-import { Bot, Cpu, Layers, SunMoon } from 'lucide-react'
+import { Bot, Cpu, Layers, Settings2, Smartphone } from 'lucide-react'
 
 import type { SettingsSection } from '../../features/navigation/routes'
-import { AppearanceSetting } from '../../features/settings/AppearanceSetting'
 import { SettingsPage } from '../../features/settings/SettingsPage'
+import { HarnessesSetting } from '../harnesses/HarnessesSetting'
+import { ModelsSetting } from '../models/ModelsSetting'
+import { RemoteControlSetting } from '../remoteControl/RemoteControlSetting'
+import { TiersSetting } from '../tiers/TiersSetting'
 import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
-import { HarnessesPanel } from './HarnessesPanel'
-import { TiersPanel } from './TiersPanel'
+import { GeneralSetting } from './GeneralSetting'
 
 export default function LocalSettings({
   section,
@@ -14,34 +16,23 @@ export default function LocalSettings({
   section: SettingsSection | null
   workspace: LocalWorkspaceState
 }) {
-  const { api, refresh, report } = workspace
-  const harnesses = workspace.harnesses ?? []
   return (
     <SettingsPage
       section={section}
       entries={[
         {
-          section: 'appearance',
-          icon: SunMoon,
-          content: () => <AppearanceSetting theme={workspace.theme} onTheme={workspace.setTheme} />,
+          section: 'general',
+          icon: Settings2,
+          content: () => <GeneralSetting workspace={workspace} />,
         },
         {
           section: 'harnesses',
           icon: Bot,
-          content: () => (
-            <HarnessesPanel api={api} harnesses={harnesses} onChanged={refresh} report={report} />
-          ),
+          content: () => <HarnessesSetting workspace={workspace} />,
         },
-        {
-          section: 'tiers',
-          icon: Layers,
-          content: () => <TiersPanel harnesses={harnesses} view="tiers" onSaved={refresh} />,
-        },
-        {
-          section: 'models',
-          icon: Cpu,
-          content: () => <TiersPanel harnesses={harnesses} view="models" onSaved={refresh} />,
-        },
+        { section: 'tiers', icon: Layers, content: () => <TiersSetting workspace={workspace} /> },
+        { section: 'models', icon: Cpu, content: () => <ModelsSetting workspace={workspace} /> },
+        { section: 'remote', icon: Smartphone, content: () => <RemoteControlSetting /> },
       ]}
     />
   )

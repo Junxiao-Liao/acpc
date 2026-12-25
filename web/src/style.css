@@ -1,4 +1,4 @@
-@layer theme, base, earlier, components, utilities;
+@layer theme, base, components, utilities;
 @import "tailwindcss" source(".");
 @import "@fontsource-variable/inter";
 @import "./styles/tokens.css";
@@ -7,5 +7,3 @@
 @import "./styles/markdown.css" layer(components);
 @import "./styles/conversation.css" layer(components);
 @import "./styles/report.css" layer(components);
-@import "./styles/earlier.css" layer(earlier);
-@import "./styles/panels.css" layer(earlier);

@@ -131,18 +131,9 @@ export type LocalSettings = {
   handoff: HandoffPolicy | null
   additional_directories: string[]
 }
-export type FusionProfile = {
-  name: string
-  tier_mode: TierMode
-  lead_harness: string
-  lead_model: string | null
-  middle_candidates?: TierCandidate[]
-  worker_candidates?: TierCandidate[]
-  delegation_policy?: DelegationPolicy
-}
-export type SkillSummary = { name: string; description: string }
-export type PromptAccepted = { turn_id: string }
-export type WorkspaceFilesReply = WorkspaceFilesResult
+type SkillSummary = { name: string; description: string }
+type PromptAccepted = { turn_id: string }
+type WorkspaceFilesReply = WorkspaceFilesResult
 export type LoginStatus =
   | { state: 'pending' }
   | { state: 'awaiting_user'; url?: string; code?: string; message: string }
@@ -166,9 +157,6 @@ export type LocalApi = {
   saveSettings: (changes: Partial<LocalSettings>) => Promise<Reply<null>>
   tierSetup: () => Promise<Reply<TierSetupReply>>
   saveTierSetup: (setup: TierSetup, expectedRevision: string) => Promise<Reply<TierSetupReply>>
-  profiles: () => Promise<Reply<FusionProfile[]>>
-  saveProfile: (name: string, profile: FusionProfile) => Promise<Reply<null>>
-  deleteProfile: (name: string) => Promise<Reply<null>>
   sessions: () => Promise<Reply<Summary[]>>
   skills: () => Promise<Reply<SkillSummary[]>>
   create: (harness: string) => Promise<Reply<{ id: string }>>

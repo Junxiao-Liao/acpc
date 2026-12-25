@@ -1,5 +1,4 @@
-export type SettingsSection =
-  'appearance' | 'harnesses' | 'tiers' | 'models' | 'notifications' | 'account'
+export type SettingsSection = 'general' | 'harnesses' | 'tiers' | 'models' | 'remote' | 'account'
 
 export type Route =
   | { page: 'new' }
@@ -13,13 +12,18 @@ export type Route =
   | { page: 'settings'; section: SettingsSection | null }
 
 const SETTINGS_SECTIONS: readonly SettingsSection[] = [
-  'appearance',
+  'general',
   'harnesses',
   'tiers',
   'models',
-  'notifications',
+  'remote',
   'account',
 ]
+
+const EARLIER_SECTIONS: Record<string, SettingsSection> = {
+  appearance: 'general',
+  notifications: 'general',
+}
 
 const HOME: Route = { page: 'new' }
 
@@ -54,6 +58,11 @@ function decoded(part: string | undefined): string | null {
   }
 }
 
+const settingsSection = (id: string | null): SettingsSection | null =>
+  id === null
+    ? null
+    : (SETTINGS_SECTIONS.find((section) => section === id) ?? EARLIER_SECTIONS[id] ?? null)
+
 function routeWithId(page: string, id: string, report: string | null): Route {
   switch (page) {
     case 'session':
@@ -70,8 +79,7 @@ function routeWithId(page: string, id: string, report: string | null): Route {
 export function parseRoute(hash: string): Route {
   const [page = '', rest, part, detail] = hash.replace(/^#?\/?/, '').split('/')
   const id = decoded(rest)
-  if (page === 'settings')
-    return { page, section: SETTINGS_SECTIONS.find((section) => section === id) ?? null }
+  if (page === 'settings') return { page, section: settingsSection(id) }
   if (id !== null) return routeWithId(page, id, part === 'report' ? decoded(detail) : null)
   if (page === 'projects' || page === 'sessions') return { page }
   return page === 'temporary' ? { page: 'newTemporary' } : HOME

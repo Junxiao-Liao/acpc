@@ -3,6 +3,7 @@ import { Monitor, Moon, Sun } from 'lucide-react'
 import { SegmentedControl } from '../../interface/fields/SegmentedControl'
 import { STRINGS } from '../../strings'
 import type { ThemeChoice } from '../appearance/theme'
+import { SettingRow } from './SettingRow'
 
 const CHOICES = [
   { value: 'auto', label: STRINGS.settings.theme.auto, icon: Monitor },
@@ -10,7 +11,7 @@ const CHOICES = [
   { value: 'dark', label: STRINGS.settings.theme.dark, icon: Moon },
 ] as const
 
-export function AppearanceSetting({
+export function AppearanceRow({
   theme,
   onTheme,
 }: {
@@ -18,13 +19,15 @@ export function AppearanceSetting({
   onTheme: (choice: ThemeChoice) => void
 }) {
   return (
-    <div className="max-w-sm">
-      <SegmentedControl
-        label={STRINGS.settings.theme.theme}
-        value={theme}
-        options={CHOICES}
-        onChange={onTheme}
-      />
-    </div>
+    <SettingRow title={STRINGS.settings.theme.theme}>
+      <div className="w-72 max-w-full">
+        <SegmentedControl
+          label={STRINGS.settings.theme.theme}
+          value={theme}
+          options={CHOICES}
+          onChange={onTheme}
+        />
+      </div>
+    </SettingRow>
   )
 }

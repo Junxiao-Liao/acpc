@@ -85,6 +85,8 @@ export const PROJECT_STRINGS = {
   noChats: 'No chats yet',
   newChatIn: (title: string) => `New chat in ${title}`,
   defaults: 'Harness and model',
+  harness: 'Harness',
+  model: 'Model',
   files: 'Files',
   addFile: 'Add file',
   chooseFile: 'Choose a file',

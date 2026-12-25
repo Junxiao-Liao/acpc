@@ -30,7 +30,7 @@ export function TargetFields({
   return (
     <div className="flex flex-col gap-2">
       <Select
-        label={STRINGS.settings.targets.harness}
+        label={STRINGS.projects.harness}
         value={harness === '' ? USUAL : harness}
         disabled={disabled || targets === null}
         options={options(
@@ -45,7 +45,7 @@ export function TargetFields({
       />
       {harness !== '' && (
         <Combobox
-          label={STRINGS.settings.targets.model}
+          label={STRINGS.projects.model}
           searchText={STRINGS.chat.modelSearch.searchModels}
           emptyText={STRINGS.chat.modelSearch.noMatchingModels}
           value={model === '' ? USUAL : model}
