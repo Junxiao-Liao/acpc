@@ -7,6 +7,7 @@ export type ConversationEntry = {
   kind: 'chat' | 'temporary' | 'session'
   title: string
   detail?: string
+  folder?: string
   changedAt: number
   route: Extract<Route, { id: string }>
   state?: Extract<DotState, 'working' | 'waiting' | 'unread'>

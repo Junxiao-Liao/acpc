@@ -1,6 +1,6 @@
 import { ChevronDown, Database, Folder, FolderOpen } from 'lucide-react'
 
-import { folderName } from '../features/navigation/folderName'
+import { folderName } from '../features/navigation/folderNames'
 import { Button } from '../interface/actions/Button'
 import { Icon } from '../interface/Icon'
 import { Menu, MenuItem } from '../interface/overlays/Menu'
@@ -27,8 +27,8 @@ export function DataMenu({ folder, launcher }: { folder: string | null; launcher
         {TEXT.sharedData}
       </MenuItem>
       {folder !== null && (
-        <MenuItem icon={Folder} current onSelect={() => {}}>
-          {TEXT.dataIn(folder)}
+        <MenuItem icon={Folder} current hint={folder} onSelect={() => {}}>
+          {TEXT.dataIn(folderName(folder))}
         </MenuItem>
       )}
       <MenuItem icon={FolderOpen} onSelect={launcher.chooseDataFolder}>

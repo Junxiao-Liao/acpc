@@ -5,8 +5,7 @@ export const LAUNCHER_PAGE = 'http://localhost:4174/desktop-launcher.html'
 export type LauncherState = { nothingRecent?: boolean; fails?: boolean }
 
 const RECENT = {
-  home: '/home/reader',
-  folders: ['/home/reader/work/orders', '/home/reader/import', '/srv/www/timetable'],
+  folders: ['/home/reader/work/orders', '/home/reader/import', '/srv/www/import'],
   servers: ['https://acpc.example.com'],
   dataFolder: null as string | null,
 }

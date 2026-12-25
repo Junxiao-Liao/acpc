@@ -60,7 +60,10 @@ export function PageHeader({
         </h1>
         {place !== undefined && (
           <div
-            className={classNames('flex', placeBelow ? 'max-w-full px-2' : 'max-w-1/2 shrink-0')}
+            className={classNames(
+              'flex',
+              placeBelow ? 'max-w-full px-2' : 'min-w-0 max-w-1/2 shrink-[1000]',
+            )}
           >
             {place}
           </div>

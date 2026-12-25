@@ -1,6 +1,6 @@
 import { Folder, FolderOpen } from 'lucide-react'
 
-import { folderName } from '../../features/navigation/folderName'
+import { folderName } from '../../features/navigation/folderNames'
 import { PillButton } from '../../interface/actions/PillButton'
 import { Menu, MenuItem, MenuLabel } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'

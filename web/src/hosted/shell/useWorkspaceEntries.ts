@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { entryState, useActivity } from '../../features/frame/activity'
 import type { ConversationEntry, EntryGroup } from '../../features/frame/conversationEntry'
 import { groupByTime } from '../../features/frame/conversationEntry'
-import { folderName } from '../../features/navigation/folderName'
+import { shortFolders } from '../../features/navigation/folderNames'
 import { STRINGS } from '../../strings'
 import type { AttentionItem, Chat, Conversation, Project, RemoteWorkSummary } from '../types'
 import { conversationRoute } from './conversationRoutes'
@@ -17,6 +17,7 @@ type EntrySources = {
 }
 
 function plainEntries({ chats, projects, works, secret }: EntrySources): ConversationEntry[] {
+  const shortFolder = shortFolders((works ?? []).map(({ cwd }) => cwd))
   const projectTitles = new Map((projects ?? []).map(({ id, title }) => [id, title]))
   return [
     ...(secret === null
@@ -34,7 +35,8 @@ function plainEntries({ chats, projects, works, secret }: EntrySources): Convers
       id: work.id,
       kind: 'session' as const,
       title: work.title,
-      detail: folderName(work.cwd),
+      detail: shortFolder(work.cwd),
+      folder: work.cwd,
       changedAt: Math.max(work.created_at_ms, work.last_activity_ms ?? 0),
       route: conversationRoute({ kind: 'work', id: work.id }),
       online: work.active,

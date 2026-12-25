@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 
 import { ConversationActions } from '../features/conversation/ConversationActions'
 import { ConversationShell } from '../features/conversation/ConversationShell'
-import { FolderDetail } from '../features/conversation/FolderDetail'
+import { FolderPlace } from '../features/conversation/FolderPlace'
 import { ConversationPanel } from '../features/conversation/panel/ConversationPanel'
 import { openReport } from '../features/conversation/research/report/openReport'
 import type { ResearchRequest } from '../features/conversation/research/researchTypes'
@@ -91,7 +91,7 @@ export default function LocalConversation({
     <>
       <ConversationShell
         title={session?.title ?? STRINGS.works.localWorkspace.untitled}
-        detail={<FolderDetail folder={session?.cwd} />}
+        place={folder ? <FolderPlace folder={folder} /> : undefined}
         menu={
           <LocalConversationMenu
             view={view}

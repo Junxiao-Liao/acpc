@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { STRINGS } from '../strings'
 import type { LauncherApi, Recent } from './api'
 
-const NOTHING: Recent = { home: '~', folders: [], servers: [], dataFolder: null }
+const NOTHING: Recent = { folders: [], servers: [], dataFolder: null }
 
 export const CHOOSER = 'chooser'
 

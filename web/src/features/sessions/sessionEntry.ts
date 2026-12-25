@@ -16,8 +16,8 @@ export function sessionState({ online, state }: SessionEntry): SessionState {
   return state === 'waiting' || state === 'working' ? state : 'idle'
 }
 
-const searchedText = ({ title, detail, harness, place }: SessionEntry) =>
-  [title, detail, harness, place].join(' ')
+const searchedText = ({ title, folder, harness, place }: SessionEntry) =>
+  [title, folder, harness, place].join(' ')
 
 export const foundSessions = (entries: readonly SessionEntry[], query: string): SessionEntry[] =>
   entries

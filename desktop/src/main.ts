@@ -101,7 +101,7 @@ const menuActions: MenuActions = {
 ipcMain.handle('launcher-recent', (event) => {
   if (launcher.windowFor(event) === null) return null
   const { folders, servers: addresses, dataFolder } = remembered()
-  return { home: app.getPath('home'), folders, servers: addresses, dataFolder }
+  return { folders, servers: addresses, dataFolder }
 })
 
 ipcMain.handle('launcher-open-folder', async (event, folder: unknown) => {

@@ -12,7 +12,7 @@ import {
   POPUP_ROW,
   POPUP_SURFACE,
 } from '../../interface/overlays/popupStyles'
-import { STRINGS } from '../../strings'
+import { joinParts, STRINGS } from '../../strings'
 import { goTo } from '../navigation/useRoute'
 import { matchesEveryWord } from './matchesEveryWord'
 import type { SearchGroup, SearchItem } from './searchItems'
@@ -37,6 +37,7 @@ function ResultRow({ item, onClose }: { item: SearchItem; onClose: () => void })
   return (
     <Autocomplete.Item
       value={item}
+      title={item.folder}
       onClick={() => {
         onClose()
         goTo(item.route)
@@ -121,6 +122,5 @@ export default function SearchDialog({
   )
 }
 
-function joinedText(item: SearchItem): string {
-  return item.detail === undefined ? item.title : `${item.title} ${item.detail}`
-}
+const joinedText = ({ title, detail, folder }: SearchItem): string =>
+  joinParts([title, folder ?? detail], ' ')

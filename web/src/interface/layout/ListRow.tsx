@@ -5,6 +5,7 @@ import { classNames } from '../classNames'
 type ListRowProps = {
   title: string
   detail?: ReactNode
+  hint?: string
   leading?: ReactNode
   trailing?: ReactNode
   actions?: ReactNode
@@ -19,6 +20,7 @@ const TARGET = 'min-w-0 flex-1 truncate text-left outline-none after:absolute af
 export function ListRow({
   title,
   detail,
+  hint,
   leading,
   trailing,
   actions,
@@ -38,13 +40,14 @@ export function ListRow({
       {leading}
       <div className="flex min-w-0 flex-1 flex-col">
         {href === undefined ? (
-          <button type="button" data-row onClick={onSelect} className={TARGET}>
+          <button type="button" data-row title={hint} onClick={onSelect} className={TARGET}>
             {title}
           </button>
         ) : (
           <a
             href={href}
             data-row
+            title={hint}
             aria-current={current === true ? 'page' : undefined}
             onClick={onSelect}
             className={TARGET}

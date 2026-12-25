@@ -1,5 +1,4 @@
 export type Recent = {
-  home: string
   folders: readonly string[]
   servers: readonly string[]
   dataFolder: string | null

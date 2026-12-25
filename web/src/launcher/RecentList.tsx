@@ -1,6 +1,6 @@
 import { Folder, Server, X } from 'lucide-react'
 
-import { folderName } from '../features/navigation/folderName'
+import { folderName, shortFolders } from '../features/navigation/folderNames'
 import { IconButton } from '../interface/actions/IconButton'
 import { Spinner } from '../interface/feedback/Spinner'
 import { Icon } from '../interface/Icon'
@@ -12,11 +12,16 @@ import type { LauncherState } from './useLauncher'
 const TEXT = STRINGS.launcher
 
 export function RecentList({ recent, launcher }: { recent: Recent; launcher: LauncherState }) {
+  const shortFolder = shortFolders(recent.folders)
+  const placeOf = (folder: string) => {
+    const place = shortFolder(folder)
+    return place === folderName(folder) ? undefined : place
+  }
   const items = [
     ...recent.folders.map((folder) => ({
       id: folder,
       name: folderName(folder),
-      detail: folder.startsWith(recent.home) ? `~${folder.slice(recent.home.length)}` : folder,
+      detail: placeOf(folder),
       icon: Folder,
       open: () => void launcher.openFolder(folder),
     })),
@@ -38,6 +43,7 @@ export function RecentList({ recent, launcher }: { recent: Recent; launcher: Lau
             <ListRow
               title={name}
               detail={detail}
+              hint={id}
               leading={
                 launcher.opening === id ? (
                   <Spinner />

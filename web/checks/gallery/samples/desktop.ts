@@ -24,13 +24,14 @@ const session = (
   age: number,
   active: boolean,
   working = false,
+  cwd = '/home/reader/import',
 ) => ({
   id,
   title,
   harness,
   active,
   working,
-  cwd: '/home/reader/import',
+  cwd,
   created_at_ms: SAMPLE_NOW - age - HOUR / 4,
   last_activity_ms: SAMPLE_NOW - age,
 })
@@ -51,7 +52,15 @@ export const SESSIONS = [
   session(SESSION_IDS.failed, 'Compare the two timetables', 'claude', 70 * HOUR, false),
   session(SESSION_IDS.longCode, 'The nightly job as a script', 'codex', 90 * HOUR, false),
   session(SESSION_IDS.thinking, 'Rows lost at night', 'codex', 100 * HOUR, true, true),
-  session(uuid(7), 'Names for the staff pages', 'gemini', 200 * HOUR, false),
+  session(
+    uuid(7),
+    'Names for the staff pages',
+    'gemini',
+    200 * HOUR,
+    false,
+    false,
+    '/home/reader/work/staff-pages',
+  ),
   session(uuid(8), 'Read the change of November once more', 'codex', 900 * HOUR, false),
 ]
 

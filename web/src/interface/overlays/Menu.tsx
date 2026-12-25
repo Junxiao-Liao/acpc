@@ -76,6 +76,7 @@ export function MenuItem({
   disabled = false,
   current = false,
   detail,
+  hint,
   onSelect,
   children,
 }: {
@@ -85,12 +86,14 @@ export function MenuItem({
   disabled?: boolean
   current?: boolean
   detail?: string
+  hint?: string
   onSelect: () => void
   children: ReactNode
 }) {
   return (
     <BaseMenu.Item
       disabled={disabled}
+      title={hint}
       aria-current={current ? 'true' : undefined}
       onClick={onSelect}
       className={classNames(

@@ -8,6 +8,7 @@ export type SearchItem = {
   key: string
   title: string
   detail?: string
+  folder?: string
   icon: LucideIcon
   route: Route
 }
@@ -20,6 +21,7 @@ const entryItem = (entry: ConversationEntry): SearchItem => ({
   key: routeAddress(entry.route),
   title: entry.title,
   detail: entry.detail,
+  folder: entry.folder,
   icon: ENTRY_ICONS[entry.kind],
   route: entry.route,
 })

@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 
 import { entryState, useActivity } from '../../features/frame/activity'
 import { type EntryGroup, groupByTime } from '../../features/frame/conversationEntry'
+import { shortFolders } from '../../features/navigation/folderNames'
 import type { SessionEntry } from '../../features/sessions/sessionEntry'
 import { STRINGS } from '../../strings'
 import type { Summary } from '../api'
@@ -16,11 +17,13 @@ export function useLocalEntries(
   const unread = useActivity((state) => state.unread)
   const entries = useMemo<SessionEntry[]>(() => {
     const waiting = new Set(attention.map(({ id }) => id))
+    const shortFolder = shortFolders((sessions ?? []).map(({ cwd }) => cwd))
     return (sessions ?? []).map((session) => ({
       id: session.id,
       kind: 'session',
       title: session.title ?? STRINGS.works.localWorkspace.untitled,
-      detail: session.cwd,
+      detail: shortFolder(session.cwd),
+      folder: session.cwd,
       harness: session.harness,
       changedAt: session.last_activity_ms ?? session.created_at_ms,
       route: { page: 'session', id: session.id },

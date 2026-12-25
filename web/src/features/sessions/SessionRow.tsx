@@ -39,6 +39,7 @@ export function SessionRow({ entry, onOpen }: { entry: SessionEntry; onOpen: () 
   return (
     <ListRow
       title={entry.title}
+      hint={entry.folder}
       href={routeAddress(entry.route)}
       onSelect={onOpen}
       className="min-h-15 px-3 py-2.5"
