@@ -85,15 +85,7 @@ async fn replace_session(
         }
     };
     let replacement = record_switch(store, id, replacement, events).await?;
-    let next_mode = replacement
-        .approval_policy()
-        .map(str::to_owned)
-        .or_else(|| {
-            replacement
-                .controls()
-                .mode_option()
-                .and_then(|option| option.current_value_str().map(str::to_owned))
-        });
+    let next_mode = replacement.mode_in_effect().map(str::to_owned);
     let next_policy = next_mode
         .as_deref()
         .map(|mode| replacement.controls().classify_mode(mode));

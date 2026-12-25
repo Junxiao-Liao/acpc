@@ -13,10 +13,10 @@ use crate::approvals::DecisionBroker;
 use crate::driver_error::{DriverError, classify_driver_error};
 use crate::live_session::driver_turn::{execute_turn, orchestration_plan};
 use crate::live_session::handle::Shared;
-use crate::live_session::switch_driver;
 use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };
+use crate::live_session::{driver_turn, switch_driver};
 use crate::local_events::LocalEventStore;
 use crate::model_effort::{
     persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
@@ -175,14 +175,14 @@ async fn handle_idle_update(
                 .and_then(serde_json::Value::as_str),
             Some("config_option_update" | "current_model_update")
         );
+        let events = driver_turn::follow_lead_update(&input.shared, &input.broker, update)
+            .await
+            .into_iter()
+            .map(|update| Event::AgentUpdate { update })
+            .collect();
         let _ = input
             .store
-            .append(
-                input.logical_session_id,
-                Event::AgentUpdate {
-                    update: update.clone(),
-                },
-            )
+            .append_batch(input.logical_session_id, events)
             .await;
         if control_changed
             && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
@@ -394,7 +394,7 @@ async fn recover_harness(
             .set_native_auto(recovered.controls().supports_native_auto_mode());
         input
             .broker
-            .set_policy(recovered.controls().classify_mode(&resolved))
+            .follow_harness_policy(recovered.controls().classify_mode(&resolved))
             .await;
     }
     *input.shared.controls.write().await = recovered.controls().clone();

@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 use std::mem;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use acpc_protocol::events::Event;
 use anyhow::{anyhow, ensure};
@@ -25,6 +24,7 @@ mod orchestrated;
 mod solo;
 mod steering;
 
+pub(super) use mode::follow_lead_update;
 use steering::{SteeringFlow, TurnWaitContext, wait_orchestrated, wait_solo};
 
 pub(super) struct OrchestrationPlan {

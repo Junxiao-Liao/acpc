@@ -56,6 +56,7 @@ impl DecisionBroker {
                 opening_rpc: HashSet::new(),
                 grants: HashSet::new(),
                 policy: ApprovalPolicy::Manual,
+                chosen_policy: ApprovalPolicy::Manual,
                 next_sequence: 0,
             })),
             notifications,
@@ -117,6 +118,16 @@ impl DecisionBroker {
     }
 
     pub async fn set_policy(&self, policy: ApprovalPolicy) {
+        self.state.lock().await.chosen_policy = policy;
+        self.apply_policy(policy).await;
+    }
+
+    pub(crate) async fn follow_harness_policy(&self, policy: ApprovalPolicy) {
+        let chosen = self.state.lock().await.chosen_policy;
+        self.apply_policy(policy.min(chosen)).await;
+    }
+
+    async fn apply_policy(&self, policy: ApprovalPolicy) {
         let auto_ids: Vec<Uuid> = {
             let mut state = self.state.lock().await;
             let previous = state.policy;

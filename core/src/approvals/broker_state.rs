@@ -24,6 +24,7 @@ pub(crate) struct DecisionState {
     pub(crate) opening_rpc: HashSet<(Uuid, String)>,
     pub(crate) grants: HashSet<(Uuid, crate::approvals::permission_request::SessionGrantKey)>,
     pub(crate) policy: ApprovalPolicy,
+    pub(crate) chosen_policy: ApprovalPolicy,
     pub(crate) next_sequence: u64,
 }
 

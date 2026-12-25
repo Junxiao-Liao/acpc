@@ -1,7 +1,7 @@
 use super::{
-    ActiveOrchestration, Arc, DriverInput, ORCHESTRATION_SESSION_UNAVAILABLE, OrchestrationConfig,
+    ActiveOrchestration, DriverInput, ORCHESTRATION_SESSION_UNAVAILABLE, OrchestrationConfig,
     OrchestrationPlan, OrchestrationSession, PromptSteering, Session, SteeringFlow, TurnOutcome,
-    TurnWaitContext, anyhow, mem, mpsc, t, wait_orchestrated,
+    TurnWaitContext, anyhow, follow_lead_update, mem, mpsc, t, wait_orchestrated,
 };
 
 pub(super) async fn execute_orchestrated_turn(
@@ -28,6 +28,8 @@ pub(super) async fn execute_orchestrated_turn(
     let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
     let (steer_request_tx, steer_request_rx) = mpsc::unbounded_channel();
     let (steer_outcome_tx, steer_outcome_rx) = mpsc::unbounded_channel();
+    let shared = input.shared.clone();
+    let broker = input.broker.clone();
     let mut steering_state = PromptSteering::new(steer_request_rx, steer_outcome_tx);
     let prompt_cancellation = turn.cancellation.child_token();
     let run = orchestration.run_turn_to_store(
@@ -46,8 +48,8 @@ pub(super) async fn execute_orchestrated_turn(
             broker: input.broker.clone(),
             cancellation: prompt_cancellation.clone(),
             steering: steering_supported.then_some(&mut steering_state),
-            shared_controls: Arc::clone(&input.shared.controls),
         },
+        async move |update| follow_lead_update(&shared, &broker, update).await,
     );
     tokio::pin!(run);
     let context = TurnWaitContext {
