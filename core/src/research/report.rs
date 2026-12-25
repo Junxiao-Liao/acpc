@@ -4,7 +4,7 @@ use std::ops::Range;
 use acpc_protocol::orchestration::{CitationState, ResearchCitation, ResearchPassage};
 use rust_i18n::t;
 
-use super::review::ReportDraft;
+use super::review::{CITATION_LIMIT, ReportDraft};
 use super::seen::page_address;
 use super::statements::{Link, Mark, MarkContent, Statement};
 use super::strings::{
@@ -30,6 +30,7 @@ pub(super) fn write_report(
 ) -> WrittenReport {
     let text = &draft.text;
     let mut sources = Vec::new();
+    let mut citations_left = 0..CITATION_LIMIT;
     let citations_by_mark: Vec<Vec<ResearchCitation>> = text
         .marks
         .iter()
@@ -38,7 +39,8 @@ pub(super) fn write_report(
             mark.passages()
                 .iter()
                 .filter_map(|id| saved.iter().find(|passage| passage.id == *id))
-                .map(|passage| {
+                .zip(citations_left.by_ref())
+                .map(|(passage, _)| {
                     let Judgement { state, reason } = judge(statement, passage);
                     ResearchCitation {
                         source: source_number(&mut sources, passage),
