@@ -199,6 +199,7 @@ pub(crate) const UNINSTALL_USER_PATH_REMOVED: &str = "cli.uninstall.user_path_re
 
 pub(crate) const POSTURE_SUMMARY_LINE: &str = "cli.posture.summary_line";
 pub(crate) const POSTURE_ALLOW_ALL_WARNING: &str = "cli.posture.allow_all_warning";
+pub(crate) const POSTURE_MODE_NOT_ENFORCED: &str = "cli.posture.mode_not_enforced";
 pub(crate) const POSTURE_UNRESTRICTED: &str = "cli.posture.unrestricted";
 pub(crate) const POSTURE_READ_ONLY: &str = "cli.posture.read_only";
 pub(crate) const POSTURE_WORKSPACE_WRITES: &str = "cli.posture.workspace_writes";

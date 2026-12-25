@@ -11,6 +11,7 @@ pub mod fallback;
 pub mod ipc;
 pub mod mcp_approval;
 pub mod mcp_surface;
+pub mod native_modes;
 pub mod nested;
 pub mod posture;
 pub mod recovery;

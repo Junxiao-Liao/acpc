@@ -207,6 +207,7 @@ Examples:
 
 "cli.posture.summary_line" = "Non-interactive permission posture: %{summary}"
 "cli.posture.allow_all_warning" = "Warning: --dangerously-allow-all approves every permission request without scoping"
+"cli.posture.mode_not_enforced" = "Warning: this harness has no mode that asks for approval. It runs in its own '%{mode}' mode and may act without asking acpc first."
 "cli.posture.unrestricted" = "unrestricted (--dangerously-allow-all)"
 "cli.posture.read_only" = "read-only"
 "cli.posture.workspace_writes" = "workspace writes (--allow-write)"

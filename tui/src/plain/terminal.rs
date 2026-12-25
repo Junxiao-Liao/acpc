@@ -54,7 +54,7 @@ async fn run_oneshot(
     let broker = DecisionBroker::new(store.clone(), logical_session_id)
         .with_posture(context.headless_posture.clone());
     orchestration_output::announce_posture(&context.headless_posture);
-    session.set_mode("manual").await?;
+    orchestration_output::enter_manual_mode(session).await?;
     let mut text = TerminalText::default();
     Box::pin(session_output::prompt(
         session,
