@@ -288,36 +288,46 @@ async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
 
 #[tokio::test]
 async fn a_lead_that_gives_up_after_a_refusal_is_asked_again() {
-    let world = AcpcWorld::new();
-    let mut agent = harness(&world, "lead");
-    let ends_its_turn = || script(vec![text("I cannot publish it."), finish()]);
-    let mut first = ends_its_turn();
-    first.steps.splice(
-        0..0,
-        [
-            page_opened("open", PAGE, FACT),
-            save(PAGE, FACT),
-            publish_in_vain("It is 330 metres tall [p2]."),
-        ],
-    );
-    let mut last = ends_its_turn();
-    last.steps.insert(
-        0,
-        Step::ExpectPromptContains {
-            text: "- [p2] is not a saved passage (after \"It is 330 metres tall\")".into(),
-        },
-    );
-    research_lead(&mut agent, vec![first, ends_its_turn(), last]);
-    world.seed_fake_harness_as("lead", &agent, true);
+    let body = "It is 330 metres tall [p2].";
+    let asked_again = || {
+        script(vec![
+            Step::ExpectPromptContains {
+                text: "- [p2] is not a saved passage (after \"It is 330 metres tall\")".into(),
+            },
+            text("I cannot publish it."),
+            finish(),
+        ])
+    };
+    let drafts = [
+        (
+            vec![publish_in_vain(body), text("I cannot publish it.")],
+            vec![asked_again(), asked_again()],
+        ),
+        (
+            vec![text(format!("# Height of the tower\n\n{body}"))],
+            vec![asked_again(), asked_again(), asked_again()],
+        ),
+    ];
+    for (draft, later_answers) in drafts {
+        let world = AcpcWorld::new();
+        let mut agent = harness(&world, "lead");
+        let mut first = vec![page_opened("open", PAGE, FACT), save(PAGE, FACT)];
+        first.extend(draft);
+        first.push(finish());
+        let mut scripts = vec![script(first)];
+        scripts.extend(later_answers);
+        research_lead(&mut agent, scripts);
+        world.seed_fake_harness_as("lead", &agent, true);
 
-    let completed = research(&world, &["--allow-web"]).await;
+        let completed = research(&world, &["--allow-web"]).await;
 
-    assert!(completed.success(), "{}", completed.stderr);
-    assert_logs_clean(&[role_paths(&world, "lead").0]);
-    assert_eq!(
-        completed.stdout,
-        "# Height of the tower\n\n*This report cites no source.*\n\nIt is 330 metres tall.\n"
-    );
+        assert!(completed.success(), "{}", completed.stderr);
+        assert_logs_clean(&[role_paths(&world, "lead").0]);
+        assert_eq!(
+            completed.stdout,
+            "# Height of the tower\n\n*This report cites no source.*\n\nIt is 330 metres tall.\n"
+        );
+    }
 }
 
 #[tokio::test]

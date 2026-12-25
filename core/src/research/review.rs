@@ -57,16 +57,7 @@ impl ReportDraft {
     }
 
     fn from_answer(answer: &str, question: &str) -> Self {
-        let before_code = answer.split("```").next().unwrap_or(answer);
-        let heading = before_code
-            .match_indices("# ")
-            .map(|(start, _)| start)
-            .find(|start| before_code.get(..*start).is_some_and(ends_a_line));
-        let (title, body) = heading
-            .and_then(|start| answer.get(start + 2..))
-            .map(|report| report.split_once('\n').unwrap_or((report, "")))
-            .filter(|(title, _)| !title.trim().is_empty())
-            .unwrap_or((question, answer));
+        let (title, body) = titled_report(answer).unwrap_or((question, answer));
         let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
         Self::new(
             start_of(&title, RESEARCH_TITLE_LIMIT_BYTES).to_owned(),
@@ -117,6 +108,7 @@ impl ReportReview {
             self.refused.take()
         } else {
             self.draft_in(answer, question)
+                .or_else(|| self.refused.take())
         };
         if let Some(draft) = draft
             && let Err(prompt) = self.offer(draft, saved)
@@ -185,7 +177,9 @@ impl ReportReview {
 
     fn draft_in(&self, answer: &str, question: &str) -> Option<ReportDraft> {
         let draft = ReportDraft::from_answer(answer, question);
-        let is_report = self.accepted.is_none() || draft.cites_something();
+        let is_report = draft.cites_something()
+            || self.accepted.is_none()
+                && (self.refused.is_none() || titled_report(answer).is_some());
         (is_report && !answer.trim().is_empty()).then_some(draft)
     }
 
@@ -282,6 +276,17 @@ fn cited<'a>(
         .passages
         .iter()
         .filter_map(|id| saved.iter().find(|passage| passage.id == *id))
+}
+
+fn titled_report(answer: &str) -> Option<(&str, &str)> {
+    let before_code = answer.split("```").next().unwrap_or(answer);
+    before_code
+        .match_indices("# ")
+        .map(|(start, _)| start)
+        .find(|start| before_code.get(..*start).is_some_and(ends_a_line))
+        .and_then(|start| answer.get(start + 2..))
+        .map(|report| report.split_once('\n').unwrap_or((report, "")))
+        .filter(|(title, _)| !title.trim().is_empty())
 }
 
 fn problems_in(draft: &ReportDraft, saved: &[ResearchPassage]) -> Vec<String> {
