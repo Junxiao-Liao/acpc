@@ -20,12 +20,57 @@ pub(super) struct SeenByTools {
     pub(super) pages: usize,
 }
 
+#[derive(Default)]
 struct SeenCall {
     id: String,
     request: Option<WebRequest>,
-    counted: bool,
-    output: String,
+    completed: bool,
+    addresses: HashSet<String>,
+    content: String,
+    raw_output: String,
     chunks: String,
+}
+
+impl SeenCall {
+    fn shows(&self, excerpt: &str) -> bool {
+        self.content.contains(excerpt)
+            || self.raw_output.contains(excerpt)
+            || comparable(&self.chunks).contains(excerpt)
+    }
+
+    fn size(&self) -> usize {
+        self.content.len() + self.raw_output.len() + self.chunks.len()
+    }
+
+    fn follow(&mut self, update: &Value, status: Option<&str>) {
+        if self.request.is_none() {
+            self.request = web_request(update);
+        }
+        self.addresses.extend(
+            text_leaves(update)
+                .into_iter()
+                .flat_map(web_addresses)
+                .map(str::to_owned),
+        );
+        if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call_content_chunk") {
+            for text in update.get("content").map_or_default(text_leaves) {
+                self.chunks.push_str(text);
+            }
+            return;
+        }
+        if status == Some("pending") {
+            return;
+        }
+        for (part, known) in [
+            ("content", &mut self.content),
+            ("rawOutput", &mut self.raw_output),
+        ] {
+            let shown = update.get(part).map_or_default(text_leaves).join("\n");
+            if !shown.is_empty() {
+                *known = comparable(&shown);
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -54,18 +99,20 @@ impl SeenByTools {
             self.own_calls.insert(id);
             return None;
         }
-        let shown = text_leaves(update);
-        for url in shown.iter().flat_map(|text| web_addresses(text)) {
-            self.remember_url(url);
-        }
-        self.remember_output(&id, update)
+        let known = self.calls.iter().position(|call| call.id == id);
+        let mut call = known
+            .and_then(|index| self.calls.remove(index))
+            .unwrap_or_default();
+        call.id = id;
+        let activity = self.follow(&mut call, update);
+        self.calls.push_back(call);
+        self.forget_oldest_output();
+        activity
     }
 
     pub(super) fn origin(&self, url: &str, excerpt: &str) -> PassageOrigin {
         let excerpt = comparable(excerpt);
-        if self.calls.iter().any(|call| {
-            call.output.contains(&excerpt) || comparable(&call.chunks).contains(&excerpt)
-        }) {
+        if self.calls.iter().any(|call| call.shows(&excerpt)) {
             PassageOrigin::ToolOutput
         } else if self.urls.iter().any(|seen| seen == page_address(url)) {
             PassageOrigin::ToolUrl
@@ -89,43 +136,18 @@ impl SeenByTools {
         self.urls.push_back(page.to_owned());
     }
 
-    fn remember_output(&mut self, id: &str, update: &Value) -> Option<WebActivity> {
-        let known = self.calls.iter().position(|call| call.id == id);
-        let mut call = known
-            .and_then(|index| self.calls.remove(index))
-            .unwrap_or_else(|| SeenCall {
-                id: id.to_owned(),
-                request: None,
-                counted: false,
-                output: String::new(),
-                chunks: String::new(),
-            });
-        if call.request.is_none() {
-            call.request = web_request(update);
-        }
-        if update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call_content_chunk") {
-            for text in update.get("content").map_or_default(text_leaves) {
-                call.chunks.push_str(text);
-            }
-        } else {
-            let output = ["content", "rawOutput"]
-                .into_iter()
-                .filter_map(|part| update.get(part))
-                .flat_map(text_leaves)
-                .collect::<Vec<_>>()
-                .join("\n");
-            if !output.is_empty() {
-                call.output = comparable(&output);
+    fn follow(&mut self, call: &mut SeenCall, update: &Value) -> Option<WebActivity> {
+        let status = update.get("status").and_then(Value::as_str);
+        call.follow(update, status);
+        let just_completed =
+            status == Some("completed") && !std::mem::replace(&mut call.completed, true);
+        if call.completed {
+            for url in call.addresses.drain() {
+                self.remember_url(&url);
             }
         }
-        let completed = update.get("status").and_then(Value::as_str) == Some("completed");
-        let request = call
-            .request
-            .clone()
-            .filter(|_| completed && !std::mem::replace(&mut call.counted, completed));
-        self.calls.push_back(call);
-        self.forget_oldest_output();
-        request.and_then(|request| self.count(id, request))
+        let request = call.request.clone().filter(|_| just_completed)?;
+        self.count(&call.id, request)
     }
 
     fn count(&mut self, id: &str, request: WebRequest) -> Option<WebActivity> {
@@ -140,15 +162,11 @@ impl SeenByTools {
     }
 
     fn forget_oldest_output(&mut self) {
-        let mut size: usize = self
-            .calls
-            .iter()
-            .map(|call| call.output.len() + call.chunks.len())
-            .sum();
+        let mut size: usize = self.calls.iter().map(SeenCall::size).sum();
         while size > TEXT_LIMIT_BYTES
             && let Some(oldest) = self.calls.pop_front()
         {
-            size -= oldest.output.len() + oldest.chunks.len();
+            size -= oldest.size();
         }
     }
 }

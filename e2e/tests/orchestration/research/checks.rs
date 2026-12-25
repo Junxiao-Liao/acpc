@@ -255,3 +255,43 @@ async fn a_final_answer_becomes_the_report_when_nothing_was_published() {
         completed.stdout
     );
 }
+
+#[tokio::test]
+async fn only_what_a_finished_tool_call_showed_counts_as_seen() {
+    let asked = |id: &str, url: &str| Step::Update {
+        update: json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":id,
+            "title":format!("Fetch {url}"),
+            "kind":"fetch",
+            "status":"pending",
+            "rawInput":{"url":url},
+            "content":[{"type":"content","content":{"type":"text","text":FACT}}],
+        }),
+    };
+    let ended = |id: &str, status: &str| Step::Update {
+        update: json!({
+            "sessionUpdate":"tool_call_update",
+            "toolCallId":id,
+            "status":status,
+        }),
+    };
+    let blocked = "https://example.com/blocked";
+    let (world, completed) = lead_alone(vec![
+        asked("open", PAGE),
+        ended("open", "completed"),
+        asked("blocked", blocked),
+        ended("blocked", "failed"),
+        save(PAGE, FACT),
+        save(blocked, FACT),
+        publish("It is 330 metres tall [p1]."),
+        finish(),
+    ])
+    .await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let origins: Vec<_> = answers(&records(&world, "lead"), "saved")
+        .iter()
+        .map(|answer| answer["origin"].clone())
+        .collect();
+    assert_eq!(origins, ["tool_url", "unseen"]);
+}
