@@ -113,7 +113,10 @@ fn reset_popup_selections(state: &mut TuiState) {
 }
 
 fn cancel_running_work(state: &mut TuiState) -> UiAction {
-    if !state.cancel_pending_op() && state.session.active_turn.is_some() {
+    if state.focus_approval_over_draft() || state.cancel_pending_op() {
+        return UiAction::None;
+    }
+    if state.session.active_turn.is_some() {
         UiAction::CancelTurn
     } else {
         UiAction::None

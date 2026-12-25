@@ -6,7 +6,6 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
 const ANIMATION_INTERVAL: Duration = Duration::from_millis(100);
-pub(crate) const APPROVAL_GRACE_MS: u64 = 300;
 
 pub(crate) struct FrameScheduler {
     animation: Option<Interval>,
@@ -73,12 +72,7 @@ fn next_deadline(state: &TuiState) -> Option<Instant> {
         .as_ref()
         .map(|toast| toast.expires_at)
         .filter(|at| *at > now);
-    let grace_until = state
-        .overlay
-        .approval_shown_at
-        .map(|shown| shown + Duration::from_millis(APPROVAL_GRACE_MS))
-        .filter(|at| *at > now);
-    let earliest = [toast_until, grace_until].into_iter().flatten().min()?;
+    let earliest = toast_until?;
     let remaining = earliest.saturating_duration_since(now);
     Some(Instant::now() + remaining)
 }

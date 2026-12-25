@@ -254,8 +254,8 @@ async fn harness_without_a_manual_mode_starts_and_follows_the_client_policy() ->
     wait_screen(&pty, "mode:Manual", 10).await?;
     pty.write_str("ask me\r")?;
     wait_screen(&pty, "Update notes", 8).await?;
-    settle(300).await;
-    pty.write_str("y")?;
+    settle(350).await;
+    pty.write(ENTER)?;
     wait_screen(&pty, "asked and answered", 8).await?;
     for badge in ["mode:Allow Edits", "mode:Bypass"] {
         pty.write(SHIFT_TAB)?;

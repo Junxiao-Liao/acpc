@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::SessionEvent;
@@ -13,6 +13,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
 use crate::tui_app::ui_chrome::HitMap;
 
@@ -269,13 +270,6 @@ impl TuiState {
         true
     }
 
-    pub(crate) fn approval_in_grace(&self) -> bool {
-        self.overlay.approval_shown_at.is_some_and(|shown| {
-            shown.elapsed()
-                < Duration::from_millis(crate::tui_app::frame_scheduler::APPROVAL_GRACE_MS)
-        })
-    }
-
     pub(crate) fn reset_for_session(
         &mut self,
         logical_session_id: Uuid,
@@ -294,7 +288,7 @@ impl TuiState {
         self.streaming.streaming_thought.clear();
         self.streaming.streaming_actor = None;
         self.streaming.streaming_message_id = None;
-        self.overlay.form_cards.clear();
+        self.overlay.decision_subjects.clear();
         self.streaming.message_positions.clear();
         self.streaming.terminal_streams.clear();
         self.streaming.terminal_tool_calls.clear();
@@ -305,10 +299,7 @@ impl TuiState {
         self.session.turn_started_at = None;
         self.session.queued_count = 0;
         self.session.queued_prompt_rows.clear();
-        self.overlay.pending_permissions.clear();
-        self.overlay.approval_selected = 0;
-        self.overlay.approval_scroll = 0;
-        self.overlay.approval_shown_at = None;
+        self.overlay.approvals = PendingApprovals::default();
         self.overlay.pending_forms.clear();
         self.overlay.form_minimized = false;
         self.viewport.follow_tail = true;

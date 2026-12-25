@@ -12,7 +12,6 @@ use super::completion_popup::{
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::pointer_folds::toggle_transcript_item;
-use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_connect_clicks::{
@@ -118,6 +117,7 @@ pub(crate) fn dispatch_click(
 
 fn place_composer_cursor(state: &mut TuiState, metrics: &RenderMetrics, col: u16, row: u16) {
     state.focus_composer();
+    state.overlay.approvals.focused_over_draft = false;
     let area = metrics.composer_area;
     state.composer.editor.move_to_visual_position(
         area.width as usize,
@@ -144,16 +144,16 @@ fn click_file_completion(state: &mut TuiState, idx: usize) {
 }
 
 fn click_approval_choice(state: &TuiState, idx: usize) -> UiAction {
-    if state.approval_in_grace() {
+    if state.overlay.approvals.answers_delayed() {
         return UiAction::None;
     }
-    let Some(card) = state.overlay.pending_permissions.first() else {
+    let Some(card) = state.overlay.approvals.current() else {
         return UiAction::None;
     };
     approval_choices(card)
         .get(idx)
-        .map_or(UiAction::None, |(hotkey, _)| {
-            UiAction::ResolvePermission(card.decision_id, hotkey_to_decision(hotkey))
+        .map_or(UiAction::None, |decision| {
+            UiAction::ResolvePermission(card.decision_id, *decision)
         })
 }
 

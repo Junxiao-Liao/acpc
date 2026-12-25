@@ -1,153 +1,287 @@
-use acpc_protocol::approvals::PermissionCard;
+use std::borrow::Cow;
+use std::path::Path;
+
+use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use ratatui::Frame;
-use ratatui::layout::Rect;
-use ratatui::style::Modifier;
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
+use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use rust_i18n::t;
-
-use crate::strings::app;
-use crate::tui_app::markdown::wrap_source_plain;
+use crate::approval_lines::{ApprovalLine, ApprovalLineKind, approval_lines};
+use crate::strings::approvals;
+use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_color, filled_style, text_muted_style, text_strong_style, warn_color, warn_style,
+    accent_color, err_color, filled_style, ok_color, text_color, text_muted_style,
+    text_strong_style, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, preserve_inner_spaces, render_scrollbar,
 };
 
-pub(crate) fn approval_height_for(width: u16, card: &PermissionCard) -> u16 {
-    let clean = sanitize_single_line(&card.title);
-    let rows = wrap_source_plain(&clean, width.saturating_sub(2).max(8) as usize)
-        .len()
-        .clamp(1, 3) as u16;
-    rows + 3
-}
+const SIDE_MARGIN: usize = 1;
+const CONTINUED_LINE_INDENT: usize = 4;
 
-#[derive(Clone, Copy)]
-pub(crate) struct ApprovalRenderState {
-    pub selected: Option<usize>,
-    pub in_grace: bool,
+pub(crate) struct ApprovalInteraction {
+    pub selected: usize,
+    pub has_focus: bool,
     pub scroll: usize,
     pub scrollbar_dragging: bool,
 }
 
-pub(crate) fn render_approval_card(
+pub(crate) struct ApprovalCard {
+    heading: Vec<Line<'static>>,
+    content: Vec<Line<'static>>,
+    always_scope: Vec<Line<'static>>,
+    buttons: Vec<Vec<Button>>,
+}
+
+struct Button {
+    text: String,
+    style: Style,
+    choice: Option<usize>,
+}
+
+pub(crate) struct ApprovalSubject<'a> {
+    pub card: &'a PermissionCard,
+    pub origin: &'a str,
+    pub waiting_cards: usize,
+    pub session_cwd: &'a Path,
+}
+
+impl ApprovalCard {
+    pub(crate) fn new(
+        subject: &ApprovalSubject<'_>,
+        interaction: &ApprovalInteraction,
+        width: u16,
+    ) -> Self {
+        let text_width = usize::from(width).saturating_sub(2 * SIDE_MARGIN).max(8);
+        Self {
+            heading: heading_rows(subject, text_width),
+            content: approval_lines(subject.card, subject.session_cwd)
+                .iter()
+                .flat_map(|line| content_rows(line, text_width))
+                .collect(),
+            always_scope: always_scope_rows(subject.card, text_width),
+            buttons: button_rows(subject.card, interaction, text_width),
+        }
+    }
+
+    pub(crate) fn height(&self) -> u16 {
+        (1 + self.heading.len() + self.content.len() + self.always_scope.len() + self.buttons.len())
+            as u16
+    }
+
+    pub(crate) fn render(
+        self,
+        frame: &mut Frame<'_>,
+        area: Rect,
+        interaction: &ApprovalInteraction,
+        hit_map: &mut HitMap,
+    ) {
+        let rows = |lines: usize| Constraint::Length(lines as u16);
+        let [rule, heading, content, always_scope, buttons] = Layout::vertical([
+            Constraint::Length(1),
+            rows(self.heading.len()),
+            Constraint::Fill(1),
+            rows(self.always_scope.len()),
+            rows(self.buttons.len()),
+        ])
+        .areas(area);
+        render_hairline(frame, rule, warn_color());
+        frame.render_widget(Paragraph::new(self.heading), heading);
+        hit_map.push_scroll_zone(area, ScrollZone::Approval);
+        render_content(frame, content, self.content, interaction, hit_map);
+        frame.render_widget(Paragraph::new(self.always_scope), always_scope);
+        render_buttons(frame, buttons, self.buttons, hit_map);
+        preserve_inner_spaces(frame, area);
+    }
+}
+
+fn with_margin(text: String, style: Style) -> Line<'static> {
+    Line::from(vec![
+        Span::raw(" ".repeat(SIDE_MARGIN)),
+        Span::styled(text, style),
+    ])
+}
+
+fn heading_rows(subject: &ApprovalSubject<'_>, width: usize) -> Vec<Line<'static>> {
+    let origin = sanitize_single_line(subject.origin);
+    let heading = t!(approvals::HEADING, origin = origin);
+    let heading = if subject.waiting_cards > 1 {
+        let position = t!(approvals::POSITION, count = subject.waiting_cards);
+        format!("{heading} · {position}")
+    } else {
+        heading.into_owned()
+    };
+    wrap_name(&heading, width)
+        .into_iter()
+        .map(|row| with_margin(row, warn_style().add_modifier(Modifier::BOLD)))
+        .collect()
+}
+
+fn always_scope_rows(card: &PermissionCard, width: usize) -> Vec<Line<'static>> {
+    card.always_applies_to
+        .iter()
+        .filter(|_| card.can_always_this_session)
+        .map(|scope| t!(approvals::ALWAYS_APPLIES_TO, scope = scope))
+        .flat_map(|line| wrap_name(&line, width))
+        .map(|row| with_margin(row, text_muted_style()))
+        .collect()
+}
+
+fn content_rows(line: &ApprovalLine, width: usize) -> Vec<Line<'static>> {
+    let style = match line.kind {
+        ApprovalLineKind::Heading => text_strong_style(),
+        ApprovalLineKind::Command | ApprovalLineKind::Place | ApprovalLineKind::Argument => {
+            Style::default().fg(text_color())
+        }
+        ApprovalLineKind::Added => Style::default().fg(ok_color()),
+        ApprovalLineKind::Removed => Style::default().fg(err_color()),
+        ApprovalLineKind::Unchanged | ApprovalLineKind::Explanation => text_muted_style(),
+        ApprovalLineKind::LeftOut => warn_style(),
+    };
+    wrap_words(&line.text, width.saturating_sub(CONTINUED_LINE_INDENT))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let indent = if index == 0 { 0 } else { CONTINUED_LINE_INDENT };
+            with_margin(format!("{}{}", " ".repeat(indent), row.text), style)
+        })
+        .collect()
+}
+
+fn render_content(
     frame: &mut Frame<'_>,
     area: Rect,
-    card: &PermissionCard,
-    actor_label: Option<&str>,
-    interaction: ApprovalRenderState,
+    rows: Vec<Line<'static>>,
+    interaction: &ApprovalInteraction,
     hit_map: &mut HitMap,
 ) {
-    if area.height < 4 || area.width < 4 {
+    let height = usize::from(area.height);
+    if rows.len() <= height {
+        frame.render_widget(Paragraph::new(rows), area);
         return;
     }
-    render_hairline(
-        frame,
-        Rect::new(area.x, area.y, area.width, 1),
-        warn_color(),
-    );
-    let lead_fallback = t!(app::LEAD_LABEL);
-    let origin = card.origin.as_deref().unwrap_or(lead_fallback.as_ref());
-    let origin_with_actor = match actor_label.filter(|a| !a.is_empty()) {
-        Some(actor) => format!("{origin} · {actor}"),
-        None => origin.to_owned(),
-    };
-    let header = if interaction.in_grace {
-        t!(app::APPROVAL_NEEDED_WAITING, origin = origin_with_actor).into_owned()
+    let shown_rows = height.saturating_sub(1).max(1);
+    let last_scroll = rows.len() - shown_rows;
+    let scroll = interaction.scroll.min(last_scroll);
+    let below = last_scroll - scroll;
+    let hidden_rows = if below > 0 {
+        t!(approvals::LINES_BELOW, count = below)
     } else {
-        t!(app::APPROVAL_NEEDED, origin = origin_with_actor).into_owned()
+        t!(approvals::LINES_ABOVE, count = scroll)
     };
-    let content_width = area.width.saturating_sub(2).max(8) as usize;
-    let mut content_rows = Vec::new();
-    for row in wrap_source_plain(&header, content_width) {
-        content_rows.push(Line::from(Span::styled(
-            row,
-            warn_style().add_modifier(Modifier::BOLD),
-        )));
-    }
-    let clean_title = sanitize_single_line(&card.title);
-    for row in wrap_source_plain(&clean_title, content_width) {
-        content_rows.push(Line::from(Span::styled(
-            format!(" {row}"),
-            text_strong_style(),
-        )));
-    }
-    if content_rows.is_empty() {
-        content_rows.push(Line::raw(""));
-    }
-    let content_area = Rect::new(
-        area.x,
-        area.y + 1,
-        area.width,
-        area.height.saturating_sub(2),
+    let total_rows = rows.len();
+    let [text_area, hidden_area] =
+        Layout::vertical([Constraint::Fill(1), rows_after_first(area.height)]).areas(area);
+    let visible = rows
+        .into_iter()
+        .skip(scroll)
+        .take(shown_rows)
+        .collect::<Vec<_>>();
+    frame.render_widget(Paragraph::new(visible), text_area);
+    frame.render_widget(
+        Paragraph::new(with_margin(hidden_rows.into_owned(), warn_style())),
+        hidden_area,
     );
-    let view_h = content_area.height as usize;
-    let total_rows = content_rows.len();
-    let max_scroll = total_rows.saturating_sub(view_h);
-    let scroll = interaction.scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = content_rows.into_iter().skip(scroll).take(view_h).collect();
-    frame.render_widget(Paragraph::new(visible), content_area);
-    hit_map.push_scroll_zone(area, ScrollZone::Approval);
-    if let Some(sb) = render_scrollbar(
+    if let Some(scrollbar) = render_scrollbar(
         frame,
-        content_area,
+        text_area,
         total_rows,
-        view_h,
+        shown_rows,
         scroll,
         interaction.scrollbar_dragging,
     ) {
-        hit_map.push_scrollbar(ScrollZone::Approval, sb);
+        hit_map.push_scrollbar(ScrollZone::Approval, scrollbar);
     }
+}
 
+fn rows_after_first(height: u16) -> Constraint {
+    Constraint::Length(u16::from(height > 1))
+}
+
+fn button_rows(
+    card: &PermissionCard,
+    interaction: &ApprovalInteraction,
+    width: usize,
+) -> Vec<Vec<Button>> {
     let choices = approval_choices(card);
-    let selected = interaction
-        .selected
-        .map(|index| index.min(choices.len().saturating_sub(1)));
-    let mut button_spans = vec![Span::raw(" ")];
-    let mut col = area.x + 1;
-    let btn_y = area.bottom().saturating_sub(1);
-    for (idx, (key, label)) in choices.iter().enumerate() {
-        let style = if selected == Some(idx) {
+    let selected = interaction.selected.min(choices.len().saturating_sub(1));
+    let answers = choices.into_iter().enumerate().map(|(index, decision)| {
+        let style = if interaction.has_focus && index == selected {
             filled_style(accent_color())
         } else {
             text_muted_style()
         };
-        let text = if selected.is_none() && *key == "Esc" {
-            format!(" {label} ")
-        } else {
-            format!(" [{key}] {label} ")
-        };
-        let w = text.width() as u16;
-        hit_map.push_target(Rect::new(col, btn_y, w, 1), HitTarget::ApprovalChoice(idx));
-        button_spans.push(Span::styled(text, style));
-        button_spans.push(Span::raw(" "));
-        col = col.saturating_add(w + 1);
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(button_spans)),
-        Rect::new(area.x, btn_y, area.width, 1),
-    );
-    preserve_inner_spaces(frame, area);
+        Button {
+            text: format!(" {} ", choice_label(decision, interaction.has_focus)),
+            style,
+            choice: Some(index),
+        }
+    });
+    let way_back = (!interaction.has_focus).then(|| Button {
+        text: format!(" {} ", t!(approvals::RETURN_TO_CARD)),
+        style: text_strong_style(),
+        choice: None,
+    });
+    answers
+        .chain(way_back)
+        .fold(Vec::new(), |mut rows, button| {
+            let fits = rows.last().is_some_and(|row: &Vec<Button>| {
+                let used = row
+                    .iter()
+                    .map(|button| button.text.width() + 1)
+                    .sum::<usize>();
+                used + button.text.width() <= width
+            });
+            match rows.last_mut() {
+                Some(row) if fits => row.push(button),
+                _ => rows.push(vec![button]),
+            }
+            rows
+        })
 }
 
-pub(crate) fn approval_choices(
-    card: &PermissionCard,
-) -> Vec<(&'static str, std::borrow::Cow<'static, str>)> {
-    let mut list = Vec::new();
-    if card.can_approve {
-        list.push(("y", t!(app::APPROVAL_ALLOW_ONCE)));
+fn render_buttons(frame: &mut Frame<'_>, area: Rect, rows: Vec<Vec<Button>>, hit_map: &mut HitMap) {
+    for (row, y) in rows.into_iter().zip(area.top()..area.bottom()) {
+        let mut x = area.x + SIDE_MARGIN as u16;
+        for button in row {
+            let button_area = Rect::new(x, y, button.text.width() as u16, 1).intersection(area);
+            if let Some(choice) = button.choice {
+                hit_map.push_target(button_area, HitTarget::ApprovalChoice(choice));
+            }
+            x += button.text.width() as u16 + 1;
+            frame.render_widget(Span::styled(button.text, button.style), button_area);
+        }
     }
-    if card.can_always_this_session {
-        list.push(("a", t!(app::APPROVAL_ALWAYS)));
+}
+
+pub(crate) fn approval_choices(card: &PermissionCard) -> Vec<PermissionDecision> {
+    [
+        (card.can_approve, PermissionDecision::Approve),
+        (
+            card.can_always_this_session,
+            PermissionDecision::AlwaysThisSession,
+        ),
+        (card.can_deny, PermissionDecision::Deny),
+        (true, PermissionDecision::Cancel),
+    ]
+    .into_iter()
+    .filter_map(|(available, decision)| available.then_some(decision))
+    .collect()
+}
+
+fn choice_label(decision: PermissionDecision, has_focus: bool) -> Cow<'static, str> {
+    match decision {
+        PermissionDecision::Approve => t!(approvals::ALLOW_ONCE),
+        PermissionDecision::AlwaysThisSession => t!(approvals::ALWAYS),
+        PermissionDecision::Deny => t!(approvals::DENY),
+        PermissionDecision::Cancel if has_focus => t!(approvals::CANCEL_WITH_KEY),
+        PermissionDecision::Cancel => t!(approvals::CANCEL),
     }
-    if card.can_deny {
-        list.push(("n", t!(app::APPROVAL_DENY)));
-    }
-    list.push(("Esc", t!(app::CANCEL)));
-    list
 }

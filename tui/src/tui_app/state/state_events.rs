@@ -1,12 +1,12 @@
 use std::time::Instant;
 
-use acpc_protocol::approvals::PermissionCard;
+use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use acpc_protocol::elicitation::{ElicitationCard, FormOutcome, QuestionAnswerSummary};
 use acpc_protocol::events::{Event, SessionEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::strings::app;
+use crate::strings::{app, approvals};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
@@ -68,13 +68,19 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
         Event::PromptFinished { turn_id } => finish_turn(state, *turn_id),
         Event::PromptFailed { turn_id, reason } => fail_turn(state, *turn_id, reason.as_deref()),
         Event::QueuedPromptDiscarded { turn_id } => discard_queued_prompt(state, *turn_id),
-        Event::PermissionRequested { card } => {
-            if live {
-                request_permission(state, card);
+        Event::PermissionRequested { card } => request_permission(state, card, live),
+        Event::PermissionResolved {
+            decision_id,
+            decision,
+            answered_by_user,
+        } => {
+            close_permission(state, *decision_id);
+            if *answered_by_user {
+                let record = approval_record(state, *decision_id, *decision);
+                state.push_system(record);
             }
         }
-        Event::PermissionResolved { decision_id, .. }
-        | Event::PermissionWithdrawn { decision_id } => close_permission(state, *decision_id),
+        Event::PermissionWithdrawn { decision_id } => close_permission(state, *decision_id),
         Event::ElicitationRequested { card } => request_form(state, card, live),
         Event::ElicitationResolved {
             decision_id,
@@ -187,33 +193,46 @@ fn turn_failure_message(reason: Option<&str>) -> String {
     .into_owned()
 }
 
-fn request_permission(state: &mut TuiState, card: &PermissionCard) {
-    let was_empty = state.overlay.pending_permissions.is_empty();
-    state.overlay.pending_permissions.push(card.clone());
-    state.overlay.approval_selected = 0;
-    state.overlay.approval_scroll = 0;
-    if was_empty {
-        state.overlay.approval_shown_at = Some(Instant::now());
+fn request_permission(state: &mut TuiState, card: &PermissionCard, live: bool) {
+    let subject = card
+        .origin
+        .iter()
+        .cloned()
+        .chain(std::iter::once(card.summary()))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    state
+        .overlay
+        .decision_subjects
+        .insert(card.decision_id, subject);
+    if live {
+        state.overlay.approvals.add(card.clone());
+        state.bump_transcript();
     }
-    state.bump_transcript();
 }
 
 fn close_permission(state: &mut TuiState, decision_id: Uuid) {
-    state
-        .overlay
-        .pending_permissions
-        .retain(|card| card.decision_id != decision_id);
-    state.overlay.approval_selected = 0;
-    state.overlay.approval_scroll = 0;
-    state.overlay.approval_shown_at =
-        (!state.overlay.pending_permissions.is_empty()).then(Instant::now);
+    state.overlay.approvals.remove(decision_id);
     state.bump_transcript();
+}
+
+fn approval_record(state: &TuiState, decision_id: Uuid, decision: PermissionDecision) -> String {
+    let answer = match decision {
+        PermissionDecision::Approve => t!(approvals::RECORD_ALLOWED_ONCE),
+        PermissionDecision::AlwaysThisSession => t!(approvals::RECORD_ALWAYS_ALLOWED),
+        PermissionDecision::Deny => t!(approvals::RECORD_DENIED),
+        PermissionDecision::Cancel => t!(approvals::RECORD_CANCELLED),
+    };
+    match state.overlay.decision_subjects.get(&decision_id) {
+        Some(subject) => format!("{answer} · {subject}"),
+        None => answer.into_owned(),
+    }
 }
 
 fn request_form(state: &mut TuiState, card: &ElicitationCard, live: bool) {
     state
         .overlay
-        .form_cards
+        .decision_subjects
         .insert(card.decision_id, card.message.clone());
     if live {
         state.overlay.pending_forms.push(card.clone());
@@ -250,7 +269,7 @@ fn form_summary(
 ) -> String {
     let message = state
         .overlay
-        .form_cards
+        .decision_subjects
         .get(&decision_id)
         .cloned()
         .unwrap_or_else(|| t!(app::FORM_FALLBACK).into_owned());

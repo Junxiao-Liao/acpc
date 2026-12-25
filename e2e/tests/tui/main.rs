@@ -5,6 +5,7 @@
     reason = "a panic is how an E2E scenario reports a failed expectation"
 )]
 
+pub mod approvals;
 pub mod bottom_bar;
 pub mod bridge;
 pub mod cli_progress;

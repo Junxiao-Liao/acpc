@@ -88,8 +88,8 @@ async fn a_stricter_mode_entered_by_the_harness_is_enforced() -> anyhow::Result<
     wait_screen(&pty, "mode:Manual", 5).await?;
     send(&pty, "ask me").await?;
     wait_screen(&pty, "Update notes", 8).await?;
-    settle(300).await;
-    pty.write_str("y")?;
+    settle(350).await;
+    pty.write(ENTER)?;
     wait_screen(&pty, "asked and answered", 8).await?;
     send(&pty, "relax").await?;
     wait_screen(&pty, "the harness relaxed again", 8).await?;
@@ -140,8 +140,8 @@ async fn a_looser_mode_entered_by_a_two_tier_lead_is_shown_but_not_adopted() -> 
     wait_screen(&pty, "mode:Bypass", 5).await?;
     send(&pty, "ask me").await?;
     wait_screen(&pty, "Update notes", 8).await?;
-    settle(300).await;
-    pty.write_str("y")?;
+    settle(350).await;
+    pty.write(ENTER)?;
     wait_screen(&pty, "asked and answered", 8).await?;
     close(pty, &world).await
 }

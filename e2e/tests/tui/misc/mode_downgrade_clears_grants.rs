@@ -103,8 +103,9 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     pty.write_str("hello")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update alpha notes", 8).await?;
-    settle(300).await;
-    pty.write_str("a")?;
+    settle(350).await;
+    pty.write(RIGHT)?;
+    pty.write(ENTER)?;
     wait_screen(&pty, "stage done", 8).await?;
     pty.write(SHIFT_TAB)?;
     wait_screen(&pty, "mode:Bypass", 6).await?;
@@ -113,8 +114,8 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     pty.write_str("again")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Update beta notes", 8).await?;
-    settle(300).await;
-    pty.write_str("y")?;
+    settle(350).await;
+    pty.write(ENTER)?;
     wait_screen(&pty, "second stage done", 8).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;

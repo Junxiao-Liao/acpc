@@ -95,8 +95,8 @@ fn approval_scroll_metrics(metrics: &RenderMetrics, fallback: usize) -> (usize, 
 }
 
 pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, delta: isize) {
-    let (max_scroll, _, current) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
-    state.overlay.approval_scroll = if delta < 0 {
+    let (max_scroll, _, current) = approval_scroll_metrics(metrics, state.overlay.approvals.scroll);
+    state.overlay.approvals.scroll = if delta < 0 {
         current.saturating_sub(delta.unsigned_abs())
     } else {
         current.saturating_add(delta as usize).min(max_scroll)
@@ -104,7 +104,7 @@ pub(super) fn scroll_approval_by(state: &mut TuiState, metrics: &RenderMetrics, 
 }
 
 pub(super) fn approval_fits_its_card(state: &TuiState, metrics: &RenderMetrics) -> bool {
-    let (max_scroll, _, _) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
+    let (max_scroll, _, _) = approval_scroll_metrics(metrics, state.overlay.approvals.scroll);
     max_scroll == 0
 }
 
@@ -113,7 +113,7 @@ pub(super) fn scroll_approval_page(
     metrics: &RenderMetrics,
     direction: isize,
 ) {
-    let (_, viewport, _) = approval_scroll_metrics(metrics, state.overlay.approval_scroll);
+    let (_, viewport, _) = approval_scroll_metrics(metrics, state.overlay.approvals.scroll);
     scroll_approval_by(
         state,
         metrics,

@@ -1,5 +1,6 @@
 rust_i18n::i18n!("locales");
 
+mod approval_lines;
 mod bridge;
 mod cli;
 mod export_file;

@@ -32,8 +32,8 @@ pub(super) fn scroll_zone_by(
             let current = metrics
                 .hit_map
                 .scrollbar_for_zone(zone)
-                .map_or(state.overlay.approval_scroll, |scrollbar| scrollbar.offset);
-            state.overlay.approval_scroll = apply(current);
+                .map_or(state.overlay.approvals.scroll, |scrollbar| scrollbar.offset);
+            state.overlay.approvals.scroll = apply(current);
         }
         ScrollZone::Form => {
             if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
@@ -90,7 +90,7 @@ pub(super) fn set_zone_scroll(
             state.viewport.scroll_top = clamped;
             state.viewport.follow_tail = clamped >= max_offset;
         }
-        ScrollZone::Approval => state.overlay.approval_scroll = clamped,
+        ScrollZone::Approval => state.overlay.approvals.scroll = clamped,
         ScrollZone::Form => {
             if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
                 && let crate::tui_app::form_state::FormLayout::Questions(qform) = &mut form.layout

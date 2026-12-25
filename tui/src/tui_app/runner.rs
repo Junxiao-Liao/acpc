@@ -38,6 +38,7 @@ use crate::tui_app::session_bg_results::{
     SessionBgContext, apply_session_bg_result, release_held_prompts,
 };
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
 use crate::tui_app::terminal_guard::{
@@ -197,9 +198,7 @@ impl AppEventLoop {
         state.session.active_turn = None;
         state.session.turn_started_at = None;
         state.session.queued_count = 0;
-        state.overlay.pending_permissions.clear();
-        state.overlay.approval_selected = 0;
-        state.overlay.approval_scroll = 0;
+        state.overlay.approvals = PendingApprovals::default();
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;

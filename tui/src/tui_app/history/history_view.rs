@@ -7,6 +7,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::state::TuiState;
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 
 const DISPLAYED_PAGE_LIMIT: usize = 4;
 
@@ -142,10 +143,7 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.active_turn = None;
     state.session.turn_started_at = None;
     state.session.queued_count = 0;
-    state.overlay.pending_permissions.clear();
-    state.overlay.approval_selected = 0;
-    state.overlay.approval_scroll = 0;
-    state.overlay.approval_shown_at = None;
+    state.overlay.approvals = PendingApprovals::default();
     state.overlay.pending_forms.clear();
     state.scroll_transcript_bottom();
     state.viewport.drag_selection = None;

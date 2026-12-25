@@ -33,6 +33,24 @@ pub(super) fn handle_key_impl(
     if let Some(action) = handle_approval_key(state, key, metrics) {
         return action;
     }
+    state.overlay.approvals.delay_answers();
+    let covered_draft = state
+        .overlay
+        .approvals
+        .focused_over_draft
+        .then(|| state.composer.editor.text().to_owned());
+    let action = handle_main_screen_key(state, key, metrics);
+    if covered_draft.is_some_and(|draft| draft != state.composer.editor.text()) {
+        state.overlay.approvals.focused_over_draft = false;
+    }
+    action
+}
+
+fn handle_main_screen_key(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
     if key.modifiers.contains(KeyModifiers::CONTROL) {
         return handle_control_key(state, key);
     }

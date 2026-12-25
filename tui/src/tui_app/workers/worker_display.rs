@@ -263,7 +263,7 @@ pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
 }
 
 pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
-    state.overlay.pending_permissions.iter().any(|card| {
+    state.overlay.approvals.cards.iter().any(|card| {
         card.origin
             .as_deref()
             .is_some_and(|origin| origin.contains(&node.name) || origin.contains(&node.session_id))

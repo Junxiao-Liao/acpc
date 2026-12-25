@@ -1,23 +1,20 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::elicitation::ElicitationCard;
 use uuid::Uuid;
 
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::tiers_state::TiersScreen;
 
 #[derive(Default)]
 pub(crate) struct OverlayState {
     pub overlay: Option<Overlay>,
-    pub pending_permissions: Vec<PermissionCard>,
-    pub approval_selected: usize,
-    pub approval_scroll: usize,
-    pub approval_shown_at: Option<Instant>,
+    pub approvals: PendingApprovals,
     pub pending_forms: Vec<ElicitationCard>,
-    pub form_cards: HashMap<Uuid, String>,
+    pub decision_subjects: HashMap<Uuid, String>,
     pub form_minimized: bool,
     pub hidden_form: Option<FormState>,
     pub closed_tiers: Option<Box<TiersScreen>>,

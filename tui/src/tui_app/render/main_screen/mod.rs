@@ -4,20 +4,25 @@ use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 
 use acpc_protocol::approvals::PermissionCard;
+use rust_i18n::t;
 
 use self::composer_dock::{
     place_composer_cursor, render_completion_popup, render_composer, render_composer_rule,
 };
 use super::chrome_bars::{render_header, render_status_bar};
 use super::core::render_hairline;
-use crate::tui_app::render_approval::{
-    ApprovalRenderState, approval_height_for, render_approval_card,
-};
+use crate::strings::app;
+use crate::tui_app::render_approval::{ApprovalCard, ApprovalInteraction, ApprovalSubject};
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
 use crate::tui_app::theme::border_color;
-use crate::tui_app::ui_chrome::{HitMap, ScrollZone};
+use crate::tui_app::ui_chrome::ScrollZone;
 use crate::tui_app::worker_display::{active_actor_label, worker_actor_label};
+
+const FIXED_ROWS: u16 = 4;
+const TRANSCRIPT_ROWS: u16 = 4;
+const SMALLEST_CARD_ROWS: u16 = 6;
+const DRAFT_ROWS_UNDER_A_CARD: usize = 3;
 
 pub(super) fn render_main_screen(
     frame: &mut Frame<'_>,
@@ -25,16 +30,31 @@ pub(super) fn render_main_screen(
     state: &TuiState,
     metrics: &mut RenderMetrics,
 ) {
-    let approval_height = state
-        .overlay
-        .pending_permissions
-        .first()
-        .map_or(0, |card| approval_height_for(area.width, card));
+    let approval_waits = state.overlay.approvals.current().is_some();
     let composer_max = (area.height / 3).clamp(1, 6) as usize;
-    let composer_rows = state
-        .composer
-        .editor
-        .visual_height(area.width as usize, composer_max);
+    let composer_rows = state.composer.editor.visual_height(
+        area.width as usize,
+        if approval_waits {
+            composer_max.min(DRAFT_ROWS_UNDER_A_CARD)
+        } else {
+            composer_max
+        },
+    );
+    let interaction = ApprovalInteraction {
+        selected: state.overlay.approvals.selected,
+        has_focus: state.approval_has_focus(),
+        scroll: state.overlay.approvals.scroll,
+        scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),
+    };
+    let approval_card = current_approval_card(state, &interaction, area.width);
+    let free_rows = area.height.saturating_sub(FIXED_ROWS + composer_rows);
+    let approval_height = approval_card.as_ref().map_or(0, |card| {
+        card.height().min(
+            free_rows
+                .saturating_sub(TRANSCRIPT_ROWS)
+                .max(SMALLEST_CARD_ROWS.min(free_rows)),
+        )
+    });
     let [
         header_area,
         header_rule_area,
@@ -46,7 +66,7 @@ pub(super) fn render_main_screen(
     ] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
-        Constraint::Min(4),
+        Constraint::Min(TRANSCRIPT_ROWS.min(free_rows - approval_height)),
         Constraint::Length(approval_height),
         Constraint::Length(1),
         Constraint::Length(composer_rows),
@@ -58,8 +78,8 @@ pub(super) fn render_main_screen(
     render_header(frame, header_area, state, &mut metrics.hit_map);
     render_hairline(frame, header_rule_area, border_color());
     render_body(frame, body_area, state, metrics);
-    if approval_height > 0 {
-        render_first_approval(frame, approval_area, state, &mut metrics.hit_map);
+    if let Some(card) = approval_card {
+        card.render(frame, approval_area, &interaction, &mut metrics.hit_map);
     }
     render_composer_rule(frame, composer_rule_area, state, metrics);
     let rendered_composer = render_composer(frame, composer_area, state, metrics);
@@ -68,7 +88,7 @@ pub(super) fn render_main_screen(
     if state.overlay.overlay.is_none() {
         render_completion_popup(frame, composer_rule_area, state, &mut metrics.hit_map);
         if let Some(rendered) = rendered_composer
-            && (state.overlay.pending_permissions.is_empty() || !state.composer.editor.is_empty())
+            && !interaction.has_focus
             && state.streaming.workers_focus == WorkersFocus::None
         {
             place_composer_cursor(frame, composer_area, &rendered);
@@ -76,29 +96,28 @@ pub(super) fn render_main_screen(
     }
 }
 
-fn render_first_approval(
-    frame: &mut Frame<'_>,
-    area: Rect,
+fn current_approval_card(
     state: &TuiState,
-    hit_map: &mut HitMap,
-) {
-    let Some(card) = state.overlay.pending_permissions.first() else {
-        return;
-    };
-    render_approval_card(
-        frame,
-        area,
+    interaction: &ApprovalInteraction,
+    width: u16,
+) -> Option<ApprovalCard> {
+    let card = state.overlay.approvals.current()?;
+    let subject = ApprovalSubject {
         card,
-        approval_actor_label(card, state).as_deref(),
-        ApprovalRenderState {
-            selected: (state.streaming.workers_focus == WorkersFocus::None)
-                .then_some(state.overlay.approval_selected),
-            in_grace: state.approval_in_grace(),
-            scroll: state.overlay.approval_scroll,
-            scrollbar_dragging: state.viewport.active_scrollbar_drag == Some(ScrollZone::Approval),
-        },
-        hit_map,
-    );
+        origin: &approval_origin(card, state),
+        waiting_cards: state.overlay.approvals.cards.len(),
+        session_cwd: &state.session.local_cwd,
+    };
+    Some(ApprovalCard::new(&subject, interaction, width))
+}
+
+fn approval_origin(card: &PermissionCard, state: &TuiState) -> String {
+    let lead = t!(app::LEAD_LABEL);
+    let origin = card.origin.as_deref().unwrap_or(lead.as_ref());
+    match approval_actor_label(card, state) {
+        Some(actor) => format!("{origin} · {actor}"),
+        None => origin.to_owned(),
+    }
 }
 
 fn approval_actor_label(card: &PermissionCard, state: &TuiState) -> Option<String> {

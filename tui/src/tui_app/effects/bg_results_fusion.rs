@@ -88,7 +88,7 @@ fn show_refused_tiers(state: &mut TuiState, message: String) {
         screen.show_refusal(message.clone());
     }
     let nothing_else_is_open = match state.overlay.overlay.as_ref() {
-        None => state.composer.editor.is_empty() && state.overlay.pending_permissions.is_empty(),
+        None => state.composer.editor.is_empty() && state.overlay.approvals.cards.is_empty(),
         Some(Overlay::Tiers(reopened)) => !reopened.dirty(),
         Some(_) => false,
     };

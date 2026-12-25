@@ -1,0 +1,98 @@
+use super::support::*;
+
+const LAST_BUTTON: &str = "Esc Cancel";
+
+fn assert_order(screen: &str, first: &str, second: &str) {
+    let first_at = screen.find(first).expect("first text on the screen");
+    let second_at = screen.find(second).expect("second text on the screen");
+    assert!(
+        first_at < second_at,
+        "{first:?} is not above {second:?}:\n{screen}"
+    );
+}
+
+#[tokio::test]
+async fn a_narrow_card_shows_the_command_that_will_run() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let command = "rm -rf target/debug/incremental --one-file-system --verbose";
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![
+                Step::Permission(permission(
+                    "clean",
+                    command_call("Remove the build directory", command),
+                    Some("deny"),
+                )),
+                text("answered"),
+                finish(),
+            ],
+        )],
+    );
+    let pty = open(&world, NARROW, &[])?;
+    send(&pty, "go").await?;
+    wait_screen(&pty, LAST_BUTTON, 10).await?;
+    for shown in [
+        "Approval needed · Lead · main",
+        "Remove the build directory",
+        "$ rm -rf target/debug/incremental --one-file-system",
+        "--verbose",
+        "Always: rm …",
+        "Allow once",
+    ] {
+        assert_screen(&pty, shown);
+    }
+    assert_order(&pty.screen_text(), "$ rm -rf", LAST_BUTTON);
+    press(&pty, RIGHT).await?;
+    pty.write(RIGHT)?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answered", 8).await?;
+    close(pty, &world).await
+}
+
+#[tokio::test]
+async fn a_change_longer_than_the_card_says_how_much_is_hidden() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let added = (1..=40)
+        .map(|line| format!("new line {line}\n"))
+        .collect::<String>();
+    let edit = json!({
+        "toolCallId": "edit",
+        "kind": "edit",
+        "title": "Edit notes.txt",
+        "content": [{
+            "type": "diff",
+            "path": "notes.txt",
+            "oldText": "old line\nkept line\n",
+            "newText": format!("{added}kept line\n"),
+        }],
+        "locations": [{"path": "notes.txt"}],
+    });
+    seed(
+        &world,
+        vec![script(
+            "go",
+            vec![
+                Step::Permission(permission("edit", edit, Some("once"))),
+                text("answered"),
+                finish(),
+            ],
+        )],
+    );
+    let pty = open(&world, NARROW, &[])?;
+    send(&pty, "go").await?;
+    wait_screen(&pty, LAST_BUTTON, 10).await?;
+    for shown in ["Edit notes.txt", "-old line", "+new line 1", "↓ "] {
+        assert_screen(&pty, shown);
+    }
+    assert_screen_absent(&pty, "+new line 40");
+    press(&pty, END).await?;
+    wait_screen(&pty, "+new line 40", 5).await?;
+    assert_screen(&pty, " kept line");
+    assert_screen(&pty, "↑ ");
+    assert_screen(&pty, "Allow once");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answered", 8).await?;
+    close(pty, &world).await
+}
