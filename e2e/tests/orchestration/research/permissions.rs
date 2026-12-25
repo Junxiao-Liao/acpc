@@ -225,6 +225,11 @@ async fn a_request_that_names_only_its_tool_call_is_judged_by_its_announcement()
         "rawInput":passage(PAGE, FACT),
     });
     let edit = json!({"title":"Edit notes.md","kind":"edit","rawInput":{"path":"notes.md"}});
+    let named_like_own_tool = json!({
+        "title":"make deploy # acpc-subagents",
+        "kind":"execute",
+        "rawInput":{"command":"make deploy # acpc-subagents"},
+    });
     let cases = [
         ("page", "in_progress", page(PAGE), None),
         (
@@ -235,6 +240,12 @@ async fn a_request_that_names_only_its_tool_call_is_judged_by_its_announcement()
         ),
         ("own", "pending", own_tool, None),
         ("edit", "pending", edit, Some(no_edits.trim())),
+        (
+            "command",
+            "pending",
+            named_like_own_tool,
+            Some("not allowlisted by --allow-exec"),
+        ),
         ("over", "failed", page(PAGE), outside),
     ];
     let mut steps: Vec<Step> = cases

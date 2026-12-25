@@ -150,17 +150,22 @@ pub(super) fn tool_name_strings(tool_call: &Value, params: &Value) -> Vec<String
 }
 
 pub(crate) fn is_delegation_mcp_tool_call(tool_call: &Value, params: &Value) -> bool {
+    calls_own_server(tool_call, params) || title_names_own_server(tool_call)
+}
+
+pub(super) fn title_names_own_server(tool_call: &Value) -> bool {
+    tool_call
+        .get("title")
+        .and_then(Value::as_str)
+        .is_some_and(|title| normalize_server_name(title).contains("acpc-subagents"))
+}
+
+pub(super) fn calls_own_server(tool_call: &Value, params: &Value) -> bool {
     if server_strings(tool_call, params)
         .iter()
         .any(|server| is_builtin_subagent_server(server))
     {
         return true;
-    }
-    if let Some(title) = tool_call.get("title").and_then(Value::as_str) {
-        let normalized = normalize_server_name(title);
-        if normalized.contains("acpc-subagents") {
-            return true;
-        }
     }
     for name in tool_name_strings(tool_call, params) {
         if let Some((server, _tool)) = mcp_prefixed_parts(&name)
