@@ -1,123 +1,129 @@
+import { lazy, type ReactNode, useState } from 'react'
+import { LoadingConversationPage } from '../features/conversation/LoadingConversation'
+import { AppFrame } from '../features/frame/AppFrame'
+import { Page } from '../features/frame/Page'
+import { PageBoundary } from '../features/frame/PageBoundary'
+import { type Route, routeAddress } from '../features/navigation/routes'
+import { usePreload } from '../features/navigation/usePreload'
+import { goTo, useRoute } from '../features/navigation/useRoute'
+import { SearchLauncher } from '../features/search/SearchLauncher'
+import { searchGroups } from '../features/search/searchItems'
+import { SessionsPage } from '../features/sessions/SessionsPage'
+import { LinkButton } from '../interface/actions/LinkButton'
+import { EmptyState } from '../interface/feedback/EmptyState'
 import { STRINGS } from '../strings'
-import { LocalConversation } from './LocalConversation'
-import { LocalNewSession } from './LocalNewSession'
-import { LocalSidebar } from './workspace/LocalSidebar'
-import { LocalWorkspaceSetup } from './workspace/LocalWorkspaceSetup'
-import { LocalWorkspaceTopbar } from './workspace/LocalWorkspaceTopbar'
-import { useLocalWorkspace } from './workspace/useLocalWorkspace'
+import { LocalStart } from './home/LocalStart'
+import { LocalSidebar } from './LocalSidebar'
+import { type LocalWorkspaceState, useLocalWorkspace } from './workspace/useLocalWorkspace'
+
+const loadConversation = () => import('./LocalConversation')
+
+const LocalConversation = lazy(loadConversation)
+const LocalSettings = lazy(() => import('./settings/LocalSettings'))
+
+function OpenSession({ id, workspace }: { id: string; workspace: LocalWorkspaceState }) {
+  const { sessions, activeIds, attention, busy, harnesses } = workspace
+  const session = sessions?.find((item) => item.id === id)
+  const active = activeIds.has(id)
+  if (session === undefined && !active)
+    return sessions === null ? (
+      <Page title="">{null}</Page>
+    ) : (
+      <Page title="">
+        <EmptyState
+          title={STRINGS.sessions.missing}
+          action={
+            <LinkButton href={routeAddress({ page: 'sessions' })}>
+              {STRINGS.sessions.allSessions}
+            </LinkButton>
+          }
+        />
+      </Page>
+    )
+  return (
+    <PageBoundary
+      loading={
+        <LoadingConversationPage title={session?.title ?? STRINGS.works.localWorkspace.untitled} />
+      }
+    >
+      <LocalConversation
+        key={id}
+        id={id}
+        session={session}
+        active={active}
+        busy={busy}
+        harnesses={harnesses ?? []}
+        onResume={() => workspace.resume(id)}
+        onRelease={() => void workspace.release(id)}
+        focusDecisionId={attention.focus?.sessionId === id ? attention.focus.decisionId : null}
+        onDecisionFocusConsumed={attention.clearFocus}
+      />
+    </PageBoundary>
+  )
+}
+
+function RoutedPage({
+  route,
+  workspace,
+}: {
+  route: Route
+  workspace: LocalWorkspaceState
+}): ReactNode {
+  switch (route.page) {
+    case 'session':
+      return <OpenSession id={route.id} workspace={workspace} />
+    case 'sessions':
+      return (
+        <SessionsPage
+          entries={workspace.sessions === null ? null : workspace.entries}
+          starting={false}
+          onStart={() => goTo({ page: 'new' })}
+          onOpen={(entry) => {
+            if (entry.state === 'waiting') void workspace.attention.openAttention(entry.id)
+          }}
+        />
+      )
+    case 'settings':
+      return <LocalSettings section={route.section} workspace={workspace} />
+    default:
+      return <LocalStart workspace={workspace} />
+  }
+}
 
 export function LocalWorkspace() {
-  const workspace = useLocalWorkspace()
-  const {
-    harnesses,
-    settings,
-    sessions,
-    harness,
-    navCollapsed,
-    selectedId,
-    sessionQuery,
-    activeIds,
-    busy,
-    attention,
-  } = workspace
-
-  if (!workspace.apiAvailable) {
-    return <p className="empty-state">{STRINGS.works.localWorkspace.unavailable}</p>
-  }
-
-  const tierBadge =
-    settings?.tier_mode === 'three_tier'
-      ? STRINGS.common.tiers.three
-      : settings?.tier_mode === 'two_tier'
-        ? STRINGS.common.tiers.two
-        : STRINGS.common.tiers.solo
-  const selectedSession = sessions?.find((item) => item.id === selectedId)
-  const openNewChat = () => {
-    attention.clearAttentionFocus()
-    workspace.setSelectedId(null)
-    workspace.setNavCollapsed(true)
-  }
-  const selectSession = (id: string) => {
-    attention.clearAttentionFocus()
-    workspace.setSelectedId(id)
-    workspace.setNavCollapsed(true)
-  }
-
+  const route = useRoute()
+  const workspace = useLocalWorkspace(route)
+  const [searching, setSearching] = useState(false)
+  usePreload(loadConversation)
+  if (workspace.api === undefined)
+    return (
+      <main className="flex h-dvh items-center justify-center">
+        <EmptyState title={STRINGS.works.localWorkspace.unavailable} />
+      </main>
+    )
   return (
-    <div className="workspace">
-      <button
-        type="button"
-        className="nav-toggle"
-        aria-expanded={!navCollapsed}
-        aria-controls="local-sidebar"
-        aria-label={STRINGS.common.labels.conversations}
-        onClick={() => workspace.setNavCollapsed((current) => !current)}
-      >
-        <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true" focusable="false">
-          <path
-            d="M4 6h14M4 11h14M4 16h14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
+    <>
+      <AppFrame
+        address={routeAddress(route)}
+        sidebar={(layout) => (
+          <LocalSidebar
+            layout={layout}
+            route={route}
+            workspace={workspace}
+            onSearch={() => setSearching(true)}
           />
-        </svg>
-      </button>
-      <LocalWorkspaceTopbar workspace={workspace} tierBadge={tierBadge} />
-      <LocalWorkspaceSetup workspace={workspace} tierBadge={tierBadge} />
-      <div className="workspace-body">
-        <LocalSidebar
-          collapsed={navCollapsed}
-          harnesses={harnesses}
-          harness={harness}
-          setHarness={workspace.setHarness}
-          busy={busy}
-          attentionCount={attention.attentionCount}
-          openAttentionList={attention.openAttentionList}
-          refresh={workspace.refresh}
-          openNewChat={openNewChat}
-          sessionQuery={sessionQuery}
-          setSessionQuery={workspace.setSessionQuery}
-          sessions={sessions}
-          activeIds={activeIds}
-          selectedId={selectedId}
-          selectSession={selectSession}
-        />
-        <main className="workspace-main">
-          {selectedId === null ? (
-            (harnesses?.length ?? 0) > 0 ? (
-              <LocalNewSession
-                key={harness}
-                harness={harness}
-                busy={busy}
-                onStarted={workspace.markSessionActive}
-                onRefresh={workspace.refresh}
-                onNotice={workspace.setNotice}
-              />
-            ) : (
-              <p className="empty-state">{STRINGS.works.localWorkspace.emptyHarnesses}</p>
-            )
-          ) : (
-            <LocalConversation
-              key={selectedId}
-              id={selectedId}
-              title={selectedSession?.title}
-              harnessSlug={selectedSession?.harness}
-              active={activeIds.has(selectedId)}
-              busy={busy}
-              harnesses={harnesses ?? []}
-              onResume={() => workspace.resume(selectedId)}
-              onRelease={() => void workspace.release(selectedId)}
-              focusDecisionId={
-                attention.attentionFocus?.sessionId === selectedId
-                  ? attention.attentionFocus.decisionId
-                  : null
-              }
-              onDecisionFocusConsumed={attention.clearAttentionFocus}
-            />
-          )}
-        </main>
-      </div>
-    </div>
+        )}
+      >
+        <PageBoundary key={route.page}>
+          <RoutedPage route={route} workspace={workspace} />
+        </PageBoundary>
+      </AppFrame>
+      <SearchLauncher
+        open={searching}
+        onOpenChange={setSearching}
+        label={STRINGS.sessions.search}
+        groups={() => searchGroups(workspace.entries, [], STRINGS.frame.newSession)}
+      />
+    </>
   )
 }

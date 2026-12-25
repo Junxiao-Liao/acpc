@@ -127,6 +127,17 @@ export function createChat(
   })
 }
 
+export function deleteChat(id: string, signal?: AbortSignal): Promise<void> {
+  return request<void>(`/api/cloud/chats/${encodeURIComponent(id)}`, { method: 'DELETE', signal })
+}
+
+export function deleteProject(id: string, signal?: AbortSignal): Promise<void> {
+  return request<void>(`/api/cloud/projects/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    signal,
+  })
+}
+
 export function createSecret(signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
   return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', {
     method: 'POST',

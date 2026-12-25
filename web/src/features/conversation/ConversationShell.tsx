@@ -1,79 +1,63 @@
-import type { ReactNode, RefObject } from 'react'
+import type { ReactNode } from 'react'
 
 import type { Artifact } from '../../hosted/artifacts/artifacts'
+import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
-import { ReadingPane } from './ReadingPane'
-import { Transcript } from './Transcript'
-import type { TimelineRow } from './timeline'
+import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
+import { LoadingConversation } from './LoadingConversation'
+import { Transcript } from './transcript/Transcript'
+import type { TimelineRow } from './transcript/timeline'
 import type { SessionEvent } from './types'
 import type { WorkerNode } from './workers'
 
-type ConversationShellProps = {
-  title: string
-  label: string
-  attention?: ReactNode
-  actions?: ReactNode
-  scrollRef: RefObject<HTMLDivElement | null>
-  onScroll: () => void
-  inspector?: ReactNode
-  footer?: ReactNode
-  history?: ReactNode
+type ConversationShellProps = Omit<ConversationFrameProps, 'children' | 'label'> & {
+  loading: boolean
+  older?: { loading: boolean; load: () => void }
+  historyStart?: string
   events: SessionEvent[]
   rows?: readonly TimelineRow[]
   workers: readonly WorkerNode[]
   onOpenWorker: (workerId: string) => void
   onPreview: (artifact: Artifact) => void
   afterTranscript?: ReactNode
-  showJump: boolean
-  atLatest: boolean
-  onJump: () => void
 }
 
 export function ConversationShell({
-  title,
-  label,
-  attention,
-  actions,
-  scrollRef,
-  onScroll,
-  inspector,
-  footer,
-  history,
+  loading,
+  older,
+  historyStart,
   events,
   rows,
   workers,
   onOpenWorker,
   onPreview,
   afterTranscript,
-  showJump,
-  atLatest,
-  onJump,
+  ...frame
 }: ConversationShellProps) {
   return (
-    <ReadingPane
-      title={title}
-      label={label}
-      attention={attention}
-      actions={actions}
-      scrollRef={scrollRef}
-      onScroll={onScroll}
-      inspector={inspector}
-      footer={footer}
-    >
-      {history}
-      <Transcript
-        events={events}
-        rows={rows}
-        workers={workers}
-        onOpenWorker={onOpenWorker}
-        onPreview={onPreview}
-      />
-      {afterTranscript}
-      {(showJump || !atLatest) && (
-        <button type="button" className="jump-latest" onClick={onJump}>
-          {atLatest ? STRINGS.chat.history.jumpToLatest : STRINGS.chat.history.returnToLatest}
-        </button>
+    <ConversationFrame {...frame} label={STRINGS.chat.conversation.conversation}>
+      {older !== undefined && (
+        <div className="flex justify-center pb-4">
+          <Button variant="ghost" size="small" working={older.loading} onClick={older.load}>
+            {STRINGS.chat.history.loadOlder}
+          </Button>
+        </div>
       )}
-    </ReadingPane>
+      {historyStart !== undefined && (
+        <p className="pb-4 text-center text-note text-text-tertiary">{historyStart}</p>
+      )}
+      {loading ? (
+        <LoadingConversation />
+      ) : (
+        <Transcript
+          events={events}
+          rows={rows}
+          workers={workers}
+          onOpenWorker={onOpenWorker}
+          onPreview={onPreview}
+        />
+      )}
+      {afterTranscript}
+    </ConversationFrame>
   )
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import type { TimelineRow } from '../../features/conversation/timeline'
+import type { TimelineRow } from '../../features/conversation/transcript/timeline'
 import {
   createTimeline,
   liveControlEvents,
   projectionEvents,
-} from '../../features/conversation/timeline'
+} from '../../features/conversation/transcript/timeline'
 import type { SessionEvent } from '../api'
 import { openLocalEventStream } from './localEventStream'
 

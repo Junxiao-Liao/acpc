@@ -1,4 +1,4 @@
-import { createMarkdownIt } from '../../features/conversation/markdownConfig'
+import { createMarkdownIt } from '../../features/conversation/transcript/markdownConfig'
 
 const markdown = createMarkdownIt({ allowLinks: false })
 

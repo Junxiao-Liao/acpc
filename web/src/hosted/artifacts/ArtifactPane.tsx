@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { useSheetDismiss } from '../../features/useSheetDismiss'
+import { useEffect, useState } from 'react'
+import { SidePanel } from '../../features/frame/SidePanel'
+import { CopyButton } from '../../interface/actions/CopyButton'
 import { STRINGS } from '../../strings'
 import { artifactDocument } from './artifactDocument'
 import type { Artifact } from './artifacts'
 
 export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClose: () => void }) {
-  const closeRef = useRef<HTMLButtonElement>(null)
-  useSheetDismiss(onClose, closeRef)
   const [document_, setDocument] = useState('')
   useEffect(() => {
     let cancelled = false
@@ -22,20 +21,25 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
     }
   }, [artifact])
   return (
-    <section className="artifact-pane" aria-label={STRINGS.chat.artifacts.previewTitle}>
-      <header className="artifact-header">
-        <h3>{artifact.label}</h3>
-        <button ref={closeRef} type="button" className="quiet-button" onClick={onClose}>
-          {STRINGS.chat.artifacts.closePreview}
-        </button>
-      </header>
+    <SidePanel
+      label={STRINGS.chat.artifacts.previewTitle}
+      title={artifact.label}
+      actions={<CopyButton text={artifact.body} />}
+      onClose={onClose}
+    >
       {artifact.kind === 'text' ? (
-        <pre className="artifact-source">
+        <pre className="p-4 font-mono text-meta whitespace-pre-wrap wrap-anywhere">
           <code>{artifact.body}</code>
         </pre>
       ) : (
-        <iframe title={artifact.label} sandbox="" referrerPolicy="no-referrer" srcDoc={document_} />
+        <iframe
+          title={artifact.label}
+          sandbox=""
+          referrerPolicy="no-referrer"
+          srcDoc={document_}
+          className="size-full bg-white"
+        />
       )}
-    </section>
+    </SidePanel>
   )
 }

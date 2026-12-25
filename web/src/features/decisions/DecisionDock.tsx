@@ -1,16 +1,20 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 
+import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
 
 export type DecisionDockItem = {
   id: string
   title: string
-  origin: string
-  scope?: string
-  details?: string
+  origin?: string
   body: ReactNode
 }
+
+const CARD =
+  'mb-3 max-h-[55dvh] overflow-y-auto rounded-card border border-border-strong bg-surface p-4 shadow-composer'
+
+const REVIEW_GUARD_MS = 350
 
 export function DecisionDock({
   items,
@@ -57,7 +61,7 @@ export function DecisionDock({
   useEffect(() => {
     if (activeId !== null && reviewedId.current !== activeId) {
       reviewedId.current = activeId
-      reviewGuardUntil.current = Date.now() + 350
+      reviewGuardUntil.current = Date.now() + REVIEW_GUARD_MS
     }
   }, [activeId])
 
@@ -78,17 +82,12 @@ export function DecisionDock({
 
   if (focusMissing && !showOthers) {
     return (
-      <section className="decision-dock" aria-label={STRINGS.chat.decisions.pendingDecisions}>
-        <h2 className="decision-title">{STRINGS.chat.decisions.noLongerPending}</h2>
-        <p className="decision-details">{STRINGS.chat.decisions.mayHaveResolved}</p>
+      <section className={CARD} aria-label={STRINGS.chat.decisions.pendingDecisions}>
+        <h2 className="font-medium">{STRINGS.chat.decisions.noLongerPending}</h2>
         {items.length > 0 && (
-          <button
-            type="button"
-            className="quiet-button"
-            onClick={() => setShowOthersFor(focusDecisionId)}
-          >
+          <Button size="small" className="mt-3" onClick={() => setShowOthersFor(focusDecisionId)}>
             {STRINGS.chat.decisions.showOtherPending}
-          </button>
+          </Button>
         )}
       </section>
     )
@@ -102,32 +101,34 @@ export function DecisionDock({
   const current = items[currentIndex]
   return (
     <section
-      className="decision-dock"
+      className={CARD}
       aria-label={STRINGS.chat.decisions.pendingDecisions}
       onKeyDownCapture={guardKeys}
     >
-      <header className="decision-dock-header">
-        <div>
-          <strong>{STRINGS.chat.decisions.needsReview(currentIndex + 1, items.length)}</strong>
-          <span className="decision-origin">
-            {current.origin}
-            {current.scope !== undefined ? STRINGS.chat.decisions.scope(current.scope) : ''}
-          </span>
+      <header className="mb-3 flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 ref={titleRef} tabIndex={-1} className="font-medium outline-none wrap-anywhere">
+            {current.title}
+          </h2>
+          {current.origin !== undefined && (
+            <p className="text-meta text-text-tertiary">{current.origin}</p>
+          )}
         </div>
         {items.length > 1 && (
-          <button
-            type="button"
-            className="quiet-button"
-            onClick={() => setSelectedId(items[(currentIndex + 1) % items.length].id)}
-          >
-            {STRINGS.chat.decisions.next}
-          </button>
+          <div className="-my-1 flex shrink-0 items-center gap-1 text-meta text-text-tertiary">
+            <span className="tabular-nums">
+              {STRINGS.chat.decisions.position(currentIndex + 1, items.length)}
+            </span>
+            <Button
+              variant="ghost"
+              size="small"
+              onClick={() => setSelectedId(items[(currentIndex + 1) % items.length].id)}
+            >
+              {STRINGS.chat.decisions.next}
+            </Button>
+          </div>
         )}
       </header>
-      <h2 ref={titleRef} tabIndex={-1} className="decision-title">
-        {current.title}
-      </h2>
-      {current.details !== undefined && <p className="decision-details">{current.details}</p>}
       {current.body}
     </section>
   )

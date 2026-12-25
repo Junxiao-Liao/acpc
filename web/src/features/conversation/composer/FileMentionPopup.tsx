@@ -1,4 +1,7 @@
+import { classNames } from '../../../interface/classNames'
+import { POPUP_LABEL } from '../../../interface/overlays/popupStyles'
 import { STRINGS } from '../../../strings'
+import { CompletionList, CompletionOption } from './CompletionList'
 import type { ComposerFileMatch } from './Composer'
 
 type FileMentionPopupProps = {
@@ -18,45 +21,32 @@ export function FileMentionPopup({
   setSelected,
   acceptFile,
 }: FileMentionPopupProps) {
-  const selectedFile = matches[Math.min(selected, matches.length - 1)]
-
   return (
-    <div
-      className="composer-completion"
-      role="listbox"
-      id={listId}
-      aria-label={STRINGS.chat.composer.filesLabel}
-    >
-      {loading && matches.length === 0 && (
-        <div className="completion-status">{STRINGS.chat.composer.loadingFiles}</div>
+    <CompletionList listId={listId} label={STRINGS.chat.composer.filesLabel}>
+      {matches.length === 0 && (
+        <p className={classNames(POPUP_LABEL, 'py-2')}>
+          {loading ? STRINGS.chat.composer.loadingFiles : STRINGS.chat.composer.noFiles}
+        </p>
       )}
-      {!loading && matches.length === 0 && (
-        <div className="completion-status">{STRINGS.chat.composer.noFiles}</div>
-      )}
-      {matches.map((item, index) => (
-        <button
-          type="button"
-          key={item.path}
-          id={`${listId}-${index}`}
-          role="option"
-          aria-selected={selected === index}
-          data-highlighted={selected === index}
-          className={
-            item.deprioritized === true
-              ? 'completion-row completion-file completion-deprioritized'
-              : 'completion-row completion-file'
-          }
-          onMouseEnter={() => setSelected(index)}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => acceptFile(item.path)}
-        >
-          <span className="completion-path">{item.path}</span>
-        </button>
-      ))}
-      <div className="completion-footer">
-        {selectedFile !== undefined && <div className="completion-detail">{selectedFile.path}</div>}
-        <div className="popover-hint">{STRINGS.chat.composer.fileHint}</div>
-      </div>
-    </div>
+      {matches.map((item, index) => {
+        const nameStart = item.path.lastIndexOf('/') + 1
+        return (
+          <CompletionOption
+            key={item.path}
+            id={`${listId}-${index}`}
+            selected={selected === index}
+            onPoint={() => setSelected(index)}
+            onChoose={() => acceptFile(item.path)}
+          >
+            <span className="min-w-0 wrap-anywhere">
+              <span className="text-text-tertiary">{item.path.slice(0, nameStart)}</span>
+              <span className={item.deprioritized === true ? 'text-text-secondary' : 'font-medium'}>
+                {item.path.slice(nameStart)}
+              </span>
+            </span>
+          </CompletionOption>
+        )
+      })}
+    </CompletionList>
   )
 }

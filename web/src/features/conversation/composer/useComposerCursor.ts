@@ -14,7 +14,7 @@ export function useComposerCursor(draft: string, setDraft: (value: string) => vo
       return
     }
     area.style.height = '0px'
-    area.style.height = `${Math.min(area.scrollHeight, 180)}px`
+    area.style.height = `${Math.min(area.scrollHeight, window.innerHeight * 0.4)}px`
   }, [draft])
 
   useEffect(() => {

@@ -2,6 +2,9 @@ export function pluralize(count: number, singular: string, plural = `${singular}
   return count === 1 ? singular : plural
 }
 
+const compactNumber = (value: number): string =>
+  new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
+
 export function joinParts(
   parts: readonly (string | null | undefined | false)[],
   separator = ' · ',
@@ -52,7 +55,6 @@ export const COMMON_STRINGS = {
     three: '3-tier',
   },
   workers: {
-    treeBranch: '↳',
     defaultCostCurrency: 'USD',
     elapsedLabel: (seconds: number) =>
       seconds < 60
@@ -61,12 +63,12 @@ export const COMMON_STRINGS = {
           ? `${Math.floor(seconds / 60)}m`
           : `${Math.floor(seconds / 3600)}h`,
     contextUsageLabel: (used: number, size?: number) =>
-      size === undefined ? `ctx ${used}` : `ctx ${used}/${size}`,
+      size === undefined ? compactNumber(used) : `${compactNumber(used)} of ${compactNumber(size)}`,
     costUsageLabel: (partial: boolean, amount: string, currency: string) =>
       `${partial ? '~' : ''}${amount} ${currency}`,
   },
   separators: {
-    middleDot: ' · ',
-    middleDotSuffix: (value: string) => ` · ${value}`,
+    slash: ' / ',
+    colon: ': ',
   },
 } as const

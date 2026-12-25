@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import type { TimelineRow } from '../../../features/conversation/timeline'
+import type { TimelineRow } from '../../../features/conversation/transcript/timeline'
 import type { PermissionDecision } from '../../auth/permissions'
 import { useHosted } from '../../auth/store'
 import type {
@@ -23,7 +23,6 @@ export type ConversationView = {
   notice: string | null
   closed: boolean
   sending: boolean
-  closing: boolean
   preview: AttemptPreview | null
   earlierHistoryUnavailable: boolean
   canLoadOlder: boolean
@@ -32,7 +31,6 @@ export type ConversationView = {
   loadOlder: () => void
   returnToLatest: () => void
   send: (text: string) => Promise<boolean>
-  closeChat: () => Promise<void>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
   switchHarness: (harness: string) => Promise<boolean>
@@ -62,7 +60,6 @@ export function useConversation(
   })
   const {
     send,
-    closeChat,
     decidePermission,
     stopTurn,
     switchHarness,
@@ -75,7 +72,6 @@ export function useConversation(
     kind,
     id,
     closed: state.closed,
-    closing: state.closing,
     previewStatus: state.preview?.status ?? null,
     lifetimeRef: state.lifetimeRef,
     readyRef: state.readyRef,
@@ -87,7 +83,6 @@ export function useConversation(
     timeline: state.timeline,
     setIdentity,
     setSending: state.setSending,
-    setClosing: state.setClosing,
     setNotice: state.setNotice,
     setPreview: state.setPreview,
     onClosed,
@@ -107,7 +102,6 @@ export function useConversation(
     notice: state.notice,
     closed: state.closed,
     sending: state.sending,
-    closing: state.closing,
     preview: state.preview,
     earlierHistoryUnavailable: state.earlierHistoryUnavailable,
     canLoadOlder: state.canLoadOlder,
@@ -116,7 +110,6 @@ export function useConversation(
     loadOlder,
     returnToLatest,
     send,
-    closeChat,
     decidePermission,
     stopTurn,
     switchHarness,

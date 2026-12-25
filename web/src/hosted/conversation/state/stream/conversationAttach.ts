@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { createTimeline } from '../../../../features/conversation/timeline'
+import type { createTimeline } from '../../../../features/conversation/transcript/timeline'
 import { STRINGS } from '../../../../strings'
 import { fetchCloudHistory, fetchEvents, HostedError } from '../../../catalog/api'
 import { validHistoryPage } from '../../../projection/conversationValidation'

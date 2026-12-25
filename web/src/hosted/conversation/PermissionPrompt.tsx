@@ -1,4 +1,6 @@
 import { useRef, useState } from 'react'
+
+import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
 import type { PermissionCard, PermissionDecision } from '../auth/permissions'
 
@@ -21,42 +23,25 @@ export function PermissionPrompt({
     }
   }
   return (
-    <article className="permission-prompt">
-      <div className="permission-options">
-        {card.canApprove && (
-          <button type="button" disabled={busy} onClick={() => void select('approve')}>
-            {STRINGS.chat.permission.approveOnce}
-          </button>
-        )}
-        {card.canDeny && (
-          <button
-            type="button"
-            className="quiet-button"
-            disabled={busy}
-            onClick={() => void select('deny')}
-          >
-            {STRINGS.chat.permission.deny}
-          </button>
-        )}
-        {card.canAlways && (
-          <button
-            type="button"
-            className="quiet-button"
-            disabled={busy}
-            onClick={() => void select('always_this_session')}
-          >
-            {STRINGS.chat.permission.alwaysThisSession}
-          </button>
-        )}
-        <button
-          type="button"
-          className="quiet-button"
-          disabled={busy}
-          onClick={() => void select('cancel')}
-        >
-          {STRINGS.chat.permission.cancelRequest}
-        </button>
-      </div>
-    </article>
+    <div className="flex flex-wrap gap-2 max-md:flex-col">
+      {card.canApprove && (
+        <Button variant="primary" disabled={busy} onClick={() => void select('approve')}>
+          {STRINGS.chat.permission.approveOnce}
+        </Button>
+      )}
+      {card.canAlways && (
+        <Button disabled={busy} onClick={() => void select('always_this_session')}>
+          {STRINGS.chat.permission.alwaysThisSession}
+        </Button>
+      )}
+      {card.canDeny && (
+        <Button disabled={busy} onClick={() => void select('deny')}>
+          {STRINGS.chat.permission.deny}
+        </Button>
+      )}
+      <Button variant="ghost" disabled={busy} onClick={() => void select('cancel')}>
+        {STRINGS.chat.permission.cancelRequest}
+      </Button>
+    </div>
   )
 }

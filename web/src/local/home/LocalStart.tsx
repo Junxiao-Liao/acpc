@@ -1,0 +1,113 @@
+import { Bot } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+import { ConversationFrame } from '../../features/conversation/ConversationFrame'
+import { Composer } from '../../features/conversation/composer/Composer'
+import { Page } from '../../features/frame/Page'
+import { Greeting } from '../../features/home/Greeting'
+import { Suggestions } from '../../features/home/Suggestions'
+import { ModelMenu } from '../../features/models/ModelMenu'
+import type { ModelChoice } from '../../features/models/modelChoices'
+import { routeAddress } from '../../features/navigation/routes'
+import { Button } from '../../interface/actions/Button'
+import { LinkButton } from '../../interface/actions/LinkButton'
+import { EmptyState } from '../../interface/feedback/EmptyState'
+import { STRINGS } from '../../strings'
+import type { LocalWorkspaceState } from '../workspace/useLocalWorkspace'
+import { FolderMenu, folderName } from './FolderMenu'
+import { harnessGroups, usualTarget } from './startTargets'
+import { useLocalStart } from './useLocalStart'
+
+function StartProblem({ workspace }: { workspace: LocalWorkspaceState }) {
+  return (
+    <Page title={STRINGS.frame.newSession}>
+      {workspace.failed ? (
+        <EmptyState
+          title={STRINGS.works.localWorkspace.unreachable}
+          action={
+            <Button variant="primary" onClick={() => void workspace.refresh()}>
+              {STRINGS.common.actions.retry}
+            </Button>
+          }
+        />
+      ) : (
+        <EmptyState
+          icon={Bot}
+          title={STRINGS.home.noHarness}
+          text={STRINGS.home.noHarnessText}
+          action={
+            <LinkButton
+              variant="primary"
+              href={routeAddress({ page: 'settings', section: 'harnesses' })}
+            >
+              {STRINGS.home.addHarness}
+            </LinkButton>
+          }
+        />
+      )}
+    </Page>
+  )
+}
+
+export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
+  const { api, harnesses, settings, folder, report } = workspace
+  const [chosen, setChosen] = useState<ModelChoice | null>(null)
+  const groups = useMemo(() => harnessGroups(harnesses), [harnesses])
+  const known = harnesses?.some(({ id }) => id === chosen?.harness) === true
+  const target = known ? chosen : usualTarget(harnesses ?? [], settings)
+  const start = useLocalStart({ api, target, onStarted: workspace.started, report })
+  if (harnesses === null ? workspace.failed : harnesses.length === 0)
+    return <StartProblem workspace={workspace} />
+  const openOther = api?.openOtherFolder
+  return (
+    <ConversationFrame
+      label={STRINGS.frame.newSession}
+      title={STRINGS.frame.newSession}
+      intro={
+        <Greeting
+          title={
+            folder === null
+              ? STRINGS.home.greeting
+              : STRINGS.home.greetingInFolder(folderName(folder))
+          }
+        />
+      }
+      below={
+        start.draft === '' && (
+          <Suggestions suggestions={STRINGS.home.folderSuggestions} onChoose={start.setDraft} />
+        )
+      }
+      footer={
+        <Composer
+          draft={start.draft}
+          setDraft={start.setDraft}
+          onSend={start.send}
+          sending={start.sending}
+          disabled={harnesses === null}
+          focusOnOpen
+          placeholder={STRINGS.home.placeholder}
+          note={start.notice === '' ? undefined : start.notice}
+          tools={
+            folder !== null && (
+              <FolderMenu
+                folder={folder}
+                onOpenOther={openOther === undefined ? undefined : () => void openOther()}
+              />
+            )
+          }
+          control={
+            <ModelMenu
+              source={{ kind: 'known', groups }}
+              current={{ harness: target?.harness, model: target?.id, name: target?.name }}
+              disabled={harnesses === null || start.sending}
+              onChoose={async (choice) => {
+                setChosen(choice)
+                return true
+              }}
+            />
+          }
+        />
+      }
+    />
+  )
+}

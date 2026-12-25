@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { TimelineRow } from '../../../features/conversation/timeline'
-import { createTimeline } from '../../../features/conversation/timeline'
+import type { TimelineRow } from '../../../features/conversation/transcript/timeline'
+import { createTimeline } from '../../../features/conversation/transcript/timeline'
 import type { AttemptPreview, SessionControls, SessionEvent } from '../../types'
 
 export function useConversationState(id: string) {
@@ -12,7 +12,6 @@ export function useConversationState(id: string) {
   const [notice, setNotice] = useState<string | null>(null)
   const [closed, setClosed] = useState(false)
   const [sending, setSending] = useState(false)
-  const [closing, setClosing] = useState(false)
   const [preview, setPreview] = useState<AttemptPreview | null>(null)
   const [secretControls, setSecretControls] = useState<SessionControls | null>(null)
   const [earlierHistoryUnavailable, setEarlierHistoryUnavailable] = useState(false)
@@ -64,7 +63,6 @@ export function useConversationState(id: string) {
       setNotice,
       setClosed,
       setSending,
-      setClosing,
       setPreview,
       setSecretControls,
       setEarlierHistoryUnavailable,
@@ -84,7 +82,6 @@ export function useConversationState(id: string) {
     notice,
     closed,
     sending,
-    closing,
     preview,
     secretControls,
     earlierHistoryUnavailable,
@@ -114,7 +111,6 @@ export function useConversationState(id: string) {
     setNotice,
     setClosed,
     setSending,
-    setClosing,
     setPreview,
     setSecretControls,
     setEarlierHistoryUnavailable,

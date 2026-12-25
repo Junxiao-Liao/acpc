@@ -8,7 +8,6 @@ export function useConversationActions(context: ConversationActionContext) {
 
   return {
     send: turns.send,
-    closeChat: turns.closeChat,
     decidePermission: decisions.decidePermission,
     stopTurn: turns.stopTurn,
     switchHarness: turns.switchHarness,

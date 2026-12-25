@@ -1,4 +1,4 @@
-import { projectionEvents } from '../../../../features/conversation/timeline'
+import { projectionEvents } from '../../../../features/conversation/transcript/timeline'
 import type { ConversationState } from '../useConversationState'
 
 type StreamPublisherOptions = {

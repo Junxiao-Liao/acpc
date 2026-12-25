@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { WorkerRowText } from '../../features/conversation/WorkerRowText'
+import { WorkerRowText } from '../../features/conversation/transcript/WorkerRowText'
 import type { WorkerNode } from '../../features/conversation/workers'
 import {
   workerActive,

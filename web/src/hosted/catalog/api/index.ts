@@ -6,6 +6,8 @@ export {
   createHostedWork,
   createProject,
   createSecret,
+  deleteChat,
+  deleteProject,
   deleteProjectFile,
   fetchChatTargets,
   fetchCloudHistory,

@@ -1,151 +1,183 @@
+import { GhostIcon } from 'lucide-react'
+import { useState } from 'react'
+
+import { ConversationActions } from '../../features/conversation/ConversationActions'
 import { ConversationShell } from '../../features/conversation/ConversationShell'
-import { DetailsInspector } from '../../features/conversation/DetailsInspector'
-import { Markdown } from '../../features/conversation/Markdown'
-import { WorkerInspectorSheet } from '../../features/conversation/WorkerInspectorSheet'
+import { FolderDetail } from '../../features/conversation/FolderDetail'
+import { jumpControl, olderControl } from '../../features/conversation/historyControls'
+import { ConversationPanel } from '../../features/conversation/panel/ConversationPanel'
+import type { Fact } from '../../features/conversation/panel/Facts'
+import { TurnStatus } from '../../features/conversation/transcript/TurnStatus'
+import { useReportedActivity } from '../../features/frame/useReportedActivity'
+import { Greeting } from '../../features/home/Greeting'
+import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
-import { ArtifactPane } from '../artifacts/ArtifactPane'
+import { CloudModelMenu } from '../controls/CloudModelMenu'
+import { nothingAsked } from '../projection/turnProjection'
 import type { Conversation as Selection } from '../types'
-import { ConversationActions, ConversationAttention } from './ConversationChrome'
 import { ConversationFooter } from './ConversationFooter'
-import { ConversationModelControl } from './ConversationModelControl'
+import { ConversationMenu, LeaveDialog } from './ConversationMenu'
+import { ReplyPreview } from './ReplyPreview'
+import { SessionControlMenus } from './SessionControlMenus'
+import { SwitchHarnessDialog } from './SwitchHarnessDialog'
 import { useHostedConversationView } from './useHostedConversationView'
 
-function destinationLabel(selection: Selection): string {
-  if (selection.kind === 'cloud') return STRINGS.chat.conversation.savedOnHost
-  if (selection.kind === 'secret') return STRINGS.chat.conversation.secretMemoryOnly
-  return selection.origin === 'local'
-    ? STRINGS.chat.conversation.localOnThisDevice
-    : STRINGS.chat.conversation.liveWork
+const SETTLED_PREVIEWS = new Set(['idle', 'saved', 'failed', 'unknown'])
+
+const shownEnd = (time: number) =>
+  STRINGS.chat.conversation.ends(
+    new Date(time).toLocaleTimeString(STRINGS.common.locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+  )
+
+function conversationFacts(selection: Selection, harness: string | undefined): Fact[] {
+  return [
+    { label: STRINGS.chat.details.harness, value: harness ?? selection.harness },
+    { label: STRINGS.chat.details.folder, value: selection.cwd, code: true },
+  ]
 }
 
-function conversationInspector(
-  hosted: ReturnType<typeof useHostedConversationView>,
-  closed: boolean,
-) {
-  if (closed) return undefined
-  if (hosted.preview !== null)
-    return <ArtifactPane artifact={hosted.preview} onClose={() => hosted.setPreview(null)} />
-  if (hosted.showDetails)
+function HeaderDetail({
+  selection,
+  expiresAt,
+}: {
+  selection: Selection
+  expiresAt: number | null
+}) {
+  if (selection.kind === 'secret')
     return (
-      <DetailsInspector
-        events={hosted.view.liveEvents}
-        workers={hosted.workers}
-        onClose={() => hosted.setShowDetails(false)}
-      />
+      <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
+        <Icon icon={GhostIcon} />
+        {expiresAt !== null && shownEnd(expiresAt)}
+      </span>
     )
-  return undefined
+  return <FolderDetail folder={selection.cwd} />
 }
 
-function provisionalPreview(
-  preview: ReturnType<typeof useHostedConversationView>['view']['preview'],
-) {
-  if (preview === null || preview.status === 'idle' || preview.status === 'saved') return undefined
-  return (
-    <section
-      className="provisional-preview"
-      aria-label={STRINGS.chat.conversation.unsavedReplyPreview}
-    >
-      <div className="row-meta">
-        {STRINGS.chat.conversation.unsavedPrefix}{' '}
-        {STRINGS.chat.conversation.attemptStatus(preview.status)}
-      </div>
-      {typeof preview.text === 'string' && preview.text !== '' && (
-        <Markdown source={preview.text} />
-      )}
-    </section>
+function StartGreeting({ temporary }: { temporary: boolean }) {
+  return temporary ? (
+    <Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.home.temporaryNote} />
+  ) : (
+    <Greeting title={STRINGS.home.greeting} />
   )
 }
 
-export function Conversation({
+function isWorking({
+  view,
+  interactive,
+  activeTurn,
+}: ReturnType<typeof useHostedConversationView>) {
+  if (interactive) return activeTurn
+  return view.sending || (view.preview !== null && !SETTLED_PREVIEWS.has(view.preview.status))
+}
+
+export default function Conversation({
   selection,
   onClosed,
-  attentionCount = 0,
+  onLeave,
   focusDecisionId = null,
   onDecisionFocusConsumed,
 }: {
   selection: Selection
   onClosed: (id: string) => void
-  attentionCount?: number
+  onLeave: (selection: Selection) => Promise<void>
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void
 }) {
   const hosted = useHostedConversationView(selection, onClosed)
-  const view = hosted.view
-  const modelControl =
-    hosted.canControlSession && !view.closed ? (
-      <ConversationModelControl hosted={hosted} view={view} />
-    ) : undefined
-  const attention = (
-    <ConversationAttention
-      selection={selection}
-      hosted={hosted}
-      view={view}
-      attentionCount={attentionCount}
-    />
-  )
-  const actions = <ConversationActions selection={selection} hosted={hosted} view={view} />
-  const footer = (
-    <ConversationFooter
-      selection={selection}
-      hosted={hosted}
-      view={view}
-      modelControl={modelControl}
-      focusDecisionId={focusDecisionId}
-      onDecisionFocusConsumed={onDecisionFocusConsumed}
-    />
-  )
+  const { view, panel, turns } = hosted
+  const [asking, setAsking] = useState<'leave' | 'switch' | null>(null)
+  const working = isWorking(hosted)
+  useReportedActivity(selection.id, working)
+
+  const starting =
+    selection.kind !== 'cloud' &&
+    view.ready &&
+    view.rows.length === 0 &&
+    !view.canLoadOlder &&
+    nothingAsked(turns)
+  const harness = hosted.slashState.harness ?? selection.harness
+  const control =
+    selection.kind === 'cloud' ? (
+      <CloudModelMenu
+        chatId={selection.id}
+        idle={!working}
+        refreshKey={view.sending}
+        onSwitch={view.switchCloudTarget}
+      />
+    ) : (
+      <SessionControlMenus hosted={hosted} harness={harness} />
+    )
 
   return (
     <>
       <ConversationShell
         title={selection.title}
-        label={destinationLabel(selection)}
-        attention={attention}
-        actions={actions}
+        detail={<HeaderDetail selection={selection} expiresAt={hosted.expiresAt} />}
+        menu={
+          <ConversationMenu
+            selection={selection}
+            canSwitchHarness={hosted.canSwitch && !view.closed}
+            onDetails={panel.toggleDetails}
+            onSwitchHarness={() => setAsking('switch')}
+            onLeave={() => setAsking('leave')}
+          />
+        }
+        actions={<ConversationActions panel={panel} workerRows={hosted.workerRows} />}
+        intro={starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
         scrollRef={hosted.scrollRef}
         onScroll={hosted.onScroll}
-        inspector={conversationInspector(hosted, view.closed)}
-        footer={footer}
-        history={
-          view.canLoadOlder && (
-            <div className="history-more">
-              <button
-                type="button"
-                className="quiet-button"
-                disabled={view.loadingOlder}
-                onClick={() => {
-                  hosted.prependHeightRef.current = hosted.scrollRef.current?.scrollHeight ?? null
-                  view.loadOlder()
-                }}
-              >
-                {STRINGS.chat.history.loadOlder}
-              </button>
-            </div>
-          )
+        panel={
+          <ConversationPanel
+            panel={panel}
+            conversationId={selection.id}
+            facts={conversationFacts(selection, harness)}
+            events={view.liveEvents}
+            workers={hosted.workers}
+            workerRows={hosted.workerRows}
+          />
+        }
+        footer={
+          <ConversationFooter
+            selection={selection}
+            hosted={hosted}
+            control={control}
+            starting={starting}
+            focusDecisionId={focusDecisionId}
+            onDecisionFocusConsumed={onDecisionFocusConsumed}
+          />
+        }
+        loading={!view.ready && view.rows.length === 0 && view.notice === null}
+        older={olderControl(view, hosted)}
+        historyStart={
+          view.earlierHistoryUnavailable
+            ? STRINGS.chat.conversation.earlierHistoryUnavailable
+            : undefined
         }
         events={view.events}
         rows={view.rows}
         workers={hosted.workers}
-        onOpenWorker={hosted.openWorker}
-        onPreview={hosted.openArtifact}
-        afterTranscript={provisionalPreview(view.preview)}
-        showJump={hosted.showJump}
-        atLatest={view.atLatest}
-        onJump={() => {
-          view.returnToLatest()
-          hosted.stickRef.current = true
-          if (hosted.scrollRef.current !== null)
-            hosted.scrollRef.current.scrollTop = hosted.scrollRef.current.scrollHeight
-          hosted.setShowJump(false)
-        }}
+        onOpenWorker={panel.openWorker}
+        onPreview={panel.openArtifact}
+        afterTranscript={
+          selection.kind === 'cloud' ? (
+            <ReplyPreview preview={view.preview} />
+          ) : (
+            <TurnStatus turns={turns} />
+          )
+        }
+        jump={jumpControl(view, hosted)}
       />
-      {hosted.inspectedWorker !== undefined && (
-        <WorkerInspectorSheet
-          worker={hosted.inspectedWorker}
-          workers={hosted.workers}
-          rootId={selection.id}
-          onOpenWorker={hosted.setWorkerInspectorId}
-          onClose={() => hosted.setWorkerInspectorId(null)}
+      {asking === 'switch' && (
+        <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => setAsking(null)} />
+      )}
+      {asking === 'leave' && (
+        <LeaveDialog
+          selection={selection}
+          onConfirm={() => onLeave(selection)}
+          onClose={() => setAsking(null)}
         />
       )}
     </>

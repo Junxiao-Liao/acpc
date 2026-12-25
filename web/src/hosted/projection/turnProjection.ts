@@ -58,3 +58,6 @@ export function projectSecretTurns(events: SessionEvent[]): SecretTurns {
     cancelled: state.cancelled,
   }
 }
+
+export const nothingAsked = ({ active, waiting, cancelled }: SecretTurns): boolean =>
+  active === null && waiting === 0 && !cancelled

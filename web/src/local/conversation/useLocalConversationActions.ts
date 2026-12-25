@@ -17,12 +17,7 @@ type LocalConversationActionsOptions = {
   setNotice: (value: string) => void
   onResume: () => Promise<boolean>
   refreshControls: () => Promise<void>
-  switchTarget: string
-  setSwitchTarget: (value: string) => void
-  bridgeHost: string
-  bridgeToken: string
-  setBridgeToken: (value: string) => void
-  setShowBridge: (value: boolean) => void
+  harnessSlug: string | undefined
   setBridged: (value: boolean) => void
 }
 
@@ -58,12 +53,7 @@ export function useLocalConversationActions({
   setNotice,
   onResume,
   refreshControls,
-  switchTarget,
-  setSwitchTarget,
-  bridgeHost,
-  bridgeToken,
-  setBridgeToken,
-  setShowBridge,
+  harnessSlug,
   setBridged,
 }: LocalConversationActionsOptions) {
   const [sending, setSending] = useState(false)
@@ -123,16 +113,15 @@ export function useLocalConversationActions({
     [active, id],
   )
 
-  const switchHarness = async () => {
+  const switchHarness = async (switchTarget: string) => {
     const api = window.acpcLocal
-    if (api === undefined || !active || switchTarget === '' || actionBusy) return
+    if (api === undefined || !active || actionBusy) return
     setActionBusy(true)
     setNotice(STRINGS.works.localConversation.switchingHarness(switchTarget))
     try {
       const reply = await api.switchHarness(id, switchTarget)
       if (reply.status >= 200 && reply.status < 300) {
         setNotice(STRINGS.works.localConversation.switchedHarness(switchTarget))
-        setSwitchTarget('')
         await refreshControls()
       } else {
         setNotice(replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget))
@@ -148,14 +137,9 @@ export function useLocalConversationActions({
     id,
     active,
     actionBusy,
-    harnesses,
-    switchTarget,
-    bridgeHost,
-    bridgeToken,
+    harness: harnessSlug ?? harnesses[0]?.id ?? 'local',
     setNotice,
     setActionBusy,
-    setBridgeToken,
-    setShowBridge,
     setBridged,
   })
 

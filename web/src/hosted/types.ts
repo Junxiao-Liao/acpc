@@ -121,7 +121,7 @@ export type TargetsResponse = {
 }
 
 export type AttentionItem = {
-  kind: string
+  kind: Conversation['kind']
   id: string
   decision_id: string
   type: string

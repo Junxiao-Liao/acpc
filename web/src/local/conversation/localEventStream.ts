@@ -1,6 +1,6 @@
 import type { RefObject } from 'react'
 
-import type { createTimeline } from '../../features/conversation/timeline'
+import type { createTimeline } from '../../features/conversation/transcript/timeline'
 import type { SessionEvent } from '../api'
 
 type Timeline = ReturnType<typeof createTimeline>

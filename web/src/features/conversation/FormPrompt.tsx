@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SecretFormField } from '../../hosted/conversation/SecretFormField'
 import type { FormDecision, FormField, FormRequest } from '../../hosted/projection/formProjection'
 import { formContent } from '../../hosted/projection/formProjection'
+import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
 
 export type FormPromptLoadResult =
@@ -160,58 +161,51 @@ function FormPromptBody({
     void decide({ action: 'accept', content })
   }
 
+  const reloadable = allowReload && (unavailable || (fields === null && notice !== null))
   return (
-    <article className="permission-prompt secret-form">
+    <div className="flex flex-col gap-3">
       {credentialWarning && (
-        <p className="secret-form-hint">{STRINGS.chat.forms.credentialWarning}</p>
+        <p className="text-meta text-text-tertiary">{STRINGS.chat.forms.credentialWarning}</p>
       )}
-      {!awaitingConfirmation &&
-      allowReload &&
-      (unavailable || (fields === null && notice !== null)) ? (
-        <div className="permission-options">
-          <button type="button" className="quiet-button" onClick={onReload}>
-            {STRINGS.chat.forms.reloadForm}
-          </button>
-        </div>
+      {!awaitingConfirmation && reloadable ? (
+        <Button className="self-start" onClick={onReload}>
+          {STRINGS.chat.forms.reloadForm}
+        </Button>
       ) : awaitingConfirmation ? (
         <p role="status">{STRINGS.chat.forms.waitingConfirmation}</p>
       ) : fields === null ? (
         notice === null && (
-          <p className="loading-state" role="status">
+          <p role="status" className="animate-shimmer text-text-tertiary">
             {STRINGS.chat.forms.loading}
           </p>
         )
       ) : (
         <form autoComplete="off" onSubmit={submit}>
-          <fieldset className="secret-form-fields" disabled={busy}>
-            {fields.map((field) => (
-              <SecretFormField key={field.name} field={field} />
-            ))}
-            <div className="permission-options">
-              <button type="submit">{STRINGS.chat.forms.submitAnswers}</button>
-              <button
-                type="button"
-                className="quiet-button"
-                onClick={() => void decide({ action: 'decline' })}
-              >
+          <fieldset className="flex flex-col gap-4" disabled={busy}>
+            <div className="earlier flex flex-col gap-4">
+              {fields.map((field) => (
+                <SecretFormField key={field.name} field={field} />
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2 max-md:flex-col">
+              <Button type="submit" variant="primary">
+                {STRINGS.chat.forms.submitAnswers}
+              </Button>
+              <Button onClick={() => void decide({ action: 'decline' })}>
                 {STRINGS.chat.forms.declineForm}
-              </button>
-              <button
-                type="button"
-                className="quiet-button"
-                onClick={() => void decide({ action: 'cancel' })}
-              >
+              </Button>
+              <Button variant="ghost" onClick={() => void decide({ action: 'cancel' })}>
                 {STRINGS.chat.forms.cancelForm}
-              </button>
+              </Button>
             </div>
           </fieldset>
         </form>
       )}
       {notice !== null && (
-        <p role="status" className="secret-form-notice">
+        <p role="status" className="text-text-secondary">
           {notice}
         </p>
       )}
-    </article>
+    </div>
   )
 }

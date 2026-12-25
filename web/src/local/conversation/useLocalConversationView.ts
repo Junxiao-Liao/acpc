@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useConversationPanel } from '../../features/conversation/panel/useConversationPanel'
 import { draftKey, useDraft } from '../../features/conversation/useDraft'
 import {
   useProjectedWorkers,
   useWorkerTreeRows,
 } from '../../features/conversation/useProjectedWorkers'
-import type { Artifact } from '../../hosted/artifacts/artifacts'
 import { projectSecretTurns } from '../../hosted/projection/turnProjection'
 import type { Harness } from '../api'
 import { useLocalConversationActions } from './useLocalConversationActions'
@@ -34,26 +34,10 @@ export function useLocalConversationView({
   const events = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
   const [draft, setDraft] = useDraft(draftId)
-  const [preview, setPreview] = useState<Artifact | null>(null)
+  const panel = useConversationPanel(draftId)
   const [notice, setNotice] = useState('')
-  const [switchTarget, setSwitchTarget] = useState('')
   const [showBridge, setShowBridge] = useState(false)
-  const [showDetails, setShowDetails] = useState(false)
   const [modelControlSignal, setModelControlSignal] = useState(0)
-  const [workerInspectorState, setWorkerInspectorState] = useState<{
-    draftId: string
-    id: string | null
-  }>({ draftId, id: null })
-  const workerInspectorId =
-    workerInspectorState.draftId === draftId ? workerInspectorState.id : null
-  const setWorkerInspectorId = useCallback(
-    (nextId: string | null) => {
-      setWorkerInspectorState({ draftId, id: nextId })
-    },
-    [draftId],
-  )
-  const [bridgeHost, setBridgeHost] = useState('')
-  const [bridgeToken, setBridgeToken] = useState('')
   const [bridged, setBridged] = useState(false)
   const { showJump, setShowJump, scrollRef, stickRef, prependHeightRef, saveScroll } =
     useLocalConversationScroll(draftId, events.ready, events.rows)
@@ -61,23 +45,6 @@ export function useLocalConversationView({
   const turns = useMemo(() => projectSecretTurns(events.liveEvents), [events.liveEvents])
   const workers = useProjectedWorkers(events.workerEvents)
   const workerRows = useWorkerTreeRows(workers, id)
-  const inspectedWorker =
-    workerInspectorId === null
-      ? undefined
-      : workers.find((worker) => worker.id === workerInspectorId)
-
-  const openArtifact = useCallback((artifact: Artifact) => {
-    setShowDetails(false)
-    setPreview(artifact)
-  }, [])
-
-  const openWorker = useCallback(
-    (workerId: string) => {
-      setShowDetails(false)
-      setWorkerInspectorId(workerId)
-    },
-    [setWorkerInspectorId],
-  )
 
   useEffect(() => {
     const api = window.acpcLocal
@@ -109,12 +76,7 @@ export function useLocalConversationView({
     setNotice,
     onResume,
     refreshControls: controlsState.refreshControls,
-    switchTarget,
-    setSwitchTarget,
-    bridgeHost,
-    bridgeToken,
-    setBridgeToken,
-    setShowBridge,
+    harnessSlug,
     setBridged,
   })
 
@@ -134,37 +96,23 @@ export function useLocalConversationView({
     ...events,
     draft,
     setDraft,
-    preview,
-    setPreview,
+    panel,
     notice,
-    switchTarget,
-    setSwitchTarget,
     showBridge,
     setShowBridge,
-    showDetails,
-    setShowDetails,
     modelControlSignal,
-    workerInspectorId,
-    setWorkerInspectorId,
     showJump,
     setShowJump,
-    bridgeHost,
-    setBridgeHost,
-    bridgeToken,
-    setBridgeToken,
     bridged,
     scrollRef,
     stickRef,
     prependHeightRef,
     saveScroll,
-    openArtifact,
-    openWorker,
     approvals,
     forms,
     turns,
     workers,
     workerRows,
-    inspectedWorker,
     controlsState,
     actions,
     ...controlView,
