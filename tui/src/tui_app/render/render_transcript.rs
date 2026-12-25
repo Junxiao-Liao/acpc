@@ -1,4 +1,4 @@
-pub(crate) use super::transcript_blocks::wrap_block;
+pub(crate) use super::transcript_blocks::{complete_tool_lines, wrap_block};
 use super::transcript_live::append_streaming;
 use ratatui::Frame;
 use ratatui::layout::Rect;

@@ -8,7 +8,8 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::markdown::wrap_source_plain;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::render_transcript::complete_tool_lines;
+use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
     text_strong_style, tool_color, warn_color,
@@ -17,6 +18,7 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
 };
 use crate::tui_app::worker_display::{tier_label, worker_configuration, worker_status_color};
+use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
     WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, worker_error_detail,
 };
@@ -109,7 +111,7 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     push_section(&mut lines, t!(app::SECTION_TIMELINE).as_ref());
     push_timeline(&mut lines, node, width);
     push_section(&mut lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
-    push_live_activity(&mut lines, node, width);
+    push_live_activity(&mut lines, state, node, width);
     push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
     push_text_or_placeholder(&mut lines, &node.report, t!(app::NO_REPORT).as_ref(), width);
     lines
@@ -188,15 +190,29 @@ fn push_timeline(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize
     }
 }
 
-fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
+fn push_live_activity(
+    lines: &mut Vec<Line<'static>>,
+    state: &TuiState,
+    node: &WorkerNode,
+    width: usize,
+) {
     if node.activity.is_empty() {
         lines.push(muted_line(t!(app::NO_ACTIVITY).as_ref()));
     }
     for item in &node.activity {
         match item {
-            WorkerActivity::Tool { title, status, .. } => {
-                lines.push(tool_activity_line(title, status));
-            }
+            WorkerActivity::Tool {
+                call_id,
+                title,
+                status,
+            } => match worker_tool_row(state, &node.session_id, call_id) {
+                Some(row) => lines.extend(
+                    complete_tool_lines(row, width.saturating_sub(1))
+                        .into_iter()
+                        .map(|rendered| rendered.line),
+                ),
+                None => lines.push(tool_activity_line(title, status)),
+            },
             WorkerActivity::Text { kind, text, .. } => {
                 let label = match kind {
                     WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
@@ -213,6 +229,20 @@ fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: 
     }
 }
 
+fn worker_tool_row<'a>(
+    state: &'a TuiState,
+    session_id: &str,
+    call_id: &str,
+) -> Option<&'a TranscriptItem> {
+    let scoped_id = scoped_stream_key(session_id, call_id);
+    state
+        .streaming
+        .transcript
+        .iter()
+        .rev()
+        .find(|item| matches!(item, TranscriptItem::Tool { call_id, .. } if *call_id == scoped_id))
+}
+
 fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
     let (glyph, color) = match status {
         "completed" | "done" | "ok" => ("✓", ok_color()),
@@ -225,7 +255,7 @@ fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
         Span::styled(format!("  {glyph} "), Style::default().fg(color)),
         Span::styled(title.to_owned(), text_muted_style()),
         Span::styled(
-            format!("  [{status}]"),
+            format!("  {status}"),
             Style::default().fg(text_faint_color()),
         ),
     ])

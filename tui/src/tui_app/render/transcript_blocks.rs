@@ -30,42 +30,62 @@ pub(crate) fn wrap_block(
         TranscriptItem::Assistant { text, actor } => {
             assistant_lines(text, actor.as_deref(), wrap_width)
         }
-        TranscriptItem::Tool {
-            call_id,
-            title,
-            status,
-            actor,
-            input,
-            output,
-            exit_code,
-            command,
-            target,
-            locations,
-            diffs,
-            ..
-        } => {
+        TranscriptItem::Tool { call_id, actor, .. } => {
             let full_detail = state.streaming.full_detail;
-            let card = ToolCard {
-                call_id,
-                status,
-                display: tool_display_text(title, command.as_deref(), target.as_deref(), locations),
-                status_label: match exit_code {
-                    Some(code) => t!(app::EXIT_CODE, code = code).into_owned(),
-                    None => status.clone(),
-                },
-                actor: orchestrated_actor(state, actor.as_deref()),
-                input: input.as_deref().filter(|input| !input.trim().is_empty()),
-                output,
-                diffs,
-                focused: state.streaming.focused_tool_card.as_deref() == Some(call_id.as_str()),
-                expanded: full_detail || state.streaming.expanded_tool_cards.contains(call_id),
-                collapsible: !full_detail,
-            };
-            (tool_card_lines(&card, wrap_width), Vec::new())
+            let lines = complete_tool_card(item).map_or_default(|card| {
+                let card = ToolCard {
+                    actor: orchestrated_actor(state, actor.as_deref()),
+                    focused: state.streaming.focused_tool_card.as_deref() == Some(call_id.as_str()),
+                    expanded: full_detail || state.streaming.expanded_tool_cards.contains(call_id),
+                    collapsible: !full_detail,
+                    ..card
+                };
+                tool_card_lines(&card, wrap_width)
+            });
+            (lines, Vec::new())
         }
         TranscriptItem::WorkerAnchor(_) => (Vec::new(), Vec::new()),
         TranscriptItem::System(text) => (system_lines(text, wrap_width), Vec::new()),
     }
+}
+
+pub(crate) fn complete_tool_lines(item: &TranscriptItem, wrap_width: usize) -> Vec<RenderedLine> {
+    complete_tool_card(item).map_or_default(|card| tool_card_lines(&card, wrap_width))
+}
+
+fn complete_tool_card(item: &TranscriptItem) -> Option<ToolCard<'_>> {
+    let TranscriptItem::Tool {
+        call_id,
+        title,
+        status,
+        input,
+        output,
+        exit_code,
+        command,
+        target,
+        locations,
+        diffs,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    Some(ToolCard {
+        call_id,
+        status,
+        display: tool_display_text(title, command.as_deref(), target.as_deref(), locations),
+        status_label: match exit_code {
+            Some(code) => t!(app::EXIT_CODE, code = code).into_owned(),
+            None => status.clone(),
+        },
+        actor: None,
+        input: input.as_deref().filter(|input| !input.trim().is_empty()),
+        output,
+        diffs,
+        focused: false,
+        expanded: true,
+        collapsible: false,
+    })
 }
 
 fn orchestrated_actor<'a>(state: &TuiState, actor: Option<&'a str>) -> Option<&'a str> {
