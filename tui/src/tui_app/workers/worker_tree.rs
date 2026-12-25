@@ -317,6 +317,14 @@ impl WorkerNode {
                         return title.clone();
                     }
                 }
+                WorkerActivity::Text {
+                    kind: WorkerTextKind::Thought,
+                    ..
+                } => {
+                    if self.status == WorkerStatus::Running {
+                        return t!(app::THINKING_STREAMING).into_owned();
+                    }
+                }
                 WorkerActivity::Text { text, .. } => {
                     let label = first_nonempty_line(text);
                     if !label.is_empty() {
