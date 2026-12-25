@@ -393,3 +393,86 @@ async fn an_agent_cancelled_while_it_waits_to_go_on_keeps_no_slot() -> anyhow::R
     assert_logs_clean(&[lead_log, worker_log]);
     Ok(())
 }
+
+fn meet(world: &AcpcWorld, own: &str, other: &str) -> PromptScript {
+    script(vec![
+        Step::WriteFile {
+            path: world.path(own).display().to_string(),
+            content: "here".into(),
+        },
+        Step::WaitFile {
+            path: world.path(other).display().to_string(),
+            timeout_ms: Some(10_000),
+        },
+        text("answered"),
+        finish(),
+    ])
+}
+
+#[tokio::test]
+async fn a_crashed_middle_agent_gives_back_all_slots_of_its_workers() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let started = world.path("alpha-started").display().to_string();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    offer_native_auto_mode(&mut lead);
+    lead.repeat_last_prompt = true;
+    lead.prompts = vec![
+        script(vec![
+            delegate(labelled_tasks(&["crash"]), "first"),
+            finish(),
+        ]),
+        script(vec![
+            delegate(labelled_tasks(&["left", "right"]), "second"),
+            finish(),
+        ]),
+        allow_and_record(),
+    ];
+    let (mut agent, agent_log, _) = orchestration_scenario(&world, "agent", FakeVersion::V1, true);
+    offer_native_auto_mode(&mut agent);
+    agent.prompts_by_task = [
+        (
+            "crash task".to_owned(),
+            vec![script(vec![
+                delegate(labelled_tasks(&["alpha", "beta"]), "part"),
+                Step::WaitFile {
+                    path: started.clone(),
+                    timeout_ms: Some(10_000),
+                },
+                Step::Exit { code: 7 },
+            ])],
+        ),
+        (
+            "alpha task".to_owned(),
+            vec![script(vec![
+                Step::WriteFile {
+                    path: started,
+                    content: "started".into(),
+                },
+                Step::WaitCancel,
+                finish(),
+            ])],
+        ),
+        (
+            "left task".to_owned(),
+            vec![meet(&world, "left-here", "right-here")],
+        ),
+        (
+            "right task".to_owned(),
+            vec![meet(&world, "right-here", "left-here")],
+        ),
+    ]
+    .into();
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("agent", &agent, false);
+    let agents = || vec![candidate("agent", None, 5)];
+    save_candidates(&world, agents(), agents()).await?;
+    save_limits(&world, vec![limit("agent", None, 2)]).await?;
+    let session = auto_mode_session(&world).await?;
+    let outcomes = wait_for_outcomes(&lead_records, 2).await?;
+    let expected = ["left", "right"].map(|label| (label.to_owned(), "done".to_owned()));
+    assert_eq!(outcomes, expected);
+    assert!(session.wait_exit(10).await?.success());
+    assert_logs_clean(&[lead_log, agent_log]);
+    Ok(())
+}
