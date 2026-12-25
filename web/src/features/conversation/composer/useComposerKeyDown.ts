@@ -1,6 +1,6 @@
 import type { Dispatch, KeyboardEvent, SetStateAction } from 'react'
 
-import { coarsePointer } from './composerCompletionUtils'
+import { coarsePointer } from '../../../interface/focus'
 
 type ComposerKeyDownOptions = {
   completionKind: 'slash' | 'file' | undefined

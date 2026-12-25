@@ -1,5 +1,7 @@
 import { Tooltip as BaseTooltip } from '@base-ui/react/tooltip'
-import type { ReactElement } from 'react'
+import { type ReactElement, useState } from 'react'
+
+import { movedByTab } from '../focus'
 
 export function Tooltip({
   label,
@@ -12,8 +14,17 @@ export function Tooltip({
   side?: 'top' | 'bottom' | 'left' | 'right'
   children: ReactElement
 }) {
+  const [open, setOpen] = useState(false)
+  const change = (next: boolean, details: BaseTooltip.Root.ChangeEventDetails) => {
+    if (details.reason === 'trigger-focus' && next && !movedByTab()) return
+    if (details.reason === 'escape-key') {
+      details.cancel()
+      details.allowPropagation()
+    }
+    setOpen(next)
+  }
   return (
-    <BaseTooltip.Root>
+    <BaseTooltip.Root open={open} onOpenChange={change}>
       <BaseTooltip.Trigger render={children} />
       <BaseTooltip.Portal>
         <BaseTooltip.Positioner side={side} sideOffset={6} className="z-50">

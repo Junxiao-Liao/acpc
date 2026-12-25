@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 
 import { classNames } from '../../../interface/classNames'
+import { coarsePointer } from '../../../interface/focus'
 import { STRINGS } from '../../../strings'
 import { AddMenu } from './AddMenu'
-import { coarsePointer } from './composerCompletionUtils'
 import type { ComposerProps } from './composerTypes'
 import { FileMentionPopup } from './FileMentionPopup'
 import { ChosenPills } from './pills/ChosenPills'

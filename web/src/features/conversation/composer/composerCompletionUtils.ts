@@ -26,10 +26,6 @@ export const BUILTIN_COMMANDS: Record<ComposerBuiltinCommand, SlashCommandSpec> 
   'deep-research': { name: '/deep-research', description: STRINGS.research.description },
 }
 
-export function coarsePointer(): boolean {
-  return typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
-}
-
 function whitespace(char: string | undefined): boolean {
   return char !== undefined && /\s/u.test(char)
 }
