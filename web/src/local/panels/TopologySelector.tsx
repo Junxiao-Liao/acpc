@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { STRINGS } from '../../strings'
 import type { DelegationPolicy, Harness, TierSetup } from '../api'
 import { withMode } from './tierSetup'
@@ -18,6 +19,32 @@ const POLICIES: ReadonlyArray<[DelegationPolicy, string]> = [
   ['flexible', STRINGS.settings.tiers.delegationOptional],
   ['coordinator', STRINGS.settings.tiers.delegationRequired],
 ]
+
+function TaskTimeoutField({
+  seconds,
+  onChange,
+}: {
+  seconds: number
+  onChange: (seconds: number) => void
+}) {
+  const [text, setText] = useState(String(seconds))
+  return (
+    <label>
+      <span>{STRINGS.settings.tiers.taskTimeout}</span>
+      <input
+        type="number"
+        min="1"
+        max="86400"
+        required
+        value={text}
+        onChange={(event) => {
+          setText(event.currentTarget.value)
+          if (event.currentTarget.validity.valid) onChange(event.currentTarget.valueAsNumber)
+        }}
+      />
+    </label>
+  )
+}
 
 export function TopologySelector({ harnesses, setup, change }: TopologySelectorProps) {
   return (
@@ -54,23 +81,12 @@ export function TopologySelector({ harnesses, setup, change }: TopologySelectorP
               ))}
             </select>
           </label>
-          <label>
-            <span>{STRINGS.settings.tiers.taskTimeout}</span>
-            <input
-              type="number"
-              min="1"
-              max="86400"
-              required
-              value={setup.delegation_timeout_secs || ''}
-              onChange={(event) => {
-                const seconds = event.currentTarget.valueAsNumber
-                change((current) => ({
-                  ...current,
-                  delegation_timeout_secs: Number.isFinite(seconds) ? seconds : 0,
-                }))
-              }}
-            />
-          </label>
+          <TaskTimeoutField
+            seconds={setup.delegation_timeout_secs}
+            onChange={(seconds) =>
+              change((current) => ({ ...current, delegation_timeout_secs: seconds }))
+            }
+          />
           <label className="inline-control">
             <input
               type="checkbox"

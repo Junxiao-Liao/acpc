@@ -238,3 +238,15 @@ test('a harness that is gone leaves neither its model nor a hidden limit behind'
     lead_effort: null,
   })
 })
+
+test('an emptied task timeout keeps the last valid one', async ({ page }) => {
+  await openTiers(page, [candidate('beta')])
+  await page.getByLabel('Task timeout (s)').fill('90')
+  await page.getByLabel('Task timeout (s)').fill('')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  expect(await saves(page)).toEqual([])
+  await page.getByRole('button', { name: '1-tier', exact: true }).click()
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  expect((await saves(page))[0].setup.delegation_timeout_secs).toBe(90)
+})
