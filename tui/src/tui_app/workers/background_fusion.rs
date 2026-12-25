@@ -43,12 +43,33 @@ pub(crate) fn spawn_apply_fusion(
 ) {
     tokio::spawn(async move {
         let op_id = req.op_id;
+        let previous_settings = store.load_settings().await.ok();
         let outcome = tokio::select! {
             _ = cancel.cancelled() => Err(t!(app::TIER_UPDATE_CANCELLED).into_owned()),
             result = apply_fusion(&store, req) => result.map_err(|error| error.to_string()),
         };
+        let outcome = match (outcome, previous_settings) {
+            (Err(error), Some(settings)) => Err(restore_settings(&store, &settings, error).await),
+            (outcome, _) => outcome,
+        };
         let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
     });
+}
+
+async fn restore_settings(
+    store: &LocalEventStore,
+    settings: &LocalSettings,
+    error: String,
+) -> String {
+    match store.save_settings(settings).await {
+        Ok(()) => error,
+        Err(restore_error) => t!(
+            app::TIER_RESTORE_FAILED,
+            error = error,
+            restore_error = restore_error
+        )
+        .into_owned(),
+    }
 }
 
 async fn apply_fusion(

@@ -79,6 +79,7 @@ pub(crate) const REGISTRY_SYNC_FAILED: &str = "app.registry_sync_failed";
 pub(crate) const PROBE_RESULT: &str = "app.probe_result";
 pub(crate) const PROBE_FAILED: &str = "app.probe_failed";
 pub(crate) const RECENT_SESSIONS_LOAD_FAILED: &str = "app.recent_sessions_load_failed";
+pub(crate) const TIER_RESTORE_FAILED: &str = "app.tier_restore_failed";
 pub(crate) const TIER_UPDATE_FAILED: &str = "app.tier_update_failed";
 pub(crate) const SWITCHED_MODEL_FAILED: &str = "app.switched_model_failed";
 pub(crate) const TIER_MODEL_UPDATE_FAILED: &str = "app.tier_model_update_failed";

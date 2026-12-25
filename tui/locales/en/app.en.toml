@@ -80,6 +80,7 @@ _version = 1
 "app.probe_result" = "Probe '%{label}': %{summary}"
 "app.probe_failed" = "Probe '%{label}' failed: %{error}"
 "app.recent_sessions_load_failed" = "Recent sessions load failed: %{error}"
+"app.tier_restore_failed" = "%{error} The previous tiers could not be restored: %{restore_error}"
 "app.tier_update_failed" = "Tier update failed: %{error}"
 "app.switched_model_failed" = "Switched to %{target}; model update failed: %{error}"
 "app.tier_model_update_failed" = "Tier model update failed: %{error}"
