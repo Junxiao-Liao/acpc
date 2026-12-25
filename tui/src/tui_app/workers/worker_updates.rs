@@ -8,7 +8,7 @@ use crate::notice_text::notice_text;
 use crate::strings::app;
 use crate::tui_app::render_transcript::plan_text;
 use crate::tui_app::state::{TranscriptItem, TuiState, plan_steps};
-use crate::tui_app::state_updates::message_text;
+use crate::tui_app::state_updates::{message_text, stop_running_tools};
 use crate::tui_app::worker_display::join_nonempty;
 use crate::tui_app::worker_transcript_rows::{
     already_shown_since_dispatch, dispatch_prefix, flush_worker_streaming, mirror_worker_stream_row,
@@ -71,6 +71,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         node.current_tool.clear();
     }
     let node_terminal_transition = !was_finished && node.status.terminal();
+    let was_stopped = node.status != WorkerStatus::Done;
     if live {
         if node.status == WorkerStatus::Running && (node.started_at.is_none() || was_finished) {
             node.started_at = Some(Instant::now());
@@ -86,6 +87,9 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     }
     if node_terminal_transition {
         flush_worker_streaming(state, child_id);
+        if was_stopped {
+            stop_running_tools(state, Some(child_id));
+        }
         if in_transcript {
             push_worker_finished_row(state, &key, child_id);
         }

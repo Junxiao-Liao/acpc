@@ -11,7 +11,9 @@ use crate::strings::{app, approvals, forms};
 use crate::tui_app::research_runs::{apply_report_message, end_research_turn, start_research};
 use crate::tui_app::state::overlay::DecisionSubject;
 use crate::tui_app::state::{TranscriptItem, TuiState};
-use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
+use crate::tui_app::state_updates::{
+    apply_agent_update, apply_orchestration_update, stop_running_tools,
+};
 use crate::tui_app::worker_display::is_asked_by;
 use crate::tui_app::worker_transcript_rows::flush_worker_streaming;
 
@@ -155,6 +157,7 @@ fn clear_active_turn(state: &mut TuiState) {
 fn cancel_turn(state: &mut TuiState, turn_id: Uuid) {
     if ends_active_turn(state, Some(turn_id)) {
         clear_active_turn(state);
+        stop_running_tools(state, None);
     }
     if !end_research_turn(state, Some(turn_id), ResearchEndReason::Stopped, None) {
         state.push_system(t!(app::TURN_CANCELLED).into_owned());
@@ -177,6 +180,7 @@ fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
 fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) {
     if ends_active_turn(state, turn_id) {
         clear_active_turn(state);
+        stop_running_tools(state, None);
     }
     let message = turn_failure_message(reason);
     let failed = ResearchEndReason::Failed;

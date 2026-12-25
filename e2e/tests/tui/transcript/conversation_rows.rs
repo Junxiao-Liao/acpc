@@ -261,3 +261,35 @@ async fn a_crash_of_the_harness_is_explained_once() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_cancelled_turn_leaves_no_tool_running() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let begun_call = Step::Update {
+        update: json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-1",
+            "title": "Run the tests",
+            "status": "in_progress",
+        }),
+    };
+    let steps = vec![
+        begun_call,
+        Step::WaitCancel,
+        Step::Finish {
+            stop_reason: Some("cancelled".into()),
+        },
+    ];
+    let scenario = answers(&world, vec![prompt("check it", steps)]);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "check it").await?;
+    wait_screen(&pty, "● Run the tests  running", 10).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Turn cancelled.", 10).await?;
+    assert_screen(&pty, "⊘ Run the tests  cancelled");
+    exit_success(pty, "cancelled tool TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}

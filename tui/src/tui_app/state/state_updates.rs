@@ -3,8 +3,8 @@ use serde_json::Value;
 
 use super::plan::apply_plan;
 pub(crate) use super::terminal_output::{apply_terminal_event, link_terminal_calls};
-pub(crate) use super::tool_calls::remove_tool_call;
 use super::tool_calls::{apply_tool_call, apply_tool_call_content_chunk};
+pub(crate) use super::tool_calls::{remove_tool_call, stop_running_tools};
 use crate::notice_text::notice_text;
 use crate::tui_app::research_runs::apply_research_update;
 use crate::tui_app::state::TuiState;
