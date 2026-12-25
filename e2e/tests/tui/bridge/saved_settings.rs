@@ -1,44 +1,13 @@
 use std::path::Path;
 
-use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
+use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::bridge_host::FakeBridgeHost;
-use acpc_e2e::fake_acp_spec::FakeVersion;
-use acpc_e2e::pty::{PtySession, PtySessionHandle};
+use acpc_e2e::db_fixtures;
 use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear};
-use acpc_e2e::{db_fixtures, resolve_acpc_bin};
-use anyhow::Context;
 
-const TITLE: &str = "Remote-Control Bridge";
+use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_tui};
+
 const UNREADABLE: &str = "Bridge settings could not be read";
-
-fn seeded_world() -> AcpcWorld {
-    let world = AcpcWorld::new();
-    world.seed_fake_harness("main", &standard_scenario(&world, FakeVersion::V2));
-    world
-}
-
-fn spawn_tui(world: &AcpcWorld, extra: &[&str]) -> anyhow::Result<PtySessionHandle> {
-    let mut arguments = vec![
-        "--cwd".to_owned(),
-        world.workspace.display().to_string(),
-        "--data-dir".to_owned(),
-        world.data_dir.display().to_string(),
-    ];
-    arguments.extend(extra.iter().map(|argument| (*argument).to_owned()));
-    PtySession::spawn(
-        resolve_acpc_bin().to_str().context("UTF-8 binary")?,
-        &arguments,
-        &[],
-        &world.workspace,
-    )
-}
-
-async fn open_bridge_screen(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, "Type a message", 10).await?;
-    pty.write_str("/bridge")?;
-    pty.write(ENTER)?;
-    wait_screen(pty, TITLE, 8).await
-}
 
 async fn execute(data_dir: &Path, sql: &str) -> anyhow::Result<()> {
     db_fixtures::connect(data_dir)
@@ -81,14 +50,14 @@ async fn unreadable_settings_survive_the_bridge_screen() -> anyhow::Result<()> {
 
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, TITLE, 8).await?;
+    wait_screen(&pty, BRIDGE_SCREEN, 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
     pty.write_str("https://acpc.example.invalid")?;
     pty.write(DOWN)?;
     pty.write_str("settings-token")?;
     pty.write(DOWN)?;
     pty.write(ENTER)?;
-    wait_screen_clear(&pty, &[TITLE], 8).await?;
+    wait_screen_clear(&pty, &[BRIDGE_SCREEN], 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());

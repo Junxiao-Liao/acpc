@@ -1,0 +1,101 @@
+use std::time::Duration;
+
+use acpc_e2e::bridge_host::FakeBridgeHost;
+use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear};
+use anyhow::ensure;
+use serde_json::json;
+use tokio::io::AsyncReadExt;
+use tokio::time::timeout;
+
+use super::support::{open_bridge_screen, seeded_world, spawn_tui};
+
+const CONNECTING: &str = "bridge: connecting";
+const UNREACHABLE: &str = "bridge: host unreachable";
+const RECONNECTING: &str = "bridge: reconnecting";
+const CLOSED: &str = "bridge: closed by host";
+
+#[tokio::test]
+async fn a_silent_bridge_host_does_not_block_the_screen() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--bridge-host",
+            &host.origin,
+            "--bridge-token",
+            "slow-token",
+        ],
+    )?;
+    let _silent = host.accept_silently().await?;
+    wait_screen(&pty, CONNECTING, 5).await?;
+    pty.write_str("typed while connecting")?;
+    wait_screen(&pty, "typed while connecting", 3).await?;
+    wait_screen(&pty, UNREACHABLE, 15).await?;
+    wait_screen(&pty, "no answer within 10 seconds", 3).await?;
+
+    let work = host.register_work().await?;
+    wait_screen_clear(&pty, &[UNREACHABLE], 5).await?;
+    drop(work);
+    wait_screen(&pty, RECONNECTING, 5).await?;
+    let _again = host.register_work().await?;
+    wait_screen_clear(&pty, &[RECONNECTING], 5).await?;
+    exit_tui(&pty).await?;
+    ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--bridge-host",
+            &host.origin,
+            "--bridge-token",
+            "slow-token",
+        ],
+    )?;
+    let mut silent = host.accept_silently().await?;
+    wait_screen(&pty, CONNECTING, 5).await?;
+    open_bridge_screen(&pty).await?;
+    for key in [DOWN, DOWN, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen_clear(&pty, &[CONNECTING], 5).await?;
+    let mut request = Vec::new();
+    timeout(Duration::from_secs(5), silent.read_to_end(&mut request)).await??;
+    exit_tui(&pty).await?;
+    ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--bridge-host",
+            &host.origin,
+            "--bridge-token",
+            "close-token",
+        ],
+    )?;
+    let mut work = host.register_work().await?;
+    work.send(json!({"type":"close"})).await?;
+    wait_screen(&pty, CLOSED, 5).await?;
+    settle(2_500).await;
+    ensure!(
+        timeout(Duration::from_millis(100), host.accept_silently())
+            .await
+            .is_err(),
+        "a closed bridge connected again"
+    );
+    exit_tui(&pty).await?;
+    ensure!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}

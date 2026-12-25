@@ -6,7 +6,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::connection::{BridgeConnection, connect_registered};
+use super::connection::{BridgeConnection, connect_request};
 use super::controller::{BridgeAction, BridgeReplyChannel};
 pub(crate) use super::workspace_index::workspace_files_payload;
 
@@ -26,11 +26,14 @@ pub(crate) struct BridgeCommand {
     pub reply: BridgeReplyChannel,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum BridgeStatus {
+    Connecting,
+    Unreachable(String),
     Connected,
     Reconnecting,
     AuthFailed,
+    Closed,
 }
 
 pub(crate) struct LiveBridge {
@@ -39,14 +42,24 @@ pub(crate) struct LiveBridge {
     pub status: watch::Receiver<BridgeStatus>,
 }
 
-pub(crate) async fn start_bridge(
+impl LiveBridge {
+    pub(crate) async fn first_outcome(&mut self) -> BridgeStatus {
+        let decided = self
+            .status
+            .wait_for(|status| *status != BridgeStatus::Connecting)
+            .await;
+        decided.map_or(BridgeStatus::Closed, |status| status.clone())
+    }
+}
+
+pub(crate) fn start_bridge(
     registration: BridgeRegistration,
     store: LocalEventStore,
 ) -> anyhow::Result<LiveBridge> {
-    let stream = connect_registered(&registration).await?;
+    connect_request(&registration)?;
     let (command_sender, commands) = mpsc::channel(32);
     let (replies, outgoing) = mpsc::channel::<BridgeClientMessage>(64);
-    let (status_sender, status) = watch::channel(BridgeStatus::Connected);
+    let (status_sender, status) = watch::channel(BridgeStatus::Connecting);
     let cancel = CancellationToken::new();
     let connection = BridgeConnection {
         registration,
@@ -57,19 +70,12 @@ pub(crate) async fn start_bridge(
         status: status_sender,
         cancel: cancel.clone(),
     };
-    tokio::spawn(connection.run(stream));
+    tokio::spawn(connection.run());
     Ok(LiveBridge {
         commands,
         cancel,
         status,
     })
-}
-
-pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
-    match bridge {
-        Some(active) => active.commands.recv().await,
-        None => std::future::pending().await,
-    }
 }
 
 pub(crate) async fn reply_bridge(

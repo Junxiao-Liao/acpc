@@ -5,7 +5,7 @@ use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
-use crate::remote_bridge::LiveBridge;
+use crate::remote_bridge::{BridgeStatus, LiveBridge};
 use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
@@ -34,7 +34,7 @@ pub(crate) async fn open_bridge_overlay(
         token: Default::default(),
         focused: 0,
         enabled: settings.bridge_enabled,
-        connected: state.notifications.bridge_active,
+        connected: state.notifications.bridge == Some(BridgeStatus::Connected),
         has_saved_token,
         error,
     };
@@ -136,12 +136,11 @@ async fn reopen_bridge(
         token,
     )
     .await;
-    ctx.state.notifications.bridge_active = opened.is_ok();
     match opened {
         Ok(opened) => {
             *ctx.bridge = Some(opened);
             ctx.state
-                .set_toast(t!(bridge::CONNECTED_TOAST).into_owned(), ToastKind::Success);
+                .set_toast(t!(bridge::CONNECTING_TOAST).into_owned(), ToastKind::Info);
         }
         Err(error) => ctx.state.set_toast(
             t!(bridge::CONNECT_FAILED, error = error).into_owned(),
@@ -158,7 +157,6 @@ fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
         state,
         ..
     } = ctx;
-    state.notifications.bridge_active = false;
     if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
         state.set_toast(
             t!(bridge::ENABLED_CONNECTING).into_owned(),
@@ -175,7 +173,7 @@ pub(crate) async fn disable_bridge(
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
 ) {
-    detach_bridge(bridge_config, bridge, state);
+    detach_bridge(bridge_config, bridge);
     let saved = change_bridge_settings(store, |settings| settings.bridge_enabled = false).await;
     match saved {
         Ok(()) => state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info),
@@ -189,7 +187,7 @@ pub(crate) async fn clear_bridge(
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
 ) {
-    detach_bridge(bridge_config, bridge, state);
+    detach_bridge(bridge_config, bridge);
     let token_deleted = store
         .clear_bridge_token()
         .await
@@ -208,16 +206,11 @@ pub(crate) async fn clear_bridge(
     }
 }
 
-fn detach_bridge(
-    bridge_config: &mut Option<(String, String)>,
-    bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
-) {
+fn detach_bridge(bridge_config: &mut Option<(String, String)>, bridge: &mut Option<LiveBridge>) {
     *bridge_config = None;
     if let Some(old) = bridge.take() {
         old.cancel.cancel();
     }
-    state.notifications.bridge_active = false;
 }
 
 async fn load_bridge_settings(store: &LocalEventStore) -> Result<LocalSettings, String> {

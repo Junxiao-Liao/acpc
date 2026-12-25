@@ -12,6 +12,7 @@ use super::core::{
     compact_endpoint, configured_tier_effort, configured_tier_model, harness_default_model,
     spinner_frame, truncate_width,
 };
+use crate::remote_bridge::BridgeStatus;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::preference_actions::effective_mode_badge;
@@ -310,14 +311,13 @@ fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
 }
 
 fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
-    let (text, color) = if state.notifications.bridge_active {
-        (t!(bridge::BADGE), ok_color())
-    } else if state.notifications.bridge_reconnecting {
-        (t!(bridge::BADGE_RECONNECTING), warn_color())
-    } else if state.notifications.bridge_auth_failed {
-        (t!(bridge::BADGE_AUTH_FAILED), err_color())
-    } else {
-        return None;
+    let (text, color) = match state.notifications.bridge.as_ref()? {
+        BridgeStatus::Connecting => (t!(bridge::BADGE_CONNECTING), warn_color()),
+        BridgeStatus::Unreachable(_) => (t!(bridge::BADGE_UNREACHABLE), err_color()),
+        BridgeStatus::Connected => (t!(bridge::BADGE), ok_color()),
+        BridgeStatus::Reconnecting => (t!(bridge::BADGE_RECONNECTING), warn_color()),
+        BridgeStatus::AuthFailed => (t!(bridge::BADGE_AUTH_FAILED), err_color()),
+        BridgeStatus::Closed => (t!(bridge::BADGE_CLOSED), warn_color()),
     };
     Some(StatusBadge::new(text, color, None))
 }
