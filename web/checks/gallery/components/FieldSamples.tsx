@@ -43,6 +43,7 @@ export function FieldSamples() {
           value={model}
           options={MODELS}
           onChange={setModel}
+          searchText="Search models"
           emptyText="No match"
         />
         <SegmentedControl

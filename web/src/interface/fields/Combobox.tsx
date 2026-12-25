@@ -1,66 +1,80 @@
 import { Combobox as BaseCombobox } from '@base-ui/react/combobox'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, Search } from 'lucide-react'
 
 import { classNames } from '../classNames'
 import { Icon } from '../Icon'
-import { POPUP_LABEL, POPUP_MOTION, POPUP_ROW, POPUP_SURFACE } from '../overlays/popupStyles'
-import { FIELD_CONTROL, FieldFrame } from './FieldFrame'
+import {
+  POPUP_LABEL,
+  POPUP_MOTION,
+  POPUP_ROW,
+  POPUP_SEARCH,
+  POPUP_SEARCH_INPUT,
+  POPUP_SURFACE,
+} from '../overlays/popupStyles'
 import type { SelectOption } from './Select'
+import { SELECT_TRIGGER, SELECT_VALUE, SELECT_VARIANTS } from './selectStyles'
 
 export function Combobox({
   label,
-  hideLabel,
   value,
   options,
   onChange,
+  searchText,
   emptyText,
   placeholder,
   disabled = false,
 }: {
   label: string
-  hideLabel?: boolean
   value: string | null
   options: readonly SelectOption[]
   onChange: (value: string) => void
+  searchText: string
   emptyText: string
   placeholder?: string
   disabled?: boolean
 }) {
-  const selected = options.find((option) => option.value === value) ?? null
   return (
-    <FieldFrame label={label} hideLabel={hideLabel}>
-      <BaseCombobox.Root
-        items={options}
-        value={selected}
-        disabled={disabled}
-        onValueChange={(next) => next !== null && onChange(next.value)}
-        isItemEqualToValue={(item, current) => item.value === current.value}
+    <BaseCombobox.Root
+      items={options}
+      value={options.find((option) => option.value === value) ?? null}
+      disabled={disabled}
+      onValueChange={(next) => next !== null && onChange(next.value)}
+      isItemEqualToValue={(item, current) => item.value === current.value}
+    >
+      <BaseCombobox.Trigger
+        aria-label={label}
+        className={classNames(SELECT_TRIGGER, SELECT_VARIANTS.field)}
       >
-        <BaseCombobox.InputGroup className="relative">
-          <BaseCombobox.Input
-            placeholder={placeholder}
-            className={classNames(FIELD_CONTROL, 'h-9 pr-9 touch:h-11')}
-          />
-          <BaseCombobox.Trigger
+        <span className={SELECT_VALUE}>
+          <BaseCombobox.Value placeholder={placeholder} />
+        </span>
+        <BaseCombobox.Icon className="text-text-tertiary">
+          <Icon icon={ChevronDown} />
+        </BaseCombobox.Icon>
+      </BaseCombobox.Trigger>
+      <BaseCombobox.Portal>
+        <BaseCombobox.Positioner sideOffset={6} collisionPadding={8} className="z-50">
+          <BaseCombobox.Popup
             aria-label={label}
-            className="absolute inset-y-0 right-0 flex w-9 items-center justify-center text-text-tertiary"
+            className={classNames(
+              POPUP_SURFACE,
+              POPUP_MOTION,
+              'flex max-h-[min(var(--available-height),22rem)] w-max max-w-[min(24rem,var(--available-width))] min-w-(--anchor-width) flex-col',
+            )}
           >
-            <Icon icon={ChevronDown} />
-          </BaseCombobox.Trigger>
-        </BaseCombobox.InputGroup>
-        <BaseCombobox.Portal>
-          <BaseCombobox.Positioner sideOffset={6} collisionPadding={8} className="z-50">
-            <BaseCombobox.Popup
-              className={classNames(
-                POPUP_SURFACE,
-                POPUP_MOTION,
-                'max-h-[min(var(--available-height),22rem)] w-(--anchor-width) overflow-y-auto p-1.5',
-              )}
-            >
+            <div className={POPUP_SEARCH}>
+              <Icon icon={Search} />
+              <BaseCombobox.Input
+                aria-label={searchText}
+                placeholder={searchText}
+                className={POPUP_SEARCH_INPUT}
+              />
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
               <BaseCombobox.Empty>
                 <span className={classNames(POPUP_LABEL, 'block')}>{emptyText}</span>
               </BaseCombobox.Empty>
-              <BaseCombobox.List>
+              <BaseCombobox.List aria-label={label}>
                 {(option: SelectOption) => (
                   <BaseCombobox.Item key={option.value} value={option} className={POPUP_ROW}>
                     <span className="min-w-0 flex-1 truncate">{option.label}</span>
@@ -70,10 +84,10 @@ export function Combobox({
                   </BaseCombobox.Item>
                 )}
               </BaseCombobox.List>
-            </BaseCombobox.Popup>
-          </BaseCombobox.Positioner>
-        </BaseCombobox.Portal>
-      </BaseCombobox.Root>
-    </FieldFrame>
+            </div>
+          </BaseCombobox.Popup>
+        </BaseCombobox.Positioner>
+      </BaseCombobox.Portal>
+    </BaseCombobox.Root>
   )
 }

@@ -1,3 +1,4 @@
+import { Combobox } from '../../interface/fields/Combobox'
 import { Select } from '../../interface/fields/Select'
 import { STRINGS } from '../../strings'
 import { useCloudTargets } from '../controls/useCloudTargets'
@@ -43,8 +44,10 @@ export function TargetFields({
         }}
       />
       {harness !== '' && (
-        <Select
+        <Combobox
           label={STRINGS.settings.targets.model}
+          searchText={STRINGS.chat.modelSearch.searchModels}
+          emptyText={STRINGS.chat.modelSearch.noMatchingModels}
           value={model === '' ? USUAL : model}
           disabled={disabled || targets === null}
           options={options(chosen?.models ?? [], model)}

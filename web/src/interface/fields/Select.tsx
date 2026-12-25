@@ -4,15 +4,9 @@ import { Check, ChevronDown } from 'lucide-react'
 import { classNames } from '../classNames'
 import { Icon } from '../Icon'
 import { POPUP_MOTION, POPUP_ROW, POPUP_SURFACE } from '../overlays/popupStyles'
+import { SELECT_TRIGGER, SELECT_VALUE, SELECT_VARIANTS } from './selectStyles'
 
 export type SelectOption = { value: string; label: string; description?: string }
-
-const VARIANTS = {
-  field:
-    'h-9 w-full rounded-control border border-border-strong bg-surface pr-2.5 pl-3 hover:border-text-tertiary touch:h-11',
-  quiet:
-    'h-8 rounded-full px-2.5 text-meta text-text-secondary hover:bg-surface-hover hover:text-text data-popup-open:bg-surface-hover touch:h-11',
-}
 
 export function Select({
   label,
@@ -29,7 +23,7 @@ export function Select({
   onChange: (value: string) => void
   placeholder?: string
   disabled?: boolean
-  variant?: keyof typeof VARIANTS
+  variant?: keyof typeof SELECT_VARIANTS
 }) {
   return (
     <BaseSelect.Root
@@ -40,15 +34,9 @@ export function Select({
     >
       <BaseSelect.Trigger
         aria-label={label}
-        className={classNames(
-          'flex min-w-0 select-none items-center gap-1.5 text-left transition-colors data-disabled:opacity-50',
-          VARIANTS[variant],
-        )}
+        className={classNames(SELECT_TRIGGER, SELECT_VARIANTS[variant])}
       >
-        <BaseSelect.Value
-          placeholder={placeholder}
-          className="min-w-0 flex-1 truncate data-placeholder:text-text-tertiary"
-        />
+        <BaseSelect.Value placeholder={placeholder} className={SELECT_VALUE} />
         <BaseSelect.Icon className="text-text-tertiary">
           <Icon icon={ChevronDown} />
         </BaseSelect.Icon>

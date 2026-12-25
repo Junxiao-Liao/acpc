@@ -6,7 +6,12 @@ import { Button } from '../../interface/actions/Button'
 import { Spinner } from '../../interface/feedback/Spinner'
 import { SegmentedControl } from '../../interface/fields/SegmentedControl'
 import { Icon } from '../../interface/Icon'
-import { POPUP_LABEL, POPUP_ROW } from '../../interface/overlays/popupStyles'
+import {
+  POPUP_LABEL,
+  POPUP_ROW,
+  POPUP_SEARCH,
+  POPUP_SEARCH_INPUT,
+} from '../../interface/overlays/popupStyles'
 import { STRINGS } from '../../strings'
 import { matchesEveryWord } from '../search/matchesEveryWord'
 import {
@@ -143,12 +148,12 @@ export default function ModelMenuContent({
       itemToStringValue={searchedText}
       autoHighlight="always"
     >
-      <div className="flex shrink-0 items-center gap-2.5 border-b border-border px-3.5">
-        <Icon icon={Search} className="text-text-tertiary" />
+      <div className={POPUP_SEARCH}>
+        <Icon icon={Search} />
         <Autocomplete.Input
           aria-label={STRINGS.chat.modelSearch.searchModels}
           placeholder={STRINGS.chat.modelSearch.searchModels}
-          className="h-10 min-w-0 flex-1 bg-transparent outline-none touch:h-12 touch:text-[1rem]"
+          className={POPUP_SEARCH_INPUT}
         />
         {(working || groups === null) && <Spinner />}
       </div>
