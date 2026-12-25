@@ -375,16 +375,11 @@ async fn set_tier_thought_level<F: BridgeFrontEnd>(
 }
 
 async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> BridgeResponse {
-    let (choices, native) = front_end.controls().await.effective_mode_choices();
+    let (choices, _) = front_end.controls().await.effective_mode_choices();
     let Some(resolved) = match_requested_mode(mode_id, &choices) else {
         return BridgeResponse::rejected(&t!(bridge::ERROR_UNKNOWN_MODE));
     };
-    let applied = if native {
-        front_end.set_native_mode(resolved).await
-    } else {
-        Ok(resolved.to_owned())
-    };
-    match applied {
+    match front_end.set_native_mode(resolved).await {
         Ok(applied) => {
             let controls = front_end.controls().await;
             front_end

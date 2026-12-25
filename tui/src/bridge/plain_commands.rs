@@ -127,6 +127,20 @@ pub(crate) async fn open_plain_bridge(
     }
 }
 
+pub(crate) async fn session_broker(
+    session: &Session,
+    store: &LocalEventStore,
+    logical_session_id: Uuid,
+) -> DecisionBroker {
+    let broker = DecisionBroker::new(store.clone(), logical_session_id);
+    if let Some(mode) = session.mode_in_effect() {
+        broker
+            .set_policy(session.controls().classify_mode(mode))
+            .await;
+    }
+    broker
+}
+
 pub(crate) async fn handle_switch(
     session: &mut Session,
     store: &LocalEventStore,
@@ -185,7 +199,7 @@ async fn switch_plain_harness(
             let old = std::mem::replace(session, target);
             old.shutdown().await;
             next.clone_into(&mut context.current_harness);
-            *broker = DecisionBroker::new(store.clone(), logical_session_id);
+            *broker = session_broker(session, store, logical_session_id).await;
             write_stderr_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
         }
         Err(error) => write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error)),

@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check src checks && tsc --noEmit",
+    "lint": "biome check src checks ../deploy/pages/functions && tsc --noEmit",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "check:browser": "playwright test",

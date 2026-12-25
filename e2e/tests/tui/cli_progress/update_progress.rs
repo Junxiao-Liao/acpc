@@ -62,7 +62,7 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
         "TTY update output missing throughput:\n{raw}"
     );
     assert!(
-        has_redraw_carriage_return(&raw) && raw.contains("\x1b[K"),
+        redraws_one_status_line(&raw),
         "TTY update did not redraw and clear one status line:\n{raw}"
     );
     assert!(

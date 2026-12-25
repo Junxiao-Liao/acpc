@@ -7,3 +7,4 @@ pub mod mid_turn_steering;
 pub mod question_form_acceptance;
 pub mod structured_form;
 pub mod support;
+pub mod tiers_keep_other_settings;

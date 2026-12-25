@@ -1,3 +1,5 @@
+use acpc_protocol::approval_mode::{ApprovalPolicy, match_requested_mode, select_mode};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionConfigOption};
 use acpc_protocol::negotiation::Version;
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
@@ -167,118 +169,91 @@ impl Session {
     }
 
     pub async fn set_mode_or_manual_fallback(&mut self, mode_id: &str) -> anyhow::Result<String> {
-        let recognized = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id).is_some()
-            || self
-                .controls
-                .mode_option()
-                .and_then(|option| option.select_options())
-                .is_some_and(|choices| {
-                    acpc_protocol::approval_mode::match_requested_mode(mode_id, choices).is_some()
-                });
+        let recognized = ApprovalPolicy::parse(mode_id).is_some()
+            || match_requested_mode(mode_id, self.native_modes()).is_some();
         if recognized {
             self.set_mode(mode_id).await
         } else {
-            self.set_mode(acpc_protocol::approval_mode::ApprovalPolicy::Manual.as_str())
-                .await
+            self.set_mode(ApprovalPolicy::Manual.as_str()).await
         }
+    }
+
+    fn native_modes(&self) -> &[SessionConfigChoice] {
+        self.controls
+            .mode_option()
+            .and_then(SessionConfigOption::select_options)
+            .unwrap_or_default()
     }
 
     pub async fn set_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
         let mode_id = mode_id.trim();
         ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
-        let requested_policy = acpc_protocol::approval_mode::ApprovalPolicy::parse(mode_id);
-        let Some(option) = self.controls.mode_option().cloned() else {
-            let requested = match requested_policy {
-                Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto) => {
-                    acpc_protocol::approval_mode::ApprovalPolicy::Manual
-                        .as_str()
-                        .to_owned()
-                }
-                Some(policy) => policy.as_str().to_owned(),
-                None => mode_id.to_owned(),
-            };
-            return Ok(self.note_approval_policy(requested));
+        let Some(option) = self
+            .controls
+            .mode_option()
+            .filter(|_| !self.native_modes().is_empty())
+            .cloned()
+        else {
+            return Ok(self.note_approval_policy(client_only_mode(mode_id)));
         };
-        let resolved = option.select_options().and_then(|choices| {
-            let matched = requested_policy
-                .and_then(|policy| {
-                    acpc_protocol::approval_mode::match_execution_mode(policy, choices).or_else(
-                        || {
-                            if policy == acpc_protocol::approval_mode::ApprovalPolicy::Auto {
-                                acpc_protocol::approval_mode::match_native_mode(
-                                    acpc_protocol::approval_mode::ApprovalPolicy::Manual,
-                                    choices,
-                                )
-                            } else {
-                                None
-                            }
-                        },
-                    )
-                })
-                .or_else(|| acpc_protocol::approval_mode::match_requested_mode(mode_id, choices))?;
-            let matched_policy = choices
-                .iter()
-                .find(|choice| choice.value == matched)
-                .and_then(acpc_protocol::approval_mode::mode_choice_policy);
-            Some((matched.to_owned(), matched_policy))
-        });
-        let Some((resolved, resolved_policy)) = resolved else {
-            anyhow::bail!(t!(MODE_NOT_ADVERTISED).to_string());
-        };
-        let requested_result =
-            requested_policy.map_or_else(|| resolved.clone(), |policy| policy.as_str().to_owned());
-        let applied_result = match (requested_policy, resolved_policy) {
-            (Some(requested), Some(actual)) if requested == actual => resolved.clone(),
-            (Some(acpc_protocol::approval_mode::ApprovalPolicy::Auto), _) => resolved.clone(),
-            (Some(_), _) => requested_result,
-            (None, _) => resolved.clone(),
-        };
-        if option.current_value_str() == Some(resolved.as_str()) {
-            return Ok(self.note_approval_policy(applied_result));
+        let selection = select_mode(mode_id, option.current_value_str(), self.native_modes())
+            .ok_or_else(|| anyhow!(t!(MODE_NOT_ADVERTISED).to_string()))?;
+        if option.current_value_str() != Some(selection.native_mode.as_str()) {
+            self.request_native_mode(&option, &selection.native_mode)
+                .await?;
         }
-        let v1_params = json!({"sessionId": self.native_id, "modeId": resolved});
+        Ok(self.note_approval_policy(selection.mode_in_effect))
+    }
+
+    async fn request_native_mode(
+        &mut self,
+        option: &SessionConfigOption,
+        native_mode: &str,
+    ) -> anyhow::Result<()> {
         if self.controls.mode_uses_v1_rpc {
-            match self
-                .call_with_control_updates("session/set_mode", v1_params)
-                .await
-            {
-                Ok(response) => {
-                    self.controls.apply_session_response(&response);
-                    if self
-                        .controls
-                        .mode_option()
-                        .and_then(|opt| opt.current_value_str())
-                        == option.current_value_str()
-                    {
-                        self.controls.note_config_value(&option.id, &resolved);
-                    }
-                }
+            return match self.call_set_mode(option, native_mode).await {
                 Err(error) if is_method_not_found(&error) => {
-                    self.set_config_option(&option.id, &resolved).await?;
+                    self.set_config_option(&option.id, native_mode).await
                 }
-                Err(error) => return Err(error),
-            }
-        } else {
-            match self.set_config_option(&option.id, &resolved).await {
-                Ok(()) => {}
-                Err(error) if is_method_not_found(&error) || is_invalid_params(&error) => {
-                    let response = self
-                        .call_with_control_updates("session/set_mode", v1_params)
-                        .await?;
-                    self.controls.apply_session_response(&response);
-                    if self
-                        .controls
-                        .mode_option()
-                        .and_then(|opt| opt.current_value_str())
-                        == option.current_value_str()
-                    {
-                        self.controls.note_config_value(&option.id, &resolved);
-                    }
-                }
-                Err(error) => return Err(error),
-            }
+                outcome => outcome,
+            };
         }
-        Ok(self.note_approval_policy(applied_result))
+        match self.set_config_option(&option.id, native_mode).await {
+            Err(error) if is_method_not_found(&error) || is_invalid_params(&error) => {
+                self.call_set_mode(option, native_mode).await
+            }
+            outcome => outcome,
+        }
+    }
+
+    async fn call_set_mode(
+        &mut self,
+        option: &SessionConfigOption,
+        native_mode: &str,
+    ) -> anyhow::Result<()> {
+        let response = self
+            .call_with_control_updates(
+                "session/set_mode",
+                json!({"sessionId": self.native_id, "modeId": native_mode}),
+            )
+            .await?;
+        self.controls.apply_session_response(&response);
+        let reported = self
+            .controls
+            .mode_option()
+            .and_then(SessionConfigOption::current_value_str);
+        if reported == option.current_value_str() {
+            self.controls.note_config_value(&option.id, native_mode);
+        }
+        Ok(())
+    }
+}
+
+fn client_only_mode(mode_id: &str) -> String {
+    match ApprovalPolicy::parse(mode_id) {
+        Some(ApprovalPolicy::Auto) => ApprovalPolicy::Manual.as_str().to_owned(),
+        Some(policy) => policy.as_str().to_owned(),
+        None => mode_id.to_owned(),
     }
 }
 

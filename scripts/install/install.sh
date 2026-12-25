@@ -164,13 +164,13 @@ fetch_to_file() {
   if command -v curl >/dev/null 2>&1; then
     if [ "$URL_SCHEME" = "https" ]; then
       if [ "$show_progress" = "1" ]; then
-        curl -fsSL --progress-bar --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
+        curl -fSL --progress-bar --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
       else
         curl -fsSL --proto '=https' --tlsv1.2 -A 'acpc-installer' "$url" -o "$dest"
       fi
     else
       if [ "$show_progress" = "1" ]; then
-        curl -fsSL --progress-bar -A 'acpc-installer' "$url" -o "$dest"
+        curl -fSL --progress-bar -A 'acpc-installer' "$url" -o "$dest"
       else
         curl -fsSL -A 'acpc-installer' "$url" -o "$dest"
       fi

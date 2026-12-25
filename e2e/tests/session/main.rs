@@ -12,6 +12,7 @@ pub mod diagnostics;
 pub mod effort_defaults;
 pub mod elicitation;
 pub mod handoff;
+pub mod plain_session;
 pub mod recovery;
 pub mod semantic_handoff;
 pub mod shutdown;
