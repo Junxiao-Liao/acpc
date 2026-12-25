@@ -16,15 +16,23 @@ pub(crate) fn research_server_instructions() -> anyhow::Result<String> {
 
 pub(crate) fn research_tool_definitions(seat: &ResearchSeat) -> anyhow::Result<Vec<Value>> {
     let save_passage = save_passage_definition(&save_passage_copy()?);
-    match seat.role {
-        ResearchRole::Checker => Ok(Vec::new()),
-        ResearchRole::Researcher => Ok(vec![save_passage]),
-        ResearchRole::Lead => Ok(vec![
+    let tools = match seat.role {
+        ResearchRole::Checker => Vec::new(),
+        ResearchRole::Researcher => vec![save_passage],
+        ResearchRole::Lead => vec![
             set_plan_definition(&set_plan_copy()?, seat.handle.limits.questions),
             save_passage,
             publish_report_definition(&publish_report_copy()?),
-        ]),
+        ],
+    };
+    Ok(tools.into_iter().map(changing_nothing).collect())
+}
+
+fn changing_nothing(mut tool: Value) -> Value {
+    if let Some(fields) = tool.as_object_mut() {
+        fields.insert("annotations".to_owned(), json!({"readOnlyHint":true}));
     }
+    tool
 }
 
 fn text(copy: &ToolCopy, name: &str, limit: usize) -> Value {

@@ -125,6 +125,13 @@ async fn over_mcp(mcp_http: bool) {
         .expect("tools")
     {
         jsonschema::draft202012::meta::validate(&tool["inputSchema"]).expect("tool schema");
+        let name = tool["name"].as_str().expect("tool name");
+        let changes_nothing = ["set_plan", "save_passage", "publish_report"].contains(&name);
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"] == true,
+            changes_nothing,
+            "{tool}"
+        );
     }
     let (_, _, delegation) = tool_copy("delegate");
     let (_, _, saving) = tool_copy("save_passage");
