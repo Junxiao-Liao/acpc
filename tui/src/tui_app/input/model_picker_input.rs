@@ -146,12 +146,12 @@ pub(crate) fn handle_model_picker_key(
             move_picker_selection(picker, 8, result.matches.len());
             after_model_row_change(picker, true)
         }
-        KeyCode::Home => {
+        KeyCode::Home if picker.query.is_empty() => {
             picker.selected = 0;
             picker.scroll = 0;
             after_model_row_change(picker, true)
         }
-        KeyCode::End => {
+        KeyCode::End if picker.query.is_empty() => {
             picker.selected = result.matches.len().saturating_sub(1);
             picker.scroll = picker.selected.saturating_sub(7);
             after_model_row_change(picker, true)
