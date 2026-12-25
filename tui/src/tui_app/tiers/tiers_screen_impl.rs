@@ -389,6 +389,7 @@ pub(crate) fn mark_tiers_saved(
     let Some(screen) = screen else {
         return;
     };
+    let has_new_edits = screen.dirty();
     let mut baseline = screen
         .saved_draft
         .take()
@@ -419,6 +420,9 @@ pub(crate) fn mark_tiers_saved(
             });
         entry.model = model.clone().unwrap_or_default();
         entry.effort = effort.clone().unwrap_or_default();
+    }
+    if !has_new_edits {
+        screen.draft = baseline.clone();
     }
     screen.saved_draft = Some(baseline);
 }
