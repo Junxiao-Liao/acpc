@@ -149,7 +149,9 @@ export const CHAT_STRINGS = {
     alwaysAllow: (what: string) => `Always allow ${what} in this session`,
     remembered: (request: string) => `“${request}”`,
     runCommand: 'Run a command',
+    question: (request: string) => (/[.?!]$/.test(request) ? request : `${request}?`),
     ask: {
+      use: (what: string) => `Use ${what}`,
       read: (what: string) => `Read ${what}`,
       edit: (what: string) => `Edit ${what}`,
       create: (what: string) => `Create ${what}`,

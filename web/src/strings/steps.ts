@@ -30,6 +30,7 @@ export const STEP_STRINGS = {
     const text = parts.join(', ')
     return text.charAt(0).toUpperCase() + text.slice(1)
   },
+  toolOf: (tool: string, server: string) => `${tool} from ${server}`,
   inPlace: (what: string, where: string) => `${what} in ${where}`,
   quoted: (text: string) => `“${text}”`,
   moreFiles: (path: string, count: number) => `${path} and ${count} more`,

@@ -11,12 +11,15 @@ export type DecisionPlace = {
   show: (position: number) => void
 }
 
+export const DECISION_BODY = 'min-h-0 overflow-y-auto overscroll-contain px-4 pt-3'
+
 export function DecisionCard({
   place,
   heading,
   detail,
   dismiss,
   answers,
+  form,
   children,
 }: {
   place: DecisionPlace
@@ -24,6 +27,7 @@ export function DecisionCard({
   detail?: string
   dismiss?: { label: string; disabled: boolean; go: () => void }
   answers?: ReactNode
+  form?: ReactNode
   children?: ReactNode
 }) {
   const { headingRef, position, total, show } = place
@@ -76,8 +80,9 @@ export function DecisionCard({
         </div>
       </header>
       {children !== undefined && children !== false && (
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pt-3">{children}</div>
+        <div className={DECISION_BODY}>{children}</div>
       )}
+      {form}
       {answers !== undefined && <div className="shrink-0 px-4 pt-3.5">{answers}</div>}
     </>
   )

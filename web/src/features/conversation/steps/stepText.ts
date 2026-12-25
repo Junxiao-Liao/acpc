@@ -10,6 +10,7 @@ import {
   shownCommand,
   stepKind,
 } from './callDetails'
+import { toolName } from './toolNames'
 
 type StepText = { kind: StepKind; verb: string; object: string; code: boolean }
 
@@ -45,11 +46,14 @@ export function stepText(call: ToolCall, folder: string | undefined): StepText {
   const kind = stepKind(call)
   const object = objectOf(call, kind, folder)
   const title = firstLine(call.title === '' ? (call.name ?? '') : call.title)
-  if (object === '' && title !== '') return { kind, verb: '', object: title, code: false }
-  const verbs = TEXT.verbs[kind]
+  const verb = TEXT.verbs[kind][tenseOf(call)]
+  if (object === '' && title !== '') {
+    const tool = toolName(title)
+    return { kind, verb: tool === undefined ? '' : verb, object: tool ?? title, code: false }
+  }
   return {
     kind,
-    verb: verbs[tenseOf(call)],
+    verb,
     object,
     code: kind === 'run',
   }

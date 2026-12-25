@@ -1,5 +1,6 @@
 import { STRINGS } from '../../strings'
 import { commandOf, pathsOf, queryOf, shortPath, stepKind } from '../conversation/steps/callDetails'
+import { shownTool, toolName } from '../conversation/steps/toolNames'
 import type { ToolCall } from '../conversation/timeline/toolCall'
 import { firstText, record } from '../conversation/timeline/values'
 import type { PermissionCard } from './permissions'
@@ -18,14 +19,22 @@ function namedFiles(call: ToolCall, folder: string | undefined): string | undefi
   return paths.length === 1 ? paths[0] : STRINGS.steps.moreFiles(paths[0], paths.length - 1)
 }
 
-export function approvalHeading(card: PermissionCard, folder: string | undefined): string {
+const titleOf = ({ title }: PermissionCard): string => {
+  const tool = toolName(title)
+  return tool === undefined ? title : TEXT.ask.use(tool)
+}
+
+function requested(card: PermissionCard, folder: string | undefined): string {
   const { call } = card
   const kind = stepKind(call)
   if (kind === 'run') return TEXT.runCommand
-  if (kind === 'use' || kind === 'search') return card.title
+  if (kind === 'use' || kind === 'search') return titleOf(card)
   const object = kind === 'fetch' ? queryOf(call) : namedFiles(call, folder)
-  return object === undefined ? card.title : TEXT.ask[kind](object)
+  return object === undefined ? titleOf(card) : TEXT.ask[kind](object)
 }
+
+export const approvalHeading = (card: PermissionCard, folder: string | undefined): string =>
+  TEXT.question(requested(card, folder))
 
 export function headingSaysAll({ call }: PermissionCard, heading: string): boolean {
   const asked = Object.values(record(call.input) ?? {})
@@ -33,13 +42,14 @@ export function headingSaysAll({ call }: PermissionCard, heading: string): boole
     stepKind(call) === 'fetch' &&
     asked.length === 1 &&
     typeof asked[0] === 'string' &&
-    heading === TEXT.ask.fetch(asked[0])
+    heading === TEXT.question(TEXT.ask.fetch(asked[0]))
   )
 }
 
 export function approvalNote(card: PermissionCard, heading: string): string | undefined {
   const described = firstText(record(card.call.input)?.description)
   if (described !== undefined) return described
+  if (toolName(card.title) !== undefined) return card.title
   const shown = `${heading}\n${commandOf(card.call) ?? ''}`
   const title = card.title.replace(/^`|`$/g, '')
   return shown.includes(title) || stepKind(card.call) !== 'run' ? undefined : card.title
@@ -56,8 +66,9 @@ function rememberedText(card: PermissionCard, folder: string | undefined): strin
   const { call } = card
   const kind = stepKind(call)
   if (kind === 'run') return commandStart(commandOf(call) ?? '')
-  if (kind !== 'use' && kind !== 'fetch') return TEXT.remembered(approvalHeading(card, folder))
-  return call.name ?? firstText(card.title)
+  if (kind !== 'use' && kind !== 'fetch') return TEXT.remembered(requested(card, folder))
+  const name = call.name ?? firstText(card.title)
+  return name === undefined ? undefined : shownTool(name)
 }
 
 export function lastingChoice(card: PermissionCard, folder: string | undefined): string {

@@ -13,6 +13,7 @@ import { RowButton } from './RowButton'
 import { hasStepDetail, StepDetail } from './StepDetail'
 import { STEP_ICONS } from './stepIcons'
 import { durationText, secondsBetween, stepText } from './stepText'
+import { shownTool } from './toolNames'
 
 const DETAIL = 'pt-1 pb-2 pl-6.5'
 
@@ -126,7 +127,7 @@ export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: Row
         open={false}
         result={row.origin === undefined ? undefined : row.origin}
       >
-        {joinParts([STRINGS.steps.decisions[row.decision], row.subject], ' ')}
+        {joinParts([STRINGS.steps.decisions[row.decision], shownTool(row.subject)], ' ')}
       </RowButton>
     </li>
   )

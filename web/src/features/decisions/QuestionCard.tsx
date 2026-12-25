@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
+import { classNames } from '../../interface/classNames'
 import { STRINGS } from '../../strings'
-import { DecisionCard, type DecisionPlace } from './DecisionCard'
+import { DECISION_BODY, DecisionCard, type DecisionPlace } from './DecisionCard'
 import { QuestionField } from './QuestionField'
 import {
   type Answers,
@@ -72,9 +73,9 @@ function QuestionSteps({
   }
 
   return (
-    <form autoComplete="off" onSubmit={submit} className="flex flex-col gap-3">
+    <form autoComplete="off" onSubmit={submit} className="flex min-h-0 flex-col">
       {field !== undefined && (
-        <div ref={fieldRef}>
+        <div ref={fieldRef} className={DECISION_BODY}>
           <QuestionField
             key={field.name}
             field={field}
@@ -89,11 +90,11 @@ function QuestionSteps({
         </div>
       )}
       {notice !== undefined && (
-        <p role="status" className="text-danger">
+        <p role="status" className="shrink-0 px-4 pt-3 text-danger">
           {notice}
         </p>
       )}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 px-4 pt-3.5">
         {step > 0 && (
           <Button disabled={busy} onClick={() => go(step - 1)}>
             {TEXT.back}
@@ -131,14 +132,19 @@ function QuestionBody({
 }) {
   if (form.stage === 'loading')
     return (
-      <p role="status" className="animate-shimmer text-text-tertiary">
+      <p role="status" className={classNames(DECISION_BODY, 'animate-shimmer text-text-tertiary')}>
         {TEXT.loading}
       </p>
     )
-  if (form.stage === 'sent') return <p role="status">{TEXT.waitingConfirmation}</p>
+  if (form.stage === 'sent')
+    return (
+      <p role="status" className={DECISION_BODY}>
+        {TEXT.waitingConfirmation}
+      </p>
+    )
   if (form.stage === 'unusable')
     return (
-      <div className="flex flex-col items-start gap-3">
+      <div className={classNames(DECISION_BODY, 'flex flex-col items-start gap-3')}>
         <p role="status" className="text-text-secondary">
           {form.notice}
         </p>
@@ -165,6 +171,9 @@ export function QuestionCard({
     <DecisionCard
       place={place}
       heading={request.message}
+      form={
+        <QuestionBody asked={request.message} form={form} warnAboutSecrets={warnAboutSecrets} />
+      }
       dismiss={
         open
           ? {
@@ -174,8 +183,6 @@ export function QuestionCard({
             }
           : undefined
       }
-    >
-      <QuestionBody asked={request.message} form={form} warnAboutSecrets={warnAboutSecrets} />
-    </DecisionCard>
+    />
   )
 }
