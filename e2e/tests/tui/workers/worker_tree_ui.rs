@@ -36,7 +36,7 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
             .any(|line| line.contains("worker-done") && line.contains("lead/")),
         "worker answer attributed to the lead:\n{screen}"
     );
-    let row_pattern = regex::Regex::new(r"\d+s").expect("regex");
+    let row_pattern = regex::Regex::new(r"\d+m?s").expect("regex");
     assert!(
         right
             .iter()
