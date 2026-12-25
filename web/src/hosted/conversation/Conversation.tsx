@@ -163,7 +163,13 @@ export default function Conversation({
             onLeave={() => setAsking('leave')}
           />
         }
-        actions={<ConversationActions panel={panel} workerRows={hosted.workerRows} />}
+        actions={
+          <ConversationActions
+            panel={panel}
+            workerRows={hosted.workerRows}
+            changes={hosted.changes}
+          />
+        }
         intro={
           starting ? (
             <StartGreeting temporary={selection.kind === 'secret'} expiresAt={hosted.expiresAt} />
@@ -179,6 +185,8 @@ export default function Conversation({
             facts={conversationFacts(selection, harness)}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
+            changes={hosted.changes}
+            complete={!view.canLoadOlder}
             workers={hosted.workers}
             workerRows={hosted.workerRows}
           />

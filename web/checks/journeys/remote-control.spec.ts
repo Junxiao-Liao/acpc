@@ -93,3 +93,15 @@ test('the sessions page puts what needs an answer first and offline computers la
   await rows.filter({ hasText: 'Split the parser work' }).getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(WORK_IDS.workers))
 })
+
+test('the changes of a session open beside it and close back to their button', async ({ page }) => {
+  await openHostedPage(page, {}, `/#/session/${WORK_IDS.changed}`)
+  const button = page.getByRole('button', { name: /^Changes/ })
+  await button.click()
+  const panel = page.getByRole('complementary', { name: 'Changes' })
+  await expect(panel.getByText('import/stations.rs')).toBeVisible()
+  await expect(panel.getByText('let code = code.trim();')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await expect(button).toBeFocused()
+})

@@ -1,8 +1,10 @@
-import { ArrowLeft, X } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { IconButton } from '../../interface/actions/IconButton'
+import { Icon } from '../../interface/Icon'
 import { Drawer } from '../../interface/overlays/Drawer'
+import { Menu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import { useFrame } from './frameContext'
 import { PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
@@ -10,29 +12,47 @@ import { rememberedPanelWidth, rememberPanelWidth } from './rememberedLayout'
 import { NO_ROOM_FOR_PANEL, useMediaQuery } from './useMediaQuery'
 import { focusIsLost, useBackCloses, usePanelFocus } from './usePanelDismiss'
 
+function PanelTitle({ title, menu }: { title: string; menu?: ReactNode }) {
+  if (menu === undefined) return <h2 className="truncate font-medium">{title}</h2>
+  return (
+    <h2 className="flex font-medium">
+      <Menu
+        trigger={
+          <button
+            type="button"
+            className="relative -ml-2 flex h-6 min-w-0 items-center gap-1 rounded-control px-2 transition-colors hover:bg-surface-hover data-popup-open:bg-surface-hover touch:after:absolute touch:after:inset-x-0 touch:after:-top-2 touch:after:-bottom-4"
+          >
+            <span className="truncate">{title}</span>
+            <Icon icon={ChevronDown} className="text-text-tertiary" />
+          </button>
+        }
+      >
+        {menu}
+      </Menu>
+    </h2>
+  )
+}
+
 export function PanelPage({
   title,
+  menu,
   detail,
   actions,
-  onBack,
   onClose,
   children,
 }: {
   title: string
+  menu?: ReactNode
   detail?: ReactNode
   actions?: ReactNode
-  onBack?: { label: string; go: () => void }
   onClose: () => void
   children: ReactNode
 }) {
   return (
     <>
       <header className="flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5 pr-2 pl-4">
-        {onBack !== undefined && (
-          <IconButton icon={ArrowLeft} label={onBack.label} onClick={onBack.go} className="-ml-2" />
-        )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate font-medium">{title}</h2>
+          <PanelTitle title={title} menu={menu} />
           {detail !== undefined && (
             <div className="truncate text-meta text-text-tertiary">{detail}</div>
           )}

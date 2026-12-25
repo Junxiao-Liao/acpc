@@ -4,7 +4,7 @@ import { classNames } from '../../../interface/classNames'
 import { ScrollArea } from '../../../interface/layout/ScrollArea'
 import { STRINGS } from '../../../strings'
 import type { FileChange } from '../changes/fileChanges'
-import { type DiffLine, fileDiff } from '../changes/lineDiff'
+import { type DiffLine, type FileDiff, fileDiff } from '../changes/lineDiff'
 import { CODE_BLOCK } from './blockStyles'
 import { shortPath } from './callDetails'
 import { LineCounts } from './LineCounts'
@@ -53,6 +53,29 @@ function DiffRow({ line, numbered }: { line: DiffLine; numbered: boolean }) {
   )
 }
 
+export function DiffLines({
+  diff,
+  label,
+  whole = false,
+}: {
+  diff: FileDiff
+  label: string
+  whole?: boolean
+}) {
+  return (
+    <ScrollArea
+      label={label}
+      className={classNames('py-1 font-mono text-note leading-5', !whole && 'max-h-96')}
+    >
+      <div className="w-max min-w-full">
+        {diff.lines.map((line, index) => (
+          <DiffRow key={lineKey(line, index)} line={line} numbered={diff.numbered} />
+        ))}
+      </div>
+    </ScrollArea>
+  )
+}
+
 export const DiffView = memo(function DiffView({
   change,
   folder,
@@ -70,16 +93,7 @@ export const DiffView = memo(function DiffView({
         <span className="min-w-0 flex-1 font-mono wrap-anywhere">{path}</span>
         <LineCounts added={diff.added} removed={diff.removed} />
       </figcaption>
-      <ScrollArea
-        label={STRINGS.steps.changesOf(path)}
-        className={classNames('py-1 font-mono text-note leading-5', !whole && 'max-h-96')}
-      >
-        <div className="w-max min-w-full">
-          {diff.lines.map((line, index) => (
-            <DiffRow key={lineKey(line, index)} line={line} numbered={diff.numbered} />
-          ))}
-        </div>
-      </ScrollArea>
+      <DiffLines diff={diff} label={STRINGS.steps.changesOf(path)} whole={whole} />
     </figure>
   )
 })

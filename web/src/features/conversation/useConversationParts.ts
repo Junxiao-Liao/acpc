@@ -1,5 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
+import { createSessionChanges } from './changes/sessionChanges'
 import { useConversationPanel } from './panel/useConversationPanel'
 import type { TimelineSnapshot } from './timeline/timeline'
 import { turnState } from './timeline/turnState'
@@ -26,6 +27,8 @@ export function useConversationParts({
   useRememberedFocus(conversationKey, ready)
   const turns = useMemo(() => turnState(liveEvents), [liveEvents])
   const workers = useProjectedWorkers(everyEvent)
+  const [changesIn] = useState(createSessionChanges)
+  const changes = useMemo(() => changesIn(everyEvent), [changesIn, everyEvent])
   const workerRows = useWorkerTreeRows(workers, id)
-  return { draft, setDraft, panel, scroll, turns, workers, workerRows }
+  return { draft, setDraft, panel, scroll, turns, workers, workerRows, changes }
 }

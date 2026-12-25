@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { memo } from 'react'
+import { memo, useState } from 'react'
 
 import { CopyButton } from '../../../interface/actions/CopyButton'
 import { classNames } from '../../../interface/classNames'
@@ -48,6 +48,12 @@ export function MessageActions({
   )
 }
 
+const LONG_MESSAGE_CHARS = 1400
+const LONG_MESSAGE_LINES = 16
+
+const isLong = (text: string): boolean =>
+  text.length > LONG_MESSAGE_CHARS || text.split('\n').length > LONG_MESSAGE_LINES
+
 export const UserMessage = memo(function UserMessage({
   text,
   at,
@@ -57,15 +63,34 @@ export const UserMessage = memo(function UserMessage({
   at?: number
   label?: string
 }) {
+  const [whole, setWhole] = useState(false)
+  const long = isLong(text)
   return (
     <div className="group/message flex flex-col items-end">
-      <p className="max-w-[85%] rounded-bubble bg-surface-hover px-4 py-2.5 text-conversation wrap-anywhere whitespace-pre-wrap md:max-w-[80%]">
-        <span className="sr-only">
-          {label}
-          {STRINGS.common.separators.colon}
-        </span>
-        {text}
-      </p>
+      <div className="max-w-[85%] rounded-bubble bg-surface-hover px-4 py-2.5 md:max-w-[80%]">
+        <p
+          className={classNames(
+            'text-conversation wrap-anywhere whitespace-pre-wrap',
+            long && !whole && 'line-clamp-10',
+          )}
+        >
+          <span className="sr-only">
+            {label}
+            {STRINGS.common.separators.colon}
+          </span>
+          {text}
+        </p>
+        {long && (
+          <button
+            type="button"
+            aria-expanded={whole}
+            onClick={() => setWhole(!whole)}
+            className="mt-1 text-meta font-medium text-text-secondary hover:text-text touch:min-h-11"
+          >
+            {whole ? STRINGS.chat.transcript.showLess : STRINGS.chat.transcript.showAll}
+          </button>
+        )}
+      </div>
       <MessageActions text={text} at={at} revealedBy="message" />
     </div>
   )

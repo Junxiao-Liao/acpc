@@ -62,15 +62,19 @@ export function Menu({
 
 export function MenuItem({
   icon,
+  leading,
   danger = false,
   disabled = false,
+  current = false,
   detail,
   onSelect,
   children,
 }: {
   icon?: LucideIcon
+  leading?: ReactNode
   danger?: boolean
   disabled?: boolean
+  current?: boolean
   detail?: string
   onSelect: () => void
   children: ReactNode
@@ -78,13 +82,16 @@ export function MenuItem({
   return (
     <BaseMenu.Item
       disabled={disabled}
+      aria-current={current ? 'true' : undefined}
       onClick={onSelect}
       className={classNames(
         POPUP_ROW,
+        current && 'bg-surface-selected',
         danger && 'text-danger data-highlighted:bg-danger-soft',
         !danger && '[&>svg]:text-text-secondary',
       )}
     >
+      {leading}
       {icon !== undefined && <Icon icon={icon} />}
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {detail !== undefined && <span className="text-meta text-text-tertiary">{detail}</span>}

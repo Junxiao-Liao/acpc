@@ -103,12 +103,23 @@ function workerSteps(root: string, worker: Worker, index: number): SampleStep[] 
             sessionUpdate: 'tool_call',
             toolCallId: `${id}-read`,
             title: 'Read import/stations.rs',
+            kind: 'read',
             status: 'completed',
+          }),
+          scoped(id, {
+            sessionUpdate: 'agent_message_chunk',
+            messageId: `${id}-message`,
+            content: {
+              type: 'text',
+              text: 'The code is stored as it stands in the file, and only the comparison trims it. I trim it where a line is read and then run the tests of the import.',
+            },
           }),
           scoped(id, {
             sessionUpdate: 'tool_call',
             toolCallId: `${id}-run`,
             title: 'cargo test --test import',
+            kind: 'execute',
+            rawInput: { command: 'cargo test --test import' },
             status: worker.state.state === 'running' ? 'in_progress' : 'completed',
           }),
           scoped(id, {

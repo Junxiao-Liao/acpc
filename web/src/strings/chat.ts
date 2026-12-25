@@ -7,6 +7,11 @@ export const CHAT_STRINGS = {
     activeSummary: (active: number, waiting: number) =>
       `${active} ${pluralize(active, 'worker')} active${waiting > 0 ? `, ${waiting} waiting for you` : ''}`,
   },
+  changes: {
+    title: 'Changes',
+    files: (count: number) => `${count} ${pluralize(count, 'file')}`,
+    earlier: 'Changes of earlier messages are not loaded',
+  },
   details: {
     title: 'Details',
     conversationDetails: 'Conversation details',
@@ -70,6 +75,8 @@ export const CHAT_STRINGS = {
   transcript: {
     label: 'Transcript',
     you: 'You',
+    showAll: 'Show all',
+    showLess: 'Show less',
     hiddenWorkers: (count: number) => `${count} more ${pluralize(count, 'worker')}`,
   },
   failure: {
@@ -83,8 +90,14 @@ export const CHAT_STRINGS = {
   },
   workerInspector: {
     ariaLabel: (title: string) => `Worker inspector ${title}`,
-    backTo: (title: string) => `Back to ${title}`,
     conversation: 'Conversation of the worker',
+    task: 'Task',
+    waitsForYou: 'Waiting for your approval',
+    showRequest: 'Show',
+    failed: 'This worker failed',
+    stopped: 'Stopped',
+    waitsForRoom: (agents: string) => `Waiting for a free place: ${agents}`,
+    waits: 'Waiting to start',
   },
   workers: {
     approvalRequired: 'approval required',

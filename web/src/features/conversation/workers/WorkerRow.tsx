@@ -24,7 +24,7 @@ const DOTS: Record<Exclude<WorkerStatus, 'done'>, DotState> = {
   cancelled: 'offline',
 }
 
-function WorkerMark({ status, asks = false }: { status: WorkerStatus; asks?: boolean }) {
+export function WorkerMark({ status, asks = false }: { status: WorkerStatus; asks?: boolean }) {
   return (
     <span className="grid w-4 shrink-0 place-items-center">
       {asks ? (
@@ -38,11 +38,13 @@ function WorkerMark({ status, asks = false }: { status: WorkerStatus; asks?: boo
   )
 }
 
+const STATE_COLUMN = 'shrink-0 text-right md:min-w-28'
+
 function WorkerState({ status, elapsed = '' }: { status: WorkerStatus; elapsed?: string }) {
   return (
     <span
       className={classNames(
-        'shrink-0 text-right text-meta tabular-nums md:min-w-28',
+        'text-meta tabular-nums',
         status === 'failed' ? 'text-danger' : 'text-text-tertiary',
       )}
     >
@@ -51,7 +53,7 @@ function WorkerState({ status, elapsed = '' }: { status: WorkerStatus; elapsed?:
   )
 }
 
-function ElapsedState({ worker }: { worker: WorkerNode }) {
+export function ElapsedState({ worker }: { worker: WorkerNode }) {
   const now = useClock(workerActive(worker))
   return <WorkerState status={worker.status} elapsed={workerElapsedLabel(worker, now)} />
 }
@@ -67,7 +69,9 @@ export function WorkerWithoutConversation({
     <div className="flex min-h-9 items-center gap-3 px-2.5 py-1.5">
       <WorkerMark status={status} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <WorkerState status={status} />
+      <span className={STATE_COLUMN}>
+        <WorkerState status={status} />
+      </span>
     </div>
   )
 }
@@ -93,7 +97,9 @@ export function WorkerRow({
               {workerModel(worker)}
             </span>
           )}
-          <ElapsedState worker={worker} />
+          <span className={STATE_COLUMN}>
+            <ElapsedState worker={worker} />
+          </span>
         </>
       }
       onSelect={() => onOpen(worker.id)}

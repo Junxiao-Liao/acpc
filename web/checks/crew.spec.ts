@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDetails, openTemporaryChat } from './support/actions'
 import { mockTemporaryChat, sessionEvent } from './support/api'
@@ -54,6 +54,11 @@ const CREW_EVENTS = [
   }),
 ]
 
+async function chooseFromPanelTitle(panel: Locator, page: Page, name: string | RegExp) {
+  await panel.getByRole('heading', { level: 2 }).getByRole('button').click()
+  await page.getByRole('menuitem', { name }).click()
+}
+
 test('the answer stays free of worker output, and the details show the worker tree', async ({
   page,
 }) => {
@@ -88,7 +93,7 @@ test('the answer stays free of worker output, and the details show the worker tr
   await expect(total.getByText('0.2000 USD')).toBeVisible()
 })
 
-test('a worker opens beside the conversation and leads back to where it came from', async ({
+test('a worker opens beside the conversation and its name leads to the other workers', async ({
   page,
 }) => {
   await mockTemporaryChat(page, ROOT, () => CREW_EVENTS)
@@ -110,11 +115,11 @@ test('a worker opens beside the conversation and leads back to where it came fro
   await expect(helper).toBeFocused()
 
   await helper.click()
-  await helperPanel.getByRole('button', { name: 'Back to planner' }).click()
+  await chooseFromPanelTitle(helperPanel, page, /planner/)
   const plannerPanel = page.getByLabel('Worker inspector planner')
   await expect(plannerPanel.getByText('Coordinate the worker tree.')).toBeVisible()
   await expect(plannerPanel.getByText('worker report complete')).toHaveCount(0)
-  await plannerPanel.getByRole('button', { name: 'Back to Details' }).click()
+  await chooseFromPanelTitle(plannerPanel, page, 'Details')
   await expect(plannerPanel).toHaveCount(0)
   await expect(page.getByLabel('Conversation details')).toBeVisible()
 })
@@ -132,9 +137,8 @@ test('on a phone the panel stays open from page to page and closes with the back
   const rows = await openWorkerRows(page)
   await rows.nth(1).getByRole('button').click()
   const helperPanel = page.getByLabel('Worker inspector helper')
-  await expect(helperPanel.getByRole('button', { name: 'Back to planner' })).toBeVisible()
-  await helperPanel.getByRole('button', { name: 'Back to planner' }).click()
-  await page.getByRole('button', { name: 'Back to Details' }).click()
+  await chooseFromPanelTitle(helperPanel, page, /planner/)
+  await chooseFromPanelTitle(page.getByLabel('Worker inspector planner'), page, 'Details')
   await expect(page.getByLabel('Conversation details')).toBeVisible()
 
   await page.goBack()

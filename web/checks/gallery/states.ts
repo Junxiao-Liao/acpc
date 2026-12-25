@@ -97,10 +97,17 @@ const openTitleMenu: Prepare = async (page) => {
   await page.getByRole('menu').waitFor()
 }
 
-const openWorker: Prepare = async (page) => {
-  const rows = await openWorkerRows(page)
-  await rows.filter({ hasText: 'parser' }).first().getByRole('button').click()
-  await page.getByRole('button', { name: /^Back/ }).waitFor()
+const openWorker =
+  (name: string): Prepare =>
+  async (page) => {
+    const rows = await openWorkerRows(page)
+    await rows.filter({ hasText: name }).first().getByRole('button').click()
+    await page.getByRole('list', { name: 'Conversation of the worker' }).waitFor()
+  }
+
+const openWorkerMenu: Prepare = async (page) => {
+  await page.getByRole('heading', { name: 'parser', exact: true }).getByRole('button').click()
+  await page.getByRole('menu').waitFor()
 }
 
 const openPreview =
@@ -176,6 +183,7 @@ const HOSTED: GalleryState[] = [
   hosted('chat-artifact', chat(CHAT_IDS.artifact)),
   hosted('chat-preview', chat(CHAT_IDS.artifact), openPreview('Preview')),
   hosted('chat-source', chat(CHAT_IDS.artifact), openPreview('Source')),
+  hosted('changes', session(WORK_IDS.changed), press(/^Changes/)),
   ...Object.entries(WORK_IDS).map(([name, id]) => hosted(`session-${name}`, session(id))),
 ]
 
@@ -201,7 +209,15 @@ const DESKTOP: GalleryState[] = [
   desktop('approval', session(SESSION_IDS.approval)),
   desktop('several-approvals', session(SESSION_IDS.several)),
   desktop('workers', session(SESSION_IDS.workers)),
-  desktop('worker', session(SESSION_IDS.workers), openWorker),
+  desktop('worker', session(SESSION_IDS.workers), openWorker('parser')),
+  desktop('worker-queued', session(SESSION_IDS.workers), openWorker('documentation')),
+  desktop('worker-failed', session(SESSION_IDS.workers), openWorker('old-backups')),
+  desktop(
+    'worker-list',
+    session(SESSION_IDS.workers),
+    inTurn(openWorker('parser'), openWorkerMenu),
+  ),
+  desktop('changes', session(SESSION_IDS.repair), press(/^Changes/)),
   desktop('question', session(SESSION_IDS.question)),
   desktop('failed', session(SESSION_IDS.failed)),
   desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/)),

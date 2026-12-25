@@ -89,7 +89,11 @@ export default function LocalConversation({
         actions={
           <>
             {active && <RemoteControlButton id={id} remote={view.remote} />}
-            <ConversationActions panel={panel} workerRows={view.workerRows} />
+            <ConversationActions
+              panel={panel}
+              workerRows={view.workerRows}
+              changes={view.changes}
+            />
           </>
         }
         intro={starting ? <Greeting title={STRINGS.home.greeting} /> : undefined}
@@ -107,6 +111,8 @@ export default function LocalConversation({
             ]}
             events={view.liveEvents}
             everyEvent={view.everyEvent}
+            changes={view.changes}
+            complete={!view.canLoadOlder}
             workers={view.workers}
             workerRows={view.workerRows}
           />

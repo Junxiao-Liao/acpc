@@ -13,6 +13,7 @@ import { WorkerCards } from './WorkerCards'
 
 type TurnViewProps = {
   turn: Turn
+  asker?: string
   active: boolean
   latest: boolean
 }
@@ -24,18 +25,20 @@ const promptOf = (turn: Turn): RowOf<'prompt'> | undefined => {
 
 function SingleRow({
   row,
+  asker,
   asked,
   growing,
   latest,
 }: {
   row: Extract<Block, { kind: 'row' }>['row']
+  asker: string | undefined
   asked: string | undefined
   growing: boolean
   latest: boolean
 }) {
   switch (row.kind) {
     case 'prompt':
-      return <UserMessage text={row.text} at={row.at} />
+      return <UserMessage text={row.text} at={row.at} label={asker} />
     case 'message':
       return <AgentMessage text={row.text} growing={growing} />
     case 'plan':
@@ -56,6 +59,7 @@ function SingleRow({
 function BlockView({
   block,
   turn,
+  asker,
   active,
   latest,
 }: TurnViewProps & {
@@ -66,6 +70,7 @@ function BlockView({
   return (
     <SingleRow
       row={block.row}
+      asker={asker}
       asked={promptOf(turn)?.text}
       growing={active}
       latest={latest && !active}
@@ -74,7 +79,7 @@ function BlockView({
 }
 
 export const TurnView = memo(
-  function TurnView({ turn, active, latest }: TurnViewProps) {
+  function TurnView({ turn, asker, active, latest }: TurnViewProps) {
     const blocks = blocksOf(turn.rows)
     const answer = turn.rows.findLast((row) => row.kind === 'message')
     const finished = answer?.kind === 'message' && answer.text.trim() !== '' && !active
@@ -88,6 +93,7 @@ export const TurnView = memo(
             key={block.key}
             block={block}
             turn={turn}
+            asker={asker}
             active={active && index === blocks.length - 1}
             latest={latest}
           />
