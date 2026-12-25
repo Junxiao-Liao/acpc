@@ -115,6 +115,9 @@ await_holding_lock = "deny"
 mutex_atomic = "deny"
 rc_mutex = "deny"
 
+[profile.dev.package.turso_core]
+opt-level = 1
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
