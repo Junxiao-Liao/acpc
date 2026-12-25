@@ -43,7 +43,14 @@ pub(crate) async fn run_root(
             sender.clone(),
         )
         .await;
-    seed_recovered_outcomes(&prepared.control, &runtime, root_scope, generation, &sender).await;
+    seed_recovered_outcomes(
+        &prepared.control,
+        &runtime,
+        (Tier::Lead, root_scope),
+        generation,
+        &sender,
+    )
+    .await;
     let result = Box::pin(run_root_turn(RootTurnRequest {
         lead,
         first: &prepared.prompt,
@@ -71,13 +78,13 @@ pub(crate) async fn run_root(
 pub(crate) async fn seed_recovered_outcomes(
     control: &SubagentControl,
     runtime: &RuntimeOrchestration,
-    root_scope: &str,
+    (tier, scope): (Tier, &str),
     generation: uuid::Uuid,
     sender: &ProjectionSender,
 ) {
     let records = match runtime
         .store
-        .unconsumed_subagent_assignments(&runtime.logical_session_id, root_scope)
+        .unconsumed_subagent_assignments(&runtime.logical_session_id, scope)
         .await
     {
         Ok(records) => records,
@@ -88,7 +95,7 @@ pub(crate) async fn seed_recovered_outcomes(
                 "unconsumed subagent outcomes could not be loaded".to_owned(),
                 &crate::diagnostics::LogFields::new().details(serde_json::json!({
                     "error": format!("{error:#}"),
-                    "scope": root_scope,
+                    "scope": scope,
                 })),
             );
             return;
@@ -99,7 +106,7 @@ pub(crate) async fn seed_recovered_outcomes(
     }
     let candidates = runtime
         .active
-        .candidates_to_choose_from(runtime.active.tier_below(Tier::Lead));
+        .candidates_to_choose_from(runtime.active.tier_below(tier));
     let mut seeded = false;
     let shared = control.shared();
     let mut state = shared.state.lock().await;
@@ -118,7 +125,7 @@ pub(crate) async fn seed_recovered_outcomes(
             record.effort.as_deref(),
         )
         .map(TierCandidate::name);
-        let entry = recovered_entry(record, candidate, root_scope, generation, sender);
+        let entry = recovered_entry(record, candidate, scope, generation, sender);
         state.assignments.insert(entry.handle.clone(), entry);
         seeded = true;
     }

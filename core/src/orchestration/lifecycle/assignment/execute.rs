@@ -211,7 +211,7 @@ pub(crate) async fn run_child_prompt(
     crate::orchestration::root_turn::seed_recovered_outcomes(
         &child.control,
         &active.config,
-        &child.projection_id,
+        (child.tier, &child.projection_id),
         generation,
         &assignment_sender,
     )
