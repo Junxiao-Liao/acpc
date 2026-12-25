@@ -31,6 +31,12 @@ impl FieldValue {
             Self::Set(value.to_owned())
         }
     }
+
+    pub(super) fn text(self) -> String {
+        match self {
+            Self::Set(text) | Self::Fallback(text) => text,
+        }
+    }
 }
 
 pub(super) struct RowHit {

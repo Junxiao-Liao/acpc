@@ -44,7 +44,11 @@ fn render_candidate(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
                 tiers::INTELLIGENCE_VALUE,
                 intelligence = candidate.intelligence
             ),
-            &candidate_summary(screen, slot),
+            &if screen.shows_details(slot) {
+                String::new()
+            } else {
+                candidate_summary(screen, slot)
+            },
         );
         if screen.draft.repeats_earlier_candidate(slot) {
             rows.push_warning(t!(tiers::REPEATED_CANDIDATE).as_ref());
@@ -114,10 +118,7 @@ fn candidate_summary(screen: &TiersScreen, slot: CandidateSlot) -> String {
         .into_iter()
         .find(|model| !model.is_empty())
         .map(str::to_owned);
-    let effort = match draft.effort(slot) {
-        "" => None,
-        effort => Some(t!(tiers::EFFORT_VALUE, effort = effort).into_owned()),
-    };
+    let effort = Some(draft.effort(slot).to_owned()).filter(|effort| !effort.is_empty());
     let limit = match draft.limit(draft.harness(slot), Some(draft.model(slot))) {
         0 => None,
         max => Some(t!(tiers::LIMIT_VALUE, max = max).into_owned()),

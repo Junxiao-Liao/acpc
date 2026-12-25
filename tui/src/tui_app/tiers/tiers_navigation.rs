@@ -66,9 +66,11 @@ impl TiersScreen {
         rows.extend([
             TiersRow::DefaultModel(index),
             TiersRow::DefaultEffort(index),
-            TiersRow::HarnessLimit(index),
         ]);
-        rows.extend(self.draft.other_model_limits(id).map(TiersRow::OtherLimit));
+        if self.draft.uses_limits() {
+            rows.push(TiersRow::HarnessLimit(index));
+            rows.extend(self.draft.other_model_limits(id).map(TiersRow::OtherLimit));
+        }
         if self.catalog_stale(id) {
             rows.push(TiersRow::ProbeModels(index));
         }

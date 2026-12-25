@@ -33,7 +33,6 @@ _version = 1
 "tiers.field_harness" = "Harness"
 "tiers.field_model" = "Model"
 "tiers.effort_default" = "default"
-"tiers.effort_value" = "effort %{effort}"
 "tiers.field_effort" = "Effort"
 "tiers.intelligence_value" = "Intelligence %{intelligence}/10"
 "tiers.field_limit" = "Limit"

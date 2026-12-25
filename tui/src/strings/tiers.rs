@@ -31,7 +31,6 @@ pub(crate) const NONE_CONFIGURED: &str = "tiers.none_configured";
 pub(crate) const FIELD_HARNESS: &str = "tiers.field_harness";
 pub(crate) const FIELD_MODEL: &str = "tiers.field_model";
 pub(crate) const EFFORT_DEFAULT: &str = "tiers.effort_default";
-pub(crate) const EFFORT_VALUE: &str = "tiers.effort_value";
 pub(crate) const FIELD_EFFORT: &str = "tiers.field_effort";
 pub(crate) const INTELLIGENCE_VALUE: &str = "tiers.intelligence_value";
 pub(crate) const FIELD_LIMIT: &str = "tiers.field_limit";

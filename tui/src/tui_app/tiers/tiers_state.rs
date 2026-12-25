@@ -182,6 +182,10 @@ impl TiersDraft {
         }
     }
 
+    pub(crate) fn uses_limits(&self) -> bool {
+        self.uses_tier(Tier::Worker)
+    }
+
     pub(crate) fn active_tiers(&self) -> impl Iterator<Item = Tier> + '_ {
         [Tier::Lead, Tier::Middle, Tier::Worker]
             .into_iter()

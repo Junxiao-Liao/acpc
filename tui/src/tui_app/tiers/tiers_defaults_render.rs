@@ -1,5 +1,3 @@
-use std::borrow::Cow;
-
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
@@ -15,17 +13,15 @@ pub(super) fn render_defaults_section(rows: &mut TiersRows<'_>, state: &TuiState
     rows.push_section_header(t!(tiers::SECTION_DEFAULTS).as_ref());
     let unlimited = rows.screen.unlimited_consumer_harnesses();
     for (index, (id, _)) in rows.screen.configured.iter().enumerate() {
-        let summary = harness_summary(state, rows.screen, id);
-        let (label, summary) = if id.width() < LABEL_WIDTH {
-            (Cow::Borrowed(id.as_str()), summary)
+        let name = nested_label(id, 1);
+        let name_fits = name.width() < LABEL_WIDTH;
+        let summary = harness_summary(state, rows.screen, index, id, !name_fits);
+        let label = if name_fits {
+            name
         } else {
-            (t!(tiers::FIELD_HARNESS), format!("{id} · {summary}"))
+            nested_label(&t!(tiers::FIELD_HARNESS), 1)
         };
-        rows.push_text_field(
-            TiersRow::HarnessDefaults(index),
-            label.as_ref(),
-            &FieldValue::Set(summary),
-        );
+        rows.push_text_field(TiersRow::HarnessDefaults(index), &label, &summary);
         if unlimited.contains(id) {
             rows.push_warning(t!(tiers::CONSUMER_WARNING).as_ref());
         }
@@ -40,17 +36,31 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
     let (model, effort) = default_of(screen, id);
     rows.push_text_field(
         TiersRow::DefaultModel(index),
-        &nested_label(&t!(tiers::FIELD_MODEL), 1),
+        &nested_label(&t!(tiers::FIELD_MODEL), 2),
         &FieldValue::or_fallback(model, t!(tiers::AGENT_DEFAULT)),
     );
     rows.push_text_field(
         TiersRow::DefaultEffort(index),
-        &nested_label(&t!(tiers::FIELD_EFFORT), 1),
+        &nested_label(&t!(tiers::FIELD_EFFORT), 2),
         &FieldValue::or_fallback(effort, t!(tiers::EFFORT_DEFAULT)),
     );
+    if screen.draft.uses_limits() {
+        render_harness_limits(rows, index, id);
+    }
+    if screen.catalog_stale(id) {
+        rows.push_action(
+            TiersRow::ProbeModels(index),
+            t!(tiers::PROBE_MODELS).as_ref(),
+            2,
+        );
+    }
+}
+
+fn render_harness_limits(rows: &mut TiersRows<'_>, index: usize, id: &str) {
+    let screen = rows.screen;
     rows.push_text_field(
         TiersRow::HarnessLimit(index),
-        &nested_label(&t!(tiers::FIELD_LIMIT), 1),
+        &nested_label(&t!(tiers::FIELD_LIMIT), 2),
         &limit_value(screen.draft.limit(id, None)),
     );
     for other in screen.draft.other_model_limits(id) {
@@ -64,15 +74,8 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
         };
         rows.push_text_field(
             TiersRow::OtherLimit(other),
-            &nested_label(&t!(tiers::FIELD_MODEL_LIMIT), 1),
+            &nested_label(&t!(tiers::FIELD_MODEL_LIMIT), 2),
             &value,
-        );
-    }
-    if screen.catalog_stale(id) {
-        rows.push_action(
-            TiersRow::ProbeModels(index),
-            t!(tiers::PROBE_MODELS).as_ref(),
-            1,
         );
     }
 }
@@ -87,32 +90,41 @@ fn default_of<'a>(screen: &'a TiersScreen, id: &str) -> (&'a str, &'a str) {
         })
 }
 
-fn harness_summary(state: &TuiState, screen: &TiersScreen, id: &str) -> String {
+fn harness_summary(
+    state: &TuiState,
+    screen: &TiersScreen,
+    index: usize,
+    id: &str,
+    with_name: bool,
+) -> FieldValue {
     let (model, effort) = default_of(screen, id);
-    let probing = matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
-    );
-    let limit = match screen.draft.limit(id, None) {
-        0 => t!(tiers::NO_LIMIT),
-        max => t!(tiers::LIMIT_VALUE, max = max),
-    };
-    let models = probing.then(|| {
-        let spin = spinner_frame(state.viewport.tick);
-        t!(tiers::PROBING, spin = spin).into_owned()
-    });
-    [
+    let limit = screen.draft.limit(id, None);
+    let uses_limit = screen.draft.uses_limits();
+    let defaults = [
         Some(if model.is_empty() {
             t!(tiers::DEFAULT_MODEL).into_owned()
         } else {
             model.to_owned()
         }),
-        (!effort.is_empty()).then(|| t!(tiers::EFFORT_VALUE, effort = effort).into_owned()),
-        Some(limit.into_owned()),
-        models,
-    ]
-    .into_iter()
-    .flatten()
-    .collect::<Vec<_>>()
-    .join(" · ")
+        (!effort.is_empty()).then(|| effort.to_owned()),
+        uses_limit.then(|| limit_value(limit).text()),
+    ];
+    let loading = matches!(
+        state.pending_op_kind(),
+        Some(PendingOpKind::ProbingHarness(probed)) if probed == id
+    )
+    .then(|| t!(tiers::PROBING, spin = spinner_frame(state.viewport.tick)).into_owned());
+    let is_opened = screen.shows_defaults(index);
+    let shown = with_name
+        .then(|| id.to_owned())
+        .into_iter()
+        .chain(defaults.into_iter().flatten().filter(|_| !is_opened))
+        .chain(loading)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    if with_name || !model.is_empty() || !effort.is_empty() || (uses_limit && limit > 0) {
+        FieldValue::Set(shown)
+    } else {
+        FieldValue::Fallback(shown)
+    }
 }

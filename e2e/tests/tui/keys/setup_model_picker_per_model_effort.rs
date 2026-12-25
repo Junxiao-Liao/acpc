@@ -17,7 +17,7 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     focus_row_down(&pty, "default model", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "no limit", 3).await?;
+    wait_screen(&pty, "Enter fold", 3).await?;
     focus_row_down(&pty, "Model", 2).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Default Model for 'main'", 5).await?;

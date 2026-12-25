@@ -4,6 +4,7 @@ use acpc_e2e::tui_support::focused_row_text;
 
 use super::support::*;
 
+const HOME: &[u8] = b"\x1b[H";
 const LONG_MODEL: &str =
     "provider/very-long-organisation-name/omega-reasoning-preview-2026-12-01-extended-context";
 
@@ -172,6 +173,13 @@ async fn a_candidate_that_repeats_another_is_marked_and_not_saved() -> anyhow::R
     Ok(())
 }
 
+fn text_without_gaps(pty: &PtySessionHandle) -> String {
+    pty.screen_text()
+        .chars()
+        .filter(|shown| !shown.is_whitespace() && !matches!(shown, '│' | '┃'))
+        .collect()
+}
+
 #[tokio::test]
 async fn long_names_and_all_limits_stay_readable_on_a_small_screen() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -192,13 +200,19 @@ async fn long_names_and_all_limits_stay_readable_on_a_small_screen() -> anyhow::
     wait_screen(&pty, "Type a message", 10).await?;
     open_tiers(&pty).await?;
     focus_row_down(&pty, "Intelligence 5", 12).await?;
-    let shown: String = pty
-        .screen_text()
-        .chars()
-        .filter(|shown| !shown.is_whitespace() && !matches!(shown, '│' | '┃'))
-        .collect();
+    let shown = text_without_gaps(&pty);
     assert!(shown.contains(LONG_MODEL), "{}", pty.screen_text());
     assert!(shown.contains("3atonce"), "{}", pty.screen_text());
+    press(&pty, ENTER, 1).await?;
+    wait_screen(&pty, "Model limit", 3).await?;
+    let shown = text_without_gaps(&pty);
+    assert_eq!(
+        shown.matches(LONG_MODEL).count(),
+        1,
+        "an opened candidate names its model twice:\n{}",
+        pty.screen_text()
+    );
+    press(&pty, ENTER, 1).await?;
 
     focus_row_down(&pty, "Intelligence 9", 4).await?;
     for _ in 0..5 {
@@ -213,6 +227,26 @@ async fn long_names_and_all_limits_stay_readable_on_a_small_screen() -> anyhow::
     }
     press(&pty, ENTER, 1).await?;
     wait_screen(&pty, "retired-model · 4 at once", 3).await?;
+    exit_tui(&pty).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn limits_are_offered_only_when_agents_can_delegate() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    open_tiers(&pty).await?;
+    focus_row_down(&pty, "default model", 12).await?;
+    press(&pty, ENTER, 1).await?;
+    wait_screen(&pty, "Enter fold", 3).await?;
+    assert_screen_absent(&pty, "limit");
+    assert_screen_absent(&pty, "Limit");
+    press(&pty, HOME, 1).await?;
+    press(&pty, RIGHT, 1).await?;
+    wait_screen(&pty, "Limit", 3).await?;
+    assert_screen(&pty, "no limit");
     exit_tui(&pty).await?;
     Ok(())
 }
