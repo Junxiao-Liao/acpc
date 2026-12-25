@@ -75,6 +75,7 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     let echo = generic_echo_scenario(&world);
     seed_fake_harness_with_options(&world, "main", &echo, true, false, None)?;
     let mut refusing = echo.clone();
+    refusing.open_delay_ms = 1500;
     refusing.session_new_error = Some(RpcErrorSpec {
         code: -32603,
         message: "this harness refuses new sessions".into(),
@@ -87,6 +88,8 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 10).await?;
 
     change_lead_harness(&pty, "refusing").await?;
+    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    type_line(&pty, "/theme light").await?;
     wait_screen(&pty, "Tier update failed", 15).await?;
 
     let settings = open_store(&world.data_dir).await?.load_settings().await?;
@@ -94,6 +97,10 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
         settings.lead_harness.as_deref(),
         Some("refusing"),
         "a lead harness that failed to start was kept as the default"
+    );
+    assert_eq!(
+        settings.theme, "light",
+        "a theme chosen during the failed change was undone"
     );
     pty.write(CTRL_C)?;
     wait_screen(&pty, COMPOSER, 10).await?;

@@ -62,7 +62,7 @@ async fn apply_or_restore(
         Ok(outcome) => return Some(Ok(outcome)),
         Err(error) => error,
     };
-    match store.save_settings(&previous_settings).await {
+    match restore_tiers(store, previous_settings).await {
         Ok(()) if cancel.is_cancelled() => None,
         Ok(()) => Some(Err(error.to_string())),
         Err(restore_error) => Some(Err(t!(
@@ -72,6 +72,25 @@ async fn apply_or_restore(
         )
         .into_owned())),
     }
+}
+
+async fn restore_tiers(store: &LocalEventStore, previous: LocalSettings) -> anyhow::Result<()> {
+    let current = store.load_settings().await?;
+    store
+        .save_settings(&LocalSettings {
+            tier_mode: previous.tier_mode,
+            lead_harness: previous.lead_harness,
+            lead_model: previous.lead_model,
+            middle_harness: previous.middle_harness,
+            middle_model: previous.middle_model,
+            worker_harness: previous.worker_harness,
+            worker_model: previous.worker_model,
+            delegation_policy: previous.delegation_policy,
+            delegation_timeout_secs: previous.delegation_timeout_secs,
+            allow_automated_workers: previous.allow_automated_workers,
+            ..current
+        })
+        .await
 }
 
 async fn apply_fusion(
