@@ -2,7 +2,7 @@ import path from 'node:path'
 
 import { STRINGS } from './strings'
 
-function hostBinaryName(
+export function hostBinaryName(
   platform: NodeJS.Platform = process.platform,
 ): 'acpc-host.exe' | 'acpc-host' {
   return platform === 'win32' ? 'acpc-host.exe' : 'acpc-host'
