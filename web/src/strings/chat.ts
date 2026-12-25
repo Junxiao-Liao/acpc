@@ -193,6 +193,7 @@ export const CHAT_STRINGS = {
     effort: 'Effort',
     noMatchingModels: 'No matching models',
     matchingModels: 'Models',
+    typedModel: (model: string) => `Use “${model}”`,
     switchTo: (harness: string, model: string) => `Switch to ${harness} / ${model}?`,
     confirmSwitch: 'Switch',
     switchKeepsTranscript:

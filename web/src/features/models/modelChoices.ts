@@ -1,6 +1,6 @@
 import type { SessionConfigChoice, SessionModel } from '../../hosted/types'
 
-export type ModelChoice = { harness: string; id: string; name: string }
+export type ModelChoice = { harness: string; id: string; name: string; typed?: boolean }
 
 export type ModelGroup = { harness: string; items: ModelChoice[] }
 

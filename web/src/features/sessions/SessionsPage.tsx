@@ -1,11 +1,11 @@
-import { Monitor, Plus, Search } from 'lucide-react'
+import { Monitor, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { CopyButton } from '../../interface/actions/CopyButton'
 import { EmptyState } from '../../interface/feedback/EmptyState'
 import { Skeleton } from '../../interface/feedback/Skeleton'
-import { Icon } from '../../interface/Icon'
+import { SearchField } from '../../interface/fields/SearchField'
 import { STRINGS } from '../../strings'
 import { Page } from '../frame/Page'
 import { SessionRow } from './SessionRow'
@@ -68,17 +68,9 @@ export function SessionsPage({
       )}
       {entries !== null && entries.length > 0 && (
         <>
-          <label className="mb-3 flex h-10 items-center gap-2.5 rounded-control border border-border-strong bg-surface px-3 focus-within:border-text-tertiary touch:h-11">
-            <Icon icon={Search} className="text-text-tertiary" />
-            <input
-              type="search"
-              aria-label={STRINGS.sessions.search}
-              placeholder={STRINGS.sessions.search}
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-              className="min-w-0 flex-1 bg-transparent outline-none touch:text-[1rem]"
-            />
-          </label>
+          <div className="mb-3">
+            <SearchField label={STRINGS.sessions.search} value={query} onChange={setQuery} />
+          </div>
           <ul className="flex flex-col gap-0.5">
             {shown.map((entry) => (
               <li key={entry.id}>

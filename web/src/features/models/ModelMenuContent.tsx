@@ -29,14 +29,31 @@ type ModelMenuContentProps = {
   effort?: EffortControl
   confirmText?: string
   problem?: string
+  typedHarness?: string
   onChoose: (choice: ModelChoice) => Promise<boolean>
   onClose: () => void
 }
 
+const TYPED = 'typed'
+
 const searchedText = (choice: ModelChoice) => `${choice.name} ${choice.id} ${choice.harness}`
 
 const matchesChoice = (choice: ModelChoice, query: string) =>
-  matchesEveryWord(searchedText(choice), query)
+  choice.typed === true || matchesEveryWord(searchedText(choice), query)
+
+function withTyped(
+  groups: readonly ModelGroup[],
+  harness: string | undefined,
+  query: string,
+): readonly ModelGroup[] {
+  const id = query.trim()
+  const known = groups.some(({ items }) =>
+    items.some((item) => item.harness === harness && (item.id === id || item.name === id)),
+  )
+  if (harness === undefined || id === '' || known) return groups
+  const typed = { harness, id, name: STRINGS.chat.modelSearch.typedModel(id), typed: true }
+  return [...groups, { harness: '', items: [typed] }]
+}
 
 function ConfirmChoice({
   choice,
@@ -89,7 +106,7 @@ function ModelRow({
       className={POPUP_ROW}
     >
       <span className="min-w-0 flex-1 wrap-anywhere">{choice.name}</span>
-      {choice.name !== choice.id && (
+      {choice.typed !== true && choice.name !== choice.id && (
         <span className="max-w-2/5 truncate text-meta text-text-tertiary">{choice.id}</span>
       )}
       {current && <Icon icon={Check} className="text-accent" />}
@@ -103,6 +120,7 @@ export default function ModelMenuContent({
   effort,
   confirmText,
   problem,
+  typedHarness,
   onChoose,
   onClose,
 }: ModelMenuContentProps) {
@@ -139,7 +157,7 @@ export default function ModelMenuContent({
     <Autocomplete.Root
       inline
       open
-      items={groups ?? []}
+      items={withTyped(groups ?? [], typedHarness, query)}
       value={query}
       onValueChange={(next, details) => {
         if (details.reason !== 'item-press') setQuery(next)
@@ -172,7 +190,10 @@ export default function ModelMenuContent({
         )}
         <Autocomplete.List aria-label={STRINGS.chat.modelSearch.matchingModels}>
           {(group: ModelGroup) => (
-            <Autocomplete.Group key={group.harness} items={group.items}>
+            <Autocomplete.Group
+              key={group.items[0]?.typed === true ? TYPED : group.harness}
+              items={group.items}
+            >
               {group.harness !== '' && (
                 <Autocomplete.GroupLabel className={POPUP_LABEL}>
                   {group.harness}
