@@ -7,7 +7,7 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown::{wrap_source_plain, wrap_words};
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render_transcript::complete_tool_lines;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
@@ -142,11 +142,11 @@ fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> 
         usage
     );
     let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
-    wrap_source_plain(&header, width.saturating_sub(2).max(12))
+    wrap_words(&header, width.saturating_sub(2).max(12))
         .into_iter()
-        .map(|chunk| {
+        .map(|row| {
             Line::from(Span::styled(
-                chunk,
+                row.text,
                 text_strong_style().add_modifier(Modifier::BOLD),
             ))
         })
@@ -166,14 +166,14 @@ fn inspector_status_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>>
         meta.push(t!(app::META_CWD, cwd = node.cwd).into_owned());
     }
     let status_style = Style::default().fg(worker_status_color(node.status));
-    wrap_source_plain(&meta.join(" · "), width.saturating_sub(4).max(12))
+    wrap_words(&meta.join(" · "), width.saturating_sub(4).max(12))
         .into_iter()
         .enumerate()
-        .map(|(index, chunk)| {
+        .map(|(index, row)| {
             let prefix = if index == 0 { "  ● " } else { "    " };
             Line::from(vec![
                 Span::styled(prefix, status_style),
-                Span::styled(chunk, text_muted_style()),
+                Span::styled(row.text, text_muted_style()),
             ])
         })
         .collect()
