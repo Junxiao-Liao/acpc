@@ -10,7 +10,10 @@ pub use feed::EventFeed;
 pub use raw::RawResponse;
 pub use smtp::{SmtpDelivery, SmtpServer, extract_otp};
 
-use crate::{process::CliSession, resolve_acpc_host_bin};
+use crate::{
+    process::{CliOutcome, CliSession},
+    resolve_acpc_host_bin,
+};
 use anyhow::{Context, ensure};
 use reqwest::{
     Client, Response, StatusCode,
@@ -49,7 +52,7 @@ pub fn cloud_enabled() -> bool {
 }
 
 pub struct HostedHost {
-    _process: CliSession,
+    process: CliSession,
     pub base: String,
     pub client: Client,
     address: SocketAddr,
@@ -117,7 +120,7 @@ impl HostedHost {
 
     fn new(process: CliSession, address: SocketAddr) -> anyhow::Result<Self> {
         Ok(Self {
-            _process: process,
+            process,
             base: format!("http://{address}"),
             client: pinned_client()?,
             address,
@@ -166,6 +169,11 @@ impl HostedHost {
             .to_owned();
         assert_eq!(host.verify(&body).await?.status(), StatusCode::UNAUTHORIZED);
         Ok((host, token))
+    }
+
+    pub async fn interrupt(self) -> anyhow::Result<CliOutcome> {
+        self.process.interrupt();
+        self.process.wait_exit(20).await
     }
 
     pub fn url(&self, path: &str) -> String {

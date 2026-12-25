@@ -126,6 +126,16 @@ impl WorkEntry {
         self.closed.send_replace(true);
         self.backend.stop().await;
     }
+
+    async fn stop_with_host(self) {
+        match bridged_state_of(&self) {
+            Some(state) => {
+                self.closed.send_replace(true);
+                reject_pending(&state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+            }
+            None => self.stop().await,
+        }
+    }
 }
 
 pub(super) async fn close_bridged(
@@ -134,6 +144,10 @@ pub(super) async fn close_bridged(
     error: &'static str,
 ) {
     let _ = state.outbound.try_send(BridgeServerMessage::Close);
+    reject_pending(state, status, error).await;
+}
+
+async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'static str) {
     let mut pending = state.pending.lock().await;
     for (_, reply) in pending.drain() {
         let _ = reply.send(Err(ApiError(status, error)));
@@ -179,7 +193,7 @@ impl RemoteWorks {
         futures_util::future::join_all(
             works
                 .into_values()
-                .map(|entry| async move { entry.stop().await }),
+                .map(|entry| async move { entry.stop_with_host().await }),
         )
         .await;
     }
