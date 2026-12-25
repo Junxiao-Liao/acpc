@@ -182,3 +182,34 @@ async fn plain_switch_keeps_the_saved_approval_mode() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn plain_effort_steps_from_an_unknown_level_to_the_first() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = recorded_scenario(&world, "fixture");
+    scenario.controls.effort_options = options(&["low", "medium", "high"]);
+    scenario.controls.current_effort = "unreported".into();
+    world.seed_fake_harness("fixture", &scenario);
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    for (count, level) in ["low", "medium", "high", "high"].into_iter().enumerate() {
+        session.send_line("/effort").await?;
+        session.wait_stderr("Effort: ", count + 1, 10).await?;
+        assert!(
+            session
+                .stderr_so_far()
+                .trim_end()
+                .ends_with(&format!("Effort: {level}")),
+            "{}",
+            session.stderr_so_far()
+        );
+    }
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        selected_values(&world, "fixture", "effort"),
+        ["low", "medium", "high", "high"]
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
