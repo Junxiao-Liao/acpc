@@ -124,6 +124,32 @@ test('an approval never takes the keyboard and is answered with the arrow keys',
   await expect.poll(() => host.callsOf('resolvePermission')).toEqual([[id, DECISION, 'deny']])
 })
 
+test('an approval shows the command, the change and the arguments of its card', async ({
+  page,
+}) => {
+  const id = SESSION_IDS.running
+  const host = await openSession(page, id)
+  const requests = [
+    permissionRequested('card-command', 'Publish', { command: 'make publish --all', paths: ['.'] }),
+    permissionRequested('card-diff', 'Change a file', {
+      paths: ['src/limits.rs'],
+      diff: '@@ -1,2 +1,2 @@\n-const LIMIT: u32 = 4;\n+const LIMIT: u32 = 8;\n fn main() {}\n',
+    }),
+    permissionRequested('card-arguments', 'chat send', { arguments: { channel: 'release-team' } }),
+  ]
+  await host.replyWith(
+    'decisions',
+    requests.map(({ card }) => ({ type: 'permission', card })),
+  )
+  await host.send(after(runningConversation(id), id, requests))
+  await expect(approval(page).getByText('make publish --all')).toBeVisible()
+  await approval(page).getByRole('button', { name: 'Next request' }).click()
+  await expect(approval(page).getByText('src/limits.rs').first()).toBeVisible()
+  await expect(approval(page).getByText('const LIMIT: u32 = 8;')).toBeVisible()
+  await approval(page).getByRole('button', { name: 'Next request' }).click()
+  await expect(approval(page).getByText('release-team')).toBeVisible()
+})
+
 test('steps, changes and long code open in place', async ({ page }) => {
   await openSession(page, SESSION_IDS.repair)
   const steps = transcript(page).getByRole('button', { name: 'Ran 2 commands, edited 1 file' })
