@@ -5,7 +5,7 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_e2e::orchestration_support::surface::surface_request;
 use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 
 const FIRST_LIST: &str = "- alpha (rank 9)\n- beta (rank 4)";
@@ -126,13 +126,13 @@ async fn a_running_lead_learns_which_agents_it_can_choose_now() -> anyhow::Resul
     let row = |kind: &str| {
         rows.iter()
             .find(|row| row["kind"] == kind)
-            .unwrap_or_else(|| panic!("{kind} record missing: {rows:#?}"))
+            .with_context(|| format!("{kind} record missing: {rows:#?}"))
     };
     assert_eq!(
-        row("tools")["response"]["result"]["tools"][0]["inputSchema"]["properties"]["candidate"]["enum"],
+        row("tools")?["response"]["result"]["tools"][0]["inputSchema"]["properties"]["candidate"]["enum"],
         json!(["beta", "alpha"])
     );
-    let gone = row("gone")["text"].as_str().unwrap_or_default();
+    let gone = row("gone")?["text"].as_str().unwrap_or_default();
     assert!(
         gone.contains("can no longer be chosen") && gone.contains(SECOND_LIST),
         "{gone}"

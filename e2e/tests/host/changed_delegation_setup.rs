@@ -110,10 +110,10 @@ async fn told_about_the_change(system_prompt: bool) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_running_lead_follows_a_changed_setup() -> anyhow::Result<()> {
-    told_about_the_change(false).await
+    Box::pin(told_about_the_change(false)).await
 }
 
 #[tokio::test]
 async fn a_running_lead_with_a_system_prompt_follows_a_changed_setup() -> anyhow::Result<()> {
-    told_about_the_change(true).await
+    Box::pin(told_about_the_change(true)).await
 }
