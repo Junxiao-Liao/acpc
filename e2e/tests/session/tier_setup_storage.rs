@@ -313,6 +313,41 @@ async fn single_model_change_updates_only_a_sole_candidate() -> anyhow::Result<(
 }
 
 #[tokio::test]
+async fn an_upgrade_that_fails_halfway_leaves_the_old_database() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    drop(store_with_harnesses(&world).await?);
+    let connection = db::connect(&world.data_dir).await?;
+    connection.execute_batch(BACK_TO_VERSION_5).await?;
+    connection
+        .execute_batch("CREATE TABLE fusion_profiles_v5 (occupied INTEGER)")
+        .await?;
+    drop(connection);
+
+    let refused = world.run(&["harness", "list"], 15).await;
+    assert!(!refused.success(), "{}", refused.stdout);
+    assert_eq!(db::user_version(&world.data_dir).await?, 5);
+    let settings = db::table_columns(&world.data_dir, "local_settings").await?;
+    assert!(settings.contains(&"worker_harness_id".to_owned()));
+    let tables = db::table_names(&world.data_dir).await?;
+    for table in ["tier_candidates", "local_settings_v5"] {
+        assert!(!tables.contains(&table.to_owned()), "{tables:?}");
+    }
+
+    let connection = db::connect(&world.data_dir).await?;
+    connection
+        .execute_batch("DROP TABLE fusion_profiles_v5")
+        .await?;
+    drop(connection);
+    let store = db::open_store(&world.data_dir).await?;
+    assert_eq!(
+        store.load_settings().await?.worker_candidates,
+        [candidate("gamma", "gamma-chosen", Some("high"), 5)]
+    );
+    assert_eq!(store.list_profiles().await?.len(), 1);
+    Ok(())
+}
+
+#[tokio::test]
 async fn an_upgrade_survives_references_to_harnesses_that_are_gone() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     drop(store_with_harnesses(&world).await?);
