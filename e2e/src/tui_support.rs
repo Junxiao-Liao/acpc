@@ -112,20 +112,27 @@ pub async fn close_overlay_with_esc(pty: &PtySessionHandle, marker: &str) -> any
     Ok(())
 }
 
+const LEFT_ALTERNATE_SCREEN: &str = "\x1b[?1049l";
+
 pub async fn exit_tui(pty: &PtySessionHandle) -> anyhow::Result<()> {
     for _ in 0..6 {
-        if pty.has_exited() {
+        if is_leaving(pty) {
             return Ok(());
         }
         pty.write(CTRL_C)?;
         for _ in 0..10 {
             settle(50).await;
-            if pty.has_exited() {
+            if is_leaving(pty) {
                 return Ok(());
             }
         }
     }
     Ok(())
+}
+
+fn is_leaving(pty: &PtySessionHandle) -> bool {
+    pty.has_exited()
+        || String::from_utf8_lossy(&pty.captured_output()).contains(LEFT_ALTERNATE_SCREEN)
 }
 
 pub async fn add_harness_command(
