@@ -31,8 +31,8 @@ function countsOf(citations: readonly Citation[]): readonly (string | false)[] {
   const { notChecked, notSupported } = citationCounts(citations)
   if (notChecked === citations.length) return [TEXT.nothingChecked]
   return [
-    notSupported > 0 && TEXT.notSupported(notSupported),
-    notChecked > 0 && TEXT.notChecked(notChecked),
+    notSupported > 0 && TEXT.citationsNotSupported(notSupported),
+    notChecked > 0 && TEXT.citationsNotChecked(notChecked),
   ]
 }
 

@@ -1,22 +1,22 @@
-import { ArrowLeft, Download, Library, Printer, TableOfContents } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, TableOfContents } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { CopyButton } from '../../../../interface/actions/CopyButton'
 import { IconButton } from '../../../../interface/actions/IconButton'
 import { classNames } from '../../../../interface/classNames'
 import { Drawer } from '../../../../interface/overlays/Drawer'
 import { FullPage } from '../../../../interface/overlays/FullPage'
 import { STRINGS } from '../../../../strings'
 import { PanelPage } from '../../../frame/SidePanel'
-import { useMediaQuery } from '../../../frame/useMediaQuery'
+import { PHONE, useMediaQuery } from '../../../frame/useMediaQuery'
 import type { Research, ResearchReport } from '../researchTypes'
 import { SourcesList, sourceElementId } from '../SourcesList'
 import { sourcesOf } from '../sources'
-import { downloadReport } from './downloadReport'
 import { ReportArticle } from './ReportArticle'
-import { ReportContents, useReadHeading } from './ReportContents'
+import { ReportContents } from './ReportContents'
+import { ReportTools } from './ReportTools'
 import { readReport } from './reportText'
 import { useDocumentTitle } from './useDocumentTitle'
+import { useReadHeading } from './useReadHeading'
 
 const TEXT = STRINGS.research
 
@@ -48,14 +48,14 @@ export default function ReportPage({
   text,
   onClose,
 }: FinishedReport & { onClose: () => void }) {
-  const area = useRef<HTMLDivElement>(null)
+  const phone = useMediaQuery(PHONE)
   const roomForSources = useMediaQuery(ROOM_FOR_SOURCES)
   const roomForContents = useMediaQuery(ROOM_FOR_CONTENTS)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [titlePassed, setTitlePassed] = useState(false)
   const read = useMemo(() => readReport(text, report.citations), [text, report])
   const sources = useMemo(() => sourcesOf(research), [research])
-  const { current, follow } = useReadHeading(area, read.headings)
+  const { area, attach, current, follow, choose } = useReadHeading(read.headings)
   const shown = useShownSource(sheet === 'sources')
   useDocumentTitle(report.title)
 
@@ -72,7 +72,10 @@ export default function ReportPage({
     element?.scrollIntoView({ block, behavior: 'smooth' })
     return element
   }
-  const openHeading = (id: string) => reach(document.getElementById(id), 'start')
+  const openHeading = (id: string) => {
+    choose(id)
+    reach(document.getElementById(id), 'start')
+  }
   const showInText = (number: number) =>
     reach(area.current?.querySelector<HTMLElement>(`[data-source="${number}"]`), 'center')?.focus({
       preventScroll: true,
@@ -109,16 +112,12 @@ export default function ReportPage({
             onClick={() => setSheet('contents')}
           />
         )}
-        {sources.length > 0 && !roomForSources && (
-          <IconButton icon={Library} label={TEXT.sourcesTab} onClick={() => setSheet('sources')} />
-        )}
-        <CopyButton size="medium" text={text} />
-        <IconButton
-          icon={Download}
-          label={TEXT.download}
-          onClick={() => downloadReport(report.title, text)}
+        <ReportTools
+          title={report.title}
+          text={text}
+          asMenu={phone}
+          onSources={sources.length > 0 && !roomForSources ? () => setSheet('sources') : undefined}
         />
-        <IconButton icon={Printer} label={TEXT.print} onClick={() => window.print()} />
       </header>
       <div className="report-columns flex min-h-0 flex-1">
         {contents !== false && roomForContents && (
@@ -130,7 +129,7 @@ export default function ReportPage({
           </nav>
         )}
         <div
-          ref={area}
+          ref={attach}
           tabIndex={-1}
           className="report-text min-w-0 flex-1 overflow-y-auto outline-none px-5 pt-6 pb-24 md:px-8 md:pt-8"
           onScroll={(event) => {

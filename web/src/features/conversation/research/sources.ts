@@ -63,11 +63,6 @@ export function sourcesOf({ passages, report }: Pick<Research, 'passages' | 'rep
 
 export const isCited = ({ number }: Source): boolean => number !== undefined
 
-export function sourceCount(research: Research): number {
-  const sources = sourcesOf(research)
-  return research.report === undefined ? sources.length : sources.filter(isCited).length
-}
-
 export function citationCounts(citations: readonly Citation[]) {
   const count = (state: Citation['state']) =>
     citations.filter((citation) => citation.state === state).length

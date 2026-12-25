@@ -27,6 +27,8 @@ const TOPIC = 'How do cities measure cycling?'
 const ACCEPTED = { status: 'accepted' }
 
 const message = (page: Page) => page.getByLabel('Message', { exact: true })
+const openReport = (page: Page) =>
+  page.getByRole('button', { name: `Open report: ${REPORT_TITLE}` })
 const report = (page: Page) => page.getByRole('dialog', { name: REPORT_TITLE })
 
 async function showSession(page: Page, id: string) {
@@ -156,7 +158,7 @@ test('a mark leads to its source and the source leads back to its mark', async (
 test('a report that nobody checked says so once and marks every citation', async ({ page }) => {
   await openResearch(page, 'unchecked')
   await expect(page.getByText('No citation was checked')).toHaveCount(1)
-  await page.getByRole('button', { name: REPORT_TITLE }).click()
+  await openReport(page).click()
   await expect(report(page).getByText('No citation was checked')).toHaveCount(1)
   await expect(report(page).getByText('Citations compared')).toHaveCount(0)
   const marks = report(page).getByRole('button', { name: /^Source \d/ })
@@ -170,7 +172,9 @@ test('the report opens from its card, downloads as written, prints and closes to
   page,
 }) => {
   await openResearch(page, 'finished')
-  const card = page.getByRole('button', { name: REPORT_TITLE })
+  await expect(page.getByText('Researched 7 sources')).toBeVisible()
+  await expect(page.getByText('1 citation not supported')).toBeVisible()
+  const card = openReport(page)
   await card.click()
   await expect(report(page)).toBeVisible()
   await expect(page).toHaveTitle(new RegExp(REPORT_TITLE))
@@ -191,6 +195,38 @@ test('the report opens from its card, downloads as written, prints and closes to
   await page.keyboard.press('Escape')
   await expect(report(page)).toHaveCount(0)
   await expect(card).toBeFocused()
+})
+
+test('the contents mark the chosen section until the reader scrolls on', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await openDesktopPage(page, { research: 'finished' }, reportAddress(RESEARCH_SESSION))
+  const contents = report(page).getByRole('navigation', { name: 'Contents' })
+  const marked = contents.locator('[aria-current="true"]')
+  for (const section of ['Running a school street', 'Parents and shops', 'Traffic']) {
+    await contents.getByRole('button', { name: section }).click()
+    await expect(marked).toHaveText(section)
+    await page.waitForTimeout(700)
+    await expect(marked).toHaveText(section)
+  }
+  await report(page).getByRole('heading', { level: 1 }).hover()
+  await page.mouse.wheel(0, 20_000)
+  await expect(marked).toHaveText(await contents.getByRole('button').last().innerText())
+})
+
+test('on a phone the report keeps its title and puts the rest into one menu', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openDesktopPage(page, { research: 'finished' }, reportAddress(RESEARCH_SESSION))
+  const buttons = report(page).locator('header').first().getByRole('button')
+  await expect(buttons).toHaveCount(3)
+  await report(page).getByRole('button', { name: 'More' }).click()
+  await expect(page.getByRole('menuitem')).toHaveText([
+    'Sources',
+    'Copy',
+    'Download as Markdown',
+    'Print',
+  ])
+  await page.getByRole('menuitem', { name: 'Sources' }).click()
+  await expect(page.getByRole('dialog', { name: 'Sources' })).toBeVisible()
 })
 
 test('the printed report carries its sources and none of the tools', async ({ page }) => {

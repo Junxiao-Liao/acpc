@@ -240,6 +240,11 @@ const showCitation: Prepare = async (page) => {
 const openSheet =
   (name: 'Contents' | 'Sources'): Prepare =>
   async (page) => {
+    if (name === 'Sources' && isPhone(page)) {
+      await openMenu('More')(page)
+      await page.getByRole('menuitem', { name }).click()
+      return
+    }
     const button = page.getByRole('button', { name, exact: true })
     if ((await button.count()) > 0) await button.click()
   }
@@ -266,6 +271,9 @@ const RESEARCH: GalleryState[] = [
   report('report-citation', showCitation),
   report('report-contents', openSheet('Contents')),
   report('report-sources', openSheet('Sources')),
+  report('report-menu', async (page) => {
+    if (isPhone(page)) await openMenu('More')(page)
+  }),
 ]
 
 export const GALLERY_STATES: GalleryState[] = [...HOSTED, ...DESKTOP, ...RESEARCH]

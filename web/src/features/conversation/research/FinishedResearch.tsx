@@ -1,4 +1,4 @@
-import { ChevronRight, Download } from 'lucide-react'
+import { ArrowRight, ChevronRight, Download } from 'lucide-react'
 import { useMemo } from 'react'
 
 import { CopyButton } from '../../../interface/actions/CopyButton'
@@ -12,12 +12,12 @@ import { downloadReport } from './report/downloadReport'
 import { readReport } from './report/reportText'
 import { lastingText } from './researchText'
 import type { Research, ResearchReport } from './researchTypes'
-import { sourceCount } from './sources'
+import { sourcesOf } from './sources'
 
 const TEXT = STRINGS.research
 
 function summaryOf(research: Research): string {
-  const count = sourceCount(research)
+  const count = sourcesOf(research).length
   const sources = count === 0 ? '' : TEXT.sources(count)
   const lasting = lastingText(research.end?.seconds)
   return research.end?.reason === 'time_limit'
@@ -37,6 +37,7 @@ export function FinishedResearch({
   latest: boolean
 }) {
   const { openResearch, openReport } = useConversationContext()
+  const title = report.title === '' ? TEXT.report : report.title
   const { lead } = useMemo(() => readReport(text, report.citations), [text, report])
   return (
     <section aria-label={TEXT.of(research.question)} className="flex flex-col items-start gap-2">
@@ -51,14 +52,7 @@ export function FinishedResearch({
       <article className="relative w-full rounded-card border border-border bg-surface p-4 transition-colors has-[[data-open]:focus-visible]:outline-2 has-[[data-open]:focus-visible]:outline-accent hover:border-border-strong">
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 text-heading font-semibold text-balance wrap-anywhere">
-            <button
-              type="button"
-              data-open
-              onClick={() => openReport?.(research.turnId)}
-              className="text-left outline-none after:absolute after:inset-0"
-            >
-              {report.title === '' ? TEXT.report : report.title}
-            </button>
+            {title}
           </h3>
           <div className="relative z-1 -mt-0.5 -mr-1 flex">
             <CopyButton text={text} />
@@ -73,8 +67,20 @@ export function FinishedResearch({
         <p className="mt-2 line-clamp-3 text-conversation text-text-secondary wrap-anywhere">
           {lead}
         </p>
-        <div className="mt-2 empty:hidden">
-          <CitationCounts citations={report.citations} />
+        <div className="mt-3 flex items-end gap-3">
+          <span className="min-w-0 flex-1">
+            <CitationCounts citations={report.citations} />
+          </span>
+          <button
+            type="button"
+            data-open
+            aria-label={TEXT.openReportNamed(title)}
+            onClick={() => openReport?.(research.turnId)}
+            className="flex shrink-0 items-center gap-1.5 font-medium outline-none after:absolute after:inset-0"
+          >
+            {TEXT.openReport}
+            <Icon icon={ArrowRight} className="text-text-secondary" />
+          </button>
         </div>
       </article>
       {latest && <ContinueResearch research={research} className="pt-1 empty:hidden" />}

@@ -20,6 +20,7 @@ export const COMMON_STRINGS = {
   actions: {
     add: 'Add',
     back: 'Back',
+    more: 'More',
     close: 'Close',
     copy: 'Copy',
     copied: 'Copied',

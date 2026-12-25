@@ -4,7 +4,7 @@ import { PreviewCard } from '../../../../interface/overlays/PreviewCard'
 import { joinParts, STRINGS } from '../../../../strings'
 import { renderTokens } from '../../markdown/renderTokens'
 import type { Research, ResearchReport } from '../researchTypes'
-import { type Source, sourceCount } from '../sources'
+import type { Source } from '../sources'
 import { CitationCard, CitationMark, createCitationHandle } from './CitationMark'
 import { CitationCounts } from './CitationState'
 import { PrintedSources } from './PrintedSources'
@@ -37,7 +37,6 @@ export const ReportArticle = memo(function ReportArticle({
       },
     })
   }, [research.passages, report, text, handle, onShowSource])
-  const cited = sourceCount(research)
   return (
     <article className="mx-auto w-full max-w-2xl">
       <h1 className="text-title font-semibold text-balance wrap-anywhere md:text-[1.75rem] md:leading-9">
@@ -46,7 +45,7 @@ export const ReportArticle = memo(function ReportArticle({
       <div className="mt-3 mb-7 flex flex-col gap-0.5 border-b border-border pb-5 text-meta text-text-secondary">
         <p>
           {joinParts([
-            cited > 0 && TEXT.sources(cited),
+            sources.length > 0 && TEXT.sources(sources.length),
             report.checkedBy !== undefined && TEXT.checkedBy(report.checkedBy),
           ])}
         </p>

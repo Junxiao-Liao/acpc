@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { STRINGS } from '../../strings'
 import { Button } from './Button'
+import { type CopiedText, copyText } from './copyText'
 import { IconButton } from './IconButton'
 
 const CONFIRMATION_MS = 1500
@@ -13,7 +14,7 @@ export function CopyButton({
   withText = false,
   size = 'small',
 }: {
-  text: string | (() => string)
+  text: CopiedText
   label?: string
   withText?: boolean
   size?: 'small' | 'medium'
@@ -24,13 +25,7 @@ export function CopyButton({
     const timer = window.setTimeout(() => setCopied(false), CONFIRMATION_MS)
     return () => window.clearTimeout(timer)
   }, [copied])
-  const copy = () => {
-    const value = typeof text === 'function' ? text() : text
-    void navigator.clipboard?.writeText(value).then(
-      () => setCopied(true),
-      () => {},
-    )
-  }
+  const copy = () => void copyText(text).then(setCopied)
   const shown = copied ? STRINGS.common.actions.copied : label
   const icon = copied ? Check : Copy
   return withText ? (
