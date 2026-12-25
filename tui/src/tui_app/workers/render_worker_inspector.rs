@@ -7,7 +7,7 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown::wrap_source_plain;
+use crate::tui_app::markdown::{wrap_source_plain, wrap_words};
 use crate::tui_app::render_transcript::complete_tool_lines;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
@@ -96,7 +96,8 @@ pub(crate) fn worker_inspector_line_count(
         .map_or(1, |node| inspector_lines(state, node, width).len())
 }
 
-fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
+fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> Vec<Line<'static>> {
+    let width = screen_width.saturating_sub(1);
     let mut lines = inspector_header_lines(state, node, width);
     lines.extend(inspector_status_lines(node, width));
     let error = banner_error(node);
@@ -216,7 +217,7 @@ fn push_live_activity(
                 status,
             } => match worker_tool_row(state, &node.session_id, call_id) {
                 Some(row) => lines.extend(
-                    complete_tool_lines(row, width.saturating_sub(1))
+                    complete_tool_lines(row, width)
                         .into_iter()
                         .map(|rendered| rendered.line),
                 ),
@@ -293,7 +294,7 @@ fn push_notice(
     let body_width = width.saturating_sub(4).max(12);
     let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
     for raw in clean.lines() {
-        for (index, chunk) in wrap_source_plain(raw, body_width).into_iter().enumerate() {
+        for (index, row) in wrap_words(raw, body_width).into_iter().enumerate() {
             let prefix = if index == 0 {
                 format!("  {glyph} ")
             } else {
@@ -301,7 +302,7 @@ fn push_notice(
             };
             lines.push(Line::from(vec![
                 Span::styled(prefix, Style::default().fg(color)),
-                Span::styled(chunk, Style::default().fg(color)),
+                Span::styled(row.text, Style::default().fg(color)),
             ]));
         }
     }
@@ -318,10 +319,10 @@ fn push_section(lines: &mut Vec<Line<'static>>, title: &str) {
 fn push_wrapped(lines: &mut Vec<Line<'static>>, text: &str, width: usize, prefix: &str) {
     let body_width = width.saturating_sub(prefix.len()).max(12);
     for raw in text.lines() {
-        for chunk in wrap_source_plain(raw, body_width) {
+        for row in wrap_words(raw, body_width) {
             lines.push(Line::from(vec![
                 Span::styled(prefix.to_owned(), Style::default().fg(text_faint_color())),
-                Span::styled(chunk, text_muted_style()),
+                Span::styled(row.text, text_muted_style()),
             ]));
         }
     }
