@@ -143,11 +143,16 @@ fn show_result(end: ResearchEnd, posture: &HeadlessPosture) -> anyhow::Result<()
 
 async fn stop_when_interrupted(cancellation: CancellationToken) {
     if tokio::signal::ctrl_c().await.is_ok() {
-        write_stderr_line(t!(strings::STOPPING));
-        cancellation.cancel();
-        if tokio::signal::ctrl_c().await.is_ok() {
-            exit_after_interrupt();
-        }
+        tokio::join!(quit_when_interrupted_again(), async {
+            write_stderr_line(t!(strings::STOPPING));
+            cancellation.cancel();
+        });
+    }
+}
+
+async fn quit_when_interrupted_again() {
+    if tokio::signal::ctrl_c().await.is_ok() {
+        exit_after_interrupt();
     }
 }
 
