@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
-import { isResearching } from '../../features/conversation/research/researchRows'
+import { researchTakesText } from '../../features/conversation/research/researchRows'
 import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
@@ -30,7 +30,7 @@ export function LocalFooter({
   const { actions, turns } = view
   const connectionLost = useConnectionLost(view.failed)
   const { choice, sendWith } = useResearchChoice(true)
-  const running = active && turns.active !== null && isResearching(view.rows)
+  const running = active && turns.active !== null && researchTakesText(view.rows)
   return (
     <ConversationFooter
       decisions={{

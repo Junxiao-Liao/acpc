@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
-import { isResearching } from '../../features/conversation/research/researchRows'
+import { researchTakesText } from '../../features/conversation/research/researchRows'
 import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import { getDraft } from '../../features/conversation/useDraft'
@@ -34,7 +34,7 @@ export function HostedFooter({
 }) {
   const { view, draft, setDraft, turns, interactive } = hosted
   const { choice, sendWith } = useResearchChoice(hosted.canResearch)
-  const running = interactive && turns.active !== null && isResearching(view.rows)
+  const running = interactive && turns.active !== null && researchTakesText(view.rows)
   const connectionLost = useConnectionLost(view.reconnecting)
   const hostOffline = selection.kind === 'work' && selection.offline === true
   const send = async (given?: string) => {

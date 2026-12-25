@@ -114,6 +114,17 @@ test('text added to a run stands above its card, which can still be continued', 
     .toEqual({ depth: 'standard', continues: 'turn-research' })
 })
 
+test('the message field offers to add to a run until its citations are checked', async ({
+  page,
+}) => {
+  await openDesktopPage(page, { research: 'running' }, `#/session/${RESEARCH_SESSION}`)
+  await expect(message(page)).toHaveAttribute('placeholder', 'Add something to this research')
+  await page.goto('about:blank')
+  await openDesktopPage(page, { research: 'checking' }, `#/session/${RESEARCH_SESSION}`)
+  await expect(page.getByRole('heading', { name: 'Checking the citations' })).toBeVisible()
+  await expect(message(page)).toHaveAttribute('placeholder', 'Reply')
+})
+
 test('a run without web access says so and starts again with the same question', async ({
   page,
 }) => {
