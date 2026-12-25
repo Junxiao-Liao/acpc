@@ -72,6 +72,18 @@ pub(super) fn repair_report(problems: &str) -> anyhow::Result<String> {
     )
 }
 
+pub(super) fn report_for_lead(report: &str, text: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "research/report_for_lead.md",
+        prompts::RESEARCH_REPORT_FOR_LEAD,
+        &[("report", report), ("text", text)],
+    )
+}
+
+pub(super) fn report_cut() -> anyhow::Result<String> {
+    trimmed("research/report_cut.md", prompts::RESEARCH_REPORT_CUT)
+}
+
 fn trimmed(source: &'static str, template: &str) -> anyhow::Result<String> {
     prompts::render_static(source, template).map(|text| text.trim_end().to_owned())
 }

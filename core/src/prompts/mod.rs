@@ -111,6 +111,9 @@ pub(crate) const RESEARCH_SAVE_WITH_TEXT: &str =
     include_str!("../../prompts/research/save_with_text.md");
 pub(crate) const RESEARCH_REPORT_AS_ANSWER: &str =
     include_str!("../../prompts/research/report_as_answer.md");
+pub(crate) const RESEARCH_REPORT_FOR_LEAD: &str =
+    include_str!("../../prompts/research/report_for_lead.md");
+pub(crate) const RESEARCH_REPORT_CUT: &str = include_str!("../../prompts/research/report_cut.md");
 
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");

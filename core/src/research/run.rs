@@ -12,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::RESEARCH_SCOPE;
+use super::conversation::REPORT_MESSAGE_PREFIX;
 use super::limits::ResearchLimits;
 use super::report::WrittenReport;
 use super::seat::ResearchHandle;
@@ -239,7 +240,7 @@ impl ResearchTurn<'_> {
         } = ending;
         let report = match report {
             Some(report) => {
-                let message_id = format!("research-{}", self.turn_id);
+                let message_id = format!("{REPORT_MESSAGE_PREFIX}{}", self.turn_id);
                 output(Event::AgentUpdate {
                     update: json!({
                         "sessionUpdate":"agent_message",
