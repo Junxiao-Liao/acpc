@@ -22,9 +22,8 @@ use crate::tui_app::worker_display::{
     active_actor_label, compact_label, join_nonempty, worker_actor_label, worker_mark,
     worker_needs_approval,
 };
-use crate::tui_app::worker_tree::{
-    WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail,
-};
+use crate::tui_app::worker_tree::{WorkerNode, first_nonempty_line, worker_error_detail};
+use crate::worker_status::WorkerStatus;
 
 struct DisplayRow {
     session_id: Option<String>,

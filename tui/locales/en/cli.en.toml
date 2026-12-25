@@ -294,9 +294,8 @@ Examples:
 "cli.plain.mode_not_changed" = "Mode %{mode} could not be set: %{error}"
 "cli.plain.recovery_failed" = "Harness could not be restarted: %{error}"
 
-"cli.worker.report_line" = "%{title} report: %{text}"
-"cli.worker.subagent_line" = "Subagent %{title}: %{state}%{suffix}"
-"cli.worker.stop_reason_suffix" = " (%{reason})"
+"cli.worker.report_line" = "%{name} report: %{text}"
+"cli.worker.state_line" = "%{name}: %{state}"
 
 "cli.plain.switch_invalid_harness" = "Switch failed: invalid harness"
 "cli.plain.switch_failed" = "Switch failed: %{error}"

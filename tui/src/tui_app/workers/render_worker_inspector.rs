@@ -23,8 +23,8 @@ use crate::tui_app::worker_display::{
 };
 use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
-    WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerStatus, WorkerTextKind,
-    first_nonempty_line, worker_error_detail,
+    WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerTextKind, first_nonempty_line,
+    worker_error_detail,
 };
 
 pub(crate) fn render_worker_inspector(
@@ -159,17 +159,14 @@ fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> 
 
 fn state_label(state: &TuiState, node: &WorkerNode) -> String {
     let status = node.status.label().into_owned();
-    let unusual_stop = node
-        .stop_reason
-        .clone()
-        .filter(|reason| node.status == WorkerStatus::Failed && reason != "error");
+    let unusual_stop = node.status.unusual_stop(node.stop_reason.as_deref());
     let approval =
         worker_needs_approval(state, node).then(|| t!(app::APPROVAL_REQUIRED).into_owned());
     join_nonempty(
         [
             Some(status),
             approval,
-            unusual_stop,
+            unusual_stop.map(str::to_owned),
             node.awaited_slot.clone(),
             Some(node.elapsed_label()),
         ]

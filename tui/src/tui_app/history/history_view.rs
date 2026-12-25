@@ -106,7 +106,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     }
     for node in projection.streaming.workers.values_mut() {
         if !node.status.terminal() {
-            node.status = crate::tui_app::worker_tree::WorkerStatus::Failed;
+            node.status = crate::worker_status::WorkerStatus::Failed;
             node.stop_reason = Some("interrupted".to_owned());
             node.current_tool.clear();
         }

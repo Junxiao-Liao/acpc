@@ -1,3 +1,5 @@
+use crate::cli::terminal_output::note_typed_line;
+
 pub(crate) struct TerminalInput {
     lines: tokio::sync::mpsc::Receiver<std::io::Result<String>>,
 }
@@ -11,6 +13,7 @@ impl TerminalInput {
                 use std::io::BufRead;
                 for line in std::io::stdin().lock().lines() {
                     let failed = line.is_err();
+                    note_typed_line();
                     if sender.blocking_send(line).is_err() || failed {
                         break;
                     }

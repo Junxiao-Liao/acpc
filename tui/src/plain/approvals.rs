@@ -342,11 +342,15 @@ fn show_card(card: &BrokerCard) {
                 choices.push("/always-this-session");
             }
             choices.push("/cancel");
-            write_stderr_line(t!(
+            let line = t!(
                 cli::PLAIN_APPROVAL_LINE,
                 title = card.title,
                 choices = choices.join(", ")
-            ));
+            );
+            write_stderr_line(match &card.origin {
+                Some(origin) => format!("{origin} · {line}"),
+                None => line.into_owned(),
+            });
         }
         BrokerCard::Form(view) => render_form(view),
     }

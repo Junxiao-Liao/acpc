@@ -9,8 +9,7 @@ use acpc_protocol::events::Event;
 
 use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
 use super::orchestration_output::{is_lead_update, stream_text, worker_line, worker_text_line};
-use super::terminal::display_text;
-use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
+use crate::cli::terminal_output::{write_answer_text, write_stderr_line, write_stderr_text};
 use crate::terminal_text::TerminalText;
 
 pub(super) struct OrchestratedTurn<'a> {
@@ -106,7 +105,7 @@ impl TurnDisplay<'_> {
         }
         if is_lead_update(&event, self.root_scope) {
             self.input.note_controls(&event.update);
-            display_text(&self.text.push(&event.update))?;
+            write_answer_text(&self.text.push(&event.update))?;
         } else if self.detail_full.load(Ordering::Relaxed)
             && let Some(chunk) = stream_text(&event.update)
         {

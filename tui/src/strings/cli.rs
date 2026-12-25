@@ -288,8 +288,7 @@ pub(crate) const PLAIN_MODE_NOT_CHANGED: &str = "cli.plain.mode_not_changed";
 pub(crate) const PLAIN_RECOVERY_FAILED: &str = "cli.plain.recovery_failed";
 
 pub(crate) const WORKER_REPORT_LINE: &str = "cli.worker.report_line";
-pub(crate) const WORKER_SUBAGENT_LINE: &str = "cli.worker.subagent_line";
-pub(crate) const WORKER_STOP_REASON_SUFFIX: &str = "cli.worker.stop_reason_suffix";
+pub(crate) const WORKER_STATE_LINE: &str = "cli.worker.state_line";
 pub(crate) const PLAIN_SWITCH_INVALID_HARNESS: &str = "cli.plain.switch_invalid_harness";
 pub(crate) const PLAIN_SWITCH_FAILED: &str = "cli.plain.switch_failed";
 pub(crate) const PLAIN_HARNESS_SWITCHED: &str = "cli.plain.harness_switched";

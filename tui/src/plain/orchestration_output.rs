@@ -10,11 +10,10 @@ use uuid::Uuid;
 use rust_i18n::t;
 
 use super::session_output::record_prompt_outcome;
-use super::terminal::display_text;
-use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
+use crate::cli::terminal_output::{write_answer_text, write_stderr_line, write_stderr_text};
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
-use crate::worker_queue::awaited_slot;
+use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) async fn prompt(
     session: &mut Session,
@@ -100,7 +99,7 @@ async fn record_and_show(
         write_stderr_line(card);
     }
     match rendered {
-        Some(text) if lead_scoped => display_text(&text)?,
+        Some(text) if lead_scoped => write_answer_text(&text)?,
         Some(text) => write_stderr_text(text),
         None => {}
     }
@@ -141,14 +140,11 @@ fn report_line(update: &Value) -> Option<String> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|text| !text.is_empty())?;
-    let title = update
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or("worker");
+    let name = worker_name(update);
     Some(
         t!(
             cli::WORKER_REPORT_LINE,
-            title = title,
+            name = name,
             text = first_line(text)
         )
         .into_owned(),
@@ -156,24 +152,25 @@ fn report_line(update: &Value) -> Option<String> {
 }
 
 fn state_line(update: &Value) -> Option<String> {
-    let title = update.get("title").and_then(Value::as_str)?;
+    let name = worker_name(update);
     let snapshot = update.get("state")?;
     let state = snapshot.get("state").and_then(Value::as_str)?;
-    let suffix = snapshot
-        .get("stopReason")
-        .and_then(Value::as_str)
+    let stop_reason = snapshot.get("stopReason").and_then(Value::as_str);
+    let status = WorkerStatus::from_state(state, stop_reason);
+    let detail = status
+        .unusual_stop(stop_reason)
         .map(str::to_owned)
         .or_else(|| awaited_slot(snapshot))
-        .map_or_default(|reason| t!(cli::WORKER_STOP_REASON_SUFFIX, reason = reason).into_owned());
-    Some(
-        t!(
-            cli::WORKER_SUBAGENT_LINE,
-            title = title,
-            state = state,
-            suffix = suffix
-        )
-        .into_owned(),
-    )
+        .map_or_default(|detail| format!(" · {detail}"));
+    let state = format!("{}{detail}", status.label());
+    Some(t!(cli::WORKER_STATE_LINE, name = name, state = state).into_owned())
+}
+
+fn worker_name(update: &Value) -> &str {
+    ["worker_name", "title"]
+        .into_iter()
+        .find_map(|key| update.get(key).and_then(Value::as_str))
+        .unwrap_or("worker")
 }
 
 pub(crate) fn stream_text(update: &Value) -> Option<String> {

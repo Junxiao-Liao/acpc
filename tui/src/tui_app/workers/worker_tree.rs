@@ -4,6 +4,7 @@ use std::time::Instant;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::worker_status::WorkerStatus;
 
 pub(crate) type WorkerKey = (String, u64, String);
 
@@ -17,60 +18,6 @@ pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &s
         spawn_seq,
         session_id.to_owned(),
     )
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum WorkerStatus {
-    Running,
-    Queued,
-    Waiting,
-    Done,
-    Failed,
-    Cancelled,
-}
-
-impl WorkerStatus {
-    pub(crate) fn from_state(state: &str, stop_reason: Option<&str>) -> Self {
-        if state == "running" {
-            return Self::Running;
-        }
-        if state == "queued" {
-            return Self::Queued;
-        }
-        match stop_reason {
-            _ if matches!(state, "waiting" | "pending") => Self::Waiting,
-            Some("cancelled") => Self::Cancelled,
-            Some("end_turn") | Some("completed") | Some("done") => Self::Done,
-            Some(_) => Self::Failed,
-            None if state == "idle" => Self::Done,
-            None => Self::Waiting,
-        }
-    }
-
-    pub(crate) fn label(self) -> std::borrow::Cow<'static, str> {
-        match self {
-            Self::Running => t!(app::WORKER_STATUS_RUNNING),
-            Self::Queued => t!(app::WORKER_STATUS_QUEUED),
-            Self::Waiting => t!(app::WORKER_STATUS_WAITING),
-            Self::Done => t!(app::WORKER_STATUS_DONE),
-            Self::Failed => t!(app::WORKER_STATUS_FAILED),
-            Self::Cancelled => t!(app::WORKER_STATUS_CANCELLED),
-        }
-    }
-
-    pub(crate) fn glyph(self) -> &'static str {
-        match self {
-            Self::Running => "●",
-            Self::Queued | Self::Waiting => "◌",
-            Self::Done => "✓",
-            Self::Failed => "×",
-            Self::Cancelled => "⊘",
-        }
-    }
-
-    pub(crate) fn terminal(self) -> bool {
-        matches!(self, Self::Done | Self::Failed | Self::Cancelled)
-    }
 }
 
 #[derive(Clone, Default)]

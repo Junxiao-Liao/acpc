@@ -7,7 +7,7 @@ mod plain;
 mod strings;
 mod tui_app;
 mod update;
-mod worker_queue;
+mod worker_status;
 
 pub(crate) use bridge::plain_commands as terminal_bridge_commands;
 pub(crate) use bridge::remote_bridge;

@@ -15,8 +15,9 @@ use crate::tui_app::theme::{
     tool_color, warn_color,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerStatus, first_nonempty_line, worker_error_detail, worker_tree_keys,
+    WorkerKey, WorkerNode, first_nonempty_line, worker_error_detail, worker_tree_keys,
 };
+use crate::worker_status::WorkerStatus;
 
 fn worker_status_color(status: WorkerStatus) -> Color {
     match status {
