@@ -1,3 +1,4 @@
+use super::announced_tools::AnnouncedTools;
 use super::steer::SteerState;
 use super::{
     AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR, CancellationToken,
@@ -17,6 +18,7 @@ pub(super) struct TurnRuntime {
     pub(super) cancel_requested: bool,
     pub(super) cancel_deadline: Option<Instant>,
     pub(super) steer: SteerState,
+    pub(super) announced_tools: AnnouncedTools,
 }
 
 pub(super) struct TurnContext<'a> {

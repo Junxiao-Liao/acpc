@@ -206,6 +206,69 @@ async fn research_sessions_use_their_own_tools_but_change_no_files() {
     assert!(completed.success(), "{}", completed.stderr);
 }
 
+fn announced(id: &str, status: &str, tool_call: &Value) -> Step {
+    let mut update = tool_call.clone();
+    update["sessionUpdate"] = json!("tool_call");
+    update["toolCallId"] = json!(id);
+    update["status"] = json!(status);
+    Step::Update { update }
+}
+
+#[tokio::test]
+async fn a_request_that_names_only_its_tool_call_is_judged_by_its_announcement() {
+    let outside = Some("outside the granted scope");
+    let no_edits = prompt_file("research/no_edits.md");
+    let page =
+        |url: &str| json!({"title":format!("Fetched {url}"),"kind":"fetch","rawInput":{"url":url}});
+    let own_tool = json!({
+        "title":"Calling save_passage from acpc-subagents",
+        "rawInput":passage(PAGE, FACT),
+    });
+    let edit = json!({"title":"Edit notes.md","kind":"edit","rawInput":{"path":"notes.md"}});
+    let cases = [
+        ("page", "in_progress", page(PAGE), None),
+        (
+            "private",
+            "pending",
+            page("http://10.1.2.3/"),
+            Some("public http and https addresses"),
+        ),
+        ("own", "pending", own_tool, None),
+        ("edit", "pending", edit, Some(no_edits.trim())),
+        ("over", "failed", page(PAGE), outside),
+    ];
+    let mut steps: Vec<Step> = cases
+        .iter()
+        .flat_map(|(id, status, tool_call, refused)| {
+            [
+                announced(id, status, tool_call),
+                asks(id, json!({}), refused.is_none(), *refused),
+            ]
+        })
+        .collect();
+    steps.extend([
+        asks("unknown", json!({}), false, outside),
+        page_opened("open", PAGE, FACT),
+        save(PAGE, FACT),
+        publish("It is 330 metres tall [p1]."),
+        finish(),
+    ]);
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    research_lead(&mut agent, vec![script(steps)]);
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &["--allow-web"]).await;
+
+    assert_logs_clean(&[role_paths(&world, "lead").0]);
+    assert!(completed.success(), "{}", completed.stderr);
+    assert!(
+        completed.stderr.contains("'Fetched http://10.1.2.3/'"),
+        "{}",
+        completed.stderr
+    );
+}
+
 #[tokio::test]
 async fn an_agent_that_checks_citations_uses_no_tool() {
     let world = AcpcWorld::new();
