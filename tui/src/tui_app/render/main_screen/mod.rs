@@ -12,6 +12,9 @@ use self::composer_dock::{
 use super::chrome_bars::{render_header, render_status_bar};
 use super::core::render_hairline;
 use crate::strings::app;
+use crate::tui_app::form_state::FormState;
+use crate::tui_app::forms::FormDock;
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render_approval::{ApprovalCard, ApprovalInteraction, ApprovalSubject};
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
@@ -30,6 +33,10 @@ pub(super) fn render_main_screen(
     state: &TuiState,
     metrics: &mut RenderMetrics,
 ) {
+    if let Some(Overlay::Form(form)) = &state.overlay.overlay {
+        render_screen_with_form(frame, area, state, form, metrics);
+        return;
+    }
     let approval_waits = state.overlay.approvals.current().is_some();
     let composer_max = (area.height / 3).clamp(1, 6) as usize;
     let composer_rows = state.composer.editor.visual_height(
@@ -94,6 +101,29 @@ pub(super) fn render_main_screen(
             place_composer_cursor(frame, composer_area, &rendered);
         }
     }
+}
+
+fn render_screen_with_form(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    state: &TuiState,
+    form: &FormState,
+    metrics: &mut RenderMetrics,
+) {
+    let dock = FormDock::new(form, area.width);
+    let [header_area, header_rule_area, body_area, dock_area] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Fill(1),
+        Constraint::Length(dock.height(area.height)),
+    ])
+    .areas(area);
+    metrics.composer_area = Rect::default();
+    render_header(frame, header_area, state, &mut metrics.hit_map);
+    render_hairline(frame, header_rule_area, border_color());
+    render_body(frame, body_area, state, metrics);
+    let scrollbar_dragging = state.viewport.active_scrollbar_drag == Some(ScrollZone::Form);
+    dock.render(frame, dock_area, scrollbar_dragging, &mut metrics.hit_map);
 }
 
 fn current_approval_card(

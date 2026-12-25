@@ -18,13 +18,13 @@ use crate::tui_app::pointer_connect_clicks::{
     dispatch_connect_click, dispatch_connect_form_click, is_connect_target,
 };
 use crate::tui_app::pointer_tiers_clicks::{dispatch_tiers_click, is_tiers_target};
+use crate::tui_app::question_form::FormAction;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_submit};
 use form_clicks::{
-    click_form_field, click_form_note, click_form_option, click_form_submit, click_form_tab,
-    decline_form, dismiss_form,
+    click_form_action, click_form_field, click_form_note, click_form_option, click_form_tab,
 };
 use picker_clicks::{click_picker_action, click_picker_row, click_picker_search_input};
 use transcript_clicks::{copy_code_block, open_worker_inspector, toggle_streaming_thought};
@@ -104,9 +104,9 @@ pub(crate) fn dispatch_click(
             click_form_note(state);
             UiAction::None
         }
-        HitTarget::FormSubmit => click_form_submit(state),
-        HitTarget::FormDecline => decline_form(state),
-        HitTarget::FormCancel => dismiss_form(state),
+        HitTarget::FormSubmit => click_form_action(state, FormAction::Submit),
+        HitTarget::FormDecline => click_form_action(state, FormAction::Decline),
+        HitTarget::FormCancel => click_form_action(state, FormAction::Cancel),
         HitTarget::FormHide => {
             state.overlay.hide_open_form();
             UiAction::None

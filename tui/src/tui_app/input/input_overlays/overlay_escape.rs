@@ -1,5 +1,3 @@
-use acpc_protocol::elicitation::FormDecision;
-
 use crate::tui_app::form_input::handle_form_esc;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
@@ -31,12 +29,9 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             UiAction::None
         }
         Some(Overlay::Form(mut form)) => {
-            if let Some(action) = handle_form_esc(&mut form) {
-                state.overlay.overlay = Some(Overlay::Form(form));
-                action
-            } else {
-                UiAction::ResolveForm(form.decision_id, FormDecision::Cancel)
-            }
+            handle_form_esc(&mut form);
+            state.overlay.overlay = Some(Overlay::Form(form));
+            UiAction::None
         }
         Some(Overlay::WorkerInspector { .. }) => {
             state.focus_workers_list();

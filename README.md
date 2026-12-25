@@ -151,6 +151,8 @@ Interactive sessions are unaffected by the posture: the TUI and plain terminal k
 
 An approval shows what will run or change: the command, the changed lines, the arguments of the tool or the paths. `←`/`→` choose an answer, `Enter` gives it, and `↑`/`↓` scroll a long request. Letters always go to your message and never answer; while a message is being written, `Esc` returns to the approval and keeps the message. Your answers stay in the conversation as one line each.
 
+Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses, `Tab` and `Shift+Tab` change the question, and `n` adds a note. `Ctrl+F` hides the questions and brings them back with everything entered so far. When a message is being written, they wait behind `Ctrl+F` instead of taking the keyboard.
+
 ## Local history retention
 
 While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the 200 most recently used, sessions not used for more than 90 days, and then the least recently used sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.

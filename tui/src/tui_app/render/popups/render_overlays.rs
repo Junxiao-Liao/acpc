@@ -12,7 +12,6 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks::render_mode_picker_dock;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
-use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
@@ -90,13 +89,7 @@ pub(crate) fn render_overlay(
                 hit_map,
             );
         }
-        Overlay::Form(form) => render_form_dock(
-            frame,
-            area,
-            form,
-            state.viewport.active_scrollbar_drag == Some(ScrollZone::Form),
-            hit_map,
-        ),
+        Overlay::Form(_) => {}
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map);
         }

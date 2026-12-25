@@ -17,7 +17,7 @@ use bridge_keys::handle_bridge_key;
 pub(super) use bridge_keys::submit_bridge;
 use overlay_escape::handle_overlay_escape;
 use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
-use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_question_form};
+use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_form};
 
 pub(crate) fn handle_overlay_key(
     state: &mut TuiState,
@@ -30,7 +30,7 @@ pub(crate) fn handle_overlay_key(
     if matches!(state.overlay.overlay, Some(Overlay::Connect(_))) {
         return handle_connect_key(state, key);
     }
-    if hide_form(state, key) || page_question_form(state, key.code, metrics) {
+    if hide_form(state, key) || page_form(state, key.code, metrics) {
         return UiAction::None;
     }
     if key.code == KeyCode::Esc {
@@ -98,7 +98,7 @@ fn handle_open_overlay_key(
             UiAction::None
         }
         Overlay::Bridge(bridge) => handle_bridge_key(bridge, key, keep_overlay),
-        Overlay::Form(form) => handle_form_key(form, state, key),
+        Overlay::Form(form) => handle_form_key(form, key),
         Overlay::Connect(_) | Overlay::Tiers(_) => UiAction::None,
     }
 }

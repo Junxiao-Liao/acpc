@@ -2,7 +2,7 @@ use super::structured_form::structured_form_schema;
 use super::support::*;
 
 const TOGGLE_FORM: &[u8] = b"\x06";
-const FORM_TITLE: &str = "ACP v2 Structured Form";
+const OPEN_FORM: &str = "Ctrl+F hide";
 const HIDDEN_FORM_BADGE: &str = "[form 1]";
 
 fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
@@ -33,15 +33,15 @@ fn deployment_form_scenario(world: &AcpcWorld) -> Scenario {
 
 async fn reopen_with_typed_answer(pty: &PtySessionHandle) -> anyhow::Result<()> {
     wait_screen(pty, HIDDEN_FORM_BADGE, 5).await?;
-    wait_screen_clear(pty, &[FORM_TITLE], 5).await?;
+    wait_screen_clear(pty, &[OPEN_FORM], 5).await?;
     settle(400).await;
     assert!(
-        !pty.screen_text().contains(FORM_TITLE),
+        !pty.screen_text().contains(OPEN_FORM),
         "a hidden form reopened by itself:\n{}",
         pty.screen_text()
     );
     pty.write(TOGGLE_FORM)?;
-    wait_screen(pty, FORM_TITLE, 5).await?;
+    wait_screen(pty, OPEN_FORM, 5).await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("billing"),
@@ -57,7 +57,7 @@ async fn hidden_form_keeps_its_typed_answers() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, &[], ROWS)?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("form test\r")?;
-    wait_screen(&pty, FORM_TITLE, 8).await?;
+    wait_screen(&pty, OPEN_FORM, 8).await?;
     settle(300).await;
     pty.write_str("billing")?;
     wait_screen(&pty, "billing", 5).await?;

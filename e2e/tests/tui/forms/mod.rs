@@ -7,6 +7,7 @@ pub mod mid_turn_orchestration;
 pub mod mid_turn_steering;
 pub mod modes_reported_by_harness;
 pub mod question_form_acceptance;
+pub mod question_form_keys;
 pub mod structured_form;
 pub mod support;
 pub mod tiers_keep_other_settings;

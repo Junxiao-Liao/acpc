@@ -8,9 +8,6 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use rust_i18n::t;
-
-use crate::strings::app;
 use crate::tui_app::state::ToastKind;
 pub(super) use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
@@ -226,18 +223,6 @@ pub(crate) fn render_dock_chrome(
             title_spans.push(Span::raw(" ".repeat(dock.width as usize - left_w - hint_w)));
             title_spans.push(Span::styled(format!(" {right_hint} "), text_muted_style()));
             let hint_x = dock.x + dock.width.saturating_sub(hint_w as u16) + 1;
-            if let Some(pos) = right_hint.find(t!(app::CTRL_F_HIDE).as_ref()) {
-                let col_offset = right_hint[..pos].width() as u16;
-                hit_map.push_target(
-                    Rect::new(
-                        hint_x.saturating_add(col_offset),
-                        dock.y + 1,
-                        t!(app::CTRL_F_HIDE).width() as u16,
-                        1,
-                    ),
-                    HitTarget::FormHide,
-                );
-            }
             if let Some(pos) = right_hint.find("Esc") {
                 let col_offset = right_hint[..pos].width() as u16;
                 let label = right_hint[pos..]
@@ -274,24 +259,6 @@ pub(crate) fn render_dock_chrome(
         dock.width,
         dock.height.saturating_sub(3),
     )
-}
-
-pub(crate) fn render_dock_footer(frame: &mut Frame<'_>, inner: Rect, text: &str) {
-    if inner.width == 0 || inner.height == 0 || text.is_empty() {
-        return;
-    }
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            format!(" {text}"),
-            text_muted_style(),
-        ))),
-        Rect::new(
-            inner.x,
-            inner.y.saturating_add(inner.height.saturating_sub(1)),
-            inner.width,
-            1,
-        ),
-    );
 }
 
 pub(crate) fn render_action_bar<L: AsRef<str>>(

@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::time::Instant;
 
 use acpc_protocol::elicitation::ElicitationCard;
 use uuid::Uuid;
@@ -21,6 +20,19 @@ pub(crate) struct OverlayState {
 }
 
 impl OverlayState {
+    pub(crate) fn close_form(&mut self, decision_id: Uuid) {
+        self.pending_forms
+            .retain(|card| card.decision_id != decision_id);
+        if self.pending_forms.is_empty() {
+            self.form_minimized = false;
+        }
+        self.hidden_form
+            .take_if(|form| form.decision_id == decision_id);
+        self.overlay.take_if(
+            |overlay| matches!(overlay, Overlay::Form(form) if form.decision_id == decision_id),
+        );
+    }
+
     pub(crate) fn hide_open_form(&mut self) {
         self.overlay = match self.overlay.take() {
             Some(Overlay::Form(form)) => {
@@ -33,14 +45,13 @@ impl OverlayState {
     }
 
     pub(crate) fn reveal_hidden_form(&mut self, decision_id: Uuid) -> bool {
-        let Some(mut form) = self
+        let Some(form) = self
             .hidden_form
             .take()
             .filter(|form| form.decision_id == decision_id)
         else {
             return false;
         };
-        form.opened_at = Instant::now();
         self.overlay = Some(Overlay::Form(form));
         true
     }

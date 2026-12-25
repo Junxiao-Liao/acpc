@@ -415,18 +415,15 @@ pub(crate) async fn finalize_active(
 }
 
 pub(crate) async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    let Some(card) = state.overlay.pending_forms.first().cloned() else {
+    let (Some(card), Some(active)) = (state.overlay.pending_forms.first(), active) else {
         return;
     };
+    let decision_id = card.decision_id;
     state.overlay.form_minimized = false;
-    if state.overlay.reveal_hidden_form(card.decision_id) {
+    if state.overlay.reveal_hidden_form(decision_id) {
         return;
     }
-    let form = match active {
-        Some(active) => form_from_broker(active.live.broker(), card.decision_id).await,
-        None => Some(FormState::from_card(&card)),
-    };
-    if let Some(form) = form {
+    if let Some(form) = form_from_broker(active.live.broker(), decision_id).await {
         state.overlay.overlay = Some(Overlay::Form(form));
     }
 }

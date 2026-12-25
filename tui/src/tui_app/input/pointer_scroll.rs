@@ -37,14 +37,9 @@ pub(super) fn scroll_zone_by(
         }
         ScrollZone::Form => {
             if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
-                && let crate::tui_app::form_state::FormLayout::Questions(qform) = &mut form.layout
+                && let Some(scrollbar) = metrics.hit_map.scrollbar_for_zone(zone)
             {
-                let current = metrics
-                    .hit_map
-                    .scrollbar_for_zone(zone)
-                    .map_or(qform.scroll, |scrollbar| scrollbar.offset);
-                qform.scroll = apply(current);
-                qform.follow_focus = false;
+                form.scrolled_to = Some(apply(scrollbar.offset));
             }
         }
         ScrollZone::Workers => {
@@ -92,11 +87,8 @@ pub(super) fn set_zone_scroll(
         }
         ScrollZone::Approval => state.overlay.approvals.scroll = clamped,
         ScrollZone::Form => {
-            if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut()
-                && let crate::tui_app::form_state::FormLayout::Questions(qform) = &mut form.layout
-            {
-                qform.scroll = clamped;
-                qform.follow_focus = false;
+            if let Some(Overlay::Form(form)) = state.overlay.overlay.as_mut() {
+                form.scrolled_to = Some(clamped);
             }
         }
         ScrollZone::Workers => state.streaming.workers_scroll = clamped,

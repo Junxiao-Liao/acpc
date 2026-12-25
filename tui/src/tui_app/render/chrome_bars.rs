@@ -14,10 +14,11 @@ use super::core::{
     spinner_frame, truncate_width,
 };
 use crate::remote_bridge::BridgeStatus;
-use crate::strings::{app, bridge};
+use crate::strings::{app, bridge, forms};
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::preference_actions::effective_mode_badge;
 use crate::tui_app::state::{TuiState, WorkersFocus};
+use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
     text_muted_style, text_strong_style, tool_color, warn_color,
@@ -227,7 +228,10 @@ fn status_message(state: &TuiState) -> StatusMessage {
     }
     if let Some(form) = state.overlay.pending_forms.first() {
         return StatusMessage::new(
-            t!(app::FORM_OPEN_HINT, message = form.message),
+            t!(
+                forms::OPEN_HINT,
+                message = sanitize_single_line(&form.message)
+            ),
             warn_color(),
         );
     }
@@ -284,7 +288,7 @@ fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
     let count = state.overlay.pending_forms.len();
     (count > 0 && !shown_as_message).then(|| {
         StatusBadge::new(
-            t!(app::FORM_BADGE, count = count),
+            t!(forms::BADGE, count = count),
             warn_color(),
             Some(HitTarget::StatusForm),
         )

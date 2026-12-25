@@ -6,8 +6,7 @@ use acpc_protocol::events::{Event, SessionEvent};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use crate::strings::{app, approvals};
-use crate::tui_app::overlay_state::Overlay;
+use crate::strings::{app, approvals, forms};
 use crate::tui_app::state::{ToastKind, TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{apply_agent_update, apply_orchestration_update};
 
@@ -87,7 +86,7 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             outcome,
             answers,
         } => {
-            close_form(state, *decision_id);
+            state.overlay.close_form(*decision_id);
             let summary = form_summary(state, *decision_id, outcome, answers.as_deref());
             state.push_system(summary);
         }
@@ -236,28 +235,7 @@ fn request_form(state: &mut TuiState, card: &ElicitationCard, live: bool) {
         .insert(card.decision_id, card.message.clone());
     if live {
         state.overlay.pending_forms.push(card.clone());
-        state.overlay.form_minimized = false;
-        state.notifications.notice = t!(app::FORM_INPUT_REQUIRED).into_owned();
-    }
-}
-
-fn close_form(state: &mut TuiState, decision_id: Uuid) {
-    state
-        .overlay
-        .pending_forms
-        .retain(|card| card.decision_id != decision_id);
-    if state.overlay.pending_forms.is_empty() {
-        state.overlay.form_minimized = false;
-    }
-    if let Some(Overlay::Form(form)) = &state.overlay.overlay
-        && form.decision_id == decision_id
-    {
-        state.overlay.overlay = None;
-    }
-    if state.overlay.pending_forms.is_empty()
-        && state.notifications.notice == t!(app::FORM_INPUT_REQUIRED)
-    {
-        state.notifications.notice.clear();
+        state.overlay.form_minimized = !state.composer.editor.is_empty();
     }
 }
 
@@ -272,11 +250,11 @@ fn form_summary(
         .decision_subjects
         .get(&decision_id)
         .cloned()
-        .unwrap_or_else(|| t!(app::FORM_FALLBACK).into_owned());
+        .unwrap_or_else(|| t!(forms::RECORD_WITHOUT_MESSAGE).into_owned());
     let mut summary = match outcome {
-        FormOutcome::Accepted => t!(app::QA_SUMMARY, message = message),
-        FormOutcome::Declined => t!(app::FORM_DECLINED, message = message),
-        FormOutcome::Cancelled => t!(app::FORM_CANCELLED, message = message),
+        FormOutcome::Accepted => t!(forms::RECORD_ANSWERED, message = message),
+        FormOutcome::Declined => t!(forms::RECORD_DECLINED, message = message),
+        FormOutcome::Cancelled => t!(forms::RECORD_CANCELLED, message = message),
     }
     .into_owned();
     for answer in answers.unwrap_or_default() {
@@ -288,7 +266,7 @@ fn form_summary(
         if let Some(note) = &answer.note
             && !note.trim().is_empty()
         {
-            summary.push_str(&t!(app::NOTE_SUFFIX, note = note.trim()));
+            summary.push_str(&t!(forms::RECORD_NOTE, note = note.trim()));
         }
     }
     summary

@@ -47,11 +47,11 @@ async fn structured_form() -> anyhow::Result<()> {
     wait_screen(&pty, "Type a message", 10).await?;
     settle(800).await;
     pty.write_str("form test\r")?;
-    wait_screen(&pty, "ACP v2 Structured Form", 8).await?;
+    wait_screen(&pty, "Deployment details", 8).await?;
     pty.write(b"\x06")?;
     wait_screen(&pty, "[form 1]", 5).await?;
     pty.write(b"\x06")?;
-    wait_screen(&pty, "ACP v2 Structured Form", 5).await?;
+    wait_screen(&pty, "Deployment details", 5).await?;
     let screen = pty.screen_text();
     for needle in ["Service*", "Replicas*", "Enabled*", "Tier*"] {
         assert!(
@@ -59,7 +59,7 @@ async fn structured_form() -> anyhow::Result<()> {
             "typed form field {needle} missing:\n{screen}"
         );
     }
-    for needle in ["2", "[x] true", "‹ Small ›"] {
+    for needle in ["2", "‹ Yes ›", "‹ Small ›"] {
         assert!(
             screen.contains(needle),
             "schema default {needle} missing:\n{screen}"
@@ -90,7 +90,7 @@ async fn structured_form() -> anyhow::Result<()> {
     settle(80).await;
     let screen = pty.screen_text();
     assert!(
-        screen.contains("[ ] false") && screen.contains("‹ Large ›"),
+        screen.contains("‹ No ›") && screen.contains("‹ Large ›"),
         "boolean/enum controls did not update:\n{screen}"
     );
     pty.write_str("\r")?;
