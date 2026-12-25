@@ -1,5 +1,6 @@
 mod boundaries;
 mod files;
+mod frontend_modules;
 mod locales;
 
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub(crate) fn repository_static_rule_violations(root: &Path) -> Vec<String> {
         .chain(boundaries::boundary_rule_violations(root))
         .chain(e2e_metadata_violations(root))
         .chain(locales::locale_rule_violations(root))
+        .chain(frontend_modules::unreferenced_module_violations(root))
         .collect()
 }
 

@@ -150,7 +150,7 @@ npm --prefix web run lint
 npm --prefix desktop run lint
 ```
 
-`e2e/src/` holds the shared harness, process, PTY and host support. `e2e/tests/` has one test target per feature (`disk`, `host`, `hosted`, `orchestration`, `session`, `tui`) and `code_rules`, which enforces architecture boundaries, disk safety, locale keys, and file size and layout limits. CI runs the whole Rust suite on Linux, macOS, and Windows. Web and desktop linting combines Biome with `tsc --noEmit`; their Playwright checks live in `web/checks/` and `desktop/checks/`.
+`e2e/src/` holds the shared harness, process, PTY and host support. `e2e/tests/` has one test target per feature (`disk`, `host`, `hosted`, `orchestration`, `session`, `tui`) and `code_rules`, which enforces architecture boundaries, disk safety, locale keys, file size and layout limits, and that no web or desktop module is left unused. CI runs the whole Rust suite on Linux, macOS, and Windows. Web and desktop linting combines Biome with `tsc --noEmit`; their Playwright checks live in `web/checks/` and `desktop/checks/`.
 
 Checks against real harnesses are ignored by default. To check parallel workers, native resume, and remembered model effort with `lh`, point `ACPC_LH_BIN` at an absolute path to a local build or release:
 
