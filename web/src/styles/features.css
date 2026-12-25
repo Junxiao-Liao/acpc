@@ -60,6 +60,18 @@
   }
 }
 
+.new-chat-copy {
+  width: min(70ch, calc(100% - 2rem));
+  margin: 0 auto;
+}
+
+.setup-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0.4rem 1rem;
+}
+
 .model-field-row,
 .panel-header-row {
   display: flex;
@@ -1234,6 +1246,10 @@
 }
 
 @media (max-width: 850px) {
+  .setup-stepper {
+    padding-left: 3.6rem;
+  }
+
   .tier-candidate {
     grid-template-columns: minmax(0, 1fr) 9.6rem 2.75rem;
   }
