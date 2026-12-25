@@ -1,8 +1,8 @@
 import { record } from '../conversation/timeline/values'
 import type { SessionEvent } from '../conversation/types'
 
-export type FieldKind = 'string' | 'integer' | 'number' | 'boolean' | 'array'
-export type FormChoice = { value: string; label: string; description?: string | null }
+type FieldKind = 'string' | 'integer' | 'number' | 'boolean' | 'array'
+type FormChoice = { value: string; label: string; description?: string | null }
 export type FormField = {
   name: string
   kind: FieldKind
@@ -13,7 +13,7 @@ export type FormField = {
 }
 export type FormRequest = { id: string; message: string }
 export type FormView = { card: { decision_id: string; message: string }; fields: FormField[] }
-export type Value = string | string[] | number | boolean
+type Value = string | string[] | number | boolean
 export type FormDecision =
   { action: 'decline' | 'cancel' } | { action: 'accept'; content: Record<string, Value> }
 

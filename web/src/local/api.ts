@@ -84,8 +84,8 @@ export type HarnessProbeReply =
   | { ok: false; error: string }
 export type TierMode = 'solo' | 'two_tier' | 'three_tier'
 export type DelegationPolicy = 'flexible' | 'coordinator'
-export type HandoffPolicy = { summarize_with: string; minimum_events: number }
-export type StorageSettings = {
+type HandoffPolicy = { summarize_with: string; minimum_events: number }
+type StorageSettings = {
   max_sessions?: number
   max_session_age_days?: number
   max_db_bytes?: number
@@ -139,7 +139,7 @@ export type LoginStatus =
   | { state: 'awaiting_user'; url?: string; code?: string; message: string }
   | { state: 'succeeded'; message: string }
   | { state: 'failed'; message: string }
-export type LoginPoll = { attempt_id: string; status: LoginStatus }
+type LoginPoll = { attempt_id: string; status: LoginStatus }
 export type BridgeState =
   'connecting' | 'on' | 'reconnecting' | 'ended' | 'refused' | 'not_accepted' | 'unreachable'
 export type BridgeStatus = { state: BridgeState; address: string }

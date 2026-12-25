@@ -20,7 +20,7 @@ export type ProjectionState = {
   unnamedMessage: string | null
 }
 
-export type UpdateHandler = (event: SessionEvent, update: Fields) => void
+type UpdateHandler = (event: SessionEvent, update: Fields) => void
 
 export function createUpdateHandlers(
   list: RowList,

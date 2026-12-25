@@ -7,7 +7,7 @@ import { createUpdateHandlers, type ProjectionState } from './updateHandlers'
 import { messageText } from './updateText'
 import { type Fields, firstText, identifier, record } from './values'
 
-export type RowProjection = {
+type RowProjection = {
   apply: (event: SessionEvent) => void
   rows: () => readonly Row[]
 }

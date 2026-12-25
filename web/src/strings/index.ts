@@ -33,5 +33,3 @@ export const STRINGS = {
   tiers: TIER_STRINGS,
   works: WORK_STRINGS,
 } as const
-
-export type Strings = typeof STRINGS

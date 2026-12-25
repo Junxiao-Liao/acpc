@@ -4,7 +4,7 @@ import { finishNewChatCreation, reconcileNewChatFirstSend } from './newChatFirst
 
 export type CreatedChat = { id: string; requestId: string; text: string; title: string }
 
-export function suggestedChatTitle(text: string): string {
+function suggestedChatTitle(text: string): string {
   return text.split(/\s+/).filter(Boolean).slice(0, 7).join(' ').slice(0, 80)
 }
 

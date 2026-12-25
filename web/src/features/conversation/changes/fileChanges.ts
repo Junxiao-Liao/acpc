@@ -41,7 +41,7 @@ export function fileChanges(value: unknown): FileChange[] {
     .flatMap(fileChanges)
 }
 
-export const changeKey = (change: FileChange): string => JSON.stringify(change)
+const changeKey = (change: FileChange): string => JSON.stringify(change)
 
 export function distinctChanges(changes: readonly FileChange[]): FileChange[] {
   return [...new Map(changes.map((change) => [changeKey(change), change])).values()]

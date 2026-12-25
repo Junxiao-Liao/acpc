@@ -14,7 +14,7 @@ export type CloudCacheChat = CloudCacheProject & {
   project_id: string | null
 }
 
-export type CloudCacheSnapshot = {
+type CloudCacheSnapshot = {
   version: 1
   cache_id: string
   origin: string
@@ -24,7 +24,7 @@ export type CloudCacheSnapshot = {
   chats: CloudCacheChat[]
 }
 
-export type CloudCacheStore = {
+type CloudCacheStore = {
   writeSnapshot: (
     target: string | null,
     snapshot: CloudCacheSnapshot,

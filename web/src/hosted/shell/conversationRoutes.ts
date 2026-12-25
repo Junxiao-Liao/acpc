@@ -3,7 +3,7 @@ import type { Conversation, RemoteWorkSummary } from '../types'
 
 const PAGES = { cloud: 'chat', secret: 'temporary', work: 'session' } as const
 
-export type ConversationRoute = Extract<Route, { page: 'chat' | 'temporary' | 'session' }>
+type ConversationRoute = Extract<Route, { page: 'chat' | 'temporary' | 'session' }>
 
 export const conversationRoute = ({
   kind,

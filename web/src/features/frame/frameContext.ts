@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-export type Frame = {
+type Frame = {
   phone: boolean
   openNavigation: () => void
   setPanelOpen: (open: boolean) => void

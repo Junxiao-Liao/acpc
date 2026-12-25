@@ -2,7 +2,7 @@ import { record } from '../../features/conversation/timeline/values'
 import { STRINGS } from '../../strings'
 import type { SessionConfigChoice, SessionControls, SessionEvent } from '../types'
 
-export type ThoughtLevelControl = {
+type ThoughtLevelControl = {
   current?: string
   options: SessionConfigChoice[]
 }

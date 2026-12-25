@@ -8,7 +8,7 @@ import { fetchSecretStatus } from '../catalog/api'
 import type { Chat, Conversation, RemoteWorkSummary } from '../types'
 import { conversationRoute, workConversation } from './conversationRoutes'
 
-export type RoutedConversation =
+type RoutedConversation =
   { state: 'none' | 'loading' | 'missing' } | { state: 'open'; conversation: Conversation }
 
 type Known = {

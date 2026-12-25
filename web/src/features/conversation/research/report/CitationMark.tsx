@@ -7,9 +7,9 @@ import { CitationStateLine, citationText } from './CitationState'
 
 const TEXT = STRINGS.research
 
-export type CitedPassage = { citation: Citation; passage: Passage | undefined }
+type CitedPassage = { citation: Citation; passage: Passage | undefined }
 
-export type CitationHandle = ReturnType<typeof createPreviewHandle<CitedPassage>>
+type CitationHandle = ReturnType<typeof createPreviewHandle<CitedPassage>>
 
 export const createCitationHandle = (): CitationHandle => createPreviewHandle<CitedPassage>()
 

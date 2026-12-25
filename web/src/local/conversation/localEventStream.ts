@@ -4,7 +4,7 @@ import { urgentEvent } from '../../features/conversation/timeline/historyPages'
 import type { Timeline } from '../../features/conversation/timeline/timeline'
 import type { SessionEvent } from '../api'
 
-export type LocalEventStreamRefs = {
+type LocalEventStreamRefs = {
   failedRef: RefObject<boolean>
   loadingRef: RefObject<boolean>
   readyRef: RefObject<boolean>

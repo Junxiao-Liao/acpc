@@ -11,7 +11,7 @@ const TONES = {
   info: 'bg-info-soft text-info',
 }
 
-export type BadgeTone = keyof typeof TONES
+type BadgeTone = keyof typeof TONES
 
 export function Badge({ tone = 'neutral', children }: { tone?: BadgeTone; children: ReactNode }) {
   return (

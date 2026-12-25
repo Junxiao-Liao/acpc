@@ -13,7 +13,7 @@ type ScopeUsage = {
   workerName?: string
   spawnSeq: number
 }
-export type SessionUsage = {
+type SessionUsage = {
   context: { used: number; size?: number } | null
   cost: string | null
   shares: { label: string; cost: string }[]

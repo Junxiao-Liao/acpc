@@ -25,7 +25,7 @@ export type SessionConfigChoice = {
   description?: string
   group?: string
 }
-export type SessionConfigOption = {
+type SessionConfigOption = {
   id: string
   name: string
   description?: string
@@ -41,7 +41,7 @@ export type SessionControls = {
   config_options: SessionConfigOption[]
   commands: SessionCommand[]
 }
-export type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
+type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
 export type WorkspaceFilesResult = {
   files: WorkspaceFileMatch[]
   truncated?: boolean
@@ -99,7 +99,7 @@ export type AttemptPreview = {
   error?: string | null
 }
 
-export type TargetChoice = {
+type TargetChoice = {
   harness: string
   models: string[]
   default_model?: string | null

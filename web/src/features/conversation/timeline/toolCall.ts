@@ -2,9 +2,9 @@ import { distinctChanges, type FileChange, fileChanges } from '../changes/fileCh
 import { readableFields } from './readableFields'
 import { type Fields, firstNumber, firstText, record, textInside } from './values'
 
-export type ToolStatus = 'waiting' | 'running' | 'done' | 'failed' | 'stopped'
+type ToolStatus = 'waiting' | 'running' | 'done' | 'failed' | 'stopped'
 
-export type ToolLocation = { path: string; line?: number }
+type ToolLocation = { path: string; line?: number }
 
 export type ToolCall = {
   id: string

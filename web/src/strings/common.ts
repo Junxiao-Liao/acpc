@@ -31,21 +31,12 @@ export const COMMON_STRINGS = {
     save: 'Save',
   },
   status: {
-    pending: 'Pending',
     running: 'Running',
-    paused: 'Paused',
-    completed: 'Completed',
     failed: 'Failed',
     cancelled: 'Cancelled',
-    unavailable: 'Status unavailable',
     waiting: 'Waiting',
     queued: 'Queued',
     done: 'Done',
-  },
-  tiers: {
-    solo: '1-tier',
-    two: '2-tier',
-    three: '3-tier',
   },
   workers: {
     defaultCostCurrency: 'USD',

@@ -1,7 +1,6 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { useState } from 'react'
 
-import { Checkbox } from '../../../src/interface/fields/Checkbox'
 import { Combobox } from '../../../src/interface/fields/Combobox'
 import { SegmentedControl } from '../../../src/interface/fields/SegmentedControl'
 import { Select } from '../../../src/interface/fields/Select'
@@ -59,7 +58,6 @@ export function FieldSamples() {
         <div className="w-full">
           <Switch label="Notifications" checked={checked} onChange={setChecked} />
           <Switch label="Off" checked={!checked} onChange={(next) => setChecked(!next)} />
-          <Checkbox label="Remember this choice" checked={checked} onChange={setChecked} />
         </div>
       </Sample>
     </>

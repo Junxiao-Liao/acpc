@@ -15,7 +15,7 @@ import type { ComposerProps } from './composer/composerTypes'
 import { WaitingMessages, type WithdrawMessage } from './composer/WaitingMessages'
 import type { WaitingMessage } from './timeline/turnState'
 
-export type DecisionsOfConversation = {
+type DecisionsOfConversation = {
   ready: boolean
   approvals: readonly PermissionCard[]
   forms: readonly FormRequest[]

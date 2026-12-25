@@ -21,7 +21,7 @@ const rowsOf = (field: FormField): readonly ChoiceRow[] =>
         description: firstText(choice.description),
       }))
 
-export const fieldTitle = (field: FormField): string => firstText(field.title) ?? field.name
+const fieldTitle = (field: FormField): string => firstText(field.title) ?? field.name
 
 export function QuestionField({
   field,

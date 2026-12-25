@@ -2,7 +2,7 @@ import { STRINGS } from '../../../../strings'
 import type { SessionEvent } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
 
-export type StreamApplyResult = 'applied' | 'stale' | 'gap'
+type StreamApplyResult = 'applied' | 'stale' | 'gap'
 
 type EventStreamOptions = {
   endpoint: string

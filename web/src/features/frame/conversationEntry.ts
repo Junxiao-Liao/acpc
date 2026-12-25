@@ -35,7 +35,7 @@ function groupLabel(changedAt: number, now: number): string {
   })
 }
 
-export const byLatestChange = (entries: readonly ConversationEntry[]): ConversationEntry[] =>
+const byLatestChange = (entries: readonly ConversationEntry[]): ConversationEntry[] =>
   [...entries].sort((a, b) => b.changedAt - a.changedAt || b.id.localeCompare(a.id))
 
 export function groupByTime(entries: readonly ConversationEntry[], now: number): EntryGroup[] {

@@ -11,7 +11,7 @@ import { safeAddress } from './safeAddress'
 type Token = ReturnType<MarkdownItInstance['parse']>[number]
 type Parent = { token: Token | null; children: ReactNode[] }
 
-export type AddedLeaves = Readonly<Record<string, (token: Token, key: string) => ReactNode>>
+type AddedLeaves = Readonly<Record<string, (token: Token, key: string) => ReactNode>>
 
 const TASK = /^\[([ xX])\] /
 

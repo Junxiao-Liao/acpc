@@ -166,7 +166,7 @@ export function MenuToggle({
   )
 }
 
-export type MenuChoice<Value extends string> = {
+type MenuChoice<Value extends string> = {
   value: Value
   label: string
   description?: string

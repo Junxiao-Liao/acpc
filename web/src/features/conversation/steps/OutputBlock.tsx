@@ -11,7 +11,7 @@ const TERMINAL_CODES = new RegExp(
   'g',
 )
 
-export const plainOutput = (text: string): string =>
+const plainOutput = (text: string): string =>
   text.replace(TERMINAL_CODES, '').replace(/\r\n?/g, '\n').trimEnd()
 
 type OutputProps = { text: string; cut?: boolean; label?: string; whole?: boolean }

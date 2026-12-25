@@ -2,7 +2,7 @@ import { STRINGS } from '../../../strings'
 import type { SlashCommandMatch, SlashCommandSpec } from '../slashCommands'
 import type { ComposerBuiltinCommand } from './composerTypes'
 
-export type AtToken = {
+type AtToken = {
   start: number
   end: number
   query: string

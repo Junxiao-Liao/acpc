@@ -14,7 +14,7 @@ import type { ConversationScroll } from './useConversationScroll'
 import type { WorkerNode } from './workers'
 import { WorkersContext } from './workers/WorkersContext'
 
-export type ConversationHistory = {
+type ConversationHistory = {
   canLoadOlder: boolean
   loadingOlder: boolean
   loadOlder: () => void

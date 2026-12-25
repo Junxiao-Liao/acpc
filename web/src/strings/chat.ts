@@ -19,7 +19,6 @@ export const CHAT_STRINGS = {
     harness: 'Harness',
     computer: 'Computer',
     folder: 'Folder',
-    usage: 'Usage',
   },
   markdown: {
     done: 'Done',
@@ -203,7 +202,6 @@ export const CHAT_STRINGS = {
   },
   history: {
     loadOlder: 'Earlier messages',
-    loadingOlder: 'Loading older history...',
     jumpToLatest: 'Jump to latest',
     returnToLatest: 'Return to latest',
   },
@@ -266,7 +264,6 @@ export const CHAT_STRINGS = {
     sessionUsage: 'Session usage',
     context: 'Context',
     cost: 'Cost',
-    tool: 'Tool',
     tierLabel: (tier: string) =>
       tier === 'lead' ? 'Lead' : tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : tier,
     workerScopeLabel: (tier: string, workerName: string) => `${tier} · ${workerName}`,

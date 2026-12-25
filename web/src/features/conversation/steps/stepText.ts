@@ -11,7 +11,7 @@ import {
   stepKind,
 } from './callDetails'
 
-export type StepText = { kind: StepKind; verb: string; object: string; code: boolean }
+type StepText = { kind: StepKind; verb: string; object: string; code: boolean }
 
 const TEXT = STRINGS.steps
 
@@ -54,9 +54,6 @@ export function stepText(call: ToolCall, folder: string | undefined): StepText {
     code: kind === 'run',
   }
 }
-
-export const joinedStepText = ({ verb, object }: StepText): string =>
-  verb === '' ? object : `${verb} ${object}`
 
 const countedThings = (calls: readonly ToolCall[], kind: StepKind): number => {
   if (kind === 'run' || kind === 'search' || kind === 'use' || kind === 'fetch') return calls.length
