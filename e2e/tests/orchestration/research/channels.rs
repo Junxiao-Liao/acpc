@@ -1,7 +1,7 @@
 use acpc_e2e::fake_acp_spec::WorkerCommandStep;
 use acpc_e2e::orchestration_support::surface::{surface_request, tool_copy};
 
-use super::support::*;
+use acpc_e2e::orchestration_support::research::*;
 
 const REPORT: &str = "The tower stands in Paris [p1].";
 

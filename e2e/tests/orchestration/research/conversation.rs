@@ -1,11 +1,9 @@
-use std::path::Path;
-
 use acpc_e2e::db_fixtures as db;
-use acpc_e2e::fake_acp_spec::{AttachScript, FakeOptionSpec};
+use acpc_e2e::fake_acp_spec::FakeOptionSpec;
 use acpc_e2e::interactive::wait_for_file;
 use acpc_e2e::process::CliSession;
 
-use super::support::*;
+use acpc_e2e::orchestration_support::research::*;
 
 const REPORT_LINE: &str = "It is 330 metres tall [1].";
 const ADDED: &str = "Only count the tower itself";
@@ -18,20 +16,6 @@ fn answering(texts: &[&str]) -> Vec<PromptScript> {
         .iter()
         .map(|answer| script(vec![text(*answer), finish()]))
         .collect()
-}
-
-fn wait_file(path: &Path) -> Step {
-    Step::WaitFile {
-        path: path.display().to_string(),
-        timeout_ms: Some(15_000),
-    }
-}
-
-fn mark(path: &Path) -> Step {
-    Step::WriteFile {
-        path: path.display().to_string(),
-        content: "reached".into(),
-    }
 }
 
 fn found_and_published() -> Vec<Step> {
@@ -78,16 +62,6 @@ fn assert_carries_the_report(prompt: &str) {
             && prompt.trim_end().ends_with("what comes next"),
         "{prompt}"
     );
-}
-
-fn attachable(world: &AcpcWorld) -> Scenario {
-    let mut scenario = harness(world, "lead");
-    scenario.capabilities.load = true;
-    scenario.attach = Some(AttachScript {
-        steps: vec![finish()],
-        ..AttachScript::default()
-    });
-    scenario
 }
 
 async fn finished_events(world: &AcpcWorld, session: CliSession) -> anyhow::Result<Vec<Value>> {

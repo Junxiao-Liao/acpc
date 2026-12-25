@@ -1,7 +1,7 @@
 use acpc_core::TierCandidate;
 
-use super::support::*;
 use crate::candidates::support::{candidate, model, save_candidates};
+use acpc_e2e::orchestration_support::research::*;
 
 const WRONG: &str = "It is 400 metres tall [p1].";
 const RIGHT: &str = "It is 330 metres tall [p1].";

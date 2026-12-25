@@ -1,6 +1,6 @@
 use acpc_e2e::orchestration_support::validation::{assert_rpc_validation, validation_request};
 
-use super::support::*;
+use acpc_e2e::orchestration_support::research::*;
 
 async fn lead_alone(steps: Vec<Step>) -> (AcpcWorld, Completed) {
     let world = AcpcWorld::new();

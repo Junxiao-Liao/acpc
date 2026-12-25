@@ -9,11 +9,11 @@ use acpc_e2e::process::{CliOutcome, CliSession};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpListener;
 
-use super::support::*;
 use crate::candidates::support::{limit, save_limits};
 use crate::recovery::assignment_rows;
 use crate::stress::sigkill_orphans_scavenged_while_live_artifacts_survive::artifact_entries;
 use crate::stress::support::{tmp_leftovers, wait_no_environ_pids, wp};
+use acpc_e2e::orchestration_support::research::*;
 
 const NEXT_PROMPT: &str = "what comes next";
 

@@ -1,7 +1,7 @@
 use acpc_e2e::db_fixtures::connect;
 
-use super::support::*;
 use crate::candidates::support::{refused_delegate, started, started_assignments};
+use acpc_e2e::orchestration_support::research::*;
 
 #[tokio::test]
 async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report()

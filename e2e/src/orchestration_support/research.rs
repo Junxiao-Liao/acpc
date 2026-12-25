@@ -1,9 +1,11 @@
-pub use acpc_e2e::acpc_world::{AcpcWorld, Completed, run_capture};
-pub use acpc_e2e::fake_acp_spec::{
-    ElicitStep, FakeVersion, McpCallStep, PermissionStep, PromptScript, Scenario, Step,
-    VarExtraction, finish, text,
+use std::path::Path;
+
+pub use crate::acpc_world::{AcpcWorld, Completed, run_capture};
+pub use crate::fake_acp_spec::{
+    AttachScript, ElicitStep, FakeVersion, McpCallStep, PermissionStep, PromptScript, Scenario,
+    Step, VarExtraction, finish, text,
 };
-pub use acpc_e2e::orchestration_support::{
+pub use crate::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, prompt_file, read_jsonl, role_paths,
 };
 pub use serde_json::{Value, json};
@@ -25,6 +27,16 @@ pub fn harness(world: &AcpcWorld, name: &str) -> Scenario {
     let (mut scenario, _, _) =
         orchestration_capability_scenario(world, name, FakeVersion::V1, true, true, false);
     checker(&mut scenario, "I cannot decide this.");
+    scenario
+}
+
+pub fn attachable(world: &AcpcWorld) -> Scenario {
+    let mut scenario = harness(world, "lead");
+    scenario.capabilities.load = true;
+    scenario.attach = Some(AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    });
     scenario
 }
 
@@ -93,6 +105,20 @@ pub fn set_plan(state: &str) -> Step {
         json!({"questions":[{"text":"How is it measured?","state":state}]}),
         "plan",
     )
+}
+
+pub fn wait_file(path: &Path) -> Step {
+    Step::WaitFile {
+        path: path.display().to_string(),
+        timeout_ms: Some(15_000),
+    }
+}
+
+pub fn mark(path: &Path) -> Step {
+    Step::WriteFile {
+        path: path.display().to_string(),
+        content: "reached".into(),
+    }
 }
 
 pub fn page_opened(id: &str, url: &str, shown: &str) -> Step {
