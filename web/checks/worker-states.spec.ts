@@ -99,13 +99,13 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
   await expect(anchors.nth(0)).toContainText('alpha')
   await expect(anchors.nth(1)).toContainText('beta')
   await anchors.first().click()
-  const alpha = page.getByLabel('Worker inspector alpha')
+  const alpha = page.getByLabel('Worker alpha')
   await expect(alpha).toContainText('Failed')
   await expect(alpha).toContainText('alpha failure details')
   await alpha.getByRole('button', { name: 'Close' }).click()
   await expect(alpha).toHaveCount(0)
   await anchors.nth(2).click()
-  await expect(page.getByLabel('Worker inspector gamma')).toContainText('Read gamma files')
+  await expect(page.getByLabel('Worker gamma')).toContainText('Read gamma files')
 })
 
 test('time in the queue is not counted as working time', async ({ page }) => {

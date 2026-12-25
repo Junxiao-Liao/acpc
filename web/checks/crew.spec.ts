@@ -102,7 +102,7 @@ test('a worker opens beside the conversation and its name leads to the other wor
     .getByRole('list', { name: 'Transcript' })
     .getByRole('button', { name: /helper/ })
   await helper.click()
-  const helperPanel = page.getByLabel('Worker inspector helper')
+  const helperPanel = page.getByLabel('Worker helper')
   const itsConversation = helperPanel.getByRole('list', { name: 'Conversation of the worker' })
   await expect(itsConversation.getByText('Inspect the worker tree.')).toBeVisible()
   await expect(itsConversation.getByText('worker hidden stream')).toBeVisible()
@@ -116,7 +116,7 @@ test('a worker opens beside the conversation and its name leads to the other wor
 
   await helper.click()
   await chooseFromPanelTitle(helperPanel, page, /planner/)
-  const plannerPanel = page.getByLabel('Worker inspector planner')
+  const plannerPanel = page.getByLabel('Worker planner')
   await expect(plannerPanel.getByText('Coordinate the worker tree.')).toBeVisible()
   await expect(plannerPanel.getByText('worker report complete')).toHaveCount(0)
   await chooseFromPanelTitle(plannerPanel, page, 'Details')
@@ -136,9 +136,9 @@ test('on a phone the panel stays open from page to page and closes with the back
 
   const rows = await openWorkerRows(page)
   await rows.nth(1).getByRole('button').click()
-  const helperPanel = page.getByLabel('Worker inspector helper')
+  const helperPanel = page.getByLabel('Worker helper')
   await chooseFromPanelTitle(helperPanel, page, /planner/)
-  await chooseFromPanelTitle(page.getByLabel('Worker inspector planner'), page, 'Details')
+  await chooseFromPanelTitle(page.getByLabel('Worker planner'), page, 'Details')
   await expect(page.getByLabel('Conversation details')).toBeVisible()
 
   await page.goBack()

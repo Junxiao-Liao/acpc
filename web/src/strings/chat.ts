@@ -89,7 +89,7 @@ export const CHAT_STRINGS = {
     },
   },
   workerInspector: {
-    ariaLabel: (title: string) => `Worker inspector ${title}`,
+    ariaLabel: (title: string) => `Worker ${title}`,
     conversation: 'Conversation of the worker',
     task: 'Task',
     waitsForYou: 'Waiting for your approval',
@@ -248,7 +248,7 @@ export const CHAT_STRINGS = {
     reconnecting: 'Reconnecting',
     offline: 'Offline, reconnecting',
     conversationUnavailable: 'This conversation is not available.',
-    historyStoppedAdvancing: 'Conversation history stopped advancing.',
+    historyStoppedAdvancing: 'The rest of this conversation did not load.',
   },
   artifacts: {
     open: (label: string) => `Preview ${label}`,
