@@ -85,8 +85,8 @@ pub(crate) async fn set_mode(
         None => target,
     };
     state.session.approval_mode = applied.clone();
-    save_applied_mode(store, state, &applied).await;
     announce_applied_mode(state, &choices, native, &applied, &[]);
+    save_applied_mode(store, state, &applied).await;
 }
 
 pub(crate) async fn cycle_mode(
@@ -120,8 +120,8 @@ pub(crate) async fn cycle_mode(
         }
     };
     state.session.approval_mode = applied.clone();
-    save_applied_mode(store, state, &applied).await;
     announce_applied_mode(state, &choices, native, &applied, &skipped);
+    save_applied_mode(store, state, &applied).await;
 }
 
 fn choices_after_current<'a>(
@@ -185,10 +185,16 @@ async fn save_applied_mode(store: &LocalEventStore, state: &mut TuiState, applie
             Ok(())
         })
         .await;
-    if let Ok(settings) = saved
-        && let Some(snapshot) = state.session.cached_setup.as_mut()
-    {
-        snapshot.settings = settings;
+    match saved {
+        Ok(settings) => {
+            if let Some(snapshot) = state.session.cached_setup.as_mut() {
+                snapshot.settings = settings;
+            }
+        }
+        Err(error) => state.set_toast(
+            t!(app::MODE_SAVE_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }
 

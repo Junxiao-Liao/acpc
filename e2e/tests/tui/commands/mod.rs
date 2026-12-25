@@ -4,6 +4,7 @@ pub mod error_details;
 pub mod file_completion;
 pub mod model_picker_cancel;
 pub mod module05_acceptance;
+pub mod refused_saves;
 pub mod slash_command_aliases;
 pub mod slash_harness_commands;
 pub mod support;
