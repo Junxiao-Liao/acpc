@@ -128,27 +128,7 @@ pub(crate) fn worker_anchor_lines(
             None,
         )];
     };
-    let tier = tier_label(&node.tier);
-    let actor = worker_actor_label(node, state);
-    let mut parts = vec![format!("{tier} · {}", node.name)];
-    if !actor.is_empty() {
-        parts.push(actor);
-    }
-    let task = first_nonempty_line(&node.task);
-    if !task.is_empty() {
-        parts.push(task);
-    }
-    if node.tool_count == 1 {
-        parts.push(t!(app::ONE_TOOL).into_owned());
-    } else if node.tool_count > 0 {
-        parts.push(t!(app::N_TOOLS, count = node.tool_count).into_owned());
-    }
-    let elapsed = node.elapsed_label();
-    if !elapsed.is_empty() {
-        parts.push(elapsed);
-    }
-    parts.push(node.status.label().into_owned());
-    let summary = parts.join(" · ");
+    let summary = worker_anchor_summary(state, node);
     let color = worker_status_color(node.status);
     let shown_summary = truncate_width(&summary, width.saturating_sub(4).max(8));
     let mut lines = vec![
@@ -166,18 +146,7 @@ pub(crate) fn worker_anchor_lines(
         )
         .with_worker_session(session_id),
     ];
-    let activity = if worker_needs_approval(state, node) {
-        t!(app::APPROVAL_REQUIRED).into_owned()
-    } else if node.status == WorkerStatus::Failed || node.status == WorkerStatus::Cancelled {
-        let error = worker_error_detail(node);
-        if error.is_empty() {
-            first_nonempty_line(&node.report)
-        } else {
-            first_nonempty_line(&error)
-        }
-    } else {
-        node.latest_activity_label()
-    };
+    let activity = worker_anchor_activity(state, node);
     if !activity.is_empty() && width >= 24 {
         let detail = truncate_width(&activity, width.saturating_sub(7).max(8));
         lines.push(
@@ -194,6 +163,62 @@ pub(crate) fn worker_anchor_lines(
         );
     }
     lines
+}
+
+fn worker_anchor_summary(state: &TuiState, node: &WorkerNode) -> String {
+    let title = format!("{} · {}", tier_label(&node.tier), node.name);
+    let status = node.status.label().into_owned();
+    let parts = match worker_failure_reason(node) {
+        Some(reason) => vec![title, status, node.elapsed_label(), reason],
+        None => vec![
+            title,
+            worker_actor_label(node, state),
+            first_nonempty_line(&node.task),
+            tool_count_label(node.tool_count),
+            node.elapsed_label(),
+            status,
+        ],
+    };
+    join_nonempty(parts)
+}
+
+fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
+    if worker_needs_approval(state, node) {
+        return t!(app::APPROVAL_REQUIRED).into_owned();
+    }
+    match worker_failure_reason(node) {
+        Some(_) => join_nonempty(vec![
+            first_nonempty_line(&node.task),
+            worker_actor_label(node, state),
+        ]),
+        None => node.latest_activity_label(),
+    }
+}
+
+fn worker_failure_reason(node: &WorkerNode) -> Option<String> {
+    if !matches!(node.status, WorkerStatus::Failed | WorkerStatus::Cancelled) {
+        return None;
+    }
+    [worker_error_detail(node), node.report.clone()]
+        .iter()
+        .map(|text| first_nonempty_line(text))
+        .find(|line| !line.is_empty())
+}
+
+fn tool_count_label(count: usize) -> String {
+    match count {
+        0 => String::new(),
+        1 => t!(app::ONE_TOOL).into_owned(),
+        _ => t!(app::N_TOOLS, count = count).into_owned(),
+    }
+}
+
+fn join_nonempty(parts: Vec<String>) -> String {
+    parts
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
