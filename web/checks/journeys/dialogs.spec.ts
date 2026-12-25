@@ -33,13 +33,13 @@ const cancel = (dialog: Locator) => dialog.getByRole('button', { name: 'Cancel' 
 
 const HOSTED: Array<DialogCase & { address: string }> = [
   {
-    name: 'Delete Compare the two timetables?',
+    name: 'Delete “Compare the two timetables”?',
     address: '#/',
     open: byMenu(moreFor('Compare the two timetables'), 'Delete chat'),
     first: cancel,
   },
   {
-    name: 'Delete A small page with the rows per run?',
+    name: 'Delete “A small page with the rows per run”?',
     address: `#/chat/${CHAT_IDS.artifact}`,
     open: byMenu(titleMenu, 'Delete chat'),
     first: cancel,
@@ -57,7 +57,7 @@ const HOSTED: Array<DialogCase & { address: string }> = [
     first: field('Name'),
   },
   {
-    name: 'Delete Nightly import?',
+    name: 'Delete “Nightly import”?',
     address: `#/project/${PROJECTS[0].id}`,
     open: byMenu(titleMenu, 'Delete project'),
     first: cancel,

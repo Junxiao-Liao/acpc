@@ -1,4 +1,4 @@
-import { pluralize } from './common'
+import { pluralize, quoted } from './common'
 
 export const CHAT_STRINGS = {
   crew: {
@@ -209,16 +209,16 @@ export const CHAT_STRINGS = {
   conversation: {
     conversation: 'Conversation',
     detach: 'Disconnect',
-    detachTitle: (title: string) => `Disconnect ${title}?`,
+    detachTitle: (title: string) => `Disconnect ${quoted(title)}?`,
     detachText: 'It keeps running on its computer.',
     endSession: 'End session',
-    endSessionTitle: (title: string) => `End ${title}?`,
+    endSessionTitle: (title: string) => `End ${quoted(title)}?`,
     endSessionText: 'What it is working on stops.',
     closeTemporary: 'End temporary chat',
     closeTemporaryTitle: () => 'End this temporary chat?',
     closeTemporaryText: 'It is not saved anywhere.',
     deleteChat: 'Delete chat',
-    deleteChatTitle: (title: string) => `Delete ${title}?`,
+    deleteChatTitle: (title: string) => `Delete ${quoted(title)}?`,
     deleteChatText: 'This cannot be undone.',
     deleteChatFailed: 'Could not delete the chat.',
     temporaryUntil: (time: string | undefined) =>

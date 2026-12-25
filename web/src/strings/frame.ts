@@ -1,3 +1,5 @@
+import { quoted } from './common'
+
 export const FRAME_STRINGS = {
   navigation: 'Navigation',
   sidebar: 'Sidebar',
@@ -94,7 +96,7 @@ export const PROJECT_STRINGS = {
   missing: 'This project does not exist any more',
   allProjects: 'All projects',
   removeProject: 'Delete project',
-  removeTitle: (title: string) => `Delete ${title}?`,
+  removeTitle: (title: string) => `Delete ${quoted(title)}?`,
   removeText: 'Its chats and files are deleted too.',
   removeFailed: 'Could not delete the project.',
 } as const

@@ -5,6 +5,16 @@ export function pluralize(count: number, singular: string, plural = `${singular}
 const compactNumber = (value: number): string =>
   new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
 
+const NAME_LENGTH = 48
+
+export function quoted(name: string): string {
+  const letters = [...name]
+  if (letters.length <= NAME_LENGTH) return `“${name}”`
+  const start = letters.slice(0, NAME_LENGTH).join('')
+  const lastSpace = start.lastIndexOf(' ')
+  return `“${lastSpace > NAME_LENGTH / 2 ? start.slice(0, lastSpace) : start}…”`
+}
+
 export function joinParts(
   parts: readonly (string | null | undefined | false)[],
   separator = ' · ',
