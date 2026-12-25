@@ -13,7 +13,7 @@ use crate::strings::research as strings;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    EMPTY_GUTTER, FOCUS_GUTTER, accent_color, focus_modifier, ok_color, row_focus_bg,
+    EMPTY_GUTTER, FOCUS_GUTTER, accent_color, focus_modifier, ok_color, row_focus_bg, text_color,
     text_faint_color, text_muted_color, text_muted_style, text_strong_color, text_strong_style,
     warn_color,
 };
@@ -140,7 +140,7 @@ fn passage_lines(
         let room = width.saturating_sub(bar.width()).max(8);
         wrap_words(&sanitize_single_line(line), room)
             .into_iter()
-            .map(|row| Line::raw(format!("{bar}{}", row.text)))
+            .map(|row| Line::styled(format!("{bar}{}", row.text), text_color()))
     });
     let mut results: Vec<_> = citations_of(run, passage)
         .map(|citation| result_of(citation, passage))

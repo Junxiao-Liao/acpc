@@ -1,5 +1,7 @@
 use super::support::*;
+use crate::keys::hover_highlight::terminal_nonzero;
 
+const LARGE: (u16, u16) = (120, 36);
 const BODY: &str = "It is 330 metres tall [p1].\n\n## Building\n\nIt was finished in 1889 [p1].";
 const REASON: &str = "no year there";
 
@@ -15,7 +17,23 @@ async fn finished_research(world: &AcpcWorld) {
     assert!(completed.success(), "{}", completed.stderr);
 }
 
-async fn read_every_pane(pty: &PtySessionHandle) -> anyhow::Result<()> {
+fn assert_every_text_has_a_colour(pty: &PtySessionHandle) {
+    let (columns, rows) = LARGE;
+    let mut parser = vt100::Parser::new(terminal_nonzero(rows), terminal_nonzero(columns), 0);
+    parser.process(&pty.captured_output());
+    let screen = parser.screen();
+    let without_colour: String = (0..rows)
+        .flat_map(|row| (0..columns).filter_map(move |column| screen.cell(row, column)))
+        .filter(|cell| cell.fgcolor() == vt100::Color::Default)
+        .map(vt100::Cell::contents)
+        .collect();
+    assert_eq!(without_colour.trim(), "", "{}", screen.contents());
+}
+
+async fn read_every_pane(
+    pty: &PtySessionHandle,
+    check_screen: impl Fn(&PtySessionHandle),
+) -> anyhow::Result<()> {
     wait_screen(pty, "✓ Height of the tower", 10).await?;
     for part in [
         "It is 330 metres tall [1].",
@@ -27,6 +45,7 @@ async fn read_every_pane(pty: &PtySessionHandle) -> anyhow::Result<()> {
     }
 
     assert_screen_absent(pty, "worker-1");
+    check_screen(pty);
 
     pty.write(ENTER)?;
     wait_screen(pty, "Deep research", 5).await?;
@@ -48,12 +67,14 @@ async fn read_every_pane(pty: &PtySessionHandle) -> anyhow::Result<()> {
     assert_screen(pty, "✓ supports the report");
     assert_screen(pty, "! does not support the report");
     assert_screen(pty, REASON);
+    check_screen(pty);
     click_text(pty, "The tower")?;
     wait_screen_clear(pty, &[FACT], 5).await?;
 
     pty.write(RIGHT)?;
     wait_screen(pty, "✓ How is it measured?", 5).await?;
     assert_screen(pty, "worker-1  https");
+    check_screen(pty);
     pty.write(RIGHT)?;
     click_text(pty, "Report")?;
     wait_screen(pty, "Height of the tower", 5).await?;
@@ -67,19 +88,19 @@ async fn a_finished_research_is_readable_in_every_terminal() -> anyhow::Result<(
     finished_research(&world).await;
     let without_colors: &[(&str, &str)] = &[("NO_COLOR", "1")];
     for (size, env) in [
-        ((120, 36), &[] as &[_]),
+        (LARGE, &[] as &[_]),
         ((60, 20), &[]),
         ((60, 20), without_colors),
     ] {
         let pty = spawn_tui(&world, size, &["--continue"], env)?;
-        read_every_pane(&pty).await?;
+        read_every_pane(&pty, |_| ()).await?;
         close(&world, pty).await?;
     }
-    let pty = spawn_tui(&world, (120, 36), &["--continue"], &[])?;
+    let pty = spawn_tui(&world, LARGE, &["--continue"], &[])?;
     wait_screen(&pty, "Enter opens the report", 10).await?;
     send(&pty, "/theme light").await?;
     settle(300).await;
-    read_every_pane(&pty).await?;
+    read_every_pane(&pty, assert_every_text_has_a_colour).await?;
     close(&world, pty).await
 }
 
@@ -87,7 +108,7 @@ async fn a_finished_research_is_readable_in_every_terminal() -> anyhow::Result<(
 async fn full_detail_shows_the_report_in_the_conversation() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     finished_research(&world).await;
-    let pty = spawn_tui(&world, (120, 36), &["--continue"], &[])?;
+    let pty = spawn_tui(&world, LARGE, &["--continue"], &[])?;
     wait_screen(&pty, "Enter opens the report", 10).await?;
     assert_screen_absent(&pty, "It was finished in 1889");
     pty.write(b"\x0f")?;

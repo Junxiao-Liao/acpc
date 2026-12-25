@@ -17,7 +17,9 @@ use crate::tui_app::render::truncate_width;
 use crate::tui_app::selection::expand_line_tabs;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::text_sanitize::pad_display_width;
-use crate::tui_app::theme::{accent_color, accent_style, filled_style, text_muted_style};
+use crate::tui_app::theme::{
+    accent_color, accent_style, filled_style, text_color, text_muted_style,
+};
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
 };
@@ -222,7 +224,7 @@ fn activity_rows(activity: &Activity, column: usize, width: usize) -> Vec<Line<'
         ResearchActivityKind::Page => (activity.text.clone(), accent_style()),
         ResearchActivityKind::Search => (
             t!(strings::SEARCH, query = activity.text.as_str()).into_owned(),
-            Style::default(),
+            Style::default().fg(text_color()),
         ),
     };
     address_lines(&start, &text, style, width)

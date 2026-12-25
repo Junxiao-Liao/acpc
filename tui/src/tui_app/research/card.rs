@@ -17,8 +17,8 @@ use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    text_strong_style, tool_color, warn_color, warn_style,
+    accent_style, err_color, ok_color, text_color, text_faint_color, text_muted_color,
+    text_muted_style, text_strong_style, tool_color, warn_color, warn_style,
 };
 use crate::tui_app::worker_display::worker_needs_approval;
 
@@ -165,7 +165,7 @@ pub(super) fn all_questions(run: &ResearchRun, indent: &str, width: usize) -> Ve
         .iter()
         .flat_map(|question| {
             let (color, style) = match question.state {
-                QuestionState::Open => (text_muted_color(), Style::default()),
+                QuestionState::Open => (text_muted_color(), Style::default().fg(text_color())),
                 QuestionState::Answered => (ok_color(), text_muted_style()),
                 QuestionState::Unanswered => (warn_color(), text_muted_style()),
             };
@@ -187,7 +187,11 @@ fn ended_card(run: &ResearchRun, end: &RunEnd, width: usize) -> CardLines {
     let mut lines = headline(mark, color, &t!(title), run, width);
     lines.extend(question_lines(run, width));
     if let Some(message) = &end.message {
-        lines.extend(text_lines(message, Style::default(), width));
+        lines.extend(text_lines(
+            message,
+            Style::default().fg(text_color()),
+            width,
+        ));
     }
     CardLines {
         lines,
