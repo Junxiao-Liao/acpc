@@ -6,6 +6,7 @@
 )]
 
 pub mod bottom_bar;
+pub mod bridge;
 pub mod cli_progress;
 pub mod commands;
 pub mod connect_tiers;

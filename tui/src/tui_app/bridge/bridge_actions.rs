@@ -6,6 +6,7 @@ use tokio::sync::mpsc;
 use rust_i18n::t;
 
 use crate::remote_bridge::LiveBridge;
+use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::connect_actions::spawn_connect_current;
@@ -63,6 +64,13 @@ pub(crate) async fn enable_bridge(
     token: Option<String>,
     ctx: EnableBridgeContext<'_>,
 ) {
+    let origin = match validate_origin(&origin) {
+        Ok(origin) => origin,
+        Err(error) => {
+            ctx.state.set_toast(error.to_string(), ToastKind::Error);
+            return;
+        }
+    };
     let Some(token) = resolve_bridge_token(token, ctx.bridge_config.as_ref(), ctx.store).await
     else {
         ctx.state

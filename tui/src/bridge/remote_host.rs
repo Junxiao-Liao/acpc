@@ -1,4 +1,5 @@
 use std::io::{self, BufRead};
+use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
@@ -7,6 +8,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use url::{Host, Url};
 use uuid::Uuid;
 
 use crate::cli::terminal_output::{write_stderr_line, write_stdout_line, write_stdout_text};
@@ -226,12 +228,25 @@ async fn read_cloud_response<T: DeserializeOwned>(request: RequestBuilder) -> an
 }
 
 pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
-    let trimmed = origin.trim().trim_end_matches('/');
-    ensure!(
-        trimmed.starts_with("https://") || trimmed.starts_with("http://127.0.0.1:"),
-        t!(bridge::CLOUD_INVALID_REMOTE_HOST).to_string()
-    );
-    Ok(trimmed.to_owned())
+    Url::parse(origin.trim())
+        .ok()
+        .filter(is_trusted_origin)
+        .map(|url| url.origin().ascii_serialization())
+        .ok_or_else(|| anyhow!(t!(bridge::CLOUD_INVALID_REMOTE_HOST).to_string()))
+}
+
+fn is_trusted_origin(url: &Url) -> bool {
+    let protected = match url.scheme() {
+        "https" => url.host().is_some(),
+        "http" => url.host() == Some(Host::Ipv4(Ipv4Addr::LOCALHOST)),
+        _ => false,
+    };
+    let origin_only = url.username().is_empty()
+        && url.password().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none();
+    protected && origin_only
 }
 
 async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
