@@ -139,12 +139,20 @@ Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` swi
 
 `acpc -p "/deep-research <question>" --allow-web` starts a separate session of the lead harness that plans questions, sends workers to search the web, and writes one Markdown report. With 1 tier the workers use the lead harness, otherwise the worker candidates of the session. The harnesses read the web with their own tools, and neither the lead nor its workers may edit files.
 
-Every finding is saved with its page and a quotation, and `acpc` itself writes the citation numbers and the list of sources from these passages. It does not yet check whether a passage supports the statement that cites it, and the report says so.
+Every finding is saved with its page and a quotation, and `acpc` itself writes the citation numbers and the list of sources from these passages. It sends a draft back when it names an unknown passage, quotes words that no cited passage has, or contains links of its own. Then a second agent, from another harness or model if the session has one, reads each statement together with its passages. What it does not find supported goes back to the lead once.
 
-| | Workers at once | Workers in total | Passages | Workers stop after | Run ends after |
-|---|---|---|---|---|---|
-| default | 3 | 8 | 60 | 12 min | 20 min |
-| `--deep` | 6 | 24 | 120 | 40 min | 60 min |
+| Mark | Meaning |
+|---|---|
+| `[1]` | The second agent found the statement in the saved passage |
+| `[1?]` | Not checked: no clear answer, the time was over, or no tool of the harness had opened the page |
+| `[1!]` | The passage does not say it, or not in the quoted words |
+
+When nothing could be checked, the marks carry no sign and one line at the top says so instead. A check covers "the passage says this", not "this is true". `acpc` does not load pages itself. When a harness shows the text of a page, `acpc` finds the passage in it, otherwise it only knows that the page was opened. A harness that hides both, such as Antigravity, therefore gets a report without checked citations.
+
+| | Workers at once | Workers in total | Passages | Checking agents | Workers stop after | Run ends after |
+|---|---|---|---|---|---|---|
+| default | 3 | 8 | 60 | 2, after a correction up to 4 | 12 min | 20 min |
+| `--deep` | 6 | 24 | 120 | 4, after a correction up to 8 | 40 min | 60 min |
 
 The report goes to stdout, the progress to stderr. The exit code is 0 when there is a report. `Ctrl+C` stops the run, and a second one quits at once. The report stays in the session: `acpc -c` shows it again, and `/export` writes it to a file. The agent of the session itself does not receive it yet.
 
