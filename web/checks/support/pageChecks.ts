@@ -18,7 +18,8 @@ const tooWideElements = (page: Page): Promise<string[]> =>
       .filter((element) => {
         const { overflowY } = getComputedStyle(element)
         const scrollsDown = overflowY === 'auto' || overflowY === 'scroll'
-        const mayScrollSideways = element.closest('pre, table, textarea, select') !== null
+        const mayScrollSideways =
+          element.closest('pre, table, textarea, select, section[tabindex="0"]') !== null
         const wider = element.scrollWidth > element.clientWidth + 1
         return wider && !mayScrollSideways && (scrollsDown || element === document.documentElement)
       })

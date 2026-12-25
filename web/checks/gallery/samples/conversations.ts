@@ -15,12 +15,12 @@ import {
   tool,
   usage,
 } from './eventLog'
-import { FAILING_OUTPUT, LONG_COMMAND, NEW_PARSER, OLD_PARSER, REPAIR_ANSWER } from './texts'
+import { FAILING_OUTPUT, LONG_ANSWER, NEW_PARSER, OLD_PARSER, REPAIR_ANSWER } from './texts'
 
 const REPAIR_QUESTION =
   'The nightly import loses rows when a station code changes. Can you find the cause and add a check for it?'
 
-const investigation = [
+export const investigation = [
   thought(
     'thought-1',
     'The count drops only on days with a renamed station. The comparison may see a different text than the one that was stored.',
@@ -119,67 +119,9 @@ export function runningConversation(sessionId: string): SampleEvent[] {
       input: { command: 'cargo test --test import' },
     }),
     queued('turn-2', 'Also list the days that have to run again.'),
+    queued('turn-3', 'And write one line for the release notes.'),
   ])
 }
-
-export function approvalConversation(sessionId: string, decisionId: string): SampleEvent[] {
-  return eventLog(sessionId, [
-    harnessBound('codex', 'gpt-5.5'),
-    asked('turn-1', 'Put the repaired import on the build server.'),
-    ...investigation.slice(1, 3),
-    answered('message-1', 'The checks pass. I will copy the release and switch the link.'),
-    {
-      kind: 'permission_requested',
-      card: {
-        decision_id: decisionId,
-        title: LONG_COMMAND,
-        can_approve: true,
-        can_deny: true,
-        can_always_this_session: true,
-      },
-    },
-  ])
-}
-
-export function questionConversation(sessionId: string, decisionId: string): SampleEvent[] {
-  return eventLog(sessionId, [
-    harnessBound('claude', 'claude-opus-5'),
-    asked('turn-1', 'Set up a weekly report of the import.'),
-    answered('message-1', 'Two things decide how I build it.'),
-    {
-      kind: 'elicitation_requested',
-      card: { decision_id: decisionId, message: 'How should the weekly report be sent?' },
-    },
-  ])
-}
-
-export const questionForm = (decisionId: string) => ({
-  card: { decision_id: decisionId, message: 'How should the weekly report be sent?' },
-  fields: [
-    {
-      name: 'channel',
-      kind: 'string',
-      required: true,
-      title: 'Where should it go?',
-      choices: [
-        { value: 'mail', label: 'By mail', description: 'One message every Monday morning' },
-        { value: 'page', label: 'As a page', description: 'A page that is always up to date' },
-        { value: 'file', label: 'As a file', description: 'A CSV file in the reports folder' },
-      ],
-    },
-    {
-      name: 'days',
-      kind: 'array',
-      required: false,
-      title: 'Which days should it cover?',
-      choices: [
-        { value: 'week', label: 'Monday to Friday' },
-        { value: 'weekend', label: 'Saturday and Sunday' },
-      ],
-    },
-    { name: 'note', kind: 'string', required: false, title: 'Anything else?', choices: [] },
-  ],
-})
 
 export function failedConversation(sessionId: string): SampleEvent[] {
   return eventLog(sessionId, [
@@ -205,6 +147,15 @@ export function artifactConversation(sessionId: string): SampleEvent[] {
       'message-1',
       `Here is the page.\n\n\`\`\`html\n${PAGE_SOURCE}\n\`\`\`\n\nIt has no script and loads nothing from outside.`,
     ),
+    finished('turn-1'),
+  ])
+}
+
+export function longCodeConversation(sessionId: string): SampleEvent[] {
+  return eventLog(sessionId, [
+    harnessBound('codex', 'gpt-5.5'),
+    asked('turn-1', 'Show me the whole nightly job as one script.'),
+    answered('message-1', LONG_ANSWER),
     finished('turn-1'),
   ])
 }

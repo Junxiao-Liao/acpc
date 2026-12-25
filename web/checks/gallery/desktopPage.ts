@@ -2,13 +2,17 @@ import type { Page } from '@playwright/test'
 
 import { DECISION_ID, MODELS, QUESTION_ID, SAMPLE_NOW } from './samples/catalog'
 import {
-  approvalConversation,
   failedConversation,
-  questionConversation,
-  questionForm,
+  longCodeConversation,
   repairConversation,
   runningConversation,
 } from './samples/conversations'
+import {
+  approvalConversation,
+  questionConversation,
+  questionForm,
+  severalApprovals,
+} from './samples/decisions'
 import {
   HARNESSES,
   LOCAL_CONTROLS,
@@ -23,6 +27,8 @@ import { workerConversation } from './samples/workers'
 
 export const DESKTOP_PAGE = 'http://localhost:4174/desktop-local.html'
 
+type Card = { decision_id: string }
+
 export type DesktopState = { noHarness?: boolean; noSessions?: boolean; hostFails?: boolean }
 
 const CONVERSATIONS = {
@@ -32,7 +38,26 @@ const CONVERSATIONS = {
   [SESSION_IDS.workers]: workerConversation(SESSION_IDS.workers),
   [SESSION_IDS.question]: questionConversation(SESSION_IDS.question, QUESTION_ID),
   [SESSION_IDS.failed]: failedConversation(SESSION_IDS.failed),
+  [SESSION_IDS.several]: severalApprovals(SESSION_IDS.several),
+  [SESSION_IDS.longCode]: longCodeConversation(SESSION_IDS.longCode),
 }
+
+const REQUESTS: Record<string, string> = {
+  permission_requested: 'permission',
+  elicitation_requested: 'form',
+}
+
+const openDecisions = Object.fromEntries(
+  Object.entries(CONVERSATIONS).map(([id, events]) => {
+    const answered = new Set(events.map((event) => event.decision_id))
+    return [
+      id,
+      events
+        .filter(({ kind, card }) => kind in REQUESTS && !answered.has((card as Card).decision_id))
+        .map(({ kind, card }) => ({ type: REQUESTS[kind], card })),
+    ]
+  }),
+)
 
 const ATTENTION = [
   { type: 'permission', kind: 'local', id: SESSION_IDS.approval, decision_id: DECISION_ID },
@@ -43,7 +68,7 @@ function samples(state: DesktopState) {
   return {
     hostFails: state.hostFails === true,
     conversations: CONVERSATIONS,
-    attention: ATTENTION,
+    decisions: openDecisions,
     lists: {
       harnesses: state.noHarness === true ? [] : HARNESSES,
       registryCatalog: REGISTRY,
@@ -81,12 +106,7 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
     const known: Record<string, unknown> = {
       history,
       events: () => reply([]),
-      decisions: (id: string) =>
-        reply(
-          sample.attention
-            .filter((item) => item.id === id)
-            .map(({ type, decision_id }) => ({ type, card: { decision_id } })),
-        ),
+      decisions: (id: string) => reply(sample.decisions[id] ?? []),
       subscribeSession: () => () => {},
       bridgeStatus: () => Promise.resolve(false),
       notify: () => Promise.resolve(true),

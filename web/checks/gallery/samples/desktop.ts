@@ -10,6 +10,8 @@ export const SESSION_IDS = {
   workers: uuid(4),
   question: uuid(5),
   failed: uuid(6),
+  several: uuid(9),
+  longCode: uuid(10),
 } as const
 
 const session = (
@@ -41,8 +43,10 @@ export const SESSIONS = [
   session(SESSION_IDS.running, 'Repair the import', 'codex', HOUR, true, true),
   session(SESSION_IDS.approval, 'Release to the build server', 'codex', 2 * HOUR, true),
   session(SESSION_IDS.workers, 'Split the parser work', 'claude', 3 * HOUR, true, true),
+  session(SESSION_IDS.several, 'Trim the station codes', 'claude', 5 * HOUR, true),
   session(SESSION_IDS.question, 'Weekly report', 'claude', 27 * HOUR, true),
   session(SESSION_IDS.failed, 'Compare the two timetables', 'claude', 70 * HOUR, false),
+  session(SESSION_IDS.longCode, 'The nightly job as a script', 'codex', 90 * HOUR, false),
   session(uuid(7), 'Names for the staff pages', 'gemini', 200 * HOUR, false),
   session(uuid(8), 'Read the change of November once more', 'codex', 900 * HOUR, false),
 ]

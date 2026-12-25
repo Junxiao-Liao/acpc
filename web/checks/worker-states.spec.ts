@@ -5,6 +5,7 @@ import { eventStream, mockTemporaryChat, sessionEvent } from './support/api'
 import { openWorkerRows, workerHistory } from './support/workers'
 
 const ROOT = '7f51986f-3f7d-4d94-b474-1f6d8b3e4a11'
+const SOON = 1000
 const PHONE = { width: 390, height: 844 }
 const RUNNING = { state: 'running' }
 const QUEUED = {
@@ -71,7 +72,10 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
   await expect(rows.nth(1)).toContainText('Queued')
   await expect(rows.nth(1)).toContainText('codex · 1 at once')
   await expect(rows.nth(1)).not.toContainText(/\d+[smh]$/)
-  const anchors = page.getByRole('list', { name: 'Transcript' }).locator('.worker-anchor-button')
+  const anchors = page
+    .getByRole('list', { name: 'Transcript' })
+    .getByRole('region', { name: 'Workers' })
+    .getByRole('listitem')
   await expect(anchors.nth(1)).toContainText('Queued')
   await page.setViewportSize(PHONE)
   const row = await rows.nth(1).boundingBox()
@@ -97,7 +101,7 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
   await anchors.first().click()
   const alpha = page.getByLabel('Worker inspector alpha')
   await expect(alpha).toContainText('Failed')
-  await expect(alpha.getByRole('region', { name: 'Report' })).toContainText('alpha failure details')
+  await expect(alpha).toContainText('alpha failure details')
   await alpha.getByRole('button', { name: 'Close' }).click()
   await expect(alpha).toHaveCount(0)
   await anchors.nth(2).click()
@@ -105,8 +109,8 @@ test('worker rows tell how each worker ended and keep the reason of a failure', 
 })
 
 test('time in the queue is not counted as working time', async ({ page }) => {
-  const initial = [
-    sessionEvent(ROOT, 1, { kind: 'prompt_submitted', text: 'Go.' }),
+  const initial = [sessionEvent(ROOT, 1, { kind: 'prompt_submitted', text: 'Go.' })]
+  const first = [
     worker(2, 'interrupted-worker', 'interrupted', 1, RUNNING),
     worker(3, 'resumed-worker', 'resumed', 2, RUNNING),
     worker(4, 'resumed-worker', 'resumed', 2, ended('end_turn')),
@@ -120,7 +124,17 @@ test('time in the queue is not counted as working time', async ({ page }) => {
     worker(10, 'waiting-worker', 'waiting', 3, ended('cancelled')),
   ])
   await page.clock.install()
-  await mockTemporaryChat(page, ROOT, () => initial, held.stream)
+  let connected = false
+  await mockTemporaryChat(
+    page,
+    ROOT,
+    () => initial,
+    async (route) => {
+      if (connected) return held.stream(route)
+      connected = true
+      await route.fulfill(eventStream(first, SOON))
+    },
+  )
   await openTemporaryChat(page)
 
   const rows = await openWorkerRows(page)

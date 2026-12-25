@@ -98,14 +98,11 @@ test('a worker opens beside the conversation and leads back to where it came fro
     .getByRole('button', { name: /helper/ })
   await helper.click()
   const helperPanel = page.getByLabel('Worker inspector helper')
-  await expect(
-    helperPanel.getByRole('region', { name: 'Task' }).getByText('Inspect the worker tree.'),
-  ).toBeVisible()
-  await expect(helperPanel.getByText('worker hidden stream')).toBeVisible()
-  await expect(
-    helperPanel.getByRole('region', { name: 'Report' }).getByText('worker report complete'),
-  ).toBeVisible()
-  await expect(helperPanel.getByText('Read crew files')).toBeVisible()
+  const itsConversation = helperPanel.getByRole('list', { name: 'Conversation of the worker' })
+  await expect(itsConversation.getByText('Inspect the worker tree.')).toBeVisible()
+  await expect(itsConversation.getByText('worker hidden stream')).toBeVisible()
+  await expect(itsConversation.getByText('worker report complete')).toBeVisible()
+  await expect(itsConversation.getByText('Read crew files')).toBeVisible()
   await expect(helperPanel).toContainText('model-alpha')
   await expect(helperPanel).toContainText('medium')
   await page.keyboard.press('Escape')
@@ -115,10 +112,8 @@ test('a worker opens beside the conversation and leads back to where it came fro
   await helper.click()
   await helperPanel.getByRole('button', { name: 'Back to planner' }).click()
   const plannerPanel = page.getByLabel('Worker inspector planner')
-  await expect(
-    plannerPanel.getByRole('region', { name: 'Task' }).getByText('Coordinate the worker tree.'),
-  ).toBeVisible()
-  await expect(plannerPanel.getByRole('region', { name: 'Report' })).toHaveCount(0)
+  await expect(plannerPanel.getByText('Coordinate the worker tree.')).toBeVisible()
+  await expect(plannerPanel.getByText('worker report complete')).toHaveCount(0)
   await plannerPanel.getByRole('button', { name: 'Back to Details' }).click()
   await expect(plannerPanel).toHaveCount(0)
   await expect(page.getByLabel('Conversation details')).toBeVisible()

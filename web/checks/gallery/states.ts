@@ -105,9 +105,24 @@ const openWorker: Prepare = async (page) => {
 const openPreview =
   (tab: 'Preview' | 'Source'): Prepare =>
   async (page) => {
-    await press('Preview HTML 1')(page)
+    await press('Preview HTML')(page)
     await page.getByRole('tab', { name: tab }).click()
   }
+
+const openSteps: Prepare = async (page) => {
+  const groups = page.getByRole('list', { name: 'Transcript' })
+  await groups.getByRole('button', { name: 'Ran 2 commands, edited 1 file' }).click()
+  await groups.getByRole('button', { name: /^Edited/ }).click()
+  await groups
+    .getByRole('button', { name: /^Ran cargo test/ })
+    .first()
+    .click()
+}
+
+const typeMessage =
+  (text: string): Prepare =>
+  (page) =>
+    page.getByLabel('Message').pressSequentially(text)
 
 const openProjectModels: Prepare = async (page) => {
   await page.getByRole('combobox', { name: 'Model', exact: true }).click()
@@ -165,8 +180,15 @@ const DESKTOP: GalleryState[] = [
   desktop('search', '#/', search('')),
   desktop('sessions', '#/sessions'),
   desktop('conversation', session(SESSION_IDS.repair)),
+  desktop('steps', session(SESSION_IDS.repair), openSteps),
+  desktop('long-code', session(SESSION_IDS.longCode)),
   desktop('running', session(SESSION_IDS.running)),
+  desktop('commands', session(SESSION_IDS.repair), typeMessage('/')),
+  desktop('files', session(SESSION_IDS.repair), typeMessage('Look at @')),
+  desktop('add', session(SESSION_IDS.repair), openMenu('Add')),
+  desktop('modes', session(SESSION_IDS.repair), openMenu(/^Approval/)),
   desktop('approval', session(SESSION_IDS.approval)),
+  desktop('several-approvals', session(SESSION_IDS.several)),
   desktop('workers', session(SESSION_IDS.workers)),
   desktop('worker', session(SESSION_IDS.workers), openWorker),
   desktop('question', session(SESSION_IDS.question)),

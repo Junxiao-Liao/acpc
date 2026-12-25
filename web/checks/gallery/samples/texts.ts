@@ -79,3 +79,50 @@ export const NEW_PARSER = `fn parse_station(line: &str) -> Result<Station, Parse
 }`
 
 export const LONG_COMMAND = `rsync --archive --compress --delete --itemize-changes --exclude 'target/' --exclude '.git/' ./import/ reports@build.example.test:/srv/import/releases/2026-12-16/ && ssh reports@build.example.test 'ln -sfn /srv/import/releases/2026-12-16 /srv/import/current && systemctl --user restart import-nightly.timer'`
+
+export const LONG_ANSWER = `This is the whole job. It stops at the first day that fails and writes one line per day.
+
+\`\`\`bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+IMPORT="$HOME/import/current/import"
+LOG="$HOME/import/log/$(date +%F).log"
+
+day_before() {
+  date --date "$1 days ago" +%F
+}
+
+run_step() {
+  local name="$1"
+  shift
+  if "$@" >>"$LOG" 2>&1; then
+    printf 'ok      %s\\n' "$name"
+  else
+    printf 'failed  %s, see %s\\n' "$name" "$LOG"
+    exit 1
+  fi
+}
+
+main() {
+  run_step 'day 14' "$IMPORT" --day "$(day_before 14)"
+  run_step 'day 13' "$IMPORT" --day "$(day_before 13)"
+  run_step 'day 12' "$IMPORT" --day "$(day_before 12)"
+  run_step 'day 11' "$IMPORT" --day "$(day_before 11)"
+  run_step 'day 10' "$IMPORT" --day "$(day_before 10)"
+  run_step 'day 9' "$IMPORT" --day "$(day_before 9)"
+  run_step 'day 8' "$IMPORT" --day "$(day_before 8)"
+  run_step 'day 7' "$IMPORT" --day "$(day_before 7)"
+  run_step 'day 6' "$IMPORT" --day "$(day_before 6)"
+  run_step 'day 5' "$IMPORT" --day "$(day_before 5)"
+  run_step 'day 4' "$IMPORT" --day "$(day_before 4)"
+  run_step 'day 3' "$IMPORT" --day "$(day_before 3)"
+  run_step 'day 2' "$IMPORT" --day "$(day_before 2)"
+  run_step 'day 1' "$IMPORT" --day "$(day_before 1)"
+  run_step 'compare' "$IMPORT" compare --last 14
+}
+
+main "$@"
+\`\`\`
+
+Put it next to the timer and make it executable.`

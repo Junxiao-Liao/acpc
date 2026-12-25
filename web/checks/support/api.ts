@@ -34,13 +34,15 @@ export function answer(text: string) {
   }
 }
 
-export function eventStream(events: readonly SessionEventRecord[] = []) {
+const RARELY = 60_000
+
+export function eventStream(events: readonly SessionEventRecord[] = [], retry = RARELY) {
   const frames = events.map(
     (event) => `id: ${event.seq}\nevent: session_event\ndata: ${JSON.stringify(event)}\n\n`,
   )
   return {
     contentType: 'text/event-stream',
-    body: `retry: 60000\n${frames.length === 0 ? ': heartbeat\n\n' : frames.join('')}`,
+    body: `retry: ${retry}\n${frames.length === 0 ? ': heartbeat\n\n' : frames.join('')}`,
   }
 }
 

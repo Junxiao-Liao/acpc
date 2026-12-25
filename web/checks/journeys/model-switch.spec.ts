@@ -46,8 +46,8 @@ test('a saved chat changes its model after a confirmation and keeps the old one 
   await expect(current).toBeVisible()
 
   await chooseAlphaDeep()
-  await expect(page.getByText('Now with alpha / alpha-deep')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Model: alpha / alpha-deep' })).toBeVisible()
+  await expect(page.getByText(/not available|Could not|still/)).toHaveCount(0)
   expect(switches).toEqual([
     { harness: 'alpha', model: 'alpha-deep' },
     { harness: 'alpha', model: 'alpha-deep' },

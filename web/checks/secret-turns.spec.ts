@@ -94,9 +94,9 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
     await openTemporaryChat(page)
     const status = page.getByRole('status', { name: 'Reply status' })
     const stop = page.getByRole('button', { name: 'Stop', exact: true })
-    const queue = page.getByText('1 message waiting')
+    const queue = page.getByRole('list', { name: 'Waiting messages' }).getByRole('listitem')
     await expect(status).toHaveText('Working')
-    await expect(queue).toBeVisible()
+    await expect(queue).toHaveCount(1)
     await expect(stop).toBeEnabled()
 
     await stop.click()

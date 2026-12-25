@@ -38,11 +38,32 @@ export const finished = (turn: string): SampleStep => ({
   stop_reason: 'end_turn',
 })
 
-export const failed = (turn: string, message: string): SampleStep => ({
+export const failed = (turn: string, reason: string): SampleStep => ({
   kind: 'prompt_failed',
   turn_id: turn,
-  error: message,
-  message,
+  reason,
+})
+
+export const permissionRequested = (
+  decisionId: string,
+  title: string,
+  more: Record<string, unknown> = {},
+): SampleStep => ({
+  kind: 'permission_requested',
+  card: {
+    decision_id: decisionId,
+    title,
+    can_approve: true,
+    can_deny: true,
+    can_always_this_session: true,
+    ...more,
+  },
+})
+
+export const permissionResolved = (decisionId: string, decision: string): SampleStep => ({
+  kind: 'permission_resolved',
+  decision_id: decisionId,
+  decision,
 })
 
 export const answered = (id: string, answer: string): SampleStep =>
@@ -63,7 +84,7 @@ export const noticed = (message: string): SampleStep =>
 type Tool = {
   id: string
   title: string
-  kind: 'read' | 'edit' | 'execute' | 'search' | 'fetch'
+  kind: 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 'other'
   status?: 'pending' | 'in_progress' | 'completed' | 'failed'
   path?: string
   input?: Record<string, unknown>

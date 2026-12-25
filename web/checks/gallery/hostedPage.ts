@@ -18,14 +18,12 @@ import {
   WORKS,
 } from './samples/catalog'
 import {
-  approvalConversation,
   artifactConversation,
   failedConversation,
-  questionConversation,
-  questionForm,
   repairConversation,
   runningConversation,
 } from './samples/conversations'
+import { approvalConversation, questionConversation, questionForm } from './samples/decisions'
 import type { SampleEvent } from './samples/eventLog'
 import { workerConversation } from './samples/workers'
 
@@ -43,6 +41,7 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
   [WORK_IDS.running]: runningConversation(WORK_IDS.running),
   [WORK_IDS.approval]: approvalConversation(WORK_IDS.approval, DECISION_ID),
   [WORK_IDS.workers]: workerConversation(WORK_IDS.workers),
+  [WORK_IDS.offline]: repairConversation(WORK_IDS.offline),
   [WORK_IDS.question]: questionConversation(WORK_IDS.question, QUESTION_ID),
 }
 

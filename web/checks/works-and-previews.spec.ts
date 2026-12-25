@@ -266,17 +266,17 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   const pane = page.getByLabel('Artifact preview')
   const frame = pane.frameLocator('iframe')
 
-  await page.getByRole('button', { name: 'Preview Mermaid 1', exact: true }).click()
+  await page.getByRole('button', { name: 'Preview Mermaid', exact: true }).click()
   await expect(pane.locator('iframe')).toHaveAttribute('sandbox', '')
   await expect(frame.locator('svg')).toBeVisible()
   await expect(frame.locator('svg foreignObject')).toHaveCount(0)
   await expect(frame.getByText('Lead Agent')).toBeVisible()
   await expect(frame.getByText('Worker Harness')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Preview CSV table 2', exact: true }).click()
+  await page.getByRole('button', { name: 'Preview CSV table', exact: true }).click()
   await expect(frame.getByRole('cell', { name: 'Ready' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Preview JSON 3', exact: true }).click()
+  await page.getByRole('button', { name: 'Preview JSON', exact: true }).click()
   await expect(frame.getByText('2-tier')).toBeVisible()
 
   await page.getByRole('link', { name: /Local TUI Session/ }).click()
@@ -290,6 +290,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await expect(page.getByRole('menuitem', { name: 'Change harness' })).toBeVisible()
   await page.keyboard.press('Escape')
 
+  await page.getByLabel('Message').click()
   await page.getByRole('button', { name: 'Model: lh / Alpha Fast · Low' }).click()
   const models = page.getByRole('dialog', { name: 'Choose model and effort' })
   await expect(models.getByRole('option', { name: /Alpha Fast/ })).toBeVisible()
