@@ -18,10 +18,6 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
   const [document_, setDocument] = useState('')
   useEffect(() => {
     let cancelled = false
-    if (artifact.kind === 'text') {
-      setDocument('')
-      return
-    }
     void artifactDocument(artifact).then((rendered) => {
       if (!cancelled) setDocument(rendered)
     })
@@ -35,36 +31,32 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
       actions={<CopyButton text={artifact.body} />}
       onClose={onClose}
     >
-      {artifact.kind === 'text' ? (
-        <Source text={artifact.body} />
-      ) : (
-        <div className="flex h-full flex-col">
-          <Tabs
-            key={artifact.label}
-            label={STRINGS.chat.artifacts.previewTitle}
-            tabs={[
-              {
-                value: 'preview',
-                label: STRINGS.chat.artifacts.preview,
-                content: (
-                  <iframe
-                    title={artifact.label}
-                    sandbox=""
-                    referrerPolicy="no-referrer"
-                    srcDoc={document_}
-                    className="block size-full bg-white"
-                  />
-                ),
-              },
-              {
-                value: 'source',
-                label: STRINGS.chat.artifacts.source,
-                content: <Source text={artifact.body} />,
-              },
-            ]}
-          />
-        </div>
-      )}
+      <div className="flex h-full flex-col">
+        <Tabs
+          key={artifact.label}
+          label={STRINGS.chat.artifacts.previewTitle}
+          tabs={[
+            {
+              value: 'preview',
+              label: STRINGS.chat.artifacts.preview,
+              content: (
+                <iframe
+                  title={artifact.label}
+                  sandbox=""
+                  referrerPolicy="no-referrer"
+                  srcDoc={document_}
+                  className="block size-full bg-white"
+                />
+              ),
+            },
+            {
+              value: 'source',
+              label: STRINGS.chat.artifacts.source,
+              content: <Source text={artifact.body} />,
+            },
+          ]}
+        />
+      </div>
     </PanelPage>
   )
 }

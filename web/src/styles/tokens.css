@@ -27,6 +27,13 @@
   --color-info: light-dark(#2a5da3, #8db6ef);
   --color-info-soft: light-dark(#e8eff9, #222f42);
 
+  --color-syntax-keyword: light-dark(#8a3a86, #d39bd3);
+  --color-syntax-string: light-dark(#2e6b3a, #98c990);
+  --color-syntax-number: light-dark(#96480a, #e2a978);
+  --color-syntax-name: light-dark(#1f5a9e, #8fbdee);
+  --color-syntax-type: light-dark(#7a5600, #dcbf7c);
+  --color-syntax-comment: light-dark(#6b6a63, #9b998f);
+
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 
