@@ -43,7 +43,7 @@ pub struct ResearchTurn<'a> {
     pub request: &'a ResearchRequest,
     pub question: &'a str,
     pub lead: TierCandidate,
-    pub workers: Vec<TierCandidate>,
+    pub delegation: ActiveOrchestration,
     pub broker: Option<DecisionBroker>,
     pub approval_mode: Option<&'a str>,
     pub cancellation: CancellationToken,
@@ -53,6 +53,17 @@ pub struct ResearchEnd {
     pub reason: ResearchEndReason,
     pub message: Option<String>,
     pub report: Option<String>,
+}
+
+pub fn research_delegation(
+    lead: &TierCandidate,
+    session: Option<&ActiveOrchestration>,
+) -> ActiveOrchestration {
+    ActiveOrchestration {
+        middle: Vec::new(),
+        worker: session.map_or_else(|| vec![lead.clone()], |active| active.worker.clone()),
+        delegation_policy: DelegationPolicy::Flexible,
+    }
 }
 
 pub async fn run_research(
@@ -135,20 +146,11 @@ impl ResearchTurn<'_> {
     }
 
     async fn runtime(&self, research: &ResearchHandle) -> RuntimeOrchestration {
-        let active = ActiveOrchestration {
-            middle: Vec::new(),
-            worker: if self.workers.is_empty() {
-                vec![self.lead.clone()]
-            } else {
-                self.workers.clone()
-            },
-            delegation_policy: DelegationPolicy::Flexible,
-        };
         let config = OrchestrationConfig {
             registry: self.registry,
             store: self.store,
             local_cwd: self.local_cwd,
-            active: &active,
+            active: &self.delegation,
             approval_mode: self.approval_mode,
         };
         let slots = AgentSlots::start(self.store.clone());

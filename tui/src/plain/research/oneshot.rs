@@ -1,6 +1,8 @@
 use acpc_core::approvals::{DecisionBroker, HeadlessPosture};
 use acpc_core::orchestration::consumer_subscription_warning;
-use acpc_core::research::{ResearchCommand, ResearchEnd, ResearchTurn, run_research};
+use acpc_core::research::{
+    ResearchCommand, ResearchEnd, ResearchTurn, research_delegation, run_research,
+};
 use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::ResearchEndReason;
@@ -26,12 +28,11 @@ pub(crate) async fn run_oneshot_research(
         anyhow::bail!(t!(strings::USAGE).into_owned());
     };
     let registry = store.load_registry().await?;
-    let workers = context.orchestration.as_ref();
+    let lead = lead_of(session, &context.current_harness);
+    let delegation = research_delegation(&lead, context.orchestration.as_ref());
     let posture = &context.headless_posture;
     announce_posture(posture);
-    if let Some(warning) =
-        workers.and_then(|active| consumer_subscription_warning(&registry, active))
-    {
+    if let Some(warning) = consumer_subscription_warning(&registry, &delegation) {
         write_stderr_line(warning);
     }
     enter_manual_mode(session).await?;
@@ -63,8 +64,8 @@ pub(crate) async fn run_oneshot_research(
             turn_id,
             request: &request,
             question: &question,
-            lead: lead_of(session, &context.current_harness),
-            workers: workers.map_or_default(|active| active.worker.clone()),
+            lead,
+            delegation,
             broker: Some(broker),
             approval_mode: None,
             cancellation,

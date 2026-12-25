@@ -1,8 +1,11 @@
+use acpc_e2e::db_fixtures::connect;
+
 use super::support::*;
 use crate::candidates::support::{refused_delegate, started, started_assignments};
 
 #[tokio::test]
-async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report() {
+async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report()
+-> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
     research_lead(
@@ -11,6 +14,10 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     );
     researcher(&mut agent, WORKER_QUESTION, finding_researcher());
     world.seed_fake_harness_as("lead", &agent, true);
+    connect(&world.data_dir)
+        .await?
+        .execute("UPDATE harnesses SET consumer_subscription = 1", ())
+        .await?;
 
     let completed = research(&world, &["--allow-web"]).await;
 
@@ -22,6 +29,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     );
     assert_eq!(completed.stdout, format!("{report}\n"));
     for line in [
+        "Warning: downstream harness(es) [lead] are marked consumer_subscription",
         "○ How is it measured?",
         "✓ How is it measured?",
         "The tower · https://example.com/tower",
@@ -83,6 +91,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     let last = events.last().expect("events");
     assert_eq!(last["kind"], "prompt_finished");
     assert_eq!(last["turn_id"], *turn_id);
+    Ok(())
 }
 
 #[tokio::test]
