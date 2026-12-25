@@ -8,7 +8,7 @@ use rust_i18n::t;
 use super::tiers_rows::{FieldValue, TiersRows, value_span};
 use crate::strings::tiers;
 use crate::tui_app::theme::{
-    accent_color, on_accent_color, surface_bg, text_color, text_muted_style, text_strong_style,
+    accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
     warn_color,
 };
 use crate::tui_app::tiers_state::{CandidateSlot, TiersRow, TiersScreen};
@@ -205,10 +205,7 @@ fn render_harness_dropdown(rows: &mut TiersRows<'_>, slot: CandidateSlot, select
     for (index, (name, _)) in screen.configured.iter().enumerate() {
         let marker = if name == assigned { "● " } else { "  " };
         let style = if index == selected {
-            Style::default()
-                .fg(on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD)
+            filled_style(accent_color())
         } else {
             Style::default().fg(text_color()).bg(surface_bg())
         };

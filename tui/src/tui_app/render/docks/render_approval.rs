@@ -1,7 +1,7 @@
 use acpc_protocol::approvals::PermissionCard;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
@@ -13,7 +13,7 @@ use crate::tui_app::markdown::wrap_source_plain;
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_color, text_muted_style, text_strong_style, warn_color, warn_style,
+    accent_color, filled_style, text_muted_style, text_strong_style, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, preserve_inner_spaces, render_scrollbar,
@@ -110,10 +110,7 @@ pub(crate) fn render_approval_card(
     let btn_y = area.bottom().saturating_sub(1);
     for (idx, (key, label)) in choices.iter().enumerate() {
         let style = if idx == interaction.selected.min(choices.len().saturating_sub(1)) {
-            Style::default()
-                .fg(crate::tui_app::theme::on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD)
+            filled_style(accent_color())
         } else {
             text_muted_style()
         };

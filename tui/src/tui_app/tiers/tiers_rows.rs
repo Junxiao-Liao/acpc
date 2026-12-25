@@ -4,7 +4,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown::{wrap_source_plain, wrap_words};
 use crate::tui_app::theme::{
-    accent_color, on_accent_color, surface_bg, text_color, text_muted_style, text_strong_style,
+    accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
@@ -191,10 +191,7 @@ fn indented_line(span: Span<'static>) -> Line<'static> {
 
 pub(super) fn value_span(text: &str, focused: bool, set: bool) -> Span<'static> {
     let style = if focused {
-        Style::default()
-            .fg(on_accent_color())
-            .bg(accent_color())
-            .add_modifier(Modifier::BOLD)
+        filled_style(accent_color())
     } else if set {
         Style::default()
             .fg(text_color())

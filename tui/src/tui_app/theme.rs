@@ -299,12 +299,11 @@ pub(super) fn enforce_status_modifiers(mut style: ratatui::style::Style) -> rata
     style
 }
 
-pub(super) fn on_accent_color() -> Color {
-    if active_theme() == ThemeId::Light {
-        canvas_bg()
-    } else {
-        Color::Black
-    }
+pub(super) fn filled_style(color: Color) -> ratatui::style::Style {
+    ratatui::style::Style::default()
+        .fg(color)
+        .bg(canvas_bg())
+        .add_modifier(Modifier::BOLD | Modifier::REVERSED)
 }
 
 pub(super) fn text_strong_style() -> ratatui::style::Style {

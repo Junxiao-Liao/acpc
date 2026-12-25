@@ -6,7 +6,7 @@ use super::tiers_rows::{RowHit, TiersRows, value_span};
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, err_color, ok_color, on_accent_color, spinner_frame, surface_bg,
+    accent_color, err_color, ok_color, filled_style, spinner_frame, surface_bg,
     text_muted_style, tool_color, warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
@@ -187,10 +187,7 @@ fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
             format!(" {shown} ")
         };
         let style = if active && focused {
-            Style::default()
-                .fg(on_accent_color())
-                .bg(accent_color())
-                .add_modifier(Modifier::BOLD)
+            filled_style(accent_color())
         } else if active {
             Style::default()
                 .fg(accent_color())

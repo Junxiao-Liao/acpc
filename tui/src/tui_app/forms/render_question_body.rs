@@ -17,7 +17,7 @@ use crate::tui_app::render_form_question_parts::{
 };
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, accent_style, on_accent_color, surface_bg, text_faint_color, text_muted_style,
+    accent_color, accent_style, filled_style, surface_bg, text_faint_color, text_muted_style,
     text_strong_style,
 };
 use crate::tui_app::ui_chrome::{HitTarget, button_span};
@@ -101,10 +101,7 @@ fn push_question_heading(lines: &mut Vec<FormLine>, view: QuestionView<'_>) {
             Span::raw("  "),
             Span::styled(
                 format!(" {} ", question_kind_badge(&item.kind)),
-                Style::default()
-                    .fg(on_accent_color())
-                    .bg(accent_color())
-                    .add_modifier(Modifier::BOLD),
+                filled_style(accent_color()),
             ),
         ]),
         None,

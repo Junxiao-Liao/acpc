@@ -16,7 +16,8 @@ use crate::tui_app::form_state::{
 use crate::tui_app::render_form_fields::{render_compact_fields_dock, render_raw_json_dock};
 use crate::tui_app::render_form_question_parts::render_review_body;
 use crate::tui_app::theme::{
-    accent_color, ok_color, surface_bg, text_faint_color, text_muted_style, warn_style,
+    accent_color, filled_style, ok_color, surface_bg, text_faint_color, text_muted_style,
+    warn_style,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, render_dock_chrome, render_dock_footer};
 
@@ -153,10 +154,7 @@ fn render_question_tabs(
 
 fn tab_style(active: bool, done: bool) -> Style {
     if active {
-        Style::default()
-            .fg(crate::tui_app::theme::on_accent_color())
-            .bg(accent_color())
-            .add_modifier(Modifier::BOLD)
+        filled_style(accent_color())
     } else if done {
         Style::default().fg(ok_color()).bg(surface_bg())
     } else {

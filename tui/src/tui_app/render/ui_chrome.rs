@@ -18,7 +18,7 @@ pub(super) use crate::tui_app::theme::{
     row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
     text_muted_color, text_muted_style, text_strong_style,
 };
-use crate::tui_app::theme::{err_color, ok_color, tool_color};
+use crate::tui_app::theme::{err_color, filled_style, ok_color, tool_color};
 
 pub(crate) use crate::tui_app::hit_targets::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, ScrollbarMetrics,
@@ -395,13 +395,7 @@ pub(crate) fn toast_color(kind: ToastKind) -> Color {
 
 pub(crate) fn button_span(label: &str, focused: bool, accent: Color) -> Span<'static> {
     if focused {
-        Span::styled(
-            format!(" {label} "),
-            Style::default()
-                .fg(crate::tui_app::theme::on_accent_color())
-                .bg(accent)
-                .add_modifier(Modifier::BOLD),
-        )
+        Span::styled(format!(" {label} "), filled_style(accent))
     } else {
         Span::styled(
             format!(" [{label}] "),
