@@ -11,6 +11,7 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
     let mut steps = vec![Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
         id: "worker-permission".into(),
         title: "worker mutating tool".into(),
+        command: Some("rm -rf build".into()),
         expect_outcome: Some("selected".into()),
         ..acpc_e2e::fake_acp_spec::PermissionStep::default()
     })];
@@ -40,12 +41,13 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
         COLS,
     )?;
     type_prompt(&pty, "tidy up").await?;
-    wait_screen(
-        &pty,
-        "Worker · helper · Approval: worker mutating tool (/approve",
-        10,
-    )
-    .await?;
+    for expected in [
+        "Worker · helper · Approval: worker mutating tool",
+        "$ rm -rf build",
+        "/approve, /deny, /always-this-session (rm …), /cancel",
+    ] {
+        wait_screen(&pty, expected, 10).await?;
+    }
     pty.write_str("/approve\r")?;
     wait_screen(&pty, "lead-final: tidied", 10).await?;
 
