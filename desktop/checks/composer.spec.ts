@@ -144,7 +144,7 @@ test('desktop composer slash commands and file completion use live harness contr
     expect(target).toBeGreaterThan(normal)
     expect(ignored).toBeGreaterThan(normal)
 
-    await local.keyboard.press('ArrowDown')
+    for (let row = 0; row < target; row += 1) await local.keyboard.press('ArrowDown')
     await local.keyboard.press('Enter')
     await expect(composer).toHaveValue('@target/generated/alpha_target.rs ')
     await typeComposer('@alpha')
