@@ -6,4 +6,5 @@ pub mod large_history_paging_and_checkpoint;
 pub mod lazy_launch_and_failed_draft;
 pub mod offline_history_hides_stale_approval;
 pub mod removed_tool_rows;
+pub mod repeated_worker_reports;
 pub mod support;

@@ -15,6 +15,26 @@ pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
     format!("{session_id}\u{1f}{item_id}")
 }
 
+pub(super) fn dispatch_prefix(actor: &str) -> String {
+    format!("→ {actor} · ")
+}
+
+pub(super) fn already_reported_since_dispatch(state: &TuiState, actor: &str, report: &str) -> bool {
+    let dispatch = dispatch_prefix(actor);
+    state
+        .streaming
+        .transcript
+        .iter()
+        .rev()
+        .take_while(
+            |item| !matches!(item, TranscriptItem::System(text) if text.starts_with(&dispatch)),
+        )
+        .any(|item| {
+            matches!(item, TranscriptItem::Assistant { text, actor: row_actor }
+                if text == report && row_actor.as_deref() == Some(actor))
+        })
+}
+
 pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {
     state
         .worker_key_for_session(session_id)
