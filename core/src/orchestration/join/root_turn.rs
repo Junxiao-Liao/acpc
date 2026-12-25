@@ -218,14 +218,13 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
                 meta: &meta,
                 secrets,
                 fallback_enabled,
-                require_non_empty: false,
                 review_router: None,
                 steering: steering.as_deref_mut(),
             },
         ))
         .await?;
         if fallback_enabled {
-            match parse_fallback(&answer) {
+            match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;
                     ensure!(
@@ -260,10 +259,9 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             prompt = join;
             continue;
         }
-        ensure!(
-            !fallback_enabled || !answer.trim().is_empty(),
-            "orchestration answer was empty"
-        );
+        if fallback_enabled {
+            answer.into_non_empty_text()?;
+        }
         return Ok(());
     }
 }
