@@ -73,3 +73,4 @@ pub(crate) const LOGIN_STARTING: &str = "connect.login_starting";
 pub(crate) const LOGIN_URL_LABEL: &str = "connect.login_url_label";
 pub(crate) const LOGIN_CODE_LABEL: &str = "connect.login_code_label";
 pub(crate) const LOGIN_CLOSE: &str = "connect.login_close";
+pub(crate) const ROWS_NEED_A_TALLER_WINDOW: &str = "connect.rows_need_a_taller_window";

@@ -10,6 +10,29 @@ pub fn tail_chars(text: &str, count: usize) -> String {
 }
 
 #[tokio::test]
+async fn a_small_terminal_keeps_the_login_code_beside_a_long_address() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = generic_echo_scenario(&world);
+    let login_command = mock_login_command();
+    seed_fake_harness_with_options(&world, "main", &scenario, true, false, Some(&login_command))?;
+    let pty = spawn_sized_tui(&world, 60, 16)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    type_line(&pty, "/connect").await?;
+    wait_screen(&pty, "1 client(s)", 5).await?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "main  model", 4).await?;
+    pty.write_str("l")?;
+    wait_screen(&pty, "ABCD-1234", 5).await?;
+    assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
+    assert_screen(&pty, "more rows need a taller window");
+    assert_screen(&pty, "Close (Esc)");
+    wait_screen(&pty, "Harness login completed", 6).await?;
+    close_overlay_with_esc(&pty, "Harness login completed").await?;
+    close_overlay_with_esc(&pty, "Configured").await?;
+    exit_success(pty, "small login TUI").await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn connect_login_flow() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = generic_echo_scenario(&world);
@@ -29,6 +52,9 @@ async fn connect_login_flow() -> anyhow::Result<()> {
     }
     pty.write_str("l")?;
     wait_screen(&pty, "ABCD-1234", 5).await?;
+    assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
+    assert_screen(&pty, "&end=yes");
+    assert_screen_absent(&pty, "and enter code");
     wait_screen(&pty, "Harness login completed", 6).await?;
     pty.write(ESC)?;
     settle(300).await;

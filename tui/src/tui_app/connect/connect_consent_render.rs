@@ -82,10 +82,15 @@ pub(crate) fn render_connect_login_view(
                     .flat_map(|value| [(t!(label).into_owned(), style), (value.clone(), strong())])
                     .collect::<Vec<_>>()
             };
-            labelled(connect::LOGIN_URL_LABEL, url, accent_style())
+            let already_shown = [url, code]
                 .into_iter()
-                .chain(labelled(connect::LOGIN_CODE_LABEL, code, ok_style()))
-                .chain([(message.clone(), text_muted_style())])
+                .flatten()
+                .any(|shown| message.contains(shown.as_str()));
+            let explanation = (!already_shown).then(|| (message.clone(), text_muted_style()));
+            labelled(connect::LOGIN_CODE_LABEL, code, ok_style())
+                .into_iter()
+                .chain(labelled(connect::LOGIN_URL_LABEL, url, accent_style()))
+                .chain(explanation)
                 .collect()
         }
         HarnessLoginStatus::Succeeded { message } => vec![(format!("✓ {message}"), ok_style())],
@@ -117,7 +122,7 @@ fn render_message_panel<const BUTTONS: usize>(
             .into_iter()
             .map(move |row| Line::from(Span::styled(row, style)))
     };
-    let lines = rows((title.to_owned(), strong()))
+    let mut lines = rows((title.to_owned(), strong()))
         .chain([Line::default()])
         .chain(texts.into_iter().flat_map(rows))
         .collect::<Vec<_>>();
@@ -130,6 +135,12 @@ fn render_message_panel<const BUTTONS: usize>(
     ])
     .horizontal_margin(SIDE_MARGIN)
     .areas(area);
+    if lines.len() > usize::from(text_area.height) {
+        let shown_rows = usize::from(text_area.height).saturating_sub(1);
+        let hidden_rows = lines.split_off(shown_rows).len();
+        let notice = t!(connect::ROWS_NEED_A_TALLER_WINDOW, rows = hidden_rows);
+        lines.push(Line::styled(notice, warn_style()));
+    }
     frame.render_widget(Paragraph::new(lines), text_area);
     let mut left = button_area.x;
     for (button, target) in buttons {
