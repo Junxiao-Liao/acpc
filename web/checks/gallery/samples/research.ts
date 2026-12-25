@@ -41,6 +41,14 @@ const question: SampleStep = {
   research: { depth: 'standard' },
 }
 
+export const ADDED_TEXT = 'Please look at villages too, not only at cities.'
+
+const added: SampleStep = {
+  ...asked(TURN, ADDED_TEXT),
+  source_turn_id: 'turn-added',
+  steered: true,
+}
+
 const researchUpdate =
   (session: string) =>
   (part: string, fields: Record<string, unknown>): SampleStep => ({
@@ -162,6 +170,14 @@ const finishedWith =
 export const RESEARCH_ENDINGS = {
   planning: (_, update) => [update('step', { step: 'research' })],
   running: reading,
+  added: (session, update) => [...reading(session, update), added, ...visits(update, 5, 6)],
+  stoppedAfterText: (session, update) => [
+    ...reading(session, update),
+    added,
+    worker(session, 'worker-1', 'worker', 2, 'idle'),
+    ...ended(session, update, 'stopped', 141),
+    { kind: 'prompt_cancelled', turn_id: TURN },
+  ],
   asking: (session, update) => [
     update('step', { step: 'research' }),
     worker(session, 'research', 'middle', 1, 'running'),

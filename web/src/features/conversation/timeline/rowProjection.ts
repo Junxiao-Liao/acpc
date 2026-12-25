@@ -101,6 +101,13 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
     harness = next
   }
 
+  const keepResearchLast = (event: SessionEvent) => {
+    const row = list.find('research', researchKey(identifier(event.turn_id) ?? ''))
+    if (row === undefined) return
+    list.remove(row.key)
+    list.put(row.key, event.seq, row)
+  }
+
   const onPrompt = (event: SessionEvent) => {
     state.turn += 1
     if (typeof event.text !== 'string') return
@@ -113,6 +120,7 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
     const research = startedResearch(event)
     if (research !== null)
       list.put(researchKey(research.turnId), event.seq, { kind: 'research', research })
+    else keepResearchLast(event)
   }
 
   const onRequested = (event: SessionEvent) => {

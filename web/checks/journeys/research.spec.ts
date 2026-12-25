@@ -14,7 +14,13 @@ import {
   queued,
 } from '../gallery/samples/eventLog'
 import { REPORT, REPORT_TITLE, UNCHECKED_CITATIONS } from '../gallery/samples/report'
-import { type ResearchEnding, reportAddress, WEB_DECISION } from '../gallery/samples/research'
+import {
+  ADDED_TEXT,
+  RESEARCH_QUESTION,
+  type ResearchEnding,
+  reportAddress,
+  WEB_DECISION,
+} from '../gallery/samples/research'
 import { watchLocalHost } from '../support/localHost'
 
 const TOPIC = 'How do cities measure cycling?'
@@ -92,6 +98,20 @@ test('a run that reached its limit can be continued with what it found', async (
         { depth: 'standard', continues: 'turn-research' },
       ],
     ])
+})
+
+test('text added to a run stands above its card, which can still be continued', async ({
+  page,
+}) => {
+  const host = await openResearch(page, 'stoppedAfterText')
+  const added = await page.getByText(ADDED_TEXT).boundingBox()
+  const card = page.getByRole('region', { name: `Deep research: ${RESEARCH_QUESTION}` })
+  await expect(card).toHaveCount(1)
+  expect(added?.y).toBeLessThan((await card.boundingBox())?.y ?? 0)
+  await card.getByRole('button', { name: 'Continue', exact: true }).click()
+  await expect
+    .poll(async () => (await host.callsOf('prompt')).at(0)?.[2])
+    .toEqual({ depth: 'standard', continues: 'turn-research' })
 })
 
 test('a run without web access says so and starts again with the same question', async ({

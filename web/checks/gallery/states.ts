@@ -288,6 +288,7 @@ const RESEARCH: GalleryState[] = [
   research('planning', 'planning'),
   research('asking', 'asking'),
   research('running', 'running'),
+  research('added', 'added'),
   research('checking', 'checking'),
   research('finished', 'finished'),
   research('unchecked', 'unchecked'),

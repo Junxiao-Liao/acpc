@@ -50,6 +50,7 @@ const STILL_RUNNING: readonly (ResearchEnding | undefined)[] = [
   'planning',
   'asking',
   'running',
+  'added',
   'checking',
 ]
 
