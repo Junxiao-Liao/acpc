@@ -298,6 +298,18 @@ async fn an_agent_that_checks_citations_uses_no_tool() {
     let answer = vec![
         asks("page", fetch(PAGE), false, Some(no_tools.trim())),
         asks("run", run, false, Some(no_tools.trim())),
+        Step::Elicit(ElicitStep {
+            id: "form".into(),
+            mode: "form".into(),
+            message: "Allow the tool delegate of acpc-subagents?".into(),
+            requested_schema: Some(json!({
+                "type":"object",
+                "properties":{"allow":{"type":"boolean"}},
+                "required":["allow"],
+            })),
+            expect_action: Some("decline".into()),
+            ..ElicitStep::default()
+        }),
         text("1 yes"),
         finish(),
     ];

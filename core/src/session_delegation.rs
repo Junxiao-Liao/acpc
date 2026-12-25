@@ -3,6 +3,7 @@ use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 use serde_json::{Value, json};
 
+use crate::approvals::elicitation_request::decision_reply;
 use crate::orchestration::control::SessionDelegation;
 use crate::orchestration::permission::{
     COORDINATOR_REASON, LeadPermissionPolicy, PermissionPolicyAction, permission_policy_action,
@@ -67,7 +68,9 @@ pub(crate) fn mcp_approval_elicitation_reply(
     rpc_id: &Value,
     params: &Value,
 ) -> Option<Value> {
-    delegation?;
+    if delegation?.control.shared().checks_citations() {
+        return Some(decision_reply(rpc_id, "decline", None));
+    }
     let mode_ok = match params.get("mode") {
         None | Some(Value::Null) => true,
         Some(value) => value.as_str() == Some("form"),
@@ -79,11 +82,7 @@ pub(crate) fn mcp_approval_elicitation_reply(
         return None;
     }
     let content = accept_content(params.get("requestedSchema").unwrap_or(&Value::Null));
-    Some(crate::approvals::elicitation_request::decision_reply(
-        rpc_id,
-        "accept",
-        Some(content),
-    ))
+    Some(decision_reply(rpc_id, "accept", Some(content)))
 }
 
 fn accept_content(schema: &Value) -> serde_json::Map<String, Value> {

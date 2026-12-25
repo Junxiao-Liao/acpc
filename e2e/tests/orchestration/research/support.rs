@@ -1,7 +1,7 @@
 pub use acpc_e2e::acpc_world::{AcpcWorld, Completed, run_capture};
 pub use acpc_e2e::fake_acp_spec::{
-    FakeVersion, McpCallStep, PermissionStep, PromptScript, Scenario, Step, VarExtraction, finish,
-    text,
+    ElicitStep, FakeVersion, McpCallStep, PermissionStep, PromptScript, Scenario, Step,
+    VarExtraction, finish, text,
 };
 pub use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, prompt_file, read_jsonl, role_paths,
