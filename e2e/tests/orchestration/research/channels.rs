@@ -230,16 +230,42 @@ async fn a_harness_with_only_a_shell_plans_saves_and_answers_with_the_report() {
     );
 }
 
+fn block(operation: &Value) -> Step {
+    text(format!("```acpc-delegate\n{operation}\n```"))
+}
+
+#[tokio::test]
+async fn a_harness_without_tools_can_save_as_many_passages_as_the_others() {
+    let world = AcpcWorld::new();
+    let mut agent = channel(&world, false, false);
+    let mut scripts: Vec<_> = (1..=20)
+        .map(|number| {
+            let mut save = passage(PAGE, &format!("Fact number {number}."));
+            save["action"] = json!("save_passage");
+            script(vec![block(&save), finish()])
+        })
+        .collect();
+    scripts.push(script(vec![
+        text(format!("# The tower\n\n{REPORT}")),
+        finish(),
+    ]));
+    research_lead(&mut agent, scripts);
+    world.seed_fake_harness_as("lead", &agent, true);
+
+    let completed = research(&world, &["--allow-web"]).await;
+
+    assert_report(&completed);
+}
+
 #[tokio::test]
 async fn a_harness_without_tools_uses_blocks_in_its_answers() {
     let world = AcpcWorld::new();
     let mut agent = channel(&world, false, false);
-    let block = |operation: Value| text(format!("```acpc-delegate\n{operation}\n```"));
     research_lead(
         &mut agent,
         vec![
             script(vec![
-                block(json!({"actions":[
+                block(&json!({"actions":[
                     {"action":"set_plan","questions":[{"text":"Where is it?","state":"open"}]},
                     {"action":"delegate","task":WORKER_QUESTION},
                 ]})),
@@ -255,7 +281,7 @@ async fn a_harness_without_tools_uses_blocks_in_its_answers() {
         vec![
             script(vec![
                 page_opened("open", PAGE, FACT),
-                block(json!({"actions":[
+                block(&json!({"actions":[
                     {"action":"save_passage","url":PAGE,"title":"The tower","excerpt":FACT},
                 ]})),
                 finish(),

@@ -268,6 +268,9 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         Some(broker) => Some(broker.policy().await),
         None => None,
     };
+    let round_limit = research.map_or(MAX_CHILD_FALLBACK_ROUNDS, |research| {
+        research.limits.passages
+    });
     let mut round = 0usize;
     loop {
         turn.resume().await;
@@ -295,19 +298,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             match parse_fallback(&answer.text) {
                 FallbackDirective::Error(error) => {
                     round += 1;
-                    anyhow::ensure!(
-                        round <= MAX_CHILD_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
+                    anyhow::ensure!(round <= round_limit, "orchestration fallback round limit");
                     prompt = error_prompt(&error)?;
                     continue;
                 }
                 FallbackDirective::Delegate(actions) => {
                     round += 1;
-                    anyhow::ensure!(
-                        round <= MAX_CHILD_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
+                    anyhow::ensure!(round <= round_limit, "orchestration fallback round limit");
                     let results = crate::orchestration::operations::invoke_batch(
                         child.control.shared(),
                         actions,
