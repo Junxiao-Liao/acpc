@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto'
-
 import { BrowserWindow, session } from 'electron'
-
 import { createCloudCache } from './cloud_cache_sync'
 import { openLinksInBrowser } from './outside_links'
+import { allowCopyAndSave } from './page_permissions'
 
 type NavigationEvent = {
   url: string
@@ -13,9 +12,7 @@ type NavigationEvent = {
 
 export function createRemoteWindow(origin: string): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
-  remoteSession.setPermissionCheckHandler(() => false)
-  remoteSession.setPermissionRequestHandler((_contents, _permission, reply) => reply(false))
-  remoteSession.on('will-download', (event) => event.preventDefault())
+  allowCopyAndSave(remoteSession, origin)
   const cache = createCloudCache(remoteSession, origin)
   const window = new BrowserWindow({
     width: 1200,

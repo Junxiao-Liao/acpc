@@ -1,16 +1,9 @@
-import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 
-import { _electron, expect, type Page, test } from '@playwright/test'
-import type { ElectronApp } from './desktop_helpers'
-import {
-  debugBinary,
-  mockDirectoryChooser,
-  openLocalWindow,
-  packagedExecutable,
-} from './desktop_helpers'
+import { expect, type Page, test } from '@playwright/test'
+import { mockDirectoryChooser, openLocalWindow } from './desktop_helpers'
+import { withLocalApp } from './local_app'
 
 test.setTimeout(90_000)
 
@@ -37,16 +30,7 @@ async function chooseFromTitleMenu(page: Page, name: string) {
 }
 
 test('packaged desktop drives local sessions through the sidecar host', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'acpc-desktop-local-'))
-  const workspace = path.join(root, 'workspace')
-  const otherWorkspace = path.join(root, 'other')
-  const data = path.join(root, 'data')
-  fs.mkdirSync(workspace)
-  fs.mkdirSync(otherWorkspace)
-  fs.mkdirSync(data)
-  const acpcBin = debugBinary('acpc')
-  const fakeAcp = debugBinary('fake_acp')
-  const scenario = {
+  const scenario = (workspace: string) => ({
     version: 'v1',
     agent_name: 'sidecar-fixture',
     session_id: 'sidecar-session',
@@ -66,42 +50,12 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
         ],
       },
     ],
-  }
-  execFileSync(acpcBin, [
-    '--data-dir',
-    data,
-    'harness',
-    'add',
-    'fixture',
-    fakeAcp,
-    '--env',
-    `ACPC_FAKE_SCENARIO=${JSON.stringify(scenario)}`,
-    '--default',
-  ])
-  const executable = packagedExecutable()
-  let electronApp: ElectronApp | undefined
-  try {
-    const app = await _electron.launch({
-      executablePath: executable,
-      chromiumSandbox: true,
-      args: [`--user-data-dir=${path.join(root, 'electron-data')}`],
-    })
-    electronApp = app
-    const launcher = await app.firstWindow()
-    await mockDirectoryChooser(app, [
-      { key: 'data', value: data },
-      { key: 'workspace', value: workspace },
-    ])
-
-    await launcher.getByRole('button', { name: 'Custom data folder (optional)' }).click()
-    await expect(launcher.locator('#local-path-data-value')).toHaveText(data)
-    await launcher.getByRole('button', { name: 'Workspace folder' }).click()
-    await expect(launcher.locator('#local-path-workspace-value')).toHaveText(workspace)
-
-    let local = await openLocalWindow(app, launcher)
-    await expect(local).toHaveURL('acpc-local://app/desktop-local.html')
-    await local.waitForLoadState('domcontentloaded')
-    await expect(local.getByRole('button', { name: /^Model: fixture/ })).toBeVisible()
+  })
+  await withLocalApp(scenario, async ({ app, launcher, local: opened, root }) => {
+    const workspace = path.join(root, 'workspace')
+    const otherWorkspace = path.join(root, 'other')
+    fs.mkdirSync(otherWorkspace)
+    let local = opened
     await expect(local.getByText('What should we do in workspace?')).toBeVisible()
     await expect(local.getByLabel('Message')).toBeEnabled()
     await local.getByLabel('Message').fill('held prompt')
@@ -223,8 +177,5 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(other.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
     await expect(sidebarOf(other).getByRole('link', { name: 'held prompt' })).toBeVisible()
     expect(local.isClosed()).toBe(true)
-  } finally {
-    if (electronApp !== undefined) await electronApp.close().catch(() => {})
-    fs.rmSync(root, { recursive: true, force: true })
-  }
+  })
 })

@@ -183,6 +183,15 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByRole('button', { name: 'Continue' }).click()
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Desktop fixture project/ })).toBeVisible()
+    await remote.bringToFront()
+    expect(
+      await remote.evaluate(() =>
+        navigator.clipboard.writeText('copied').then(
+          () => 'copied',
+          () => 'refused',
+        ),
+      ),
+    ).toBe('copied')
 
     const cacheNames = async () =>
       app.evaluate(({ app: electronAppMain }) => {

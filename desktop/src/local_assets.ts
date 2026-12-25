@@ -4,7 +4,7 @@ import type { Session } from 'electron'
 import { app, protocol } from 'electron'
 
 const SCHEME = 'acpc-local'
-const ORIGIN = `${SCHEME}://app`
+export const ORIGIN = `${SCHEME}://app`
 
 export const PAGE = `${ORIGIN}/desktop-local.html`
 
