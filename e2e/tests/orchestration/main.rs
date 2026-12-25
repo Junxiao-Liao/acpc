@@ -11,6 +11,7 @@ pub mod failures;
 pub mod fallback;
 pub mod ipc;
 pub mod limits;
+pub mod long_turns;
 pub mod mcp_approval;
 pub mod mcp_surface;
 pub mod native_modes;

@@ -12,14 +12,13 @@ pub(crate) use lifecycle::{assignment, child, delegated, recovery, temp_artifact
 pub(crate) use policy::{permission, redaction, shell_syntax};
 pub use projection::messages;
 pub(crate) use projection::{
-    message_content, session_brief, stream_filter, tool_call, tool_copy, usage_rollup,
+    answer_text, message_content, session_brief, stream_filter, tool_call, tool_copy, usage_rollup,
     usage_update, worker_names,
 };
 pub(crate) use transport::{
     fallback, ipc_bridge, ipc_shim, mcp_http, mcp_http_policy, mcp_messages, tool_definitions,
 };
 
-pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
 pub use control::{SessionDelegation, WorkerInvocation};
 pub use delegated::open_lead_connection;
@@ -29,4 +28,5 @@ pub use driver::{
     consumer_subscription_warning, orchestrate_turn,
 };
 pub use lifecycle::temp_artifacts::remove_leftover_directories_in_background;
+pub use projection::answer_text::AnswerCollector;
 pub use projection::events::OrchestrationUpdate;

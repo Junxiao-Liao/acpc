@@ -3,9 +3,8 @@ use anyhow::ensure;
 use serde_json::Value;
 
 use crate::approvals::review_routing::DecisionReviewRouter;
-use crate::orchestration::message_content::{
-    MAX_MESSAGE_ID_BYTES, MAX_STREAM_MESSAGES, chunk_text, full_text, message_id,
-};
+use crate::orchestration::answer_text::AnswerCollector;
+use crate::orchestration::messages::REPORT_LIMIT_BYTES;
 use crate::orchestration::projection::{
     ProjectionMeta, ProjectionSender, publish_active, publish_usage, scoped_with_meta,
 };
@@ -16,9 +15,6 @@ use crate::session::{PromptSteering, Session};
 pub(crate) use crate::orchestration::redaction::{redact_text, redact_update};
 
 use crate::turn_queue::TurnOutcome;
-
-const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
-const TRUNCATION_MARKER: &str = "\n[answer truncated]";
 
 pub(crate) struct AnswerCollection<'a> {
     pub session: &'a mut Session,
@@ -34,10 +30,16 @@ pub(crate) struct AnswerCollection<'a> {
 
 pub(crate) struct Answer {
     pub text: String,
+    report: String,
     failure_context: Option<String>,
 }
 
 impl Answer {
+    pub(crate) fn into_report(mut self) -> anyhow::Result<String> {
+        let report = std::mem::take(&mut self.report);
+        self.into_non_empty_text().map(|_| report)
+    }
+
     pub(crate) fn into_non_empty_text(self) -> anyhow::Result<String> {
         if !self.text.trim().is_empty() {
             return Ok(self.text);
@@ -144,215 +146,6 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     .await
 }
 
-const MAX_FAILURE_NOTICES: usize = 4;
-const NOTICE_LIMIT_BYTES: usize = 240;
-
-#[derive(Default)]
-pub struct AnswerCollector {
-    order: Vec<String>,
-    messages: std::collections::BTreeMap<String, String>,
-    truncated: bool,
-    notices: Vec<String>,
-}
-
-impl AnswerCollector {
-    pub fn text(&self) -> String {
-        self.joined_text()
-    }
-
-    pub fn into_text(self) -> String {
-        self.joined_text()
-    }
-
-    pub fn with_text<R>(&self, read: impl FnOnce(&str) -> R) -> R {
-        let mut visible = self
-            .order
-            .iter()
-            .filter_map(|id| self.messages.get(id))
-            .filter(|message| !message.is_empty());
-        if !self.truncated
-            && let Some(message) = visible.next()
-            && visible.next().is_none()
-        {
-            return read(message);
-        }
-        read(&self.joined_text())
-    }
-
-    pub fn push(&mut self, update: &Value) -> anyhow::Result<()> {
-        let kind = update
-            .get("sessionUpdate")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        match kind {
-            "agent_message_chunk" => {
-                if let Some(text) = chunk_text(update) {
-                    self.append_message(message_id(update), &text)?;
-                }
-            }
-            "agent_message" => {
-                let id = message_id(update);
-                match update.get("content") {
-                    None => {}
-                    Some(Value::Null) => {
-                        self.message_mut(id)?.clear();
-                    }
-                    Some(content) => {
-                        let text = full_text(content);
-                        self.replace_message(id, &text)?;
-                    }
-                }
-            }
-            "notice" => self.push_notice(update),
-            _ => {}
-        }
-        Ok(())
-    }
-
-    pub fn failure_context(&self) -> Option<String> {
-        if self.notices.is_empty() {
-            return None;
-        }
-        Some(self.notices.join("; "))
-    }
-
-    fn push_notice(&mut self, update: &Value) {
-        if self.notices.len() >= MAX_FAILURE_NOTICES {
-            return;
-        }
-        let severity = update.get("severity").and_then(Value::as_str).unwrap_or("");
-        if severity == "info" {
-            return;
-        }
-        let title = update
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        if title.is_empty() {
-            return;
-        }
-        let description = update
-            .get("description")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        let mut line = if description.is_empty() {
-            title.to_owned()
-        } else {
-            format!("{title} — {description}")
-        };
-        truncate_chars(&mut line, NOTICE_LIMIT_BYTES);
-        if !self.notices.iter().any(|existing| existing == &line) {
-            self.notices.push(line);
-        }
-    }
-
-    fn replace_message(&mut self, id: &str, part: &str) -> anyhow::Result<()> {
-        if part.is_empty() && !self.messages.contains_key(id) {
-            return Ok(());
-        }
-        let other_len = self
-            .messages
-            .iter()
-            .filter(|(message_id, _)| message_id.as_str() != id)
-            .map(|(_, message)| message.len() + 1)
-            .sum::<usize>();
-        let mut truncated = self.truncated;
-        let message = self.message_mut(id)?;
-        message.clear();
-        append_bounded(message, part, &mut truncated, other_len);
-        self.truncated = truncated;
-        Ok(())
-    }
-
-    fn append_message(&mut self, id: &str, part: &str) -> anyhow::Result<()> {
-        if part.is_empty() {
-            return Ok(());
-        }
-        let other_len = self
-            .messages
-            .iter()
-            .filter(|(message_id, _)| message_id.as_str() != id)
-            .map(|(_, message)| message.len() + 1)
-            .sum::<usize>();
-        let mut truncated = self.truncated;
-        let message = self.message_mut(id)?;
-        append_bounded(message, part, &mut truncated, other_len);
-        self.truncated = truncated;
-        Ok(())
-    }
-
-    fn message_mut(&mut self, id: &str) -> anyhow::Result<&mut String> {
-        anyhow::ensure!(
-            id.len() <= MAX_MESSAGE_ID_BYTES,
-            "agent message id exceeds the local size limit"
-        );
-        if !self.messages.contains_key(id) {
-            anyhow::ensure!(
-                self.messages.len() < MAX_STREAM_MESSAGES,
-                "agent message stream limit exceeded"
-            );
-            self.order.push(id.to_owned());
-            self.messages.insert(id.to_owned(), String::new());
-        }
-        Ok(self.messages.entry(id.to_owned()).or_default())
-    }
-
-    fn joined_text(&self) -> String {
-        let mut text = String::new();
-        for id in &self.order {
-            let Some(message) = self.messages.get(id) else {
-                continue;
-            };
-            if message.is_empty() {
-                continue;
-            }
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(message);
-        }
-        if self.truncated {
-            text.push_str(TRUNCATION_MARKER);
-        }
-        text
-    }
-}
-
-fn truncate_chars(text: &mut String, limit: usize) {
-    if text.len() <= limit {
-        return;
-    }
-    let mut end = limit;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-}
-
-fn append_bounded(text: &mut String, part: &str, truncated: &mut bool, other_len: usize) {
-    let content_limit = ANSWER_LIMIT_BYTES.saturating_sub(TRUNCATION_MARKER.len());
-    if part.is_empty() || *truncated {
-        return;
-    }
-    if text.len() + other_len >= content_limit {
-        *truncated = true;
-        return;
-    }
-    let remaining = content_limit - text.len() - other_len;
-    if part.len() <= remaining {
-        text.push_str(part);
-        return;
-    }
-    let mut end = remaining;
-    while !part.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.push_str(&part[..end]);
-    *truncated = true;
-}
-
 fn scoped_answer_broker(
     sender: &ProjectionSender,
     scope: uuid::Uuid,
@@ -396,13 +189,13 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
                 .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
             filter.flush()
         };
-        for (stream, message_id, text) in flushed {
+        for (message_id, text) in flushed {
             let message_id = (!message_id.is_empty())
                 .then(|| ("messageId".to_owned(), serde_json::json!(message_id)));
             let update: serde_json::Map<_, _> = [
                 (
                     "sessionUpdate".to_owned(),
-                    serde_json::json!(stream.update_kind()),
+                    serde_json::json!("agent_message_chunk"),
                 ),
                 (
                     "content".to_owned(),
@@ -421,6 +214,7 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
     let collected = std::mem::take(&mut *guard);
     let failure_context = collected.failure_context();
     Ok(Answer {
+        report: redact_text(&collected.newest_text(REPORT_LIMIT_BYTES), secrets),
         text: redact_text(&collected.into_text(), secrets),
         failure_context,
     })

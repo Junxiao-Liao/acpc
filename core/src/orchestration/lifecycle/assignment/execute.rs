@@ -335,7 +335,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
-        return answer.into_non_empty_text();
+        return answer.into_report();
     }
 }
 
