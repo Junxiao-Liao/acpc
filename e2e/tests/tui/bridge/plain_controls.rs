@@ -1,4 +1,5 @@
 use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::db_fixtures;
 use serde_json::json;
 
 use super::plain_turns::bridged_plain_session;
@@ -22,6 +23,32 @@ async fn an_unknown_tier_never_changes_the_running_session() -> anyhow::Result<(
         .request(json!({"type":"set_model","model_id":"beta","tier":"lead"}))
         .await?;
     assert_eq!(lead["payload"]["model"], "beta", "{lead}");
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_web_is_told_whether_its_mode_was_saved() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut run, mut work) = bridged_plain_session(&world, Vec::new()).await?;
+    let saved = work
+        .request(json!({"type":"set_mode","mode_id":"bypassPermissions"}))
+        .await?;
+    assert_eq!(saved["payload"]["persisted"], true, "{saved}");
+    db_fixtures::connect(&world.data_dir)
+        .await?
+        .execute(
+            "UPDATE local_settings SET tier_mode = 'from-a-newer-version'",
+            (),
+        )
+        .await?;
+    let unsaved = work
+        .request(json!({"type":"set_mode","mode_id":"ask"}))
+        .await?;
+    assert_eq!(unsaved["ok"], true, "{unsaved}");
+    assert_eq!(unsaved["payload"]["mode_id"], "ask", "{unsaved}");
+    assert_eq!(unsaved["payload"]["persisted"], false, "{unsaved}");
     run.close_stdin();
     assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
     Ok(())

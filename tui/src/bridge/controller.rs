@@ -394,9 +394,9 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
                 .set_policy(controls.classify_mode(&applied))
                 .await;
             front_end.show_approval_mode(&applied, &controls);
-            save_approval_mode(front_end.store(), &applied).await;
+            let saved = save_approval_mode(front_end.store(), &applied).await;
             BridgeResponse::accepted_with_controls(
-                json!({"mode_id": applied, "persisted": true}),
+                json!({"mode_id": applied, "persisted": saved.is_ok()}),
                 controls,
             )
         }
@@ -404,11 +404,10 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
     }
 }
 
-async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) {
-    if let Ok(mut settings) = store.load_settings().await {
-        mode_id.clone_into(&mut settings.approval_mode);
-        let _ = store.save_settings(&settings).await;
-    }
+async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) -> anyhow::Result<()> {
+    let mut settings = store.load_settings().await?;
+    mode_id.clone_into(&mut settings.approval_mode);
+    store.save_settings(&settings).await
 }
 
 async fn search_files(root: PathBuf, query: String, limit: usize, reply: BridgeReplyChannel) {
