@@ -21,9 +21,9 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
         settle(100).await;
     }
     pty.write(ENTER)?;
-    wait_screen(&pty, "Detecting & saving 'slow-acp'", 5).await?;
+    wait_screen(&pty, "Saving...", 5).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Cancelled: Detecting & saving 'slow-acp'", 5).await?;
+    wait_screen_clear(&pty, &["Saving..."], 5).await?;
     settle(1500).await;
     assert_screen(&pty, "Command");
     assert_screen_absent(&pty, "Saved 'slow-acp'");
