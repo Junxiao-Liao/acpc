@@ -5,7 +5,7 @@ use anyhow::Context;
 use super::driver::PragmaTurso;
 use super::migrate::{MigrationPlan, migrate_file};
 pub(crate) use super::open::{retry_delay, transient_sqlite_error};
-use super::opening::{forget_outdated_coordination, lock_opening};
+use super::opening::{forget_unused_coordination, lock_opening};
 
 pub async fn open_file(
     path: &Path,
@@ -13,7 +13,7 @@ pub async fn open_file(
     models: toasty::ModelSet,
 ) -> anyhow::Result<toasty::Db> {
     let _opening = lock_opening(path).await?;
-    forget_outdated_coordination(path)?;
+    forget_unused_coordination(path)?;
     migrate_file(path, plan).await?;
     connect_with_retry(PragmaTurso::file(path), models, path).await
 }

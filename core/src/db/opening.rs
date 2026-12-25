@@ -2,13 +2,12 @@ use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::bail;
 use rust_i18n::t;
 
 use super::open::retry_delay;
-use super::strings::DATABASE_STAYS_LOCKED;
+use super::strings::{DATABASE_LOG_REMOVED, DATABASE_STAYS_LOCKED};
 
 const LOCK_ATTEMPTS: u32 = 200;
 
@@ -24,28 +23,39 @@ pub(super) async fn lock_opening(database: &Path) -> anyhow::Result<File> {
     bail!(t!(DATABASE_STAYS_LOCKED, path = database.display()).to_string())
 }
 
-pub(super) fn forget_outdated_coordination(database: &Path) -> io::Result<()> {
+pub(super) fn forget_unused_coordination(database: &Path) -> anyhow::Result<()> {
     let coordination = beside(database, "-tshm");
-    let started = UNIX_EPOCH + Duration::from_secs(sysinfo::System::boot_time());
-    let outdated = match modified(&beside(database, "-wal"))? {
-        Some(wal) => wal < started && modified(&coordination)?.is_some_and(|time| time < started),
-        None => true,
+    let file = match File::options().read(true).write(true).open(&coordination) {
+        Ok(file) => file,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
     };
-    if !outdated {
-        return Ok(());
+    if !is_used_by_a_program(&file)? {
+        return std::fs::remove_file(coordination).map_err(Into::into);
     }
-    match std::fs::remove_file(coordination) {
-        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-        _ => Ok(()),
+    let log = beside(database, "-wal");
+    if !log.try_exists()? {
+        bail!(t!(DATABASE_LOG_REMOVED, path = log.display()).to_string());
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn is_used_by_a_program(coordination: &File) -> io::Result<bool> {
+    use rustix::fs::{FlockOperation, fcntl_lock};
+
+    match fcntl_lock(coordination, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(false),
+        Err(error) => match error.kind() {
+            ErrorKind::WouldBlock | ErrorKind::PermissionDenied => Ok(true),
+            _ => Err(error.into()),
+        },
     }
 }
 
-fn modified(path: &Path) -> io::Result<Option<SystemTime>> {
-    match std::fs::metadata(path) {
-        Ok(metadata) => metadata.modified().map(Some),
-        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
+#[cfg(not(unix))]
+fn is_used_by_a_program(_coordination: &File) -> io::Result<bool> {
+    Ok(false)
 }
 
 fn beside(database: &Path, suffix: &str) -> PathBuf {
