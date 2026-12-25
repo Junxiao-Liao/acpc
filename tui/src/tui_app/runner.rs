@@ -40,6 +40,7 @@ use crate::tui_app::session_bg_results::{
 };
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
+use crate::tui_app::state::state_events::turn_failure_message;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
 use crate::tui_app::terminal_guard::{
@@ -195,7 +196,9 @@ impl AppEventLoop {
         }
         self.event_subscription = None;
         self.decision_subscription = None;
-        state.show_lasting_error(&t!(app::SESSION_DRIVER_STOPPED, error = error));
+        if !state.last_row_says(&turn_failure_message(Some(&error))) {
+            state.show_lasting_error(&t!(app::SESSION_STOPPED, error = error));
+        }
         state.session.active_turn = None;
         state.session.turn_started_at = None;
         state.session.waiting_prompts.clear();

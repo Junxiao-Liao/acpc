@@ -189,7 +189,7 @@ fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) 
     state.push_error(message);
 }
 
-fn turn_failure_message(reason: Option<&str>) -> String {
+pub(crate) fn turn_failure_message(reason: Option<&str>) -> String {
     match reason.map(str::trim).filter(|reason| !reason.is_empty()) {
         Some(INTERRUPTED_BY_CRASH) => t!(app::TURN_INTERRUPTED),
         Some(reason) => t!(app::TURN_FAILED_REASON, reason = reason),

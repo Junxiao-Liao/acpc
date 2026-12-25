@@ -235,3 +235,29 @@ async fn text_after_a_form_is_a_message_of_its_own() -> anyhow::Result<()> {
     )
     .await
 }
+
+#[tokio::test]
+async fn a_crash_of_the_harness_is_explained_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let crash = vec![
+        text("I begin."),
+        Step::Stderr {
+            text: "error: out of memory".into(),
+        },
+        Step::Exit { code: 101 },
+    ];
+    let scenario = answers(&world, vec![prompt("run the tests", crash)]);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "run the tests").await?;
+    wait_screen(&pty, "Turn failed: error: out of memory", 10).await?;
+    settle(500).await;
+    pty.write_str("run them again")?;
+    wait_screen(&pty, "run them again", 5).await?;
+    let screen = pty.screen_text();
+    assert_eq!(screen.matches("out of memory").count(), 1, "{screen}");
+    exit_success(pty, "crashed harness TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
