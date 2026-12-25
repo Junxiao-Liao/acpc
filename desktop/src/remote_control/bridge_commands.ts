@@ -1,4 +1,4 @@
-import type { Sidecar, SidecarReply } from '../local_sidecar'
+import type { Sidecar, SidecarReply } from '../local/local_sidecar'
 
 export type BridgeCommand = {
   type?: unknown

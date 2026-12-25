@@ -1,5 +1,5 @@
 import { hostname } from 'node:os'
-import type { Sidecar } from '../local_sidecar'
+import type { Sidecar } from '../local/local_sidecar'
 import { STRINGS } from '../strings'
 import type { BridgeCommand } from './bridge_commands'
 import {
@@ -7,7 +7,7 @@ import {
   executeBridgeCommand,
   fetchBridgeControls,
 } from './bridge_commands'
-import { type BridgeProblem, bridgeProblem } from './problem'
+import { checkToken } from './server_requests'
 
 type BridgeWebSocket = {
   readonly readyState: number
@@ -24,6 +24,8 @@ const NodeWebSocket = WebSocket as unknown as {
   new (url: string, options?: { headers?: Record<string, string> }): BridgeWebSocket
   OPEN: number
 }
+
+type BridgeProblem = 'refused' | 'not_accepted' | 'unreachable'
 
 export type BridgeState = 'connecting' | 'on' | 'reconnecting' | 'ended' | BridgeProblem
 
@@ -187,7 +189,8 @@ export function openLocalBridge({
   }
 
   const explainDrop = async () => {
-    const problem = await bridgeProblem(origin, token)
+    const answer = await checkToken(origin, token)
+    const problem: BridgeProblem = answer === 'valid' ? 'not_accepted' : answer
     if (closed) return
     if (problem === 'refused' || state === 'connecting') {
       enter(problem)

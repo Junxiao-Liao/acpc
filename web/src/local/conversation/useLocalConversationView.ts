@@ -54,7 +54,7 @@ export function useLocalConversationView({
     liveEvents: events.liveEvents,
     controlsState,
     setModelControlSignal,
-    openBridge: remote.ask,
+    openBridge: remote.start,
     onResume,
   })
 

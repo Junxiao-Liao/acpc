@@ -5,12 +5,11 @@ import { CopyButton } from '../../interface/actions/CopyButton'
 import { StatusDot } from '../../interface/feedback/StatusDot'
 import { Popover } from '../../interface/overlays/Popover'
 import { STRINGS } from '../../strings'
+import { hostOf } from './remoteAccount'
 import { shownState } from './remoteState'
 import type { RemoteControl } from './useRemoteControl'
 
 const TEXT = STRINGS.remoteControl
-
-const hostOf = (address: string): string => address.replace(/^https:\/\//, '')
 
 export function RemoteControlButton({ id, remote }: { id: string; remote: RemoteControl }) {
   const { status } = remote
@@ -23,7 +22,13 @@ export function RemoteControlButton({ id, remote }: { id: string; remote: Remote
   )
   if (status === null || !open)
     return (
-      <Button variant="ghost" size="small" icon={Smartphone} onClick={remote.ask}>
+      <Button
+        variant="ghost"
+        size="small"
+        icon={Smartphone}
+        working={remote.connecting}
+        onClick={() => void remote.start()}
+      >
         {content}
       </Button>
     )

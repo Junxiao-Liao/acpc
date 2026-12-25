@@ -1,8 +1,7 @@
-import type { Sidecar } from '../local_sidecar'
-import { remoteOrigin } from '../remote_origin'
+import type { Sidecar } from '../local/local_sidecar'
 import { STRINGS } from '../strings'
-import { createRemoteAccount } from './account'
 import { type BridgeState, openLocalBridge } from './bridge'
+import type { RemoteAccounts } from './remote_account'
 
 export type BridgeStatus = { state: BridgeState; address: string }
 
@@ -15,18 +14,14 @@ type ConnectRequest = {
   workspace: string
   sessionId: string
   harness: unknown
-  hostOrigin: unknown
-  token: unknown
 }
-
-const SHORTEST_TOKEN = 8
 
 const refused = (error: string): BridgeAnswer => ({ ok: false, error })
 
 export function createLocalBridges(
+  account: RemoteAccounts,
   onChange: (sessionId: string, status: BridgeStatus | null) => void,
 ) {
-  const account = createRemoteAccount()
   const bridges = new Map<string, Bridge>()
 
   const disconnect = (sessionId: string): boolean => {
@@ -64,23 +59,13 @@ export function createLocalBridges(
       })
     })
 
-  const tokenFor = (address: string, typed: unknown): string => {
-    const known = account.read()
-    const token = typeof typed === 'string' ? typed.trim() : ''
-    return token === '' && known.address === address ? known.token : token
-  }
-
   const connect = async (request: ConnectRequest): Promise<BridgeAnswer> => {
-    const address = remoteOrigin(request.hostOrigin)
-    if (address === null) return refused(STRINGS.bridge.hostMustBeHttps)
-    const token = tokenFor(address, request.token)
-    if (token.length < SHORTEST_TOKEN) return refused(STRINGS.bridge.bearerTokenRequired)
+    const { address, token } = account.read()
+    if (address === '' || token === '') return refused(STRINGS.bridge.signInFirst)
     disconnect(request.sessionId)
     const state = await keepOpen(request, address, token)
-    if (state === 'on') {
-      account.remember({ address, token })
-      return { ok: true, error: null }
-    }
+    if (state === 'on') return { ok: true, error: null }
+    if (state === 'refused') account.forgetToken()
     if (bridges.get(request.sessionId)?.status.state === state) disconnect(request.sessionId)
     return refused(STRINGS.bridge.problems[state])
   }
@@ -89,10 +74,6 @@ export function createLocalBridges(
     connect,
     disconnect,
     status: (sessionId: string): BridgeStatus | null => bridges.get(sessionId)?.status ?? null,
-    account: () => {
-      const { address, token } = account.read()
-      return { address, hasToken: token !== '' }
-    },
     closeAll: () => {
       for (const bridge of bridges.values()) bridge.close()
       bridges.clear()

@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import https from 'node:https'
 import type { AddressInfo } from 'node:net'
 
@@ -5,6 +6,8 @@ import { createCertificate } from './certificate'
 import { acceptTextSocket } from './text_socket'
 
 export const TOKEN = 'fixture-access-token'
+export const EMAIL = 'reader@example.test'
+export const CODE = '204816'
 
 type Message = Record<string, unknown>
 
@@ -17,7 +20,23 @@ export async function openRemoteControlServer() {
     accepting && authorization === `Bearer ${TOKEN}`
   const send = (message: Message) => connection?.send(JSON.stringify(message))
 
+  const signIns: Message[] = []
+  const answerSignIn = async (request: IncomingMessage, response: ServerResponse) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(chunk as Buffer)
+    const body = JSON.parse(Buffer.concat(chunks).toString()) as Message
+    signIns.push({ path: request.url, client: request.headers['x-acpc-client'], ...body })
+    const asked = request.url === '/api/auth/otp/request'
+    const known = body.email === EMAIL && body.code === CODE
+    response.writeHead(asked ? 202 : known ? 200 : 401, { 'content-type': 'application/json' })
+    response.end(JSON.stringify(!asked && known ? { email: EMAIL, token: TOKEN } : {}))
+  }
+
   const server = https.createServer({ key, cert }, (request, response) => {
+    if (request.method === 'POST') {
+      void answerSignIn(request, response)
+      return
+    }
     response.writeHead(allowed(request.headers.authorization) ? 200 : 401, {
       'content-type': 'application/json',
     })
@@ -41,6 +60,7 @@ export async function openRemoteControlServer() {
     address: `https://127.0.0.1:${String(port)}`,
     certPath,
     received: (type: string) => received.filter((message) => message.type === type),
+    signIns,
     send,
     drop: () => connection?.drop(),
     refuseFromNow: () => {

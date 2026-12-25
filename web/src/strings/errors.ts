@@ -67,7 +67,7 @@ export const ERROR_STRINGS = {
     recordApprovalDecision: 'Could not send your answer.',
     switchHarnessTurnOrTarget: 'Could not change the harness while a reply is running.',
     switchHarness: 'Could not change the harness.',
-    connectRemoteBridge: 'Could not connect. Check the address and the access token.',
+    connectRemoteBridge: 'Could not connect to the server.',
     loadTiers: 'Could not load the tiers.',
     saveTierSettings: 'Could not save the tiers.',
     reachRegistry: 'Could not reach the ACP Registry.',

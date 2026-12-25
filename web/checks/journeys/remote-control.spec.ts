@@ -5,6 +5,8 @@ import { openHostedPage } from '../gallery/hostedPage'
 import { WORK_IDS } from '../gallery/samples/catalog'
 import { SESSION_IDS } from '../gallery/samples/desktop'
 
+const EMAIL = 'reader@example.test'
+
 type SharingWindow = {
   acpcLocal: Record<string, unknown>
   sharingCalls: unknown[][]
@@ -13,19 +15,25 @@ type SharingWindow = {
 
 async function openSharedSession(page: Page) {
   await openDesktopPage(page, {}, '#/sessions')
-  await page.evaluate(() => {
-    const sharing = window as unknown as SharingWindow
-    sharing.sharingCalls = []
-    sharing.acpcLocal.watchBridge = (_id: string, changed: (status: unknown) => void) => {
-      sharing.sharingChanged = changed
-      return () => {}
-    }
-    for (const name of ['bridgeConnect', 'bridgeDisconnect'])
-      sharing.acpcLocal[name] = (...values: unknown[]) => {
-        sharing.sharingCalls.push([name, ...values])
-        return Promise.resolve({ ok: true })
+  await page.evaluate(
+    (sample) => {
+      const sharing = window as unknown as SharingWindow
+      sharing.sharingCalls = []
+      sharing.acpcLocal.watchBridge = (_id: string, changed: (status: unknown) => void) => {
+        sharing.sharingChanged = changed
+        return () => {}
       }
-  })
+      const account = { ...sample, hasToken: false }
+      sharing.acpcLocal.remoteAccount = () => Promise.resolve({ ...account })
+      for (const name of ['sendRemoteCode', 'signInRemote', 'bridgeConnect', 'bridgeDisconnect'])
+        sharing.acpcLocal[name] = (...values: unknown[]) => {
+          sharing.sharingCalls.push([name, ...values])
+          if (name === 'signInRemote') account.hasToken = true
+          return Promise.resolve({ ok: true })
+        }
+    },
+    { address: REMOTE_ADDRESS, email: EMAIL },
+  )
   await page.evaluate((id) => {
     location.hash = `#/session/${id}`
   }, SESSION_IDS.repair)
@@ -42,18 +50,24 @@ async function openSharedSession(page: Page) {
   }
 }
 
-test('a session is shared with the remembered account, shows its state and can be stopped', async ({
+test('a session is shared after a sign-in, shows its state and can be stopped', async ({
   page,
 }) => {
   const host = await openSharedSession(page)
-  await page.getByRole('button', { name: 'Remote control', exact: true }).click()
+  const open = page.getByRole('button', { name: 'Remote control', exact: true })
+  await open.click()
   const dialog = page.getByRole('dialog', { name: 'Remote control' })
   await expect(dialog.getByLabel('Server address')).toHaveValue(REMOTE_ADDRESS)
-  await expect(dialog.getByLabel('Access token')).toHaveAttribute('placeholder', 'Saved')
-  await dialog.getByRole('button', { name: 'Connect' }).click()
+  await expect(dialog.getByLabel('Email address')).toHaveValue(EMAIL)
+  await dialog.getByRole('button', { name: 'Send code' }).click()
+  await expect(dialog.getByLabel('Verification code')).toBeFocused()
+  await expect(dialog.getByRole('button', { name: /^Send again in/ })).toBeDisabled()
+  await dialog.getByLabel('Verification code').fill('20 48-16')
   await expect(dialog).toHaveCount(0)
   expect(await host.calls()).toEqual([
-    ['bridgeConnect', SESSION_IDS.repair, 'codex', REMOTE_ADDRESS, ''],
+    ['sendRemoteCode', REMOTE_ADDRESS, EMAIL],
+    ['signInRemote', REMOTE_ADDRESS, EMAIL, '204816'],
+    ['bridgeConnect', SESSION_IDS.repair, 'codex'],
   ])
 
   await host.becomes('on')
@@ -68,6 +82,11 @@ test('a session is shared with the remembered account, shows its state and can b
   await host.becomes(null)
   await expect(page.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
   expect((await host.calls()).at(-1)).toEqual(['bridgeDisconnect', SESSION_IDS.repair])
+
+  await open.click()
+  await expect.poll(async () => (await host.calls()).length).toBe(5)
+  await expect(dialog).toHaveCount(0)
+  expect((await host.calls()).at(-1)).toEqual(['bridgeConnect', SESSION_IDS.repair, 'codex'])
 })
 
 test('sharing that the server ended says why when it is opened again', async ({ page }) => {
@@ -75,7 +94,7 @@ test('sharing that the server ended says why when it is opened again', async ({ 
   await expect(page.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
   await host.becomes('refused')
   await page.getByRole('button', { name: 'Remote control stopped' }).click()
-  await expect(page.getByText('The server no longer accepts this token.')).toBeVisible()
+  await expect(page.getByText('Sign in again to go on.')).toBeVisible()
 })
 
 test('the sessions page puts what needs an answer first and offline computers last', async ({

@@ -152,7 +152,9 @@ export type LoginPoll = { attempt_id: string; status: LoginStatus }
 export type BridgeState =
   'connecting' | 'on' | 'reconnecting' | 'ended' | 'refused' | 'not_accepted' | 'unreachable'
 export type BridgeStatus = { state: BridgeState; address: string }
-export type BridgeAccount = { address: string; hasToken: boolean }
+export type RemoteAccount = { address: string; email: string; hasToken: boolean }
+export type RemoteAnswer = { ok: boolean; error: string | null }
+export type WindowCommand = 'new-session' | 'search' | 'settings' | 'sidebar'
 export type LocalApi = {
   harnesses: () => Promise<Reply<Harness[]>>
   registryCatalog: () => Promise<Reply<RegistryCatalogSnapshot>>
@@ -212,16 +214,19 @@ export type LocalApi = {
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
   notify: (title: string, body: string) => Promise<boolean>
   workspaceFolder?: () => Promise<string | null>
-  openOtherFolder?: () => Promise<boolean>
-  bridgeConnect: (
-    sessionId: string,
-    harness: string,
-    hostOrigin: string,
-    token: string,
-  ) => Promise<{ ok: boolean; error: string | null }>
+  openOtherFolder?: () => Promise<void>
+  hasOwnMenu?: () => boolean
+  openMenu?: (x: number, y: number) => Promise<void>
+  showTheme?: (theme: string) => Promise<boolean>
+  watchCommands?: (onCommand: (command: WindowCommand) => void) => () => void
+  remoteAccount: () => Promise<RemoteAccount | null>
+  sendRemoteCode: (address: string, email: string) => Promise<RemoteAnswer>
+  signInRemote: (address: string, email: string, code: string) => Promise<RemoteAnswer>
+  signInRemoteByToken: (address: string, token: string) => Promise<RemoteAnswer>
+  signOutRemote: () => Promise<boolean>
+  bridgeConnect: (sessionId: string, harness: string) => Promise<RemoteAnswer>
   bridgeDisconnect: (sessionId: string) => Promise<boolean>
   bridgeStatus: (sessionId: string) => Promise<BridgeStatus | null>
-  bridgeAccount: () => Promise<BridgeAccount | null>
   watchBridge: (sessionId: string, onChange: (status: BridgeStatus | null) => void) => () => void
 }
 
