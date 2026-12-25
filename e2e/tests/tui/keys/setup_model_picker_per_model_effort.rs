@@ -13,7 +13,7 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, ROWS)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, TOPOLOGY, 5).await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     focus_row_down(&pty, "default model", 5).await?;
     pty.write(ENTER)?;

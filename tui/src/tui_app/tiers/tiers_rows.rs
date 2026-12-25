@@ -5,11 +5,12 @@ use unicode_width::UnicodeWidthStr;
 use crate::tui_app::markdown::{wrap_source_plain, wrap_words};
 use crate::tui_app::theme::{
     accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
+    warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
 
-pub(super) const LABEL_WIDTH: usize = 18;
+pub(super) const LABEL_WIDTH: usize = 20;
 const LABEL_COLUMN: usize = LABEL_WIDTH + 2;
 const VALUE_COLUMN: usize = LABEL_COLUMN + 1;
 
@@ -71,17 +72,14 @@ impl<'a> TiersRows<'a> {
         );
     }
 
-    pub(super) fn push_wrapped(&mut self, indent: usize, text: &str, style: Style) {
-        for row in wrap_words(text, self.width.saturating_sub(indent).max(12)) {
+    pub(super) fn push_warning(&mut self, warning: &str) {
+        let style = Style::default().fg(warn_color());
+        for row in wrap_words(warning, self.width.saturating_sub(VALUE_COLUMN).max(12)) {
             self.push_text(
-                format!("{}{}", " ".repeat(indent), row.text.trim_end()),
+                format!("{}{}", " ".repeat(VALUE_COLUMN), row.text.trim_end()),
                 style,
             );
         }
-    }
-
-    pub(super) fn push_note(&mut self, note: &str) {
-        self.push_wrapped(VALUE_COLUMN, note, text_muted_style());
     }
 
     pub(super) fn push_field(
@@ -89,46 +87,27 @@ impl<'a> TiersRows<'a> {
         row: TiersRow,
         label: &str,
         value_spans: Vec<Span<'static>>,
-        focused_hint: &str,
     ) {
-        let focused = self.is_focused(row);
-        let used: usize = value_spans.iter().map(Span::width).sum();
-        let hint_fits = LABEL_COLUMN + used + focused_hint.width() + 4 <= self.width;
         let line = styled_field_row(
-            focused,
+            self.is_focused(row),
             self.width,
             label,
             LABEL_WIDTH,
             value_spans,
-            if focused && hint_fits {
-                focused_hint
-            } else {
-                ""
-            },
+            "",
         );
         self.push_row(row, line);
     }
 
-    pub(super) fn push_text_field(
-        &mut self,
-        row: TiersRow,
-        label: &str,
-        value: &FieldValue,
-        focused_hint: &str,
-    ) {
+    pub(super) fn push_text_field(&mut self, row: TiersRow, label: &str, value: &FieldValue) {
         let (shown, is_set) = match value {
             FieldValue::Set(text) => (text, true),
             FieldValue::Fallback(text) => (text, false),
         };
-        let focused = self.is_focused(row);
+        let focused = self.is_focused(row) && self.screen.dropdown.is_none();
         let mut parts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2)).into_iter();
         let first = parts.next().unwrap_or_default();
-        self.push_field(
-            row,
-            label,
-            vec![value_span(&first, focused, is_set)],
-            focused_hint,
-        );
+        self.push_field(row, label, vec![value_span(&first, focused, is_set)]);
         for part in parts {
             let line = styled_field_row(
                 false,

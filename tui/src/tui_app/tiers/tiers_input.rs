@@ -239,7 +239,7 @@ fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
                 candidate.effort = step_effort(&options, &current, delta);
             }
         }
-        TiersRow::Candidate(slot) | TiersRow::CandidateIntelligence(slot) => {
+        TiersRow::Candidate(slot) => {
             screen.draft.step_intelligence(slot, delta);
         }
         TiersRow::CandidateLimit(slot) => {
@@ -283,7 +283,6 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersRowOutcome {
         | TiersRow::Delegation
         | TiersRow::DelegationTimeout
         | TiersRow::TierEffort(_)
-        | TiersRow::CandidateIntelligence(_)
         | TiersRow::CandidateLimit(_)
         | TiersRow::DefaultEffort(_)
         | TiersRow::HarnessLimit(_)

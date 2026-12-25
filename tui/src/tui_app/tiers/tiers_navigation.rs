@@ -4,6 +4,14 @@ use acpc_protocol::orchestration::Tier;
 use super::tiers_state::{CandidateSlot, TiersRow, TiersScreen};
 
 impl TiersScreen {
+    pub(super) fn focus_has_steps(&self) -> bool {
+        match self.focused {
+            TiersRow::TierEffort(slot) => !self.effort_options_for_candidate(slot).is_empty(),
+            TiersRow::DefaultEffort(index) => !self.effort_options_for_default(index).is_empty(),
+            row => row.has_steps(),
+        }
+    }
+
     pub(crate) fn rows(&self) -> Vec<TiersRow> {
         let mut rows = vec![TiersRow::Mode];
         if self.draft.tier_mode != TierMode::Solo {
@@ -32,9 +40,6 @@ impl TiersScreen {
                     TiersRow::TierModel(slot),
                     TiersRow::TierEffort(slot),
                 ]);
-                if several {
-                    rows.push(TiersRow::CandidateIntelligence(slot));
-                }
                 if self.has_own_limit(slot) {
                     rows.push(TiersRow::CandidateLimit(slot));
                 }

@@ -17,7 +17,7 @@ pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const COMPOSER_OFFLINE: &str = "Type a message to start the session";
-pub const TOPOLOGY: &str = "Topology";
+pub const TIERS_SCREEN: &str = "1-tier";
 #[derive(Debug)]
 pub struct SessionLineageRow {
     pub logical_session_id: String,

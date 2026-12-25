@@ -37,16 +37,16 @@ fn one_answer(answer: &str) -> PromptScript {
 
 async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, expected_label, 5).await?;
-    wait_screen(pty, "changed, saved when you leave", 5).await
+    wait_screen(pty, "● changed", 5).await
 }
 
 async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
-    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen(pty, TIERS_SCREEN, 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     focus_row_down(pty, "Harness", 4).await?;
     pty.write(RIGHT)?;

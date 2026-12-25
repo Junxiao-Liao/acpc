@@ -87,12 +87,14 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     assert_screen_absent(&pty, "Intelligence");
     focus_row_down(&pty, "Add candidate", 12).await?;
     press(&pty, ENTER, 1).await?;
-    wait_screen(&pty, "10 is the smartest", 3).await?;
-    assert_screen(&pty, "Remove candidate");
-    focus_row_down(&pty, "Intelligence", 4).await?;
+    wait_screen(&pty, "Remove candidate", 3).await?;
+    press(&pty, UP, 1).await?;
     press(&pty, RIGHT, 3).await?;
     let row = focused_row_text(&pty.screen_text(), "Intelligence").unwrap_or_default();
-    assert!(row.contains('8'), "the intelligence was not raised: {row}");
+    assert!(
+        row.contains("8/10"),
+        "the intelligence was not raised: {row}"
+    );
     focus_row_down(&pty, "default model", 12).await?;
     press(&pty, ENTER, 1).await?;
     focus_row_down(&pty, "Limit", 4).await?;
@@ -153,13 +155,13 @@ async fn a_candidate_that_repeats_another_is_marked_and_not_saved() -> anyhow::R
     press(&pty, ENTER, 1).await?;
     focus_row_down(&pty, "Harness", 2).await?;
     for _ in 0..3 {
-        if pty.screen_text().contains("Same as another candidate") {
+        if pty.screen_text().contains("Same as another") {
             break;
         }
         press(&pty, RIGHT, 1).await?;
         settle(150).await;
     }
-    assert_screen(&pty, "Same as another candidate");
+    assert_screen(&pty, "Same as another");
     press(&pty, ESC, 1).await?;
     let setup = saved_setup(&world, |setup| setup.worker_candidates.len() == 1).await?;
     assert_eq!(

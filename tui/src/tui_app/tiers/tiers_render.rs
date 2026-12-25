@@ -6,8 +6,8 @@ use super::tiers_rows::{RowHit, TiersRows, value_span};
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, err_color, ok_color, filled_style, spinner_frame, surface_bg,
-    text_muted_style, tool_color, warn_color,
+    accent_color, err_color, filled_style, ok_color, spinner_frame, surface_bg, text_muted_style,
+    tool_color, warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{
@@ -79,38 +79,37 @@ fn render_tiers_chrome(
         ));
     }
     let mut hints = vec![("↑↓", t!(tiers::HINT_MOVE), None)];
-    if screen.focused.has_steps() {
+    if screen.focus_has_steps() {
         hints.push(("←→", t!(tiers::HINT_CHANGE), None));
     }
-    hints.extend([
-        ("Enter", enter_hint(screen), None),
-        (
-            "Esc",
-            t!(tiers::HINT_APPLY_CLOSE),
-            Some(HitTarget::CloseOverlay),
-        ),
-    ]);
+    hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
+    hints.push((
+        "Esc",
+        t!(tiers::HINT_APPLY_CLOSE),
+        Some(HitTarget::CloseOverlay),
+    ));
     render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map)
 }
 
-fn enter_hint(screen: &TiersScreen) -> Cow<'static, str> {
-    match screen.focused {
-        _ if screen.dropdown.is_some() => t!(tiers::HINT_PICK_ACTION),
+fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
+    let hint = match screen.focused {
+        _ if screen.dropdown.is_some() => tiers::HINT_PICK_ACTION,
         TiersRow::TierHarness(_) | TiersRow::TierModel(_) | TiersRow::DefaultModel(_) => {
-            t!(tiers::HINT_PICK_ACTION)
+            tiers::HINT_PICK_ACTION
         }
         row @ (TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_)) => {
             if screen.opened == Some(row) {
-                t!(tiers::HINT_FOLD)
+                tiers::HINT_FOLD
             } else {
-                t!(tiers::HINT_EDIT)
+                tiers::HINT_EDIT
             }
         }
-        TiersRow::AddCandidate(_) => t!(tiers::HINT_ADD),
-        TiersRow::RemoveCandidate(_) => t!(tiers::HINT_REMOVE),
-        TiersRow::ProbeModels(_) => t!(tiers::HINT_LOAD),
-        _ => t!(tiers::HINT_NEXT),
-    }
+        TiersRow::AddCandidate(_) => tiers::HINT_ADD,
+        TiersRow::RemoveCandidate(_) => tiers::HINT_REMOVE,
+        TiersRow::ProbeModels(_) => tiers::HINT_LOAD,
+        _ => return None,
+    };
+    Some(t!(hint))
 }
 
 fn render_missing_harnesses(rows: &mut TiersRows<'_>) {
@@ -202,7 +201,6 @@ fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
 }
 
 fn render_topology_section(rows: &mut TiersRows<'_>) {
-    rows.push_section_header(t!(tiers::SECTION_TOPOLOGY).as_ref());
     render_mode_row(rows);
     if rows.screen.draft.tier_mode != TierMode::Solo {
         render_delegation_row(rows);
@@ -222,12 +220,7 @@ fn render_mode_row(rows: &mut TiersRows<'_>) {
         rows.is_focused(TiersRow::Mode),
         rows.width,
     );
-    rows.push_field(
-        TiersRow::Mode,
-        t!(tiers::FIELD_MODE).as_ref(),
-        value_spans,
-        t!(tiers::HINT_STEP).as_ref(),
-    );
+    rows.push_field(TiersRow::Mode, t!(tiers::FIELD_MODE).as_ref(), value_spans);
 }
 
 fn render_delegation_row(rows: &mut TiersRows<'_>) {
@@ -242,13 +235,7 @@ fn render_delegation_row(rows: &mut TiersRows<'_>) {
         TiersRow::Delegation,
         t!(tiers::FIELD_DELEGATION).as_ref(),
         value_spans,
-        t!(tiers::HINT_STEP).as_ref(),
     );
-    let explanation = match policy {
-        DelegationPolicy::Flexible => t!(tiers::HELPER_FLEXIBLE),
-        DelegationPolicy::Coordinator => t!(tiers::HELPER_COORDINATOR),
-    };
-    rows.push_note(explanation.as_ref());
 }
 
 fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
@@ -261,7 +248,5 @@ fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
         TiersRow::DelegationTimeout,
         t!(tiers::FIELD_TIMEOUT).as_ref(),
         vec![value_span(display.as_ref(), focused, true)],
-        t!(tiers::HINT_STEP).as_ref(),
     );
-    rows.push_note(t!(tiers::HELPER_TIMEOUT).as_ref());
 }

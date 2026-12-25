@@ -133,7 +133,7 @@ async fn bottom_bar_compact_topology_has_no_offline_or_dot_noise() -> anyhow::Re
         .map(|index| index as u16 + 1)
         .expect("topology click target");
     pty.write(&mouse_click(column, ROWS))?;
-    pty.wait_for_text("Topology", 5).await?;
+    pty.wait_for_text("1-tier", 5).await?;
     assert!(
         !pty.screen_text().contains("[Save]"),
         "obsolete tiers save chrome rendered through topology click:\n{}",

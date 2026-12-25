@@ -8,7 +8,7 @@ use acpc_e2e::tui_support::wait_screen_clear;
 const ESC: &[u8] = b"\x1b[27u";
 const BACKSPACE: &[u8] = b"\x7f";
 const COMPOSER: &str = "Type a message";
-const TOPOLOGY: &str = "Topology";
+const TIERS_SCREEN: &str = "1-tier";
 
 fn start(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
@@ -141,7 +141,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write_str("/model")?;
     wait_compact_alias(&pty, "/tiers", "/model").await?;
     pty.write_str("\r")?;
-    pty.wait_for_text(TOPOLOGY, 5).await?;
+    pty.wait_for_text(TIERS_SCREEN, 5).await?;
     let reopened = pty.screen_text();
     assert!(
         !reopened.contains("Discard unsaved changes?") && !reopened.contains("[Save]"),

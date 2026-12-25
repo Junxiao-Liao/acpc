@@ -3,17 +3,17 @@ use std::borrow::Cow;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use super::tiers_assignments_render::{limit_value, nested_label, step_hint};
+use super::tiers_assignments_render::{limit_value, nested_label};
 use super::tiers_rows::{FieldValue, LABEL_WIDTH, TiersRows};
 use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::theme::{spinner_frame, text_muted_style};
+use crate::tui_app::theme::spinner_frame;
 use crate::tui_app::tiers_state::{HarnessDefaultDraft, TiersRow, TiersScreen};
 
 pub(super) fn render_defaults_section(rows: &mut TiersRows<'_>, state: &TuiState) {
     rows.push_section_header(t!(tiers::SECTION_DEFAULTS).as_ref());
-    rows.push_wrapped(2, t!(tiers::HELPER_DEFAULTS).as_ref(), text_muted_style());
+    let unlimited = rows.screen.unlimited_consumer_harnesses();
     for (index, (id, _)) in rows.screen.configured.iter().enumerate() {
         let summary = harness_summary(state, rows.screen, id);
         let (label, summary) = if id.width() < LABEL_WIDTH {
@@ -25,8 +25,10 @@ pub(super) fn render_defaults_section(rows: &mut TiersRows<'_>, state: &TuiState
             TiersRow::HarnessDefaults(index),
             label.as_ref(),
             &FieldValue::Set(summary),
-            t!(tiers::HINT_OPEN).as_ref(),
         );
+        if unlimited.contains(id) {
+            rows.push_warning(t!(tiers::CONSUMER_WARNING).as_ref());
+        }
         if rows.screen.shows_defaults(index) {
             render_harness_defaults(rows, index, id);
         }
@@ -40,20 +42,16 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
         TiersRow::DefaultModel(index),
         &nested_label(&t!(tiers::FIELD_MODEL), 1),
         &FieldValue::or_fallback(model, t!(tiers::AGENT_DEFAULT)),
-        t!(tiers::HINT_PICK).as_ref(),
     );
-    let can_step = !screen.effort_options_for_default(index).is_empty();
     rows.push_text_field(
         TiersRow::DefaultEffort(index),
         &nested_label(&t!(tiers::FIELD_EFFORT), 1),
         &FieldValue::or_fallback(effort, t!(tiers::EFFORT_DEFAULT)),
-        step_hint(can_step).as_ref(),
     );
     rows.push_text_field(
         TiersRow::HarnessLimit(index),
         &nested_label(&t!(tiers::FIELD_LIMIT), 1),
         &limit_value(screen.draft.limit(id, None)),
-        t!(tiers::HINT_STEP).as_ref(),
     );
     for other in screen.draft.other_model_limits(id) {
         let Some(limit) = screen.draft.concurrency_limits.get(other) else {
@@ -68,7 +66,6 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
             TiersRow::OtherLimit(other),
             &nested_label(&t!(tiers::FIELD_MODEL_LIMIT), 1),
             &value,
-            t!(tiers::HINT_STEP).as_ref(),
         );
     }
     if screen.catalog_stale(id) {
@@ -100,14 +97,10 @@ fn harness_summary(state: &TuiState, screen: &TiersScreen, id: &str) -> String {
         0 => t!(tiers::NO_LIMIT),
         max => t!(tiers::LIMIT_VALUE, max = max),
     };
-    let models = if probing {
+    let models = probing.then(|| {
         let spin = spinner_frame(state.viewport.tick);
-        Some(t!(tiers::PROBING, spin = spin).into_owned())
-    } else {
-        screen
-            .catalog_stale(id)
-            .then(|| t!(tiers::NO_MODELS_CACHED).into_owned())
-    };
+        t!(tiers::PROBING, spin = spin).into_owned()
+    });
     [
         Some(if model.is_empty() {
             t!(tiers::DEFAULT_MODEL).into_owned()

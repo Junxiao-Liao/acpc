@@ -19,7 +19,7 @@ pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const COMPOSER_OFFLINE: &str = "Type a message to start the session";
-pub const TOPOLOGY: &str = "Topology";
+pub const TIERS_SCREEN: &str = "1-tier";
 pub const MARKDOWN_REPLY: &str = "# Title\n\n- item with **bold** and `code`\n\n| Name | Count |\n| --- | ---: |\n| alpha | 12 |\n\n```rust\nfn main() {}\n```";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
