@@ -84,18 +84,6 @@ pub(crate) fn render_worker_inspector(
     }
 }
 
-pub(crate) fn worker_inspector_line_count(
-    state: &TuiState,
-    worker_key: &WorkerKey,
-    width: usize,
-) -> usize {
-    state
-        .streaming
-        .workers
-        .get(worker_key)
-        .map_or(1, |node| inspector_lines(state, node, width).len())
-}
-
 fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> Vec<Line<'static>> {
     let width = screen_width.saturating_sub(1);
     let mut lines = inspector_header_lines(state, node, width);

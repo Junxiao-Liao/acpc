@@ -96,7 +96,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/help\r")?;
-    pty.wait_for_text("Cycle approval mode", 5).await?;
+    pty.wait_for_text("Next approval mode", 5).await?;
     let view = pty.screen_text();
     assert!(
         view.contains("/connect") && view.contains("/tiers") && !view.contains("/setup"),

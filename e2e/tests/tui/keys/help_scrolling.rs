@@ -16,9 +16,9 @@ async fn help_scrolls_back_at_once_after_reaching_the_end() -> anyhow::Result<()
         pty.write(PAGE_DOWN)?;
         settle(60).await;
     }
-    wait_screen(&pty, "Alt+W", 5).await?;
+    wait_screen(&pty, "Ctrl+C", 5).await?;
     pty.write(UP)?;
-    wait_screen_clear(&pty, &["Alt+W"], 3).await?;
+    wait_screen_clear(&pty, &["Ctrl+C"], 3).await?;
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
     exit_success(pty, "help scrolling TUI").await?;

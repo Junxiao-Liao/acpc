@@ -1,6 +1,11 @@
 pub(crate) const BREADCRUMB: &str = "help.breadcrumb";
 pub(crate) const SECTION_COMMANDS: &str = "help.section_commands";
 pub(crate) const SECTION_KEYS: &str = "help.section_keys";
+pub(crate) const KEY_COMMANDS: &str = "help.key_commands";
+pub(crate) const KEY_FILES: &str = "help.key_files";
+pub(crate) const KEY_NEWLINE: &str = "help.key_newline";
+pub(crate) const KEY_HISTORY: &str = "help.key_history";
+pub(crate) const KEY_QUESTIONS: &str = "help.key_questions";
 pub(crate) const KEY_CYCLE_APPROVAL: &str = "help.key_cycle_approval";
 pub(crate) const KEY_TOGGLE_TRANSCRIPT: &str = "help.key_toggle_transcript";
 pub(crate) const KEY_CANCEL_CLOSE: &str = "help.key_cancel_close";
@@ -8,4 +13,3 @@ pub(crate) const KEY_CTRL_C: &str = "help.key_ctrl_c";
 pub(crate) const KEY_OPEN_RESEARCH: &str = "help.key_open_research";
 pub(crate) const KEY_SCROLL: &str = "help.key_scroll";
 pub(crate) const KEY_FOCUS_WORKERS: &str = "help.key_focus_workers";
-pub(crate) const ESC_CLOSE: &str = "help.esc_close";

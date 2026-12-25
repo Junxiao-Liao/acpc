@@ -18,7 +18,7 @@ use bridge_keys::handle_bridge_key;
 pub(super) use bridge_keys::submit_bridge;
 use overlay_escape::handle_overlay_escape;
 use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
-use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_form};
+use scroll_keys::{page_form, scroll_text_overlay};
 
 pub(crate) fn handle_overlay_key(
     state: &mut TuiState,
@@ -67,7 +67,8 @@ fn handle_open_overlay_key(
 ) -> UiAction {
     match overlay {
         Overlay::Help { scroll } => {
-            handle_help_key(scroll, key.code, metrics, keep_overlay);
+            *keep_overlay = key.code != KeyCode::Enter;
+            scroll_text_overlay(scroll, key.code, metrics);
             UiAction::None
         }
         Overlay::ModelPicker(picker) => {
@@ -93,8 +94,8 @@ fn handle_open_overlay_key(
             handle_sessions_key(&mut picker, state.open_session_id(), key, keep_overlay)
         }
         Overlay::Tree(tree) => handle_tree_key(tree, key, keep_overlay),
-        Overlay::WorkerInspector { worker, scroll } => {
-            handle_worker_inspector_key(state, worker, scroll, key.code, metrics);
+        Overlay::WorkerInspector { scroll, .. } => {
+            scroll_text_overlay(scroll, key.code, metrics);
             UiAction::None
         }
         Overlay::Research(view) => {
