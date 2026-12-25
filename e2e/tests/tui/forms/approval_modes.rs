@@ -111,6 +111,44 @@ async fn unsupported_native_auto_is_skipped_when_cycling() -> anyhow::Result<()>
 }
 
 #[tokio::test]
+async fn quick_presses_step_through_every_mode_in_order() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = mode_scenario(
+        &world,
+        &[MANUAL, ACCEPT_EDITS, BYPASS_PERMISSIONS],
+        "manual",
+    );
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    connect_with_message(&pty).await?;
+    let cycle = [
+        ("acceptEdits", "mode:Allow Edits"),
+        ("bypassPermissions", "mode:Bypass"),
+        ("manual", "mode:Manual"),
+    ];
+    let presses = cycle.repeat(8);
+    for (_, badge) in &presses {
+        pty.write(SHIFT_TAB)?;
+        wait_screen(&pty, badge, 5).await?;
+    }
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "mode TUI exited with {:?}",
+        outcome.status
+    );
+    let expected = presses.iter().map(|(mode, _)| *mode).collect::<Vec<_>>();
+    assert_eq!(
+        mode_records(&world),
+        expected,
+        "a quick press repeated or skipped a mode"
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
 async fn native_auto_alias_is_sent_when_supported() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = mode_scenario(

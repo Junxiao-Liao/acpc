@@ -98,7 +98,11 @@ pub(crate) async fn cycle_mode(
     if choices.is_empty() {
         return;
     }
-    let current = effective_mode_id(state);
+    let in_force = match active {
+        Some(live) => live.live.active_mode().await,
+        None => None,
+    };
+    let current = in_force.unwrap_or_else(|| effective_mode_id(state));
     let following = choices_after_current(&choices, &current);
     let (applied, skipped) = match active {
         Some(live) => match cycle_live_mode(live, state, &following, &current).await {
