@@ -318,6 +318,27 @@ mod delegation {
         Ok(serde_json::from_value(response.body)?)
     }
 
+    fn assert_one_answer(rows: &[Value], worker: &str, expected: &str) {
+        let chunks: Vec<&Value> = rows
+            .iter()
+            .map(|row| &row["update"])
+            .filter(|update| {
+                update["sessionUpdate"] == "agent_message_chunk" && update["worker_name"] == worker
+            })
+            .collect();
+        let answer: String = chunks
+            .iter()
+            .filter_map(|update| update["content"]["text"].as_str())
+            .collect();
+        assert_eq!(answer, expected);
+        assert!(
+            chunks
+                .windows(2)
+                .all(|pair| pair[0].get("messageId") == pair[1].get("messageId")),
+            "one answer was split into two messages: {chunks:?}"
+        );
+    }
+
     fn turn_event(row: &Value, kind: &str, turn: &str) -> bool {
         row["kind"] == kind && row["turn_id"] == turn
     }
@@ -537,12 +558,8 @@ mod delegation {
             row["kind"].as_str(),
             Some("prompt_cancelled" | "prompt_failed")
         )));
-        for task in ["alpha task approved", "beta task approved"] {
-            assert!(
-                rows.iter().any(|row| row["kind"] == "orchestration_update"
-                    && row["update"]["content"]["text"] == task),
-                "worker output missing: {task}"
-            );
+        for worker in ["alpha", "beta"] {
+            assert_one_answer(&rows, worker, &format!("{worker} task approved"));
         }
         stop(&world, host).await
     }

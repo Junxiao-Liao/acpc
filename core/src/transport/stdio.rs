@@ -26,6 +26,7 @@ use crate::strings::stdio::{
 };
 
 const CLOSED_INPUT_GRACE: Duration = Duration::from_millis(500);
+const REMAINING_STDERR_GRACE: Duration = Duration::from_millis(500);
 const TERMINATION_GRACE: Duration = Duration::from_millis(1500);
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
@@ -181,7 +182,7 @@ async fn supervise_process(parts: Supervision) {
         incoming,
         stderr_capture,
         command_label,
-        drain,
+        mut drain,
     } = parts;
     let end = {
         let reader = read_frames(&mut stdout, &incoming, &stderr_capture);
@@ -209,6 +210,7 @@ async fn supervise_process(parts: Supervision) {
         exited_before_kill
     };
     let exit_code = spontaneous_status.and_then(|status| status.code());
+    let stderr_is_complete = timeout(REMAINING_STDERR_GRACE, &mut drain).await.is_ok();
     let stderr_tail = if failed || spontaneous_status.is_some() {
         let tail = stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES);
         stderr_capture.note_exit(exit_code);
@@ -235,7 +237,7 @@ async fn supervise_process(parts: Supervision) {
     if let Some(error) = terminal {
         let _ = incoming.try_send(Err(error));
     }
-    if timeout(Duration::from_secs(2), drain).await.is_err() {
+    if !stderr_is_complete && timeout(Duration::from_secs(2), drain).await.is_err() {
         stderr_capture.push_line(&t!(STDERR_CAPTURE_TIMED_OUT));
     }
     let exited_with_error = exit_code.is_some_and(|code| code != 0);
