@@ -94,12 +94,7 @@ pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInp
                     &crate::diagnostics::LogFields::new()
                         .session(input.logical_session_id.to_string()),
                 );
-                let actual = session.approval_policy().map(str::to_owned).or_else(|| {
-                    session
-                        .controls()
-                        .mode_option()
-                        .and_then(|option| option.current_value_str().map(str::to_owned))
-                });
+                let actual = session.mode_in_effect().map(str::to_owned);
                 if let Some(actual) = actual {
                     *input.shared.desired_mode.lock().await = Some(actual.clone());
                     input
