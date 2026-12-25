@@ -31,7 +31,9 @@ pub(super) fn already_reported_since_dispatch(state: &TuiState, actor: &str, rep
         )
         .any(|item| {
             matches!(item, TranscriptItem::Assistant { text, actor: row_actor }
-                if text == report && row_actor.as_deref() == Some(actor))
+                if row_actor.as_deref() == Some(actor)
+                    && !text.trim().is_empty()
+                    && report.trim_end().ends_with(text.trim()))
         })
 }
 

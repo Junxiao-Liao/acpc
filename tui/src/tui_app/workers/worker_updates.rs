@@ -12,8 +12,8 @@ use crate::tui_app::worker_transcript_rows::{
     mirror_worker_stream_row,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerTextKind, bounded_text, first_nonempty_line, worker_error_detail,
-    worker_failure_detail_from_report, worker_key,
+    WorkerKey, WorkerNode, WorkerTextKind, beginning_of_text, end_of_text, first_nonempty_line,
+    worker_error_detail, worker_failure_detail_from_report, worker_key,
 };
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
@@ -155,7 +155,7 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
     let Some(node) = state.streaming.workers.get_mut(&key) else {
         return;
     };
-    let text = bounded_text(&text);
+    let text = beginning_of_text(&text);
     let warning = update
         .get("severity")
         .and_then(Value::as_str)
@@ -239,20 +239,23 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         .entry(key)
         .or_insert_with(|| WorkerNode::new(parent, spawn_seq, worker_id));
     apply_worker_metadata(node, update);
-    let bounded = bounded_text(&text);
-    node.push_message(dispatched, &bounded);
+    let shown = if dispatched {
+        beginning_of_text(&text)
+    } else {
+        end_of_text(&text)
+    };
+    node.push_message(dispatched, shown.clone());
+    node.summary = first_nonempty_line(&text);
     if dispatched {
-        node.task = bounded.clone();
+        node.task = shown.clone();
         node.report.clear();
         node.error.clear();
         node.warning.clear();
-        node.summary = first_nonempty_line(&bounded);
     } else {
-        node.report = bounded.clone();
+        node.report = shown.clone();
         if terminal_stop_reason == Some("error") && node.error.is_empty() {
-            node.error = worker_failure_detail_from_report(&bounded, &node.name);
+            node.error = beginning_of_text(&worker_failure_detail_from_report(&text, &node.name));
         }
-        node.summary = first_nonempty_line(&bounded);
     }
     let actor = node.name.clone();
     let actor = if actor.is_empty() {
@@ -265,14 +268,14 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
             .streaming
             .transcript
             .push(TranscriptItem::System(format!(
-                "{}{bounded}",
+                "{}{shown}",
                 dispatch_prefix(&actor)
             )));
     } else {
         flush_worker_streaming(state, worker_id);
-        if !already_reported_since_dispatch(state, &actor, &bounded) {
+        if !already_reported_since_dispatch(state, &actor, &text) {
             state.streaming.transcript.push(TranscriptItem::Assistant {
-                text: bounded,
+                text: shown,
                 actor: Some(actor),
             });
         }
