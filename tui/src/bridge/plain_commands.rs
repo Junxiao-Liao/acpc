@@ -146,7 +146,7 @@ pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<Bridg
 
 fn bridge_status_line(status: &BridgeStatus) -> Cow<'static, str> {
     match status {
-        BridgeStatus::Unreachable(reason) => t!(bridge::HOST_UNREACHABLE, error = reason),
+        BridgeStatus::CannotConnect(reason) => t!(bridge::NOT_CONNECTED_YET, error = reason),
         _ => t!(bridge::PLAIN_STATUS, state = status.label()),
     }
 }

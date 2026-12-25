@@ -39,6 +39,12 @@ impl FakeBridgeHost {
     }
 
     pub async fn register_work(&self) -> anyhow::Result<BridgedWork> {
+        let mut work = self.receive_registration().await?;
+        work.confirm_registration().await?;
+        Ok(work)
+    }
+
+    pub async fn receive_registration(&self) -> anyhow::Result<BridgedWork> {
         let stream = self.accept_silently().await?;
         let mut authorization = String::new();
         let mut socket = tokio_tungstenite::accept_hdr_async(
@@ -56,19 +62,35 @@ impl FakeBridgeHost {
         .await?;
         let registration = next_message(&mut socket, Instant::now() + DEADLINE).await?;
         anyhow::ensure!(registration["type"] == "register", "{registration}");
-        let mut work = BridgedWork {
+        Ok(BridgedWork {
             socket,
             authorization,
             registration,
             received: Vec::new(),
-        };
-        work.send(json!({"type":"registered","work_id":Uuid::new_v4(),"resume_seq":0}))
-            .await?;
-        Ok(work)
+        })
     }
 }
 
 impl BridgedWork {
+    pub async fn confirm_registration(&mut self) -> anyhow::Result<()> {
+        self.send(json!({"type":"registered","work_id":Uuid::new_v4(),"resume_seq":0}))
+            .await
+    }
+
+    pub async fn wait_unregistered(mut self) -> anyhow::Result<()> {
+        let deadline = Instant::now() + DEADLINE;
+        loop {
+            match timeout_at(deadline, self.socket.next())
+                .await
+                .context("the bridge stayed connected")?
+            {
+                Some(Ok(Message::Close(_))) => return Ok(()),
+                Some(Ok(_)) => {}
+                Some(Err(_)) | None => bail!("the bridge was dropped without closing its work"),
+            }
+        }
+    }
+
     pub async fn send(&mut self, message: Value) -> anyhow::Result<()> {
         self.socket
             .send(Message::Text(message.to_string().into()))

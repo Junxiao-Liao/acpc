@@ -54,8 +54,8 @@ impl TuiState {
             return false;
         }
         match &status {
-            Some(BridgeStatus::Unreachable(reason)) => self.set_toast(
-                t!(bridge::HOST_UNREACHABLE, error = reason),
+            Some(BridgeStatus::CannotConnect(reason)) => self.set_toast(
+                t!(bridge::NOT_CONNECTED_YET, error = reason),
                 ToastKind::Error,
             ),
             Some(BridgeStatus::AuthFailed) => {
