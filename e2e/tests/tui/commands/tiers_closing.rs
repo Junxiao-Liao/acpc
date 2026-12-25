@@ -80,5 +80,6 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     );
     pty.write(CTRL_C)?;
     wait_screen(&pty, COMPOSER, 10).await?;
-    exit_success(pty, "failed tiers TUI").await
+    exit_success(pty, "failed tiers TUI").await?;
+    Ok(())
 }
