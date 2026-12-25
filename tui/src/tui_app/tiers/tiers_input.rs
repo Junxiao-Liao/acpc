@@ -181,7 +181,7 @@ fn step_effort(options: &[SessionConfigChoice], current: &str, delta: isize) -> 
     non_empty(step_cycle(&values, current, delta))
 }
 
-fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
+pub(crate) fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isize) {
     match row {
         TiersRow::Mode => {
             let modes = [TierMode::Solo, TierMode::TwoTier, TierMode::ThreeTier];

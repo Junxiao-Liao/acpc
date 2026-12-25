@@ -11,4 +11,5 @@ pub mod tiers_candidates;
 pub mod tiers_closing;
 pub mod tiers_harness_list;
 pub mod tiers_inline_controls;
+pub mod tiers_mouse_steps;
 pub mod tiers_remembered_models;

@@ -38,16 +38,13 @@ fn render_candidate(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
         return;
     };
     if several {
-        rows.push_text_field(
+        rows.push_candidate(
             TiersRow::Candidate(slot),
-            &nested_label(
-                &t!(
-                    tiers::INTELLIGENCE_VALUE,
-                    intelligence = candidate.intelligence
-                ),
-                1,
+            &t!(
+                tiers::INTELLIGENCE_VALUE,
+                intelligence = candidate.intelligence
             ),
-            &FieldValue::Set(candidate_summary(screen, slot)),
+            &candidate_summary(screen, slot),
         );
         if screen.draft.repeats_earlier_candidate(slot) {
             rows.push_warning(t!(tiers::REPEATED_CANDIDATE).as_ref());

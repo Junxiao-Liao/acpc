@@ -1,4 +1,5 @@
 use std::iter;
+use std::ops::Range;
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -12,8 +13,9 @@ use crate::tui_app::theme::{
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
 
-pub(super) const LABEL_WIDTH: usize = 20;
-const LABEL_COLUMN: usize = LABEL_WIDTH + 2;
+pub(super) const LABEL_WIDTH: usize = 22;
+const GUTTER_WIDTH: usize = 2;
+const LABEL_COLUMN: usize = GUTTER_WIDTH + LABEL_WIDTH;
 const VALUE_COLUMN: usize = LABEL_COLUMN + 1;
 
 pub(super) enum FieldValue {
@@ -33,7 +35,31 @@ impl FieldValue {
 
 pub(super) struct RowHit {
     pub line: usize,
+    pub columns: Option<Range<usize>>,
     pub target: HitTarget,
+}
+
+pub(super) struct ValuePart {
+    span: Span<'static>,
+    click_step: Option<isize>,
+}
+
+impl ValuePart {
+    pub(super) fn stepping(span: Span<'static>, delta: isize) -> Self {
+        Self {
+            span,
+            click_step: Some(delta),
+        }
+    }
+}
+
+impl From<Span<'static>> for ValuePart {
+    fn from(span: Span<'static>) -> Self {
+        Self {
+            span,
+            click_step: None,
+        }
+    }
 }
 
 pub(super) struct TiersRows<'a> {
@@ -84,50 +110,109 @@ impl<'a> TiersRows<'a> {
         }
     }
 
-    pub(super) fn push_field(
-        &mut self,
-        row: TiersRow,
-        label: &str,
-        value_spans: Vec<Span<'static>>,
-    ) {
-        let line = styled_field_row(
-            self.is_focused(row),
-            self.width,
-            label,
-            LABEL_WIDTH,
-            value_spans,
-            "",
-        );
-        self.push_row(row, line);
+    pub(super) fn push_field(&mut self, row: TiersRow, label: &str, value: Vec<ValuePart>) {
+        self.push_parts(row, label, LABEL_WIDTH, value);
     }
 
     pub(super) fn push_text_field(&mut self, row: TiersRow, label: &str, value: &FieldValue) {
+        let focused = self.is_focused(row) && self.screen.dropdown.is_none();
+        let arrows = focused && self.screen.focus_has_steps();
+        let mut lines = self.value_lines(value, focused, arrows).into_iter();
+        self.push_field(row, label, lines.next().unwrap_or_default());
+        self.push_wrapped(row, lines);
+    }
+
+    pub(super) fn push_candidate(&mut self, row: TiersRow, intelligence: &str, summary: &str) {
+        let focused = self.is_focused(row);
+        let mut lines = self
+            .value_lines(&FieldValue::Set(summary.to_owned()), false, false)
+            .into_iter();
+        let stepper = value_parts(intelligence, value_style(focused, false), focused, focused);
+        let padding = " ".repeat(LABEL_WIDTH.saturating_sub(intelligence.width() + 3));
+        let parts = iter::once(Span::raw(" ").into())
+            .chain(stepper)
+            .chain(iter::once(Span::raw(padding).into()))
+            .chain(lines.next().unwrap_or_default())
+            .collect();
+        self.push_parts(row, "", 0, parts);
+        self.push_wrapped(row, lines);
+    }
+
+    fn value_lines(&self, value: &FieldValue, focused: bool, arrows: bool) -> Vec<Vec<ValuePart>> {
         let (shown, is_set) = match value {
             FieldValue::Set(text) => (text, true),
             FieldValue::Fallback(text) => (text, false),
         };
-        let focused = self.is_focused(row) && self.screen.dropdown.is_none();
-        let mut parts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2)).into_iter();
-        let first = parts.next().unwrap_or_default();
-        self.push_field(row, label, vec![value_span(&first, focused, is_set)]);
-        for part in parts {
-            let line = styled_field_row(
-                false,
-                self.width,
-                "",
-                LABEL_WIDTH,
-                vec![value_span(&part, focused, is_set)],
-                "",
-            );
-            self.push_target(line, HitTarget::TiersRow(row));
+        let texts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2));
+        let last = texts.len().saturating_sub(1);
+        let style = value_style(focused, is_set);
+        texts
+            .iter()
+            .enumerate()
+            .map(|(index, text)| {
+                value_parts(text, style, arrows && index == 0, arrows && index == last)
+            })
+            .collect()
+    }
+
+    fn push_wrapped(&mut self, row: TiersRow, lines: impl Iterator<Item = Vec<ValuePart>>) {
+        for parts in lines {
+            self.push_line(row, false, "", LABEL_WIDTH, parts);
         }
+    }
+
+    fn push_parts(
+        &mut self,
+        row: TiersRow,
+        label: &str,
+        label_width: usize,
+        parts: Vec<ValuePart>,
+    ) {
+        let focused = self.is_focused(row);
+        if focused {
+            self.focused_line = self.lines.len();
+        }
+        self.push_line(row, focused, label, label_width, parts);
+    }
+
+    fn push_line(
+        &mut self,
+        row: TiersRow,
+        focused: bool,
+        label: &str,
+        label_width: usize,
+        parts: Vec<ValuePart>,
+    ) {
+        let line = self.lines.len();
+        let starts = parts
+            .iter()
+            .scan(GUTTER_WIDTH + label_width, |column, part| {
+                let start = *column;
+                *column += part.span.content.width();
+                Some(start..*column)
+            });
+        let steps: Vec<RowHit> = starts
+            .zip(&parts)
+            .filter_map(|(columns, part)| {
+                part.click_step.map(|delta| RowHit {
+                    line,
+                    columns: Some(columns),
+                    target: HitTarget::TiersStep(row, delta),
+                })
+            })
+            .collect();
+        let spans = parts.into_iter().map(|part| part.span).collect();
+        self.push_target(
+            styled_field_row(focused, self.width, label, label_width, spans, ""),
+            HitTarget::TiersRow(row),
+        );
+        self.hits.extend(steps);
     }
 
     pub(super) fn push_action(&mut self, row: TiersRow, label: &str, depth: usize) {
         let focused = self.is_focused(row);
         let button = button_span(label, focused, accent_color());
-        let line = styled_field_row(focused, self.width, "", 2 * depth - 1, vec![button], "");
-        self.push_row(row, line);
+        self.push_parts(row, "", 2 * depth - 1, vec![button.into()]);
     }
 
     pub(super) fn push_dropdown_option(
@@ -153,16 +238,10 @@ impl<'a> TiersRows<'a> {
         }
     }
 
-    fn push_row(&mut self, row: TiersRow, line: Line<'static>) {
-        if self.is_focused(row) {
-            self.focused_line = self.lines.len();
-        }
-        self.push_target(line, HitTarget::TiersRow(row));
-    }
-
     fn push_target(&mut self, line: Line<'static>, target: HitTarget) {
         self.hits.push(RowHit {
             line: self.lines.len(),
+            columns: None,
             target,
         });
         self.lines.push(line);
@@ -192,16 +271,30 @@ fn indented_line(span: Span<'static>) -> Line<'static> {
     ])
 }
 
-pub(super) fn value_span(text: &str, focused: bool, set: bool) -> Span<'static> {
-    let style = if focused {
+fn value_parts(text: &str, style: Style, left_arrow: bool, right_arrow: bool) -> Vec<ValuePart> {
+    let side = |shows_arrow: bool, arrow: &'static str, delta: isize| {
+        if shows_arrow {
+            ValuePart::stepping(Span::styled(arrow, style), delta)
+        } else {
+            Span::styled(" ", style).into()
+        }
+    };
+    vec![
+        side(left_arrow, "‹", -1),
+        Span::styled(text.to_owned(), style).into(),
+        side(right_arrow, "›", 1),
+    ]
+}
+
+fn value_style(focused: bool, is_set: bool) -> Style {
+    if focused {
         filled_style(accent_color())
-    } else if set {
+    } else if is_set {
         Style::default()
             .fg(text_color())
             .bg(surface_bg())
             .add_modifier(Modifier::BOLD)
     } else {
         text_muted_style().bg(surface_bg())
-    };
-    Span::styled(format!(" {text} "), style)
+    }
 }

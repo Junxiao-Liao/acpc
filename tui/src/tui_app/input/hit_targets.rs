@@ -42,6 +42,7 @@ pub(crate) enum HitTarget {
     FormSaveButton,
     FormCancelButton,
     TiersRow(crate::tui_app::tiers_state::TiersRow),
+    TiersStep(crate::tui_app::tiers_state::TiersRow, isize),
     TiersDropdownOption(usize),
     PickerSearchInput,
     PickerRow(usize),

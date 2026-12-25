@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::tiers_assignments_render::render_assignments_section;
 use super::tiers_defaults_render::render_defaults_section;
-use super::tiers_rows::{RowHit, TiersRows, value_span};
+use super::tiers_rows::{FieldValue, RowHit, TiersRows, ValuePart};
 use crate::strings::tiers;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
@@ -138,10 +138,21 @@ fn render_scrolled_rows(
         .focused_line
         .saturating_sub(viewport / 2)
         .min(rows.lines.len().saturating_sub(viewport));
-    for RowHit { line, target } in rows.hits {
+    for RowHit {
+        line,
+        columns,
+        target,
+    } in rows.hits
+    {
         if line >= scroll && line < scroll + viewport {
-            let y = content.y + (line - scroll) as u16;
-            hit_map.push_target(Rect::new(content.x, y, content.width, 1), target);
+            let columns = columns.unwrap_or(0..content.width as usize);
+            let row = Rect::new(
+                content.x + columns.start as u16,
+                content.y + (line - scroll) as u16,
+                columns.len() as u16,
+                1,
+            );
+            hit_map.push_target(row.intersection(content), target);
         }
     }
     let visible: Vec<Line<'static>> = rows.lines.into_iter().skip(scroll).take(viewport).collect();
@@ -164,42 +175,57 @@ fn render_status_line(frame: &mut Frame<'_>, body: Rect, screen: &TiersScreen) {
     );
 }
 
-fn stepped_value_spans<T: Copy + PartialEq, L: AsRef<str>>(
+fn choice_parts<T: Copy + PartialEq, L: AsRef<str>>(
     options: &[(T, L)],
     current: T,
     focused: bool,
     width: usize,
-) -> Vec<Span<'static>> {
-    let mut spans = Vec::new();
-    for (index, (value, label)) in options.iter().enumerate() {
-        if index > 0 {
-            spans.push(Span::styled("  ", Style::default().bg(surface_bg())));
-        }
-        let active = current == *value;
-        let label = label.as_ref();
-        let shown = if width < 92 {
-            label.split('(').next().unwrap_or(label).trim()
-        } else {
-            label
-        };
-        let text = if active {
-            format!("‹{shown}›")
-        } else {
-            format!(" {shown} ")
-        };
-        let style = if active && focused {
-            filled_style(accent_color())
-        } else if active {
-            Style::default()
-                .fg(accent_color())
-                .bg(surface_bg())
-                .add_modifier(Modifier::BOLD)
-        } else {
-            text_muted_style().bg(surface_bg())
-        };
-        spans.push(Span::styled(text, style));
-    }
-    spans
+) -> Vec<ValuePart> {
+    let chosen = options
+        .iter()
+        .position(|(value, _)| *value == current)
+        .unwrap_or_default();
+    options
+        .iter()
+        .enumerate()
+        .flat_map(|(index, (_, label))| {
+            let gap = if index > 0 { "  " } else { "" };
+            [
+                Span::raw(gap).into(),
+                choice_part(
+                    label.as_ref(),
+                    index as isize - chosen as isize,
+                    focused,
+                    width,
+                ),
+            ]
+        })
+        .collect()
+}
+
+fn choice_part(label: &str, distance: isize, focused: bool, width: usize) -> ValuePart {
+    let shown = if width < 92 {
+        label.split('(').next().unwrap_or(label).trim()
+    } else {
+        label
+    };
+    let chosen = distance == 0;
+    let text = if chosen {
+        format!("‹{shown}›")
+    } else {
+        format!(" {shown} ")
+    };
+    let style = if chosen && focused {
+        filled_style(accent_color())
+    } else if chosen {
+        Style::default()
+            .fg(accent_color())
+            .bg(surface_bg())
+            .add_modifier(Modifier::BOLD)
+    } else {
+        text_muted_style().bg(surface_bg())
+    };
+    ValuePart::stepping(Span::styled(text, style), distance)
 }
 
 fn render_topology_section(rows: &mut TiersRows<'_>) {
@@ -216,13 +242,13 @@ fn render_mode_row(rows: &mut TiersRows<'_>) {
         (TierMode::TwoTier, t!(tiers::MODE_TWO_TIER)),
         (TierMode::ThreeTier, t!(tiers::MODE_THREE_TIER)),
     ];
-    let value_spans = stepped_value_spans(
+    let value = choice_parts(
         &modes,
         rows.screen.draft.tier_mode,
         rows.is_focused(TiersRow::Mode),
         rows.width,
     );
-    rows.push_field(TiersRow::Mode, t!(tiers::FIELD_MODE).as_ref(), value_spans);
+    rows.push_field(TiersRow::Mode, t!(tiers::FIELD_MODE).as_ref(), value);
 }
 
 fn render_delegation_row(rows: &mut TiersRows<'_>) {
@@ -232,23 +258,19 @@ fn render_delegation_row(rows: &mut TiersRows<'_>) {
         (DelegationPolicy::Flexible, t!(tiers::POLICY_FLEXIBLE)),
         (DelegationPolicy::Coordinator, t!(tiers::POLICY_COORDINATOR)),
     ];
-    let value_spans = stepped_value_spans(&policies, policy, focused, rows.width);
+    let value = choice_parts(&policies, policy, focused, rows.width);
     rows.push_field(
         TiersRow::Delegation,
         t!(tiers::FIELD_DELEGATION).as_ref(),
-        value_spans,
+        value,
     );
 }
 
 fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
-    let focused = rows.is_focused(TiersRow::DelegationTimeout);
-    let display = t!(
-        tiers::TIMEOUT_VALUE,
-        seconds = rows.screen.draft.delegation_timeout_secs
-    );
-    rows.push_field(
+    let seconds = rows.screen.draft.delegation_timeout_secs;
+    rows.push_text_field(
         TiersRow::DelegationTimeout,
         t!(tiers::FIELD_TIMEOUT).as_ref(),
-        vec![value_span(display.as_ref(), focused, true)],
+        &FieldValue::Set(t!(tiers::TIMEOUT_VALUE, seconds = seconds).into_owned()),
     );
 }

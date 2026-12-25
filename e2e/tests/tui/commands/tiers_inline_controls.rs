@@ -81,7 +81,7 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
     let effort_row =
         acpc_e2e::tui_support::focused_row_text(&screen, "Effort").expect("focused effort row");
     assert!(
-        effort_row.contains(" low") && !effort_row.contains("needs explicit model"),
+        effort_row.contains("‹low›") && !effort_row.contains("needs explicit model"),
         "effort did not step without an explicit model: {effort_row:?}\n{screen}"
     );
 
