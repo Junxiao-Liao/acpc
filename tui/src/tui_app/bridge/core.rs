@@ -140,7 +140,7 @@ pub(crate) async fn open_bridge(
         cwd: local_cwd.display().to_string(),
         controls: active.live.controls().await,
     };
-    start_bridge(registration, store.clone()).await
+    start_bridge(registration, store.clone())
 }
 
 pub(crate) async fn handle_idle_command(

@@ -219,7 +219,7 @@ pub(crate) fn stdio_server_config(version: Version, control: &SubagentControl) -
     let mut config = json!({
         "name":"acpc-subagents",
         "command":executable.to_string_lossy(),
-        "args":["_mcp"],
+        "args":[crate::worker_process::STDIO_RELAY_ARGUMENT],
         "env":env
     });
     if version == Version::V2

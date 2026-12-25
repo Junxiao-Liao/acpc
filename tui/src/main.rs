@@ -7,7 +7,6 @@ mod plain;
 mod strings;
 mod tui_app;
 mod update;
-mod worker_cli;
 
 use acpc_core::tier_preferences::remembered_candidate;
 use acpc_protocol::orchestration::Tier;
@@ -51,13 +50,8 @@ use crate::strings::cli as cli_strings;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
-    if raw_args.first().is_some_and(|arg| arg == "_mcp") {
-        return worker_cli::run_mcp().await;
-    }
-    if raw_args.first().is_some_and(|arg| arg == "_worker") {
-        let action = raw_args.get(1).map_or("", String::as_str);
-        let args = raw_args.get(2..).unwrap_or(&[]);
-        return worker_cli::run_worker(action, args).await;
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+        return outcome;
     }
     let args = Arguments::parse();
     let bridge_token = args

@@ -9,10 +9,13 @@ use acpc_core::{
 };
 use acpc_protocol::events::Event;
 use rust_i18n::t;
-use serde_json::Value;
+use serde_json::{Value, json};
+use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::approvals::{TurnInput, run_queued_turn, submit_interactive};
+use super::approvals::{
+    RequestsAfterTurn, TurnChannels, TurnInput, run_queued_turn, submit_interactive,
+};
 use super::commands::{
     handle_login_command, handle_tier_effort_command, handle_tier_model_command, split_tier_prefix,
 };
@@ -122,9 +125,15 @@ impl<'a> InteractiveSession<'a> {
 
     async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
         match self.drive_turn(turn).await {
-            Ok(command) => {
-                if command.is_some() {
-                    self.deferred_switch = command;
+            Ok(requests) => {
+                if requests.switch.is_some() {
+                    self.deferred_switch = requests.switch;
+                }
+                if let Some(mode) = requests.mode {
+                    self.apply_requested_mode(&mode).await;
+                }
+                for (tier, candidate) in requests.candidates {
+                    self.context.adopt_candidate(tier, candidate);
                 }
                 Ok(())
             }
@@ -135,22 +144,49 @@ impl<'a> InteractiveSession<'a> {
         }
     }
 
-    async fn drive_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<Option<String>> {
-        let input_locked = self.deferred_switch.is_some();
+    async fn apply_requested_mode(&mut self, requested: &str) {
+        if let Err(error) = self.session.set_mode(requested).await {
+            write_stderr_line(t!(
+                cli::PLAIN_MODE_NOT_CHANGED,
+                mode = requested,
+                error = error
+            ));
+        }
+        let Some(mode) = self.session.mode_in_effect() else {
+            return;
+        };
+        self.broker
+            .set_policy(self.session.controls().classify_mode(mode))
+            .await;
+        let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
+        let _ = self
+            .store
+            .append(self.logical_session_id, Event::AgentUpdate { update })
+            .await;
+    }
+
+    async fn drive_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<RequestsAfterTurn> {
+        let controls = watch::Sender::new(self.session.controls().clone());
+        let channels = TurnChannels {
+            lines: &mut self.lines,
+            input_locked: self.deferred_switch.is_some(),
+            bridge: &mut self.bridge,
+            context: &*self.context,
+        };
         let input = TurnInput {
             store: self.store,
             logical_session_id: self.logical_session_id,
             queue: &self.queue,
             broker: &self.broker,
+            controls: &controls,
         };
         let Some(active) = self.context.orchestration.as_ref() else {
             let mut text = TerminalText::default();
             return Box::pin(run_queued_turn(
                 self.session,
                 turn,
-                &mut self.lines,
+                channels,
                 input,
-                input_locked,
                 |update| display_text(&text.push(&update)),
             ))
             .await;
@@ -178,7 +214,7 @@ impl<'a> InteractiveSession<'a> {
             workers: &self.context.workers,
             detail_full: &self.context.detail_full,
         };
-        Box::pin(orchestrated.run(&mut self.lines, input_locked)).await
+        Box::pin(orchestrated.run(channels)).await
     }
 
     async fn next_idle_input(&mut self) -> anyhow::Result<IdleInput> {

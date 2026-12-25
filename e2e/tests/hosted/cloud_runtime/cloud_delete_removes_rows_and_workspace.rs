@@ -19,16 +19,16 @@ const PROJECT_TABLES: [(&str, &str); 3] = [
     ("project_files", "project_id"),
 ];
 
-fn make_workspace_private(path: &std::path::Path) {
+fn set_mode(path: &std::path::Path, mode: u32) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-            .expect("workspace root permissions");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+            .expect("workspace permissions");
     }
     #[cfg(not(unix))]
     {
-        let _ = path;
+        let _ = (path, mode);
     }
 }
 
@@ -39,7 +39,7 @@ async fn boot_workspace_cloud()
     let runtime = write_runtime_fixture(&runtime_dir, false, false)?;
     let workspace_root = directory.path().join("workspaces");
     std::fs::create_dir_all(&workspace_root)?;
-    make_workspace_private(&workspace_root);
+    set_mode(&workspace_root, 0o700);
     let workspace_root = workspace_root.canonicalize()?;
     let mut config: Value = serde_json::from_slice(&std::fs::read(&runtime)?)?;
     config["workspace_root"] = json!(workspace_root.display().to_string());
@@ -155,8 +155,10 @@ async fn seed_probe_rows(
             "native_session_id, updated_at_ms) VALUES ('{owner}', '{chat}', 'probe-harness', ",
             "'probe-model', 'probe-native', 1);",
             "INSERT INTO chat_context_summaries (owner, chat_id, covered_seq, harness, model, ",
-            "revision_hash, summary_version, summary, updated_at_ms) VALUES ('{owner}', '{chat}', ",
-            "1, 'probe-harness', 'probe-model', 'probe-revision', 1, 'probe summary', 1);",
+            "revision_hash, content_revision_hash, budget_profile_hash, budget_context_tokens, ",
+            "budget_reserve_tokens, summary_version, summary, updated_at_ms) VALUES ('{owner}', ",
+            "'{chat}', 1, 'probe-harness', 'probe-model', 'probe-revision', 'probe-content', ",
+            "'probe-budget', 1, 1, 1, 'probe summary', 1);",
             "INSERT INTO chat_prompt_attempts (owner, chat_id, request_id, payload_hash, ",
             "status, turn_id, text, head, error, created_at_ms, updated_at_ms) VALUES ",
             "('{owner}', '{chat}', 'probe-attempt', 'probe-payload', 'completed', 'probe-turn', ",
@@ -228,9 +230,11 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
     let chat_id = id_text(&chat)?;
     let mount = workspace_root.join(&chat_id);
     std::fs::create_dir_all(&mount)?;
+    set_mode(&mount, 0o700);
     std::fs::write(mount.join("sentinel.txt"), "delete me")?;
     let lock = workspace_root.join(format!("{chat_id}.lock"));
     std::fs::write(&lock, "workspace lease")?;
+    set_mode(&lock, 0o600);
     assert!(mount.exists() && lock.exists());
     let database = directory.path().join("cloud.sqlite3");
     seed_probe_rows(&database, EMAIL, &chat_id, &project_id).await?;

@@ -23,7 +23,9 @@ use super::remote_bridge::{BridgeCommand, BridgeRegistration, BridgeStatus, erro
 use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 
-pub(super) type BridgeStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type BridgeStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
 type BridgeSink<'a> = SplitSink<&'a mut BridgeStream, Message>;
 
 pub(super) struct BridgeConnection {
@@ -37,8 +39,14 @@ pub(super) struct BridgeConnection {
 }
 
 enum ConnectionEnd {
-    Stopped,
+    Cancelled,
+    ClosedByHost,
     Lost,
+}
+
+enum ConnectFailure {
+    Refused,
+    Unreachable(String),
 }
 
 enum ConnectionInput {
@@ -50,46 +58,57 @@ enum ConnectionInput {
 }
 
 impl BridgeConnection {
-    pub(super) async fn run(mut self, mut stream: BridgeStream) {
-        loop {
-            let end = self.serve(&mut stream).await;
-            let _ = self.status.send(BridgeStatus::Reconnecting);
-            if self.cancel.is_cancelled() || matches!(end, ConnectionEnd::Stopped) {
-                return;
+    pub(super) async fn run(mut self) {
+        let mut delay = Duration::ZERO;
+        while let Some(mut stream) = self.connect(delay).await {
+            self.status.send_replace(BridgeStatus::Connected);
+            match self.serve(&mut stream).await {
+                ConnectionEnd::Cancelled => return,
+                ConnectionEnd::ClosedByHost => {
+                    self.status.send_replace(BridgeStatus::Closed);
+                    return;
+                }
+                ConnectionEnd::Lost => {
+                    self.status.send_replace(BridgeStatus::Reconnecting);
+                    delay = reconnect_delay(0);
+                }
             }
-            let Some(fresh) = self.reconnect().await else {
-                return;
-            };
-            stream = fresh;
-            let _ = self.status.send(BridgeStatus::Connected);
         }
     }
 
-    async fn reconnect(&self) -> Option<BridgeStream> {
-        let mut retry_attempt = 0_u32;
+    async fn connect(&self, first_delay: Duration) -> Option<BridgeStream> {
+        let mut delay = first_delay;
+        let mut failed_attempts = 0_u32;
         loop {
-            tokio::select! {
-                _ = self.cancel.cancelled() => return None,
-                _ = tokio::time::sleep(reconnect_delay(retry_attempt)) => {}
-            }
-            let request = connect_request(&self.registration).ok()?;
-            match Box::pin(connect_async(request)).await {
-                Ok((mut fresh, _)) => {
-                    if register_stream(&mut fresh, &self.registration)
-                        .await
-                        .is_ok()
-                    {
-                        return Some(fresh);
+            let attempt = async {
+                tokio::time::sleep(delay).await;
+                open_stream(&self.registration).await
+            };
+            match self.cancel.run_until_cancelled(attempt).await? {
+                Ok(mut stream) => {
+                    if register_stream(&mut stream, &self.registration).await {
+                        return Some(stream);
                     }
                 }
-                Err(error) if is_auth_failure(&error) => {
-                    let _ = self.status.send(BridgeStatus::AuthFailed);
+                Err(ConnectFailure::Refused) => {
+                    self.status.send_replace(BridgeStatus::AuthFailed);
                     return None;
                 }
-                Err(_) => {}
+                Err(ConnectFailure::Unreachable(reason)) => self.report_first_failure(reason),
             }
-            retry_attempt = retry_attempt.saturating_add(1);
+            failed_attempts = failed_attempts.saturating_add(1);
+            delay = reconnect_delay(failed_attempts);
         }
+    }
+
+    fn report_first_failure(&self, reason: String) {
+        self.status.send_if_modified(|status| {
+            let first = *status == BridgeStatus::Connecting;
+            if first {
+                *status = BridgeStatus::Unreachable(reason);
+            }
+            first
+        });
     }
 
     async fn serve(&mut self, stream: &mut BridgeStream) -> ConnectionEnd {
@@ -165,7 +184,7 @@ impl BridgeConnection {
         match frame {
             Some(Ok(Message::Text(text))) => {
                 match serde_json::from_str::<BridgeServerMessage>(&text) {
-                    Ok(message) => self.receive_message(sink, subscription, message).await,
+                    Ok(message) => self.receive_message(subscription, message).await,
                     Err(_) => ControlFlow::Continue(()),
                 }
             }
@@ -177,12 +196,11 @@ impl BridgeConnection {
 
     async fn receive_message(
         &self,
-        sink: &mut BridgeSink<'_>,
         subscription: &mut Option<EventSubscription>,
         message: BridgeServerMessage,
     ) -> ControlFlow<ConnectionEnd> {
         match message {
-            BridgeServerMessage::Close => ControlFlow::Break(ConnectionEnd::Stopped),
+            BridgeServerMessage::Close => ControlFlow::Break(ConnectionEnd::ClosedByHost),
             BridgeServerMessage::Registered { resume_seq, .. } => {
                 let session_id = self.registration.logical_session_id;
                 match self.store.subscribe(session_id, resume_seq).await {
@@ -190,7 +208,7 @@ impl BridgeConnection {
                         *subscription = Some(fresh);
                         ControlFlow::Continue(())
                     }
-                    Err(_) => close_connection(sink).await,
+                    Err(_) => ControlFlow::Break(ConnectionEnd::Lost),
                 }
             }
             message => match parse_bridge_request(message) {
@@ -217,21 +235,33 @@ impl BridgeConnection {
                 });
                 ControlFlow::Continue(())
             }
-            Err(mpsc::error::TrySendError::Closed(_)) => ControlFlow::Break(ConnectionEnd::Stopped),
+            Err(mpsc::error::TrySendError::Closed(_)) => {
+                ControlFlow::Break(ConnectionEnd::Cancelled)
+            }
         }
     }
 }
 
-pub(super) async fn connect_registered(
-    registration: &BridgeRegistration,
-) -> anyhow::Result<BridgeStream> {
-    let request = connect_request(registration)?;
-    let (mut stream, _) = Box::pin(connect_async(request)).await?;
-    register_stream(&mut stream, registration).await?;
-    Ok(stream)
+async fn open_stream(registration: &BridgeRegistration) -> Result<BridgeStream, ConnectFailure> {
+    let request = connect_request(registration)
+        .map_err(|error| ConnectFailure::Unreachable(error.to_string()))?;
+    match tokio::time::timeout(CONNECT_TIMEOUT, Box::pin(connect_async(request))).await {
+        Ok(Ok((stream, _))) => Ok(stream),
+        Ok(Err(error)) if is_auth_failure(&error) => Err(ConnectFailure::Refused),
+        Ok(Err(error)) => Err(ConnectFailure::Unreachable(error.to_string())),
+        Err(_) => Err(ConnectFailure::Unreachable(
+            t!(
+                bridge::CONNECT_TIMED_OUT,
+                seconds = CONNECT_TIMEOUT.as_secs()
+            )
+            .into_owned(),
+        )),
+    }
 }
 
-fn connect_request(registration: &BridgeRegistration) -> anyhow::Result<impl IntoClientRequest> {
+pub(super) fn connect_request(
+    registration: &BridgeRegistration,
+) -> anyhow::Result<impl IntoClientRequest> {
     let origin = validate_origin(&registration.host_origin)?;
     let ws_url = if let Some(rest) = origin.strip_prefix("https://") {
         format!("wss://{rest}/api/remote-works/connect")
@@ -260,10 +290,7 @@ fn is_auth_failure(error: &WebSocketError) -> bool {
     }
 }
 
-async fn register_stream(
-    stream: &mut BridgeStream,
-    registration: &BridgeRegistration,
-) -> anyhow::Result<()> {
+async fn register_stream(stream: &mut BridgeStream, registration: &BridgeRegistration) -> bool {
     let register = BridgeClientMessage::Register {
         id: registration.logical_session_id,
         title: registration.title.clone(),
@@ -276,10 +303,8 @@ async fn register_stream(
             "file_search".to_owned(),
         ],
     };
-    stream
-        .send(Message::Text(serde_json::to_string(&register)?.into()))
-        .await?;
-    Ok(())
+    let (mut sink, _) = stream.split();
+    send_packet(&mut sink, &register).await.is_continue()
 }
 
 fn apply_registration_event(registration: &mut BridgeRegistration, event: &SessionEvent) {
@@ -325,7 +350,7 @@ async fn next_event_batch(
 
 async fn close_connection(sink: &mut BridgeSink<'_>) -> ControlFlow<ConnectionEnd> {
     let _ = send_bounded(sink, Message::Close(None)).await;
-    ControlFlow::Break(ConnectionEnd::Stopped)
+    ControlFlow::Break(ConnectionEnd::Cancelled)
 }
 
 async fn send_packet(

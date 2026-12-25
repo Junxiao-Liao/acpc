@@ -1,20 +1,18 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use acpc_core::Session;
 use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationSession, OrchestrationUpdate, TurnRequest,
 };
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
-use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
-use uuid::Uuid;
 
-use super::approvals::{TurnInput, drive_queued_turn};
+use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
 use super::orchestration_output::{
     PlainWorkerTracker, is_lead_update, stream_text, worker_text_line,
 };
 use super::terminal::display_text;
 use crate::cli::terminal_output::{write_stderr_line, write_stderr_text};
-use crate::terminal_input::TerminalInput;
 use crate::terminal_text::TerminalText;
 
 pub(super) struct OrchestratedTurn<'a> {
@@ -28,11 +26,7 @@ pub(super) struct OrchestratedTurn<'a> {
 }
 
 impl OrchestratedTurn<'_> {
-    pub(super) async fn run(
-        self,
-        lines: &mut TerminalInput,
-        input_locked: bool,
-    ) -> anyhow::Result<Option<String>> {
+    pub(super) async fn run(self, channels: TurnChannels<'_>) -> anyhow::Result<RequestsAfterTurn> {
         let Self {
             session,
             orch_session,
@@ -44,8 +38,7 @@ impl OrchestratedTurn<'_> {
         } = self;
         let root_scope = input.logical_session_id.to_string();
         let mut display = TurnDisplay {
-            store: input.store,
-            logical_session_id: input.logical_session_id,
+            input,
             root_scope: &root_scope,
             workers,
             detail_full,
@@ -68,7 +61,7 @@ impl OrchestratedTurn<'_> {
             turn_failed = result.is_err();
             finish_turn(input.queue, turn, result).await
         };
-        let result = Box::pin(drive_queued_turn(prompt, turn, lines, input, input_locked)).await;
+        let result = Box::pin(drive_queued_turn(prompt, turn, channels, input)).await;
         if turn_failed {
             let old = std::mem::take(orch_session);
             old.shutdown().await;
@@ -95,8 +88,7 @@ async fn finish_turn(
 }
 
 struct TurnDisplay<'a> {
-    store: &'a LocalEventStore,
-    logical_session_id: Uuid,
+    input: TurnInput<'a>,
     root_scope: &'a str,
     workers: &'a PlainWorkerTracker,
     detail_full: &'a AtomicBool,
@@ -105,9 +97,10 @@ struct TurnDisplay<'a> {
 
 impl TurnDisplay<'_> {
     async fn record_and_show(&mut self, event: OrchestrationUpdate) -> anyhow::Result<()> {
-        self.store
+        self.input
+            .store
             .append(
-                self.logical_session_id,
+                self.input.logical_session_id,
                 Event::OrchestrationUpdate {
                     session_id: event.session_id.clone(),
                     update: event.update.clone(),
@@ -118,6 +111,7 @@ impl TurnDisplay<'_> {
             write_stderr_line(card);
         }
         if is_lead_update(&event, self.root_scope) {
+            self.input.note_controls(&event.update);
             display_text(&self.text.push(&event.update))?;
         } else if self.detail_full.load(Ordering::Relaxed)
             && let Some(chunk) = stream_text(&event.update)

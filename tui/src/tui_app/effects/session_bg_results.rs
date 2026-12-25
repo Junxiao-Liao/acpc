@@ -108,7 +108,6 @@ async fn adopt_launched_session(
     }
     if let Some(old_bridge) = ctx.bridge.take() {
         old_bridge.cancel.cancel();
-        ctx.state.notifications.bridge_active = false;
     }
     if let Some(old) = ctx.active.take() {
         old.shutdown().await;
@@ -161,10 +160,7 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
     ))
     .await;
     match opened {
-        Ok(opened) => {
-            ctx.state.notifications.bridge_active = true;
-            *ctx.bridge = Some(opened);
-        }
+        Ok(opened) => *ctx.bridge = Some(opened),
         Err(error) => ctx.state.set_toast(
             t!(bridge::ATTACH_FAILED, error = error).into_owned(),
             ToastKind::Error,

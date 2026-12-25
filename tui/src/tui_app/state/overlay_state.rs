@@ -110,7 +110,6 @@ pub(crate) struct BridgeOverlay {
     pub token: TextInput,
     pub focused: usize,
     pub enabled: bool,
-    pub connected: bool,
     pub has_saved_token: bool,
     pub error: String,
 }

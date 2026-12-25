@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{LocalEventStore, LocalSettings};
 use tokio::sync::mpsc;
 
 use rust_i18n::t;
 
 use crate::remote_bridge::LiveBridge;
+use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::connect_actions::spawn_connect_current;
@@ -18,10 +19,10 @@ pub(crate) async fn open_bridge_overlay(
     bridge_config: &Option<(String, String)>,
     state: &mut TuiState,
 ) {
-    let settings = store
-        .load_settings()
-        .await
-        .unwrap_or_else(|_| Default::default());
+    let (settings, error) = match load_bridge_settings(store).await {
+        Ok(settings) => (settings, String::new()),
+        Err(message) => (LocalSettings::default(), message),
+    };
     let has_saved_token =
         store.load_bridge_token().await.ok().flatten().is_some() || bridge_config.is_some();
     let active_origin = bridge_config
@@ -33,9 +34,8 @@ pub(crate) async fn open_bridge_overlay(
         token: Default::default(),
         focused: 0,
         enabled: settings.bridge_enabled,
-        connected: state.notifications.bridge_active,
         has_saved_token,
-        error: String::new(),
+        error,
     };
     if let Some(origin) = active_origin {
         overlay.origin.set_value(origin);
@@ -63,6 +63,13 @@ pub(crate) async fn enable_bridge(
     token: Option<String>,
     ctx: EnableBridgeContext<'_>,
 ) {
+    let origin = match validate_origin(&origin) {
+        Ok(origin) => origin,
+        Err(error) => {
+            ctx.state.set_toast(error.to_string(), ToastKind::Error);
+            return;
+        }
+    };
     let Some(token) = resolve_bridge_token(token, ctx.bridge_config.as_ref(), ctx.store).await
     else {
         ctx.state
@@ -99,16 +106,12 @@ async fn save_enabled_bridge(
     origin: &str,
     token: &str,
 ) -> Result<(), String> {
-    let mut settings = store
-        .load_settings()
-        .await
-        .unwrap_or_else(|_| Default::default());
-    settings.bridge_origin = Some(origin.to_owned());
-    settings.bridge_enabled = true;
-    store
-        .save_settings(&settings)
-        .await
-        .map_err(|error| t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned())?;
+    let origin = origin.to_owned();
+    change_bridge_settings(store, |settings| {
+        settings.bridge_origin = Some(origin);
+        settings.bridge_enabled = true;
+    })
+    .await?;
     store
         .save_bridge_token(token)
         .await
@@ -133,12 +136,11 @@ async fn reopen_bridge(
         token,
     )
     .await;
-    ctx.state.notifications.bridge_active = opened.is_ok();
     match opened {
         Ok(opened) => {
             *ctx.bridge = Some(opened);
             ctx.state
-                .set_toast(t!(bridge::CONNECTED_TOAST).into_owned(), ToastKind::Success);
+                .set_toast(t!(bridge::CONNECTING_TOAST).into_owned(), ToastKind::Info);
         }
         Err(error) => ctx.state.set_toast(
             t!(bridge::CONNECT_FAILED, error = error).into_owned(),
@@ -155,7 +157,6 @@ fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
         state,
         ..
     } = ctx;
-    state.notifications.bridge_active = false;
     if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
         state.set_toast(
             t!(bridge::ENABLED_CONNECTING).into_owned(),
@@ -172,23 +173,12 @@ pub(crate) async fn disable_bridge(
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
 ) {
-    let mut settings = store
-        .load_settings()
-        .await
-        .unwrap_or_else(|_| Default::default());
-    settings.bridge_enabled = false;
-    if let Err(error) = store.save_settings(&settings).await {
-        state.set_toast(
-            t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        );
+    detach_bridge(bridge_config, bridge);
+    let saved = change_bridge_settings(store, |settings| settings.bridge_enabled = false).await;
+    match saved {
+        Ok(()) => state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info),
+        Err(message) => state.set_toast(message, ToastKind::Error),
     }
-    *bridge_config = None;
-    if let Some(old) = bridge.take() {
-        old.cancel.cancel();
-    }
-    state.notifications.bridge_active = false;
-    state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info);
 }
 
 pub(crate) async fn clear_bridge(
@@ -197,21 +187,50 @@ pub(crate) async fn clear_bridge(
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
 ) {
-    let mut settings = store
-        .load_settings()
+    detach_bridge(bridge_config, bridge);
+    let token_deleted = store
+        .clear_bridge_token()
         .await
-        .unwrap_or_else(|_| Default::default());
-    settings.bridge_enabled = false;
-    settings.bridge_origin = None;
-    let _ = store.save_settings(&settings).await;
-    let _ = store.clear_bridge_token().await;
+        .map_err(|error| t!(bridge::TOKEN_DELETE_FAILED, error = error).into_owned());
+    let settings_saved = change_bridge_settings(store, |settings| {
+        settings.bridge_enabled = false;
+        settings.bridge_origin = None;
+    })
+    .await;
+    match token_deleted.and(settings_saved) {
+        Ok(()) => state.set_toast(
+            t!(bridge::CREDENTIALS_CLEARED).into_owned(),
+            ToastKind::Info,
+        ),
+        Err(message) => state.set_toast(message, ToastKind::Error),
+    }
+}
+
+fn detach_bridge(bridge_config: &mut Option<(String, String)>, bridge: &mut Option<LiveBridge>) {
     *bridge_config = None;
     if let Some(old) = bridge.take() {
         old.cancel.cancel();
     }
-    state.notifications.bridge_active = false;
-    state.set_toast(
-        t!(bridge::CREDENTIALS_CLEARED).into_owned(),
-        ToastKind::Info,
-    );
+}
+
+async fn load_bridge_settings(store: &LocalEventStore) -> Result<LocalSettings, String> {
+    store
+        .load_settings()
+        .await
+        .map_err(|error| t!(bridge::SETTINGS_LOAD_FAILED, error = error).into_owned())
+}
+
+async fn change_bridge_settings(
+    store: &LocalEventStore,
+    change: impl FnOnce(&mut LocalSettings) + Send + 'static,
+) -> Result<(), String> {
+    load_bridge_settings(store).await?;
+    store
+        .update_settings(|settings| {
+            change(settings);
+            Ok(())
+        })
+        .await
+        .map(|_| ())
+        .map_err(|error| t!(bridge::SETTINGS_SAVE_FAILED, error = error).into_owned())
 }

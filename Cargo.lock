@@ -47,6 +47,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "clap",
  "dirs",
  "futures-util",
  "hex",

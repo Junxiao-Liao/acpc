@@ -81,28 +81,22 @@ pub(crate) async fn preview(
     let initial = latest_preview(&catalog, &owner, chat).await?;
     let stream = stream::unfold(
         (access, receiver, Some(initial)),
-        |(access, mut receiver, initial)| async move {
+        |(mut access, mut receiver, initial)| async move {
             if let Some(preview) = initial {
                 return Some((
                     Ok::<SseEvent, Infallible>(sse_event(preview)),
                     (access, receiver, None),
                 ));
             }
-            loop {
-                tokio::select! {
-                    changed = receiver.changed() => {
-                        if changed.is_err() || !access.valid().await {
-                            return None;
-                        }
-                        let preview = receiver.borrow().clone();
-                        return Some((Ok(sse_event(preview)), (access, receiver, None)));
+            tokio::select! {
+                changed = receiver.changed() => {
+                    if changed.is_err() || !access.valid().await {
+                        return None;
                     }
-                    _ = tokio::time::sleep(Duration::from_secs(5)) => {
-                        if !access.valid().await {
-                            return None;
-                        }
-                    }
+                    let preview = receiver.borrow().clone();
+                    Some((Ok(sse_event(preview)), (access, receiver, None)))
                 }
+                () = access.ended() => None,
             }
         },
     );

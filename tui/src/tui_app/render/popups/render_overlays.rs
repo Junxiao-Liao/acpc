@@ -81,7 +81,15 @@ pub(crate) fn render_overlay(
             },
             hit_map,
         ),
-        Overlay::Bridge(ov) => render_bridge_dock(frame, area, ov, hit_map),
+        Overlay::Bridge(ov) => {
+            render_bridge_dock(
+                frame,
+                area,
+                ov,
+                state.notifications.bridge.as_ref(),
+                hit_map,
+            );
+        }
         Overlay::Form(form) => render_form_dock(
             frame,
             area,

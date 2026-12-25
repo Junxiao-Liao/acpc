@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 
 use acpc_core::approvals::DecisionBroker;
@@ -13,8 +14,9 @@ use uuid::Uuid;
 
 use super::controller::{BridgeFrontEnd, BridgeReplyChannel, BridgeResponse};
 use crate::cli::terminal_output::write_stderr_line;
-pub(crate) use crate::remote_bridge::recv_bridge;
-use crate::remote_bridge::{BridgeRegistration, LiveBridge, start_bridge};
+use crate::remote_bridge::{
+    BridgeCommand, BridgeRegistration, BridgeStatus, LiveBridge, start_bridge,
+};
 use crate::strings::{bridge, cli};
 use crate::terminal_session::TerminalSessionContext;
 
@@ -119,15 +121,37 @@ pub(crate) async fn open_plain_bridge(
         cwd: context.local_cwd.display().to_string(),
         controls: session.controls().clone(),
     };
-    match start_bridge(registration, store.clone()).await {
-        Ok(bridge) => {
-            write_stderr_line(&t!(bridge::STATUS_CONNECTED));
-            Some(bridge)
-        }
+    let mut live = match start_bridge(registration, store.clone()) {
+        Ok(live) => live,
         Err(error) => {
             write_stderr_line(&t!(bridge::CONNECT_FAILED, error = error));
-            None
+            return None;
         }
+    };
+    let outcome = live.first_outcome().await;
+    write_stderr_line(bridge_status_line(&outcome));
+    Some(live)
+}
+
+pub(crate) async fn recv_bridge(bridge: &mut Option<LiveBridge>) -> Option<BridgeCommand> {
+    let Some(live) = bridge else {
+        return std::future::pending().await;
+    };
+    loop {
+        tokio::select! {
+            biased;
+            Ok(()) = live.status.changed() => {
+                write_stderr_line(bridge_status_line(&live.status.borrow_and_update()));
+            }
+            command = live.commands.recv() => return command,
+        }
+    }
+}
+
+fn bridge_status_line(status: &BridgeStatus) -> Cow<'static, str> {
+    match status {
+        BridgeStatus::Unreachable(reason) => t!(bridge::HOST_UNREACHABLE, error = reason),
+        _ => t!(bridge::PLAIN_STATUS, state = status.label()),
     }
 }
 

@@ -1,0 +1,219 @@
+use anyhow::{anyhow, bail};
+use clap::{Args, Parser, Subcommand};
+use rust_i18n::t;
+use serde_json::{Value, json};
+use tokio::io::AsyncWriteExt;
+
+use super::strings::{
+    DELEGATE_ACTION_INVALID, DELEGATE_JSON_SHAPE, LABEL_REQUIRES_TASK, MALFORMED_DELEGATE_JSON,
+    MALFORMED_REVIEW_JSON, RESUME_FLAGS_REQUIRE_JSON, SOCKET_NOT_CONFIGURED, TOKEN_NOT_CONFIGURED,
+    USAGE,
+};
+use crate::orchestration::{WorkerInvocation, invoke_subagent_once};
+
+#[derive(Parser)]
+#[command(name = "acpc-worker")]
+struct WorkerCli {
+    #[command(subcommand)]
+    command: WorkerCommand,
+}
+
+#[derive(Subcommand)]
+enum WorkerCommand {
+    Delegate(DelegateArgs),
+    Cancel(CancelArgs),
+    #[command(name = "resolve-review", alias = "resolve_review")]
+    ResolveReview(ResolveReviewArgs),
+}
+
+#[derive(Args)]
+struct DelegateArgs {
+    #[arg(long)]
+    label: Option<String>,
+    #[arg(long)]
+    task: Option<String>,
+    #[arg(long = "tasks-json")]
+    tasks_json: Option<String>,
+    #[arg(long = "resume-handle")]
+    resume_handle: Option<String>,
+    #[arg(long = "timeout-secs")]
+    timeout_secs: Option<u64>,
+    #[arg(long = "native-resume")]
+    native_resume: bool,
+    #[arg(long = "stdin")]
+    use_stdin: bool,
+    #[arg(num_args = 0..)]
+    positional: Vec<String>,
+}
+
+#[derive(Args)]
+struct CancelArgs {
+    handle: String,
+}
+
+#[derive(Args)]
+struct ResolveReviewArgs {
+    #[arg(long = "stdin")]
+    use_stdin: bool,
+    ticket: String,
+    response_json: Option<String>,
+}
+
+pub(super) async fn run_shell_command(arguments: &[String]) -> anyhow::Result<()> {
+    if std::env::var("ACPC_SUBAGENT_TOKEN").is_err() {
+        bail!(t!(TOKEN_NOT_CONFIGURED).to_string());
+    }
+    let endpoint = std::env::var("ACPC_SUBAGENT_SOCK")
+        .map_err(|_| anyhow!(t!(SOCKET_NOT_CONFIGURED).to_string()))?;
+    let argv = std::iter::once("acpc-worker").chain(arguments.iter().map(String::as_str));
+    let parsed = WorkerCli::try_parse_from(argv).map_err(|error| anyhow!(error.to_string()))?;
+    let invocation = match parsed.command {
+        WorkerCommand::Delegate(arguments) => delegate_invocation(arguments)?,
+        WorkerCommand::Cancel(arguments) => cancel_invocation(&arguments)?,
+        WorkerCommand::ResolveReview(arguments) => resolve_review_invocation(arguments)?,
+    };
+    match invoke_subagent_once(&endpoint, &invocation).await {
+        Ok(result) => {
+            let mut stdout = tokio::io::stdout();
+            stdout.write_all(format!("{result}\n").as_bytes()).await?;
+            stdout.flush().await?;
+            Ok(())
+        }
+        Err(error) => bail!(error.to_string()),
+    }
+}
+
+fn delegate_invocation(arguments: DelegateArgs) -> anyhow::Result<WorkerInvocation> {
+    validate_delegate_arguments(&arguments)?;
+    let arguments = delegate_json_value(arguments)?;
+    parse_worker_operation("delegate", &arguments)
+}
+
+fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
+    let usage = || t!(USAGE).to_string();
+    let json_input = arguments.tasks_json.is_some() || arguments.use_stdin;
+    if arguments.use_stdin
+        && (arguments.task.is_some()
+            || arguments.tasks_json.is_some()
+            || !arguments.positional.is_empty())
+    {
+        bail!(usage());
+    }
+    if json_input
+        && (arguments.resume_handle.is_some()
+            || arguments.timeout_secs.is_some()
+            || arguments.native_resume)
+    {
+        bail!(t!(RESUME_FLAGS_REQUIRE_JSON).to_string());
+    }
+    if json_input {
+        return Ok(());
+    }
+    match (
+        arguments.task.as_ref(),
+        arguments.positional.is_empty(),
+        arguments.resume_handle.as_ref(),
+    ) {
+        (Some(_), true, _) | (None, false, _) | (None, true, Some(_)) => Ok(()),
+        _ => bail!(usage()),
+    }
+}
+
+fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
+    if let Some(raw) = arguments.tasks_json {
+        if arguments.label.is_some() {
+            bail!(t!(LABEL_REQUIRES_TASK).to_string());
+        }
+        return delegate_json_arguments(&raw);
+    }
+    if arguments.use_stdin {
+        let mut value = delegate_json_arguments(&read_stdin()?)?;
+        if let (Some(label), Value::Object(object)) = (arguments.label.as_ref(), &mut value) {
+            if object.contains_key("tasks") {
+                bail!(t!(LABEL_REQUIRES_TASK).to_string());
+            }
+            object
+                .entry("label".to_owned())
+                .or_insert_with(|| Value::String(label.clone()));
+        }
+        return Ok(value);
+    }
+    let task = if let Some(task) = arguments.task {
+        Some(task)
+    } else if !arguments.positional.is_empty() {
+        Some(arguments.positional.join(" "))
+    } else {
+        None
+    };
+    let mut object = serde_json::Map::new();
+    if let Some(label) = arguments.label {
+        object.insert("label".to_owned(), Value::String(label));
+    }
+    if let Some(task) = task {
+        object.insert("task".to_owned(), Value::String(task));
+    }
+    if let Some(handle) = arguments.resume_handle {
+        object.insert("resume_handle".to_owned(), Value::String(handle));
+    }
+    if let Some(timeout) = arguments.timeout_secs {
+        object.insert("timeout_secs".to_owned(), json!(timeout));
+    }
+    if arguments.native_resume {
+        object.insert("native_resume".to_owned(), Value::Bool(true));
+    }
+    Ok(Value::Object(object))
+}
+
+fn cancel_invocation(arguments: &CancelArgs) -> anyhow::Result<WorkerInvocation> {
+    parse_worker_operation("cancel", &json!({"handle": arguments.handle}))
+}
+
+fn resolve_review_invocation(arguments: ResolveReviewArgs) -> anyhow::Result<WorkerInvocation> {
+    let usage = || t!(USAGE).to_string();
+    let raw = if arguments.use_stdin {
+        if arguments.response_json.is_some() {
+            bail!(usage());
+        }
+        read_stdin()?
+    } else {
+        match arguments.response_json {
+            Some(raw) => raw,
+            None => bail!(usage()),
+        }
+    };
+    let response = serde_json::from_str::<Value>(&raw)
+        .map_err(|_| anyhow!(t!(MALFORMED_REVIEW_JSON).to_string()))?;
+    parse_worker_operation(
+        "resolve_review",
+        &json!({"ticket": arguments.ticket, "response": response}),
+    )
+}
+
+fn read_stdin() -> anyhow::Result<String> {
+    let mut buffer = String::new();
+    std::io::Read::read_to_string(&mut std::io::stdin(), &mut buffer)?;
+    Ok(buffer.trim_end().to_owned())
+}
+
+fn parse_worker_operation(operation: &str, arguments: &Value) -> anyhow::Result<WorkerInvocation> {
+    acpc_protocol::orchestration::parse_delegation_operation(operation, arguments)
+        .map(WorkerInvocation::from)
+        .map_err(|error| anyhow!(error))
+}
+
+fn delegate_json_arguments(raw: &str) -> anyhow::Result<Value> {
+    let value = serde_json::from_str::<Value>(raw)
+        .map_err(|_| anyhow!(t!(MALFORMED_DELEGATE_JSON).to_string()))?;
+    match value {
+        Value::Array(tasks) => Ok(json!({"tasks": tasks})),
+        Value::Object(mut object) => {
+            if let Some(action) = object.remove("action")
+                && action.as_str() != Some("delegate")
+            {
+                bail!(t!(DELEGATE_ACTION_INVALID).to_string());
+            }
+            Ok(Value::Object(object))
+        }
+        _ => bail!(t!(DELEGATE_JSON_SHAPE).to_string()),
+    }
+}
