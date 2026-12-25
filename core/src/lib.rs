@@ -60,9 +60,9 @@ pub use registry::{
     StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir, validate_harness_id,
     validate_profile_name,
 };
-pub use session::Session;
+pub use session::{AppliedLeadChoices, SavedLeadChoices, Session};
 pub use session_recovery::{
     LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
 };
-pub use tier_preferences::{DEFAULT_MODEL_EFFORT_KEY, clear_placeholder_default_model};
+pub use tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 pub use transport::connect_process;

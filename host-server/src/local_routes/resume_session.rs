@@ -1,7 +1,4 @@
-use acpc_core::{
-    LiveSession, clear_placeholder_default_model, record_session_model_effort_options,
-    restore_remembered_thought_level_for_tier, resume_logical_session,
-};
+use acpc_core::{LiveSession, SavedLeadChoices, resume_logical_session};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -11,7 +8,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::path_value;
-use crate::local_routes::sessions::{SESSION_LIMIT, apply_initial_mode};
+use crate::local_routes::sessions::SESSION_LIMIT;
 use crate::local_routes::workspace::stored_workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
@@ -76,21 +73,21 @@ async fn resume_session_inner(
         resume_logical_session(harness, &local_cwd, &binding, true, orchestration.as_ref())
             .await
             .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
-    let configured = configure_resumed_session(
-        &mut session,
-        &state,
+    let choices = SavedLeadChoices {
+        store: &state.store,
+        registry: &registry,
         harness,
-        &binding.harness_id,
-        &settings,
-    )
-    .await;
-    let (_, initial_mode) = match configured {
-        Ok(pair) => pair,
-        Err(error) => {
-            session.shutdown().await;
-            return Err(error);
-        }
+        harness_id: &binding.harness_id,
+        model_id: None,
     };
+    if let Err(error) = choices.apply(&mut session).await {
+        session.shutdown().await;
+        return Err(DetailedError::message(
+            StatusCode::CONFLICT,
+            t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
+        ));
+    }
+    let initial_mode = session.mode_in_effect().map(str::to_owned);
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     if let Some(mode) = initial_mode {
         live.initialize_mode(mode).await;
@@ -109,62 +106,4 @@ async fn resume_session_inner(
         return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
-}
-
-async fn configure_resumed_session(
-    session: &mut acpc_core::Session,
-    state: &HostState,
-    harness: &acpc_core::Harness,
-    harness_id: &str,
-    settings: &acpc_core::LocalSettings,
-) -> Result<(Option<String>, Option<String>), DetailedError> {
-    if !session.controls().models.is_empty() {
-        let _ = state
-            .store
-            .replace_harness_models(harness_id, session.controls().models.clone())
-            .await;
-        clear_placeholder_default_model(
-            &state.store,
-            harness_id,
-            harness.default_model.as_deref(),
-            &session.controls().models,
-            session.controls().current_model.as_deref(),
-        )
-        .await;
-    }
-    record_session_model_effort_options(session, &state.store, harness_id).await;
-    let legacy_tier_model = if settings.lead_harness.as_deref() == Some(harness_id) {
-        settings.lead_model.as_deref()
-    } else {
-        None
-    };
-    let tier_preference = state
-        .store
-        .get_tier_preferences(acpc_protocol::orchestration::Tier::Lead, harness_id)
-        .await
-        .ok()
-        .and_then(|values| values.model_id);
-    let requested_model = harness
-        .effective_model(tier_preference.as_deref().or(legacy_tier_model))
-        .map(str::to_owned);
-    if let Some(model_id) = requested_model.as_deref()
-        && session.set_model(model_id).await.is_ok()
-    {
-        record_session_model_effort_options(session, &state.store, harness_id).await;
-    }
-    restore_remembered_thought_level_for_tier(
-        session,
-        &state.store,
-        harness_id,
-        requested_model.as_deref(),
-        Some(acpc_protocol::orchestration::Tier::Lead),
-    )
-    .await;
-    match apply_initial_mode(session, &settings.approval_mode).await {
-        Ok(mode) => Ok((requested_model, mode)),
-        Err(error) => Err(DetailedError::message(
-            StatusCode::CONFLICT,
-            t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
-        )),
-    }
 }

@@ -1,4 +1,3 @@
-use acpc_protocol::orchestration::Tier;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -13,14 +12,10 @@ use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
 use crate::local_events::LocalEventStore;
-use crate::model_effort::{
-    apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
-};
 use crate::native_connection::{NativeConnection, NewSession};
 use crate::orchestration::{SessionDelegation, open_lead_connection};
 use crate::registry::{ActiveOrchestration, Registry};
-use crate::session::Session;
-use crate::tier_preferences::resolve_lead_model;
+use crate::session::{SavedLeadChoices, Session};
 
 #[derive(Clone, Copy)]
 pub struct SwitchContext<'a> {
@@ -96,14 +91,20 @@ pub(crate) async fn stage_switch(
         &additional_directories,
     )
     .await?;
-    let requested_model =
-        match apply_target_configuration(&mut session, store, target, to_harness).await {
-            Ok(model) => model,
-            Err(error) => {
-                session.shutdown().await;
-                return Err(error);
-            }
-        };
+    let choices = SavedLeadChoices {
+        store,
+        registry,
+        harness: target,
+        harness_id: to_harness,
+        model_id: None,
+    };
+    let requested_model = match choices.apply(&mut session).await {
+        Ok(applied) => applied.requested_model,
+        Err(error) => {
+            session.shutdown().await;
+            return Err(error);
+        }
+    };
     let active_model = session.controls().current_model.clone().or(requested_model);
     let events = vec![
         Event::HandoffCompiled {
@@ -165,71 +166,6 @@ async fn start_handoff_session(
         delegation.bootstrap_pending = false;
     }
     Ok(session)
-}
-
-async fn apply_target_configuration(
-    session: &mut Session,
-    store: &LocalEventStore,
-    target: &crate::registry::Harness,
-    to_harness: &str,
-) -> anyhow::Result<Option<String>> {
-    if !session.controls().models.is_empty() {
-        let _ = store
-            .replace_harness_models(to_harness, session.controls().models.clone())
-            .await;
-        crate::tier_preferences::clear_placeholder_default_model(
-            store,
-            to_harness,
-            target.default_model.as_deref(),
-            &session.controls().models,
-            session.controls().current_model.as_deref(),
-        )
-        .await;
-    }
-    crate::model_effort::record_session_model_effort_options(session, store, to_harness).await;
-    let settings = store.load_settings().await.ok();
-    let resolution = resolve_lead_model(
-        store,
-        target,
-        to_harness,
-        None,
-        settings.as_ref().and_then(|settings| {
-            if settings.lead_harness.as_deref() == Some(to_harness) {
-                settings.lead_model.as_deref()
-            } else {
-                None
-            }
-        }),
-    )
-    .await;
-    let requested_model = resolution.model_id.clone();
-    if let Some(model_id) = requested_model.as_deref()
-        && session.set_model(model_id).await.is_ok()
-    {
-        crate::model_effort::record_session_model_effort_options(session, store, to_harness).await;
-    }
-    let applied_effort = match resolution.effort.as_deref() {
-        Some(level) => apply_thought_level_if_available(session, level).await,
-        None => false,
-    };
-    if !applied_effort {
-        restore_remembered_thought_level_for_tier(
-            session,
-            store,
-            to_harness,
-            requested_model.as_deref(),
-            Some(Tier::Lead),
-        )
-        .await;
-    }
-    if let Ok(settings) = store.load_settings().await
-        && !settings.approval_mode.trim().is_empty()
-    {
-        session
-            .set_mode_or_manual_fallback(&settings.approval_mode)
-            .await?;
-    }
-    Ok(requested_model)
 }
 
 pub(crate) async fn record_switch(
