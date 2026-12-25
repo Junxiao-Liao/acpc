@@ -33,6 +33,7 @@ impl ResearchProgress {
 
 pub(super) struct ResearchState {
     limits: ResearchLimits,
+    passage_limit: usize,
     added_text: Arc<AddedText>,
     questions: Vec<ResearchQuestion>,
     pub(super) passages: Vec<ResearchPassage>,
@@ -52,6 +53,7 @@ impl ResearchState {
     ) -> Self {
         Self {
             limits,
+            passage_limit: earlier.passages.len() + limits.passages,
             added_text,
             questions: earlier.questions,
             passages: earlier.passages,
@@ -202,7 +204,7 @@ impl ResearchState {
         let known = self.passages.iter().position(|passage| {
             page_address(&passage.url) == page_address(&url) && passage.excerpt == excerpt
         });
-        let limit = self.limits.passages;
+        let limit = self.passage_limit;
         if known.is_none() && self.passages.len() >= limit {
             return Err(format!(
                 "all {limit} passages of this research are saved; write the report from them"

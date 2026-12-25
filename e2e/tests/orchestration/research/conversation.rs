@@ -335,6 +335,52 @@ async fn a_stopped_research_goes_on_with_its_plan_and_passages() -> anyhow::Resu
 }
 
 #[tokio::test]
+async fn a_continued_research_can_save_as_many_passages_as_the_first() {
+    let world = AcpcWorld::new();
+    let mut agent = attachable(&world);
+    let facts = |numbers: std::ops::RangeInclusive<usize>| {
+        numbers.map(|number| save(PAGE, &format!("Fact number {number}.")))
+    };
+    let mut first = vec![page_opened("open", PAGE, "Fact number 1.")];
+    first.extend(facts(1..=60));
+    first.extend([publish("There are many facts [p60]."), finish()]);
+    let mut second = vec![page_opened("open", PAGE, "Fact number 61.")];
+    second.extend(facts(61..=61));
+    second.extend([publish("There is one more fact [p61]."), finish()]);
+    research_lead(&mut agent, vec![script(first)]);
+    agent
+        .prompts_by_task
+        .insert("Count the antenna too".into(), vec![script(second)]);
+    checker(&mut agent, "1 yes");
+    world.seed_fake_harness_as("lead", &agent, true);
+    let researched = research(&world, &[]).await;
+    assert!(researched.success(), "{}", researched.stderr);
+    let id = researched.session_id().expect("session id");
+
+    let command = format!("/deep-research --continue {CONTINUE_WITH}");
+    let continued = world
+        .run_in(
+            &["--resume", &id, "--prompt", &command],
+            &world.workspace,
+            30,
+        )
+        .await;
+
+    assert!(continued.success(), "{}", continued.stderr);
+    assert!(
+        continued.stdout.contains("There is one more fact [1]."),
+        "{}",
+        continued.stdout
+    );
+    let saved = answers(&records(&world, "lead"), "saved");
+    let last = saved.last().expect("saved passage");
+    assert_eq!(
+        last,
+        &json!({"id":"p61","origin":"tool_output","saved":61,"limit":120})
+    );
+}
+
+#[tokio::test]
 async fn one_answer_lets_a_run_read_the_public_web() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
