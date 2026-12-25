@@ -54,6 +54,14 @@ async fn submit(client: &HostClient, session: &str, prompt: &str) -> anyhow::Res
         .to_owned())
 }
 
+async fn withdrawn(client: &HostClient, session: &str, turn: &str) -> anyhow::Result<bool> {
+    let reply = client.cancel_turn(session, turn).await?;
+    assert!(reply.status < 300, "{reply:?}");
+    reply.body["requested"]
+        .as_bool()
+        .context("cancel reply has no result")
+}
+
 async fn events_until_finished(
     client: &HostClient,
     session: &str,
@@ -91,6 +99,11 @@ async fn unresponsive_native_steer_times_out_cancels_and_reprompts() -> anyhow::
     wait_for_file(&world.path("first-turn-active"), 10).await?;
     let steered_at = Instant::now();
     let follow_up = submit(&client, session, "correct course").await?;
+    wait_for_file(&world.path("steer-count"), 10).await?;
+    assert!(
+        !withdrawn(&client, session, &follow_up).await?,
+        "a message the harness already has was taken back"
+    );
     let events = events_until_finished(&client, session, &follow_up).await?;
     assert!(
         steered_at.elapsed() >= STEERING_RESPONSE_LIMIT,
@@ -120,6 +133,79 @@ async fn unresponsive_native_steer_times_out_cancels_and_reprompts() -> anyhow::
         "{events:?}"
     );
     assert_eq!(std::fs::read_to_string(world.path("steer-count"))?, "1");
+    let outcome = host.wait_exit(10).await?;
+    assert!(
+        outcome.success(),
+        "host shutdown failed: {}",
+        outcome.stderr
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+fn slowly_cancelled_scenario(world: &AcpcWorld) -> Scenario {
+    let mut scenario = Scenario::v1();
+    scenario.prompts = vec![
+        PromptScript {
+            expect_text: Some("start".into()),
+            ack: None,
+            steps: vec![
+                Step::WriteFile {
+                    path: world.path("first-turn-active").display().to_string(),
+                    content: "active".into(),
+                },
+                Step::WaitCancel,
+                Step::WaitFile {
+                    path: world.path("let-go").display().to_string(),
+                    timeout_ms: Some(10_000),
+                },
+                Step::Finish {
+                    stop_reason: Some("cancelled".into()),
+                },
+            ],
+        },
+        PromptScript {
+            expect_text: Some("keep this".into()),
+            ack: None,
+            steps: vec![text("kept answer"), finish()],
+        },
+    ];
+    scenario
+}
+
+#[tokio::test]
+async fn a_waiting_message_can_be_taken_back_before_it_is_sent() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("slow", &slowly_cancelled_scenario(&world));
+    let (host, client, _) = launch_host(&world, true).await?;
+    let created = client
+        .create_session(json!({"harness":"slow","workspace":"."}))
+        .await?;
+    assert_eq!(created.status, 201, "{created:?}");
+    let session = created.body["id"].as_str().context("session ID")?;
+    submit(&client, session, "start").await?;
+    wait_for_file(&world.path("first-turn-active"), 10).await?;
+    let taken_back = submit(&client, session, "take this back").await?;
+    let kept = submit(&client, session, "keep this").await?;
+    assert!(withdrawn(&client, session, &taken_back).await?);
+    assert!(!withdrawn(&client, session, &taken_back).await?);
+    std::fs::write(world.path("let-go"), "go")?;
+
+    let events = events_until_finished(&client, session, &kept).await?;
+    let of_taken_back: Vec<_> = events
+        .iter()
+        .filter(|event| event["turn_id"] == taken_back.as_str())
+        .filter_map(|event| event["kind"].as_str())
+        .collect();
+    assert_eq!(
+        of_taken_back,
+        ["prompt_queued", "queued_prompt_discarded"],
+        "{events:?}"
+    );
+    assert!(
+        !withdrawn(&client, session, &kept).await?,
+        "a finished message was taken back"
+    );
     let outcome = host.wait_exit(10).await?;
     assert!(
         outcome.success(),
