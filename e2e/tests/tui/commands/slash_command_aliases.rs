@@ -112,8 +112,7 @@ async fn assert_connect_aliases_stay_compact(pty: &PtySessionHandle) -> anyhow::
 
 async fn assert_export_ranks_above_effort_alias(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_text(pty, "/e").await?;
-    wait_screen_clear(pty, &["/theme"], 5).await?;
-    wait_screen(pty, "Export transcript as Markdown", 5).await?;
+    wait_screen(pty, "▸ /export", 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let export_row = lines
