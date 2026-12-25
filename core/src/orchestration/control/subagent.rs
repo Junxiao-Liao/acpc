@@ -169,6 +169,9 @@ impl SubagentControl {
         let shared = Arc::clone(&self.owner.shared);
         let wait = async move {
             loop {
+                let changed = shared.state_changed.notified();
+                tokio::pin!(changed);
+                changed.as_mut().enable();
                 let remaining = {
                     let state = shared.state.lock().await;
                     state
@@ -180,7 +183,7 @@ impl SubagentControl {
                 if remaining == 0 {
                     return;
                 }
-                shared.state_changed.notified().await;
+                changed.await;
             }
         };
         let _ = tokio::time::timeout(std::time::Duration::from_secs(10), wait).await;
