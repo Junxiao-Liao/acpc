@@ -8,6 +8,23 @@ pub(crate) enum SubmittedPrompt {
     Research(String),
 }
 
+pub(crate) fn join_messages(prompts: Vec<SubmittedPrompt>) -> Vec<SubmittedPrompt> {
+    let is_plain = |text: &str| !text.starts_with('/');
+    let mut joined: Vec<SubmittedPrompt> = Vec::new();
+    for prompt in prompts {
+        match (joined.last_mut(), prompt) {
+            (Some(SubmittedPrompt::Message(earlier)), SubmittedPrompt::Message(text))
+                if is_plain(earlier) && is_plain(&text) =>
+            {
+                earlier.push_str("\n\n");
+                earlier.push_str(&text);
+            }
+            (_, prompt) => joined.push(prompt),
+        }
+    }
+    joined
+}
+
 impl SubmittedPrompt {
     pub(crate) fn text(&self) -> &str {
         match self {

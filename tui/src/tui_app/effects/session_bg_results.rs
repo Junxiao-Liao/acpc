@@ -17,6 +17,7 @@ use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, SessionBgResult, StartedOutcome, finalize_active,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::submitted_prompt::join_messages;
 
 pub(crate) struct SessionBgContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
@@ -132,7 +133,8 @@ async fn submit_waiting_prompts(
     store: &LocalEventStore,
     state: &mut TuiState,
 ) {
-    let mut waiting = std::mem::take(&mut state.session.queued_launch_prompts).into_iter();
+    let queued = std::mem::take(&mut state.session.queued_launch_prompts);
+    let mut waiting = join_messages(queued).into_iter();
     while let Some(prompt) = waiting.next() {
         let submitted = prompt
             .clone()

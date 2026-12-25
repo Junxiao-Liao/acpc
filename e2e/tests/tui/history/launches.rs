@@ -146,3 +146,22 @@ async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> any
     wait_screen(&pty, "echo(model-alpha): third request", 15).await?;
     close(pty).await
 }
+
+#[tokio::test]
+async fn messages_typed_during_the_start_are_answered_together() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.open_delay_ms = 3_000;
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("fix the parser\r")?;
+    wait_screen(&pty, "Connecting", 5).await?;
+    pty.write_str("and add a test\r")?;
+    wait_screen(&pty, "echo(model-alpha): fix the parser", 15).await?;
+    wait_screen_clear(&pty, &["working"], 10).await?;
+    let screen = pty.screen_text();
+    assert_eq!(screen.matches("and add a test").count(), 2, "{screen}");
+    assert_screen_absent(&pty, "cancelled");
+    close(pty).await
+}
