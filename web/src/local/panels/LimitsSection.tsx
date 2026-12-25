@@ -16,11 +16,13 @@ type LimitsSectionProps = {
 }
 
 export function LimitsSection({ harnesses, setup, change }: LimitsSectionProps) {
-  const usedHarnesses = new Set(
-    activeTiers(setup.tier_mode)
-      .flatMap((tier) => candidatesOf(setup, tier))
-      .map((candidate) => candidate.harness_id),
-  )
+  const usedHarnesses = activeTiers(setup.tier_mode)
+    .flatMap((tier) => candidatesOf(setup, tier))
+    .map((candidate) => candidate.harness_id)
+  const limitedHarnesses = setup.concurrency_limits.map((limit) => limit.harness_id)
+  const harnessIds = [...new Set([...usedHarnesses, ...limitedHarnesses])].sort()
+  const isConsumerSubscription = (id: string) =>
+    harnesses.some((harness) => harness.id === id && harness.consumer_subscription)
   const limitField = (harnessId: string, modelId: string | null) => {
     const name = modelId === null ? harnessId : `${harnessId}/${modelId}`
     const max = limitOf(setup, harnessId, modelId)
@@ -49,25 +51,19 @@ export function LimitsSection({ harnesses, setup, change }: LimitsSectionProps) 
   return (
     <fieldset className="tier-section">
       <legend>{STRINGS.settings.tiers.limits}</legend>
-      {harnesses
-        .filter(
-          (harness) =>
-            usedHarnesses.has(harness.id) ||
-            setup.concurrency_limits.some((limit) => limit.harness_id === harness.id),
-        )
-        .map((harness) => (
-          <div key={harness.id} className="tier-limits">
-            {limitField(harness.id, null)}
-            {harness.consumer_subscription &&
-              usedHarnesses.has(harness.id) &&
-              limitOf(setup, harness.id, null) === 0 && (
-                <p className="tier-note" role="status">
-                  {STRINGS.settings.tiers.consumerSubscription}
-                </p>
-              )}
-            {limitedModels(setup, harness.id).map((model) => limitField(harness.id, model))}
-          </div>
-        ))}
+      {harnessIds.map((id) => (
+        <div key={id} className="tier-limits">
+          {limitField(id, null)}
+          {isConsumerSubscription(id) &&
+            usedHarnesses.includes(id) &&
+            limitOf(setup, id, null) === 0 && (
+              <p className="tier-note" role="status">
+                {STRINGS.settings.tiers.consumerSubscription}
+              </p>
+            )}
+          {limitedModels(setup, id).map((model) => limitField(id, model))}
+        </div>
+      ))}
     </fieldset>
   )
 }

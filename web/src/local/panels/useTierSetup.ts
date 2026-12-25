@@ -8,8 +8,13 @@ import { toSave } from './tierSetup'
 const CONFLICT = 409
 
 function withLead(setup: TierSetup, harnesses: Harness[]): TierSetup {
-  const known = harnesses.some((harness) => harness.id === setup.lead_harness)
-  return known ? setup : { ...setup, lead_harness: harnesses[0]?.id ?? null }
+  if (harnesses.some((harness) => harness.id === setup.lead_harness)) return setup
+  return {
+    ...setup,
+    lead_harness: harnesses[0]?.id ?? null,
+    lead_model: null,
+    lead_effort: null,
+  }
 }
 
 export function useTierSetup(harnesses: Harness[], onSaved: () => Promise<void>) {

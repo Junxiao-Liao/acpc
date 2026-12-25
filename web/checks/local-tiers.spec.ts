@@ -217,3 +217,24 @@ test('edits made while a save is running are kept', async ({ page }) => {
     delegation_policy: 'coordinator',
   })
 })
+
+test('a harness that is gone leaves neither its model nor a hidden limit behind', async ({
+  page,
+}) => {
+  await openSetup(page, {
+    ...tierSetup([candidate('beta')]),
+    lead_harness: 'gone',
+    lead_model: 'gone-large',
+    lead_effort: 'gone-high',
+    concurrency_limits: [{ harness_id: 'gone', model_id: null, max_concurrent: 2 }],
+  })
+  await expect(page.getByLabel('Lead harness')).toHaveValue('alpha')
+  await expect(page.getByLabel('Lead model')).toHaveValue('')
+  await page.getByRole('combobox', { name: 'gone', exact: true }).selectOption('0')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByText('Saved.')).toBeVisible()
+  expect((await saves(page))[0].setup).toEqual({
+    ...tierSetup([candidate('beta')]),
+    lead_effort: null,
+  })
+})
