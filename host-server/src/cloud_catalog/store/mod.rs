@@ -40,8 +40,8 @@ pub(super) struct CloudCatalog {
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     super::path::validate(path)?;
-    acpc_core::db::migrate_file(path, &super::schema::MIGRATION_PLAN).await?;
-    let db = acpc_core::db::connect_file(path, super::orm::models()).await?;
+    let db = acpc_core::db::open_file(path, &super::schema::MIGRATION_PLAN, super::orm::models())
+        .await?;
     Ok(CloudCatalog {
         db,
         writer: Arc::new(Mutex::new(())),

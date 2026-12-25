@@ -16,7 +16,7 @@ use super::history::EventSubscription;
 use super::history::writer::{self, WriteShared};
 use super::orm;
 use super::session_lease::{self, SessionLease};
-use crate::db::{connect_file, connect_memory, ensure_schema_version, prepare_database_path};
+use crate::db::{connect_memory, ensure_schema_version, open_file, prepare_database_path};
 use crate::driver_error::DriverError;
 
 const HISTORY_CHECKPOINT_GRACE: Duration = Duration::from_secs(2);
@@ -56,8 +56,12 @@ impl LocalEventStore {
         })
         .await
         .map_err(|_| anyhow!("database path preparation failed"))??;
-        crate::db::migrate_file(&database_path, &super::schema::MIGRATION_PLAN).await?;
-        let db = connect_file(&database_path, orm::models()).await?;
+        let db = open_file(
+            &database_path,
+            &super::schema::MIGRATION_PLAN,
+            orm::models(),
+        )
+        .await?;
         let store = Self::from_database(db, Some(canonical));
         store.initialize().await?;
         store.sweep_session_leases().await;

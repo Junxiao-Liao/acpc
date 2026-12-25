@@ -8,7 +8,7 @@ use toasty_core::schema::Builder as SchemaBuilder;
 use toasty_core::schema::db::{AppliedMigration, Migration};
 
 #[derive(Debug, Clone)]
-pub struct PragmaTurso {
+pub(super) struct PragmaTurso {
     inner: toasty_driver_turso::Turso,
     degraded: Arc<StdMutex<Option<toasty_driver_turso::Turso>>>,
     journal_wal: bool,
@@ -16,7 +16,7 @@ pub struct PragmaTurso {
 }
 
 impl PragmaTurso {
-    pub fn file(path: &std::path::Path) -> Self {
+    pub(super) fn file(path: &std::path::Path) -> Self {
         let multiprocess_wal = !cfg!(windows);
         Self {
             inner: toasty_driver_turso::Turso::file(path)
@@ -27,7 +27,7 @@ impl PragmaTurso {
         }
     }
 
-    pub fn in_memory() -> Self {
+    pub(super) fn in_memory() -> Self {
         Self {
             inner: toasty_driver_turso::Turso::in_memory(),
             degraded: Arc::new(StdMutex::new(None)),

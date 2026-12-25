@@ -1,3 +1,4 @@
+pub(super) const DATABASE_STAYS_LOCKED: &str = "storage.database_stays_locked";
 pub(super) const DATABASE_PATH_NOT_UTF8: &str = "storage.database_path_not_utf8";
 pub(super) const SCHEMA_VERSION_READ_FAILED: &str = "storage.schema_version_read_failed";
 pub(super) const MIGRATION_BEGIN_FAILED: &str = "storage.migration_begin_failed";
