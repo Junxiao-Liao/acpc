@@ -45,30 +45,44 @@ pub(crate) fn spawn_apply_fusion(
         let op_id = req.op_id;
         let previous_settings = store.load_settings().await.ok();
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err(t!(app::TIER_UPDATE_CANCELLED).into_owned()),
-            result = apply_fusion(&store, req) => result.map_err(|error| error.to_string()),
+            _ = cancel.cancelled() => None,
+            result = apply_fusion(&store, req) => Some(result),
         };
-        let outcome = match (outcome, previous_settings) {
-            (Err(error), Some(settings)) => Err(restore_settings(&store, &settings, error).await),
-            (outcome, _) => outcome,
+        let outcome = match outcome {
+            Some(Ok(outcome)) => Some(Ok(outcome)),
+            Some(Err(error)) => {
+                let restore_error = restore_settings(&store, previous_settings).await;
+                Some(Err(failure_message(error.to_string(), restore_error)))
+            }
+            None => restore_settings(&store, previous_settings)
+                .await
+                .map(|restore_error| {
+                    let cancelled = t!(app::TIER_UPDATE_CANCELLED).into_owned();
+                    Err(failure_message(cancelled, Some(restore_error)))
+                }),
         };
-        let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
+        if let Some(outcome) = outcome {
+            let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
+        }
     });
 }
 
 async fn restore_settings(
     store: &LocalEventStore,
-    settings: &LocalSettings,
-    error: String,
-) -> String {
-    match store.save_settings(settings).await {
-        Ok(()) => error,
-        Err(restore_error) => t!(
+    previous_settings: Option<LocalSettings>,
+) -> Option<anyhow::Error> {
+    store.save_settings(&previous_settings?).await.err()
+}
+
+fn failure_message(error: String, restore_error: Option<anyhow::Error>) -> String {
+    match restore_error {
+        Some(restore_error) => t!(
             app::TIER_RESTORE_FAILED,
             error = error,
             restore_error = restore_error
         )
         .into_owned(),
+        None => error,
     }
 }
 

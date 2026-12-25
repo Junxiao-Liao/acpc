@@ -45,6 +45,10 @@ impl PendingOpKind {
         )
     }
 
+    pub(crate) fn saves_settings(&self) -> bool {
+        matches!(self, Self::SavingHarness | Self::ApplyingFusion)
+    }
+
     pub(crate) fn blocks_launch(&self) -> bool {
         matches!(self, Self::ConnectingSession | Self::ResumingSession)
     }

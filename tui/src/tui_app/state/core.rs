@@ -195,7 +195,7 @@ impl TuiState {
         if let Some(prev) = self
             .notifications
             .pending_op
-            .take_if(|op| op.kind != PendingOpKind::SavingHarness)
+            .take_if(|op| !op.kind.saves_settings())
         {
             prev.cancel.cancel();
         }

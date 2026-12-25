@@ -45,9 +45,8 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         }
         BgResult::SessionsLoaded { sessions } => apply_sessions_loaded(state, sessions),
         BgResult::FusionApplied { op_id, outcome } => {
-            if state.finish_pending_op(op_id) {
-                apply_fusion_applied(state, outcome);
-            }
+            state.finish_pending_op(op_id);
+            apply_fusion_applied(state, outcome);
         }
         BgResult::HarnessSaved {
             op_id,

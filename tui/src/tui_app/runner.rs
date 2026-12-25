@@ -26,7 +26,7 @@ use super::runner_support::{
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
-use crate::tui_app::background::BgResult;
+use crate::tui_app::background::{BgResult, PendingOpKind};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::frame_scheduler::FrameScheduler;
@@ -42,6 +42,7 @@ use crate::tui_app::terminal_guard::{
 };
 
 const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
+const SETTINGS_SAVE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -379,8 +380,27 @@ impl AppEventLoop {
         }
     }
 
-    async fn shut_down(self) {
-        if let Some(op) = self.state.notifications.pending_op {
+    async fn finish_saving_settings(&mut self) {
+        while self
+            .state
+            .pending_op_kind()
+            .is_some_and(PendingOpKind::saves_settings)
+        {
+            match self.bg_rx.recv().await {
+                Some(result) => apply_bg_result(result, &mut self.state),
+                None => return,
+            }
+        }
+    }
+
+    async fn shut_down(mut self) {
+        let _ = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if let Some(op) = self
+            .state
+            .notifications
+            .pending_op
+            .filter(|op| !op.kind.saves_settings())
+        {
             op.cancel.cancel();
         }
         if let Some(attempt) = self.login_attempt {
