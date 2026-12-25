@@ -5,10 +5,25 @@ pub fn downgrade_scenario() -> Scenario {
         .named("approval-mock")
         .session("approval-session");
     scenario.validate_prompt_shape = false;
-    let permission = |id: &str, command: &str, expect: &str| {
+    scenario.controls.modes = [
+        ("default", "Manual"),
+        ("acceptEdits", "Allow Edits"),
+        ("auto", "Auto"),
+        ("bypassPermissions", "Bypass"),
+    ]
+    .into_iter()
+    .map(|(value, name)| FakeOptionSpec {
+        value: value.into(),
+        name: name.into(),
+        description: None,
+        group: None,
+    })
+    .collect();
+    scenario.controls.current_mode = "default".into();
+    let permission = |id: &str, title: &str, command: &str, expect: &str| {
         Step::Permission(PermissionStep {
             id: id.into(),
-            title: "Update notes".into(),
+            title: title.into(),
             command: Some(command.into()),
             expect_outcome: Some("selected".into()),
             expect_option_id: Some(expect.into()),
@@ -20,7 +35,12 @@ pub fn downgrade_scenario() -> Scenario {
             expect_text: Some("hello".into()),
             ack: None,
             steps: vec![
-                permission("permission-1", "update-notes write alpha", "global"),
+                permission(
+                    "permission-1",
+                    "Update alpha notes",
+                    "update-notes write alpha",
+                    "global",
+                ),
                 Step::Text {
                     text: "stage done".into(),
                 },
@@ -31,9 +51,14 @@ pub fn downgrade_scenario() -> Scenario {
             expect_text: Some("again".into()),
             ack: None,
             steps: vec![
-                permission("permission-2", "update-notes write beta", "once"),
+                permission(
+                    "permission-2",
+                    "Update beta notes",
+                    "update-notes write beta",
+                    "once",
+                ),
                 Step::Text {
-                    text: "stage done".into(),
+                    text: "second stage done".into(),
                 },
                 Step::Finish { stop_reason: None },
             ],
@@ -77,7 +102,7 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     wait_screen(&pty, "mode:Auto", 6).await?;
     pty.write_str("hello")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Update notes", 8).await?;
+    wait_screen(&pty, "Update alpha notes", 8).await?;
     settle(300).await;
     pty.write_str("a")?;
     wait_screen(&pty, "stage done", 8).await?;
@@ -87,10 +112,10 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     wait_screen(&pty, "mode:Manual", 6).await?;
     pty.write_str("again")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Update notes", 8).await?;
+    wait_screen(&pty, "Update beta notes", 8).await?;
     settle(300).await;
     pty.write_str("y")?;
-    wait_screen(&pty, "stage done", 8).await?;
+    wait_screen(&pty, "second stage done", 8).await?;
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;
     ensure!(
