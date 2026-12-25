@@ -3,6 +3,7 @@ use super::{
     OpenedAssignment, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure,
     SubagentFailureClass, Tier, WorkingTurn, publish, scoped_with_meta, session_message, subagent,
 };
+use acpc_protocol::approval_mode::ApprovalPolicy;
 
 #[derive(Clone)]
 pub(crate) struct OpeningProjection {
@@ -282,7 +283,11 @@ async fn apply_opening_mode(
     let Some(broker) = active.sender.broker.as_ref() else {
         return Ok(());
     };
-    let policy = broker.policy().await;
+    let policy = if child.control.shared().checks_citations() {
+        ApprovalPolicy::Manual
+    } else {
+        broker.policy().await
+    };
     match child.native.as_mut() {
         Some(native) => native.set_mode(policy.as_str()).await.map(|_| ()),
         None => Ok(()),
