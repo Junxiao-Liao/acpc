@@ -126,7 +126,7 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "Workers · focused", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, ERROR_LINE, 5).await?;
+    wait_screen(&pty, "Live activity", 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let error_index = lines
@@ -235,6 +235,58 @@ async fn wedged_worker_timeout_surfaces_timeout_not_start_failure() -> anyhow::R
         "worker inspector misclassified timeout as startup failure:\n{screen}"
     );
     exit_success(pty, "worker timeout failure TUI").await?;
+    assert_logs_clean(&world, &["lead", "worker"]);
+    Ok(())
+}
+
+fn joined_rows(screen: &str, columns: usize) -> String {
+    screen
+        .lines()
+        .map(|line| char_prefix(line, columns).trim().to_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[tokio::test]
+async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Result<()> {
+    const REASON: &str = "the selected model is not available for this account and the session was refused because the monthly quota of the organization is used up";
+    let world = AcpcWorld::new();
+    let mut worker = worker_scenario(&world, Vec::new());
+    worker.session_new_error = Some(RpcErrorSpec {
+        code: -32000,
+        message: REASON.into(),
+        data: None,
+    });
+    let pty = spawn_failure_tui(
+        &world,
+        &worker,
+        lead_scripts_single("start failure", "lead-final: failure synthesized"),
+    )
+    .await?;
+    type_prompt(&pty, "long failure").await?;
+    wait_screen(&pty, "lead-final: failure synthesized", 9).await?;
+    settle(300).await;
+    let transcript = joined_rows(&pty.screen_text(), 76);
+    assert_eq!(
+        transcript.matches(REASON).count(),
+        2,
+        "the worker row and the report should each show the whole reason once:\n{}",
+        pty.screen_text()
+    );
+
+    pty.write(ALT_WORKERS)?;
+    wait_screen(&pty, "Workers · focused", 5).await?;
+    pty.write(ENTER)?;
+    wait_for(&pty, "the whole worker screen", 5, |screen| {
+        joined_rows(screen, usize::from(COLS))
+            .matches(REASON)
+            .count()
+            == 3
+    })
+    .await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Workers · focused", 5).await?;
+    exit_success(pty, "long worker failure TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())
 }

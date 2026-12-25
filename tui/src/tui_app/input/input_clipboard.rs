@@ -45,6 +45,7 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
         }
         return;
     }
+    state.focus_composer();
     state.composer.editor.insert_str(text);
     state.composer.slash_selected = 0;
     state.composer.file_popup_selected = 0;

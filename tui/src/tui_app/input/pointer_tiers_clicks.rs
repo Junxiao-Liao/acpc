@@ -1,7 +1,7 @@
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::tiers_input::{activate_tiers_row, set_tier_harness};
+use crate::tui_app::tiers_input::activate_tiers_row;
 use crate::tui_app::tiers_state::TiersRow;
 use crate::tui_app::ui_chrome::HitTarget;
 
@@ -57,7 +57,7 @@ fn choose_dropdown_harness(state: &mut TuiState, index: usize) {
         return;
     };
     if let Some(chosen) = screen.configured.get(index).map(|(id, _)| id.clone()) {
-        set_tier_harness(screen, dropdown.tier, chosen);
+        screen.set_tier_harness(dropdown.tier, chosen);
     }
 }
 

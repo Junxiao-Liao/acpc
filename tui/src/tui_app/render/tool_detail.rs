@@ -51,9 +51,13 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
     let input_kind = kind.as_deref().or(title_kind);
     let (command, target) =
         raw_input.map_or_default(|input| primary_input_fields(input, input_kind));
-    let raw_output_text = update
-        .get("rawOutput")
-        .map(|value| extract_text_value(value).unwrap_or_default());
+    let raw_output_text = update.get("rawOutput").and_then(|value| {
+        if value.is_null() {
+            Some(String::new())
+        } else {
+            extract_text_value(value)
+        }
+    });
     let content_text = update
         .get("content")
         .map(|value| extract_text_value(value).unwrap_or_default());

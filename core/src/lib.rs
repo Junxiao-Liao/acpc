@@ -40,7 +40,9 @@ pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };
 pub use live_session::LiveSession;
-pub use local_events::{EventSubscription, LocalEventStore, SessionLease, TierPreferenceValues};
+pub use local_events::{
+    EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, TierPreferenceValues,
+};
 pub use logical_resume::resume_logical_session;
 pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,

@@ -3,7 +3,10 @@ pub use acpc_e2e::fake_acp_spec::{
     AttachScript, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
-pub use acpc_e2e::tui_support::{exit_tui, plain_output, plain_text, settle, wait_screen};
+pub use acpc_e2e::tui_support::{
+    CTRL_C, ENTER, ESC, assert_screen, assert_screen_absent, exit_tui, focus_row_down,
+    plain_output, plain_text, settle, wait_screen, wait_screen_clear,
+};
 pub use serde_json::{Value, json};
 pub use std::path::Path;
 pub use std::time::{Duration, Instant};

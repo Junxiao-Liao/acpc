@@ -13,10 +13,14 @@ pub(super) fn apply_fusion(ctx: &mut IdleActionContext<'_>, apply: FusionApply) 
         .as_ref()
         .filter(|_| apply.apply_to_session)
         .map(|active| active.live.clone());
-    let (op_id, cancel) = ctx.state.start_pending_op(
-        PendingOpKind::ApplyingFusion,
-        t!(app::OP_APPLYING_TIERS).into_owned(),
-    );
+    let kind = if live.is_some() {
+        PendingOpKind::ApplyingFusion
+    } else {
+        PendingOpKind::SavingTiers
+    };
+    let (op_id, cancel) = ctx
+        .state
+        .start_pending_op(kind, t!(app::OP_APPLYING_TIERS).into_owned());
     spawn_apply_fusion(
         ctx.store.clone(),
         FusionApplyRequest {

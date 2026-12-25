@@ -7,8 +7,10 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown::wrap_source_plain;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::markdown::wrap_words;
+use crate::tui_app::render_transcript::complete_tool_lines;
+use crate::tui_app::selection::expand_line_tabs;
+use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
     text_strong_style, tool_color, warn_color,
@@ -17,8 +19,9 @@ use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
 };
 use crate::tui_app::worker_display::{tier_label, worker_configuration, worker_status_color};
+use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
-    WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, worker_error_detail,
+    WorkerActivity, WorkerKey, WorkerNode, WorkerTextKind, first_nonempty_line, worker_error_detail,
 };
 
 pub(crate) fn render_worker_inspector(
@@ -65,7 +68,12 @@ pub(crate) fn render_worker_inspector(
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
     let clamped = scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = lines.into_iter().skip(clamped).take(view_h).collect();
+    let visible: Vec<Line<'static>> = lines
+        .into_iter()
+        .skip(clamped)
+        .take(view_h)
+        .map(expand_line_tabs)
+        .collect();
     frame.render_widget(
         Paragraph::new(visible),
         Rect::new(body.x, body.y, body.width.saturating_sub(1), body.height),
@@ -94,10 +102,11 @@ pub(crate) fn worker_inspector_line_count(
         .map_or(1, |node| inspector_lines(state, node, width).len())
 }
 
-fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
+fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> Vec<Line<'static>> {
+    let width = screen_width.saturating_sub(1);
     let mut lines = inspector_header_lines(state, node, width);
     lines.extend(inspector_status_lines(node, width));
-    let error = worker_error_detail(node);
+    let error = banner_error(node);
     if !error.is_empty() {
         push_notice(&mut lines, &error, width, "×", err_color());
     }
@@ -109,10 +118,19 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Lin
     push_section(&mut lines, t!(app::SECTION_TIMELINE).as_ref());
     push_timeline(&mut lines, node, width);
     push_section(&mut lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
-    push_live_activity(&mut lines, node, width);
+    push_live_activity(&mut lines, state, node, width);
     push_section(&mut lines, t!(app::SECTION_REPORT).as_ref());
     push_text_or_placeholder(&mut lines, &node.report, t!(app::NO_REPORT).as_ref(), width);
     lines
+}
+
+fn banner_error(node: &WorkerNode) -> String {
+    let error = worker_error_detail(node);
+    if node.report.contains(&error) {
+        first_nonempty_line(&error)
+    } else {
+        error
+    }
 }
 
 fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
@@ -130,11 +148,11 @@ fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> 
         usage
     );
     let header = header.split_whitespace().collect::<Vec<_>>().join(" ");
-    wrap_source_plain(&header, width.saturating_sub(2).max(12))
+    wrap_words(&header, width.saturating_sub(2).max(12))
         .into_iter()
-        .map(|chunk| {
+        .map(|row| {
             Line::from(Span::styled(
-                chunk,
+                row.text,
                 text_strong_style().add_modifier(Modifier::BOLD),
             ))
         })
@@ -154,14 +172,14 @@ fn inspector_status_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>>
         meta.push(t!(app::META_CWD, cwd = node.cwd).into_owned());
     }
     let status_style = Style::default().fg(worker_status_color(node.status));
-    wrap_source_plain(&meta.join(" · "), width.saturating_sub(4).max(12))
+    wrap_words(&meta.join(" · "), width.saturating_sub(4).max(12))
         .into_iter()
         .enumerate()
-        .map(|(index, chunk)| {
+        .map(|(index, row)| {
             let prefix = if index == 0 { "  ● " } else { "    " };
             Line::from(vec![
                 Span::styled(prefix, status_style),
-                Span::styled(chunk, text_muted_style()),
+                Span::styled(row.text, text_muted_style()),
             ])
         })
         .collect()
@@ -188,15 +206,29 @@ fn push_timeline(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize
     }
 }
 
-fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
+fn push_live_activity(
+    lines: &mut Vec<Line<'static>>,
+    state: &TuiState,
+    node: &WorkerNode,
+    width: usize,
+) {
     if node.activity.is_empty() {
         lines.push(muted_line(t!(app::NO_ACTIVITY).as_ref()));
     }
     for item in &node.activity {
         match item {
-            WorkerActivity::Tool { title, status, .. } => {
-                lines.push(tool_activity_line(title, status));
-            }
+            WorkerActivity::Tool {
+                call_id,
+                title,
+                status,
+            } => match worker_tool_row(state, &node.session_id, call_id) {
+                Some(row) => lines.extend(
+                    complete_tool_lines(row, width)
+                        .into_iter()
+                        .map(|rendered| rendered.line),
+                ),
+                None => lines.push(tool_activity_line(title, status)),
+            },
             WorkerActivity::Text { kind, text, .. } => {
                 let label = match kind {
                     WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
@@ -213,6 +245,20 @@ fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: 
     }
 }
 
+fn worker_tool_row<'a>(
+    state: &'a TuiState,
+    session_id: &str,
+    call_id: &str,
+) -> Option<&'a TranscriptItem> {
+    let scoped_id = scoped_stream_key(session_id, call_id);
+    state
+        .streaming
+        .transcript
+        .iter()
+        .rev()
+        .find(|item| matches!(item, TranscriptItem::Tool { call_id, .. } if *call_id == scoped_id))
+}
+
 fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
     let (glyph, color) = match status {
         "completed" | "done" | "ok" => ("✓", ok_color()),
@@ -225,7 +271,7 @@ fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
         Span::styled(format!("  {glyph} "), Style::default().fg(color)),
         Span::styled(title.to_owned(), text_muted_style()),
         Span::styled(
-            format!("  [{status}]"),
+            format!("  {status}"),
             Style::default().fg(text_faint_color()),
         ),
     ])
@@ -254,7 +300,7 @@ fn push_notice(
     let body_width = width.saturating_sub(4).max(12);
     let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
     for raw in clean.lines() {
-        for (index, chunk) in wrap_source_plain(raw, body_width).into_iter().enumerate() {
+        for (index, row) in wrap_words(raw, body_width).into_iter().enumerate() {
             let prefix = if index == 0 {
                 format!("  {glyph} ")
             } else {
@@ -262,7 +308,7 @@ fn push_notice(
             };
             lines.push(Line::from(vec![
                 Span::styled(prefix, Style::default().fg(color)),
-                Span::styled(chunk, Style::default().fg(color)),
+                Span::styled(row.text, Style::default().fg(color)),
             ]));
         }
     }
@@ -279,10 +325,10 @@ fn push_section(lines: &mut Vec<Line<'static>>, title: &str) {
 fn push_wrapped(lines: &mut Vec<Line<'static>>, text: &str, width: usize, prefix: &str) {
     let body_width = width.saturating_sub(prefix.len()).max(12);
     for raw in text.lines() {
-        for chunk in wrap_source_plain(raw, body_width) {
+        for row in wrap_words(raw, body_width) {
             lines.push(Line::from(vec![
                 Span::styled(prefix.to_owned(), Style::default().fg(text_faint_color())),
-                Span::styled(chunk, text_muted_style()),
+                Span::styled(row.text, text_muted_style()),
             ]));
         }
     }

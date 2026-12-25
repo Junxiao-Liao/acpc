@@ -1,7 +1,9 @@
 use acpc_e2e::acpc_world::AcpcWorld;
-use acpc_e2e::fake_acp_spec::{FakeModelSpec, PromptScript, Scenario, finish, text};
+use acpc_e2e::fake_acp_spec::{
+    CostSpec, FakeModelSpec, PromptScript, Scenario, Step, finish, text,
+};
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
-use acpc_e2e::tui_support::{ESC, exit_tui, mouse_click, settle};
+use acpc_e2e::tui_support::{ENTER, ESC, exit_tui, mouse_click, settle};
 
 const COLS: u16 = 84;
 const ROWS: u16 = 30;
@@ -212,6 +214,46 @@ async fn bottom_bar_three_tier_topology_preserves_lead_middle_worker_order() -> 
         "three-tier bottom bar TUI exited with {:?}",
         outcome.status
     );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn bottom_bar_separates_usage_and_cost_without_dots() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = scenario();
+    scenario.log_file = Some(world.fixture_log.display().to_string());
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            text("bottombar answer"),
+            Step::Usage {
+                used: 1_200,
+                size: 200_000,
+                cost: Some(CostSpec {
+                    amount: 0.42,
+                    currency: "USD".into(),
+                }),
+            },
+            finish(),
+        ],
+    }];
+    world.seed_fake_harness("lead", &scenario);
+    let pty = spawn_tui(&world)?;
+    pty.wait_for_text("Type a message to start the session", 10)
+        .await?;
+    pty.write_str("how much is it")?;
+    pty.write(ENTER)?;
+    pty.wait_for_text("0.4200 USD", 10).await?;
+    let bottom = bottom_line(&pty);
+    assert!(
+        bottom.contains("ctx 1200/200000  0.4200 USD") && !bottom.contains('·'),
+        "usage and cost are not separated by plain space: {bottom:?}\n{}",
+        pty.screen_text()
+    );
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(8).await?.status.success());
     world.assert_clean_fixture();
     Ok(())
 }

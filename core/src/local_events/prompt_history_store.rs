@@ -1,12 +1,10 @@
 use super::database::{LocalEventStore, now_ms};
 use super::orm;
 
+pub const PROMPT_HISTORY_LIMIT: usize = 200;
+
 impl LocalEventStore {
-    pub async fn load_prompt_history(
-        &self,
-        cwd: &str,
-        limit: usize,
-    ) -> anyhow::Result<Vec<String>> {
+    pub async fn load_prompt_history(&self, cwd: &str) -> anyhow::Result<Vec<String>> {
         let mut db = self.db();
         let rows =
             orm::PromptHistoryRow::filter(orm::PromptHistoryRow::fields().cwd().eq(cwd.to_owned()))
@@ -14,7 +12,7 @@ impl LocalEventStore {
                     orm::PromptHistoryRow::fields().created_at_ms().desc(),
                     orm::PromptHistoryRow::fields().rowid().desc(),
                 ))
-                .limit(limit)
+                .limit(PROMPT_HISTORY_LIMIT)
                 .exec(&mut db)
                 .await?;
         let mut prompts: Vec<String> = rows.into_iter().map(|row| row.prompt).collect();
@@ -54,9 +52,10 @@ async fn append_prompt(mut db: toasty::Db, cwd: String, prompt: String) -> anyho
         .exec(&mut db)
         .await?;
     toasty::sql::statement(
-        "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT 200)",
+        "DELETE FROM prompt_history WHERE cwd = ?1 AND rowid NOT IN (SELECT rowid FROM prompt_history WHERE cwd = ?1 ORDER BY created_at_ms DESC, rowid DESC LIMIT ?2)",
     )
     .bind(cwd)
+    .bind(i64::try_from(PROMPT_HISTORY_LIMIT)?)
     .exec(&mut db)
     .await?;
     Ok(())

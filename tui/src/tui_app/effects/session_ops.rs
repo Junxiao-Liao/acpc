@@ -47,7 +47,6 @@ pub(crate) enum SessionBgResult {
         op_id: u64,
         target: String,
         outcome: Result<(), String>,
-        post_model_outcome: Option<Result<(), String>>,
     },
 }
 
@@ -261,8 +260,22 @@ pub(crate) struct SwitchHarnessRequest {
     pub live: LiveSession,
     pub local_cwd: PathBuf,
     pub target: String,
-    pub post_model: Option<String>,
     pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
+}
+
+pub(crate) async fn switch_live_harness(
+    store: &LocalEventStore,
+    live: &LiveSession,
+    local_cwd: PathBuf,
+    target: &str,
+    cancel: &CancellationToken,
+) -> anyhow::Result<()> {
+    let registry = std::sync::Arc::new(store.load_registry().await?);
+    let switch = live.switch_local_harness(registry, local_cwd, target.to_owned());
+    cancel
+        .run_until_cancelled(switch)
+        .await
+        .ok_or_else(|| anyhow::anyhow!(t!(app::SWITCH_CANCELLED).into_owned()))?
 }
 
 pub(crate) fn spawn_switch_harness(
@@ -276,31 +289,12 @@ pub(crate) fn spawn_switch_harness(
         live,
         local_cwd,
         target,
-        post_model,
         bridge_reply,
     } = req;
     tokio::spawn(async move {
-        let outcome = if cancel.is_cancelled() {
-            (Err(t!(app::SWITCH_CANCELLED).into_owned()), None)
-        } else {
-            let result = async {
-                let registry = std::sync::Arc::new(store.load_registry().await?);
-                live.switch_local_harness(registry, local_cwd, target.clone())
-                    .await?;
-                let mut post_model_outcome = None;
-                if let Some(model_id) = post_model {
-                    post_model_outcome =
-                        Some(live.set_model(model_id).await.map_err(|e| e.to_string()));
-                }
-                anyhow::Ok(post_model_outcome)
-            }
-            .await;
-            match result {
-                Ok(post_model_outcome) => (Ok(()), post_model_outcome),
-                Err(error) => (Err(error.to_string()), None),
-            }
-        };
-        let (outcome, post_model_outcome) = outcome;
+        let outcome = switch_live_harness(&store, &live, local_cwd, &target, &cancel)
+            .await
+            .map_err(|error| error.to_string());
         if let Some((reply, request_id)) = bridge_reply {
             if outcome.is_ok() {
                 let _ = reply
@@ -315,12 +309,13 @@ pub(crate) fn spawn_switch_harness(
             };
             reply_bridge(&reply, request_id, ok, payload).await;
         }
-        let _ = tx.send(SessionBgResult::Switched {
-            op_id,
-            target,
-            outcome,
-            post_model_outcome,
-        });
+        if outcome.is_ok() || !cancel.is_cancelled() {
+            let _ = tx.send(SessionBgResult::Switched {
+                op_id,
+                target,
+                outcome,
+            });
+        }
     });
 }
 
@@ -464,16 +459,21 @@ pub(crate) async fn open_pending_form_from_broker(
     let Some(first) = state.overlay.pending_forms.first() else {
         return;
     };
+    let decision_id = first.decision_id;
+    let form_from_card = FormState::from_card(first);
     state.overlay.form_minimized = false;
+    if state.overlay.reveal_hidden_form(decision_id) {
+        return;
+    }
     if let Some(broker) = broker {
         let cards = broker.cards().await;
         if let Some(BrokerCard::Form(view)) = cards
             .into_iter()
-            .find(|card| card.decision_id() == first.decision_id)
+            .find(|card| card.decision_id() == decision_id)
         {
             state.overlay.overlay = Some(Overlay::Form(FormState::from_view(&view)));
         }
         return;
     }
-    state.overlay.overlay = Some(Overlay::Form(FormState::from_card(first)));
+    state.overlay.overlay = Some(Overlay::Form(form_from_card));
 }

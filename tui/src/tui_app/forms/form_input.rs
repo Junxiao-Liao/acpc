@@ -73,7 +73,6 @@ pub(crate) fn handle_form_key(
     form: &mut FormState,
     state: &mut TuiState,
     key: KeyEvent,
-    keep_overlay: &mut bool,
 ) -> UiAction {
     if key.code != KeyCode::Enter {
         let had_error = !form.error.is_empty();
@@ -84,11 +83,6 @@ pub(crate) fn handle_form_key(
         if had_error && let FormLayout::Questions(qform) = &mut form.layout {
             qform.scroll = 0;
         }
-    }
-    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('f') {
-        *keep_overlay = false;
-        state.overlay.form_minimized = true;
-        return UiAction::None;
     }
     if form.resolving {
         return UiAction::None;

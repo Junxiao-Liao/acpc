@@ -3,7 +3,7 @@ mod overlay_escape;
 mod picker_keys;
 mod scroll_keys;
 
-use crossterm::event::{KeyCode, KeyEvent};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::connect_input::handle_connect_key;
 use crate::tui_app::form_input::handle_form_key;
@@ -29,7 +29,7 @@ pub(crate) fn handle_overlay_key(
     if matches!(state.overlay.overlay, Some(Overlay::Connect(_))) {
         return handle_connect_key(state, key);
     }
-    if page_question_form(state, key.code, metrics) {
+    if hide_form(state, key) || page_question_form(state, key.code, metrics) {
         return UiAction::None;
     }
     if key.code == KeyCode::Esc {
@@ -44,6 +44,16 @@ pub(crate) fn handle_overlay_key(
         state.overlay.overlay = Some(overlay);
     }
     action
+}
+
+fn hide_form(state: &mut TuiState, key: KeyEvent) -> bool {
+    let hides = key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('f')
+        && matches!(state.overlay.overlay, Some(Overlay::Form(_)));
+    if hides {
+        state.overlay.hide_open_form();
+    }
+    hides
 }
 
 fn handle_open_overlay_key(
@@ -87,7 +97,7 @@ fn handle_open_overlay_key(
             UiAction::None
         }
         Overlay::Bridge(bridge) => handle_bridge_key(bridge, key, keep_overlay),
-        Overlay::Form(form) => handle_form_key(form, state, key, keep_overlay),
+        Overlay::Form(form) => handle_form_key(form, state, key),
         Overlay::Connect(_) | Overlay::Tiers(_) => UiAction::None,
     }
 }

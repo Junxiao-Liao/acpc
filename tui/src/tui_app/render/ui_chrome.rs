@@ -235,7 +235,7 @@ pub(crate) fn render_dock_chrome(
                         t!(app::CTRL_F_HIDE).width() as u16,
                         1,
                     ),
-                    HitTarget::CloseOverlay,
+                    HitTarget::FormHide,
                 );
             }
             if let Some(pos) = right_hint.find("Esc") {

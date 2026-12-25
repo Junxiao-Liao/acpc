@@ -15,7 +15,7 @@ use crate::tui_app::connect_form_render::{
 };
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::render::spinner_frame;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
 };
@@ -86,7 +86,7 @@ fn connect_header_status(state: &TuiState, connect: &ConnectScreen) -> Option<Sp
         .notifications
         .toast
         .as_ref()
-        .filter(|toast| toast.message != connect.status)
+        .filter(|toast| toast.message != on_one_line(&connect.status))
     {
         return Some(Span::styled(
             format!("{} ", toast.message),

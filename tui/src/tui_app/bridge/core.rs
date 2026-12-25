@@ -9,7 +9,6 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridge_command};
-pub(crate) use crate::remote_bridge::recv_bridge;
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::{app, bridge};
 use crate::tui_app::background::PendingOpKind;
@@ -81,7 +80,6 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
                 live: self.active.live.clone(),
                 local_cwd: self.local_cwd.to_path_buf(),
                 target: harness,
-                post_model: None,
                 bridge_reply: Some((reply.sender, reply.request_id)),
             },
             cancel,

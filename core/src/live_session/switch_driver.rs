@@ -7,7 +7,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::strings::{
-    INVALID_SWITCH_SOURCE_TARGET, SESSION_CLOSED_DURING_SWITCH, SWITCH_TIMED_OUT,
+    INVALID_SWITCH_SOURCE_TARGET, SESSION_CLOSED_DURING_SWITCH, SWITCH_CANCELLED, SWITCH_TIMED_OUT,
 };
 use crate::approvals::DecisionBroker;
 use crate::handoff::{HandoffSource, record_switch, stage_switch};
@@ -27,10 +27,10 @@ pub(super) struct SwitchArgs<'a> {
 pub(super) async fn switch(
     session: &mut Session,
     args: SwitchArgs<'_>,
-    request: SwitchRequest,
+    mut request: SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> bool {
-    let result = Box::pin(replace_session(session, &args, &request, orchestration)).await;
+    let result = Box::pin(replace_session(session, &args, &mut request, orchestration)).await;
     let succeeded = result.is_ok();
     if succeeded {
         args.broker.clear_grants().await;
@@ -43,7 +43,7 @@ pub(super) async fn switch(
 async fn replace_session(
     session: &mut Session,
     args: &SwitchArgs<'_>,
-    request: &SwitchRequest,
+    request: &mut SwitchRequest,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<()> {
     let SwitchArgs {
@@ -76,6 +76,9 @@ async fn replace_session(
         biased;
         _ = shared.cancellation.cancelled() => {
             return Err(anyhow!(t!(SESSION_CLOSED_DURING_SWITCH).to_string()));
+        }
+        _ = request.reply.closed() => {
+            return Err(anyhow!(t!(SWITCH_CANCELLED).to_string()));
         }
         result = timeout(Duration::from_secs(90), prepared) => {
             result.map_err(|_| anyhow!(t!(SWITCH_TIMED_OUT).to_string()))??

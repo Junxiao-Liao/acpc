@@ -77,12 +77,13 @@ pub(super) fn render_welcome(
         Line::raw(""),
         Line::from(quick_spans),
     ];
+    let chip_row = lines.len().saturating_sub(1);
     for (row, line) in lines.into_iter().enumerate() {
         if row >= area.height as usize {
             break;
         }
         let row_area = Rect::new(area.x, area.y + row as u16, area.width, 1);
-        if row == 7 {
+        if row == chip_row {
             for (chip_col, chip_w, cmd) in &chip_cols {
                 hit_map.push_target(
                     Rect::new(area.x + *chip_col as u16, row_area.y, *chip_w as u16, 1),

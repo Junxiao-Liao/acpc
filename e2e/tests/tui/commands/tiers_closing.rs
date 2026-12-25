@@ -1,0 +1,186 @@
+use acpc_core::TierMode;
+use acpc_e2e::acpc_world::harness_is_closed;
+use acpc_e2e::db_fixtures::open_store;
+use acpc_e2e::fake_acp_spec::RpcErrorSpec;
+use acpc_e2e::interactive::wait_for_file;
+use acpc_e2e::tui_support::{CTRL_C, click_text};
+
+use super::support::*;
+
+async fn wait_saved_tier_mode(data_dir: &Path, expected: TierMode) -> anyhow::Result<()> {
+    for _ in 0..40 {
+        if open_store(data_dir).await?.load_settings().await?.tier_mode == expected {
+            return Ok(());
+        }
+        settle(75).await;
+    }
+    anyhow::bail!("tier mode {} was not saved", expected.as_str())
+}
+
+async fn wait_harness_closed(pid_file: &Path) -> anyhow::Result<()> {
+    for _ in 0..40 {
+        if harness_is_closed(pid_file) {
+            return Ok(());
+        }
+        settle(75).await;
+    }
+    anyhow::bail!("the harness of the cancelled change kept running")
+}
+
+fn one_answer(answer: &str) -> PromptScript {
+    PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![text(answer), finish()],
+    }
+}
+
+async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow::Result<()> {
+    type_line(pty, "/tiers").await?;
+    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen_clear(pty, &["Loading"], 6).await?;
+    pty.write(RIGHT)?;
+    wait_screen(pty, expected_label, 5).await?;
+    wait_screen(pty, "pending changes", 5).await
+}
+
+async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
+    type_line(pty, "/tiers").await?;
+    wait_screen(pty, TOPOLOGY, 5).await?;
+    wait_screen_clear(pty, &["Loading"], 6).await?;
+    focus_row_down(pty, "Harness", 4).await?;
+    pty.write(RIGHT)?;
+    wait_screen(pty, harness, 5).await?;
+    pty.write(ESC)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaving_tiers_with_the_mouse_or_ctrl_c_applies_the_edits() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+
+    step_tier_mode(&pty, "2-tier").await?;
+    click_text(&pty, "apply & close")?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+    wait_saved_tier_mode(&world.data_dir, TierMode::TwoTier).await?;
+
+    step_tier_mode(&pty, "3-tier").await?;
+    pty.write(CTRL_C)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+    wait_saved_tier_mode(&world.data_dir, TierMode::ThreeTier).await?;
+
+    exit_success(pty, "tiers closing TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let echo = generic_echo_scenario(&world);
+    seed_fake_harness_with_options(&world, "main", &echo, true, false, None)?;
+    let mut refusing = echo.clone();
+    refusing.open_delay_ms = 1500;
+    refusing.session_new_error = Some(RpcErrorSpec {
+        code: -32603,
+        message: "this harness refuses new sessions".into(),
+        data: None,
+    });
+    seed_fake_harness_with_options(&world, "refusing", &refusing, false, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello before the switch").await?;
+    wait_screen(&pty, COMPOSER, 10).await?;
+
+    change_lead_harness(&pty, "refusing").await?;
+    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    type_line(&pty, "/theme light").await?;
+    type_line(&pty, "for the new harness").await?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    wait_screen(&pty, "Tier update failed", 15).await?;
+    assert_screen(&pty, "▸ for the new harness");
+    assert_screen_absent(&pty, "1 queued");
+
+    let settings = open_store(&world.data_dir).await?.load_settings().await?;
+    assert_ne!(
+        settings.lead_harness.as_deref(),
+        Some("refusing"),
+        "a lead harness that failed to start was kept as the default"
+    );
+    assert_eq!(
+        settings.theme, "light",
+        "a theme chosen during the failed change was undone"
+    );
+    pty.write(CTRL_C)?;
+    wait_screen(&pty, COMPOSER, 10).await?;
+    exit_success(pty, "failed tiers TUI").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_prompt_entered_during_a_lead_change_goes_to_the_new_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut old = generic_echo_scenario(&world);
+    old.prompts = vec![one_answer("the old harness answered")];
+    seed_fake_harness_with_options(&world, "main", &old, true, false, None)?;
+    let mut new = generic_echo_scenario(&world);
+    new.open_delay_ms = 1500;
+    new.prompts = vec![one_answer("the new harness answered")];
+    seed_fake_harness_with_options(&world, "newer", &new, false, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello before the switch").await?;
+    wait_screen(&pty, "the old harness answered", 10).await?;
+
+    change_lead_harness(&pty, "newer").await?;
+    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    type_line(&pty, "hello during the switch").await?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    wait_screen(&pty, "the new harness answered", 15).await?;
+    assert_screen_absent(&pty, "1 queued");
+
+    exit_success(pty, "prompt during a tier change TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_a_lead_change_keeps_the_running_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let echo = generic_echo_scenario(&world);
+    seed_fake_harness_with_options(&world, "main", &echo, true, false, None)?;
+    let slow_pid = world.path("slow.pid");
+    let mut slow = echo.clone();
+    slow.open_delay_ms = 20_000;
+    slow.pid_file = Some(slow_pid.display().to_string());
+    seed_fake_harness_with_options(&world, "slow", &slow, false, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello before the switch").await?;
+    wait_screen(&pty, "echo(model-alpha): hello before the switch", 10).await?;
+
+    change_lead_harness(&pty, "slow").await?;
+    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    wait_for_file(&slow_pid, 5).await?;
+    type_line(&pty, "hello after the cancel").await?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Cancelled", 5).await?;
+    wait_harness_closed(&slow_pid).await?;
+    assert_screen(&pty, "▸ hello after the cancel");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "echo(model-alpha): hello after the cancel", 10).await?;
+
+    let settings = open_store(&world.data_dir).await?.load_settings().await?;
+    assert_ne!(
+        settings.lead_harness.as_deref(),
+        Some("slow"),
+        "a cancelled lead change was kept as the default"
+    );
+    exit_success(pty, "cancelled tiers TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}

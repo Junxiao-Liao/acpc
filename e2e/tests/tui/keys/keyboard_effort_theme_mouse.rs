@@ -72,7 +72,9 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     pty.write(ENTER)?;
     wait_screen(pty, "Lead Tier Model", 5).await?;
     pty.write(DOWN)?;
-    wait_screen(pty, "Effort: ● Low", 5).await?;
+    wait_screen(pty, "Effort: ● default", 5).await?;
+    pty.write(RIGHT)?;
+    wait_screen(pty, "Effort: ● Low", 3).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, "Effort: ● Medium", 3).await?;
     pty.write(LEFT)?;

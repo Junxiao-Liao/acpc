@@ -7,7 +7,10 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::message_text;
-use crate::tui_app::worker_transcript_rows::{flush_worker_streaming, mirror_worker_stream_row};
+use crate::tui_app::worker_transcript_rows::{
+    already_reported_since_dispatch, dispatch_prefix, flush_worker_streaming,
+    mirror_worker_stream_row,
+};
 use crate::tui_app::worker_tree::{
     WorkerKey, WorkerNode, WorkerStatus, WorkerTextKind, bounded_text, first_nonempty_line,
     worker_error_detail, worker_failure_detail_from_report, worker_key,
@@ -100,8 +103,10 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
     let outcome = if error.is_empty() {
         node.stop_reason
             .clone()
-            .filter(|reason| reason.as_str() != &*label)
+            .filter(|reason| node.status != WorkerStatus::Done && reason.as_str() != &*label)
             .unwrap_or_default()
+    } else if node.report.contains(&error) {
+        String::new()
     } else {
         error
     };
@@ -260,14 +265,13 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         state
             .streaming
             .transcript
-            .push(TranscriptItem::System(format!("→ {actor} · {bounded}")));
+            .push(TranscriptItem::System(format!(
+                "{}{bounded}",
+                dispatch_prefix(&actor)
+            )));
     } else {
         flush_worker_streaming(state, worker_id);
-        let duplicate = state.streaming.transcript.iter().rev().any(|item| {
-            matches!(item, TranscriptItem::Assistant { text: row, actor: row_actor, .. }
-                if row == &bounded && row_actor.as_deref() == Some(actor.as_str()))
-        });
-        if !duplicate {
+        if !already_reported_since_dispatch(state, &actor, &bounded) {
             state.streaming.transcript.push(TranscriptItem::Assistant {
                 text: bounded,
                 actor: Some(actor),

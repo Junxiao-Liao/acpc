@@ -1,5 +1,4 @@
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use acpc_core::{
     ActiveOrchestration, DEFAULT_MODEL_EFFORT_KEY, LiveSession, LocalEventStore, LocalSettings,
@@ -14,6 +13,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::BgResult;
 use crate::tui_app::input::FusionApply;
+use crate::tui_app::session_ops::switch_live_harness;
 
 pub(crate) struct FusionApplyRequest {
     pub op_id: u64,
@@ -42,24 +42,67 @@ pub(crate) fn spawn_apply_fusion(
 ) {
     tokio::spawn(async move {
         let op_id = req.op_id;
-        let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err(t!(app::TIER_UPDATE_CANCELLED).into_owned()),
-            result = apply_fusion(&store, req) => result.map_err(|error| error.to_string()),
-        };
-        let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
+        if let Some(outcome) = apply_or_restore(&store, req, &cancel).await {
+            let _ = tx.send(BgResult::FusionApplied { op_id, outcome });
+        }
     });
+}
+
+async fn apply_or_restore(
+    store: &LocalEventStore,
+    request: FusionApplyRequest,
+    cancel: &CancellationToken,
+) -> Option<Result<Box<FusionOutcome>, String>> {
+    let previous_settings = match store.load_settings().await {
+        Ok(settings) => settings,
+        Err(error) => return Some(Err(error.to_string())),
+    };
+    let error = match apply_fusion(store, request, cancel).await {
+        Ok(outcome) => return Some(Ok(outcome)),
+        Err(error) => error,
+    };
+    match restore_tiers(store, previous_settings).await {
+        Ok(()) if cancel.is_cancelled() => None,
+        Ok(()) => Some(Err(error.to_string())),
+        Err(restore_error) => Some(Err(t!(
+            app::TIER_RESTORE_FAILED,
+            error = error,
+            restore_error = restore_error
+        )
+        .into_owned())),
+    }
+}
+
+async fn restore_tiers(store: &LocalEventStore, previous: LocalSettings) -> anyhow::Result<()> {
+    let current = store.load_settings().await?;
+    store
+        .save_settings(&LocalSettings {
+            tier_mode: previous.tier_mode,
+            lead_harness: previous.lead_harness,
+            lead_model: previous.lead_model,
+            middle_harness: previous.middle_harness,
+            middle_model: previous.middle_model,
+            worker_harness: previous.worker_harness,
+            worker_model: previous.worker_model,
+            delegation_policy: previous.delegation_policy,
+            delegation_timeout_secs: previous.delegation_timeout_secs,
+            allow_automated_workers: previous.allow_automated_workers,
+            ..current
+        })
+        .await
 }
 
 async fn apply_fusion(
     store: &LocalEventStore,
     request: FusionApplyRequest,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<Box<FusionOutcome>> {
     let settings = settings_with_tiers(store.load_settings().await?, &request.apply);
     store.save_settings(&settings).await?;
     save_tier_preferences(store, &request.apply).await?;
     save_harness_defaults(store, &request.apply).await?;
     let live_change = match &request.live {
-        Some(live) => apply_to_live_session(store, live, &request).await?,
+        Some(live) => apply_to_live_session(store, live, &request, cancel).await?,
         None => LiveSessionChange::default(),
     };
     Ok(Box::new(FusionOutcome {
@@ -148,18 +191,14 @@ async fn apply_to_live_session(
     store: &LocalEventStore,
     live: &LiveSession,
     request: &FusionApplyRequest,
+    cancel: &CancellationToken,
 ) -> anyhow::Result<LiveSessionChange> {
     let apply = &request.apply;
     live.clear_orchestration_override().await;
     let switching = !apply.lead_harness.is_empty() && apply.lead_harness != request.current_harness;
     if switching {
-        let registry = Arc::new(store.load_registry().await?);
-        live.switch_local_harness(
-            registry,
-            request.local_cwd.clone(),
-            apply.lead_harness.clone(),
-        )
-        .await?;
+        let cwd = request.local_cwd.clone();
+        switch_live_harness(store, live, cwd, &apply.lead_harness, cancel).await?;
     }
     let mut model_error = None;
     if let Some(model_id) = apply.lead_model.as_deref()

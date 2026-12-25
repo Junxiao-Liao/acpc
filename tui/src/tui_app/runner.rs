@@ -20,20 +20,22 @@ use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
 use super::runner_support::{
-    auto_open_pending_form, drain_and_coalesce_events, next_decision_event, next_history_batch,
-    poll_login,
+    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
+    next_decision_event, next_history_batch, poll_login,
 };
-use crate::remote_bridge::{BridgeCommand, BridgeStatus, LiveBridge};
+use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
-use crate::tui_app::background::BgResult;
+use crate::tui_app::background::{BgResult, PendingOpKind};
 use crate::tui_app::bg_results::apply_bg_result;
-use crate::tui_app::bridge::{handle_idle_command, recv_bridge};
+use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
 use crate::tui_app::pointer::{PointerState, handle_mouse};
-use crate::tui_app::session_bg_results::{SessionBgContext, apply_session_bg_result};
+use crate::tui_app::session_bg_results::{
+    SessionBgContext, apply_session_bg_result, release_held_prompts,
+};
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
@@ -42,6 +44,7 @@ use crate::tui_app::terminal_guard::{
 };
 
 const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
+const SETTINGS_SAVE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -124,11 +127,12 @@ impl AppEventLoop {
                 self.dirty = true;
             }
             self.detach_stopped_driver().await;
+            self.release_held_prompts().await;
             if self.state.prune_expired_toast() {
                 self.dirty = true;
             }
-            self.redraw_if_needed(terminal)?;
             self.refresh_bridge_status();
+            self.redraw_if_needed(terminal)?;
             self.handle_next_event(terminal_events).await;
         }
         Ok(())
@@ -136,6 +140,9 @@ impl AppEventLoop {
 
     async fn follow_active_session(&mut self) {
         let active_id = self.active.as_ref().map(|live| live.logical_session_id);
+        if self.subscription_failed_for != active_id {
+            self.subscription_failed_for = None;
+        }
         if self.event_subscription.as_ref().map(|(id, _)| *id) != active_id {
             self.event_subscription = None;
         }
@@ -164,8 +171,8 @@ impl AppEventLoop {
     }
 
     fn show_subscription_failure(&mut self, error: &anyhow::Error) {
-        self.state.notifications.notice =
-            t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error).into_owned();
+        self.state
+            .show_lasting_error(&t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error));
     }
 
     async fn detach_stopped_driver(&mut self) {
@@ -185,7 +192,7 @@ impl AppEventLoop {
         }
         self.event_subscription = None;
         self.decision_subscription = None;
-        state.notifications.notice = t!(app::SESSION_DRIVER_STOPPED, error = error).into_owned();
+        state.show_lasting_error(&t!(app::SESSION_DRIVER_STOPPED, error = error));
         state.session.active_turn = None;
         state.session.turn_started_at = None;
         state.session.queued_count = 0;
@@ -195,6 +202,14 @@ impl AppEventLoop {
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;
+    }
+
+    async fn release_held_prompts(&mut self) {
+        let held = !self.state.session.queued_launch_prompts.is_empty();
+        if held && !self.state.pending_op_holds_prompts() {
+            release_held_prompts(self.active.as_ref(), &mut self.state).await;
+            self.dirty = true;
+        }
     }
 
     fn redraw_if_needed(&mut self, terminal: &mut AppTerminal) -> anyhow::Result<()> {
@@ -210,12 +225,7 @@ impl AppEventLoop {
 
     fn refresh_bridge_status(&mut self) {
         let status = self.bridge.as_ref().map(|live| *live.status.borrow());
-        let notifications = &mut self.state.notifications;
-        notifications.bridge_reconnecting = matches!(status, Some(BridgeStatus::Reconnecting));
-        notifications.bridge_auth_failed = matches!(status, Some(BridgeStatus::AuthFailed));
-        if notifications.bridge_auth_failed {
-            notifications.bridge_active = false;
-        }
+        self.dirty |= self.state.notifications.show_bridge_status(status);
     }
 
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
@@ -239,8 +249,10 @@ impl AppEventLoop {
             first = next_terminal_event(terminal_events) => {
                 self.apply_terminal_events(first, terminal_events).await;
             }
-            Some(command) = recv_bridge(&mut self.bridge) => {
-                self.apply_bridge_command(command).await;
+            activity = next_bridge_activity(&mut self.bridge) => {
+                if let BridgeActivity::Command(command) = activity {
+                    self.apply_bridge_command(command).await;
+                }
             }
         }
     }
@@ -379,8 +391,27 @@ impl AppEventLoop {
         }
     }
 
-    async fn shut_down(self) {
-        if let Some(op) = self.state.notifications.pending_op {
+    async fn finish_saving_settings(&mut self) {
+        while self
+            .state
+            .pending_op_kind()
+            .is_some_and(PendingOpKind::saves_settings)
+        {
+            match self.bg_rx.recv().await {
+                Some(result) => apply_bg_result(result, &mut self.state),
+                None => return,
+            }
+        }
+    }
+
+    async fn shut_down(mut self) {
+        let _ = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if let Some(op) = self
+            .state
+            .notifications
+            .pending_op
+            .filter(|op| !op.kind.saves_settings())
+        {
             op.cancel.cancel();
         }
         if let Some(attempt) = self.login_attempt {

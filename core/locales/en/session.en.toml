@@ -63,6 +63,7 @@ _version = 1
 "live_session.steering_channel_closed" = "steering channel closed"
 "live_session.invalid_switch_source_target" = "invalid harness switch source or target"
 "live_session.switch_timed_out" = "harness switch timed out"
+"live_session.switch_cancelled" = "harness switch cancelled"
 "live_session.session_recovery_unavailable" = "session harness recovery requires a local workspace"
 "live_session.idle_harness_disconnected" = "Harness disconnected while idle; the next prompt will attempt recovery"
 

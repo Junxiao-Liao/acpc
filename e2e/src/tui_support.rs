@@ -154,6 +154,27 @@ pub fn mouse_click(col: u16, row: u16) -> Vec<u8> {
     format!("\x1b[<0;{col};{row}M\x1b[<0;{col};{row}m").into_bytes()
 }
 
+pub fn click_text(pty: &PtySessionHandle, needle: &str) -> anyhow::Result<()> {
+    let screen = pty.screen_text();
+    let (row, column) = screen
+        .lines()
+        .enumerate()
+        .find_map(|(row, line)| {
+            line.split_once(needle)
+                .map(|(before, _)| (row, before.chars().count()))
+        })
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "nothing to click for {needle:?}\n{}",
+                pty.diagnostic_report()
+            )
+        })?;
+    pty.write(&mouse_click(
+        u16::try_from(column + 1)?,
+        u16::try_from(row + 1)?,
+    ))
+}
+
 pub fn mouse_drag(start_col: u16, end_col: u16, row: u16) -> Vec<u8> {
     mouse_drag_rows(start_col, row, end_col, row)
 }

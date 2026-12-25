@@ -58,26 +58,29 @@ pub(crate) async fn apply_session_bg_result(
             op_id,
             target,
             outcome,
-            post_model_outcome,
         } => {
             ctx.state.finish_pending_op(op_id);
             match outcome {
-                Ok(()) => {
-                    apply_switched_harness(&mut ctx, &target, post_model_outcome).await;
+                Ok(()) => apply_switched_harness(&mut ctx, &target).await,
+                Err(error) => {
+                    ctx.state.return_queued_prompts();
+                    ctx.state.set_toast(
+                        t!(app::SWITCH_FAILED, error = error).into_owned(),
+                        ToastKind::Error,
+                    );
                 }
-                Err(error) => ctx.state.set_toast(
-                    t!(app::SWITCH_FAILED, error = error).into_owned(),
-                    ToastKind::Error,
-                ),
             }
         }
     }
 }
 
-fn restore_initial_prompt(state: &mut TuiState, initial_prompt: Option<String>) {
-    if let Some(text) = initial_prompt {
-        state.composer.editor.set_text(text);
-    }
+fn return_launch_prompts(state: &mut TuiState, initial_prompt: Option<String>) {
+    let queued = if state.pending_op_blocks_launch() {
+        Vec::new()
+    } else {
+        std::mem::take(&mut state.session.queued_launch_prompts)
+    };
+    state.return_prompts_to_composer(initial_prompt.into_iter().chain(queued));
 }
 
 async fn discard_launched_session(
@@ -86,7 +89,7 @@ async fn discard_launched_session(
     initial_prompt: Option<String>,
 ) {
     launched.launched.session.shutdown().await;
-    restore_initial_prompt(state, initial_prompt);
+    return_launch_prompts(state, initial_prompt);
 }
 
 async fn adopt_launched_session(
@@ -118,29 +121,28 @@ async fn adopt_launched_session(
     ctx.state.set_toast(notice, ToastKind::Success);
 }
 
+pub(crate) async fn release_held_prompts(active: Option<&ActiveSession>, state: &mut TuiState) {
+    match active {
+        Some(active) => submit_waiting_prompts(active, state, None).await,
+        None => state.return_queued_prompts(),
+    }
+}
+
 async fn submit_waiting_prompts(
     started: &ActiveSession,
     state: &mut TuiState,
     initial_prompt: Option<String>,
 ) {
-    if let Some(text) = initial_prompt
-        && let Err(error) = started.live.submit(text.clone()).await
-    {
-        state.composer.editor.set_text(text);
-        state.set_toast(
-            t!(app::PROMPT_ERROR, error = error).into_owned(),
-            ToastKind::Error,
-        );
-    }
     let queued = std::mem::take(&mut state.session.queued_launch_prompts);
-    for text in queued {
+    let mut waiting = initial_prompt.into_iter().chain(queued);
+    while let Some(text) = waiting.next() {
         if let Err(error) = started.live.submit(text.clone()).await {
-            state.session.queued_launch_prompts.push(text);
+            state.return_prompts_to_composer(std::iter::once(text).chain(waiting));
             state.set_toast(
-                t!(app::QUEUED_PROMPT_ERROR, error = error).into_owned(),
+                t!(app::PROMPT_ERROR, error = error).into_owned(),
                 ToastKind::Error,
             );
-            break;
+            return;
         }
     }
 }
@@ -175,7 +177,7 @@ fn report_launch_failure(
     error: &str,
     initial_prompt: Option<String>,
 ) {
-    restore_initial_prompt(ctx.state, initial_prompt);
+    return_launch_prompts(ctx.state, initial_prompt);
     let message = t!(app::LAUNCH_FAILED, error = error).into_owned();
     ctx.state.set_toast(message.clone(), ToastKind::Error);
     if ctx.active.is_none() && ctx.state.session.harness.is_empty() {
@@ -189,11 +191,7 @@ fn report_launch_failure(
     }
 }
 
-async fn apply_switched_harness(
-    ctx: &mut SessionBgContext<'_>,
-    target: &str,
-    post_model_outcome: Option<Result<(), String>>,
-) {
+async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
     if let Some(live) = ctx.active.as_ref() {
         ctx.state.session.controls = live.live.controls().await;
         if let Some(mode) = live.live.active_mode().await {
@@ -201,16 +199,9 @@ async fn apply_switched_harness(
         }
     }
     ctx.state.session.harness = target.to_owned();
-    ctx.state.streaming.workers.clear();
-    if let Some(Err(error)) = post_model_outcome {
-        ctx.state.set_toast(
-            t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),
-            ToastKind::Error,
-        );
-    } else {
-        ctx.state.set_toast(
-            t!(app::SWITCHED_TO, target = target).into_owned(),
-            ToastKind::Success,
-        );
-    }
+    ctx.state.clear_worker_tree();
+    ctx.state.set_toast(
+        t!(app::SWITCHED_TO, target = target).into_owned(),
+        ToastKind::Success,
+    );
 }

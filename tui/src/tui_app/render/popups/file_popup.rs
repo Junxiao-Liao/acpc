@@ -17,6 +17,8 @@ use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_color, text_faint_color, text_strong_color};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
+const MAX_VISIBLE_FILES: usize = 8;
+
 struct FileCandidates {
     loading: bool,
     matches: Vec<WorkspaceFileMatch>,
@@ -75,6 +77,7 @@ pub(crate) fn render_file_popup(
         matches.len(),
         focused,
         detail_rows.len(),
+        MAX_VISIBLE_FILES,
         |_, _| loading_rows,
     );
     if anchor.y < window.height {

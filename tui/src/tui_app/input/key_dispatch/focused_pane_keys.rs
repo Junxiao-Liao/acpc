@@ -1,33 +1,31 @@
 use crossterm::event::{KeyCode, KeyEvent};
 
 use crate::tui_app::input::UiAction;
+use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{TuiState, WorkersFocus};
 
-pub(super) fn handle_tool_card_key(state: &mut TuiState, key: KeyEvent) -> Option<UiAction> {
-    let call_id = state.streaming.focused_tool_card.clone()?;
+pub(super) fn handle_transcript_item_key(state: &mut TuiState, key: KeyEvent) -> Option<UiAction> {
+    let focused = state.streaming.focused_transcript_item.clone()?;
     match key.code {
         KeyCode::Enter => {
-            if !state.streaming.expanded_tool_cards.remove(&call_id) {
-                state.streaming.expanded_tool_cards.insert(call_id);
-            }
-            state.bump_transcript();
+            toggle_transcript_item(state, focused);
             Some(UiAction::None)
         }
         KeyCode::Esc => {
-            unfocus_tool_card(state);
+            unfocus_transcript_item(state);
             Some(UiAction::None)
         }
         KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Delete => {
-            unfocus_tool_card(state);
+            unfocus_transcript_item(state);
             None
         }
         _ => None,
     }
 }
 
-fn unfocus_tool_card(state: &mut TuiState) {
-    state.streaming.focused_tool_card = None;
+fn unfocus_transcript_item(state: &mut TuiState) {
+    state.streaming.focused_transcript_item = None;
     state.bump_transcript();
 }
 
