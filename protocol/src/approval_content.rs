@@ -67,7 +67,7 @@ impl ApprovalContent {
             Self::Arguments {
                 tool: None,
                 arguments,
-            } => arguments.omitted_characters == 0 && mentions_every_value(heading, arguments),
+            } => arguments.omitted_characters == 0 && names_the_address(heading, arguments),
             _ => false,
         }
     }
@@ -149,13 +149,11 @@ pub fn mentions_path(text: &str, path: &str) -> bool {
         })
 }
 
-fn mentions_every_value(heading: &str, arguments: &ApprovalText) -> bool {
-    let mut lines = arguments.text.lines().peekable();
-    lines.peek().is_some()
-        && lines.all(|line| {
-            line.split_once(": ")
-                .is_some_and(|(_, value)| mentions_path(heading, value.trim()))
-        })
+fn names_the_address(heading: &str, arguments: &ApprovalText) -> bool {
+    arguments
+        .text
+        .strip_prefix("url: ")
+        .is_some_and(|address| mentions_path(heading, address.trim()))
 }
 
 fn same_words(text: &str, title: &str) -> bool {
