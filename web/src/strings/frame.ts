@@ -92,14 +92,14 @@ export const PROJECT_STRINGS = {
   chooseFile: 'Choose a file',
   fileNamePlaceholder: 'architecture.md',
   fileText: 'Text',
-  removeFile: (name: string) => `Remove ${name}`,
+  removeFile: (name: string) => `Delete ${name}`,
+  removeFileButton: 'Delete file',
   missing: 'This project does not exist any more',
   allProjects: 'All projects',
   removeProject: 'Delete project',
   removeTitle: (title: string) => `Delete ${title}?`,
   removeText: 'Its chats and files are deleted too.',
   removeFailed: 'Could not delete the project.',
-  saved: 'Saved',
 } as const
 
 export const SESSION_LIST_STRINGS = {

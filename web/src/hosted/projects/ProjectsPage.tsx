@@ -47,7 +47,7 @@ export default function ProjectsPage({
 }) {
   const [creating, setCreating] = useState(false)
   const createButton = (
-    <Button variant="primary" size="small" icon={Plus} onClick={() => setCreating(true)}>
+    <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
       {STRINGS.projects.create}
     </Button>
   )

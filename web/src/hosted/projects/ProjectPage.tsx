@@ -1,9 +1,11 @@
 import { Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 
+import { fileArtifact } from '../../features/artifacts/artifacts'
 import { Composer } from '../../features/conversation/composer/Composer'
 import { type ConversationEntry, shownTime } from '../../features/frame/conversationEntry'
 import { Page } from '../../features/frame/Page'
+import { SidePanel } from '../../features/frame/SidePanel'
 import { routeAddress } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
 import { Button } from '../../interface/actions/Button'
@@ -15,8 +17,12 @@ import { STRINGS } from '../../strings'
 import { deleteProject } from '../catalog/api'
 import FirstTurn from '../home/FirstTurn'
 import { useNewChatComposer } from '../home/useNewChatComposer'
-import type { Conversation, Project } from '../types'
+import type { Conversation, Project, ProjectFile } from '../types'
 import { ProjectSettings } from './ProjectSettings'
+
+const ArtifactPane = lazy(async () => ({
+  default: (await import('../../features/artifacts/ArtifactPane')).ArtifactPane,
+}))
 
 function ProjectChats({
   entries,
@@ -107,6 +113,11 @@ export default function ProjectPage({
   onCreated: (chat: Conversation) => void
 }) {
   const [deleting, setDeleting] = useState(false)
+  const [shownFile, setShownFile] = useState<ProjectFile | null>(null)
+  const shownArtifact = useMemo(
+    () => shownFile && fileArtifact(shownFile.name, shownFile.content),
+    [shownFile],
+  )
   const { chat, modelMenu } = useNewChatComposer({
     identity,
     draftName: `new-${project.id}`,
@@ -127,7 +138,7 @@ export default function ProjectPage({
           </MenuItem>
         }
       >
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-10 @3xl:grid-cols-[minmax(0,1fr)_19rem]">
           <div className="min-w-0">
             {chat.sentText !== null && (
               <div className="mb-6">
@@ -145,9 +156,21 @@ export default function ProjectPage({
             />
             <ProjectChats entries={entries} more={more} />
           </div>
-          <ProjectSettings key={project.id} project={project} onChanged={onChanged} />
+          <ProjectSettings
+            key={project.id}
+            project={project}
+            onChanged={onChanged}
+            onOpenFile={setShownFile}
+          />
         </div>
       </Page>
+      {shownArtifact !== null && (
+        <SidePanel label={shownArtifact.label} onClose={() => setShownFile(null)}>
+          <Suspense fallback={null}>
+            <ArtifactPane artifact={shownArtifact} onClose={() => setShownFile(null)} />
+          </Suspense>
+        </SidePanel>
+      )}
       {deleting && (
         <DeleteProjectDialog
           project={project}

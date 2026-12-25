@@ -1,17 +1,21 @@
-import { FileText, Plus, X } from 'lucide-react'
+import { FileText, Plus, Trash2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
 
+import { SettingBox } from '../../features/settings/SettingBox'
 import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
 import { TextArea } from '../../interface/fields/TextArea'
 import { TextField } from '../../interface/fields/TextField'
 import { Icon } from '../../interface/Icon'
+import { ListRow } from '../../interface/layout/ListRow'
+import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
 import { Dialog } from '../../interface/overlays/Dialog'
 import { useToast } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import { addProjectFile, deleteProjectFile, listProjectFiles } from '../catalog/api'
 import type { ProjectFile } from '../types'
 
+const TEXT = STRINGS.projects
 const MOST_CHARACTERS = 32_000
 
 function AddFileDialog({
@@ -44,7 +48,7 @@ function AddFileDialog({
       open
       onClose={onClose}
       width="medium"
-      title={STRINGS.projects.addFile}
+      title={TEXT.addFile}
       footer={
         <>
           <Button onClick={onClose}>{STRINGS.common.actions.cancel}</Button>
@@ -55,7 +59,7 @@ function AddFileDialog({
             working={working}
             disabled={!complete}
           >
-            {STRINGS.projects.addFile}
+            {TEXT.addFile}
           </Button>
         </>
       }
@@ -68,17 +72,17 @@ function AddFileDialog({
           onChange={(event) => void take(event.currentTarget.files?.[0])}
         />
         <Button className="self-start" onClick={() => picker.current?.click()}>
-          {STRINGS.projects.chooseFile}
+          {TEXT.chooseFile}
         </Button>
         <TextField
-          label={STRINGS.projects.name}
+          label={TEXT.name}
           value={name}
           maxLength={120}
-          placeholder={STRINGS.projects.fileNamePlaceholder}
+          placeholder={TEXT.fileNamePlaceholder}
           onChange={(event) => setName(event.currentTarget.value)}
         />
         <TextArea
-          label={STRINGS.projects.fileText}
+          label={TEXT.fileText}
           value={content}
           rows={8}
           maxLength={MOST_CHARACTERS}
@@ -89,10 +93,17 @@ function AddFileDialog({
   )
 }
 
-export function ProjectFiles({ projectId }: { projectId: string }) {
+export function ProjectFiles({
+  projectId,
+  onOpen,
+}: {
+  projectId: string
+  onOpen: (file: ProjectFile) => void
+}) {
   const toast = useToast()
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<ProjectFile | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -116,36 +127,35 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
     }
   }
   return (
-    <section aria-label={STRINGS.projects.files}>
-      <header className="flex items-center justify-between">
-        <h2 className="font-medium">{STRINGS.projects.files}</h2>
-        <IconButton
-          icon={Plus}
-          size="small"
-          label={STRINGS.projects.addFile}
-          onClick={() => setAdding(true)}
-        />
-      </header>
-      <ul className="mt-1 flex flex-col">
-        {files.map((file) => (
-          <li key={file.id} className="group flex min-h-9 items-center gap-2 touch:min-h-11">
-            <Icon icon={FileText} className="text-text-tertiary" />
-            <span className="min-w-0 flex-1 truncate">{file.name}</span>
-            <IconButton
-              icon={X}
-              size="small"
-              label={STRINGS.projects.removeFile(file.name)}
-              className="not-touch:opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
-              onClick={() =>
-                void change(
-                  () => deleteProjectFile(projectId, file.id),
-                  STRINGS.errors.project.deleteReferenceFile,
-                )
-              }
-            />
-          </li>
-        ))}
-      </ul>
+    <SettingBox
+      title={TEXT.files}
+      trailing={
+        <IconButton icon={Plus} size="small" label={TEXT.addFile} onClick={() => setAdding(true)} />
+      }
+    >
+      {files.length > 0 && (
+        <ul className="-mx-2">
+          {files.map((file) => (
+            <li key={file.id}>
+              <ListRow
+                title={file.name}
+                leading={<Icon icon={FileText} className="text-text-tertiary" />}
+                className="min-h-9 px-2 touch:min-h-11"
+                onSelect={() => onOpen(file)}
+                actions={
+                  <IconButton
+                    icon={Trash2}
+                    size="small"
+                    label={TEXT.removeFile(file.name)}
+                    className="not-touch:opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                    onClick={() => setRemoving(file)}
+                  />
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       {adding && (
         <AddFileDialog
           onClose={() => setAdding(false)}
@@ -157,6 +167,22 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
           }
         />
       )}
-    </section>
+      {removing !== null && (
+        <ConfirmDialog
+          open
+          danger
+          title={TEXT.removeTitle(removing.name)}
+          confirm={TEXT.removeFileButton}
+          onClose={() => setRemoving(null)}
+          onConfirm={() => {
+            setRemoving(null)
+            void change(
+              () => deleteProjectFile(projectId, removing.id),
+              STRINGS.errors.project.deleteReferenceFile,
+            )
+          }}
+        />
+      )}
+    </SettingBox>
   )
 }
