@@ -105,6 +105,8 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
             .clone()
             .filter(|reason| node.status != WorkerStatus::Done && reason.as_str() != &*label)
             .unwrap_or_default()
+    } else if node.report.contains(&error) {
+        String::new()
     } else {
         error
     };
