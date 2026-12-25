@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use acpc_core::default_data_dir;
 use acpc_core::local_events::LocalEventStore;
+use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_host_server::{HostState, router};
 use anyhow::{anyhow, bail, ensure};
 use clap::Parser;
@@ -61,6 +62,10 @@ struct Arguments {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+        return outcome;
+    }
     let args = Arguments::parse();
     if let Some(config) = args.check_hosted_runtime {
         return hosted_entry::check_hosted_runtime(&config).await;
@@ -115,6 +120,7 @@ async fn main() -> anyhow::Result<()> {
     }
     std::io::stdout().flush()?;
     let retention = store.spawn_retention_maintenance();
+    remove_leftover_directories_in_background();
     let (cause_tx, cause_rx) = tokio::sync::oneshot::channel();
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {

@@ -1,0 +1,10 @@
+_version = 1
+"worker_process.resume_flags_require_json" = "resume and timeout flags require direct delegate arguments; use JSON fields instead"
+"worker_process.usage" = "usage: acpc-worker delegate [--task <task>] [--label <slug>] [--resume-handle <handle>] [--timeout-secs <seconds>] [--native-resume]\n       acpc-worker delegate (--tasks-json <json> | --stdin)\n       acpc-worker resolve-review [--stdin] <ticket> [response-json]\n       acpc-worker cancel <handle>"
+"worker_process.token_not_configured" = "ACPC_SUBAGENT_TOKEN is not configured"
+"worker_process.socket_not_configured" = "ACPC_SUBAGENT_SOCK is not configured"
+"worker_process.label_requires_task" = "label is only valid with 'task', not 'tasks'"
+"worker_process.malformed_delegate_json" = "malformed delegate JSON; expected {\"task\":\"inspect the parser\"} or a tasks array"
+"worker_process.delegate_json_shape" = "delegate JSON must be an object or a tasks array"
+"worker_process.delegate_action_invalid" = "delegate stdin JSON action must be 'delegate'"
+"worker_process.malformed_review_json" = "malformed review response JSON; expected an object like {\"decision\":\"allow_once\"}"

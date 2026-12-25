@@ -1,7 +1,5 @@
-use rust_i18n::t;
-
-use crate::strings::bridge;
 use crate::tui_app::input::UiAction;
+use crate::tui_app::input::input_overlays::submit_bridge;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
@@ -34,18 +32,14 @@ pub(super) fn click_bridge_field(
 }
 
 pub(super) fn click_bridge_submit(state: &mut TuiState) -> UiAction {
-    let Some(Overlay::Bridge(mut ov)) = state.overlay.overlay.take() else {
+    let Some(Overlay::Bridge(ov)) = state.overlay.overlay.as_mut() else {
         return UiAction::None;
     };
-    if !ov.inputs_valid() {
-        ov.error = t!(bridge::INPUTS_REQUIRED).into_owned();
-        state.overlay.overlay = Some(Overlay::Bridge(ov));
-        return UiAction::None;
+    let action = submit_bridge(ov);
+    if !matches!(action, UiAction::None) {
+        state.overlay.overlay = None;
     }
-    UiAction::EnableBridge {
-        origin: ov.origin.value().trim().to_owned(),
-        token: ov.resolved_token(),
-    }
+    action
 }
 
 pub(super) fn click_bridge_secondary(state: &mut TuiState) -> UiAction {

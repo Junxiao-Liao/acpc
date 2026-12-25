@@ -52,7 +52,7 @@ async fn live_changes(
     let secrets = secret_live(&auth, &owner);
     let stream = stream::unfold(
         (access, works, secrets, true),
-        |(access, mut works, mut secrets, initial)| async move {
+        |(mut access, mut works, mut secrets, initial)| async move {
             if initial {
                 return Some((event(), (access, works, secrets, false)));
             }
@@ -72,6 +72,7 @@ async fn live_changes(
                     }
                     Some((event(), (access, works, secrets, false)))
                 }
+                () = access.ended() => None,
             }
         },
     );

@@ -6,6 +6,7 @@
 
 pub mod host_session_deletion;
 pub mod leases_and_wire;
+pub mod leftover_directories;
 pub mod retention_gc;
 pub mod retention_limits;
 pub mod support;

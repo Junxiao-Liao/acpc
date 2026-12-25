@@ -45,3 +45,23 @@ pub async fn api_json(
     let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
     Ok((status, value))
 }
+
+pub async fn register_bridge(
+    host: &acpc_e2e::hosted_support::HostedHost,
+    token: &str,
+) -> anyhow::Result<(BridgeSocket, Uuid)> {
+    let id = Uuid::new_v4();
+    let mut bridge = BridgeSocket::connect(host, token).await?;
+    bridge
+        .send_json(&json!({
+            "type":"register",
+            "id":id,
+            "title":"Bridged work",
+            "harness":"local",
+            "cwd":"/work",
+        }))
+        .await?;
+    let registered = bridge.next_message().await?;
+    ensure!(registered["type"] == "registered", "{registered}");
+    Ok((bridge, id))
+}

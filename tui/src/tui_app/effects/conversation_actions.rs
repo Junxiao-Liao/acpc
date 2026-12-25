@@ -80,7 +80,7 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         busy_toast(ctx.state);
         return;
     }
-    shutdown_replacement(ctx.active, ctx.bridge, ctx.state).await;
+    shutdown_replacement(ctx.active, ctx.bridge).await;
     ctx.state.return_queued_prompts();
     let (op_id, cancel) = ctx.state.start_pending_op(
         PendingOpKind::ResumingSession,
@@ -119,7 +119,7 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
         return;
     }
     let cwd = ctx.state.session.local_cwd.clone();
-    shutdown_replacement(ctx.active, ctx.bridge, ctx.state).await;
+    shutdown_replacement(ctx.active, ctx.bridge).await;
     let (op_id, cancel) = ctx.state.start_pending_op(
         PendingOpKind::ResumingSession,
         t!(app::OP_FORKING).into_owned(),

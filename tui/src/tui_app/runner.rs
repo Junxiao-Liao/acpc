@@ -190,7 +190,6 @@ impl AppEventLoop {
         let state = &mut self.state;
         if let Some(old_bridge) = self.bridge.take() {
             old_bridge.cancel.cancel();
-            state.notifications.bridge_active = false;
         }
         self.event_subscription = None;
         self.decision_subscription = None;
@@ -226,8 +225,11 @@ impl AppEventLoop {
     }
 
     fn refresh_bridge_status(&mut self) {
-        let status = self.bridge.as_ref().map(|live| *live.status.borrow());
-        self.dirty |= self.state.notifications.show_bridge_status(status);
+        let status = self
+            .bridge
+            .as_ref()
+            .map(|live| live.status.borrow().clone());
+        self.dirty |= self.state.show_bridge_status(status);
     }
 
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {

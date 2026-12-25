@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant};
 
+use rust_i18n::t;
+
 use crate::remote_bridge::BridgeStatus;
+use crate::strings::bridge;
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 
@@ -23,9 +26,7 @@ pub(crate) struct NotificationState {
     pub pending_op: Option<PendingOp>,
     pub next_op_id: u64,
     pub last_ctrl_c: Option<Instant>,
-    pub bridge_active: bool,
-    pub bridge_reconnecting: bool,
-    pub bridge_auth_failed: bool,
+    pub bridge: Option<BridgeStatus>,
     pub usage_summary: String,
 }
 
@@ -37,32 +38,9 @@ impl Default for NotificationState {
             pending_op: None,
             next_op_id: 1,
             last_ctrl_c: None,
-            bridge_active: false,
-            bridge_reconnecting: false,
-            bridge_auth_failed: false,
+            bridge: None,
             usage_summary: String::new(),
         }
-    }
-}
-
-impl NotificationState {
-    pub(crate) fn show_bridge_status(&mut self, status: Option<BridgeStatus>) -> bool {
-        let shown = (
-            self.bridge_active,
-            self.bridge_reconnecting,
-            self.bridge_auth_failed,
-        );
-        let current = (
-            status == Some(BridgeStatus::Connected),
-            status == Some(BridgeStatus::Reconnecting),
-            status == Some(BridgeStatus::AuthFailed),
-        );
-        (
-            self.bridge_active,
-            self.bridge_reconnecting,
-            self.bridge_auth_failed,
-        ) = current;
-        shown != current
     }
 }
 
@@ -71,6 +49,30 @@ pub(crate) fn on_one_line(message: &str) -> String {
 }
 
 impl TuiState {
+    pub(crate) fn show_bridge_status(&mut self, status: Option<BridgeStatus>) -> bool {
+        if self.notifications.bridge == status {
+            return false;
+        }
+        match &status {
+            Some(BridgeStatus::CannotConnect(reason)) => self.set_toast(
+                t!(bridge::NOT_CONNECTED_YET, error = reason),
+                ToastKind::Error,
+            ),
+            Some(BridgeStatus::AuthFailed) => {
+                self.set_toast(t!(bridge::TOKEN_REFUSED), ToastKind::Error);
+            }
+            Some(BridgeStatus::Closed) => {
+                self.set_toast(t!(bridge::CLOSED_BY_HOST), ToastKind::Info);
+            }
+            Some(
+                BridgeStatus::Connecting | BridgeStatus::Connected | BridgeStatus::Reconnecting,
+            )
+            | None => {}
+        }
+        self.notifications.bridge = status;
+        true
+    }
+
     pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {
         let message = message.into();
         if kind == ToastKind::Error {

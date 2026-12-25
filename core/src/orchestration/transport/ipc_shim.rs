@@ -7,6 +7,7 @@ use crate::orchestration::temp_artifacts::{
     SHIM_DIRECTORY_PREFIX, artifact_directory, write_pid_marker,
 };
 use crate::registry::Harness;
+use crate::worker_process::SHELL_COMMAND_ARGUMENT;
 
 #[derive(Clone)]
 pub(crate) struct PreparedShim {
@@ -38,7 +39,7 @@ pub(crate) fn fallback_command() -> String {
         |_| "acpc".to_owned(),
         |path| shell_quote(&path.to_string_lossy()),
     );
-    format!("{executable} _worker")
+    format!("{executable} {SHELL_COMMAND_ARGUMENT}")
 }
 
 pub(crate) fn inject_harness_env(
@@ -87,7 +88,10 @@ fn write_platform_shim_script(
     executable: &std::path::Path,
 ) -> anyhow::Result<()> {
     let path = directory.join("acpc-worker.cmd");
-    let script = format!("@echo off\r\n\"{}\" _worker %*\r\n", executable.display());
+    let script = format!(
+        "@echo off\r\n\"{}\" {SHELL_COMMAND_ARGUMENT} %*\r\n",
+        executable.display()
+    );
     crate::private_fs::write_private_file(&path, script.as_bytes())?;
     Ok(())
 }
@@ -99,7 +103,7 @@ fn write_platform_shim_script(
 ) -> anyhow::Result<()> {
     let path = directory.join("acpc-worker");
     let script = format!(
-        "#!/bin/sh\nexec {} _worker \"$@\"\n",
+        "#!/bin/sh\nexec {} {SHELL_COMMAND_ARGUMENT} \"$@\"\n",
         shell_quote(&executable.to_string_lossy())
     );
     crate::private_fs::write_private_file(&path, script.as_bytes())?;

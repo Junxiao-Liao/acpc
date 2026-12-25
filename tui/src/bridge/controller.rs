@@ -58,6 +58,9 @@ pub(crate) enum BridgeAction {
         query: String,
         limit: usize,
     },
+    Refuse {
+        reason: String,
+    },
 }
 
 pub(crate) struct BridgeReplyChannel {
@@ -100,7 +103,7 @@ impl BridgeResponse {
         }
     }
 
-    fn rejected(message: &str) -> Self {
+    pub(crate) fn rejected(message: &str) -> Self {
         Self {
             controls: None,
             ok: false,
@@ -169,7 +172,12 @@ pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid
         BridgeServerMessage::SwitchHarness {
             request_id,
             harness,
-        } => Some((request_id, BridgeAction::SwitchHarness { harness })),
+        } => Some((
+            request_id,
+            BridgeAction::SwitchHarness {
+                harness: harness.trim().to_owned(),
+            },
+        )),
         BridgeServerMessage::SetModel {
             request_id,
             model_id,
@@ -197,25 +205,28 @@ pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid
 }
 
 fn model_action(tier: Option<&str>, model_id: String) -> BridgeAction {
-    match delegated_tier(tier) {
-        Some(tier) => BridgeAction::SetTierModel { tier, model_id },
-        None => BridgeAction::SetSessionModel { model_id },
+    match tier.map(Tier::parse) {
+        None | Some(Some(Tier::Lead)) => BridgeAction::SetSessionModel { model_id },
+        Some(Some(tier)) => BridgeAction::SetTierModel { tier, model_id },
+        Some(None) => unknown_tier(),
     }
 }
 
 fn thought_level_action(tier: Option<&str>, thought_level: String) -> BridgeAction {
-    match delegated_tier(tier) {
-        Some(tier) => BridgeAction::SetTierThoughtLevel {
+    match tier.map(Tier::parse) {
+        None | Some(Some(Tier::Lead)) => BridgeAction::SetSessionThoughtLevel { thought_level },
+        Some(Some(tier)) => BridgeAction::SetTierThoughtLevel {
             tier,
             thought_level,
         },
-        None => BridgeAction::SetSessionThoughtLevel { thought_level },
+        Some(None) => unknown_tier(),
     }
 }
 
-fn delegated_tier(tier: Option<&str>) -> Option<Tier> {
-    tier.and_then(Tier::parse)
-        .filter(|parsed| *parsed != Tier::Lead)
+fn unknown_tier() -> BridgeAction {
+    BridgeAction::Refuse {
+        reason: t!(bridge::ERROR_UNKNOWN_TIER).into_owned(),
+    }
 }
 
 pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
@@ -256,6 +267,7 @@ pub(crate) async fn handle_bridge_command<F: BridgeFrontEnd>(
             tokio::spawn(search_files(root, query, limit, reply));
             return;
         }
+        BridgeAction::Refuse { reason } => BridgeResponse::rejected(&reason),
     };
     reply.send(response).await;
 }
@@ -387,9 +399,9 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
                 .set_policy(controls.classify_mode(&applied))
                 .await;
             front_end.show_approval_mode(&applied, &controls);
-            save_approval_mode(front_end.store(), &applied).await;
+            let saved = save_approval_mode(front_end.store(), &applied).await;
             BridgeResponse::accepted_with_controls(
-                json!({"mode_id": applied, "persisted": true}),
+                json!({"mode_id": applied, "persisted": saved.is_ok()}),
                 controls,
             )
         }
@@ -397,11 +409,10 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
     }
 }
 
-async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) {
-    if let Ok(mut settings) = store.load_settings().await {
-        mode_id.clone_into(&mut settings.approval_mode);
-        let _ = store.save_settings(&settings).await;
-    }
+async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) -> anyhow::Result<()> {
+    let mut settings = store.load_settings().await?;
+    mode_id.clone_into(&mut settings.approval_mode);
+    store.save_settings(&settings).await
 }
 
 async fn search_files(root: PathBuf, query: String, limit: usize, reply: BridgeReplyChannel) {

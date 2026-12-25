@@ -7,7 +7,6 @@ mod plain;
 mod strings;
 mod tui_app;
 mod update;
-mod worker_cli;
 
 pub(crate) use bridge::plain_commands as terminal_bridge_commands;
 pub(crate) use bridge::remote_bridge;
@@ -34,6 +33,7 @@ pub(crate) use update::self_update;
 use std::path::{Path, PathBuf};
 
 use acpc_core::local_events::LocalEventStore;
+use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_core::peer::Peer;
 use acpc_core::{ActiveOrchestration, NativeConnection, connect, default_data_dir};
 use anyhow::{anyhow, bail};
@@ -49,13 +49,8 @@ use crate::strings::cli as cli_strings;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
-    if raw_args.first().is_some_and(|arg| arg == "_mcp") {
-        return worker_cli::run_mcp().await;
-    }
-    if raw_args.first().is_some_and(|arg| arg == "_worker") {
-        let action = raw_args.get(1).map_or("", String::as_str);
-        let args = raw_args.get(2..).unwrap_or(&[]);
-        return worker_cli::run_worker(action, args).await;
+    if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
+        return outcome;
     }
     let args = Arguments::parse();
     let bridge_token = args
@@ -88,7 +83,10 @@ async fn main() -> anyhow::Result<()> {
     );
     let store = LocalEventStore::open(&data_dir).await?;
     let maintenance = args.command.is_none() && args.replay.is_none() && !args.list_native;
-    let retention = maintenance.then(|| store.spawn_retention_maintenance());
+    let retention = maintenance.then(|| {
+        remove_leftover_directories_in_background();
+        store.spawn_retention_maintenance()
+    });
     let result = Box::pin(local_main(args, bridge_token, store.clone())).await;
     if let Some(retention) = retention {
         retention.abort();

@@ -19,7 +19,7 @@ pub(crate) async fn replace_with_disconnected_new(
         busy_toast(state);
         return false;
     }
-    shutdown_replacement(active, bridge, state).await;
+    shutdown_replacement(active, bridge).await;
     clear_to_disconnected_draft(state);
     state.set_toast(
         t!(app::NEW_LOCAL_CONVERSATION).into_owned(),
@@ -104,13 +104,11 @@ pub(crate) fn busy_toast(state: &mut TuiState) {
 pub(crate) async fn shutdown_replacement(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
 ) {
     if let Some(old) = active.take() {
         old.shutdown().await;
     }
     if let Some(old_bridge) = bridge.take() {
         old_bridge.cancel.cancel();
-        state.notifications.bridge_active = false;
     }
 }

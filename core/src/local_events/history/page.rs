@@ -164,7 +164,7 @@ impl LocalEventStore {
             end,
             sparse,
             |mut sparse, event| {
-                sparse.apply(event)?;
+                sparse.apply(event);
                 Ok(sparse)
             },
         )

@@ -106,15 +106,16 @@ impl MigrationExecutor for ToastyMigrationExecutor<'_> {
     }
 
     async fn column_exists(&mut self, table: &str, column: &str) -> anyhow::Result<bool> {
-        let rows = toasty::sql::query(format!("PRAGMA table_info({table})"))
+        let rows = toasty::sql::query("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2")
+            .bind(table)
+            .bind(column)
             .exec(&mut *self.executor)
             .await?;
-        Ok(rows.iter().any(|row| {
-            row.as_record()
-                .and_then(|record| record.fields.get(1))
-                .and_then(value_as_string)
-                .is_some_and(|name| name == column)
-        }))
+        Ok(rows
+            .first()
+            .and_then(record_field)
+            .and_then(value_as_i64)
+            .is_some_and(|count| count > 0))
     }
 }
 

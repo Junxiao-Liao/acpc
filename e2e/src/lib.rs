@@ -6,6 +6,7 @@
 )]
 
 pub mod acpc_world;
+pub mod bridge_host;
 pub mod db_fixtures;
 pub mod deploy_support;
 pub mod fake_acp;

@@ -69,7 +69,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | Open the session picker and resume a previous session |
 | `/new` (`/clear`) | Start a new session |
-| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect) |
+| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, unable to connect, refused or closed by the host |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |

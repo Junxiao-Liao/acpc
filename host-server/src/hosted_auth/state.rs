@@ -4,6 +4,7 @@ use std::hash::Hash;
 use std::net::IpAddr;
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -21,6 +22,11 @@ pub(crate) struct Challenge {
     pub attempts: u8,
 }
 
+struct ActiveSession {
+    record: SessionRecord,
+    lifetime: watch::Sender<()>,
+}
+
 struct EmailIssue {
     started: Instant,
     count: u32,
@@ -36,7 +42,7 @@ struct RateEntry {
 #[derive(Default)]
 pub(crate) struct AuthState {
     challenges: HashMap<String, Challenge>,
-    sessions: HashMap<Uuid, SessionRecord>,
+    sessions: HashMap<Uuid, ActiveSession>,
     issue_ips: HashMap<IpAddr, RateEntry>,
     issue_emails: HashMap<String, EmailIssue>,
     verify_ips: HashMap<IpAddr, RateEntry>,
@@ -155,7 +161,10 @@ impl AuthState {
         }
         match self.sessions.entry(record.jti) {
             Entry::Vacant(entry) => {
-                entry.insert(record);
+                entry.insert(ActiveSession {
+                    record,
+                    lifetime: watch::Sender::new(()),
+                });
                 true
             }
             Entry::Occupied(_) => false,
@@ -164,8 +173,17 @@ impl AuthState {
 
     pub(crate) fn validate_session(&mut self, record: &SessionRecord, now: u64) -> bool {
         self.cleanup_sessions(now);
-        self.sessions.get(&record.jti).is_some_and(|active| {
-            active.subject == record.subject && active.expires_at == record.expires_at
+        self.active_session(record).is_some()
+    }
+
+    pub(crate) fn watch_session(&self, record: &SessionRecord) -> Option<watch::Receiver<()>> {
+        self.active_session(record)
+            .map(|active| active.lifetime.subscribe())
+    }
+
+    fn active_session(&self, record: &SessionRecord) -> Option<&ActiveSession> {
+        self.sessions.get(&record.jti).filter(|active| {
+            active.record.subject == record.subject && active.record.expires_at == record.expires_at
         })
     }
 
@@ -174,7 +192,8 @@ impl AuthState {
     }
 
     fn cleanup_sessions(&mut self, now: u64) {
-        self.sessions.retain(|_, session| session.expires_at > now);
+        self.sessions
+            .retain(|_, session| session.record.expires_at > now);
     }
 }
 
