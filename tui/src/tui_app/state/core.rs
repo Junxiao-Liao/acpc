@@ -70,6 +70,8 @@ pub(crate) struct TranscriptCache {
     pub version: u64,
     pub wrap_width: usize,
     pub full_detail: bool,
+    pub shows_actors: bool,
+    pub running_worker_times: Vec<String>,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
@@ -344,6 +346,7 @@ impl TuiState {
         self.streaming.worker_selected = None;
         self.streaming.workers_focus = WorkersFocus::None;
         self.streaming.workers_scroll = 0;
+        self.bump_transcript();
     }
 
     pub(crate) fn push_system(&mut self, text: impl Into<String>) {

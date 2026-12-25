@@ -208,7 +208,7 @@ async fn apply_switched_harness(
         }
     }
     ctx.state.session.harness = target.to_owned();
-    ctx.state.streaming.workers.clear();
+    ctx.state.clear_worker_tree();
     if let Some(Err(error)) = post_model_outcome {
         ctx.state.set_toast(
             t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),

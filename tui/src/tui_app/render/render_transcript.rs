@@ -17,6 +17,7 @@ use crate::tui_app::ui_chrome::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, preserve_inner_spaces,
     render_divider, render_scrollbar_always,
 };
+use crate::tui_app::worker_tree::WorkerNode;
 
 pub(crate) fn render_body(
     frame: &mut Frame<'_>,
@@ -211,9 +212,22 @@ fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tran
     } else if cache.version != state.streaming.transcript_version
         || cache.wrap_width != wrap_width
         || cache.full_detail != state.streaming.full_detail
+        || cache.shows_actors != state.session.orchestration.is_some()
     {
         refresh_transcript_cache(state, wrap_width, cache);
+    } else if cache.running_worker_times != running_worker_times(state) {
+        compose_cached_items(state, wrap_width, cache);
     }
+}
+
+fn running_worker_times(state: &TuiState) -> Vec<String> {
+    state
+        .streaming
+        .workers
+        .values()
+        .filter(|worker| !worker.status.terminal())
+        .map(WorkerNode::elapsed_label)
+        .collect()
 }
 
 pub(super) fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usize, usize) {
@@ -251,6 +265,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     let suffix_start = transcript.len().saturating_sub(suffix);
     let reusable = cache.wrap_width == wrap_width
         && cache.full_detail == state.streaming.full_detail
+        && cache.shows_actors == state.session.orchestration.is_some()
         && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
         && cache.focused_tool_card == state.streaming.focused_tool_card;
     for (index, item) in transcript.iter().enumerate() {
@@ -272,17 +287,22 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
         item_lines.push(lines);
         item_blocks.push(blocks);
     }
-    let (lines, code_blocks) = compose_transcript(state, wrap_width, &item_lines, &item_blocks);
     cache.version = state.streaming.transcript_version;
     cache.wrap_width = wrap_width;
     cache.full_detail = state.streaming.full_detail;
+    cache.shows_actors = state.session.orchestration.is_some();
     cache.expanded_tool_cards = state.streaming.expanded_tool_cards.clone();
     cache.focused_tool_card = state.streaming.focused_tool_card.clone();
     cache.items = transcript.clone();
     cache.item_lines = item_lines;
     cache.item_blocks = item_blocks;
-    cache.lines = lines;
-    cache.code_blocks = code_blocks;
+    compose_cached_items(state, wrap_width, cache);
+}
+
+fn compose_cached_items(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
+    cache.running_worker_times = running_worker_times(state);
+    (cache.lines, cache.code_blocks) =
+        compose_transcript(state, wrap_width, &cache.item_lines, &cache.item_blocks);
 }
 
 fn compose_transcript(
