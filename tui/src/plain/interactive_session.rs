@@ -24,7 +24,7 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
-    PlainBridgeFrontEnd, handle_switch, open_plain_bridge, recv_bridge,
+    PlainBridgeFrontEnd, handle_switch, open_plain_bridge, recv_bridge, session_broker,
 };
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
@@ -38,7 +38,6 @@ pub(super) struct InteractiveSession<'a> {
     bridge: Option<LiveBridge>,
     lines: TerminalInput,
     broker: DecisionBroker,
-    active_mode: Option<String>,
     queue: TurnQueue,
     orch_session: OrchestrationSession,
     deferred_switch: Option<String>,
@@ -68,13 +67,7 @@ impl<'a> InteractiveSession<'a> {
         ))
         .await;
         let lines = TerminalInput::new()?;
-        let broker = DecisionBroker::new(store.clone(), logical_session_id);
-        let active_mode = initial_approval_mode(session, store).await;
-        if let Some(mode) = active_mode.as_deref() {
-            broker
-                .set_policy(session.controls().classify_mode(mode))
-                .await;
-        }
+        let broker = session_broker(session, store, logical_session_id).await;
         Ok(Self {
             session,
             store,
@@ -83,7 +76,6 @@ impl<'a> InteractiveSession<'a> {
             bridge,
             lines,
             broker,
-            active_mode,
             queue: TurnQueue::new(store.clone(), logical_session_id),
             orch_session: OrchestrationSession::default(),
             deferred_switch: None,
@@ -125,6 +117,7 @@ impl<'a> InteractiveSession<'a> {
         };
         let result = if let Some(active) = self.context.orchestration.as_ref() {
             let registry = self.store.load_registry().await?;
+            let approval_mode = self.session.mode_in_effect().map(str::to_owned);
             let orchestrated = OrchestratedTurn {
                 session: self.session,
                 orch_session: &mut self.orch_session,
@@ -133,7 +126,7 @@ impl<'a> InteractiveSession<'a> {
                     store: self.store,
                     local_cwd: &self.context.local_cwd,
                     active,
-                    approval_mode: self.active_mode.as_deref(),
+                    approval_mode: approval_mode.as_deref(),
                 },
                 turn,
                 input,
@@ -269,24 +262,6 @@ impl<'a> InteractiveSession<'a> {
                 .await;
         }
     }
-}
-
-async fn initial_approval_mode(session: &Session, store: &LocalEventStore) -> Option<String> {
-    let session_mode = session.approval_policy().map(str::to_owned).or_else(|| {
-        session
-            .controls()
-            .mode_option()
-            .and_then(|option| option.current_value_str().map(str::to_owned))
-    });
-    if session_mode.is_some() {
-        return session_mode;
-    }
-    store
-        .load_settings()
-        .await
-        .ok()
-        .map(|settings| settings.approval_mode)
-        .filter(|mode| !mode.trim().is_empty())
 }
 
 fn slash_command_argument<'a>(line: &'a str, command: &str) -> Option<&'a str> {

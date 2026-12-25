@@ -1,8 +1,23 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
+use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
-    AttachScript, FakeModelSpec, FakeVersion, PromptScript, Scenario, Step, finish, text,
+    AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
+    Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::read_jsonl;
+use acpc_e2e::process::CliSession;
+
+fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
+    values
+        .iter()
+        .map(|value| FakeOptionSpec {
+            value: (*value).into(),
+            name: (*value).into(),
+            description: None,
+            group: None,
+        })
+        .collect()
+}
 
 fn answer_script(steps: Vec<Step>) -> PromptScript {
     PromptScript {
@@ -29,6 +44,15 @@ fn selected_values(world: &AcpcWorld, id: &str, option: &str) -> Vec<String> {
         .filter(|row| row["kind"] == "set_config" && row["config"] == option)
         .filter_map(|row| row["value"].as_str().map(str::to_owned))
         .collect()
+}
+
+fn plain_session(world: &AcpcWorld, extra: &[&str]) -> anyhow::Result<CliSession> {
+    let mut command = world.command();
+    command
+        .current_dir(&world.workspace)
+        .arg("--plain")
+        .args(extra);
+    CliSession::spawn_command(command)
 }
 
 #[tokio::test]
@@ -107,6 +131,54 @@ async fn saved_lead_model_applies_only_to_the_lead_harness() -> anyhow::Result<(
     let alpha = world.prompt("alpha", "answer").await;
     assert!(alpha.success(), "alpha launch failed: {}", alpha.stderr);
     assert_eq!(selected_values(&world, "alpha", "model"), ["alpha-model"]);
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_switch_keeps_the_saved_approval_mode() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for (id, default) in [("source", true), ("target", false)] {
+        let mut scenario = recorded_scenario(&world, id);
+        let edit = answer_script(vec![
+            Step::Permission(PermissionStep {
+                id: "permission".into(),
+                title: "Update notes".into(),
+                command: Some("update-notes write".into()),
+                expect_outcome: Some("selected".into()),
+                expect_option_id: Some("once".into()),
+                ..PermissionStep::default()
+            }),
+            text(format!("{id} finished")),
+            finish(),
+        ]);
+        let handoff = (!default).then(|| answer_script(vec![finish()]));
+        scenario.prompts = handoff.into_iter().chain([edit]).collect();
+        scenario.controls.modes = options(&["build", "plan"]);
+        scenario.controls.current_mode = "build".into();
+        world.seed_fake_harness_as(id, &scenario, default);
+    }
+    let store = db::open_store(&world.data_dir).await?;
+    let mut settings = store.load_settings().await?;
+    settings.approval_mode = "bypass".into();
+    store.save_settings(&settings).await?;
+    drop(store);
+
+    let mut session = plain_session(&world, &["--harness", "source"])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    session.send_line("first").await?;
+    session.wait_stdout("source finished", 1, 10).await?;
+    session.send_line("/switch target").await?;
+    session.wait_stderr("Harness: target", 1, 10).await?;
+    session.send_line("second").await?;
+    session.wait_stdout("target finished", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert!(
+        !outcome.stderr.contains("/approve"),
+        "a bypassed request was shown for approval: {}",
+        outcome.stderr
+    );
     world.assert_clean_fixture();
     Ok(())
 }
