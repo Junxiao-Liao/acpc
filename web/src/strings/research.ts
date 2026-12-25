@@ -1,5 +1,7 @@
 import { pluralize } from './common'
 
+const inDuration = (duration: string): string => (duration === '' ? '' : `in ${duration}`)
+
 export const RESEARCH_STRINGS = {
   name: 'Deep research',
   of: (question: string) => `Deep research: ${question}`,
@@ -27,9 +29,9 @@ export const RESEARCH_STRINGS = {
     `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
   sources: (count: number) => `${count} ${pluralize(count, 'source')}`,
   researched: (sources: string, duration: string) =>
-    duration === '' ? `Researched ${sources}` : `Researched ${sources} in ${duration}`,
-  inDuration: (sources: string, duration: string) =>
-    duration === '' ? sources : `${sources} in ${duration}`,
+    ['Researched', sources, inDuration(duration)].filter(Boolean).join(' '),
+  sourcesIn: (sources: string, duration: string) =>
+    [sources, inDuration(duration)].filter(Boolean).join(' '),
   ends: {
     completed: 'No report was written',
     time_limit: 'Time limit reached',
@@ -54,6 +56,8 @@ export const RESEARCH_STRINGS = {
   mark: (number: number, title: string, state: string) => `Source ${number}, ${title}, ${state}`,
   notChecked: (count: number) => `${count} not checked`,
   notSupported: (count: number) => `${count} not supported`,
+  nothingChecked: 'No citation was checked',
+  nothingCited: 'This report cites no source',
   checkedBy: (agent: string) => `Citations compared with their passages by ${agent}`,
   uncited: (count: number) => `${count} ${pluralize(count, 'paragraph')} without a source`,
   report: 'Report',

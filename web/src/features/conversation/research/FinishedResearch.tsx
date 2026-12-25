@@ -17,10 +17,11 @@ import { sourceCount } from './sources'
 const TEXT = STRINGS.research
 
 function summaryOf(research: Research): string {
-  const sources = TEXT.sources(sourceCount(research))
+  const count = sourceCount(research)
+  const sources = count === 0 ? '' : TEXT.sources(count)
   const lasting = lastingText(research.end?.seconds)
   return research.end?.reason === 'time_limit'
-    ? joinParts([TEXT.ends.time_limit, TEXT.inDuration(sources, lasting)])
+    ? joinParts([TEXT.ends.time_limit, TEXT.sourcesIn(sources, lasting)])
     : TEXT.researched(sources, lasting)
 }
 

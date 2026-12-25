@@ -27,6 +27,15 @@ export function CitationStateLine({ citation }: { citation: Pick<Citation, 'stat
   )
 }
 
+function countsOf(citations: readonly Citation[]): readonly (string | false)[] {
+  const { notChecked, notSupported } = citationCounts(citations)
+  if (notChecked === citations.length) return [TEXT.nothingChecked]
+  return [
+    notSupported > 0 && TEXT.notSupported(notSupported),
+    notChecked > 0 && TEXT.notChecked(notChecked),
+  ]
+}
+
 export function CitationCounts({
   citations,
   others = [],
@@ -34,11 +43,7 @@ export function CitationCounts({
   citations: readonly Citation[]
   others?: readonly string[]
 }) {
-  const { notChecked, notSupported } = citationCounts(citations)
-  const text = joinParts([
-    notSupported > 0 && TEXT.notSupported(notSupported),
-    notChecked > 0 && TEXT.notChecked(notChecked),
-    ...others,
-  ])
+  const text =
+    citations.length === 0 ? TEXT.nothingCited : joinParts([...countsOf(citations), ...others])
   return text === '' ? null : <span className="text-meta text-text-secondary">{text}</span>
 }

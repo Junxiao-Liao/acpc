@@ -30,6 +30,18 @@ const plainText = (inline: Token | undefined): string =>
 const withoutTitle = (tokens: readonly Token[]): readonly Token[] =>
   tokens[0]?.type === 'heading_open' && tokens[0].tag === 'h1' ? tokens.slice(3) : tokens
 
+function withoutNote(tokens: readonly Token[], citations: readonly Citation[]): readonly Token[] {
+  const parts =
+    tokens[1]?.children?.filter(({ content, nesting }) => content !== '' || nesting) ?? []
+  const isNote =
+    tokens[0]?.type === 'paragraph_open' &&
+    parts.length === 3 &&
+    parts[0].type === 'em_open' &&
+    parts[2].type === 'em_close'
+  const unchecked = citations.every(({ state }) => state === 'not_checked')
+  return isNote && unchecked ? tokens.slice(3) : tokens
+}
+
 function withoutSources(tokens: readonly Token[], sources: number): readonly Token[] {
   const heading = tokens.findLastIndex(
     ({ type, tag, level }) => type === 'heading_open' && tag === 'h2' && level === 0,
@@ -82,16 +94,13 @@ function headingsIn(tokens: readonly Token[]): ReportHeading[] {
 }
 
 function leadOf(tokens: readonly Token[]): string {
-  const paragraphs = tokens.flatMap((token, index) =>
-    token.type === 'paragraph_open' && token.level === 0 ? [tokens[index + 1]] : [],
-  )
-  const written = paragraphs.find((paragraph) => paragraph?.children?.[0]?.type !== 'em_open')
-  return plainText(written ?? paragraphs[0])
+  const start = tokens.findIndex(({ type, level }) => type === 'paragraph_open' && level === 0)
+  return plainText(start === -1 ? undefined : tokens[start + 1])
 }
 
 export function readReport(text: string, citations: readonly Citation[]): ReportText {
   const sources = Math.max(0, ...citations.map(({ source }) => source))
-  const body = withoutSources(withoutTitle(reader.parse(text, {})), sources)
-  const tokens = body.map(markReader(citations))
+  const body = withoutNote(withoutTitle(reader.parse(text, {})), citations)
+  const tokens = withoutSources(body, sources).map(markReader(citations))
   return { tokens, headings: headingsIn(tokens), lead: leadOf(tokens) }
 }

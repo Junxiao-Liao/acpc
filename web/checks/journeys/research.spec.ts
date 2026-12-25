@@ -13,7 +13,7 @@ import {
   permissionResolved,
   queued,
 } from '../gallery/samples/eventLog'
-import { REPORT, REPORT_TITLE } from '../gallery/samples/report'
+import { REPORT, REPORT_TITLE, UNCHECKED_CITATIONS } from '../gallery/samples/report'
 import { type ResearchEnding, reportAddress, WEB_DECISION } from '../gallery/samples/research'
 import { watchLocalHost } from '../support/localHost'
 
@@ -120,6 +120,19 @@ test('a mark leads to its source and the source leads back to its mark', async (
   await expect(mark).toBeFocused()
   const unchecked = report(page).locator('[data-state="not_checked"]').first()
   await expect(unchecked).toHaveAccessibleName(/Not checked/)
+})
+
+test('a report that nobody checked says so once and marks every citation', async ({ page }) => {
+  await openResearch(page, 'unchecked')
+  await expect(page.getByText('No citation was checked')).toHaveCount(1)
+  await page.getByRole('button', { name: REPORT_TITLE }).click()
+  await expect(report(page).getByText('No citation was checked')).toHaveCount(1)
+  await expect(report(page).getByText('Citations compared')).toHaveCount(0)
+  const marks = report(page).getByRole('button', { name: /^Source \d/ })
+  await expect(marks).toHaveCount(UNCHECKED_CITATIONS.length)
+  await expect(report(page).locator('button[data-state="not_checked"]')).toHaveCount(
+    UNCHECKED_CITATIONS.length,
+  )
 })
 
 test('the report opens from its card, downloads as written, prints and closes to the card', async ({

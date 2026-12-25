@@ -248,8 +248,8 @@ const research = (
 const reportIsOpen: Prepare = (page) =>
   page.getByRole('dialog').getByRole('heading', { level: 1 }).waitFor()
 
-const report = (name: string, prepare: Prepare = nothing) =>
-  research(name, 'finished', inTurn(reportIsOpen, prepare), reportAddress(RESEARCH_SESSION))
+const report = (name: string, prepare: Prepare = nothing, ending: ResearchEnding = 'finished') =>
+  research(name, ending, inTurn(reportIsOpen, prepare), reportAddress(RESEARCH_SESSION))
 
 const startResearch: Prepare = inTurn(openMenu(/^Add$/), async (page) => {
   await page.getByRole('menuitem', { name: 'Deep research' }).click()
@@ -290,6 +290,8 @@ const RESEARCH: GalleryState[] = [
   research('running', 'running'),
   research('checking', 'checking'),
   research('finished', 'finished'),
+  research('unchecked', 'unchecked'),
+  research('uncited', 'uncited'),
   research('time-limit', 'timeLimit'),
   research('stopped', 'stopped'),
   research('no-web-access', 'noWebAccess'),
@@ -297,6 +299,7 @@ const RESEARCH: GalleryState[] = [
   research('activity', 'finished', openResearchPanel('Activity')),
   research('sources', 'finished', openResearchPanel('Sources')),
   report('report'),
+  report('report-unchecked', nothing, 'unchecked'),
   report('report-citation', showCitation),
   report('report-contents', openSheet('Contents')),
   report('report-sources', openSheet('Sources')),

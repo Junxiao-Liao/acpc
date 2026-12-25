@@ -37,6 +37,7 @@ export const ReportArticle = memo(function ReportArticle({
       },
     })
   }, [research.passages, report, text, handle, onShowSource])
+  const cited = sourceCount(research)
   return (
     <article className="mx-auto w-full max-w-2xl">
       <h1 className="text-title font-semibold text-balance wrap-anywhere md:text-[1.75rem] md:leading-9">
@@ -45,7 +46,7 @@ export const ReportArticle = memo(function ReportArticle({
       <div className="mt-3 mb-7 flex flex-col gap-0.5 border-b border-border pb-5 text-meta text-text-secondary">
         <p>
           {joinParts([
-            TEXT.sources(sourceCount(research)),
+            cited > 0 && TEXT.sources(cited),
             report.checkedBy !== undefined && TEXT.checkedBy(report.checkedBy),
           ])}
         </p>

@@ -9,7 +9,17 @@ import {
   type SampleEvent,
   type SampleStep,
 } from './eventLog'
-import { CITATIONS, PASSAGES, QUESTIONS, REPORT, REPORT_TITLE, VISITED } from './report'
+import {
+  CITATIONS,
+  PASSAGES,
+  QUESTIONS,
+  REPORT,
+  REPORT_TITLE,
+  UNCHECKED_CITATIONS,
+  UNCHECKED_REPORT,
+  UNCITED_REPORT,
+  VISITED,
+} from './report'
 
 const TURN = 'turn-research'
 const ASKED_PAGE = VISITED[1].text
@@ -102,18 +112,28 @@ const everythingRead = (session: string, update: Update) => [
 
 const FOUND = { searches: 3, pages: 6, passages: 8 }
 
-const report = (update: Update, citations = CITATIONS, text = REPORT) => [
+type Written = { text: string; citations: readonly object[]; checked: boolean }
+
+const CHECKED: Written = { text: REPORT, citations: CITATIONS, checked: true }
+const UNCHECKED: Written = {
+  text: UNCHECKED_REPORT,
+  citations: UNCHECKED_CITATIONS,
+  checked: false,
+}
+const UNCITED: Written = { text: UNCITED_REPORT, citations: [], checked: false }
+
+const report = (update: Update, { text, citations, checked }: Written) => [
   agentUpdate({
     sessionUpdate: 'agent_message',
     messageId: `research-${TURN}`,
-    content: [{ type: 'text', text }],
+    content: { type: 'text', text },
   }),
   update('report', {
     title: REPORT_TITLE,
     message_id: `research-${TURN}`,
     citations,
-    uncited_paragraphs: 1,
-    checked_by: { harness: 'codex', model: 'gpt-5.5' },
+    uncited_paragraphs: citations.length === 0 ? 9 : 1,
+    ...(checked ? { checked_by: { harness: 'codex', model: 'gpt-5.5' } } : {}),
   }),
 ]
 
@@ -129,6 +149,15 @@ const ended = (
 ]
 
 type Ending = (session: string, update: Update) => SampleStep[]
+
+const finishedWith =
+  (written: Written): Ending =>
+  (session, update) => [
+    ...everythingRead(session, update),
+    ...report(update, written),
+    ...ended(session, update, 'completed', 372),
+    finished(TURN),
+  ]
 
 export const RESEARCH_ENDINGS = {
   planning: (_, update) => [update('step', { step: 'research' })],
@@ -155,17 +184,14 @@ export const RESEARCH_ENDINGS = {
     }),
   ],
   checking: everythingRead,
-  finished: (session, update) => [
-    ...everythingRead(session, update),
-    ...report(update),
-    ...ended(session, update, 'completed', 372),
-    finished(TURN),
-  ],
+  finished: finishedWith(CHECKED),
+  unchecked: finishedWith(UNCHECKED),
+  uncited: finishedWith(UNCITED),
   timeLimit: (session, update) => [
     ...reading(session, update),
     ...passages(update, 3, 7),
     plan(update, ['answered', 'answered', 'answered', 'answered', 'unanswered']),
-    ...report(update),
+    ...report(update, CHECKED),
     worker(session, 'worker-1', 'worker', 2, 'idle'),
     ...ended(session, update, 'time_limit', 1200),
     finished(TURN),
@@ -186,7 +212,7 @@ export const RESEARCH_ENDINGS = {
       passages: 0,
       elapsed_ms: 9_000,
     }),
-    { kind: 'prompt_failed', turn_id: TURN, reason: 'no_web_access' },
+    finished(TURN),
   ],
   failed: (session, update) => [
     ...reading(session, update),

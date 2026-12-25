@@ -148,8 +148,27 @@ ${[PAGES.council, PAGES.university, PAGES.health, PAGES.statistics, PAGES.paper,
   .map((page, index) => link(index + 1, page))
   .join('\n')}
 
-"?" was not checked, "!" is not supported by its source.
+*? not checked against its source · ! not supported by its source*
 `
+
+const firstLine = `# ${REPORT_TITLE}\n`
+
+export const UNCHECKED_CITATIONS = CITATIONS.map(({ source, passage }) => ({
+  source,
+  passage,
+  state: 'not_checked',
+}))
+
+export const UNCHECKED_REPORT = REPORT.replace(
+  firstLine,
+  `${firstLine}\n*No citation was checked.*\n`,
+)
+  .replace(/\[(\d+)[?!]\]/g, '[$1]')
+  .replace(/\n\*\? .*\n$/, '')
+
+export const UNCITED_REPORT = REPORT.slice(0, REPORT.indexOf('\n## Sources'))
+  .replace(firstLine, `${firstLine}\n*This report cites no source.*\n`)
+  .replace(/ \[\d+[?!]?\]/g, '')
 
 export const VISITED = [
   { kind: 'search', text: 'school streets traffic closure evaluation' },
