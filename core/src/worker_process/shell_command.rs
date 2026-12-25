@@ -6,8 +6,8 @@ use tokio::io::AsyncWriteExt;
 
 use super::strings::{
     DELEGATE_ACTION_INVALID, DELEGATE_JSON_SHAPE, LABEL_REQUIRES_TASK, MALFORMED_DELEGATE_JSON,
-    MALFORMED_REVIEW_JSON, RESUME_FLAGS_REQUIRE_JSON, SOCKET_NOT_CONFIGURED, TOKEN_NOT_CONFIGURED,
-    USAGE,
+    MALFORMED_RESEARCH_JSON, MALFORMED_REVIEW_JSON, RESUME_FLAGS_REQUIRE_JSON,
+    SOCKET_NOT_CONFIGURED, TOKEN_NOT_CONFIGURED, USAGE,
 };
 use crate::orchestration::{WorkerInvocation, invoke_subagent_once};
 
@@ -24,6 +24,10 @@ enum WorkerCommand {
     Cancel(CancelArgs),
     #[command(name = "resolve-review", alias = "resolve_review")]
     ResolveReview(ResolveReviewArgs),
+    #[command(name = "set-plan", alias = "set_plan")]
+    SetPlan(ResearchArgs),
+    #[command(name = "save-passage", alias = "save_passage")]
+    SavePassage(ResearchArgs),
 }
 
 #[derive(Args)]
@@ -61,11 +65,18 @@ struct ResolveReviewArgs {
     response_json: Option<String>,
 }
 
+#[derive(Args)]
+struct ResearchArgs {
+    json: String,
+}
+
 pub(super) fn is_valid(arguments: &[String]) -> bool {
     let argv = std::iter::once("acpc-worker").chain(arguments.iter().map(String::as_str));
     match WorkerCli::try_parse_from(argv).map(|parsed| parsed.command) {
         Ok(WorkerCommand::Delegate(arguments)) => validate_delegate_arguments(&arguments).is_ok(),
-        Ok(WorkerCommand::Cancel(_)) => true,
+        Ok(
+            WorkerCommand::Cancel(_) | WorkerCommand::SetPlan(_) | WorkerCommand::SavePassage(_),
+        ) => true,
         Ok(WorkerCommand::ResolveReview(arguments)) => {
             arguments.use_stdin != arguments.response_json.is_some()
         }
@@ -88,6 +99,8 @@ pub(super) async fn run_shell_command(arguments: &[String]) -> anyhow::Result<()
         WorkerCommand::Delegate(arguments) => delegate_invocation(arguments)?,
         WorkerCommand::Cancel(arguments) => cancel_invocation(&arguments)?,
         WorkerCommand::ResolveReview(arguments) => resolve_review_invocation(arguments)?,
+        WorkerCommand::SetPlan(arguments) => research_invocation("set_plan", &arguments)?,
+        WorkerCommand::SavePassage(arguments) => research_invocation("save_passage", &arguments)?,
     };
     match invoke_subagent_once(&endpoint, &invocation).await {
         Ok(result) => {
@@ -208,6 +221,15 @@ fn resolve_review_invocation(arguments: ResolveReviewArgs) -> anyhow::Result<Wor
         "resolve_review",
         &json!({"ticket": arguments.ticket, "response": response}),
     )
+}
+
+fn research_invocation(
+    operation: &str,
+    arguments: &ResearchArgs,
+) -> anyhow::Result<WorkerInvocation> {
+    let arguments = serde_json::from_str::<Value>(&arguments.json)
+        .map_err(|_| anyhow!(t!(MALFORMED_RESEARCH_JSON).to_string()))?;
+    parse_worker_operation(operation, &arguments)
 }
 
 fn read_stdin() -> anyhow::Result<String> {

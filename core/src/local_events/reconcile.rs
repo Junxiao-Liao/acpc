@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::database::{insert_event, latest_seq, session_exists};
 use crate::local_events::LocalEventStore;
 use crate::local_events::subagent_assignments::{
-    SubagentAssignmentRecord, orphan_running_assignments_tx,
+    SubagentAssignmentRecord, orphan_running_assignments_tx, settle_research_assignments_tx,
 };
 use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
@@ -104,7 +104,7 @@ impl PendingReconciliation {
         }
     }
 
-    fn events(self, orphaned: &[SubagentAssignmentRecord]) -> Vec<Event> {
+    fn events(self, orphaned: &[SubagentAssignmentRecord], research: &[String]) -> Vec<Event> {
         let mut events = Vec::new();
         for turn_id in self.submitted_prompts.ids {
             events.push(Event::PromptFailed {
@@ -151,7 +151,9 @@ impl PendingReconciliation {
         }
         for record in orphaned {
             events.push(orphaned_assignment_event(record));
-            events.push(orphaned_assignment_notice_event(record));
+            if !research.contains(&record.handle) {
+                events.push(orphaned_assignment_notice_event(record));
+            }
         }
         events
     }
@@ -300,7 +302,8 @@ async fn reconcile_session(
         .unwrap_or_default()
     })
     .await?;
-    let events = pending.events(&orphaned);
+    let research = settle_research_assignments_tx(&mut transaction, &key).await?;
+    let events = pending.events(&orphaned, &research);
     if events.is_empty() {
         transaction.commit().await?;
         return Ok(Vec::new());

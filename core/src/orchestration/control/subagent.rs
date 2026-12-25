@@ -1,6 +1,6 @@
 use super::{
     ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
-    JoinSnapshot, Mutex, Notify, PreparedShim, ProjectionSender, RuntimeOrchestration,
+    JoinSnapshot, Mutex, Notify, OnceLock, PreparedShim, ProjectionSender, RuntimeOrchestration,
     SessionDelegation, StdMutex, SubagentControl, Tier, Uuid, Value, Version, fallback_command,
     json, prepare_shim, start_http, start_listener,
 };
@@ -29,6 +29,7 @@ impl SubagentControl {
                     candidates_to_choose_from: StdMutex::new(Vec::new()),
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
+                    research: OnceLock::new(),
                 }),
                 tasks: StdMutex::new(Vec::new()),
                 shim: StdMutex::new(None),

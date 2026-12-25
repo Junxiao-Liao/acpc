@@ -400,6 +400,35 @@ async fn allow_exec_executable_grants_all_subcommands() {
     assert_eq!(permission_decisions(&events), vec!["approve", "approve"]);
 }
 
+#[tokio::test]
+async fn allow_exec_covers_no_second_command_in_the_text_of_the_first() {
+    let world = AcpcWorld::new();
+    let alone = [
+        "git commit -m 'costs $5; done & paid'",
+        "git commit -m \"a; b | #7\nlast line\"",
+        "git commit -m \"\\$(date) is not run\"",
+        "git log $BRANCH",
+    ];
+    let with_another = [
+        "git status; make deploy",
+        "git status # '\nmake deploy # '",
+        "git status \"$(make deploy)\"",
+        "git status \"`make deploy`\"",
+        "git log 'a\\'' ; make deploy #'",
+    ];
+    let asked = |command: &str, option: &str, reason| {
+        headless_permission(&format!("permission {command}"), command, option, reason)
+    };
+    let mut steps: Vec<Step> = alone.map(|command| asked(command, "once", None)).into();
+    let outside = Some("outside the granted scope");
+    steps.extend(with_another.map(|command| asked(command, "deny", outside)));
+    steps.push(Step::Finish { stop_reason: None });
+    let scenario = headless_scenario(&world, FakeVersion::V1, steps);
+    let completed = run_headless(&scenario, &world, &["--allow-exec".into(), "git".into()]).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    world.assert_clean_fixture();
+}
+
 fn write_permission(
     id: &str,
     path: &std::path::Path,

@@ -8,3 +8,4 @@ _version = 1
 "worker_process.delegate_json_shape" = "delegate JSON must be an object or a tasks array"
 "worker_process.delegate_action_invalid" = "delegate stdin JSON action must be 'delegate'"
 "worker_process.malformed_review_json" = "malformed review response JSON; expected an object like {\"decision\":\"allow_once\"}"
+"worker_process.malformed_research_json" = "malformed JSON; expected one object in single quotes"

@@ -10,6 +10,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::elicitation_form::{FormView, ValidatedForm};
+use crate::approvals::permission_request::SessionGrantKey;
 
 pub(crate) const PENDING_LIMIT: usize = 64;
 pub(crate) const GRANT_LIMIT: usize = 128;
@@ -22,10 +23,25 @@ pub(crate) struct DecisionState {
     pub(crate) resolving: HashSet<Uuid>,
     pub(crate) rerouted: BTreeMap<Uuid, ReroutedDecision>,
     pub(crate) opening_rpc: HashSet<(Uuid, String)>,
-    pub(crate) grants: HashSet<(Uuid, crate::approvals::permission_request::SessionGrantKey)>,
+    pub(crate) grants: HashSet<(Uuid, SessionGrantKey)>,
     pub(crate) policy: ApprovalPolicy,
     pub(crate) chosen_policy: ApprovalPolicy,
     pub(crate) next_sequence: u64,
+}
+
+impl DecisionState {
+    pub(crate) fn add_grant(&mut self, grant: (Uuid, SessionGrantKey)) -> Vec<Uuid> {
+        let also_allowed = self
+            .pending
+            .iter()
+            .filter(|(_, pending)| {
+                grant.1 == SessionGrantKey::PublicWebPages && pending.grant.as_ref() == Some(&grant)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        self.grants.insert(grant);
+        also_allowed
+    }
 }
 
 pub(crate) struct ReroutedDecision {
@@ -41,7 +57,7 @@ pub(crate) struct PendingDecision {
     pub(crate) allow_once: Option<String>,
     pub(crate) reject_once: Option<String>,
     pub(crate) allow_always: Option<String>,
-    pub(crate) grant_key: Option<crate::approvals::permission_request::SessionGrantKey>,
+    pub(crate) grant: Option<(Uuid, SessionGrantKey)>,
     pub(crate) workspace_edit: bool,
     pub(crate) native_auto: bool,
     pub(crate) response: oneshot::Sender<Value>,

@@ -4,6 +4,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::composer_commands::{dispatch_composer_line, record_prompt_history};
 use crate::tui_app::input::UiAction;
+use crate::tui_app::research_view::open_lowest_visible_research;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 
 pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
@@ -60,7 +61,7 @@ pub(super) fn handle_composer_key(
         KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
             state.composer.editor.insert_char('\n');
         }
-        KeyCode::Enter => return submit_draft(state),
+        KeyCode::Enter => return submit_draft(state, metrics),
         KeyCode::Backspace => {
             state.composer.editor.backspace();
             reset_popup_selections(state);
@@ -195,12 +196,13 @@ fn move_down_or_recall_newer_prompt(state: &mut TuiState) {
     }
 }
 
-fn submit_draft(state: &mut TuiState) -> UiAction {
+fn submit_draft(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
     let text = state.composer.editor.take_trimmed();
     state.composer.history_index = None;
     state.composer.slash_selected = 0;
     state.composer.slash_popup_dismissed = None;
     if text.is_empty() {
+        open_lowest_visible_research(state, metrics);
         return UiAction::None;
     }
     record_prompt_history(state, &text);

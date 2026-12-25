@@ -7,7 +7,9 @@ use acpc_core::LiveSession;
 use acpc_protocol::approvals::PermissionDecision;
 #[cfg(target_os = "linux")]
 use acpc_protocol::elicitation::FormDecision;
-use acpc_protocol::remote_work::BridgeServerMessage;
+use acpc_protocol::remote_work::{
+    BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, RemoteWorkOrigin, RemoteWorkSummary,
+};
 use axum::http::StatusCode;
 use serde_json::Value;
 #[cfg(target_os = "linux")]
@@ -25,9 +27,11 @@ use super::strings::{
     THOUGHT_LEVEL_CHANGE_REJECTED,
 };
 use super::strings::{
-    INVALID_REMOTE_COMMAND, REMOTE_WORK_DISCONNECTED, REMOTE_WORK_NOT_FOUND, REMOTE_WORK_TIMED_OUT,
+    INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_RESEARCH, REMOTE_WORK_DISCONNECTED,
+    REMOTE_WORK_NOT_FOUND, REMOTE_WORK_TIMED_OUT,
 };
 use crate::ApiError;
+use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 #[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
 
@@ -56,6 +60,9 @@ impl RemoteWorks {
                 .get(&id)
                 .filter(|entry| entry.owner == owner)
                 .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
+            if asks_for_research(&command) {
+                require_research(&entry.summary)?;
+            }
             resolve_target(entry, &command).await?
         };
         self.dispatch_target(owner, id, target, command).await
@@ -88,6 +95,25 @@ impl RemoteWorks {
         let Target::Bridged(state, request_id, rx) = target;
         bridge_rpc(state, request_id, rx, command).await
     }
+}
+
+fn asks_for_research(command: &BridgeServerMessage) -> bool {
+    matches!(
+        command,
+        BridgeServerMessage::SubmitPrompt {
+            research: Some(_),
+            ..
+        }
+    )
+}
+
+fn require_research(work: &RemoteWorkSummary) -> Result<(), ApiError> {
+    let refusal = match work.origin {
+        RemoteWorkOrigin::Hosted => RESEARCH_NEEDS_WEB_ACCESS,
+        RemoteWorkOrigin::Local if work.offers(DEEP_RESEARCH_CAPABILITY) => return Ok(()),
+        RemoteWorkOrigin::Local => REMOTE_PEER_NO_RESEARCH,
+    };
+    Err(ApiError(StatusCode::CONFLICT, refusal))
 }
 
 #[cfg(target_os = "linux")]

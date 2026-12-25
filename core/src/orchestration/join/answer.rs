@@ -11,6 +11,7 @@ use crate::orchestration::projection::{
 };
 use crate::orchestration::stream_filter::FallbackStreamFilter;
 use crate::orchestration::usage_update::UsagePatch;
+use crate::research::ResearchHandle;
 use crate::session::{PromptSteering, Session};
 
 pub(crate) use crate::orchestration::redaction::{redact_text, redact_update};
@@ -30,6 +31,7 @@ pub(crate) struct AnswerCollection<'a> {
     pub fallback_enabled: bool,
     pub review_router: Option<std::sync::Arc<dyn DecisionReviewRouter>>,
     pub steering: Option<&'a mut PromptSteering>,
+    pub research: Option<(ResearchHandle, Option<&'a str>)>,
 }
 
 pub(crate) struct Answer {
@@ -44,9 +46,9 @@ impl Answer {
         }
         match self.failure_context {
             Some(context) => {
-                anyhow::bail!("orchestration answer was empty; harness reported: {context}")
+                anyhow::bail!("the agent's answer was empty; harness reported: {context}")
             }
-            None => anyhow::bail!("orchestration answer was empty"),
+            None => anyhow::bail!("the agent's answer was empty"),
         }
     }
 }
@@ -62,13 +64,14 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         fallback_enabled,
         review_router,
         steering,
+        research,
     } = request;
     let collector = std::sync::Arc::new(std::sync::Mutex::new(AnswerCollector::default()));
-    let filter_fallback = fallback_enabled && meta.tier != Tier::Worker;
-    let stream_filtered = filter_fallback || secrets.iter().any(|secret| !secret.is_empty());
+    let research = research.map(|(handle, worker)| (handle, worker.map(str::to_owned)));
+    let stream_filtered = fallback_enabled || secrets.iter().any(|secret| !secret.is_empty());
     let live_filter = std::sync::Arc::new(std::sync::Mutex::new(FallbackStreamFilter::new(
         secrets.clone(),
-        filter_fallback,
+        fallback_enabled,
     )));
     let version = session.negotiated.version;
     let scope_owned = scope.to_owned();
@@ -82,7 +85,9 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         !sender.cancellation.is_cancelled(),
         "orchestration turn cancelled"
     );
+    let leads_research = matches!(research, Some((_, None)));
     let origin = match meta.worker_name.as_deref() {
+        Some(name) if leads_research => name.to_owned(),
         Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
         _ => meta.tier.label().to_owned(),
     };
@@ -97,6 +102,9 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         sender.cancellation.clone(),
         async move |update| -> anyhow::Result<()> {
             let redacted = redact_update(&update, &collector_secrets);
+            if let Some((research, worker)) = &research {
+                research.tool_event(worker.as_deref(), &redacted).await;
+            }
             let usage = UsagePatch::parse(&redacted, version);
             if let Some(patch) = usage {
                 publish_usage(&sender_owned, &scope_owned, patch).await?;
@@ -130,7 +138,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     .await?;
     ensure!(
         outcome == TurnOutcome::Finished,
-        "orchestration turn cancelled"
+        "the agent's turn was cancelled"
     );
     finish_answer(AnswerFinish {
         sender,

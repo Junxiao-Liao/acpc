@@ -18,6 +18,7 @@ pub mod nested;
 pub mod posture;
 pub mod recovery;
 pub mod registry_failure;
+pub mod research;
 pub mod resume;
 pub mod reviews;
 pub mod session_context_brief;

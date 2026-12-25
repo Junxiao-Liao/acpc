@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::strings::PERMISSION_REQUESTED;
+use super::web_request::{WebRequest, web_request};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum SessionGrantKey {
@@ -20,6 +21,7 @@ pub(crate) enum SessionGrantKey {
         kind: String,
         tool_name: String,
     },
+    PublicWebPages,
 }
 
 pub(super) struct PermissionRequest {
@@ -31,6 +33,21 @@ pub(super) struct PermissionRequest {
     pub grant_key: Option<SessionGrantKey>,
     pub workspace_edit: bool,
     pub write_paths: Vec<String>,
+    pub web: Option<WebRequest>,
+}
+
+impl PermissionRequest {
+    pub(super) fn offer_web_for_research(&mut self) {
+        if self.web == Some(WebRequest::Public) && self.card.can_approve {
+            self.card.can_always_this_session = true;
+            self.card.web_for_research = true;
+            self.grant_key = Some(SessionGrantKey::PublicWebPages);
+            self.allow_always = self
+                .allow_always
+                .take()
+                .filter(|_| self.allow_once.is_none());
+        }
+    }
 }
 
 fn grant_key_for(
@@ -236,6 +253,7 @@ pub(super) fn parse_request(
             can_approve: approvable,
             can_deny: reject_once.is_some(),
             can_always_this_session: approvable && grant_key.is_some(),
+            web_for_research: false,
             origin: None,
         },
         allow_once,
@@ -244,6 +262,7 @@ pub(super) fn parse_request(
         grant_key,
         workspace_edit,
         write_paths,
+        web: web_request(tool_call),
     })
 }
 

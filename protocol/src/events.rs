@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::approvals::{PermissionCard, PermissionDecision};
 use crate::elicitation::{ElicitationCard, FormOutcome};
+use crate::orchestration::ResearchRequest;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionEvent {
@@ -33,6 +34,8 @@ pub enum Event {
     PromptQueued {
         turn_id: Uuid,
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        research: Option<ResearchRequest>,
     },
     PromptSubmitted {
         text: String,
@@ -42,6 +45,8 @@ pub enum Event {
         source_turn_id: Option<Uuid>,
         #[serde(default, skip_serializing_if = "is_false")]
         steered: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        research: Option<ResearchRequest>,
     },
     AgentUpdate {
         update: Value,

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use acpc_e2e::fake_acp_spec::{
-    FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step,
+    FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step, finish,
 };
 use acpc_e2e::hosted_support::HostedHost;
 use acpc_e2e::target_binary;
@@ -455,5 +455,51 @@ async fn secret_chat_expiry_stops_active_turn_stream_and_releases_slot() -> anyh
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_no_container_orphans(&fixture.scenario).await?;
     assert_every_slot_refills(&host, &token).await?;
+    logout(&host, &token).await
+}
+
+#[tokio::test]
+async fn chats_and_works_on_the_server_refuse_a_research() -> anyhow::Result<()> {
+    let prompts = vec![PromptScript {
+        expect_text: Some(PROMPT_TEXT.into()),
+        ack: None,
+        steps: vec![finish()],
+    }];
+    let fixture = write_fixture(prompts)?;
+    let (host, token) =
+        HostedHost::start_secret_chat_host(fixture.root.path(), &fixture.runtime, &[]).await?;
+    for (collection, title) in [
+        ("/api/secret-chats", None),
+        ("/api/works", Some(json!({"title":"Hosted"}))),
+    ] {
+        let (status, created) = host
+            .api_json(Method::POST, collection, &token, title.as_ref())
+            .await?;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
+        let id = created["id"].as_str().context("missing id")?;
+        let prompts = format!("{collection}/{id}/prompts");
+        let (status, refusal) = host
+            .api_json(
+                Method::POST,
+                &prompts,
+                &token,
+                Some(&json!({"text":"look it up","research":{"depth":"standard"}})),
+            )
+            .await?;
+        assert_eq!(status, StatusCode::CONFLICT, "{collection}: {refusal}");
+        assert_eq!(
+            refusal, "deep research needs web access, which chats on this server do not have",
+            "{collection}"
+        );
+        let (status, accepted) = host
+            .api_json(
+                Method::POST,
+                &prompts,
+                &token,
+                Some(&json!({"text":PROMPT_TEXT})),
+            )
+            .await?;
+        assert_eq!(status, StatusCode::ACCEPTED, "{collection}: {accepted}");
+    }
     logout(&host, &token).await
 }

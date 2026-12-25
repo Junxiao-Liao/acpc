@@ -1,6 +1,7 @@
 use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
 };
+use acpc_core::research::prompt_with_reports;
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::events::Event;
@@ -23,6 +24,7 @@ pub(crate) async fn prompt(
     config: OrchestrationConfig<'_>,
     posture: acpc_core::approvals::HeadlessPosture,
 ) -> anyhow::Result<()> {
+    let told = prompt_with_reports(store, logical_session_id, None, text).await;
     store
         .append(
             logical_session_id,
@@ -31,6 +33,7 @@ pub(crate) async fn prompt(
                 turn_id: None,
                 source_turn_id: None,
                 steered: false,
+                research: None,
             },
         )
         .await?;
@@ -46,7 +49,7 @@ pub(crate) async fn prompt(
         session,
         TurnRequest {
             config,
-            text,
+            text: &told,
             root_scope: &root_scope,
             broker: Some(broker.clone()),
             cancellation: cancellation.clone(),
@@ -122,7 +125,7 @@ pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
 pub(crate) fn worker_line(update: &Value) -> Option<String> {
     match update.get("sessionUpdate").and_then(Value::as_str)? {
         "session_message" => report_line(update),
-        "subagent_update" => state_line(update),
+        "subagent_update" => worker_state_line(update),
         _ => None,
     }
 }
@@ -151,7 +154,7 @@ fn report_line(update: &Value) -> Option<String> {
     )
 }
 
-fn state_line(update: &Value) -> Option<String> {
+pub(crate) fn worker_state_line(update: &Value) -> Option<String> {
     let name = worker_name(update);
     let snapshot = update.get("state")?;
     let state = snapshot.get("state").and_then(Value::as_str)?;
@@ -224,6 +227,9 @@ fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
     let mut parts = vec![t!(cli::POSTURE_READ_ONLY).into_owned()];
     if posture.allow_write {
         parts.push(t!(cli::POSTURE_WORKSPACE_WRITES).into_owned());
+    }
+    if posture.allow_web {
+        parts.push(t!(cli::POSTURE_WEB_READS).into_owned());
     }
     if !posture.exec_rules.is_empty() {
         let rules = posture

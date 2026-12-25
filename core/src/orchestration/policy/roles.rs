@@ -37,10 +37,7 @@ pub(crate) fn role_prompt(
         return prompts::render_static(source, template);
     }
     let channel_rules = channel_instructions(channel, command)?;
-    let common_rules = prompts::render_static(
-        "delegation/common_rules.md",
-        prompts::COMMON_DELEGATION_RULES,
-    )?;
+    let common_rules = common_delegation_rules()?;
     let role = prompts::render(
         source,
         template,
@@ -55,7 +52,17 @@ pub(crate) fn role_prompt(
     }
 }
 
-fn channel_instructions(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {
+pub(crate) fn common_delegation_rules() -> anyhow::Result<String> {
+    prompts::render_static(
+        "delegation/common_rules.md",
+        prompts::COMMON_DELEGATION_RULES,
+    )
+}
+
+pub(crate) fn channel_instructions(
+    channel: DelegationChannel,
+    command: &str,
+) -> anyhow::Result<String> {
     match channel {
         DelegationChannel::Mcp => {
             prompts::render_static("delegation/channel_mcp.md", prompts::CHANNEL_MCP)

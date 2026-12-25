@@ -18,7 +18,7 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
-const MAX_VISIBLE_COMMANDS: usize = 16;
+const MAX_VISIBLE_COMMANDS: usize = 18;
 
 struct SlashRow<'a> {
     item: &'a SlashMatch,

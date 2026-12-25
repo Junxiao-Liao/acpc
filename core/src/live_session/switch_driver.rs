@@ -11,7 +11,7 @@ use super::strings::{
 };
 use crate::approvals::DecisionBroker;
 use crate::handoff::{HandoffSource, record_switch, stage_switch};
-use crate::live_session::handle::Shared;
+use crate::live_session::admission::Shared;
 use crate::live_session::switch_request::SwitchRequest;
 use crate::local_events::LocalEventStore;
 use crate::registry::ActiveOrchestration;

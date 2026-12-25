@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use acpc_protocol::events::SessionEvent;
+use acpc_protocol::orchestration::ResearchRequest;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Extension, Json, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -15,6 +16,7 @@ use super::turn_admission::TurnAdmission;
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
+use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 
 mod execute;
 mod prepare;
@@ -49,6 +51,8 @@ pub(super) struct TurnInput {
     after_seq: i64,
     #[serde(default)]
     request_id: Option<Uuid>,
+    #[serde(default)]
+    research: Option<ResearchRequest>,
 }
 
 pub(super) async fn submit(
@@ -64,6 +68,9 @@ pub(super) async fn submit(
     let body = json_body(body)?;
     if body.text.trim().is_empty() || body.after_seq < 0 {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN));
+    }
+    if body.research.is_some() {
+        return Err(ApiError(StatusCode::CONFLICT, RESEARCH_NEEDS_WEB_ACCESS));
     }
     let committed = Box::pin(super::chat_turns::attempts::submit_attempt(
         super::chat_turns::attempts::AttemptInput {

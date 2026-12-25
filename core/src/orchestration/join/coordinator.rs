@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{JoinSnapshot, SubagentControl};
 use crate::prompts;
+use crate::research::AddedText;
 
 #[derive(Default)]
 pub(crate) struct JoinProgress {
@@ -22,10 +23,14 @@ pub(crate) async fn continuation_prompt(
     turn: Option<&WorkingTurn>,
 ) -> anyhow::Result<Option<String>> {
     let shared = control.shared();
+    let added_text = shared.added_text();
     loop {
         let notified = shared.state_changed.notified();
         tokio::pin!(notified);
         notified.as_mut().enable();
+        if let Some(text) = added_text.and_then(AddedText::take) {
+            return Ok(Some(text));
+        }
         let Some(state) = shared.peek_join_state(scope, generation).await else {
             return Ok(None);
         };
@@ -99,10 +104,26 @@ pub(crate) async fn continuation_prompt(
         if let Some(turn) = turn {
             turn.wait_for_children(state.queued == state.live);
         }
-        tokio::select! {
-            _ = cancellation.cancelled() => anyhow::bail!("orchestration turn cancelled"),
-            _ = notified.as_mut() => {}
-        }
+        wait_for_change(notified, added_text, cancellation).await?;
+    }
+}
+
+async fn wait_for_change(
+    changed: impl Future<Output = ()>,
+    added_text: Option<&AddedText>,
+    cancellation: &tokio_util::sync::CancellationToken,
+) -> anyhow::Result<()> {
+    tokio::select! {
+        _ = cancellation.cancelled() => anyhow::bail!("orchestration turn cancelled"),
+        _ = changed => Ok(()),
+        _ = arrival_of(added_text) => Ok(()),
+    }
+}
+
+async fn arrival_of(added_text: Option<&AddedText>) {
+    match added_text {
+        Some(added_text) => added_text.arrived().await,
+        None => std::future::pending().await,
     }
 }
 

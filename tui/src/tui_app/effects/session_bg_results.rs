@@ -15,6 +15,7 @@ use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, StartedOutcome, finalize_active,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 pub(crate) struct SessionBgContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
@@ -74,7 +75,7 @@ pub(crate) async fn apply_session_bg_result(
     }
 }
 
-fn return_launch_prompts(state: &mut TuiState, initial_prompt: Option<String>) {
+fn return_launch_prompts(state: &mut TuiState, initial_prompt: Option<SubmittedPrompt>) {
     let queued = if state.pending_op_blocks_launch() {
         Vec::new()
     } else {
@@ -86,7 +87,7 @@ fn return_launch_prompts(state: &mut TuiState, initial_prompt: Option<String>) {
 async fn discard_launched_session(
     state: &mut TuiState,
     launched: StartedOutcome,
-    initial_prompt: Option<String>,
+    initial_prompt: Option<SubmittedPrompt>,
 ) {
     launched.launched.session.shutdown().await;
     return_launch_prompts(state, initial_prompt);
@@ -96,7 +97,7 @@ async fn adopt_launched_session(
     ctx: &mut SessionBgContext<'_>,
     launched: StartedOutcome,
     notice: String,
-    initial_prompt: Option<String>,
+    initial_prompt: Option<SubmittedPrompt>,
 ) {
     if let Some(old) = ctx.active.as_ref()
         && !old.live.is_idle().await
@@ -113,30 +114,38 @@ async fn adopt_launched_session(
         old.shutdown().await;
     }
     let started = finalize_active(launched, ctx.store, ctx.state).await;
-    submit_waiting_prompts(&started, ctx.state, initial_prompt).await;
+    submit_waiting_prompts(&started, ctx.store, ctx.state, initial_prompt).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);
     ctx.state.overlay.overlay = None;
     ctx.state.set_toast(notice, ToastKind::Success);
 }
 
-pub(crate) async fn release_held_prompts(active: Option<&ActiveSession>, state: &mut TuiState) {
+pub(crate) async fn release_held_prompts(
+    active: Option<&ActiveSession>,
+    store: &LocalEventStore,
+    state: &mut TuiState,
+) {
     match active {
-        Some(active) => submit_waiting_prompts(active, state, None).await,
+        Some(active) => submit_waiting_prompts(active, store, state, None).await,
         None => state.return_queued_prompts(),
     }
 }
 
 async fn submit_waiting_prompts(
     started: &ActiveSession,
+    store: &LocalEventStore,
     state: &mut TuiState,
-    initial_prompt: Option<String>,
+    initial_prompt: Option<SubmittedPrompt>,
 ) {
     let queued = std::mem::take(&mut state.session.queued_launch_prompts);
     let mut waiting = initial_prompt.into_iter().chain(queued);
-    while let Some(text) = waiting.next() {
-        if let Err(error) = started.live.submit(text.clone()).await {
-            state.return_prompts_to_composer(std::iter::once(text).chain(waiting));
+    while let Some(prompt) = waiting.next() {
+        let submitted = prompt
+            .clone()
+            .submit(&started.live, store, started.logical_session_id);
+        if let Err(error) = submitted.await {
+            state.return_prompts_to_composer(std::iter::once(prompt).chain(waiting));
             state.set_toast(
                 t!(app::PROMPT_ERROR, error = error).into_owned(),
                 ToastKind::Error,
@@ -171,7 +180,7 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
 fn report_launch_failure(
     ctx: &mut SessionBgContext<'_>,
     error: &str,
-    initial_prompt: Option<String>,
+    initial_prompt: Option<SubmittedPrompt>,
 ) {
     return_launch_prompts(ctx.state, initial_prompt);
     let message = t!(app::LAUNCH_FAILED, error = error).into_owned();

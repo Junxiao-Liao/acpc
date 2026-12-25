@@ -2,10 +2,15 @@ use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
     ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
     FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
-    ParentReviewRouter, ProjectionSender, SubagentFailureClass, Tier, WorkingTurn, bounded_report,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, bounded_report,
     child_meta, classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error,
     error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
+    text_beside_operations,
 };
+use crate::approvals::review_routing::DecisionReviewRouter;
+use crate::orchestration::control::SubagentControl;
+use crate::research::{ResearchLead, ResearchRole};
+use std::ops::ControlFlow;
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
@@ -255,23 +260,29 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
     let meta = child_meta(child);
+    let review_router = parent_review_router(
+        active,
+        child,
+        Arc::clone(&parent_control),
+        assignment_handle,
+    );
     let native = child
         .native
         .as_mut()
         .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-    let review_router: std::sync::Arc<dyn crate::approvals::review_routing::DecisionReviewRouter> =
-        std::sync::Arc::new(ParentReviewRouter {
-            shared: parent_control,
-            assignment_handle: assignment_handle.to_owned(),
-            parent_scope: active.scope.clone(),
-            generation: active.generation,
-            worker: child.worker_name.clone(),
-        });
+    let seat = child.control.shared().research_seat().cloned();
+    let lead_seat = seat.as_ref().filter(|seat| seat.role == ResearchRole::Lead);
+    let watched_tools = seat
+        .as_ref()
+        .and_then(|seat| seat.watching_tools_of(&child.worker_name));
     let mut join_progress = JoinProgress::default();
     let mut applied_policy = match assignment_sender.broker.as_ref() {
         Some(broker) => Some(broker.policy().await),
         None => None,
     };
+    let round_limit = seat.as_ref().map_or(MAX_CHILD_FALLBACK_ROUNDS, |seat| {
+        seat.handle.limits.passages
+    });
     let mut round = 0usize;
     loop {
         turn.resume().await;
@@ -289,38 +300,22 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 meta: &meta,
                 secrets: secrets.clone(),
                 fallback_enabled: child.fallback_enabled,
-                review_router: Some(std::sync::Arc::clone(&review_router)),
+                review_router: review_router.clone(),
                 steering: None,
+                research: watched_tools.clone(),
             },
         ))
         .await?;
-        if child.tier != Tier::Worker && child.fallback_enabled {
-            match parse_fallback(&answer.text) {
-                FallbackDirective::Error(error) => {
-                    round += 1;
-                    anyhow::ensure!(
-                        round <= MAX_CHILD_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
-                    prompt = error_prompt(&error)?;
-                    continue;
-                }
-                FallbackDirective::Delegate(actions) => {
-                    round += 1;
-                    anyhow::ensure!(
-                        round <= MAX_CHILD_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
-                    let results = crate::orchestration::operations::invoke_batch(
-                        child.control.shared(),
-                        actions,
-                    )
-                    .await;
-                    prompt = results_prompt(&results)?;
-                    continue;
-                }
-                FallbackDirective::None => {}
-            }
+        if let Some(seat) = lead_seat {
+            let draft = text_beside_operations(&answer.text);
+            seat.handle.keep_draft(draft).await;
+        }
+        if child.fallback_enabled
+            && let Some(results) =
+                answer_operations(&child.control, &answer.text, &mut round, round_limit).await?
+        {
+            prompt = results;
+            continue;
         }
         if let Some(join) = Box::pin(continuation_prompt(
             &child.control,
@@ -335,8 +330,61 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             prompt = join;
             continue;
         }
-        return answer.into_non_empty_text();
+        let Some(seat) = lead_seat else {
+            return answer.into_non_empty_text();
+        };
+        let lead = ResearchLead {
+            run: &parent_control,
+            active,
+            turn,
+            harness_id: &child.harness_id,
+            model_id: child.model_id.as_deref(),
+        };
+        match Box::pin(lead.answered(&seat.handle, answer)).await? {
+            ControlFlow::Continue(next) => prompt = next,
+            ControlFlow::Break(text) => return Ok(text),
+        }
     }
+}
+
+async fn answer_operations(
+    control: &SubagentControl,
+    answer: &str,
+    round: &mut usize,
+    round_limit: usize,
+) -> anyhow::Result<Option<String>> {
+    let directive = parse_fallback(answer);
+    if !matches!(directive, FallbackDirective::None) {
+        *round += 1;
+        anyhow::ensure!(*round <= round_limit, "orchestration fallback round limit");
+    }
+    match directive {
+        FallbackDirective::None => Ok(None),
+        FallbackDirective::Error(error) => error_prompt(&error).map(Some),
+        FallbackDirective::Delegate(actions) => {
+            let results =
+                crate::orchestration::operations::invoke_batch(control.shared(), actions).await;
+            results_prompt(&results).map(Some)
+        }
+    }
+}
+
+fn parent_review_router(
+    active: &ActiveContext,
+    child: &ChildSession,
+    parent_control: Arc<ControlShared>,
+    assignment_handle: &str,
+) -> Option<Arc<dyn DecisionReviewRouter>> {
+    if active.is_research_run() {
+        return None;
+    }
+    Some(Arc::new(ParentReviewRouter {
+        shared: parent_control,
+        assignment_handle: assignment_handle.to_owned(),
+        parent_scope: active.scope.clone(),
+        generation: active.generation,
+        worker: child.worker_name.clone(),
+    }))
 }
 
 async fn refresh_policy_mode(

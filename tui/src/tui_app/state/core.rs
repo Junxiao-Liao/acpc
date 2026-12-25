@@ -14,6 +14,7 @@ use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -50,6 +51,7 @@ pub(crate) enum TranscriptItem {
         diffs: Vec<ToolDiff>,
     },
     WorkerAnchor(String),
+    Research(Uuid),
     System(String),
 }
 
@@ -59,7 +61,7 @@ pub(crate) struct TranscriptCache {
     pub wrap_width: usize,
     pub full_detail: bool,
     pub shows_actors: bool,
-    pub running_worker_times: Vec<String>,
+    pub running_times: Vec<String>,
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
@@ -231,8 +233,15 @@ impl TuiState {
         self.return_prompts_to_composer(queued);
     }
 
-    pub(crate) fn return_prompts_to_composer(&mut self, prompts: impl IntoIterator<Item = String>) {
-        let unsent = prompts.into_iter().collect::<Vec<_>>().join("\n\n");
+    pub(crate) fn return_prompts_to_composer(
+        &mut self,
+        prompts: impl IntoIterator<Item = SubmittedPrompt>,
+    ) {
+        let unsent = prompts
+            .into_iter()
+            .map(SubmittedPrompt::into_text)
+            .collect::<Vec<_>>()
+            .join("\n\n");
         if !unsent.is_empty() {
             self.composer.editor.insert_before_draft(&unsent);
         }
@@ -286,6 +295,7 @@ impl TuiState {
         self.session.harness = harness;
         self.session.controls = controls;
         self.streaming.transcript.clear();
+        self.streaming.research_runs.clear();
         self.streaming.expanded_transcript_folds.clear();
         self.streaming.expanded_streaming_thoughts.clear();
         self.streaming.expanded_tool_cards.clear();
@@ -352,11 +362,11 @@ impl TuiState {
         crate::tui_app::state_events::apply_event_mode(self, record, false);
     }
 
-    pub(crate) fn remove_transcript_item(&mut self, index: usize) {
+    pub(crate) fn remove_transcript_item(&mut self, index: usize) -> Option<TranscriptItem> {
         if index >= self.streaming.transcript.len() {
-            return;
+            return None;
         }
-        self.streaming.transcript.remove(index);
+        let removed = self.streaming.transcript.remove(index);
         let row_after_removal = |row: usize| if row > index { row - 1 } else { row };
         self.streaming
             .message_positions
@@ -391,6 +401,7 @@ impl TuiState {
                 tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
             });
         self.bump_transcript();
+        Some(removed)
     }
 
     pub(crate) fn commit_streaming_thought(&mut self) -> bool {

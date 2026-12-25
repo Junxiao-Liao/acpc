@@ -1,6 +1,7 @@
 use acpc_core::approvals::BrokerCard;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
+use acpc_protocol::orchestration::ResearchRequest;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
@@ -50,6 +51,8 @@ pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PromptBody {
     pub(crate) text: String,
+    #[serde(default)]
+    pub(crate) research: Option<ResearchRequest>,
 }
 
 #[derive(Deserialize)]
@@ -68,7 +71,7 @@ pub(crate) async fn submit_prompt(
     commit(async move {
         let session = live_session(&state, id).await?;
         let turn_id = session
-            .submit(body.text)
+            .submit_prompt(body.text, body.research)
             .await
             .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn_id}))))

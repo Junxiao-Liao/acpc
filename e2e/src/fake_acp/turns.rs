@@ -137,7 +137,7 @@ fn validate_prompt_shape(shared: &Shared, params: &Value) {
 }
 
 fn prompt_script(shared: &Shared, count: usize, text: &str) -> Option<PromptScript> {
-    let task = shared.task.get_or_init(|| text.to_owned());
+    let task = shared.task.get_or_init(|| extract_task(text));
     let scripts = shared
         .scenario
         .prompts_by_task

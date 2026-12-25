@@ -1,7 +1,7 @@
 use super::{
     ActiveOrchestration, DriverInput, ORCHESTRATION_SESSION_UNAVAILABLE, OrchestrationConfig,
     OrchestrationPlan, OrchestrationSession, PromptSteering, Session, SteeringFlow, TurnOutcome,
-    TurnWaitContext, anyhow, follow_lead_update, mem, mpsc, t, wait_orchestrated,
+    TurnSteering, TurnWaitContext, anyhow, follow_lead_update, mem, mpsc, t, wait_orchestrated,
 };
 
 pub(super) async fn execute_orchestrated_turn(
@@ -56,9 +56,11 @@ pub(super) async fn execute_orchestrated_turn(
         input,
         turn,
         prompt_cancellation,
-        steering_supported,
-        steer_outcome_rx,
-        steering: SteeringFlow::new(&input.queue, steer_request_tx),
+        steering: Some(TurnSteering {
+            supported: steering_supported,
+            outcomes: steer_outcome_rx,
+            flow: SteeringFlow::new(&input.queue, steer_request_tx),
+        }),
     };
     wait_orchestrated(run, context).await
 }

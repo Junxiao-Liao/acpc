@@ -1,5 +1,6 @@
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
+use uuid::Uuid;
 
 use super::text_cells::{extend_source_map, grapheme_width, text_width};
 
@@ -16,6 +17,7 @@ pub(crate) struct RenderedLine {
     pub streaming_thought_key: Option<String>,
     pub tool_card_key: Option<String>,
     pub worker_session: Option<String>,
+    pub research: Option<Uuid>,
 }
 
 impl RenderedLine {
@@ -32,6 +34,7 @@ impl RenderedLine {
             streaming_thought_key: None,
             tool_card_key: None,
             worker_session: None,
+            research: None,
         }
     }
 
@@ -122,6 +125,11 @@ impl RenderedLine {
 
     pub(crate) fn with_worker_session(mut self, session_id: &str) -> Self {
         self.worker_session = Some(session_id.to_owned());
+        self
+    }
+
+    pub(crate) fn with_research(mut self, turn_id: Uuid) -> Self {
+        self.research = Some(turn_id);
         self
     }
 

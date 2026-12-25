@@ -10,4 +10,6 @@ pub(super) const HEADLESS_FORM_DENIED: &str = "approvals.headless_form_denied";
 pub(super) const WRITE_TARGET_OUTSIDE_WORKSPACE: &str = "approvals.write_target_outside_workspace";
 pub(super) const WORKSPACE_EDITS_DISABLED: &str = "approvals.workspace_edits_disabled";
 pub(super) const COMMAND_NOT_ALLOWLISTED: &str = "approvals.command_not_allowlisted";
+pub(super) const WEB_ACCESS_DISABLED: &str = "approvals.web_access_disabled";
+pub(super) const WEB_ADDRESS_NOT_PUBLIC: &str = "approvals.web_address_not_public";
 pub(super) const ACTION_OUTSIDE_SCOPE: &str = "approvals.action_outside_scope";

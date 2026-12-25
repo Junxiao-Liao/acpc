@@ -1,3 +1,4 @@
+use super::announced_tools::AnnouncedTools;
 use super::cancel::{send_cancellation, wait_for_decision};
 use super::steer::SteerState;
 use super::{
@@ -124,6 +125,7 @@ impl Session {
                 cancel_requested: false,
                 cancel_deadline: None,
                 steer: SteerState::new(immediate_steer_ack, steer_method),
+                announced_tools: AnnouncedTools::default(),
             };
             let mut io = TurnIo {
                 pending_replies: &mut pending_replies,
@@ -270,6 +272,7 @@ impl Session {
                 .await;
         }
         if method == "session/request_permission" && in_scope && !runtime.cancel_requested {
+            let params = runtime.announced_tools.complete(params);
             if let Some(reply) = delegation_permission_reply(
                 self.delegation.as_ref(),
                 self.negotiated.version,
@@ -382,6 +385,7 @@ impl Session {
             return Ok(());
         };
         (io.on_update)(update.clone()).await?;
+        runtime.announced_tools.follow(&update);
         self.controls.apply_session_update(&update);
         if context.version != Version::V2 {
             return Ok(());

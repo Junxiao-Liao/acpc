@@ -126,7 +126,7 @@ fn recovery_worker(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
     worker
 }
 
-async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<Value>> {
+pub async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<Value>> {
     let connection = db::connect(data_dir).await?;
     let mut rows = connection
         .query(
@@ -407,6 +407,7 @@ async fn sparse_state_compacts_hundreds_of_terminal_subagents() -> anyhow::Resul
                 turn_id: None,
                 source_turn_id: None,
                 steered: false,
+                research: None,
             },
             Event::PromptFinished { turn_id: None },
         ];

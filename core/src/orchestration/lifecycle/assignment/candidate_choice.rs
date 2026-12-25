@@ -50,7 +50,7 @@ async fn offer(active: &ActiveContext, candidates: &[TierCandidate]) -> Vec<Offe
         .collect()
 }
 
-async fn launch_of(
+pub(crate) async fn launch_of(
     active: &ActiveContext,
     candidate: &TierCandidate,
 ) -> anyhow::Result<AssignmentLaunch> {

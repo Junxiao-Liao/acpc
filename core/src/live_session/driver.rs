@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::strings::SESSION_RECOVERY_UNAVAILABLE;
 use crate::approvals::DecisionBroker;
 use crate::driver_error::{DriverError, classify_driver_error};
+use crate::live_session::admission::Shared;
 use crate::live_session::driver_turn::{execute_turn, orchestration_plan};
-use crate::live_session::handle::Shared;
 use crate::live_session::switch_request::{
     ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
 };

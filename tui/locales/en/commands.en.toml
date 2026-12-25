@@ -2,6 +2,8 @@ _version = 1
 
 "commands.description.connect" = "Connect, configure, and authenticate local ACP clients"
 "commands.description.tiers" = "Configure 1/2/3-tier harnesses, models, and effort"
+"commands.description.research" = "Research on the web and write a cited report"
+"commands.hint.research" = "[--deep] <question>"
 "commands.description.theme" = "Switch terminal color theme"
 "commands.description.resume" = "Resume a previous session"
 "commands.description.new" = "Start a new session"

@@ -13,6 +13,7 @@ use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks::render_mode_picker_dock;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_form_dock::render_form_dock;
+use crate::tui_app::render_research_view::render_research_view;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
@@ -100,6 +101,7 @@ pub(crate) fn render_overlay(
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map);
         }
+        Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),
         Overlay::Tree(tree) => {
             crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map);
         }
@@ -133,6 +135,7 @@ pub(crate) fn help_lines() -> Vec<Line<'static>> {
         kv("Esc", t!(help::KEY_CANCEL_CLOSE).as_ref()),
         kv("Ctrl+C", t!(help::KEY_CTRL_C).as_ref()),
         kv("PageUp / PageDown", t!(help::KEY_SCROLL).as_ref()),
+        kv("Enter", t!(help::KEY_OPEN_RESEARCH).as_ref()),
         kv("Alt+W", t!(help::KEY_FOCUS_WORKERS).as_ref()),
     ]);
     lines

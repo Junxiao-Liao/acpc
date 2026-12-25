@@ -17,7 +17,8 @@ use crate::mutation::commit;
 use crate::strings::{
     CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, ENCODING_FAILED, INVALID_MODE_ID,
     INVALID_MODEL_ID, INVALID_REPLAY_CURSOR, INVALID_THOUGHT_LEVEL, MODE_UPDATE_REJECTED,
-    MODEL_UPDATE_REJECTED, PROMPT_NOT_ACCEPTED, THOUGHT_LEVEL_UPDATE_REJECTED,
+    MODEL_UPDATE_REJECTED, PROMPT_NOT_ACCEPTED, RESEARCH_NEEDS_WEB_ACCESS,
+    THOUGHT_LEVEL_UPDATE_REJECTED,
 };
 use crate::{ApiError, secret_chats::SecretChats};
 use crate::{hosted_stream, hosted_stream::StreamAccess};
@@ -135,6 +136,9 @@ async fn submit_prompt(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
+    if body.research.is_some() {
+        return Err(ApiError(StatusCode::CONFLICT, RESEARCH_NEEDS_WEB_ACCESS));
+    }
     let chats = chats(&auth)?;
     commit(async move {
         let (session, _) = chats.find(id, &owner).await?;

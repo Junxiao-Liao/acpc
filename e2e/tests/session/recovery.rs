@@ -175,6 +175,7 @@ fn dangling_events(
             turn_id: Some(completed_turn),
             source_turn_id: None,
             steered: false,
+            research: None,
         },
         Event::PromptFinished {
             turn_id: Some(completed_turn),
@@ -184,16 +185,19 @@ fn dangling_events(
             turn_id: Some(submitted_turn),
             source_turn_id: None,
             steered: false,
+            research: None,
         },
         Event::PromptSubmitted {
             text: "anonymous".into(),
             turn_id: None,
             source_turn_id: None,
             steered: false,
+            research: None,
         },
         Event::PromptQueued {
             turn_id: queued_turn,
             text: "queued".into(),
+            research: None,
         },
         Event::PermissionRequested {
             card: PermissionCard {
@@ -202,6 +206,7 @@ fn dangling_events(
                 can_approve: true,
                 can_deny: true,
                 can_always_this_session: true,
+                web_for_research: false,
                 origin: None,
             },
         },

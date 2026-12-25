@@ -6,14 +6,20 @@ use tokio::sync::Mutex;
 
 use super::shell_command::control_socket;
 use crate::orchestration::mcp_messages::{DelegationServer, handle_mcp_message};
-use crate::orchestration::{WorkerInvocation, describe_subagent_tools, invoke_subagent_once};
+use crate::orchestration::{
+    WorkerInvocation, describe_subagent_server, describe_subagent_tools, invoke_subagent_once,
+};
 
 const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
 
 struct ParentSession;
 
 impl DelegationServer for ParentSession {
-    async fn tool_definitions(&self) -> anyhow::Result<Value> {
+    async fn describe_server(&self) -> anyhow::Result<String> {
+        describe_subagent_server(&control_socket()?).await
+    }
+
+    async fn describe_tools(&self) -> anyhow::Result<Value> {
         describe_subagent_tools(&control_socket()?).await
     }
 

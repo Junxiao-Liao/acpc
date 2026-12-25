@@ -4,15 +4,13 @@ use serde_json::{Value, json};
 
 use crate::orchestration::control::{ControlShared, WorkerInvocation};
 use crate::orchestration::tool_call::{SubagentToolCall, subagent_tool_call};
-use crate::orchestration::tool_definitions::{
-    delegation_server_instructions, delegation_tool_definitions,
-};
 
 pub(crate) const MCP_PROTOCOL_VERSIONS: [&str; 4] =
     ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 pub(crate) trait DelegationServer: Sync {
-    fn tool_definitions(&self) -> impl Future<Output = anyhow::Result<Value>> + Send;
+    fn describe_server(&self) -> impl Future<Output = anyhow::Result<String>> + Send;
+    fn describe_tools(&self) -> impl Future<Output = anyhow::Result<Value>> + Send;
     fn invoke_tool(
         &self,
         invocation: WorkerInvocation,
@@ -20,8 +18,12 @@ pub(crate) trait DelegationServer: Sync {
 }
 
 impl DelegationServer for Arc<ControlShared> {
-    async fn tool_definitions(&self) -> anyhow::Result<Value> {
-        delegation_tool_definitions(&self.offered_candidates())
+    async fn describe_server(&self) -> anyhow::Result<String> {
+        self.server_instructions()
+    }
+
+    async fn describe_tools(&self) -> anyhow::Result<Value> {
+        self.tool_definitions()
     }
 
     async fn invoke_tool(&self, invocation: WorkerInvocation) -> Result<String, String> {
@@ -29,7 +31,7 @@ impl DelegationServer for Arc<ControlShared> {
     }
 }
 
-fn initialize_result(message: &Value) -> Value {
+async fn initialize_result(server: &impl DelegationServer, message: &Value) -> Value {
     let requested = message
         .get("params")
         .and_then(|params| params.get("protocolVersion"))
@@ -45,7 +47,7 @@ fn initialize_result(message: &Value) -> Value {
         &crate::diagnostics::LogFields::new()
             .details(json!({"requested": requested, "negotiated": version})),
     );
-    match delegation_server_instructions() {
+    match server.describe_server().await {
         Ok(instructions) => json!({
             "protocolVersion":version,
             "capabilities":{"tools":{"listChanged":false}},
@@ -87,9 +89,9 @@ async fn method_result(
     message: &Value,
 ) -> Option<Value> {
     match method {
-        "initialize" => Some(initialize_result(message)),
+        "initialize" => Some(initialize_result(server, message).await),
         "ping" => Some(json!({})),
-        "tools/list" => match server.tool_definitions().await {
+        "tools/list" => match server.describe_tools().await {
             Ok(tools) => Some(json!({"tools":tools})),
             Err(error) => Some(json!({
                 "error":{"code":-32603,"message":error.to_string()}

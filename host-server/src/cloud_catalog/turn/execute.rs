@@ -171,6 +171,7 @@ fn build_turn_events(
         turn_id: Some(turn_id),
         source_turn_id: None,
         steered: false,
+        research: None,
     });
     for update in activities {
         events.push(Event::AgentUpdate { update });

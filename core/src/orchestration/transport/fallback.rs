@@ -44,6 +44,12 @@ pub(crate) fn parse_fallback(text: &str) -> FallbackDirective {
     }
 }
 
+pub(crate) fn text_beside_operations(text: &str) -> String {
+    let (before, rest) = text.split_once(FENCE).unwrap_or((text, ""));
+    let after = rest.split_once("```").map_or("", |(_, after)| after);
+    format!("{before}{after}")
+}
+
 pub(crate) fn error_prompt(error: &str) -> anyhow::Result<String> {
     prompts::render(
         "delegation/fallback_error.md",

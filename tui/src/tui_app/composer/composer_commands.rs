@@ -1,10 +1,12 @@
+use acpc_core::research::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 use rust_i18n::t;
 
-use crate::strings::commands;
+use crate::strings::{commands, research};
 use crate::tui_app::commands::{SlashMatch, harness_qualified_submission, resolve_slash_command};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
 
 fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
@@ -65,6 +67,23 @@ fn dispatch_theme(state: &mut TuiState, arg: &str) -> UiAction {
     UiAction::None
 }
 
+fn dispatch_research(state: &mut TuiState, line: &str) -> UiAction {
+    match parse_research_command(line) {
+        Some(ResearchCommand::Start { .. } | ResearchCommand::Continue { .. }) => {
+            state.scroll_transcript_bottom();
+            UiAction::SubmitPrompt(SubmittedPrompt::Research(line.to_owned()))
+        }
+        Some(ResearchCommand::Incomplete) | None => {
+            state
+                .composer
+                .editor
+                .set_text(format!("{RESEARCH_COMMAND} "));
+            state.set_toast(t!(research::USAGE).into_owned(), ToastKind::Info);
+            UiAction::None
+        }
+    }
+}
+
 pub(crate) fn record_prompt_history(state: &mut TuiState, text: &str) {
     if state.composer.history.last().map(String::as_str) == Some(text) {
         return;
@@ -89,7 +108,9 @@ pub(crate) fn dispatch_slash_selection(state: &mut TuiState, chosen: &SlashMatch
     ) {
         state.scroll_transcript_bottom();
         record_prompt_history(state, &chosen.unified.dispatch_text);
-        return UiAction::SubmitPrompt(chosen.unified.dispatch_text.clone());
+        return UiAction::SubmitPrompt(SubmittedPrompt::Message(
+            chosen.unified.dispatch_text.clone(),
+        ));
     }
     dispatch_composer_line(state, &chosen.unified.dispatch_text)
 }
@@ -98,11 +119,11 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
     let trimmed = text.trim_end();
     if !trimmed.starts_with('/') {
         state.scroll_transcript_bottom();
-        return UiAction::SubmitPrompt(trimmed.to_owned());
+        return UiAction::SubmitPrompt(SubmittedPrompt::Message(trimmed.to_owned()));
     }
     if let Some(scoped) = harness_qualified_submission(trimmed, &state.session.harness) {
         state.scroll_transcript_bottom();
-        return UiAction::SubmitPrompt(scoped);
+        return UiAction::SubmitPrompt(SubmittedPrompt::Message(scoped));
     }
     let mut parts = trimmed.splitn(2, char::is_whitespace);
     let token = parts.next().unwrap_or("");
@@ -123,6 +144,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                 };
             }
             "/theme" => return dispatch_theme(state, arg),
+            RESEARCH_COMMAND => return dispatch_research(state, trimmed),
             _ if arg.is_empty() => {
                 return match command.name {
                     "/connect" => UiAction::OpenConnect,
@@ -143,5 +165,5 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
         }
     }
     state.scroll_transcript_bottom();
-    UiAction::SubmitPrompt(trimmed.to_owned())
+    UiAction::SubmitPrompt(SubmittedPrompt::Message(trimmed.to_owned()))
 }

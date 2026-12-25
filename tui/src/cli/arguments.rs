@@ -60,6 +60,12 @@ pub(crate) struct Arguments {
 
     #[arg(
         long,
+        help = t!(cli::HELP_ALLOW_WEB).into_owned()
+    )]
+    pub allow_web: bool,
+
+    #[arg(
+        long,
         value_name = "EXECUTABLE[:SUB1,SUB2]",
         help = t!(cli::HELP_ALLOW_EXEC).into_owned()
     )]
@@ -67,7 +73,7 @@ pub(crate) struct Arguments {
 
     #[arg(
         long,
-        conflicts_with_all = ["allow_write", "allow_exec"],
+        conflicts_with_all = ["allow_write", "allow_web", "allow_exec"],
         help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned()
     )]
     pub dangerously_allow_all: bool,
