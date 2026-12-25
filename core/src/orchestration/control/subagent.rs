@@ -67,14 +67,14 @@ impl SubagentControl {
     }
 
     pub(crate) async fn start_mcp_http(&self) -> anyhow::Result<String> {
-        let (endpoint, task) = start_http(self.shared()).await?;
+        let (url, task) = start_http(self.shared()).await?;
         let mut tasks = self
             .owner
             .tasks
             .lock()
             .map_err(|_| anyhow::anyhow!("subagent bridge state unavailable"))?;
         tasks.push(task);
-        Ok(endpoint.url)
+        Ok(url)
     }
 
     pub(crate) fn endpoint(&self) -> IpcEndpoint {

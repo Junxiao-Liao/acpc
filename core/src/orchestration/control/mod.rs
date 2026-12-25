@@ -23,7 +23,7 @@ use crate::approvals::review_routing::{
 use crate::local_events::LocalEventStore;
 use crate::orchestration::ipc_bridge::{IpcEndpoint, start_listener};
 use crate::orchestration::ipc_shim::{PreparedShim, fallback_command, prepare_shim};
-use crate::orchestration::mcp_bridge::start_http;
+use crate::orchestration::mcp_http::start_http;
 use crate::orchestration::operations;
 use crate::orchestration::policy::{DelegationChannel, role_prompt};
 use crate::orchestration::projection::ProjectionSender;

@@ -73,7 +73,7 @@ async fn open_inner(
     Ok((connection, delegation))
 }
 
-pub async fn invoke_subagent_once(
+pub(crate) async fn invoke_subagent_once(
     endpoint: &str,
     invocation: &crate::orchestration::control::WorkerInvocation,
 ) -> anyhow::Result<String> {

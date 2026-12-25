@@ -1,4 +1,5 @@
 use crate::orchestration::shell_syntax::shell_words;
+use crate::orchestration::tool_call::DELEGATION_TOOLS;
 use serde_json::Value;
 
 pub(crate) fn targets_builtin_subagent_server(value: &Value) -> bool {
@@ -116,11 +117,12 @@ pub(super) fn tool_name_strings(tool_call: &Value, params: &Value) -> Vec<String
                 }
             }
             if let Some(message) = request.get("message").and_then(Value::as_str) {
-                for tool in advertised_tool_names() {
-                    if message.contains(&format!("tool \"{tool}\"")) {
-                        names.push(tool);
-                    }
-                }
+                names.extend(
+                    DELEGATION_TOOLS
+                        .iter()
+                        .filter(|tool| message.contains(&format!("tool \"{tool}\"")))
+                        .map(|tool| (*tool).to_owned()),
+                );
             }
         }
     }
@@ -194,19 +196,6 @@ fn title_tool_name(title: &str) -> Option<String> {
         }
     }
     None
-}
-
-fn advertised_tool_names() -> Vec<String> {
-    crate::orchestration::mcp_bridge::subagent_tool_definitions()
-        .ok()
-        .as_ref()
-        .and_then(Value::as_array)
-        .map_or_default(|tools| {
-            tools
-                .iter()
-                .filter_map(|tool| tool.get("name").and_then(Value::as_str).map(str::to_owned))
-                .collect()
-        })
 }
 
 pub(super) fn is_delegation_command(actual: &str, command: &str) -> bool {

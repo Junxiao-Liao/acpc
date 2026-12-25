@@ -7,14 +7,17 @@ use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{Router, any};
 use serde_json::{Value, json};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
 
 use crate::orchestration::control::ControlShared;
-use crate::orchestration::mcp_bridge::{
-    MAX_BODY_BYTES, MAX_HEADER_BYTES, MCP_PROTOCOL_VERSIONS, handle_mcp_message,
-};
 use crate::orchestration::mcp_http_policy::{
     accepts_streamable_response, allowed_local_origin, bearer_token_matches,
 };
+use crate::orchestration::mcp_messages::{MCP_PROTOCOL_VERSIONS, handle_mcp_message};
+
+const MAX_HEADER_BYTES: usize = 16 * 1024;
+const MAX_BODY_BYTES: usize = 256 * 1024;
 
 struct ParsedRequest {
     method: Method,
@@ -30,10 +33,26 @@ struct ParsedRequest {
     json_content: bool,
 }
 
-pub(crate) async fn serve(
-    listener: tokio::net::TcpListener,
+pub(crate) async fn start_http(
     shared: Arc<ControlShared>,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<(String, JoinHandle<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let url = format!("http://127.0.0.1:{port}/mcp");
+    crate::diagnostics::log(
+        crate::diagnostics::LogLevel::Info,
+        "mcp_bridge",
+        "server_started",
+        format!("MCP subagent bridge listening on port {port}"),
+        &crate::diagnostics::LogFields::new().details(json!({"port": port, "url": url})),
+    );
+    let task = tokio::spawn(async move {
+        let _ = serve(listener, shared).await;
+    });
+    Ok((url, task))
+}
+
+async fn serve(listener: TcpListener, shared: Arc<ControlShared>) -> anyhow::Result<()> {
     let router = Router::new()
         .route("/mcp", any(handle_http_request))
         .fallback(handle_http_request)
@@ -188,7 +207,7 @@ fn validate_request(parsed: &ParsedRequest) -> Option<Response> {
     None
 }
 
-async fn dispatch_jsonrpc(shared: Arc<ControlShared>, body: &[u8]) -> Option<Value> {
+async fn dispatch_jsonrpc(shared: &Arc<ControlShared>, body: &[u8]) -> Option<Value> {
     match serde_json::from_slice::<Value>(body) {
         Ok(Value::Array(messages)) => {
             if messages.is_empty() {
@@ -200,14 +219,14 @@ async fn dispatch_jsonrpc(shared: Arc<ControlShared>, body: &[u8]) -> Option<Val
             } else {
                 let mut responses = Vec::new();
                 for message in messages {
-                    if let Some(response) = handle_mcp_message(Arc::clone(&shared), message).await {
+                    if let Some(response) = handle_mcp_message(shared, &message).await {
                         responses.push(response);
                     }
                 }
                 (!responses.is_empty()).then_some(Value::Array(responses))
             }
         }
-        Ok(message) => handle_mcp_message(shared, message).await,
+        Ok(message) => handle_mcp_message(shared, &message).await,
         Err(_) => Some(json!({
             "jsonrpc":"2.0",
             "id":Value::Null,
@@ -250,7 +269,7 @@ async fn handle_http_request(
     if let Some(response) = validate_request(&parsed) {
         return response;
     }
-    match dispatch_jsonrpc(shared, &body).await {
+    match dispatch_jsonrpc(&shared, &body).await {
         Some(response) => {
             let body = serde_json::to_vec(&response).unwrap_or_else(|_| b"{}".to_vec());
             (

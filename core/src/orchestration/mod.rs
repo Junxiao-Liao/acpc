@@ -15,19 +15,16 @@ pub(crate) use projection::{
     usage_update, worker_names,
 };
 pub(crate) use transport::{
-    fallback, ipc_bridge, ipc_shim, mcp_bridge, mcp_http as mcp_http_transport, mcp_http_policy,
+    fallback, ipc_bridge, ipc_shim, mcp_http, mcp_http_policy, mcp_messages, tool_definitions,
 };
 
 pub use answer::AnswerCollector;
 pub(crate) use answer::redact_update;
 pub use control::{SessionDelegation, WorkerInvocation};
-pub use delegated::{invoke_subagent_once, open_delegated_connection};
+pub(crate) use delegated::invoke_subagent_once;
+pub use delegated::open_delegated_connection;
 pub use driver::{
     MAX_TURN_EVENTS, OrchestrationConfig, OrchestrationSession, TurnRequest,
     consumer_subscription_warning, orchestrate_turn,
 };
-pub use mcp_bridge::{
-    MCP_PROTOCOL_VERSIONS, subagent_server_instructions, subagent_tool_definitions,
-};
 pub use projection::events::OrchestrationUpdate;
-pub use tool_call::{SubagentToolCall, subagent_tool_call};
