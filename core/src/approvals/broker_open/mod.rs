@@ -36,7 +36,7 @@ mod permission;
 mod posture;
 
 use form::{FormPreparation, prepare_form_open};
-use permission::{PermissionPreparation, prepare_permission_open};
+use permission::{PreparedPermission, prepare_permission_open};
 
 impl DecisionBroker {
     pub(crate) async fn open_request(
@@ -46,12 +46,11 @@ impl DecisionBroker {
         version: acpc_protocol::negotiation::Version,
     ) -> anyhow::Result<ApprovalOpening> {
         let mut state = self.state.lock().await;
-        let prepared = match prepare_permission_open(self, &mut state, &rpc_id, params, version) {
-            PermissionPreparation::Ready(prepared) => prepared,
-            PermissionPreparation::Opening(opening) => return Ok(opening),
-        };
-        let request = prepared.request;
-        let rpc_key = prepared.rpc_key;
+        let PreparedPermission { request, rpc_key } =
+            match prepare_permission_open(self, &mut state, &rpc_id, params, version) {
+                Ok(prepared) => prepared,
+                Err(opening) => return Ok(opening),
+            };
         if let Some(posture) = self.posture.clone() {
             let decision = posture.decide(
                 request.grant_key.as_ref(),

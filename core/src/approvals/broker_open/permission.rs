@@ -10,23 +10,18 @@ pub(super) struct PreparedPermission {
     pub(super) rpc_key: String,
 }
 
-pub(super) enum PermissionPreparation {
-    Ready(PreparedPermission),
-    Opening(ApprovalOpening),
-}
-
 pub(super) fn prepare_permission_open(
     broker: &DecisionBroker,
     state: &mut DecisionState,
     rpc_id: &Value,
     params: &Value,
     version: acpc_protocol::negotiation::Version,
-) -> PermissionPreparation {
+) -> Result<PreparedPermission, ApprovalOpening> {
     let rpc_key = serde_json::to_string(rpc_id).unwrap_or_default();
     if duplicate_rpc(state, rpc_id, broker.scope)
         || state.opening_rpc.contains(&(broker.scope, rpc_key.clone()))
     {
-        return PermissionPreparation::Opening(ApprovalOpening::Ignored);
+        return Err(ApprovalOpening::Ignored);
     }
     let Some(mut request) = parse_request(rpc_id.clone(), params, version) else {
         log_broker_event(
@@ -34,7 +29,7 @@ pub(super) fn prepare_permission_open(
             "harness permission request could not be parsed and was auto-cancelled",
             serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
         );
-        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id, None)));
+        return Err(ApprovalOpening::Reply(reply(rpc_id, None)));
     };
     if let Some(origin) = &broker.origin {
         request.card.origin = Some(origin.clone());
@@ -47,7 +42,7 @@ pub(super) fn prepare_permission_open(
             "permission request auto-cancelled because the pending approval limit is full",
             serde_json::json!({"pending_limit": PENDING_LIMIT}),
         );
-        return PermissionPreparation::Opening(ApprovalOpening::Reply(reply(rpc_id, None)));
+        return Err(ApprovalOpening::Reply(reply(rpc_id, None)));
     }
     state.opening_rpc.insert((broker.scope, rpc_key.clone()));
     crate::diagnostics::log(
@@ -62,7 +57,7 @@ pub(super) fn prepare_permission_open(
             "workspace_edit": request.workspace_edit,
         })),
     );
-    PermissionPreparation::Ready(PreparedPermission { request, rpc_key })
+    Ok(PreparedPermission { request, rpc_key })
 }
 
 pub(super) struct PermissionCall<'a> {

@@ -9,14 +9,14 @@ struct AskedPermission {
     content: Value,
 }
 
-fn execute(raw_input: Value) -> Value {
+fn execute(raw_input: &Value) -> Value {
     json!({"toolCallId": "call", "kind": "execute", "title": "Run it", "rawInput": raw_input})
 }
 
 fn command_permissions() -> Vec<AskedPermission> {
     vec![
         AskedPermission {
-            tool_call: execute(json!({
+            tool_call: execute(&json!({
                 "command": ["bash", "-lc", "echo one\necho two"],
                 "cwd": "/srv/other",
                 "description": "Print two lines",
@@ -40,7 +40,7 @@ fn command_permissions() -> Vec<AskedPermission> {
             ]),
         },
         AskedPermission {
-            tool_call: execute(json!({"command": "echo safe\u{202e}\u{1b}[2J\r\n\tdone\u{200b}"})),
+            tool_call: execute(&json!({"command": "echo safe\u{202e}\u{1b}[2J\r\n\tdone\u{200b}"})),
             content: json!([{
                 "type": "command",
                 "command": {"text": "echo safe\\u{202e}\\u{1b}[2J\\r\n    done\\u{200b}"},
@@ -250,7 +250,7 @@ async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
     let (cards, _) = asked_cards(vec![
         PermissionStep {
             id: "script".into(),
-            tool_call: Some(execute(json!({"command": script}))),
+            tool_call: Some(execute(&json!({"command": script}))),
             ..PermissionStep::default()
         },
         PermissionStep {
