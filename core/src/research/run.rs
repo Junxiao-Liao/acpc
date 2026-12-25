@@ -75,7 +75,10 @@ pub async fn run_research(
     let cancellation = turn.cancellation.child_token();
     let sender = ProjectionSender {
         tx,
-        broker: turn.broker.clone(),
+        broker: turn
+            .broker
+            .clone()
+            .map(|broker| broker.for_research(turn.turn_id)),
         cancellation: cancellation.clone(),
     };
     let progress = ResearchProgress {

@@ -16,7 +16,9 @@ use crate::approvals::broker_state::{
 use crate::approvals::elicitation_request::{
     cancel_reply, cancel_reply_with_reason, invalid_params, parse_form,
 };
-use crate::approvals::permission_request::{PermissionRequest, parse_request, reply};
+use crate::approvals::permission_request::{
+    PermissionRequest, SessionGrantKey, parse_request, reply,
+};
 use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview};
 
 use crate::approvals::broker::{DecisionBroker, bounded_detail, bounded_text};
@@ -74,10 +76,9 @@ impl DecisionBroker {
                 }
             }
         }
-        let grant_matched = request
-            .grant_key
-            .as_ref()
-            .is_some_and(|key| state.grants.contains(&(self.scope, key.clone())));
+        let grant_matched = self
+            .grant_for(&request)
+            .is_some_and(|grant| state.grants.contains(&grant));
         let approvable = request.allow_once.is_some() || request.allow_always.is_some();
         let posture_approved = self.posture.is_some();
         let policy = state.policy;

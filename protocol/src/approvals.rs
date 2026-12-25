@@ -26,6 +26,8 @@ pub struct PermissionCard {
     pub can_approve: bool,
     pub can_deny: bool,
     pub can_always_this_session: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub web_for_research: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
 }

@@ -206,6 +206,7 @@ fn dangling_events(
                 can_approve: true,
                 can_deny: true,
                 can_always_this_session: true,
+                web_for_research: false,
                 origin: None,
             },
         },
