@@ -267,9 +267,13 @@ test('a row of the tier panel keeps its fields and its button together', async (
   }
 
   await page.setViewportSize({ width: 390, height: 844 })
-  const small = await boxOf('Remove Worker 1')
-  expect(Math.abs((await boxOf('Worker 1 intelligence')).middle - small.middle)).toBeLessThan(3)
-  expect(small.right).toBeLessThanOrEqual(390)
+  await expect
+    .poll(async () => {
+      const small = await boxOf('Remove Worker 1')
+      return Math.abs((await boxOf('Worker 1 intelligence')).middle - small.middle)
+    })
+    .toBeLessThan(3)
+  expect((await boxOf('Remove Worker 1')).right).toBeLessThanOrEqual(390)
 })
 
 test('the harness list fits a phone', async ({ page }) => {

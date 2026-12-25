@@ -22,11 +22,11 @@ const isControl = (target: EventTarget): boolean =>
 export function useCardKeys(shownId: string | undefined) {
   const guardedUntil = useRef(0)
   useEffect(() => {
-    if (shownId !== undefined) guardedUntil.current = Date.now() + REVIEW_GUARD_MS
+    if (shownId !== undefined) guardedUntil.current = performance.now() + REVIEW_GUARD_MS
   }, [shownId])
 
   const onKeyDownCapture = (event: KeyboardEvent<HTMLElement>) => {
-    const tooEarly = event.repeat || Date.now() < guardedUntil.current
+    const tooEarly = event.repeat || performance.now() < guardedUntil.current
     if (!CONFIRMS.has(event.key) || !tooEarly || !isControl(event.target)) return
     event.preventDefault()
     event.stopPropagation()

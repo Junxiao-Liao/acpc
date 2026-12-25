@@ -5,6 +5,7 @@ import { openWorkerRows } from '../support/workers'
 import { type DesktopState, openDesktopPage } from './desktopPage'
 import { type HostedState, openHostedPage } from './hostedPage'
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
+import { temporaryConversation } from './samples/conversations'
 import { SESSION_IDS } from './samples/desktop'
 
 export type GalleryState = { name: string; open: (page: Page) => Promise<void> }
@@ -146,6 +147,9 @@ const HOSTED: GalleryState[] = [
   hosted('search', '#/', search('')),
   hosted('search-results', '#/', search('import')),
   hosted('temporary-chat', `#/temporary/${SECRET_ID}`),
+  hosted('temporary-chat-answered', `#/temporary/${SECRET_ID}`, nothing, {
+    secret: temporaryConversation(SECRET_ID),
+  }),
   hosted('projects', '#/projects'),
   hosted('projects-empty', '#/projects', nothing, { empty: true }),
   hosted('new-project', '#/projects', press('New project')),
@@ -182,6 +186,7 @@ const DESKTOP: GalleryState[] = [
   desktop('conversation', session(SESSION_IDS.repair)),
   desktop('steps', session(SESSION_IDS.repair), openSteps),
   desktop('long-code', session(SESSION_IDS.longCode)),
+  desktop('thinking', session(SESSION_IDS.thinking)),
   desktop('running', session(SESSION_IDS.running)),
   desktop('commands', session(SESSION_IDS.repair), typeMessage('/')),
   desktop('files', session(SESSION_IDS.repair), typeMessage('Look at @')),

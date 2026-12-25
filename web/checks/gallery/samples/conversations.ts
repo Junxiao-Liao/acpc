@@ -123,6 +123,29 @@ export function runningConversation(sessionId: string): SampleEvent[] {
   ])
 }
 
+export function thinkingConversation(sessionId: string): SampleEvent[] {
+  return eventLog(sessionId, [
+    harnessBound('codex', 'gpt-5.5'),
+    asked('turn-1', REPAIR_QUESTION),
+    thought(
+      'thought-1',
+      'The count drops only on days with a renamed station. The comparison may see a different text than the one that was stored.',
+    ),
+  ])
+}
+
+export function temporaryConversation(chatId: string): SampleEvent[] {
+  return eventLog(chatId, [
+    harnessBound('claude', 'claude-opus-5'),
+    asked('turn-1', 'What do I write to a landlord who keeps the deposit?'),
+    answered(
+      'message-1',
+      'Ask for a written list of what he deducts and set a date.\n\n1. Name the flat, the day you moved out and the amount.\n2. Ask for the bills behind each deduction.\n3. Give him two weeks, with the exact day.\n\nShall I write the letter?',
+    ),
+    finished('turn-1'),
+  ])
+}
+
 export function failedConversation(sessionId: string): SampleEvent[] {
   return eventLog(sessionId, [
     harnessBound('claude', 'claude-opus-5'),

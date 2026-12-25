@@ -12,6 +12,7 @@ export const SESSION_IDS = {
   failed: uuid(6),
   several: uuid(9),
   longCode: uuid(10),
+  thinking: uuid(11),
 } as const
 
 const session = (
@@ -47,6 +48,7 @@ export const SESSIONS = [
   session(SESSION_IDS.question, 'Weekly report', 'claude', 27 * HOUR, true),
   session(SESSION_IDS.failed, 'Compare the two timetables', 'claude', 70 * HOUR, false),
   session(SESSION_IDS.longCode, 'The nightly job as a script', 'codex', 90 * HOUR, false),
+  session(SESSION_IDS.thinking, 'Rows lost at night', 'codex', 100 * HOUR, true, true),
   session(uuid(7), 'Names for the staff pages', 'gemini', 200 * HOUR, false),
   session(uuid(8), 'Read the change of November once more', 'codex', 900 * HOUR, false),
 ]

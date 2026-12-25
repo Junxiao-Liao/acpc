@@ -6,6 +6,7 @@ import {
   longCodeConversation,
   repairConversation,
   runningConversation,
+  thinkingConversation,
 } from './samples/conversations'
 import {
   approvalConversation,
@@ -40,6 +41,7 @@ const CONVERSATIONS = {
   [SESSION_IDS.failed]: failedConversation(SESSION_IDS.failed),
   [SESSION_IDS.several]: severalApprovals(SESSION_IDS.several),
   [SESSION_IDS.longCode]: longCodeConversation(SESSION_IDS.longCode),
+  [SESSION_IDS.thinking]: thinkingConversation(SESSION_IDS.thinking),
 }
 
 const REQUESTS: Record<string, string> = {
