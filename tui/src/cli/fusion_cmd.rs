@@ -119,7 +119,7 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         store,
         &registry,
         Tier::Middle,
-        current.middle_candidates,
+        &current.middle_candidates,
         CandidateChoice {
             harness_id: arguments.middle.as_deref(),
             model: arguments.middle_model.as_deref(),
@@ -131,7 +131,7 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         store,
         &registry,
         Tier::Worker,
-        current.worker_candidates,
+        &current.worker_candidates,
         CandidateChoice {
             harness_id: arguments.worker.as_deref(),
             model: arguments.worker_model.as_deref(),
@@ -155,8 +155,12 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
                 arguments.lead.as_deref(),
             )?;
             assign_model(&mut settings.lead_model, arguments.lead_model.as_deref());
-            settings.middle_candidates = middle_candidates;
-            settings.worker_candidates = worker_candidates;
+            if let Some(candidates) = middle_candidates {
+                settings.middle_candidates = candidates;
+            }
+            if let Some(candidates) = worker_candidates {
+                settings.worker_candidates = candidates;
+            }
             assign_delegation(settings, &arguments)?;
             for limit in arguments.limit {
                 limit.apply(&mut settings.concurrency_limits);
@@ -181,9 +185,9 @@ async fn chosen_candidates(
     store: &LocalEventStore,
     registry: &Registry,
     tier: Tier,
-    current: Vec<TierCandidate>,
+    current: &[TierCandidate],
     choice: CandidateChoice<'_>,
-) -> anyhow::Result<Vec<TierCandidate>> {
+) -> anyhow::Result<Option<Vec<TierCandidate>>> {
     let CandidateChoice {
         harness_id,
         model,
@@ -191,12 +195,12 @@ async fn chosen_candidates(
     } = choice;
     if !listed.is_empty() {
         check_candidates(registry, listed)?;
-        return Ok(listed.to_vec());
+        return Ok(Some(listed.to_vec()));
     }
     if harness_id.is_none() && model.is_none() {
-        return Ok(current);
+        return Ok(None);
     }
-    let sole = match current.as_slice() {
+    let sole = match current {
         [sole] => Some(sole),
         _ => None,
     };
@@ -221,10 +225,10 @@ async fn chosen_candidates(
         (Some(model_id), _) => remembered_candidate(store, tier, harness_id, model_id).await,
     };
     let intelligence = unchanged.map_or(candidate.intelligence, |sole| sole.intelligence);
-    Ok(vec![TierCandidate {
+    Ok(Some(vec![TierCandidate {
         intelligence,
         ..candidate
-    }])
+    }]))
 }
 
 fn assign_harness(

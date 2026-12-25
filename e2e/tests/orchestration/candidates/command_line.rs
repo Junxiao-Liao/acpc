@@ -6,6 +6,7 @@ use acpc_e2e::fake_acp_spec::{FakeVersion, Step, finish, text};
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, wait_until_workers_reported,
 };
+use futures_util::future::join_all;
 use serde_json::json;
 
 use super::support::{
@@ -228,5 +229,34 @@ async fn candidates_can_be_given_for_one_session() -> anyhow::Result<()> {
         .load_settings()
         .await?;
     assert!(settings.worker_candidates.is_empty(), "{settings:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn commands_that_run_at_the_same_time_do_not_undo_each_other() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_answering_workers(&world, &world.path("unused-gate"));
+    for round in 1..=8 {
+        let worker = format!("harness=worker,intelligence={round}");
+        let max = format!("harness=worker,max={round}");
+        let commands = [
+            ["set", "--worker-candidate", &worker],
+            ["set", "--limit", &max],
+            ["set", "--mode", "2-tier"],
+        ];
+        for command in join_all(commands.iter().map(|command| fusion(&world, command))).await {
+            assert!(command.success(), "{}", command.stderr);
+        }
+        let settings = db::open_store(&world.data_dir)
+            .await?
+            .load_settings()
+            .await?;
+        let intelligence = u8::try_from(round)?;
+        assert_eq!(
+            settings.worker_candidates,
+            [candidate("worker", None, intelligence)]
+        );
+        assert_eq!(settings.concurrency_limits, [limit("worker", None, round)]);
+    }
     Ok(())
 }
