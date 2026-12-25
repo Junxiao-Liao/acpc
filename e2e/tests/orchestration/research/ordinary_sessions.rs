@@ -185,12 +185,18 @@ async fn prompts_tools_and_server_instructions_stay_as_they_were_before_research
 -> anyhow::Result<()> {
     let recorded: Value = serde_json::from_str(RECORDED).expect("recorded sessions");
     for (seen, recorded) in [
-        (three_tiers(Channel::Http).await, &recorded["mcp"]),
-        (three_tiers(Channel::Stdio).await, &recorded["mcp"]),
-        (three_tiers(Channel::Shell).await, &recorded["shell"]),
+        (Box::pin(three_tiers(Channel::Http)).await, &recorded["mcp"]),
+        (
+            Box::pin(three_tiers(Channel::Stdio)).await,
+            &recorded["mcp"],
+        ),
+        (
+            Box::pin(three_tiers(Channel::Shell)).await,
+            &recorded["shell"],
+        ),
         (one_tier().await, &recorded["one_tier"]),
         (
-            required_delegation_to_several_candidates().await?,
+            Box::pin(required_delegation_to_several_candidates()).await?,
             &recorded["required_with_candidates"],
         ),
     ] {

@@ -1,8 +1,10 @@
 pub mod channels;
 pub mod checker;
 pub mod checks;
+#[cfg(unix)]
 pub mod control;
 pub mod conversation;
+pub mod crashes;
 pub mod limits;
 pub mod ordinary_sessions;
 pub mod permissions;
