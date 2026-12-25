@@ -260,6 +260,15 @@ async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Re
         .await?;
     ensure!(status == StatusCode::OK, "{status} {response}");
     let head = drive_compaction_reuse(host, &chat, token, &boot.runtime_dir).await?;
+    let (status, response) = host
+        .api_json(
+            Method::POST,
+            &format!("/api/cloud/chats/{chat}/switch"),
+            token,
+            Some(&json!({"harness":"alpha","model":"tiny"})),
+        )
+        .await?;
+    ensure!(status == StatusCode::OK, "{status} {response}");
     assert_oversized_rejected(host, &chat, token, head).await?;
     assert_failed_compaction_atomic(host, token).await?;
     Ok(())
