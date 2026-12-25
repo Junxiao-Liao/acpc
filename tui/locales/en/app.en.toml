@@ -31,7 +31,6 @@ _version = 1
 "app.prompt_error" = "Prompt error: %{error}"
 "app.prompt_queued" = "Prompt queued until the session is ready."
 "app.connect_harness_first" = "Connect a harness first."
-"app.permission_approval_required" = "Permission approval required."
 "app.op_syncing_registry" = "Syncing ACP Registry..."
 "app.op_probing" = "Probing '%{label}'..."
 "app.op_detecting_saving" = "Detecting & saving '%{id}'..."

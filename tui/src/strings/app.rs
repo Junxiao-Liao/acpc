@@ -30,7 +30,6 @@ pub(crate) const PROBING: &str = "app.probing";
 pub(crate) const PROMPT_ERROR: &str = "app.prompt_error";
 pub(crate) const PROMPT_QUEUED: &str = "app.prompt_queued";
 pub(crate) const CONNECT_HARNESS_FIRST: &str = "app.connect_harness_first";
-pub(crate) const PERMISSION_APPROVAL_REQUIRED: &str = "app.permission_approval_required";
 pub(crate) const OP_SYNCING_REGISTRY: &str = "app.op_syncing_registry";
 pub(crate) const OP_PROBING: &str = "app.op_probing";
 pub(crate) const OP_DETECTING_SAVING: &str = "app.op_detecting_saving";

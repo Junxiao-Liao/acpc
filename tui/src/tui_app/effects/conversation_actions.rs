@@ -57,11 +57,6 @@ pub(super) async fn resolve_permission(
     if let Some(active) = ctx.active.as_ref() {
         let _ = active.live.broker().resolve(id, decision).await;
     }
-    if ctx.state.overlay.pending_permissions.len() <= 1
-        && ctx.state.notifications.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)
-    {
-        ctx.state.notifications.notice.clear();
-    }
 }
 
 pub(super) fn open_sessions_overlay(ctx: &mut IdleActionContext<'_>) {

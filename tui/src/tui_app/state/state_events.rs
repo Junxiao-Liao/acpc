@@ -192,7 +192,6 @@ fn request_permission(state: &mut TuiState, card: &PermissionCard) {
     if was_empty {
         state.overlay.approval_shown_at = Some(Instant::now());
     }
-    state.notifications.notice = t!(app::PERMISSION_APPROVAL_REQUIRED).into_owned();
     state.bump_transcript();
 }
 
@@ -205,11 +204,6 @@ fn close_permission(state: &mut TuiState, decision_id: Uuid) {
     state.overlay.approval_scroll = 0;
     state.overlay.approval_shown_at =
         (!state.overlay.pending_permissions.is_empty()).then(Instant::now);
-    if state.overlay.pending_permissions.is_empty()
-        && state.notifications.notice == t!(app::PERMISSION_APPROVAL_REQUIRED)
-    {
-        state.notifications.notice.clear();
-    }
     state.bump_transcript();
 }
 
