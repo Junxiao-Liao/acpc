@@ -78,16 +78,18 @@ fn render_tiers_chrome(
                 .add_modifier(Modifier::BOLD),
         ));
     }
+    let picks_harness = screen.dropdown.is_some();
     let mut hints = vec![("↑↓", t!(tiers::HINT_MOVE), None)];
-    if screen.focus_has_steps() {
+    if screen.focus_has_steps() && !picks_harness {
         hints.push(("←→", t!(tiers::HINT_CHANGE), None));
     }
     hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
-    hints.push((
-        "Esc",
-        t!(tiers::HINT_APPLY_CLOSE),
-        Some(HitTarget::CloseOverlay),
-    ));
+    let leave = if picks_harness {
+        t!(tiers::HINT_CLOSE)
+    } else {
+        t!(tiers::HINT_APPLY_CLOSE)
+    };
+    hints.push(("Esc", leave, Some(HitTarget::CloseOverlay)));
     render_screen_chrome(frame, area, &breadcrumbs, right_spans, &hints, hit_map)
 }
 

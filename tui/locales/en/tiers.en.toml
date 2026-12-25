@@ -20,6 +20,7 @@ _version = 1
 "tiers.hint_remove" = "remove"
 "tiers.hint_load" = "load"
 "tiers.hint_apply_close" = "apply & close"
+"tiers.hint_close" = "close"
 "tiers.field_delegation" = "Delegation"
 "tiers.field_timeout" = "Task timeout"
 "tiers.timeout_value" = "%{seconds}s"

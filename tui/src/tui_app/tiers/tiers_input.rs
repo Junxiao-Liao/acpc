@@ -70,7 +70,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
     }
 
     if let Some(dropdown) = screen.dropdown {
-        handle_dropdown_key(&mut screen, dropdown, key);
+        handle_dropdown_key(&mut screen, dropdown, key.code);
         state.overlay.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
     }
@@ -147,46 +147,15 @@ enum TiersRowOutcome {
     Picker(Box<ModelPickerState>),
 }
 
-fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key: KeyEvent) {
-    let names: Vec<String> = screen.configured.iter().map(|(id, _)| id.clone()).collect();
-    let mut dropdown = dropdown;
-    match key.code {
-        KeyCode::Up => {
-            dropdown.selected = dropdown.selected.saturating_sub(1);
-            if dropdown.selected < dropdown.scroll {
-                dropdown.scroll = dropdown.selected;
-            }
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Down => {
-            if dropdown.selected + 1 < names.len() {
-                dropdown.selected += 1;
-            }
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Home => {
-            dropdown.selected = 0;
-            dropdown.scroll = 0;
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::End => {
-            dropdown.selected = names.len().saturating_sub(1);
-            screen.dropdown = Some(dropdown);
-        }
-        KeyCode::Enter | KeyCode::Char(' ') => {
-            if let Some(chosen) = names.get(dropdown.selected).cloned() {
-                screen.set_candidate_harness(dropdown.slot, &chosen);
-            }
-            screen.dropdown = None;
-        }
-        KeyCode::Left => {
-            screen.dropdown = None;
-            step_candidate_harness(screen, dropdown.slot, -1);
-        }
-        KeyCode::Right => {
-            screen.dropdown = None;
-            step_candidate_harness(screen, dropdown.slot, 1);
-        }
+fn handle_dropdown_key(screen: &mut TiersScreen, dropdown: HarnessDropdown, key: KeyCode) {
+    match key {
+        KeyCode::Up => screen.move_dropdown(-1),
+        KeyCode::Down => screen.move_dropdown(1),
+        KeyCode::PageUp => screen.move_dropdown(-8),
+        KeyCode::PageDown => screen.move_dropdown(8),
+        KeyCode::Home => screen.move_dropdown(isize::MIN),
+        KeyCode::End => screen.move_dropdown(isize::MAX),
+        KeyCode::Enter | KeyCode::Char(' ') => screen.pick_dropdown_option(dropdown.selected),
         _ => {}
     }
 }
@@ -325,9 +294,5 @@ fn open_harness_dropdown(screen: &mut TiersScreen, slot: CandidateSlot) {
         .iter()
         .position(|(id, _)| id == current)
         .unwrap_or(0);
-    screen.dropdown = Some(HarnessDropdown {
-        slot,
-        selected,
-        scroll: 0,
-    });
+    screen.dropdown = Some(HarnessDropdown { slot, selected });
 }

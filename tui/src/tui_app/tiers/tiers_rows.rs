@@ -1,3 +1,5 @@
+use std::iter;
+
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
@@ -128,8 +130,27 @@ impl<'a> TiersRows<'a> {
         self.push_row(row, line);
     }
 
-    pub(super) fn push_dropdown_option(&mut self, index: usize, option: Span<'static>) {
-        self.push_target(indented_line(option), HitTarget::TiersDropdownOption(index));
+    pub(super) fn push_dropdown_option(
+        &mut self,
+        index: usize,
+        name: &str,
+        assigned: bool,
+        highlighted: bool,
+    ) {
+        let style = if highlighted {
+            self.focused_line = self.lines.len();
+            filled_style(accent_color())
+        } else {
+            Style::default().fg(text_color()).bg(surface_bg())
+        };
+        let markers = iter::once(if assigned { "● " } else { "  " }).chain(iter::repeat("  "));
+        let parts = wrap_name(name, self.width.saturating_sub(LABEL_COLUMN + 3));
+        for (marker, part) in markers.zip(parts) {
+            self.push_target(
+                indented_line(Span::styled(format!("{marker}{part} "), style)),
+                HitTarget::TiersDropdownOption(index),
+            );
+        }
     }
 
     fn push_row(&mut self, row: TiersRow, line: Line<'static>) {
@@ -159,6 +180,9 @@ fn wrap_name(name: &str, width: usize) -> Vec<String> {
             }
             rows
         })
+        .into_iter()
+        .map(|row| row.trim_end().to_owned())
+        .collect()
 }
 
 fn indented_line(span: Span<'static>) -> Line<'static> {

@@ -16,7 +16,9 @@ pub(crate) fn dispatch_tiers_click(state: &mut TuiState, target: &HitTarget) -> 
     match target {
         HitTarget::TiersRow(row) => click_tiers_row(state, *row),
         HitTarget::TiersDropdownOption(index) => {
-            choose_dropdown_harness(state, *index);
+            if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
+                screen.pick_dropdown_option(*index);
+            }
             UiAction::None
         }
         _ => UiAction::None,
@@ -45,22 +47,12 @@ fn click_tiers_row(state: &mut TuiState, row: TiersRow) -> UiAction {
     activate_tiers_row(state, screen, row)
 }
 
-fn choose_dropdown_harness(state: &mut TuiState, index: usize) {
-    let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() else {
-        return;
-    };
-    let Some(dropdown) = screen.dropdown.take() else {
-        return;
-    };
-    if let Some(chosen) = screen.configured.get(index).map(|(id, _)| id.clone()) {
-        screen.set_candidate_harness(dropdown.slot, &chosen);
-    }
-}
-
 pub(crate) fn scroll_tiers_focus(state: &mut TuiState, delta: isize) {
-    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut()
-        && screen.dropdown.is_none()
-    {
-        screen.move_focus(delta);
+    if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
+        if screen.dropdown.is_some() {
+            screen.move_dropdown(delta);
+        } else {
+            screen.move_focus(delta);
+        }
     }
 }

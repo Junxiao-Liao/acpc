@@ -60,7 +60,6 @@ impl TiersRow {
 pub(crate) struct HarnessDropdown {
     pub slot: CandidateSlot,
     pub selected: usize,
-    pub scroll: usize,
 }
 
 #[derive(Clone, PartialEq, Eq)]

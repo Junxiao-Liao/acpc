@@ -106,6 +106,21 @@ impl TiersScreen {
         }
     }
 
+    pub(crate) fn move_dropdown(&mut self, delta: isize) {
+        let last = self.configured.len().saturating_sub(1);
+        if let Some(dropdown) = self.dropdown.as_mut() {
+            dropdown.selected = dropdown.selected.saturating_add_signed(delta).min(last);
+        }
+    }
+
+    pub(crate) fn pick_dropdown_option(&mut self, index: usize) {
+        if let Some(dropdown) = self.dropdown.take()
+            && let Some((harness, _)) = self.configured.get(index).cloned()
+        {
+            self.set_candidate_harness(dropdown.slot, &harness);
+        }
+    }
+
     pub(crate) fn keep_focus_valid(&mut self) {
         if self
             .dropdown
