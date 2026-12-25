@@ -1,9 +1,13 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 
 import { STRINGS } from '../../strings'
+import { usePreload } from '../navigation/usePreload'
+import { LoadingSearch } from './LoadingSearch'
 import type { SearchGroup } from './searchItems'
 
-const SearchDialog = lazy(() => import('./SearchDialog'))
+const loadSearch = () => import('./SearchDialog')
+
+const SearchDialog = lazy(loadSearch)
 
 const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform)
 
@@ -22,6 +26,17 @@ export function SearchLauncher({
   groups: () => readonly SearchGroup[]
   loadMore?: () => Promise<void>
 }) {
+  const [typed, setTyped] = useState('')
+  const focusedBefore = useRef<Element | null>(null)
+  usePreload(loadSearch)
+  useEffect(() => {
+    if (open) return
+    setTyped('')
+    focusedBefore.current = null
+  }, [open])
+  const rememberFocus = useCallback((element: Element | null) => {
+    focusedBefore.current = element
+  }, [])
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       const command = IS_APPLE ? event.metaKey : event.ctrlKey
@@ -33,13 +48,28 @@ export function SearchLauncher({
     return () => window.removeEventListener('keydown', keydown)
   }, [onOpenChange])
   if (!open) return null
+  const close = () => onOpenChange(false)
   return (
-    <Suspense fallback={null}>
+    <Suspense
+      fallback={
+        <LoadingSearch
+          label={label}
+          onTyped={setTyped}
+          onFocusTaken={rememberFocus}
+          onClose={close}
+        />
+      }
+    >
       <SearchDialog
         label={label}
         groups={groups()}
+        typed={typed}
         loadMore={loadMore}
-        onClose={() => onOpenChange(false)}
+        returnFocus={() => {
+          const { current } = focusedBefore
+          return current instanceof HTMLElement && current !== document.body ? current : true
+        }}
+        onClose={close}
       />
     </Suspense>
   )

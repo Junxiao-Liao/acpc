@@ -10,12 +10,12 @@ import {
   POPUP_LABEL,
   POPUP_MOTION,
   POPUP_ROW,
-  POPUP_SURFACE,
 } from '../../interface/overlays/popupStyles'
 import { joinParts, STRINGS } from '../../strings'
 import { goTo } from '../navigation/useRoute'
 import { matchesEveryWord } from './matchesEveryWord'
 import type { SearchGroup, SearchItem } from './searchItems'
+import { SEARCH_INPUT, SEARCH_LINE, SEARCH_SURFACE } from './searchStyles'
 
 const SHOWN_RESULTS = 80
 const PAGES_LOADED_WHILE_OPEN = 20
@@ -56,12 +56,16 @@ function ResultRow({ item, onClose }: { item: SearchItem; onClose: () => void })
 export default function SearchDialog({
   label,
   groups,
+  typed,
   loadMore,
+  returnFocus,
   onClose,
 }: {
   label: string
+  typed: string
   groups: readonly SearchGroup[]
   loadMore?: () => Promise<void>
+  returnFocus: () => HTMLElement | true
   onClose: () => void
 }) {
   useAllPages(loadMore)
@@ -71,28 +75,22 @@ export default function SearchDialog({
         <Dialog.Backdrop className={classNames(BACKDROP, 'z-40')} />
         <Dialog.Popup
           aria-label={STRINGS.frame.search}
-          className={classNames(
-            POPUP_SURFACE,
-            POPUP_MOTION,
-            'fixed inset-x-3 top-3 z-40 mx-auto flex max-h-[min(34rem,calc(100dvh-1.5rem))] max-w-160 flex-col overflow-hidden md:top-[12vh]',
-          )}
+          finalFocus={returnFocus}
+          className={classNames(SEARCH_SURFACE, POPUP_MOTION)}
         >
           <Autocomplete.Root
             inline
             open
+            defaultValue={typed}
             items={groups}
             limit={SHOWN_RESULTS}
             autoHighlight="always"
             itemToStringValue={joinedText}
             filter={(item: SearchItem, query) => matchesEveryWord(joinedText(item), query)}
           >
-            <div className="flex items-center gap-3 border-b border-border px-4">
+            <div className={SEARCH_LINE}>
               <Icon icon={Search} size="medium" className="text-text-tertiary" />
-              <Autocomplete.Input
-                aria-label={label}
-                placeholder={label}
-                className="h-13 min-w-0 flex-1 bg-transparent text-[0.9375rem] outline-none touch:text-[1rem]"
-              />
+              <Autocomplete.Input aria-label={label} placeholder={label} className={SEARCH_INPUT} />
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
               <Autocomplete.Empty>
