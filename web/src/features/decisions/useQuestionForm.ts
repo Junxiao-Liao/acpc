@@ -98,7 +98,7 @@ export function useQuestionForm(id: string, { load, decide }: QuestionSource) {
     [decide, id],
   )
 
-  const showNotice = (notice: string) => setState((current) => ({ ...current, notice }))
+  const showNotice = (notice: string | undefined) => setState((current) => ({ ...current, notice }))
 
   return { ...state, send, showNotice, reload: open }
 }

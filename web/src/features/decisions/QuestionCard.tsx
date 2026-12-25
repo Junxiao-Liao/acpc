@@ -40,7 +40,13 @@ function QuestionSteps({
 
   const go = (next: number) => {
     moved.current = true
+    showNotice(undefined)
     setStep(next)
+  }
+
+  const answer = (name: string, given: readonly string[]) => {
+    showNotice(undefined)
+    setAnswers({ ...answers, [name]: given })
   }
 
   useEffect(() => {
@@ -75,7 +81,7 @@ function QuestionSteps({
             asked={asked}
             given={answers[field.name] ?? []}
             disabled={busy}
-            onChange={(given) => setAnswers({ ...answers, [field.name]: given })}
+            onChange={(given) => answer(field.name, given)}
           />
           {warnAboutSecrets && !hasChoices(field) && (
             <p className="pt-1.5 text-note text-text-tertiary">{TEXT.credentialWarning}</p>

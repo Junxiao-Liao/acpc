@@ -133,6 +133,7 @@ test('secret chat forms render typed fields and post exact wire values', async (
     await next.click()
     await expect(region.getByText('Answer this question first.')).toBeVisible()
     await region.getByRole('radio', { name: 'Friendly label' }).click()
+    await expect(region.getByText('Answer this question first.')).toHaveCount(0)
     await next.click()
     await expect(region.getByRole('radio', { name: 'Yes' })).toBeFocused()
     await page.keyboard.press('ArrowDown')
