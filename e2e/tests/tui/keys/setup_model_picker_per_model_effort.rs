@@ -1,8 +1,8 @@
 use super::support::*;
 
 pub async fn wait_main_probe_cycle(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, "Probing 'main'", 4).await?;
-    wait_screen_clear(pty, &["Probing 'main'", "Loading models"], 10).await
+    wait_screen(pty, "Loading models of 'main'", 4).await?;
+    wait_screen_clear(pty, &["Loading models"], 10).await
 }
 
 #[tokio::test]

@@ -13,9 +13,9 @@ async fn cancelling_a_model_probe_stops_the_picker_from_loading() -> anyhow::Res
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     focus_row_down(&pty, "Model", 4).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Probing 'main'...", 5).await?;
+    wait_screen(&pty, "Loading models of 'main'...", 5).await?;
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Probing 'main'...", "Loading"], 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
     assert_screen(&pty, "Lead Tier Model (main)");
     exit_success(pty, "model picker cancel TUI").await?;
     Ok(())
