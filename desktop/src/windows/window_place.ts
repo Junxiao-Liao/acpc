@@ -32,9 +32,10 @@ export function windowPlace(name: WindowName): BrowserWindowConstructorOptions {
 
 export function rememberPlace(window: BrowserWindow, name: WindowName): void {
   const save = () => {
+    if (window.isDestroyed()) return
     remember({ windows: { ...remembered().windows, [name]: window.getNormalBounds() } })
   }
   window.on('close', save)
-  app.on('before-quit', save)
+  app.prependListener('before-quit', save)
   window.once('closed', () => app.off('before-quit', save))
 }
