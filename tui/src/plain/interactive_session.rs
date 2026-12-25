@@ -2,7 +2,7 @@ use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
-use acpc_core::turn_queue::{QueuedTurn, TurnQueue};
+use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
 use rust_i18n::t;
@@ -50,8 +50,6 @@ enum IdleInput {
     HarnessIdle(anyhow::Result<Option<Value>>),
 }
 
-type SessionProgress = ControlFlow<anyhow::Result<()>>;
-
 impl<'a> InteractiveSession<'a> {
     pub(super) async fn open(
         session: &'a mut Session,
@@ -84,8 +82,10 @@ impl<'a> InteractiveSession<'a> {
 
     pub(super) async fn run(mut self) -> anyhow::Result<()> {
         let outcome = loop {
-            if let ControlFlow::Break(outcome) = self.advance().await? {
-                break outcome;
+            match self.advance().await {
+                Ok(ControlFlow::Continue(())) => {}
+                Ok(ControlFlow::Break(())) => break Ok(()),
+                Err(error) => break Err(error),
             }
         };
         if let Some(bridge) = self.bridge {
@@ -95,19 +95,35 @@ impl<'a> InteractiveSession<'a> {
         outcome
     }
 
-    async fn advance(&mut self) -> anyhow::Result<SessionProgress> {
+    async fn advance(&mut self) -> anyhow::Result<ControlFlow<()>> {
         if let Some(turn) = self.queue.begin_next().await? {
-            return self.run_turn(&turn).await;
+            self.run_turn(&turn).await?;
+            return Ok(ControlFlow::Continue(()));
         }
         if let Some(command) = self.deferred_switch.take() {
             self.switch_harness(&command).await;
             return Ok(ControlFlow::Continue(()));
         }
         let input = self.next_idle_input().await?;
-        Ok(self.handle_idle_input(input).await)
+        self.handle_idle_input(input).await
     }
 
-    async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<SessionProgress> {
+    async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
+        match self.drive_turn(turn).await {
+            Ok(command) => {
+                if command.is_some() {
+                    self.deferred_switch = command;
+                }
+                Ok(())
+            }
+            Err(error) => {
+                let _ = self.queue.discard_waiting().await;
+                Err(error)
+            }
+        }
+    }
+
+    async fn drive_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<Option<String>> {
         let input_locked = self.deferred_switch.is_some();
         let input = TurnInput {
             store: self.store,
@@ -115,28 +131,9 @@ impl<'a> InteractiveSession<'a> {
             queue: &self.queue,
             broker: &self.broker,
         };
-        let result = if let Some(active) = self.context.orchestration.as_ref() {
-            let registry = self.store.load_registry().await?;
-            let approval_mode = self.session.mode_in_effect().map(str::to_owned);
-            let orchestrated = OrchestratedTurn {
-                session: self.session,
-                orch_session: &mut self.orch_session,
-                config: OrchestrationConfig {
-                    registry: &registry,
-                    store: self.store,
-                    local_cwd: &self.context.local_cwd,
-                    active,
-                    approval_mode: approval_mode.as_deref(),
-                },
-                turn,
-                input,
-                workers: &self.context.workers,
-                detail_full: &self.context.detail_full,
-            };
-            Box::pin(orchestrated.run(&mut self.lines, input_locked)).await
-        } else {
+        let Some(active) = self.context.orchestration.as_ref() else {
             let mut text = TerminalText::default();
-            Box::pin(run_queued_turn(
+            return Box::pin(run_queued_turn(
                 self.session,
                 turn,
                 &mut self.lines,
@@ -144,17 +141,32 @@ impl<'a> InteractiveSession<'a> {
                 input_locked,
                 |update| display_text(&text.push(&update)),
             ))
-            .await
+            .await;
         };
-        match result {
-            Ok(Some(command)) => self.deferred_switch = Some(command),
-            Ok(None) => {}
+        let registry = match self.store.load_registry().await {
+            Ok(registry) => registry,
             Err(error) => {
-                let _ = self.queue.discard_waiting().await;
-                return Ok(ControlFlow::Break(Err(error)));
+                let _ = self.queue.finish(turn.id, TurnOutcome::Failed).await;
+                return Err(error);
             }
-        }
-        Ok(ControlFlow::Continue(()))
+        };
+        let approval_mode = self.session.mode_in_effect().map(str::to_owned);
+        let orchestrated = OrchestratedTurn {
+            session: self.session,
+            orch_session: &mut self.orch_session,
+            config: OrchestrationConfig {
+                registry: &registry,
+                store: self.store,
+                local_cwd: &self.context.local_cwd,
+                active,
+                approval_mode: approval_mode.as_deref(),
+            },
+            turn,
+            input,
+            workers: &self.context.workers,
+            detail_full: &self.context.detail_full,
+        };
+        Box::pin(orchestrated.run(&mut self.lines, input_locked)).await
     }
 
     async fn next_idle_input(&mut self) -> anyhow::Result<IdleInput> {
@@ -167,13 +179,13 @@ impl<'a> InteractiveSession<'a> {
         })
     }
 
-    async fn handle_idle_input(&mut self, input: IdleInput) -> SessionProgress {
+    async fn handle_idle_input(&mut self, input: IdleInput) -> anyhow::Result<ControlFlow<()>> {
         match input {
-            IdleInput::Interrupt | IdleInput::Line(None) => return ControlFlow::Break(Ok(())),
+            IdleInput::Interrupt | IdleInput::Line(None) => return Ok(ControlFlow::Break(())),
             IdleInput::HarnessIdle(Err(error)) => {
-                return ControlFlow::Break(Err(anyhow::anyhow!(
+                anyhow::bail!(
                     t!(cli::PLAIN_SESSION_ENDED, error = format!("{error:#}")).to_string()
-                )));
+                );
             }
             IdleInput::HarnessIdle(Ok(Some(update))) => {
                 let _ = self
@@ -185,7 +197,7 @@ impl<'a> InteractiveSession<'a> {
             IdleInput::Bridge(cmd) => self.run_bridge_command(cmd).await,
             IdleInput::Line(Some(line)) => self.handle_line(line).await,
         }
-        ControlFlow::Continue(())
+        Ok(ControlFlow::Continue(()))
     }
 
     async fn run_bridge_command(&mut self, cmd: BridgeCommand) {
