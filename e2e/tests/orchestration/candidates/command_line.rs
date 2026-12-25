@@ -260,3 +260,21 @@ async fn commands_that_run_at_the_same_time_do_not_undo_each_other() -> anyhow::
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_worker_without_an_effort_keeps_following_the_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_answering_workers(&world, &world.path("unused-gate"));
+    db::open_store(&world.data_dir)
+        .await?
+        .set_model_effort("worker", "", "high")
+        .await?;
+    let chosen = fusion(&world, &["set", "--worker", "worker"]).await;
+    assert!(chosen.success(), "{}", chosen.stderr);
+    let settings = db::open_store(&world.data_dir)
+        .await?
+        .load_settings()
+        .await?;
+    assert_eq!(settings.worker_candidates, [candidate("worker", None, 5)]);
+    Ok(())
+}

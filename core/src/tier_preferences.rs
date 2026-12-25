@@ -46,18 +46,10 @@ pub async fn resolve_model_effort(
     tier: Option<Tier>,
 ) -> Option<String> {
     let model_id = model_id.map(str::trim).filter(|value| !value.is_empty());
-    if let Some(tier) = tier {
-        if let Some(model) = model_id
-            && let Ok(Some(level)) = store.get_tier_model_effort(tier, harness_id, model).await
-        {
-            return Some(level);
-        }
-        if let Ok(Some(level)) = store
-            .get_tier_model_effort(tier, harness_id, DEFAULT_MODEL_EFFORT_KEY)
-            .await
-        {
-            return Some(level);
-        }
+    if let Some(tier) = tier
+        && let Some(level) = remembered_tier_effort(store, tier, harness_id, model_id).await
+    {
+        return Some(level);
     }
     if let Some(model) = model_id
         && let Ok(Some(level)) = store.get_model_effort(harness_id, model).await
@@ -69,6 +61,20 @@ pub async fn resolve_model_effort(
         .await
         .ok()
         .flatten()
+}
+
+async fn remembered_tier_effort(
+    store: &LocalEventStore,
+    tier: Tier,
+    harness_id: &str,
+    model_id: Option<&str>,
+) -> Option<String> {
+    for key in model_id.into_iter().chain([DEFAULT_MODEL_EFFORT_KEY]) {
+        if let Ok(Some(level)) = store.get_tier_model_effort(tier, harness_id, key).await {
+            return Some(level);
+        }
+    }
+    None
 }
 
 pub async fn resolve_lead_model(
@@ -125,7 +131,7 @@ pub async fn remembered_candidate(
             .ok()
             .and_then(|values| values.model_id),
     };
-    let effort = resolve_model_effort(store, harness_id, model_id.as_deref(), Some(tier)).await;
+    let effort = remembered_tier_effort(store, tier, harness_id, model_id.as_deref()).await;
     TierCandidate::new(harness_id)
         .with_model(model_id)
         .with_effort(effort)
