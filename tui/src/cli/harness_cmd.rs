@@ -219,13 +219,7 @@ async fn save_harness(
 ) -> anyhow::Result<()> {
     store.upsert_harness(id, harness).await?;
     if make_default {
-        let lead_harness = Some(id.to_owned());
-        store
-            .update_settings(|settings| {
-                settings.lead_harness = lead_harness;
-                Ok(())
-            })
-            .await?;
+        store.choose_lead_harness(id).await?;
     }
     Ok(())
 }

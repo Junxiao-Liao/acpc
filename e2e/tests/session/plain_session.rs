@@ -6,6 +6,7 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process::CliSession;
+use acpc_protocol::orchestration::Tier;
 
 fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
@@ -232,6 +233,58 @@ async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Resul
         !outcome.success() && outcome.stderr.contains("No space left on device"),
         "a lost answer was reported as success: {}",
         outcome.stderr
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn every_lead_harness_keeps_its_own_model() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for id in ["alpha", "beta"] {
+        world.seed_fake_harness_as(id, &recorded_scenario(&world, id), id == "alpha");
+    }
+    let store = acpc_e2e::db_fixtures::open_store(&world.data_dir).await?;
+    let lead = async |arguments: &[&str]| {
+        let saved = world.run(arguments, 15).await;
+        assert!(saved.success(), "{arguments:?} failed: {}", saved.stderr);
+        let settings = store.load_settings().await.expect("settings");
+        (
+            settings.lead_harness.unwrap_or_default(),
+            settings.lead_model.unwrap_or_default(),
+        )
+    };
+    let set = async |change: &[&str]| lead(&[&["fusion", "set"], change].concat()).await;
+    let expected = |harness: &str, model: &str| (harness.to_owned(), model.to_owned());
+
+    assert_eq!(
+        set(&["--lead-model", "alpha-model"]).await,
+        expected("alpha", "alpha-model")
+    );
+    assert_eq!(set(&["--lead", "beta"]).await, expected("beta", ""));
+    assert_eq!(
+        set(&["--lead-model", "beta-model"]).await,
+        expected("beta", "beta-model")
+    );
+    assert_eq!(
+        set(&["--lead", "alpha"]).await,
+        expected("alpha", "alpha-model")
+    );
+    assert_eq!(
+        set(&["--lead", "alpha", "--mode", "1"]).await,
+        expected("alpha", "alpha-model")
+    );
+    let harness = acpc_e2e::resolve_fake_acp_bin().display().to_string();
+    assert_eq!(
+        lead(&["harness", "add", "beta", &harness, "--default"]).await,
+        expected("beta", "beta-model")
+    );
+    store
+        .set_tier_preferences(Tier::Lead, "alpha", Some("alpha-other"), None, None)
+        .await?;
+    assert_eq!(
+        store.load_settings().await?.lead_model.as_deref(),
+        Some("beta-model"),
+        "a model chosen for another harness became the lead model"
     );
     Ok(())
 }

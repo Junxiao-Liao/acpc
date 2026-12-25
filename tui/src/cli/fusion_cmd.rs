@@ -149,6 +149,7 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         },
     )
     .await?;
+    let lead = chosen_lead(store, &registry, &current, &arguments).await?;
     for limit in &arguments.limit {
         registry.harness(&limit.harness_id)?;
     }
@@ -159,12 +160,10 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
                     anyhow!(t!(cli::FUSION_INVALID_MODE, mode = mode).to_string())
                 })?;
             }
-            assign_harness(
-                &registry,
-                &mut settings.lead_harness,
-                arguments.lead.as_deref(),
-            )?;
-            assign_model(&mut settings.lead_model, arguments.lead_model.as_deref());
+            if let Some(lead) = lead {
+                settings.lead_harness = Some(lead.harness_id);
+                settings.lead_model = lead.model_id;
+            }
             if let Some(candidates) = middle_candidates {
                 settings.middle_candidates = candidates;
             }
@@ -183,6 +182,31 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         write_stdout_line(t!(cli::FUSION_WORKERS_STAY_OFF))?;
     }
     Ok(())
+}
+
+async fn chosen_lead(
+    store: &LocalEventStore,
+    registry: &Registry,
+    current: &LocalSettings,
+    arguments: &SetFusionArguments,
+) -> anyhow::Result<Option<TierCandidate>> {
+    let model = arguments.lead_model.as_deref().map(non_empty);
+    let harness_id = match (arguments.lead.as_deref(), &model) {
+        (Some(harness_id), _) => harness_id,
+        (None, None) => return Ok(None),
+        (None, Some(_)) => current
+            .effective_lead(registry)
+            .ok_or_else(|| anyhow!(t!(cli::NO_HARNESS_CONFIGURED).to_string()))?,
+    };
+    registry.harness(harness_id)?;
+    let lead = TierCandidate::new(harness_id);
+    Ok(Some(match model {
+        Some(model) => lead.with_model(model),
+        None if current.lead_harness.as_deref() == Some(harness_id) => {
+            lead.with_model(current.lead_model.clone())
+        }
+        None => remembered_candidate(store, Tier::Lead, harness_id, None).await,
+    }))
 }
 
 struct CandidateChoice<'a> {
@@ -239,24 +263,6 @@ async fn chosen_candidates(
         intelligence,
         ..candidate
     }]))
-}
-
-fn assign_harness(
-    registry: &Registry,
-    setting: &mut Option<String>,
-    harness_id: Option<&str>,
-) -> anyhow::Result<()> {
-    if let Some(id) = harness_id {
-        registry.harness(id)?;
-        *setting = Some(id.to_owned());
-    }
-    Ok(())
-}
-
-fn assign_model(setting: &mut Option<String>, model: Option<&str>) {
-    if let Some(model) = model {
-        *setting = non_empty(model);
-    }
 }
 
 fn assign_delegation(

@@ -212,11 +212,15 @@ impl LocalEventStore {
             .await?;
             let model_id = nullable_text(model_id.as_deref());
             if tier == Tier::Lead {
-                orm::LocalSettingsRow::filter_by_id(1)
-                    .update()
-                    .lead_model_id(model_id)
-                    .exec(&mut transaction)
-                    .await?;
+                orm::LocalSettingsRow::filter(
+                    orm::LocalSettingsRow::fields()
+                        .lead_harness_id()
+                        .eq(Some(harness.clone())),
+                )
+                .update()
+                .lead_model_id(model_id)
+                .exec(&mut transaction)
+                .await?;
             } else {
                 let effort = match nullable_text(effort.as_deref()) {
                     None if effort.is_none() => {

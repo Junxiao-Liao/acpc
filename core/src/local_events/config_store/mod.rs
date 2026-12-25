@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use acpc_protocol::capabilities::HarnessLoginConfig;
+use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
@@ -12,6 +13,7 @@ mod remembered_choices;
 mod tier_setup;
 mod transactions;
 
+use remembered_choices::load_tier_preferences_tx;
 pub use tier_setup::StaleTierSetup;
 use transactions::{delete_harness_tx, load_settings_tx, save_settings_tx, upsert_harness_tx};
 
@@ -152,6 +154,31 @@ impl LocalEventStore {
     pub async fn load_settings(&self) -> anyhow::Result<LocalSettings> {
         let mut db = self.db();
         load_settings_tx(&mut db).await
+    }
+
+    pub async fn choose_lead_harness(&self, harness_id: &str) -> anyhow::Result<LocalSettings> {
+        let harness_id = harness_id.to_owned();
+        let settings = self
+            .write_exclusively(async move |mut db| {
+                let mut transaction = immediate_transaction(&mut db).await?;
+                let previous = load_settings_tx(&mut transaction).await?;
+                if previous.lead_harness.as_deref() == Some(harness_id.as_str()) {
+                    return Ok(previous);
+                }
+                let remembered =
+                    load_tier_preferences_tx(&mut transaction, Tier::Lead, &harness_id).await?;
+                let settings = LocalSettings {
+                    lead_harness: Some(harness_id),
+                    lead_model: remembered.model_id,
+                    ..previous.clone()
+                };
+                save_settings_tx(&mut transaction, &previous, &settings).await?;
+                transaction.commit().await?;
+                Ok(settings)
+            })
+            .await?;
+        self.changes.send_replace(());
+        Ok(settings)
     }
 
     pub async fn save_settings(&self, settings: &LocalSettings) -> anyhow::Result<()> {
