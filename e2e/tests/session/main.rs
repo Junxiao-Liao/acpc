@@ -8,6 +8,7 @@
 pub mod approvals_and_posture;
 pub mod db_concurrency;
 pub mod db_migrations;
+pub mod deep_research_oneshot;
 pub mod diagnostics;
 pub mod effort_defaults;
 pub mod elicitation;
