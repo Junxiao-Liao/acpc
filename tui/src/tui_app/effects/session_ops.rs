@@ -47,7 +47,6 @@ pub(crate) enum SessionBgResult {
         op_id: u64,
         target: String,
         outcome: Result<(), String>,
-        post_model_outcome: Option<Result<(), String>>,
     },
 }
 
@@ -261,7 +260,6 @@ pub(crate) struct SwitchHarnessRequest {
     pub live: LiveSession,
     pub local_cwd: PathBuf,
     pub target: String,
-    pub post_model: Option<String>,
     pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
 }
 
@@ -291,24 +289,12 @@ pub(crate) fn spawn_switch_harness(
         live,
         local_cwd,
         target,
-        post_model,
         bridge_reply,
     } = req;
     tokio::spawn(async move {
-        let result = async {
-            switch_live_harness(&store, &live, local_cwd, &target, &cancel).await?;
-            let mut post_model_outcome = None;
-            if let Some(model_id) = post_model {
-                post_model_outcome =
-                    Some(live.set_model(model_id).await.map_err(|e| e.to_string()));
-            }
-            anyhow::Ok(post_model_outcome)
-        }
-        .await;
-        let (outcome, post_model_outcome) = match result {
-            Ok(post_model_outcome) => (Ok(()), post_model_outcome),
-            Err(error) => (Err(error.to_string()), None),
-        };
+        let outcome = switch_live_harness(&store, &live, local_cwd, &target, &cancel)
+            .await
+            .map_err(|error| error.to_string());
         if let Some((reply, request_id)) = bridge_reply {
             if outcome.is_ok() {
                 let _ = reply
@@ -327,7 +313,6 @@ pub(crate) fn spawn_switch_harness(
             op_id,
             target,
             outcome,
-            post_model_outcome,
         });
     });
 }

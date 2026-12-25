@@ -80,7 +80,6 @@ impl BridgeFrontEnd for FullScreenBridgeFrontEnd<'_> {
                 live: self.active.live.clone(),
                 local_cwd: self.local_cwd.to_path_buf(),
                 target: harness,
-                post_model: None,
                 bridge_reply: Some((reply.sender, reply.request_id)),
             },
             cancel,

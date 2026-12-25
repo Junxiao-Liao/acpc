@@ -58,13 +58,10 @@ pub(crate) async fn apply_session_bg_result(
             op_id,
             target,
             outcome,
-            post_model_outcome,
         } => {
             let current = ctx.state.finish_pending_op(op_id);
             match outcome {
-                Ok(()) => {
-                    apply_switched_harness(&mut ctx, &target, post_model_outcome).await;
-                }
+                Ok(()) => apply_switched_harness(&mut ctx, &target).await,
                 Err(_) if !current => {}
                 Err(error) => ctx.state.set_toast(
                     t!(app::SWITCH_FAILED, error = error).into_owned(),
@@ -197,11 +194,7 @@ fn report_launch_failure(
     }
 }
 
-async fn apply_switched_harness(
-    ctx: &mut SessionBgContext<'_>,
-    target: &str,
-    post_model_outcome: Option<Result<(), String>>,
-) {
+async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
     if let Some(live) = ctx.active.as_ref() {
         ctx.state.session.controls = live.live.controls().await;
         if let Some(mode) = live.live.active_mode().await {
@@ -210,15 +203,8 @@ async fn apply_switched_harness(
     }
     ctx.state.session.harness = target.to_owned();
     ctx.state.clear_worker_tree();
-    if let Some(Err(error)) = post_model_outcome {
-        ctx.state.set_toast(
-            t!(app::SWITCHED_MODEL_FAILED, target = target, error = error).into_owned(),
-            ToastKind::Error,
-        );
-    } else {
-        ctx.state.set_toast(
-            t!(app::SWITCHED_TO, target = target).into_owned(),
-            ToastKind::Success,
-        );
-    }
+    ctx.state.set_toast(
+        t!(app::SWITCHED_TO, target = target).into_owned(),
+        ToastKind::Success,
+    );
 }

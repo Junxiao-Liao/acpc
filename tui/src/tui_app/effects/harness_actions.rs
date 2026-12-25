@@ -90,7 +90,6 @@ pub(super) fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String
             live: active.live.clone(),
             local_cwd: ctx.local_cwd.to_path_buf(),
             target: id,
-            post_model: None,
             bridge_reply: None,
         },
         cancel,
