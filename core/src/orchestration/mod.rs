@@ -28,5 +28,5 @@ pub use driver::{
     consumer_subscription_warning, orchestrate_turn,
 };
 pub use lifecycle::temp_artifacts::remove_leftover_directories_in_background;
-pub use projection::answer_text::AnswerCollector;
+pub use projection::answer_text::{AnswerCollector, OMISSION_MARKER};
 pub use projection::events::OrchestrationUpdate;

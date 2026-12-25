@@ -7,7 +7,7 @@ use super::message_content::{MAX_MESSAGE_ID_BYTES, chunk_text, full_text, messag
 
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 const MAX_COLLECTED_MESSAGES: usize = 1024;
-const OMISSION_MARKER: &str = "[earlier text omitted]";
+pub const OMISSION_MARKER: &str = "[earlier text omitted]";
 const MAX_FAILURE_NOTICES: usize = 4;
 const NOTICE_LIMIT_BYTES: usize = 240;
 

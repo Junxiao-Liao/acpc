@@ -8,6 +8,7 @@ use crate::tui_app::tool_detail::{
     patch_text_field, replace_bounded,
 };
 
+use acpc_core::orchestration::OMISSION_MARKER;
 use rust_i18n::t;
 use serde_json::Value;
 
@@ -29,12 +30,23 @@ pub(super) fn already_reported_since_dispatch(state: &TuiState, actor: &str, rep
         .take_while(
             |item| !matches!(item, TranscriptItem::System(text) if text.starts_with(&dispatch)),
         )
-        .any(|item| {
-            matches!(item, TranscriptItem::Assistant { text, actor: row_actor }
-                if row_actor.as_deref() == Some(actor)
-                    && !text.trim().is_empty()
-                    && report.trim_end().ends_with(text.trim()))
+        .find_map(|item| match item {
+            TranscriptItem::Assistant {
+                text,
+                actor: Some(row_actor),
+            } if row_actor == actor => Some(text),
+            _ => None,
         })
+        .is_some_and(|last_message| have_the_same_end(report, last_message))
+}
+
+fn have_the_same_end(report: &str, message: &str) -> bool {
+    let report = report
+        .strip_prefix(OMISSION_MARKER)
+        .unwrap_or(report)
+        .trim();
+    let message = message.trim();
+    !message.is_empty() && (report.ends_with(message) || message.ends_with(report))
 }
 
 pub(crate) fn worker_row_actor(state: &TuiState, session_id: &str) -> String {

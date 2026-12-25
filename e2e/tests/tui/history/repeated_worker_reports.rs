@@ -137,3 +137,23 @@ async fn a_long_report_keeps_its_end() -> anyhow::Result<()> {
     assert!(!screen.contains("[the rest is not shown]"), "{screen}");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_shortened_report_of_a_message_already_on_the_screen_is_not_repeated()
+-> anyhow::Result<()> {
+    let screen = screen_of_a_resumed_session("THE-RESULT", |session| {
+        assignment(
+            session,
+            "worker-one",
+            1,
+            "find everything",
+            &["First finding. Second finding. THE-RESULT"],
+            "[earlier text omitted]\nond finding. THE-RESULT",
+        )
+    })
+    .await?;
+    let message = "First finding. Second finding. THE-RESULT";
+    assert_eq!(rows_of(&screen, message), 1, "{screen}");
+    assert!(!screen.contains("[earlier text omitted]"), "{screen}");
+    Ok(())
+}
