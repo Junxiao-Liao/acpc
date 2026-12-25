@@ -295,7 +295,11 @@ impl WorkerNode {
         if self.status.terminal()
             && let Some(elapsed_ms) = self.elapsed_ms
         {
-            return elapsed_ms_label(elapsed_ms);
+            return if elapsed_ms == 0 {
+                String::new()
+            } else {
+                elapsed_ms_label(elapsed_ms)
+            };
         }
         let Some(started) = self
             .started_at

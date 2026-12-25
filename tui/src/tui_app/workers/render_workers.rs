@@ -173,7 +173,8 @@ fn display_rows(state: &TuiState, width: usize, compact: bool) -> Vec<DisplayRow
         selected: false,
     });
     let workers = state.workers_by_urgency().into_iter().flat_map(|key| {
-        let selected = state.streaming.worker_selected.as_ref() == Some(&key);
+        let selected = state.streaming.workers_focus == WorkersFocus::List
+            && state.streaming.worker_selected.as_ref() == Some(&key);
         match state.streaming.workers.get(&key) {
             Some(node) if compact => vec![compact_worker_row(state, node, selected)],
             Some(node) => worker_rows(state, node, selected, width),

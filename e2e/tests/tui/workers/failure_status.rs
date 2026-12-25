@@ -60,8 +60,16 @@ async fn failure_status() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "the agent's answer was empty", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "failed");
+    let details = pty.screen_text();
+    let reasons = details.matches("the agent's answer was empty").count();
+    assert_eq!(reasons, 1, "{details}");
     pty.write(ESC)?;
-    wait_screen(&pty, "Type a message", 5).await?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &["▸ Workers"], 5).await?;
+    let screen = pty.screen_text();
+    let still_marked = |line: &str| line.contains('▸') && line.contains("× helper");
+    assert!(!screen.lines().any(still_marked), "{screen}");
     exit_success(pty, "A5 failure TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

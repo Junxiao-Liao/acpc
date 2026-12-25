@@ -143,8 +143,14 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     );
     let banner: String = lines[..task_index].join("\n");
     assert!(
-        !banner.contains("retry after resetting"),
-        "worker inspector banner leaked past the concise first error line:\n{screen}"
+        banner.contains("retry after resetting"),
+        "worker inspector banner omitted a part of the reason:\n{screen}"
+    );
+    assert!(
+        !lines[task_index..]
+            .iter()
+            .any(|line| line.trim() == ERROR_LINE),
+        "worker inspector repeated the reason in the report:\n{screen}"
     );
     let subsecond = regex::Regex::new(r"(<1s|\b[0-9]+ms\b)").expect("regex");
     assert!(
@@ -287,7 +293,7 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
         joined_rows(screen, usize::from(COLS))
             .matches(REASON)
             .count()
-            == 2
+            == 1
     })
     .await?;
     pty.write(ESC)?;
