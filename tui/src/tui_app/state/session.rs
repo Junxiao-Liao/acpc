@@ -18,6 +18,7 @@ pub(crate) struct SessionState {
     pub approval_mode: String,
     pub next_mode: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
+    pub tiers_named_on_command_line: bool,
     pub controls: SessionControls,
     pub active_turn: Option<Uuid>,
     pub turn_started_at: Option<Instant>,

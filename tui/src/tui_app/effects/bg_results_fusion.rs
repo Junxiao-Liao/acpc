@@ -1,4 +1,4 @@
-use acpc_core::{ActiveOrchestration, TierCandidate, TierMode, TierSetup};
+use acpc_core::{TierCandidate, TierSetup};
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
@@ -35,16 +35,10 @@ pub(super) fn apply_fusion_applied(
         cached.settings = saved_settings;
         cache_tier_preferences(cached, &apply.setup);
     }
-    let mode_of = |active: &Option<ActiveOrchestration>| {
-        active
-            .as_ref()
-            .map_or(TierMode::Solo, ActiveOrchestration::tier_mode)
-    };
-    let mode_changed = mode_of(&state.session.orchestration) != mode_of(&orchestration);
-    state.session.orchestration = orchestration;
-    if mode_changed {
-        state.clear_worker_tree();
+    if apply.apply_to_session {
+        state.session.tiers_named_on_command_line = false;
     }
+    state.adopt_tiers(orchestration);
     let has_live = controls.is_some();
     if let Some(controls) = controls {
         state.session.controls = controls;

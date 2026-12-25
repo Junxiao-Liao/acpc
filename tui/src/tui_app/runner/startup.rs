@@ -44,6 +44,7 @@ pub(super) async fn start_app(
         .orchestration_override
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());
+    state.session.tiers_named_on_command_line = launch.orchestration_override.is_some();
     state.session.harness = initial_harness(launch, &snapshot);
     state.session.controls.current_model = initial_model(launch, &snapshot, &state.session.harness);
     if let Some(error) = startup_error {

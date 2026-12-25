@@ -2,6 +2,7 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use acpc_protocol::capabilities::{SessionConfigOption, SessionControls};
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
 use rust_i18n::t;
@@ -19,7 +20,8 @@ use crate::live_session::switch_request::{
 use crate::live_session::{driver_turn, switch_driver};
 use crate::local_events::LocalEventStore;
 use crate::model_effort::{
-    persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
+    apply_thought_level_if_available, persist_remembered_thought_level,
+    restore_remembered_thought_level_for_tier,
 };
 use crate::orchestration::OrchestrationSession;
 use crate::registry::ActiveOrchestration;
@@ -27,7 +29,7 @@ use crate::session::Session;
 use crate::session_recovery::{
     LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
 };
-use crate::turn_queue::{TurnOutcome, TurnQueue};
+use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
 #[derive(Clone)]
 pub(crate) enum OrchestrationOverride {
@@ -123,7 +125,8 @@ async fn drive(
             break;
         }
         if let Some(turn) = input.queue.begin_next().await? {
-            if let Err(error) = Box::pin(recover_harness(harness, input, forms)).await {
+            let ready = Box::pin(prepare_harness(harness, input, forms, &turn)).await;
+            if let Err(error) = ready {
                 if matches!(
                     classify_driver_error(&error),
                     Some(DriverError::HistoryWriteFailed(_))
@@ -346,6 +349,53 @@ async fn disconnect_harness(harness: &mut HarnessState, input: &DriverInput, err
     record_harness_loss(&input.store, input.logical_session_id, &error).await;
 }
 
+fn thought_level(controls: &SessionControls) -> Option<&str> {
+    controls
+        .thought_level_option()
+        .and_then(SessionConfigOption::current_value_str)
+}
+
+async fn keep_chosen_model(recovered: &mut Session, shared: &Shared) {
+    let chosen = shared.controls.read().await.clone();
+    if let Some(model_id) = chosen.current_model.as_deref()
+        && recovered.controls().current_model.as_deref() != Some(model_id)
+    {
+        let _ = recovered.set_model(model_id).await;
+    }
+    if let Some(level) = thought_level(&chosen)
+        && thought_level(recovered.controls()) != Some(level)
+    {
+        let _ = apply_thought_level_if_available(recovered, level).await;
+    }
+}
+
+async fn prepare_harness(
+    harness: &mut HarnessState,
+    input: &DriverInput,
+    forms: bool,
+    turn: &QueuedTurn,
+) -> anyhow::Result<()> {
+    if turn.research.is_none() {
+        close_session_without_delegation(harness, input).await;
+    }
+    recover_harness(harness, input, forms).await
+}
+
+async fn close_session_without_delegation(harness: &mut HarnessState, input: &DriverInput) {
+    let lacks_delegation = harness.connected_mut().is_some_and(|session| {
+        let capabilities = session.negotiated.capabilities;
+        session.delegation.is_none() && (capabilities.load || capabilities.resume)
+    });
+    if input.local_cwd.is_none() || !lacks_delegation {
+        return;
+    }
+    if let Ok(Some(_)) = orchestration_plan(input).await
+        && let HarnessState::Connected(session) = mem::replace(harness, HarnessState::Disconnected)
+    {
+        session.shutdown().await;
+    }
+}
+
 async fn recover_harness(
     harness: &mut HarnessState,
     input: &DriverInput,
@@ -384,6 +434,7 @@ async fn recover_harness(
             .follow_harness_policy(recovered.decision_policy())
             .await;
     }
+    keep_chosen_model(&mut recovered, &input.shared).await;
     *input.shared.controls.write().await = recovered.controls().clone();
     *harness = HarnessState::Connected(Box::new(recovered));
     Ok(())

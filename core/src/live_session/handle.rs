@@ -95,24 +95,6 @@ impl LiveSession {
         )
     }
 
-    pub fn start_local_with_launch_policy(
-        session: Session,
-        store: LocalEventStore,
-        id: Uuid,
-        lease: SessionLease,
-        local_cwd: PathBuf,
-        orchestration_override: Option<ActiveOrchestration>,
-    ) -> Self {
-        Self::start_driver(
-            session,
-            store,
-            id,
-            Some(lease),
-            Some(local_cwd),
-            OrchestrationOverride::Override(orchestration_override),
-        )
-    }
-
     pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
         Self::start_driver(
             session,
@@ -410,8 +392,12 @@ impl LiveSession {
         })?
     }
 
-    pub async fn clear_orchestration_override(&self) {
-        *self.inner.orchestration_override.lock().await = OrchestrationOverride::Inherit;
+    pub async fn clear_orchestration_override(&self) -> Option<ActiveOrchestration> {
+        let mut current = self.inner.orchestration_override.lock().await;
+        match std::mem::replace(&mut *current, OrchestrationOverride::Inherit) {
+            OrchestrationOverride::Override(previous) => previous,
+            OrchestrationOverride::Inherit => None,
+        }
     }
 
     pub async fn set_orchestration_override(&self, active: Option<ActiveOrchestration>) {

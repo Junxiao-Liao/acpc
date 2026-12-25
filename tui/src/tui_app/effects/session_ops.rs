@@ -75,7 +75,7 @@ pub(crate) struct LaunchOp {
     pub op_id: u64,
     pub cancel: CancellationToken,
     pub store: LocalEventStore,
-    pub orchestration: Option<ActiveOrchestration>,
+    pub named_tiers: Option<ActiveOrchestration>,
     pub initial_prompt: Option<SubmittedPrompt>,
     pub results: mpsc::UnboundedSender<SessionBgResult>,
 }
@@ -84,7 +84,7 @@ type Launched = (launch_session::LaunchedSession, String);
 
 fn spawn_launch<Launch>(
     op: LaunchOp,
-    launch: impl FnOnce(LocalEventStore, Option<ActiveOrchestration>) -> Launch,
+    launch: impl FnOnce(LocalEventStore, Option<ActiveOrchestration>) -> Launch + Send + 'static,
 ) where
     Launch: Future<Output = anyhow::Result<Launched>> + Send + 'static,
 {
@@ -92,12 +92,18 @@ fn spawn_launch<Launch>(
         op_id,
         cancel,
         store,
-        orchestration,
+        named_tiers,
         initial_prompt,
         results,
     } = op;
-    let launch = launch(store.clone(), orchestration);
     tokio::spawn(async move {
+        let launch = async {
+            let orchestration = match named_tiers {
+                Some(named) => Some(named),
+                None => store.load_settings().await?.active_orchestration(),
+            };
+            launch(store.clone(), orchestration).await
+        };
         let launched = Box::pin(cancel.run_until_cancelled(launch)).await;
         let end = match launched {
             Some(Ok((launched, notice))) => {
@@ -342,8 +348,12 @@ pub(crate) async fn finalize_active(
     state: &mut TuiState,
 ) -> ActiveSession {
     let StartedOutcome { launched, history } = started;
-    let orchestration = launched.orchestration.clone();
+    let named_on_command_line = launched
+        .orchestration
+        .clone()
+        .filter(|_| state.session.tiers_named_on_command_line);
     let logical_session_id = launched.logical_session_id;
+    state.adopt_tiers(launched.orchestration);
     let controls = launched.session.controls().clone();
     state.session.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
@@ -354,15 +364,14 @@ pub(crate) async fn finalize_active(
         }
     }
     state.session.session_connected = true;
-    let live = LiveSession::start_local_with_launch_policy(
+    let live = LiveSession::start_local_with_policy(
         launched.session,
         store.clone(),
         logical_session_id,
         launched.session_lease,
-        launched.local_cwd.clone(),
-        orchestration.clone(),
+        launched.local_cwd,
+        named_on_command_line,
     );
-    live.set_orchestration_override(orchestration).await;
     if let Some(mode) = live.active_mode().await {
         state.session.enter_mode(mode);
     }

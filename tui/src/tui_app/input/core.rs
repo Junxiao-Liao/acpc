@@ -11,6 +11,7 @@ use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
 use crate::tui_app::ui_chrome::ScrollZone;
 
+#[derive(Clone)]
 pub(crate) struct FusionApply {
     pub setup: TierSetup,
     pub harness_defaults: Vec<HarnessDefaults>,

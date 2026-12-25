@@ -9,5 +9,6 @@ pub mod running_time_in_transcript;
 pub mod streaming_tools;
 pub mod support;
 pub mod three_tier_and_narrow_strip;
+pub mod tiers_from_elsewhere;
 pub mod worker_approval_origin;
 pub mod worker_tree_ui;

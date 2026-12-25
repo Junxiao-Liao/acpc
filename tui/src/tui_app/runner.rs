@@ -26,7 +26,7 @@ use super::runner_support::{
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
-use crate::tui_app::background::{BgResult, PendingOpKind};
+use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::clipboard::hand_over_os_clipboard;
@@ -266,6 +266,12 @@ impl AppEventLoop {
                 for event in batch.iter() {
                     self.state.session.session_history.remember_live(event);
                     self.state.apply_event(event);
+                }
+                if batch
+                    .iter()
+                    .any(|event| matches!(event.event, Event::PromptSubmitted { .. }))
+                {
+                    spawn_reload_setup(None, self.store.clone(), self.bg_tx.clone());
                 }
                 auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
             }

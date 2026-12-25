@@ -266,12 +266,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             ));
         }
     }
-    if let Some(Value::Array(configs)) = servers.clone() {
-        *shared
-            .mcp_servers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
-    }
+    keep_mcp_servers(shared, servers.as_ref());
     if shared.scenario.record_session_params {
         shared.record("session_new", &session_params_record(params));
     }
@@ -440,6 +435,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
         shared.record("session_attach", &record);
     }
     let servers = params.get("mcpServers").cloned();
+    keep_mcp_servers(shared, servers.as_ref());
     if shared.scenario.expect_plain_mcp_boundary {
         let valid = match shared.scenario.version {
             FakeVersion::V1 => servers == Some(Value::Array(Vec::new())),
@@ -480,4 +476,14 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
         AttachOutcome::Respond(id),
         0,
     ));
+}
+
+fn keep_mcp_servers(shared: &Shared, servers: Option<&Value>) {
+    if let Some(Value::Array(configs)) = servers {
+        shared
+            .mcp_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone_from(configs);
+    }
 }

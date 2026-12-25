@@ -67,6 +67,9 @@ pub(super) fn apply_registry_synced(
 
 pub(super) fn apply_setup_loaded(state: &mut TuiState, snapshot: SetupSnapshot) {
     state.session.cached_setup = Some(snapshot.clone());
+    if snapshot.load_error.is_none() {
+        state.follow_saved_tiers(&snapshot.settings);
+    }
     let active_harness = state.session.harness.as_str();
     let load_error = snapshot.load_error.clone();
     match state.overlay.overlay.as_mut() {
