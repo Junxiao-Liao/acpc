@@ -34,6 +34,8 @@ mod prompt;
 pub(crate) use prompt::SteeringChannels;
 mod steer;
 mod turn;
+mod updates;
+use updates::own_session_update;
 
 const STEER_RESPONSE_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -99,7 +101,7 @@ impl Session {
         &self.controls
     }
 
-    pub(crate) fn uses_forms(&self) -> bool {
+    pub fn uses_forms(&self) -> bool {
         self.forms
     }
 
@@ -117,16 +119,12 @@ impl Session {
 
     pub async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
         match self.peer.receive().await? {
-            RpcMessage::Notification { method, params }
-                if method == "session/update"
-                    && params.get("sessionId").and_then(Value::as_str)
-                        == Some(self.native_id.as_str()) =>
-            {
-                let Some(update) = params.get("update").filter(|value| value.is_object()) else {
-                    return Ok(None);
-                };
-                self.controls.apply_session_update(update);
-                Ok(Some(update.clone()))
+            RpcMessage::Notification { method, params } if method == "session/update" => {
+                let update = own_session_update(&params, &self.native_id);
+                if let Some(update) = update.as_ref() {
+                    self.controls.apply_session_update(update);
+                }
+                Ok(update)
             }
             RpcMessage::Request { id, method, .. } => {
                 reject_agent_request(&self.peer, id, &method).await?;
