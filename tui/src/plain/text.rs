@@ -99,7 +99,7 @@ fn text(block: &Value) -> Option<&str> {
     block.get("text").and_then(Value::as_str)
 }
 
-fn visible_text(text: &str) -> String {
+pub(crate) fn visible_text(text: &str) -> String {
     text.chars().filter(|c| visible(*c)).collect()
 }
 

@@ -105,6 +105,7 @@ The workers pane appears with the first worker. Workers that need an approval co
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
+| `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
 | `acpc --list-native` | List native harness sessions as JSONL |
 | `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
@@ -133,6 +134,19 @@ acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
 A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count.
 
 Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
+
+## Deep research
+
+`acpc -p "/deep-research <question>" --allow-web` starts a separate session of the lead harness that plans questions, sends workers to search the web, and writes one Markdown report. With 1 tier the workers use the lead harness, otherwise the worker candidates of the session. The harnesses read the web with their own tools, and neither the lead nor its workers may edit files.
+
+Every finding is saved with its page and a quotation, and `acpc` itself writes the citation numbers and the list of sources from these passages. It does not yet check whether a passage supports the statement that cites it, and the report says so.
+
+| | Workers at once | Workers in total | Passages | No new workers after | Ends after |
+|---|---|---|---|---|---|
+| default | 3 | 8 | 60 | 12 min | 20 min |
+| `--deep` | 6 | 24 | 120 | 40 min | 60 min |
+
+The report goes to stdout, the progress to stderr. The exit code is 0 when there is a report. `Ctrl+C` stops the run, and a second one quits at once. The report stays in the session: `acpc -c` shows it again, and `/export` writes it to a file. The agent of the session itself does not receive it yet.
 
 ## Non-interactive permission posture
 

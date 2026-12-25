@@ -1,0 +1,9 @@
+_version = 1
+
+"research.usage" = "usage: /deep-research [--deep] <question>"
+"research.one_source" = "1 source · %{time}"
+"research.sources" = "%{sources} sources · %{time}"
+"research.stopping" = "Stopping the research. Press Ctrl+C again to quit at once."
+"research.stopped" = "Research stopped"
+"research.time_limit" = "Time limit reached"
+"research.web_not_allowed" = "%{reason}\nWeb requests that need approval are denied here. Add --allow-web to allow them."

@@ -123,7 +123,7 @@ pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
 pub(crate) fn worker_line(update: &Value) -> Option<String> {
     match update.get("sessionUpdate").and_then(Value::as_str)? {
         "session_message" => report_line(update),
-        "subagent_update" => state_line(update),
+        "subagent_update" => worker_state_line(update),
         _ => None,
     }
 }
@@ -152,7 +152,7 @@ fn report_line(update: &Value) -> Option<String> {
     )
 }
 
-fn state_line(update: &Value) -> Option<String> {
+pub(crate) fn worker_state_line(update: &Value) -> Option<String> {
     let name = worker_name(update);
     let snapshot = update.get("state")?;
     let state = snapshot.get("state").and_then(Value::as_str)?;
