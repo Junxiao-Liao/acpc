@@ -61,6 +61,12 @@ async fn seed_all(world: &AcpcWorld) -> anyhow::Result<()> {
             created_hours_ago: 200,
             active_hours_ago: 100,
         },
+        Seeded {
+            title: "top folder",
+            folder: "/".into(),
+            created_hours_ago: 200,
+            active_hours_ago: 120,
+        },
     ] {
         seed(world, &seeded).await?;
     }
@@ -89,6 +95,7 @@ async fn sessions_stand_in_the_order_of_their_last_activity() -> anyhow::Result<
         ("begun long ago", "3 h ago"),
         ("begun yesterday", "1 d ago"),
         ("other folder", "projects/parser"),
+        ("top folder", "main · / · 5 d ago"),
     ] {
         let line = screen.lines().nth(row(title)).unwrap_or_default();
         assert!(line.contains(detail), "{detail}: {line}\n{screen}");

@@ -187,8 +187,8 @@ fn session_row(
 }
 
 fn other_folder(folder: &str, current: &Path) -> Option<String> {
-    let folder = Path::new(folder);
-    let names: Vec<_> = folder
+    let path = Path::new(folder);
+    let names: Vec<_> = path
         .components()
         .filter_map(|part| match part {
             Component::Normal(name) => Some(name.to_string_lossy()),
@@ -196,7 +196,13 @@ fn other_folder(folder: &str, current: &Path) -> Option<String> {
         })
         .collect();
     let above = names.len().saturating_sub(2);
-    (folder != current).then(|| names.into_iter().skip(above).collect::<Vec<_>>().join("/"))
+    let last_names = names.into_iter().skip(above).collect::<Vec<_>>().join("/");
+    let shown = if last_names.is_empty() {
+        folder.to_owned()
+    } else {
+        last_names
+    };
+    (path != current).then_some(shown)
 }
 
 fn time_ago(earlier_ms: i64) -> String {
