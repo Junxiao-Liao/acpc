@@ -39,11 +39,12 @@ export function workerAttention(worker: WorkerNode): boolean {
 }
 
 export function workerActive(worker: WorkerNode): boolean {
-  return worker.status === 'running' || worker.status === 'waiting'
+  return ['running', 'queued', 'waiting'].includes(worker.status)
 }
 
 export function latestWorkerActivity(worker: WorkerNode): string {
   if (worker.approvalIds.length > 0) return STRINGS.chat.workers.approvalRequired
+  if (worker.awaitedSlot !== undefined) return worker.awaitedSlot
   if ((worker.status === 'failed' || worker.status === 'cancelled') && worker.summary !== '')
     return firstLine(worker.summary, 120)
   if (worker.currentTool !== undefined) return worker.currentTool
@@ -55,6 +56,7 @@ export function latestWorkerActivity(worker: WorkerNode): string {
 }
 
 export function workerElapsedLabel(worker: WorkerNode, now: number): string {
+  if (worker.status === 'queued') return ''
   const end = worker.endedAtMs ?? now
   const seconds = Math.max(0, Math.floor((end - worker.startedAtMs) / 1000))
   return STRINGS.common.workers.elapsedLabel(seconds)

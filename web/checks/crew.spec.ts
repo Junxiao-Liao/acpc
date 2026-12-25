@@ -314,7 +314,10 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
     event(1, { kind: 'prompt_submitted', text: 'Run worker status fixture.' }),
     subagent(2, 'alpha-worker', 'alpha', 1, { state: 'running' }),
     message(3, 'alpha-worker', root, 'alpha-worker', 'Inspect alpha.'),
-    subagent(4, 'beta-worker', 'beta', 2, { state: 'running' }),
+    subagent(4, 'beta-worker', 'beta', 2, {
+      state: 'queued',
+      limit: { harnessId: 'codex', modelId: null, maxConcurrent: 1 },
+    }),
     subagent(5, 'gamma-worker', 'gamma', 3, { state: 'running' }),
     message(6, 'gamma-worker', root, 'gamma-worker', 'Inspect gamma.'),
   ]
@@ -396,6 +399,11 @@ test('classifies terminal worker stop reasons and keeps failure details visible'
   const crew = page.getByRole('region', { name: 'Worker crew' })
   await expect(crew).toBeVisible()
   await expect(crew.locator('.crew-row').nth(0)).toContainText('Running')
+  const queued = crew.locator('.crew-row').nth(1)
+  await expect(queued).toContainText('Queued')
+  await expect(queued).toContainText('waits for a free slot: codex, 1 at once')
+  await expect(queued.locator('.worker-elapsed')).toHaveText('')
+  await expect(page.locator('.worker-anchor-button').nth(1)).toContainText('Queued')
   events = [...initial, ...followup]
   releaseStream()
   await expect(crew.locator('.crew-row').nth(0)).toContainText('alpha')

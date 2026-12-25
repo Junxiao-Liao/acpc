@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { WorkerNode } from '../../features/conversation/workers'
-import { latestWorkerActivity, workerElapsedLabel } from '../../features/conversation/workers'
+import {
+  latestWorkerActivity,
+  workerActive,
+  workerElapsedLabel,
+} from '../../features/conversation/workers'
 import { STRINGS } from '../../strings'
 import type { Activity } from '../projection/activityProjection'
 import { formatActor } from '../projection/activityProjection'
@@ -8,7 +12,7 @@ import { formatActor } from '../projection/activityProjection'
 function glyph(status: string): string {
   const normalized = status.toLowerCase()
   if (normalized === 'running') return '●'
-  if (normalized === 'waiting' || normalized === 'pending') return '◌'
+  if (['waiting', 'pending', 'queued'].includes(normalized)) return '◌'
   if (normalized === 'done' || normalized === 'completed') return '✓'
   if (normalized === 'cancelled') return '⊘'
   if (normalized === 'failed' || normalized === 'refused') return '×'
@@ -33,6 +37,8 @@ function workerStatusLabel(worker: WorkerNode | undefined, fallback: string): st
       return STRINGS.common.status.failed
     case 'cancelled':
       return STRINGS.common.status.cancelled
+    case 'queued':
+      return STRINGS.common.status.queued
     case 'waiting':
       return STRINGS.common.status.waiting
     case 'running':
@@ -110,8 +116,7 @@ export function TranscriptActivity({
   worker?: WorkerNode
   onOpenWorker?: (workerId: string) => void
 }) {
-  const active =
-    worker !== undefined && (worker.status === 'running' || worker.status === 'waiting')
+  const active = worker !== undefined && workerActive(worker)
   const now = useActiveClock(active)
   if (activity.kind === 'worker') {
     return (

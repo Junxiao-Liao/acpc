@@ -130,7 +130,8 @@ function workerStatus(update: Record<string, unknown>): [string, Activity['tone'
         ? update.stopReason
         : undefined
   if (stateName === 'running') return [STRINGS.common.status.running, 'active']
-  if (stateName === 'waiting' || stateName === 'pending' || stateName === 'queued')
+  if (stateName === 'queued') return [STRINGS.common.status.queued, 'active']
+  if (stateName === 'waiting' || stateName === 'pending')
     return [STRINGS.common.status.waiting, 'active']
   switch (stopReason) {
     case 'cancelled':

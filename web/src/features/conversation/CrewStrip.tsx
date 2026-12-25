@@ -13,7 +13,7 @@ import {
 
 function glyph(status: string): string {
   if (status === 'running') return '●'
-  if (status === 'waiting') return '◌'
+  if (status === 'waiting' || status === 'queued') return '◌'
   if (status === 'done') return '✓'
   if (status === 'failed') return '×'
   return '⊘'

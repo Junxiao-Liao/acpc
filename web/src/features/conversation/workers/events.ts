@@ -3,6 +3,7 @@ import { STRINGS } from '../../../strings'
 import type { SessionEvent } from '../types'
 
 import { firstLine } from './text'
+import { endTurn, startTurn } from './turns'
 import type { WorkerNode } from './types'
 import {
   applyControls,
@@ -11,15 +12,18 @@ import {
   applyText,
   applyTool,
   applyUsage,
+  awaitedSlot,
   emptyWorker,
   metadata,
-  observeEnd,
-  restartObservation,
   statusFrom,
 } from './updates'
 
 function nonEmptyText(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+function firstText(...values: unknown[]): string | undefined {
+  return values.find((value): value is string => typeof value === 'string')
 }
 
 function pairPeer(a: string, b: string, target: string | undefined): string | undefined {
@@ -120,32 +124,22 @@ function isTerminalStatus(status: WorkerNode['status']): boolean {
   return status === 'done' || status === 'failed' || status === 'cancelled'
 }
 
-function applySubagentUpdate(worker: WorkerNode, id: string, update: Record<string, unknown>) {
+function applySubagentUpdate(worker: WorkerNode, update: Record<string, unknown>) {
   const title = nonEmptyText(update.title)
   if (title !== undefined) worker.title = title
   const state = record(update.state)
   const previous = worker.status
-  worker.stopReason =
-    typeof state?.stopReason === 'string'
-      ? state.stopReason
-      : typeof update.stopReason === 'string'
-        ? update.stopReason
-        : undefined
-  const stateName =
-    typeof state?.state === 'string'
-      ? state.state
-      : typeof update.status === 'string'
-        ? update.status
-        : undefined
+  worker.stopReason = firstText(state?.stopReason, update.stopReason)
+  const stateName = firstText(state?.state, update.status)
   worker.status = statusFrom(stateName, worker.stopReason)
-  if ((worker.status === 'running' || worker.status === 'waiting') && isTerminalStatus(previous)) {
-    worker.endedAtMs = undefined
-    worker.startedAtMs = restartObservation(id)
-  }
+  worker.awaitedSlot = worker.status === 'queued' ? awaitedSlot(state) : undefined
+  const neverRan = worker.turn === 0 && previous === 'queued' && worker.status === 'running'
+  if (neverRan || (isTerminalStatus(previous) && !isTerminalStatus(worker.status)))
+    startTurn(worker)
   if (isTerminalStatus(worker.status)) {
     worker.currentTool = undefined
     worker.currentToolId = undefined
-    if (previous !== worker.status) worker.endedAtMs = observeEnd(id)
+    if (previous !== worker.status) endTurn(worker)
   }
   if (worker.summary === '' && worker.task !== '') worker.summary = firstLine(worker.task)
 }
@@ -171,7 +165,7 @@ export function applyWorkerEvent(
   metadata(worker, update)
   switch (update.sessionUpdate) {
     case 'subagent_update':
-      applySubagentUpdate(worker, id, update)
+      applySubagentUpdate(worker, update)
       break
     case 'session_message':
       applySessionMessage(worker, update)

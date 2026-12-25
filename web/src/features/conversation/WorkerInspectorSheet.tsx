@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
 import { useSheetDismiss } from '../useSheetDismiss'
 import type { WorkerNode } from './workers'
-import { workerElapsedLabel, workerUsageLabel } from './workers'
+import { workerActive, workerElapsedLabel, workerUsageLabel } from './workers'
 
 function tierLabel(tier: string): string {
   return STRINGS.chat.workerInspector.tierLabel(tier)
@@ -88,11 +88,12 @@ export function WorkerInspectorSheet({
   }, [])
 
   const [now, setNow] = useState(() => Date.now())
+  const active = workerActive(worker)
   useEffect(() => {
-    if (worker.status !== 'running' && worker.status !== 'waiting') return
+    if (!active) return
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [worker.status])
+  }, [active])
   const parent = workers.find((candidate) => candidate.id === worker.parentId)
   const parentTitle =
     parent?.title ??
@@ -120,7 +121,9 @@ export function WorkerInspectorSheet({
                 ? STRINGS.chat.workerInspector.stopReason(worker.stopReason)
                 : ''}
               {STRINGS.common.separators.middleDot}
-              <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
+              {worker.awaitedSlot ?? (
+                <span className="worker-elapsed">{workerElapsedLabel(worker, now)}</span>
+              )}
             </p>
           </div>
           <button

@@ -1,4 +1,4 @@
-export type WorkerStatus = 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
+export type WorkerStatus = 'running' | 'queued' | 'waiting' | 'done' | 'failed' | 'cancelled'
 export type WorkerMessage = { direction: 'dispatch' | 'report'; text: string }
 export type WorkerActivity = {
   id: string
@@ -23,6 +23,8 @@ export type WorkerNode = {
   title: string
   status: WorkerStatus
   stopReason?: string
+  awaitedSlot?: string
+  turn: number
   task: string
   report: string
   summary: string
