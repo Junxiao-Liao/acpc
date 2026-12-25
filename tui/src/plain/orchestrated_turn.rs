@@ -52,6 +52,7 @@ impl OrchestratedTurn<'_> {
                 async |event| display.record_and_show(event).await,
             ))
             .await;
+            let result = result.and(input.store.finish_updates(input.logical_session_id).await);
             turn_failed = result.is_err();
             finish_turn(input.queue, turn, result).await
         };
@@ -92,7 +93,7 @@ impl TurnDisplay<'_> {
     async fn record_and_show(&mut self, event: OrchestrationUpdate) -> anyhow::Result<()> {
         self.input
             .store
-            .append(
+            .enqueue_update(
                 self.input.logical_session_id,
                 Event::OrchestrationUpdate {
                     session_id: event.session_id.clone(),

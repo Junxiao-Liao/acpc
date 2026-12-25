@@ -288,3 +288,27 @@ async fn every_lead_harness_keeps_its_own_model() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn one_shot_run_fails_when_its_answer_cannot_be_saved() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V1);
+    scenario.prompts = vec![answer_script(vec![text("the answer"), finish()])];
+    world.seed_fake_harness("main", &scenario);
+    db::connect(&world.data_dir)
+        .await?
+        .execute(
+            "CREATE TRIGGER refuse_updates BEFORE INSERT ON session_events \
+             WHEN NEW.kind = 'agent_update' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
+            (),
+        )
+        .await?;
+    let completed = world.prompt("main", "hello").await;
+    assert!(!completed.success(), "{completed:?}");
+    assert!(
+        completed.stderr.contains("the disk is full"),
+        "{}",
+        completed.stderr
+    );
+    Ok(())
+}
