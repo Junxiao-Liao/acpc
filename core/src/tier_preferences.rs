@@ -129,7 +129,7 @@ pub async fn remembered_candidate(
             .get_tier_preferences(tier, harness_id)
             .await
             .ok()
-            .and_then(|values| values.model_id),
+            .and_then(|values| chosen_model(values.model_id.as_deref())),
     };
     let effort = remembered_tier_effort(store, tier, harness_id, model_id.as_deref()).await;
     TierCandidate::new(harness_id)
@@ -144,7 +144,7 @@ pub async fn resolve_candidate(
 ) -> TierModelResolution {
     let (model_id, source) = first_model([
         (
-            chosen_model(candidate.model_id.as_deref()),
+            named_model(candidate.model_id.as_deref()),
             ModelPreferenceSource::TierPreference,
         ),
         (

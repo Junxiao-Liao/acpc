@@ -85,7 +85,7 @@ pub fn seed_answering_workers(world: &AcpcWorld, gate: &Path) -> [PathBuf; 2] {
     seed_offered_workers(world, &simple_join_worker(gate))
 }
 
-fn model(id: &str) -> FakeModelSpec {
+pub fn model(id: &str) -> FakeModelSpec {
     FakeModelSpec {
         id: id.into(),
         name: id.into(),
