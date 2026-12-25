@@ -30,8 +30,7 @@ export const CHAT_STRINGS = {
   },
   workerInspector: {
     ariaLabel: (title: string) => `Worker inspector ${title}`,
-    backToParent: (parentTitle: string | undefined) =>
-      parentTitle === undefined ? 'Back' : `Back to ${parentTitle}`,
+    backTo: (title: string) => `Back to ${title}`,
     task: 'Task',
     liveActivity: 'Live activity',
     report: 'Report',

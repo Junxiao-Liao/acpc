@@ -1,5 +1,8 @@
 import { type RefObject, useEffect, useRef } from 'react'
 
+export const focusIsLost = (): boolean =>
+  document.activeElement === null || document.activeElement === document.body
+
 export function useBackCloses(onClose: () => void, enabled: boolean): void {
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -42,8 +45,7 @@ export function usePanelFocus(
     document.addEventListener('keydown', keydown)
     return () => {
       document.removeEventListener('keydown', keydown)
-      const lost = document.activeElement === null || document.activeElement === document.body
-      if (lost && previous instanceof HTMLElement) previous.focus()
+      if (focusIsLost() && previous instanceof HTMLElement) previous.focus()
     }
   }, [enabled, panel])
 }

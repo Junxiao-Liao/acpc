@@ -18,6 +18,7 @@ export function useConversationPanel(conversationKey: string) {
     [show],
   )
   const openWorker = useCallback((id: string) => show({ kind: 'worker', id }), [show])
+  const openDetails = useCallback(() => show({ kind: 'details' }), [show])
   const toggleDetails = useCallback(
     () =>
       setShown((current) =>
@@ -27,7 +28,7 @@ export function useConversationPanel(conversationKey: string) {
       ),
     [conversationKey],
   )
-  return { content, close, openArtifact, openWorker, toggleDetails }
+  return { content, close, openArtifact, openWorker, openDetails, toggleDetails }
 }
 
 export type ConversationPanelState = ReturnType<typeof useConversationPanel>

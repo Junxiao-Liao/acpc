@@ -1,6 +1,7 @@
+import { toolStatus } from '../../../hosted/projection/activityProjection'
 import { Badge, type BadgeTone } from '../../../interface/feedback/Badge'
 import { joinParts, STRINGS } from '../../../strings'
-import { SidePanel } from '../../frame/SidePanel'
+import { PanelPage } from '../../frame/SidePanel'
 import type { WorkerNode } from '../workers'
 import {
   workerActive,
@@ -35,22 +36,19 @@ const SECTION_TITLE = 'mb-2 font-medium'
 export function WorkerPanel({
   worker,
   workers,
-  rootId,
   onOpenWorker,
+  onOpenDetails,
   onClose,
 }: {
   worker: WorkerNode
   workers: readonly WorkerNode[]
-  rootId?: string
   onOpenWorker: (workerId: string) => void
+  onOpenDetails: () => void
   onClose: () => void
 }) {
   const now = useClock(workerActive(worker))
   const elapsed = workerElapsedLabel(worker, now)
   const parent = workers.find((candidate) => candidate.id === worker.parentId)
-  const parentTitle =
-    parent?.title ??
-    (rootId !== undefined && worker.parentId === rootId ? STRINGS.common.roles.lead : undefined)
   const state = joinParts([
     workerStatusLabel(worker),
     worker.approvalIds.length > 0 && STRINGS.chat.workers.approvalRequired,
@@ -64,18 +62,13 @@ export function WorkerPanel({
     { label: STRINGS.chat.details.folder, value: worker.cwd, code: true },
   ]
   return (
-    <SidePanel
-      label={STRINGS.chat.workerInspector.ariaLabel(worker.title)}
+    <PanelPage
       title={worker.title}
       detail={joinParts([STRINGS.chat.usage.tierLabel(worker.tier), elapsed])}
-      onBack={
-        worker.parentId === ''
-          ? undefined
-          : {
-              label: STRINGS.chat.workerInspector.backToParent(parentTitle),
-              go: () => (parent !== undefined ? onOpenWorker(parent.id) : onClose()),
-            }
-      }
+      onBack={{
+        label: STRINGS.chat.workerInspector.backTo(parent?.title ?? STRINGS.chat.details.title),
+        go: () => (parent === undefined ? onOpenDetails() : onOpenWorker(parent.id)),
+      }}
       onClose={onClose}
     >
       <div className="flex flex-col items-start gap-4 p-4">
@@ -103,7 +96,9 @@ export function WorkerPanel({
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="min-w-0 wrap-anywhere">{activity.title}</span>
                   {activity.status !== undefined && (
-                    <span className="text-meta text-text-tertiary">{activity.status}</span>
+                    <span className="text-meta text-text-tertiary">
+                      {toolStatus(activity.status)[0]}
+                    </span>
                   )}
                 </div>
                 {activity.text !== undefined && activity.text.trim() !== '' && (
@@ -116,6 +111,6 @@ export function WorkerPanel({
           </ol>
         </section>
       )}
-    </SidePanel>
+    </PanelPage>
   )
 }

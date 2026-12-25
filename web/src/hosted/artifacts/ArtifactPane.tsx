@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
-import { SidePanel } from '../../features/frame/SidePanel'
+import { PanelPage } from '../../features/frame/SidePanel'
 import { CopyButton } from '../../interface/actions/CopyButton'
-import { STRINGS } from '../../strings'
 import { artifactDocument } from './artifactDocument'
 import type { Artifact } from './artifacts'
 
@@ -21,8 +20,7 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
     }
   }, [artifact])
   return (
-    <SidePanel
-      label={STRINGS.chat.artifacts.previewTitle}
+    <PanelPage
       title={artifact.label}
       actions={<CopyButton text={artifact.body} />}
       onClose={onClose}
@@ -40,6 +38,6 @@ export function ArtifactPane({ artifact, onClose }: { artifact: Artifact; onClos
           className="size-full bg-white"
         />
       )}
-    </SidePanel>
+    </PanelPage>
   )
 }

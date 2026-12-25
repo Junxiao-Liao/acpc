@@ -95,7 +95,7 @@ export function activityKey(update: Record<string, unknown>, scope: unknown): st
   return id === null ? null : JSON.stringify([worker, identifier(scope), id])
 }
 
-function toolStatus(value: unknown): [string, Activity['tone']] {
+export function toolStatus(value: unknown): [string, Activity['tone']] {
   switch (value) {
     case null:
     case 'pending':

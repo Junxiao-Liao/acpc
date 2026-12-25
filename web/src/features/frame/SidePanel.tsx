@@ -8,19 +8,23 @@ import { useFrame } from './frameContext'
 import { PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
 import { rememberedPanelWidth, rememberPanelWidth } from './rememberedLayout'
 import { NO_ROOM_FOR_PANEL, useMediaQuery } from './useMediaQuery'
-import { useBackCloses, usePanelFocus } from './usePanelDismiss'
+import { focusIsLost, useBackCloses, usePanelFocus } from './usePanelDismiss'
 
-type SidePanelProps = {
-  label: string
+export function PanelPage({
+  title,
+  detail,
+  actions,
+  onBack,
+  onClose,
+  children,
+}: {
   title: string
   detail?: ReactNode
   actions?: ReactNode
   onBack?: { label: string; go: () => void }
   onClose: () => void
   children: ReactNode
-}
-
-function PanelContent({ title, detail, actions, onBack, onClose, children }: SidePanelProps) {
+}) {
   return (
     <>
       <header className="flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5 pr-2 pl-4">
@@ -41,8 +45,15 @@ function PanelContent({ title, detail, actions, onBack, onClose, children }: Sid
   )
 }
 
-export function SidePanel(props: SidePanelProps) {
-  const { label, onClose } = props
+export function SidePanel({
+  label,
+  onClose,
+  children,
+}: {
+  label: string
+  onClose: () => void
+  children: ReactNode
+}) {
   const overlay = useMediaQuery(NO_ROOM_FOR_PANEL)
   const { phone, setPanelOpen } = useFrame()
   const panel = useRef<HTMLElement>(null)
@@ -52,6 +63,9 @@ export function SidePanel(props: SidePanelProps) {
   useBackCloses(onClose, phone)
   usePanelFocus(panel, onClose, !overlay)
   useEffect(() => {
+    if (label !== '' && focusIsLost()) panel.current?.focus()
+  }, [label])
+  useEffect(() => {
     setPanelOpen(true)
     return () => setPanelOpen(false)
   }, [setPanelOpen])
@@ -59,7 +73,7 @@ export function SidePanel(props: SidePanelProps) {
   if (overlay)
     return (
       <Drawer open onClose={onClose} side="right" label={label}>
-        <PanelContent {...props} />
+        {children}
       </Drawer>
     )
   return (
@@ -71,7 +85,7 @@ export function SidePanel(props: SidePanelProps) {
       className="relative flex max-w-[50%] shrink-0 flex-col bg-canvas outline-none"
     >
       <PanelResizer width={width} onChange={setWidth} onEnd={rememberPanelWidth} />
-      <PanelContent {...props} />
+      {children}
     </aside>
   )
 }
