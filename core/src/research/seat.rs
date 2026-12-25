@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use acpc_protocol::orchestration::{ResearchOperation, Tier};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
@@ -105,10 +107,15 @@ impl ResearchHandle {
     }
 
     pub(crate) fn seconds_left_for_new_work(&self) -> u64 {
-        self.limits
-            .new_work
-            .saturating_sub(self.clock.worked())
-            .as_secs()
+        self.left_for_new_work().as_secs()
+    }
+
+    pub(crate) fn new_work_over(&self) -> impl Future<Output = ()> + use<> {
+        self.clock.time_used_up(self.left_for_new_work())
+    }
+
+    fn left_for_new_work(&self) -> Duration {
+        self.limits.new_work.saturating_sub(self.clock.worked())
     }
 
     async fn send(&self, message: ResearchMessage) {

@@ -226,3 +226,47 @@ async fn a_limit_of_one_agent_does_not_block_a_run() -> anyhow::Result<()> {
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_worker_that_had_to_wait_stops_with_the_others() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut agent = harness(&world, "lead");
+    let tasks = ["first question", "second question", "last question"].map(str::to_owned);
+    research_lead(
+        &mut agent,
+        vec![
+            script(vec![
+                page_opened("open", PAGE, FACT),
+                save(PAGE, FACT),
+                call("delegate", batch(&tasks), "delegate"),
+                finish(),
+            ]),
+            script(vec![finish()]),
+            script(vec![publish("It is 330 metres tall [p1]."), finish()]),
+        ],
+    );
+    let [first, second, last] = &tasks;
+    for task in [first, second] {
+        let steps = vec![Step::Delay { ms: 5_000 }, text("no answer"), finish()];
+        researcher(&mut agent, task, vec![script(steps)]);
+    }
+    let hangs = script(vec![Step::WaitCancel, finish()]);
+    researcher(&mut agent, last, vec![hangs]);
+    world.seed_fake_harness_as("lead", &agent, true);
+    save_limits(&world, vec![limit("lead", None, 2)]).await?;
+
+    let completed = research_with_times(
+        &world,
+        &["--allow-web"],
+        &[
+            ("ACPC_RESEARCH_NEW_WORK_SECS", "7"),
+            ("ACPC_RESEARCH_END_SECS", "10"),
+        ],
+    )
+    .await;
+
+    assert!(completed.success(), "{}", completed.stderr);
+    let events = events(&world, &completed).await;
+    assert_eq!(parts(&events, "end")[0]["reason"], "completed");
+    Ok(())
+}

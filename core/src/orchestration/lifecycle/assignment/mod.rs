@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
 use acpc_protocol::orchestration::{
     AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome,
@@ -15,7 +17,6 @@ use crate::local_events::subagent_assignments::{
 };
 use crate::orchestration::answer::{collect_answer, redact_text};
 use crate::orchestration::child::ChildSession;
-use crate::orchestration::concurrency::WorkClock;
 use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
 };
@@ -42,27 +43,38 @@ pub(crate) struct AssignmentSpec {
     pub timeout_secs: u64,
 }
 
-pub(crate) fn start_timeout_watch(
-    timeout_secs: u64,
-    clock: &WorkClock,
-    assignment_token: tokio_util::sync::CancellationToken,
-    parent_token: tokio_util::sync::CancellationToken,
-) -> (Arc<AtomicBool>, tokio::task::JoinHandle<()>) {
-    let hit = Arc::new(AtomicBool::new(false));
-    let timeout_hit = Arc::clone(&hit);
-    let timeout_token = assignment_token.clone();
-    let time_used_up = clock.time_used_up(Duration::from_secs(timeout_secs));
-    let task = tokio::spawn(async move {
-        tokio::select! {
-            _ = time_used_up => {
-                timeout_hit.store(true, Ordering::SeqCst);
-                timeout_token.cancel();
-            }
-            _ = assignment_token.cancelled() => {}
-            _ = parent_token.cancelled() => {}
+struct TimeLimits {
+    hit: Arc<AtomicBool>,
+    assignment_token: CancellationToken,
+    parent_token: CancellationToken,
+    watches: JoinSet<()>,
+}
+
+impl TimeLimits {
+    fn new(assignment_token: CancellationToken, parent_token: CancellationToken) -> Self {
+        Self {
+            hit: Arc::new(AtomicBool::new(false)),
+            assignment_token,
+            parent_token,
+            watches: JoinSet::new(),
         }
-    });
-    (hit, task)
+    }
+
+    fn end_assignment_after(&mut self, time_used_up: impl Future<Output = ()> + Send + 'static) {
+        let hit = Arc::clone(&self.hit);
+        let assignment_token = self.assignment_token.clone();
+        let parent_token = self.parent_token.clone();
+        self.watches.spawn(async move {
+            tokio::select! {
+                _ = time_used_up => {
+                    hit.store(true, Ordering::SeqCst);
+                    assignment_token.cancel();
+                }
+                _ = assignment_token.cancelled() => {}
+                _ = parent_token.cancelled() => {}
+            }
+        });
+    }
 }
 
 pub(crate) struct OpenedAssignment {
