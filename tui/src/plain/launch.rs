@@ -45,11 +45,7 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
             &settings,
             &registry,
         )?,
-        model_id: lead_model(
-            launch.model.as_deref(),
-            launch.harness.as_deref(),
-            &settings,
-        ),
+        model_id: launch.model.as_deref(),
         resume: launch.resume_id,
         forms: launch.prompt.is_none(),
         orchestration: orchestration.as_ref(),
@@ -111,18 +107,4 @@ fn lead_harness<'a>(
         .or_else(|| settings.effective_lead(registry))
         .map(Some)
         .ok_or_else(|| anyhow!(t!(cli::NO_HARNESSES_CONFIGURED).to_string()))
-}
-
-fn lead_model<'a>(
-    model_override: Option<&'a str>,
-    harness_override: Option<&str>,
-    settings: &'a LocalSettings,
-) -> Option<&'a str> {
-    model_override.or_else(|| {
-        if harness_override.is_none() || harness_override == settings.lead_harness.as_deref() {
-            settings.lead_model.as_deref()
-        } else {
-            None
-        }
-    })
 }
