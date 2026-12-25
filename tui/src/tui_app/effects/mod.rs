@@ -9,6 +9,7 @@ pub(crate) mod conversation_actions;
 pub(crate) mod frame_scheduler;
 mod fusion_actions;
 mod harness_actions;
+mod pending_op;
 pub(crate) mod preference_actions;
 pub(crate) mod session_bg_results;
 pub(crate) mod session_ops;
