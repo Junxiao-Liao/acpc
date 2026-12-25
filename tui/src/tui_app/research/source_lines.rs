@@ -14,7 +14,8 @@ use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_color, focus_modifier, ok_color, row_focus_bg,
-    text_faint_color, text_muted_color, text_muted_style, text_strong_style, warn_color,
+    text_faint_color, text_muted_color, text_muted_style, text_strong_color, text_strong_style,
+    warn_color,
 };
 
 pub(super) fn source_lines(
@@ -33,12 +34,8 @@ pub(super) fn source_lines(
         .iter()
         .enumerate()
         .flat_map(|(index, source)| {
-            let (gutter, focus) = if index == selected {
-                let focus = Style::default().bg(row_focus_bg());
-                (FOCUS_GUTTER, focus.add_modifier(focus_modifier()))
-            } else {
-                (EMPTY_GUTTER, Style::default())
-            };
+            let focused = index == selected;
+            let gutter = if focused { FOCUS_GUTTER } else { EMPTY_GUTTER };
             let number = source
                 .number
                 .map_or_else(String::new, |number| number.to_string());
@@ -54,13 +51,22 @@ pub(super) fn source_lines(
                 Vec::new()
             };
             head.into_iter()
-                .map(move |line| line.style(focus))
+                .map(move |line| if focused { focused_line(line) } else { line })
                 .chain(body)
                 .chain([Line::default()])
                 .map(move |line| (Some(index), line))
                 .collect::<Vec<_>>()
         })
         .collect()
+}
+
+fn focused_line(line: Line<'static>) -> Line<'static> {
+    let focus = Style::default().bg(row_focus_bg());
+    if focus_modifier().is_empty() {
+        return line.style(focus);
+    }
+    let inverted = focus.fg(text_strong_color()).add_modifier(focus_modifier());
+    Line::styled(line.to_string(), inverted)
 }
 
 fn head_lines(
