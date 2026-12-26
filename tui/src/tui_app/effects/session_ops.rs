@@ -335,6 +335,19 @@ pub(crate) async fn resume_existing_raw(
     .await
 }
 
+async fn return_waiting_prompts(store: &LocalEventStore, id: Uuid, state: &mut TuiState) {
+    match store.take_waiting_prompts(id).await {
+        Ok(unsent) if !unsent.is_empty() => {
+            state
+                .composer
+                .editor
+                .insert_before_draft(&unsent.join("\n\n"));
+        }
+        Ok(_) => {}
+        Err(error) => state.show_lasting_error(&t!(app::HISTORY_LOAD_FAILED, error = error)),
+    }
+}
+
 pub(crate) async fn finalize_active(
     started: StartedOutcome,
     store: &LocalEventStore,
@@ -356,6 +369,7 @@ pub(crate) async fn finalize_active(
             state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned();
         }
     }
+    return_waiting_prompts(store, logical_session_id, state).await;
     state.session.session_connected = true;
     state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);
     let live = LiveSession::start_local_with_policy(

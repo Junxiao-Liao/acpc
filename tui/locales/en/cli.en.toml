@@ -88,6 +88,7 @@ Examples:
 "cli.error_line" = "Error: %{error}"
 "cli.no_harnesses_configured" = "no harness yet; `acpc` or `acpc harness add <NAME> <PROGRAM>` adds one"
 "cli.automated_workers_terms_warning" = "Check that the providers of your workers allow automated use."
+"cli.not_sent" = "Not sent: %{text}"
 "cli.session_label" = "Session: %{id}"
 "cli.invalid_allow_exec_rule" = "'%{spec}' is not a program for --allow-exec; write git or git:status,diff"
 "cli.automated_workers_require_flag" = "workers need --allow-automated-workers"

@@ -19,6 +19,7 @@ pub const RESEARCH_SCOPE: &str = "research:";
 
 pub(crate) use added_text::AddedText;
 pub(crate) use checker::ResearchLead;
+pub(crate) use command::research_command_line;
 pub use command::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 pub use conversation::{REPORT_MESSAGE_PREFIX, prompt_with_reports};
 pub(crate) use earlier_run::continued_question;

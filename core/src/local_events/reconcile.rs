@@ -15,7 +15,7 @@ use crate::local_events::subagent_assignments::{
 };
 use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
-const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_queued','prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','queued_prompt_discarded','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
+const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
 
 #[derive(Default)]
 struct OrderedIds {
@@ -44,7 +44,6 @@ impl OrderedIds {
 
 #[derive(Default)]
 struct PendingReconciliation {
-    queued_prompts: OrderedIds,
     submitted_prompts: OrderedIds,
     anonymous_submitted: bool,
     permissions: OrderedIds,
@@ -55,36 +54,19 @@ struct PendingReconciliation {
 impl PendingReconciliation {
     fn apply(&mut self, event: Event) {
         match event {
-            Event::PromptQueued { turn_id, .. } => self.queued_prompts.insert(turn_id),
-            Event::PromptSubmitted {
-                turn_id,
-                source_turn_id,
-                ..
-            } => {
-                if let Some(source_turn_id) = source_turn_id {
-                    self.queued_prompts.remove(source_turn_id);
-                }
-                if let Some(turn_id) = turn_id {
-                    self.queued_prompts.remove(turn_id);
-                    self.submitted_prompts.insert(turn_id);
-                } else {
-                    self.anonymous_submitted = true;
-                }
-            }
-            Event::PromptCancelled { turn_id } => {
-                self.queued_prompts.remove(turn_id);
-                self.submitted_prompts.remove(turn_id);
-            }
+            Event::PromptSubmitted { turn_id, .. } => match turn_id {
+                Some(turn_id) => self.submitted_prompts.insert(turn_id),
+                None => self.anonymous_submitted = true,
+            },
+            Event::PromptCancelled { turn_id } => self.submitted_prompts.remove(turn_id),
             Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => {
                 if let Some(turn_id) = turn_id {
                     self.submitted_prompts.remove(turn_id);
                 } else {
-                    self.queued_prompts.clear();
                     self.submitted_prompts.clear();
                     self.anonymous_submitted = false;
                 }
             }
-            Event::QueuedPromptDiscarded { turn_id } => self.queued_prompts.remove(turn_id),
             Event::PermissionRequested { card } => self.permissions.insert(card.decision_id),
             Event::PermissionResolved { decision_id, .. }
             | Event::PermissionWithdrawn { decision_id } => self.permissions.remove(decision_id),
@@ -118,9 +100,6 @@ impl PendingReconciliation {
                 turn_id: None,
                 reason: Some("interrupted_by_crash".to_owned()),
             });
-        }
-        for turn_id in self.queued_prompts.ids {
-            events.push(Event::QueuedPromptDiscarded { turn_id });
         }
         for decision_id in self.permissions.ids {
             events.push(Event::PermissionWithdrawn { decision_id });
@@ -241,16 +220,20 @@ impl LocalEventStore {
                 reconcile_session(db, logical_session_id, progress_snapshots)
             })
             .await?;
-        if !committed.is_empty() {
-            let _ = self
-                .write_shared
-                .broadcast_sender(logical_session_id)
-                .send(Arc::clone(&committed));
-        }
+        self.announce(logical_session_id, &committed);
         if committed.iter().any(ends_a_turn) {
             self.schedule_checkpoint(logical_session_id);
         }
         Ok(())
+    }
+
+    pub(super) fn announce(&self, logical_session_id: Uuid, committed: &Arc<[SessionEvent]>) {
+        if !committed.is_empty() {
+            let _ = self
+                .write_shared
+                .broadcast_sender(logical_session_id)
+                .send(Arc::clone(committed));
+        }
     }
 }
 

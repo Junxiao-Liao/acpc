@@ -56,6 +56,9 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     let logical_session_id = launched.logical_session_id;
     write_stderr_line(t!(cli::SESSION_LABEL, id = logical_session_id));
     write_opening_notices(&session);
+    for text in store.take_waiting_prompts(logical_session_id).await? {
+        write_stderr_line(t!(cli::NOT_SENT, text = text));
+    }
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,

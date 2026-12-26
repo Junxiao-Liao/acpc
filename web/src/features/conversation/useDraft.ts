@@ -16,6 +16,7 @@ function draftsOfThisTab(): [string, string][] {
 }
 
 const drafts = new Map<string, string>(draftsOfThisTab())
+const shownDrafts = new Set<() => void>()
 
 function storeDrafts(): void {
   const lasting = [...drafts].filter(([key]) => key.split('\n')[1] !== TEMPORARY)
@@ -32,7 +33,12 @@ export function draftKey(identity: string, kind: string, id: string): string {
 export function useDraft(key: string): [string, (value: string) => void] {
   const [draft, setDraftState] = useState(() => drafts.get(key) ?? '')
   useEffect(() => {
-    setDraftState(drafts.get(key) ?? '')
+    const show = () => setDraftState(drafts.get(key) ?? '')
+    show()
+    shownDrafts.add(show)
+    return () => {
+      shownDrafts.delete(show)
+    }
   }, [key])
   const setDraft = (value: string) => {
     writeDraft(key, value)
@@ -53,6 +59,18 @@ export function writeDraft(key: string, value: string): void {
   if (value === '') drafts.delete(key)
   else drafts.set(key, value)
   storeDrafts()
+}
+
+export function returnToDraft(key: string, unsent: readonly string[]): void {
+  if (unsent.length === 0) return
+  writeDraft(key, [...unsent, getDraft(key)].filter((part) => part !== '').join('\n\n'))
+  for (const show of shownDrafts) show()
+}
+
+export function draftWithoutSent(key: string, sent: string): string {
+  const draft = getDraft(key)
+  if (draft === sent) return ''
+  return draft.endsWith(`\n\n${sent}`) ? draft.slice(0, -sent.length - 2) : draft
 }
 
 export function moveDraft(from: string, to: string): void {

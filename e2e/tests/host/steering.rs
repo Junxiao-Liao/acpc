@@ -1,9 +1,10 @@
 use std::time::{Duration, Instant};
 
 use acpc_e2e::acpc_world::AcpcWorld;
-use acpc_e2e::fake_acp_spec::{PromptScript, Scenario, Step, finish, text};
+use acpc_e2e::fake_acp_spec::{AttachScript, PromptScript, Scenario, Step, finish, text};
 use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_e2e::interactive::wait_for_file;
+use acpc_e2e::process_control::kill_process;
 use anyhow::Context;
 use serde_json::{Value, json};
 use tokio::time::{sleep, timeout};
@@ -213,5 +214,46 @@ async fn a_waiting_message_can_be_taken_back_before_it_is_sent() -> anyhow::Resu
         outcome.stderr
     );
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn messages_that_waited_when_the_host_was_killed_come_back_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = slowly_cancelled_scenario(&world);
+    scenario.capabilities.load = true;
+    scenario.attach = Some(AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    });
+    world.seed_fake_harness("slow", &scenario);
+    let (host, client, _) = launch_host(&world, true).await?;
+    let created = client
+        .create_session(json!({"harness":"slow","workspace":"."}))
+        .await?;
+    let session = created.body["id"].as_str().context("session ID")?;
+    submit(&client, session, "start").await?;
+    wait_for_file(&world.path("first-turn-active"), 10).await?;
+    submit(&client, session, "then this").await?;
+    submit(&client, session, "and that").await?;
+    assert!(kill_process(host.pid()));
+    host.wait_exit(10).await?;
+
+    let (host, client, _) = launch_host(&world, true).await?;
+    let resume = format!("/api/sessions/{session}/resume");
+    let resumed = client.post_json(&resume, json!({})).await?;
+    assert_eq!(resumed.status, 201, "{resumed:?}");
+    let unsent = &resumed.body["unsent_messages"];
+    assert_eq!(unsent, &json!(["then this", "and that"]));
+    let events = client.events(session, Some(0)).await?;
+    let events = events.body.as_array().context("event list")?;
+    let count = |kind: &str| events.iter().filter(|event| event["kind"] == kind).count();
+    assert_eq!(count("queued_prompt_discarded"), 2, "{events:?}");
+    assert_eq!(count("prompt_submitted"), 1, "{events:?}");
+    let release = format!("/api/sessions/{session}/release");
+    assert_eq!(client.post_json(&release, json!({})).await?.status, 204);
+    let again = client.post_json(&resume, json!({})).await?;
+    assert_eq!(again.body, json!({"id":session}));
+    assert!(host.wait_exit(10).await?.success());
     Ok(())
 }

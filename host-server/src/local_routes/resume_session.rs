@@ -8,7 +8,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use rust_i18n::t;
-use serde_json::{Value, json};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::extract::path_value;
@@ -21,10 +21,17 @@ use crate::strings::{
 };
 use crate::{DetailedError, HostState};
 
+#[derive(Serialize)]
+pub(crate) struct OpenedSession {
+    id: Uuid,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unsent_messages: Vec<String>,
+}
+
 pub(crate) async fn resume_session(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
-) -> Result<(StatusCode, Json<Value>), DetailedError> {
+) -> Result<(StatusCode, Json<OpenedSession>), DetailedError> {
     let id = path_value(id)?;
     Box::pin(commit(Box::pin(resume_session_inner(state, id)))).await
 }
@@ -32,7 +39,7 @@ pub(crate) async fn resume_session(
 async fn resume_session_inner(
     state: HostState,
     id: Uuid,
-) -> Result<(StatusCode, Json<Value>), DetailedError> {
+) -> Result<(StatusCode, Json<OpenedSession>), DetailedError> {
     let _operation = state.local_session_operation().await?;
     {
         let sessions = state.sessions.lock().await;
@@ -111,7 +118,14 @@ async fn resume_session_inner(
         live.stop().await;
         return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
-    Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+    let unsent_messages = state.store.take_waiting_prompts(id).await.map_err(|_| {
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
+    })?;
+    let opened = OpenedSession {
+        id,
+        unsent_messages,
+    };
+    Ok((StatusCode::CREATED, Json(opened)))
 }
 
 async fn folder_to_continue_in(workspace_root: &FilePath, saved: &str) -> Option<PathBuf> {

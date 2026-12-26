@@ -14,6 +14,7 @@ mod retention;
 mod schema;
 mod session_lease;
 pub(crate) mod subagent_assignments;
+mod waiting_prompts;
 
 pub use binding::StoredBinding;
 pub use config_store::{StaleTierSetup, TierPreferenceValues};

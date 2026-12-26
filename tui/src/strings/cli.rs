@@ -78,6 +78,7 @@ pub(crate) const HELP_STORAGE_MAX_DB_MIB: &str = "cli.help_storage_max_db_mib";
 
 pub(crate) const NO_HARNESSES_CONFIGURED: &str = "cli.no_harnesses_configured";
 pub(crate) const AUTOMATED_WORKERS_TERMS_WARNING: &str = "cli.automated_workers_terms_warning";
+pub(crate) const NOT_SENT: &str = "cli.not_sent";
 pub(crate) const SESSION_LABEL: &str = "cli.session_label";
 pub(crate) const INVALID_ALLOW_EXEC_RULE: &str = "cli.invalid_allow_exec_rule";
 pub(crate) const AUTOMATED_WORKERS_REQUIRE_FLAG: &str = "cli.automated_workers_require_flag";

@@ -232,3 +232,31 @@ async fn a_conversation_of_a_missing_folder_continues_in_the_open_one() -> anyho
     assert_screen(&pty, "answer-0");
     close(pty).await
 }
+
+#[tokio::test]
+async fn messages_that_waited_when_acpc_ended_are_typed_in_again() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &resume_scenario(&world));
+    let workspace = canonical_workspace(&world);
+    let queued =
+        |text: &str| json!({"kind": "prompt_queued", "turn_id": Uuid::new_v4(), "text": text});
+    let mut research = queued("why it fails");
+    research["research"] = json!({"depth": "deep"});
+    let events = vec![
+        json!({"kind": "session_created"}),
+        json!({"kind": "harness_bound", "harness_id": "main", "native_session_id": "sess-single", "cwd": workspace}),
+        json!({"kind": "prompt_submitted", "text": "the interrupted question", "turn_id": Uuid::new_v4()}),
+        queued("then clean up"),
+        research,
+    ];
+    let id = Uuid::new_v4().to_string();
+    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    resume_first(&pty, "the interrupted question").await?;
+    wait_screen(&pty, "/deep-research --deep why it fails", 10).await?;
+    assert_screen(&pty, "then clean up");
+    pty.write(CTRL_C)?;
+    wait_screen_clear(&pty, &["then clean up"], 5).await?;
+    close(pty).await
+}

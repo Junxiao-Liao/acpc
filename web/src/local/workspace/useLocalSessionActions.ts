@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 
+import { draftKey, returnToDraft } from '../../features/conversation/useDraft'
 import { STRINGS } from '../../strings'
 import type { LocalApi } from '../api'
 import { errorMessage, requireSuccess } from '../api'
@@ -22,7 +23,8 @@ export function useLocalSessionActions({
       if (api === undefined || busy) return false
       setBusy(true)
       try {
-        requireSuccess(await api.resume(id))
+        const { data } = requireSuccess(await api.resume(id))
+        returnToDraft(draftKey('local', 'session', id), data?.unsent_messages ?? [])
         markActive(id, true)
         return true
       } catch (error) {
