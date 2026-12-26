@@ -63,12 +63,28 @@ const REQUESTS = [
     content: [
       {
         type: 'command',
-        command: { text: 'cat <<EOF > notes.txt\nfirst line', omitted_characters: 12345 },
+        command: {
+          text: 'cat <<EOF > notes.txt\nfirst line',
+          omitted_characters: 12345,
+          end: 'last line\nEOF',
+        },
+      },
+      {
+        type: 'change',
+        path: 'notes.txt',
+        diff: { text: '+one', omitted_characters: 2345, end: '-nine\n+ten' },
       },
       { type: 'more', items: 3 },
     ],
     heading: 'Run a command?',
-    shown: ['12,345 more characters not shown', '3 more not shown', 'Always allow in this session'],
+    shown: [
+      '12,345 more characters not shown',
+      'last line',
+      '2,345 more characters not shown',
+      'ten',
+      '3 more not shown',
+      'Always allow in this session',
+    ],
   },
   {
     what: 'a change shows every line, also one that looks like a file header',

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use acpc_protocol::elicitation::FormOutcome;
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::{Event, NextTurnSettings, SessionEvent};
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use serde_json::{Value, json};
@@ -15,7 +15,9 @@ use crate::local_events::subagent_assignments::{
 };
 use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
-const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_queued','prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','queued_prompt_discarded','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
+const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
+
+const WAITING_CHANGES_SQL: &str = "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'agent_update' AND payload LIKE '%\"sessionUpdate\":\"next_turn_update\"%' ORDER BY seq DESC LIMIT 1";
 
 #[derive(Default)]
 struct OrderedIds {
@@ -44,7 +46,6 @@ impl OrderedIds {
 
 #[derive(Default)]
 struct PendingReconciliation {
-    queued_prompts: OrderedIds,
     submitted_prompts: OrderedIds,
     anonymous_submitted: bool,
     permissions: OrderedIds,
@@ -55,36 +56,19 @@ struct PendingReconciliation {
 impl PendingReconciliation {
     fn apply(&mut self, event: Event) {
         match event {
-            Event::PromptQueued { turn_id, .. } => self.queued_prompts.insert(turn_id),
-            Event::PromptSubmitted {
-                turn_id,
-                source_turn_id,
-                ..
-            } => {
-                if let Some(source_turn_id) = source_turn_id {
-                    self.queued_prompts.remove(source_turn_id);
-                }
-                if let Some(turn_id) = turn_id {
-                    self.queued_prompts.remove(turn_id);
-                    self.submitted_prompts.insert(turn_id);
-                } else {
-                    self.anonymous_submitted = true;
-                }
-            }
-            Event::PromptCancelled { turn_id } => {
-                self.queued_prompts.remove(turn_id);
-                self.submitted_prompts.remove(turn_id);
-            }
+            Event::PromptSubmitted { turn_id, .. } => match turn_id {
+                Some(turn_id) => self.submitted_prompts.insert(turn_id),
+                None => self.anonymous_submitted = true,
+            },
+            Event::PromptCancelled { turn_id } => self.submitted_prompts.remove(turn_id),
             Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => {
                 if let Some(turn_id) = turn_id {
                     self.submitted_prompts.remove(turn_id);
                 } else {
-                    self.queued_prompts.clear();
                     self.submitted_prompts.clear();
                     self.anonymous_submitted = false;
                 }
             }
-            Event::QueuedPromptDiscarded { turn_id } => self.queued_prompts.remove(turn_id),
             Event::PermissionRequested { card } => self.permissions.insert(card.decision_id),
             Event::PermissionResolved { decision_id, .. }
             | Event::PermissionWithdrawn { decision_id } => self.permissions.remove(decision_id),
@@ -118,9 +102,6 @@ impl PendingReconciliation {
                 turn_id: None,
                 reason: Some("interrupted_by_crash".to_owned()),
             });
-        }
-        for turn_id in self.queued_prompts.ids {
-            events.push(Event::QueuedPromptDiscarded { turn_id });
         }
         for decision_id in self.permissions.ids {
             events.push(Event::PermissionWithdrawn { decision_id });
@@ -222,6 +203,7 @@ fn subagent_key(scope: &str, update: &Value) -> Option<((String, String), bool)>
 
 impl LocalEventStore {
     pub(super) async fn reconcile_claimed(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        self.write_status.forget_failure(logical_session_id);
         let key = logical_session_id.to_string();
         let running = self.running_subagent_assignments(&key).await?;
         let mut progress_snapshots = HashMap::new();
@@ -241,17 +223,42 @@ impl LocalEventStore {
                 reconcile_session(db, logical_session_id, progress_snapshots)
             })
             .await?;
-        if !committed.is_empty() {
-            let _ = self
-                .write_shared
-                .broadcast_sender(logical_session_id)
-                .send(Arc::clone(&committed));
-        }
+        self.announce(logical_session_id, &committed);
         if committed.iter().any(ends_a_turn) {
             self.schedule_checkpoint(logical_session_id);
         }
         Ok(())
     }
+
+    pub(super) fn announce(&self, logical_session_id: Uuid, committed: &Arc<[SessionEvent]>) {
+        if !committed.is_empty() {
+            let _ = self
+                .write_status
+                .broadcast_sender(logical_session_id)
+                .send(Arc::clone(committed));
+        }
+    }
+}
+
+async fn changes_were_waiting(
+    transaction: &mut toasty::Transaction<'_>,
+    key: &str,
+) -> anyhow::Result<bool> {
+    let rows = toasty::sql::query(WAITING_CHANGES_SQL)
+        .bind(key)
+        .exec(transaction)
+        .await?;
+    let latest = rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|row| row.fields.first())
+        .and_then(crate::db::value_as_string)
+        .and_then(|payload| serde_json::from_str::<Event>(&payload).ok());
+    Ok(match latest {
+        Some(Event::AgentUpdate { update }) => NextTurnSettings::from_update(&update)
+            .is_some_and(|settings| settings != NextTurnSettings::default()),
+        _ => false,
+    })
 }
 
 async fn reconcile_session(
@@ -293,7 +300,12 @@ async fn reconcile_session(
     })
     .await?;
     let research = settle_research_assignments_tx(&mut transaction, &key).await?;
-    let events = pending.events(&orphaned, &research);
+    let turn_was_running = !pending.submitted_prompts.ids.is_empty();
+    let mut events = pending.events(&orphaned, &research);
+    if turn_was_running && changes_were_waiting(&mut transaction, &key).await? {
+        let update = NextTurnSettings::default().to_update();
+        events.push(Event::AgentUpdate { update });
+    }
     if events.is_empty() {
         transaction.commit().await?;
         return Ok(Arc::default());

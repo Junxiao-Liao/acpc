@@ -1,5 +1,6 @@
 import { ApprovalModeMenu } from '../../features/models/ApprovalModeMenu'
 import { ModelMenu } from '../../features/models/ModelMenu'
+import { agentOfNextTurn } from '../controls/nextTurn'
 import type { HostedConversation } from './useHostedConversationView'
 
 function currentEffort(hosted: HostedConversation): string | undefined {
@@ -21,6 +22,9 @@ export function SessionControlMenus({
 }) {
   const { view } = hosted
   if (!hosted.canControlSession || view.closed) return null
+  const { id: model, name: givenName } = hosted.currentModel ?? {}
+  const current = { harness, model, givenName }
+  const { nextTurn } = hosted.liveControls
   return (
     <>
       {hosted.supportsMode && hosted.controlModeOptions.length > 0 && (
@@ -37,11 +41,8 @@ export function SessionControlMenus({
       )}
       <ModelMenu
         source={{ kind: 'search', harness: harness ?? '', search: view.searchModels }}
-        current={{
-          harness,
-          model: hosted.currentModel?.id,
-          givenName: hosted.currentModel?.name,
-        }}
+        current={current}
+        next={agentOfNextTurn(current, nextTurn, hosted.effectiveControls?.models)}
         effort={{
           current: currentEffort(hosted),
           options: hosted.controlEffortOptions,

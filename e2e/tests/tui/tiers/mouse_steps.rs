@@ -48,10 +48,10 @@ async fn the_mouse_changes_the_same_tier_values_as_the_arrow_keys() -> anyhow::R
     click_text(&pty, "Optional")?;
     wait_screen(&pty, "‹Optional›", 4).await?;
 
-    click_text(&pty, "600s")?;
-    wait_screen(&pty, "‹900s›", 4).await?;
-    click_in_focused_row(&pty, "Task timeout", "‹", "‹600s›").await?;
-    click_in_focused_row(&pty, "Task timeout", "›", "‹900s›").await?;
+    click_text(&pty, "no limit")?;
+    wait_screen(&pty, "‹60s›", 4).await?;
+    click_in_focused_row(&pty, "Task timeout", "‹", "‹no limit›").await?;
+    click_in_focused_row(&pty, "Task timeout", "›", "‹60s›").await?;
 
     click_text(&pty, "Add candidate")?;
     wait_screen(&pty, "Remove candidate", 4).await?;

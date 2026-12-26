@@ -8,7 +8,7 @@ use acpc_core::local_events::lineage::{
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
-    AppliedLeadChoices, Harness, NewSession, SavedLeadChoices, SavedSession, Session, SessionLease,
+    Harness, NewSession, ReopenedSession, SavedLeadChoices, SavedSession, Session, SessionLease,
     reopen_saved_session,
 };
 use acpc_protocol::events::Event;
@@ -22,6 +22,7 @@ pub(crate) struct LaunchInput<'a> {
     pub registry: &'a Registry,
     pub store: &'a LocalEventStore,
     pub cwd: Option<&'a Path>,
+    pub folder_if_missing: Option<&'a Path>,
     pub harness_id: Option<&'a str>,
     pub model_id: Option<&'a str>,
     pub resume: Option<Uuid>,
@@ -54,11 +55,11 @@ async fn resume(
         anyhow::bail!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = logical_session_id).to_string());
     }
     let session_lease = claim_session(input.store, logical_session_id).await?;
-    let binding = input.store.latest_binding(logical_session_id).await?;
-    let harness = input.registry.harness(&binding.harness_id)?;
-    let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
-    let local_cwd = canonical_cwd(Some(path))?;
-    let session = Box::pin(reopen_saved_session(SavedSession {
+    let local_cwd = folder_to_continue_in(&input, logical_session_id).await?;
+    let ReopenedSession {
+        session,
+        harness_id,
+    } = Box::pin(reopen_saved_session(SavedSession {
         store: input.store,
         registry: input.registry,
         logical_session_id,
@@ -70,26 +71,49 @@ async fn resume(
     let choices = SavedLeadChoices {
         registry: input.registry,
         store: input.store,
-        harness,
-        harness_id: &binding.harness_id,
+        harness: input.registry.harness(&harness_id)?,
+        harness_id: &harness_id,
         model_id: input.model_id,
     };
-    let (session, _) = apply_choices_or_shut_down(choices, session).await?;
+    let (mut session, _) = apply_choices_or_shut_down(choices, session).await?;
+    session
+        .record_notices(input.store, logical_session_id)
+        .await?;
     Ok(LaunchedSession {
         session_lease,
         session,
         logical_session_id,
         is_new: false,
-        harness_id: binding.harness_id,
+        harness_id,
         local_cwd,
         orchestration: input.orchestration.cloned(),
     })
+}
+
+async fn folder_to_continue_in(
+    input: &LaunchInput<'_>,
+    logical_session_id: Uuid,
+) -> anyhow::Result<PathBuf> {
+    if input.cwd.is_some() {
+        return canonical_cwd(input.cwd);
+    }
+    let saved = input.store.latest_binding(logical_session_id).await?.cwd;
+    let folder = Path::new(&saved);
+    if folder.is_dir() {
+        return canonical_cwd(Some(folder));
+    }
+    let Some(replacement) = input.folder_if_missing else {
+        let id = logical_session_id;
+        anyhow::bail!(t!(cli::SAVED_FOLDER_MISSING, folder = saved, id = id).into_owned());
+    };
+    canonical_cwd(Some(replacement))
 }
 
 async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let logical_session_id = Uuid::new_v4();
     let target = NewSessionTarget::claim(&input, logical_session_id).await?;
     let (connection, delegation) = open_lead_connection(
+        input.registry,
         target.harness,
         &target.local_cwd,
         input.orchestration,
@@ -102,7 +126,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             ..NewSession::in_directory(&target.wire_cwd)
         })
         .await?;
-    let (session, requested_model) =
+    let (session, model_id) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     if let Err(error) = input
         .store
@@ -112,7 +136,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         session.shutdown().await;
         return Err(error);
     }
-    target.bind(&input, session, requested_model).await
+    target.bind(&input, session, model_id).await
 }
 
 pub(crate) async fn fork_launch(
@@ -123,6 +147,7 @@ pub(crate) async fn fork_launch(
     let conversation =
         compile_verbatim_prefix(input.store, point, DEFAULT_PREFIX_BUDGET_CHARS).await?;
     let (connection, delegation) = open_lead_connection(
+        input.registry,
         target.harness,
         &target.local_cwd,
         input.orchestration,
@@ -137,9 +162,9 @@ pub(crate) async fn fork_launch(
             })
             .await
     } else {
-        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation, &[]).await
+        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation).await
     }?;
-    let (session, requested_model) =
+    let (session, model_id) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     let copied = fork_session_events(
         input.store,
@@ -152,7 +177,7 @@ pub(crate) async fn fork_launch(
         session.shutdown().await;
         return Err(error);
     }
-    target.bind(&input, session, requested_model).await
+    target.bind(&input, session, model_id).await
 }
 
 struct NewSessionTarget<'a> {
@@ -196,18 +221,18 @@ impl<'a> NewSessionTarget<'a> {
     async fn bind(
         self,
         input: &LaunchInput<'_>,
-        session: Session,
-        requested_model: Option<String>,
+        mut session: Session,
+        model_id: Option<String>,
     ) -> anyhow::Result<LaunchedSession> {
-        let active_model = session.controls().current_model.clone().or(requested_model);
         let binding = Event::HarnessBound {
             harness_id: self.harness_id.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(self.wire_cwd),
-            model_id: active_model,
+            model_id,
         };
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
+            .chain(session.take_notice_events())
             .collect();
         if let Err(error) = input
             .store
@@ -243,19 +268,13 @@ async fn apply_choices_or_shut_down(
     choices: SavedLeadChoices<'_>,
     mut session: Session,
 ) -> anyhow::Result<(Session, Option<String>)> {
-    let error = match choices.apply(&mut session).await {
-        Ok(AppliedLeadChoices {
-            requested_model,
-            refused_model: None,
-        }) => return Ok((session, requested_model)),
-        Ok(AppliedLeadChoices {
-            refused_model: Some(error),
-            ..
-        })
-        | Err(error) => error,
-    };
-    session.shutdown().await;
-    Err(error)
+    match choices.apply(&mut session).await {
+        Ok(model_id) => Ok((session, model_id)),
+        Err(error) => {
+            session.shutdown().await;
+            Err(error)
+        }
+    }
 }
 
 pub(crate) fn canonical_cwd(cwd: Option<&Path>) -> anyhow::Result<PathBuf> {

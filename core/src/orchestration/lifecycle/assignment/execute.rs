@@ -1,10 +1,10 @@
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
-    ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
-    FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
-    ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, child_meta,
-    classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error, error_prompt,
-    finalize_assignment, parse_fallback, redact_text, results_prompt, text_beside_operations,
+    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, ChildSession,
+    ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest, FutureExt, Instant,
+    JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OnceLock, OpenedAssignment, ParentReviewRouter,
+    ProjectionSender, SubagentFailureClass, WorkingTurn, child_meta, classify_driver_error,
+    collect_answer, continuation_prompt, enrich_driver_error, error_prompt, finalize_assignment,
+    parse_fallback, redact_text, results_prompt, text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
@@ -19,7 +19,7 @@ pub(crate) struct AssignmentExecution {
     pub launch: AssignmentLaunch,
     pub opened: OpenedAssignment,
     pub started: Instant,
-    pub timeout_hit: Arc<AtomicBool>,
+    pub timeout_hit: Arc<OnceLock<String>>,
     pub turn: Arc<WorkingTurn>,
 }
 
@@ -56,17 +56,20 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         .catch_unwind()
         .await;
     child.control.cancel_children().await;
+    if let (Some(broker), Some(native)) = (active.sender.broker.as_ref(), child.native.as_ref()) {
+        broker.forget_closed_worker(native.scope).await;
+    }
     shared.close_in_background(&projection_id, child).await;
     turn.finish();
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-    let timed_out = timeout_hit.load(Ordering::SeqCst);
-    let cancelled = !timed_out
+    let time_is_over = timeout_hit.get();
+    let cancelled = time_is_over.is_none()
         && (assignment_token.is_cancelled() || active.sender.cancellation.is_cancelled());
-    let (status, failure_class, report) = if timed_out {
+    let (status, failure_class, report) = if let Some(report) = time_is_over {
         (
             AssignmentOutcomeStatus::Failed,
             Some(SubagentFailureClass::Timeout),
-            format!("timed out after {} seconds", spec.timeout_secs),
+            report.clone(),
         )
     } else if cancelled {
         (
@@ -200,6 +203,7 @@ pub(crate) async fn run_child_prompt(
 ) -> anyhow::Result<String> {
     let mut assignment_sender = active.sender.clone();
     assignment_sender.cancellation = turn.cancellation.clone();
+    assignment_sender.signs_of_life = turn.signs_of_life.clone();
     let generation = child
         .control
         .activate(

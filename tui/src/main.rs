@@ -37,6 +37,7 @@ pub(crate) use update::self_update;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
@@ -111,8 +112,29 @@ async fn run() -> anyhow::Result<()> {
         retention.abort();
         let _ = retention.await;
     }
-    store.checkpoint_wal().await;
+    save_history(&store).await;
     result
+}
+
+const SILENT_SAVING: Duration = Duration::from_secs(1);
+
+async fn save_history(store: &LocalEventStore) {
+    let mut saving = std::pin::pin!(store.finish_writing());
+    let unsaved = tokio::select! {
+        biased;
+        unsaved = &mut saving => unsaved,
+        () = tokio::time::sleep(SILENT_SAVING) => {
+            write_stderr_line(t!(cli_strings::SAVING_HISTORY));
+            saving.await
+        }
+    };
+    for unsaved in unsaved {
+        write_stderr_line(t!(
+            cli_strings::HISTORY_END_NOT_SAVED,
+            id = unsaved.logical_session_id,
+            error = unsaved.error
+        ));
+    }
 }
 
 async fn local_main(
@@ -160,6 +182,7 @@ async fn local_main(
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {
             store,
             local_cwd,
+            folder_chosen: args.session.cwd.is_some(),
             harness_override: args.session.harness,
             model_override: args.session.model,
             resume_id,

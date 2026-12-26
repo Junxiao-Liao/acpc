@@ -3,6 +3,7 @@ use serde_json::{Map, Value};
 
 use super::assignments::is_false;
 use super::research::{ResearchOperation, parse_research_operation};
+use crate::elicitation::{ANSWER_LIMIT_BYTES, answer_bytes};
 
 pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
 pub const DELEGATION_BATCH_LIMIT: usize = 8;
@@ -230,14 +231,17 @@ fn parse_review_response(encoded: &Value) -> Result<ReviewResponse, String> {
         "answer" => {
             let content = object
                 .get("content")
-                .filter(|content| content.is_object())
-                .cloned()
+                .and_then(Value::as_object)
                 .ok_or_else(|| "answer content must be a JSON object".to_owned())?;
-            let size = serde_json::to_vec(&content).map_or(usize::MAX, |bytes| bytes.len());
-            if size > 4096 {
-                return Err("answer content exceeds the 4096 byte limit".to_owned());
+            let size = answer_bytes(content);
+            if size > ANSWER_LIMIT_BYTES {
+                return Err(format!(
+                    "answer content is {size} bytes long; {ANSWER_LIMIT_BYTES} bytes is the most"
+                ));
             }
-            ReviewResponse::Answer { content }
+            ReviewResponse::Answer {
+                content: Value::Object(content.clone()),
+            }
         }
         _ => return Err(SHAPE.to_owned()),
     };
@@ -278,10 +282,10 @@ fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
         return Err("native_resume is only valid with resume_handle".to_owned());
     }
     if let Some(timeout) = item.timeout_secs
-        && (timeout == 0 || timeout > DELEGATION_MAX_TIMEOUT_SECS)
+        && timeout > DELEGATION_MAX_TIMEOUT_SECS
     {
         return Err(format!(
-            "timeout_secs must be between 1 and {DELEGATION_MAX_TIMEOUT_SECS}"
+            "timeout_secs must be at most {DELEGATION_MAX_TIMEOUT_SECS}; 0 means no limit"
         ));
     }
     Ok(())

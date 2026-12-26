@@ -46,7 +46,7 @@ function tierSetup(workers: Candidate[]) {
       max_concurrent: number
     }>,
     delegation_policy: 'flexible',
-    delegation_timeout_secs: 600,
+    delegation_timeout_secs: 0,
     delegation_include_session_brief: true,
     allow_automated_workers: true,
   }
@@ -273,17 +273,19 @@ test('a harness that is gone leaves neither its model nor a hidden limit behind'
   })
 })
 
-test('an emptied time per task keeps the last valid one', async ({ page }) => {
+test('a task has no time limit until one is set and again when it is emptied', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
   const time = page.getByLabel('Time per task')
+  await expect(time).toHaveValue('')
+  await expect(time).toHaveAttribute('placeholder', 'No limit')
   await time.fill('90')
   await time.press('Enter')
   await expect(saved(page)).toBeVisible()
   await time.fill('')
   await time.blur()
-  await expect(time).toHaveValue('90')
-  expect(await saves(page)).toHaveLength(1)
-  expect((await saves(page))[0].setup.delegation_timeout_secs).toBe(90)
+  await expect.poll(async () => (await saves(page)).length).toBe(2)
+  const limits = (await saves(page)).map((save) => save.setup.delegation_timeout_secs)
+  expect(limits).toEqual([90, 0])
 })
 
 test('the fields of a candidate stand in columns and fit a phone', async ({ page }) => {

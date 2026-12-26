@@ -32,9 +32,9 @@
        },
        "timeout_secs": {
         "type": "integer",
-        "minimum": 1,
+        "minimum": 0,
         "maximum": 86400,
-        "description": "Optional runtime timeout in seconds for this assignment."
+        "description": "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
        },
        "native_resume": {
         "type": "boolean",
@@ -67,9 +67,9 @@
           },
           "timeout_secs": {
            "type": "integer",
-           "minimum": 1,
+           "minimum": 0,
            "maximum": 86400,
-           "description": "Optional runtime timeout in seconds for this assignment."
+           "description": "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
           },
           "native_resume": {
            "type": "boolean",
@@ -313,9 +313,9 @@
       },
       "timeout_secs": {
        "type": "integer",
-       "minimum": 1,
+       "minimum": 0,
        "maximum": 86400,
-       "description": "Optional runtime timeout in seconds for this assignment."
+       "description": "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
       },
       "native_resume": {
        "type": "boolean",
@@ -357,9 +357,9 @@
          },
          "timeout_secs": {
           "type": "integer",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 86400,
-          "description": "Optional runtime timeout in seconds for this assignment."
+          "description": "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
          },
          "native_resume": {
           "type": "boolean",

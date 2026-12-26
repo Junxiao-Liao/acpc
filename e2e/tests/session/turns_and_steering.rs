@@ -161,7 +161,7 @@ async fn cancel_queued_turn_v2() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn queue_capacity_overflow() {
+async fn many_messages_wait_and_run_in_their_order() {
     let world = AcpcWorld::new();
     let count_path = world.path("cancel-count");
     let mut scenario = turns_scenario(&world, FakeVersion::V1);
@@ -198,33 +198,22 @@ async fn queue_capacity_overflow() {
     command.args(["--harness", "turns", "--cwd", &workspace]);
     let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     let mut payload = String::from("first\n");
-    for index in 1..18 {
+    for index in 1..=40 {
         payload.push_str(&format!("queued-{index}\n"));
     }
     run.write_str(&payload).await.expect("write payload");
-    run.wait_stderr_count("Not queued:", 1, 10)
+    run.wait_stderr_count("Queued\n", 41, 10)
         .await
-        .expect("overcapacity rejection");
+        .expect("every message waits");
     run.send_sigint();
     run.close_stdin();
     let code = run.wait_exit(30).await.expect("exit");
-    assert_eq!(code, Some(0), "capacity run failed: {}", run.stderr_text());
+    assert_eq!(code, Some(0), "queue run failed: {}", run.stderr_text());
     let stderr = run.stderr_text();
-    assert!(
-        stderr.contains("Not queued: too many messages are waiting"),
-        "overcapacity rejection missing: {stderr}"
-    );
-    assert_eq!(
-        stderr.matches("Not queued:").count(),
-        1,
-        "unexpected rejection count"
-    );
+    assert!(!stderr.contains("Not queued:"), "{stderr}");
     world.assert_clean_fixture();
     let count = std::fs::read_to_string(&count_path).unwrap_or_default();
-    assert_eq!(
-        count, "1",
-        "active turn cancellation not confirmed after overcapacity input"
-    );
+    assert_eq!(count, "1", "active turn cancellation not confirmed");
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
     let events = world.replay_events(&session_id, None).await;
     let mut counts = std::collections::HashMap::new();
@@ -236,11 +225,11 @@ async fn queue_capacity_overflow() {
     let expected = [
         ("session_created", 1),
         ("harness_bound", 1),
-        ("prompt_queued", 17),
-        ("prompt_submitted", 17),
+        ("prompt_queued", 41),
+        ("prompt_submitted", 41),
         ("prompt_cancel_requested", 1),
         ("prompt_cancelled", 1),
-        ("prompt_finished", 16),
+        ("prompt_finished", 40),
     ];
     for (kind, count) in expected {
         assert_eq!(
@@ -253,6 +242,13 @@ async fn queue_capacity_overflow() {
         !counts.contains_key("queued_prompt_discarded"),
         "waiting prompts were discarded"
     );
+    let submitted: Vec<&str> = events
+        .iter()
+        .filter(|event| event["kind"] == "prompt_submitted")
+        .filter_map(|event| event["text"].as_str())
+        .collect();
+    let written: Vec<&str> = payload.lines().collect();
+    assert_eq!(submitted, written, "waiting prompts ran in another order");
 }
 
 #[tokio::test]

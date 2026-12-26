@@ -1,17 +1,5 @@
 use super::support::*;
 
-async fn limits(world: &AcpcWorld, arguments: &[&str]) -> String {
-    let arguments = [&["config", "storage"], arguments].concat();
-    let shown = world.run(&arguments, 15).await;
-    assert!(
-        shown.success(),
-        "config storage failed: {}\n{}",
-        shown.stderr,
-        shown.stdout
-    );
-    shown.stdout
-}
-
 #[tokio::test]
 async fn history_limits_are_shown_changed_and_switched_off_from_the_command_line()
 -> anyhow::Result<()> {
@@ -20,12 +8,23 @@ async fn history_limits_are_shown_changed_and_switched_off_from_the_command_line
     assert_eq!(
         shown.lines().collect::<Vec<_>>(),
         [
-            "Sessions kept: 200",
-            "Days kept: 90",
-            "History size in MiB: 512"
+            "Sessions kept: no limit",
+            "Days kept: no limit",
+            "History size in MiB: no limit"
         ]
     );
-    let changed = limits(&world, &["--max-sessions", "1000", "--max-db-mib", "2048"]).await;
+    let changed = limits(
+        &world,
+        &[
+            "--max-sessions",
+            "1000",
+            "--max-age-days",
+            "90",
+            "--max-db-mib",
+            "2048",
+        ],
+    )
+    .await;
     assert_eq!(
         changed.lines().collect::<Vec<_>>(),
         [

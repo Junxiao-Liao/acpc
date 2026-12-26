@@ -111,7 +111,7 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
     let properties = &delegate_schema["properties"];
     assert_eq!(properties["resume_handle"]["type"], json!("string"));
     assert_eq!(properties["timeout_secs"]["type"], json!("integer"));
-    assert_eq!(properties["timeout_secs"]["minimum"], json!(1));
+    assert_eq!(properties["timeout_secs"]["minimum"], json!(0));
     assert_eq!(properties["tasks"]["maxItems"], json!(8));
     let item_properties = &properties["tasks"]["items"]["properties"];
     assert_eq!(item_properties["resume_handle"]["type"], json!("string"));

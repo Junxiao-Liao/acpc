@@ -189,7 +189,7 @@ async fn host_eof_stops_active_and_idle_harnesses_and_preserves_replay() -> anyh
             json!({"harness":"idle-fixture"}),
         )
         .await?;
-    assert_eq!(switch.status, 409, "{switch:?}");
+    assert_eq!(switch.status, 200, "{switch:?}");
     assert_eq!(read_pid(&active_pid)?, pids[0]);
     assert_eq!(read_pid(&idle_pid)?, pids[1]);
     let second = client.submit_prompt(active_id, "queued turn").await?;

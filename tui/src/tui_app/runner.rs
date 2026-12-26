@@ -11,7 +11,7 @@ use acpc_protocol::events::{Event, SessionEvent};
 use crossterm::event::{Event as TermEvent, KeyEventKind};
 use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -60,6 +60,7 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         bridge_config,
     } = Box::pin(start_app(&launch, &bg_tx, &sess_tx)).await;
     let mut event_loop = AppEventLoop {
+        storage_problem: launch.store.storage_problem(),
         store: launch.store,
         local_cwd: launch.local_cwd,
         state,
@@ -114,6 +115,7 @@ struct AppEventLoop {
     event_subscription: Option<(Uuid, EventSubscription)>,
     decision_subscription: Option<(Uuid, broadcast::Receiver<SessionEvent>)>,
     subscription_failed_for: Option<Uuid>,
+    storage_problem: watch::Receiver<Option<String>>,
     scheduler: FrameScheduler,
     pointer: PointerState,
     metrics: RenderMetrics,
@@ -143,6 +145,7 @@ impl AppEventLoop {
                 self.dirty = true;
             }
             self.refresh_bridge_status();
+            self.refresh_storage_problem();
             self.dirty |= auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
             self.redraw_if_needed(terminal)?;
             Box::pin(self.handle_next_event(terminal_events)).await;
@@ -257,6 +260,11 @@ impl AppEventLoop {
         self.dirty |= self.state.show_bridge_status(status);
     }
 
+    fn refresh_storage_problem(&mut self) {
+        let problem = self.storage_problem.borrow_and_update().clone();
+        self.dirty |= self.state.show_storage_problem(problem);
+    }
+
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
         let next_history_frame = self.last_drawn + HISTORY_FRAME_INTERVAL;
         tokio::select! {
@@ -273,6 +281,7 @@ impl AppEventLoop {
             decision_event = next_decision_event(&mut self.decision_subscription) => {
                 self.apply_decision_event(&decision_event);
             }
+            Ok(()) = self.storage_problem.changed() => {}
             Some(result) = self.bg_rx.recv() => {
                 self.apply_background_results(result);
             }
@@ -331,7 +340,7 @@ impl AppEventLoop {
     }
 
     async fn apply_session_result(&mut self, result: SessionBgResult) {
-        apply_session_bg_result(
+        Box::pin(apply_session_bg_result(
             result,
             SessionBgContext {
                 active: &mut self.active,
@@ -342,7 +351,7 @@ impl AppEventLoop {
                 bg_tx: &self.bg_tx,
                 state: &mut self.state,
             },
-        )
+        ))
         .await;
         self.dirty = true;
     }

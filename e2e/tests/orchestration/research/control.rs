@@ -267,8 +267,7 @@ async fn a_killed_run_is_closed_when_its_session_is_opened_again() -> anyhow::Re
         command
             .args(["--resume", &session_id, "--prompt", NEXT_PROMPT])
             .current_dir(&world.workspace)
-            .env("TMPDIR", &running.tmp_dir)
-            .env("ACPC_SCAVENGE_GRACE_MS", "0");
+            .env("TMPDIR", &running.tmp_dir);
         let completed = Box::pin(run_capture(&mut command, 20)).await;
 
         assert!(completed.success(), "{}", completed.stderr);

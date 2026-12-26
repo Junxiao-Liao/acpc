@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::diagnostics::redact_secrets;
 use acpc_core::local_events::lineage::ForkPoint;
-use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
+use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
@@ -69,7 +69,7 @@ pub(crate) enum SessionBgResult {
         op_id: u64,
         target: String,
         becomes_default: bool,
-        outcome: Result<(), String>,
+        outcome: Result<SettingChange, String>,
     },
 }
 
@@ -140,16 +140,24 @@ pub(crate) fn spawn_start_session(
     });
 }
 
+pub(crate) enum ResumeFolder {
+    Saved,
+    SavedOr(PathBuf),
+    Chosen(PathBuf),
+}
+
 pub(crate) fn spawn_resume_session(
     op: LaunchOp,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    folder: ResumeFolder,
 ) {
     spawn_launch(op, async move |store, orchestration| {
         let launched = resume_existing_raw(
             &store,
             logical_session_id,
             model_override.as_deref(),
+            &folder,
             orchestration,
         )
         .await?;
@@ -176,6 +184,7 @@ pub(crate) fn spawn_fork_session(
                 registry: &registry,
                 store: &store,
                 cwd: Some(local_cwd.as_path()),
+                folder_if_missing: None,
                 harness_id: Some(&binding.harness_id),
                 model_id: None,
                 resume: None,
@@ -219,7 +228,7 @@ pub(crate) async fn switch_live_harness(
     local_cwd: PathBuf,
     target: &str,
     cancel: &CancellationToken,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<SettingChange> {
     let registry = std::sync::Arc::new(store.load_registry().await?);
     let switch = live.switch_local_harness(registry, local_cwd, target.to_owned());
     cancel
@@ -255,7 +264,7 @@ pub(crate) fn spawn_switch_harness(
                     .await;
             }
             let (ok, payload) = match &outcome {
-                Ok(()) => (true, serde_json::json!({"harness": target})),
+                Ok(_) => (true, serde_json::json!({"harness": target})),
                 Err(error) => (false, error_payload(error)),
             };
             reply_bridge(&reply, request_id, ok, payload).await;
@@ -288,6 +297,7 @@ pub(crate) async fn start_new_session_raw(
         registry: &registry,
         store,
         cwd: Some(local_cwd),
+        folder_if_missing: None,
         harness_id: Some(chosen_harness),
         model_id,
         resume: None,
@@ -301,6 +311,7 @@ pub(crate) async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
+    folder: &ResumeFolder,
     orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
@@ -308,7 +319,14 @@ pub(crate) async fn resume_existing_raw(
     Box::pin(launch_session::start(LaunchInput {
         registry: &registry,
         store,
-        cwd: None,
+        cwd: match folder {
+            ResumeFolder::Chosen(folder) => Some(folder),
+            _ => None,
+        },
+        folder_if_missing: match folder {
+            ResumeFolder::SavedOr(folder) => Some(folder),
+            _ => None,
+        },
         harness_id: None,
         model_id: model_override,
         resume: Some(logical_session_id),
@@ -316,6 +334,19 @@ pub(crate) async fn resume_existing_raw(
         orchestration: orchestration.as_ref(),
     }))
     .await
+}
+
+async fn return_waiting_prompts(store: &LocalEventStore, id: Uuid, state: &mut TuiState) {
+    match store.take_waiting_prompts(id).await {
+        Ok(unsent) if !unsent.is_empty() => {
+            state
+                .composer
+                .editor
+                .insert_before_draft(&unsent.join("\n\n"));
+        }
+        Ok(_) => {}
+        Err(error) => state.show_lasting_error(&t!(app::HISTORY_LOAD_FAILED, error = error)),
+    }
 }
 
 pub(crate) async fn finalize_active(
@@ -339,6 +370,7 @@ pub(crate) async fn finalize_active(
             state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned();
         }
     }
+    return_waiting_prompts(store, logical_session_id, state).await;
     state.session.session_connected = true;
     state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);
     let live = LiveSession::start_local_with_policy(

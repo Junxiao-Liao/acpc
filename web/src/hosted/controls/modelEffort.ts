@@ -152,6 +152,28 @@ type LiveControlsAccumulator = {
   mode?: string
   modeOptions?: SessionConfigChoice[]
   modeSeen: boolean
+  nextTurn?: NextTurnSettings
+}
+
+export type NextTurnSettings = {
+  seq: number
+  harness?: string
+  model?: string
+  effort?: string
+}
+
+function applyNextTurnUpdate(
+  state: LiveControlsAccumulator,
+  update: Record<string, unknown>,
+  seq: number,
+) {
+  if (update.sessionUpdate !== 'next_turn_update' || state.nextTurn !== undefined) return
+  state.nextTurn = {
+    seq,
+    harness: firstNonEmptyString(update.harnessId),
+    model: firstNonEmptyString(update.modelId),
+    effort: firstNonEmptyString(update.thoughtLevel),
+  }
 }
 
 function applyModelUpdate(state: LiveControlsAccumulator, update: Record<string, unknown>) {
@@ -227,11 +249,16 @@ export function liveControlValues(
   effortOptions?: SessionConfigChoice[]
   mode?: string
   modeOptions?: SessionConfigChoice[]
+  nextTurn?: NextTurnSettings
 } {
   const state: LiveControlsAccumulator = { effortSeen: false, modeSeen: false }
   for (
     let index = events.length - 1;
-    index >= 0 && (state.model === undefined || !state.effortSeen || !state.modeSeen);
+    index >= 0 &&
+    (state.model === undefined ||
+      !state.effortSeen ||
+      !state.modeSeen ||
+      state.nextTurn === undefined);
     index -= 1
   ) {
     const event = events[index]
@@ -245,6 +272,7 @@ export function liveControlValues(
     applyModelUpdate(state, update)
     applyModeUpdate(state, update)
     applyConfigUpdate(state, update)
+    applyNextTurnUpdate(state, update, event.seq)
   }
   return {
     model: state.model,
@@ -252,5 +280,6 @@ export function liveControlValues(
     effortOptions: state.effortOptions,
     mode: state.mode,
     modeOptions: state.modeOptions,
+    nextTurn: state.nextTurn,
   }
 }

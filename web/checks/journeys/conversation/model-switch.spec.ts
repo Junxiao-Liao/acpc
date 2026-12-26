@@ -1,6 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
 
+import { openDesktopPage } from '../../gallery/desktopPage'
+import { runningConversation } from '../../gallery/samples/conversations'
+import { SESSION_IDS } from '../../gallery/samples/desktop'
+import { agentUpdate, eventLog } from '../../gallery/samples/eventLog'
 import { savedTurn, watchCloudChat } from '../../support/cloudChat'
+import { watchLocalHost } from '../../support/localHost'
 
 const ID = '99999999-9999-4999-8999-999999999999'
 const TITLE = 'Targeted chat'
@@ -114,4 +119,44 @@ test('a very long list of models grows while it is scrolled', async ({ page }) =
   }).toPass()
   await page.getByLabel('Search models').fill('1499')
   await expect(options).toHaveCount(1)
+})
+
+test('a model chosen while the agent works is shown as the next one until it is used', async ({
+  page,
+}) => {
+  const id = SESSION_IDS.running
+  await openDesktopPage(page, {}, '#/sessions')
+  const host = await watchLocalHost(page)
+  await page.evaluate((hash) => {
+    location.hash = hash
+  }, `#/session/${id}`)
+  await host.replyWith('setModel', { model_id: 'gpt-5.5-mini' })
+  const model = page.getByRole('button', { name: /^Model:/ })
+  await expect(model).toHaveText(/^Model: GPT-5.5 High/)
+  await model.click()
+  await page
+    .getByRole('dialog', { name: 'Choose model and effort' })
+    .getByRole('option', { name: /mini/i })
+    .click()
+  const known = runningConversation(id).length
+  const sent = (after: number, updates: Record<string, unknown>[]) =>
+    eventLog(id, updates.map(agentUpdate)).map((event) => ({
+      ...event,
+      seq: event.seq + known + after,
+    }))
+  const nextTurn = (modelId: string | null, thoughtLevel: string | null) => ({
+    sessionUpdate: 'next_turn_update',
+    harnessId: null,
+    modelId,
+    thoughtLevel,
+  })
+  await host.send(sent(0, [nextTurn('gpt-5.5-mini', null)]))
+  await expect(model).toHaveText(/^Model: GPT-5.5 High.* → GPT-5.5 mini$/)
+  await host.send(sent(1, [nextTurn('gpt-5.5-mini', 'low')]))
+  await expect(model).toHaveText(/ → GPT-5.5 mini Low$/)
+  const used = { sessionUpdate: 'current_model_update', currentModelId: 'gpt-5.5-mini' }
+  await host.send(sent(2, [used, nextTurn(null, null)]))
+  await expect(model).toHaveText(/^Model: GPT-5.5 mini/)
+  await expect(model).not.toContainText('→')
+  expect(await host.callsOf('setModel')).toEqual([[id, 'gpt-5.5-mini']])
 })

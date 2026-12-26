@@ -418,6 +418,12 @@ pub enum Step {
         #[serde(default)]
         data: Value,
     },
+    StdoutLine {
+        text: String,
+    },
+    LargeUpdate {
+        megabytes: usize,
+    },
     Exit {
         code: i32,
     },

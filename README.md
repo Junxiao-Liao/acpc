@@ -21,7 +21,7 @@ This is a monorepo of:
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
 - **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. With `Optional` delegation the lead also works directly; with `Required` it cannot edit the workspace and must delegate
 - **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
-- **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
+- **Recoverable assignments**: each assignment is stored in `acpc.db`. It has no time limit unless you or the lead set one, and it ends when neither the worker nor its own workers gave a sign of life for an hour. When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
 - **Live remote control & hosted Web PWA**: optional cloud chats and projects with sandboxed previews and Web Push, temporary chats that are never saved, and live sessions of your computers that the cloud never stores. A text too large for the bridge arrives shortened and says so; the computer that runs the session keeps all of it
 - **Single [Rust](https://www.rust-lang.org/) core**: [Ratatui](https://ratatui.rs/), [Turso](https://turso.tech/), [Axum](https://github.com/tokio-rs/axum), [React](https://react.dev/), and [Electron](https://www.electronjs.org/)
@@ -80,11 +80,11 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form, and a renamed harness keeps its place in the tiers |
-| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose 1, 2 or 3 tiers, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
+| `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session, after the running turn if there is one, and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form, and a renamed harness keeps its place in the tiers |
+| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose 1, 2 or 3 tiers, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave. While the agent works, the header names the model of the next turn |
 | `/mode` | Choose what agents may do [without asking](#permissions); `Shift+Tab` takes the next mode |
 | `/theme [name]` | Change the colors |
-| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |
+| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready. Messages that were still waiting when acpc crashed come back into the input line |
 | `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
 | `/bridge` | Control the session from the web: host and token are saved, and the bridge connects with every session. The status bar names its state: connecting, connected, reconnecting, cannot connect, token refused or closed by host |
 | `/copy [last\|code\|all]` | Copy the last answer, the last code block or the whole conversation |
@@ -118,7 +118,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | Command | Purpose |
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
-| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by its ID or from a list |
+| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by its ID or from a list. `acpc -r <session> -C <folder>` continues it in another folder. When its harness no longer has the conversation or was removed, or the folder is another one, it goes on from the history that acpc saved |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
 | `acpc --list-native` | Print the sessions the harness keeps itself, one JSON object per line |
@@ -126,7 +126,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Add, test and remove harnesses, from the ACP Registry or your own |
 | `acpc tiers <show\|set>` (`fusion`) | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
-| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
+| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, folders that every session may use besides its own, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List the sessions, the last used first: ID, folder, last use, harness and title, separated by tabs in a pipe |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
@@ -146,7 +146,7 @@ acpc tiers set --mode 2-tier --lead lh --allow-automated-workers true \
   --limit harness=codex,max=2
 ```
 
-A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward the task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count. A changed limit reaches running sessions within a few seconds, also when another window or `acpc tiers set` saved it.
+A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward a task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count. A changed limit reaches running sessions within a few seconds, also when another window or `acpc tiers set` saved it.
 
 Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
 
@@ -201,9 +201,7 @@ Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses,
 
 ## Local history retention
 
-While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the 200 most recently used, sessions not used for more than 90 days, and then the least recently used sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
-
-`acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` change them for the terminal and desktop apps that share the data directory. A limit of `0` switches that rule off, so setting all three to `0` keeps all history. New limits apply from the next daily check.
+`acpc` keeps all local history unless you set a limit. `acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` set them for the terminal and desktop apps that share the data directory; `0` takes a limit away. While it runs, `acpc` checks them at most once a day and deletes the sessions beyond the most recently used ones, those not used for longer, and then the least recently used ones while the data stored in `acpc.db` is larger. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink. New limits apply from the next daily check. While the disk is full or the database is locked, the conversation goes on, the app says that it cannot be saved and tries again every second. A message or an answer you send in that time is refused and stays with you. If acpc ends before the disk works again, it waits up to 10 seconds and then says which conversations are not saved to the end.
 
 Do not open `acpc.db` with another SQLite program while `acpc` runs. Such a program can remove the log file `acpc.db-wal` when it closes; the running `acpc` keeps working and saves everything when it ends, but no other `acpc` starts until then.
 
@@ -214,7 +212,7 @@ Healthy runs write no log files. Genuine failures (harness crashes with their ca
 Opt-in verbose diagnostics:
 
 - `--log-file <path>` or `ACPC_LOG=error|warn|info|debug|trace` — full structured lifecycle logs (orchestration, approvals, MCP bridge) as JSONL; with `ACPC_LOG` alone the file is `<data-dir>/logs/acpc.jsonl`
-- `--trace-acp` or `ACPC_LOG_ACP=1` — redacted ACP frames per connection in `<data-dir>/logs/acp-wire-<connection-id>.jsonl`; rows include the native session ID once known. Files are keyed by connection because harnesses can share a native session ID, and only the newest eight are kept, at most 8 MiB each
+- `--trace-acp` or `ACPC_LOG_ACP=1` — redacted ACP frames per connection in `<data-dir>/logs/acp-wire-<connection-id>.jsonl`; rows include the native session ID once known. Files are keyed by connection because harnesses can share a native session ID. A long trace continues in `acp-wire-<connection-id>.2.jsonl` and so on after 32 MiB, and the oldest files are deleted when all of them together reach 512 MiB
 
 All diagnostic output is secret-redacted (bearer tokens, bridge tokens, credential fields) before it reaches any file or failure report, and never writes to the terminal.
 

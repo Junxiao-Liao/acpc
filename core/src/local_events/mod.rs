@@ -14,12 +14,14 @@ mod retention;
 mod schema;
 mod session_lease;
 pub(crate) mod subagent_assignments;
+mod waiting_prompts;
 
 pub use binding::StoredBinding;
 pub use config_store::{StaleTierSetup, TierPreferenceValues};
 pub use database::LocalEventStore;
 pub(crate) use database::now_ms;
-pub use history::{EventSubscription, SparseState};
+pub(crate) use history::writer::WAIT_AT_THE_END;
+pub use history::{EventSubscription, SparseState, UnsavedHistory};
 pub use prompt_history_store::PROMPT_HISTORY_LIMIT;
 pub(crate) use research_history::PromptOfConversation;
 pub use session_lease::SessionLease;

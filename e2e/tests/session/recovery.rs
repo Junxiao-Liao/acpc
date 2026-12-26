@@ -356,6 +356,9 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
         .try_claim(session)
         .await?
         .context("fresh session was unexpectedly leased")?;
+    let unsent = store.take_waiting_prompts(session).await?;
+    assert_eq!(unsent.len(), 1, "{unsent:?}");
+    assert!(store.take_waiting_prompts(session).await?.is_empty());
     let events = store.replay(session, 0).await?;
     assert_only_dangling_turns_failed(&events, submitted_turn, completed_turn);
     assert!(events.iter().any(|event| matches!(

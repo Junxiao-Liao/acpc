@@ -1,10 +1,11 @@
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{DriverInput, Event, MODE_CHANGE_FAILED, Session, t};
+use super::{ACTION_MODE, CHANGE_FAILED, DriverInput, Event, Session, t};
 use crate::approvals::DecisionBroker;
 use crate::live_session::admission::Shared;
 use crate::local_events::LocalEventStore;
+use crate::session_notice::session_notice;
 
 pub(in crate::live_session) async fn follow_lead_update(
     shared: &Shared,
@@ -48,7 +49,7 @@ async fn apply_lead_controls(shared: &Shared, update: &Value) -> Option<String> 
         .map(str::to_owned)
 }
 
-fn mode_update(mode: &str) -> Value {
+pub(in crate::live_session) fn mode_update(mode: &str) -> Value {
     json!({
         "sessionUpdate": "current_mode_update",
         "currentModeId": mode,
@@ -84,11 +85,17 @@ impl ModeOwner<'_> {
     }
 
     async fn record(&self, event: Event) {
-        let _ = self.store.append(self.logical_session_id, event).await;
+        let _ = self
+            .store
+            .enqueue_update(self.logical_session_id, event)
+            .await;
     }
 }
 
-pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInput) {
+pub(in crate::live_session) async fn apply_deferred_mode(
+    session: &mut Session,
+    input: &DriverInput,
+) {
     let desired = {
         let pending = input.shared.desired_mode_pending.lock().await;
         if !*pending {
@@ -100,7 +107,9 @@ pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInp
         return;
     };
     let owner = input.mode_owner();
-    let Err(error) = session.set_mode(&desired).await else {
+    let result = session.set_mode(&desired).await;
+    *input.shared.controls.write().await = session.controls().clone();
+    let Err(error) = result else {
         owner.adopt_changed_mode(session).await;
         return;
     };
@@ -111,7 +120,6 @@ pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInp
         &crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
     );
     owner.adopt_mode(session).await;
-    let message = t!(MODE_CHANGE_FAILED, error = error).to_string();
-    let update = json!({"sessionUpdate": "session_notice", "message": message});
+    let update = session_notice(t!(CHANGE_FAILED, action = t!(ACTION_MODE), error = error));
     owner.record(Event::AgentUpdate { update }).await;
 }

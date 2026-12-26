@@ -35,8 +35,5 @@ pub(crate) fn parse_answer(line: &str) -> Result<Map<String, Value>, ()> {
     let Some(encoded) = line.strip_prefix("/answer ") else {
         return Err(());
     };
-    if encoded.len() > 16 * 1024 {
-        return Err(());
-    }
     serde_json::from_str::<Map<String, Value>>(encoded).map_err(|_| ())
 }

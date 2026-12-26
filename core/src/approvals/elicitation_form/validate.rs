@@ -1,8 +1,21 @@
 use super::{
-    ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, FieldKind, FormField, HashSet,
-    MAX_RESPONSE_BYTES, MAX_SAFE_BINARY64_INTEGER, MAX_STRING_BYTES, MISSING_REQUIRED_FIELD, Map,
-    QuestionPart, UNKNOWN_FIELD, ValidatedForm, Value, field_for_part, non_empty_string, t,
+    ANSWER_TOO_LONG, FIELD_INVALID, FIELD_NOT_NULL, FieldKind, FormField, HashSet,
+    MAX_SAFE_BINARY64_INTEGER, MISSING_REQUIRED_FIELD, Map, QuestionPart, UNKNOWN_FIELD,
+    ValidatedForm, Value, field_for_part, non_empty_string, t,
 };
+use acpc_protocol::elicitation::{ANSWER_LIMIT_BYTES, answer_bytes};
+
+pub fn answer_too_long(content: &Map<String, Value>) -> Option<String> {
+    let bytes = answer_bytes(content);
+    (bytes > ANSWER_LIMIT_BYTES).then(|| {
+        t!(
+            ANSWER_TOO_LONG,
+            size = bytes.div_ceil(1024),
+            most = ANSWER_LIMIT_BYTES / 1024
+        )
+        .into_owned()
+    })
+}
 
 impl ValidatedForm {
     pub(crate) fn valid_content(&self, content: &Map<String, Value>) -> bool {
@@ -10,12 +23,8 @@ impl ValidatedForm {
     }
 
     pub(crate) fn content_error(&self, content: &Map<String, Value>) -> Option<(String, String)> {
-        let serialized = serde_json::to_vec(content).ok()?;
-        if serialized.len() > MAX_RESPONSE_BYTES {
-            return Some((
-                "answer".to_owned(),
-                t!(ANSWER_RESPONSE_LIMIT, max = MAX_RESPONSE_BYTES).to_string(),
-            ));
+        if let Some(problem) = answer_too_long(content) {
+            return Some(("answer".to_owned(), problem));
         }
         for key in content.keys() {
             if !self
@@ -109,9 +118,6 @@ impl FormField {
                 let Some(text) = value.as_str() else {
                     return false;
                 };
-                if text.len() > MAX_STRING_BYTES {
-                    return false;
-                }
                 let length = text.chars().count();
                 if self.string_minimum.is_some_and(|minimum| length < minimum)
                     || self.string_maximum.is_some_and(|maximum| length > maximum)

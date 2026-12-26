@@ -13,7 +13,7 @@ mod web_request;
 
 pub use broker::DecisionBroker;
 pub use broker_state::BrokerCard;
-pub use elicitation_form::{FormChoiceView, FormFieldView, FormView};
+pub use elicitation_form::{FormChoiceView, FormFieldView, FormView, answer_too_long};
 pub use posture::{ExecGrantRule, HeadlessPosture};
 pub use question_parts::{PartOfQuestion, QuestionPart};
 pub(crate) use web_request::addresses_in;

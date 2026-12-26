@@ -3,7 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -19,11 +19,8 @@ async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Resul
     assert_eq!(store.head(id).await?, 1);
     let settings = store.load_settings().await?;
     assert_eq!(settings.approval_mode, "manual");
-    assert_eq!(settings.delegation_timeout_secs, 600);
     assert!(settings.delegation_include_session_brief);
-    assert_eq!(settings.storage.max_sessions, 200);
-    assert_eq!(settings.storage.max_session_age_days, 90);
-    assert_eq!(settings.storage.max_db_bytes, 512 * 1024 * 1024);
+    assert_eq!(stored_limits(&world).await?, [0, 0, 0, 0]);
     assert_assignment_schema(&world).await?;
     assert_events_are_found_by_index(&world).await?;
     Ok(())
@@ -88,11 +85,8 @@ async fn assert_legacy_settings(
     assert_eq!(settings.lead_harness.as_deref(), Some("legacy-harness"));
     assert_eq!(settings.approval_mode, "manual");
     assert!(!settings.bridge_enabled);
-    assert_eq!(settings.delegation_timeout_secs, 600);
     assert!(settings.delegation_include_session_brief);
-    assert_eq!(settings.storage.max_sessions, 200);
-    assert_eq!(settings.storage.max_session_age_days, 90);
-    assert_eq!(settings.storage.max_db_bytes, 512 * 1024 * 1024);
+    assert_eq!(stored_limits(world).await?, [0, 0, 0, 0]);
     let columns = db::table_columns(&world.data_dir, "local_settings").await?;
     for column in [
         "delegation_timeout_secs",
@@ -180,6 +174,47 @@ async fn version_6_assignments_are_kept() -> anyhow::Result<()> {
                 AND model_id = 'large' AND status = 'failed' AND ended_at_ms = 5000 \
                 AND candidate IS NULL AND elapsed_ms IS NULL";
     assert_eq!(db::scalar_count(&world.data_dir, kept).await?, 1);
+    Ok(())
+}
+
+async fn stored_limits(world: &AcpcWorld) -> anyhow::Result<[u64; 4]> {
+    let settings = db::open_store(&world.data_dir)
+        .await?
+        .load_settings()
+        .await?;
+    Ok([
+        settings.delegation_timeout_secs,
+        settings.storage.max_sessions,
+        settings.storage.max_session_age_days,
+        settings.storage.max_db_bytes,
+    ])
+}
+
+#[tokio::test]
+async fn version_8_loses_only_the_limits_nobody_chose() -> anyhow::Result<()> {
+    const OLD_SIZE: u64 = 512 * 1024 * 1024;
+    for (old, kept) in [
+        ([600, 200, 90, OLD_SIZE], [0, 0, 0, 0]),
+        ([900, 200, 90, OLD_SIZE], [900, 0, 0, 0]),
+        ([600, 200, 30, OLD_SIZE], [0, 200, 30, OLD_SIZE]),
+        ([600, 0, 0, 0], [0, 0, 0, 0]),
+    ] {
+        let world = AcpcWorld::new();
+        drop(db::open_store(&world.data_dir).await?);
+        let [timeout, sessions, days, size] = old;
+        db::connect(&world.data_dir)
+            .await?
+            .execute_batch(&format!(
+                "UPDATE local_settings SET delegation_timeout_secs = {timeout},
+                     storage_max_sessions = {sessions},
+                     storage_max_session_age_days = {days},
+                     storage_max_db_bytes = {size};
+                 PRAGMA user_version = 8;"
+            ))
+            .await?;
+        assert_eq!(stored_limits(&world).await?, kept, "from {old:?}");
+        assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
+    }
     Ok(())
 }
 

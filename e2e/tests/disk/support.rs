@@ -107,3 +107,15 @@ pub async fn wait_for_condition(
 pub fn wal_len(world: &AcpcWorld) -> u64 {
     std::fs::metadata(world.data_dir.join("acpc.db-wal")).map_or(0, |metadata| metadata.len())
 }
+
+pub async fn limits(world: &AcpcWorld, arguments: &[&str]) -> String {
+    let arguments = [&["config", "storage"], arguments].concat();
+    let shown = world.run(&arguments, 15).await;
+    assert!(
+        shown.success(),
+        "config storage failed: {}\n{}",
+        shown.stderr,
+        shown.stdout
+    );
+    shown.stdout
+}

@@ -207,6 +207,14 @@ pub fn parse_jsonl(stdout: &str) -> Vec<Value> {
         .collect()
 }
 
+pub fn session_notices(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter(|event| event["update"]["sessionUpdate"] == "session_notice")
+        .filter_map(|event| event["update"]["message"].as_str())
+        .collect()
+}
+
 pub fn harness_is_closed(pid_path: &Path) -> bool {
     let Ok(text) = std::fs::read_to_string(pid_path) else {
         return false;

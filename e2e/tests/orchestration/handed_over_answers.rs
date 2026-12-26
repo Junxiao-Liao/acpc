@@ -64,7 +64,7 @@ fn separate_messages(speaker: &str, count: usize) -> Vec<Step> {
 fn message(speaker: &str, index: usize, text: &str) -> Step {
     Step::Chunks {
         pieces: vec![text.to_owned()],
-        message_id: Some(format!("{speaker}-{index}")),
+        message_id: Some(format!("{speaker}-{index}-{}", "i".repeat(400))),
     }
 }
 
@@ -110,7 +110,8 @@ async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow
     work.push(message("worker", 100, "The final report of the worker."));
     let (output, report) =
         Box::pin(output_and_report(separate_messages("lead", 100), work)).await?;
-    assert!(output.contains("lead step 99"), "{output}");
+    assert!(output.contains("lead step 0."), "{output}");
+    assert!(output.contains("lead step 99."), "{output}");
     assert!(
         report.ends_with("The final report of the worker."),
         "{report}"

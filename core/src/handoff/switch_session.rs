@@ -1,11 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use acpc_protocol::events::Event;
-use anyhow::anyhow;
-use rust_i18n::t;
 use uuid::Uuid;
 
-use super::strings::{ADDITIONAL_DIRECTORY_NOT_UTF8, ADDITIONAL_DIRECTORY_UNRESOLVED};
 use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
@@ -44,6 +41,35 @@ pub(crate) async fn stage_switch(
     to_harness: &str,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<(Session, Vec<Event>)> {
+    let compile_cwd = source.is_local.then_some(context.local_cwd);
+    let started = Box::pin(start_from_history(
+        context,
+        compile_cwd,
+        to_harness,
+        orchestration,
+    ))
+    .await?;
+    let compiled = Event::HandoffCompiled {
+        from_harness: source.harness_id.to_owned(),
+        to_harness: to_harness.to_owned(),
+        summarized: started.summarized,
+    };
+    let events = std::iter::once(compiled).chain(started.events).collect();
+    Ok((started.session, events))
+}
+
+pub(crate) struct StartedFromHistory {
+    pub session: Session,
+    pub events: Vec<Event>,
+    summarized: bool,
+}
+
+pub(crate) async fn start_from_history(
+    context: SwitchContext<'_>,
+    compile_cwd: Option<&Path>,
+    to_harness: &str,
+    orchestration: Option<ActiveOrchestration>,
+) -> anyhow::Result<StartedFromHistory> {
     let SwitchContext {
         store,
         logical_session_id,
@@ -51,7 +77,6 @@ pub(crate) async fn stage_switch(
         local_cwd,
     } = context;
     let target = registry.harness(to_harness)?;
-    let compile_cwd = source.is_local.then_some(local_cwd);
     let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
     let mut summarized = false;
     let mut summary = None;
@@ -68,27 +93,8 @@ pub(crate) async fn stage_switch(
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
     let (connection, delegation) =
-        open_lead_connection(target, local_cwd, orchestration.as_ref(), true).await?;
-    let capabilities = connection.capabilities();
-    let additional_directories = if capabilities.additional_directories {
-        match target_directories(registry, local_cwd).await {
-            Ok(directories) => directories,
-            Err(error) => {
-                connection.shutdown().await;
-                return Err(error);
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    let mut session = start_handoff_session(
-        connection,
-        delegation,
-        &wire_cwd,
-        &handoff,
-        &additional_directories,
-    )
-    .await?;
+        open_lead_connection(registry, target, local_cwd, orchestration.as_ref(), true).await?;
+    let mut session = start_handoff_session(connection, delegation, &wire_cwd, &handoff).await?;
     let choices = SavedLeadChoices {
         store,
         registry,
@@ -96,28 +102,27 @@ pub(crate) async fn stage_switch(
         harness_id: to_harness,
         model_id: None,
     };
-    let requested_model = match choices.apply(&mut session).await {
-        Ok(applied) => applied.requested_model,
+    let model_id = match choices.apply(&mut session).await {
+        Ok(model_id) => model_id,
         Err(error) => {
             session.shutdown().await;
             return Err(error);
         }
     };
-    let active_model = session.controls().current_model.clone().or(requested_model);
-    let events = vec![
-        Event::HandoffCompiled {
-            from_harness: source.harness_id.to_owned(),
-            to_harness: to_harness.to_owned(),
-            summarized,
-        },
-        Event::HarnessBound {
-            harness_id: to_harness.to_owned(),
-            native_session_id: session.native_id.clone(),
-            cwd: Some(wire_cwd),
-            model_id: active_model,
-        },
-    ];
-    Ok((session, events))
+    let binding = Event::HarnessBound {
+        harness_id: to_harness.to_owned(),
+        native_session_id: session.native_id.clone(),
+        cwd: Some(wire_cwd),
+        model_id,
+    };
+    let events = std::iter::once(binding)
+        .chain(session.take_notice_events())
+        .collect();
+    Ok(StartedFromHistory {
+        session,
+        events,
+        summarized,
+    })
 }
 
 pub async fn start_handoff_session(
@@ -125,13 +130,11 @@ pub async fn start_handoff_session(
     delegation: Option<SessionDelegation>,
     wire_cwd: &str,
     handoff: &str,
-    additional_directories: &[String],
 ) -> anyhow::Result<Session> {
     let takes_context = connection.capabilities().system_prompt;
     let mut session = connection
         .new_session(NewSession {
             context: takes_context.then_some(handoff),
-            additional_directories,
             delegation,
             ..NewSession::in_directory(wire_cwd)
         })
@@ -175,28 +178,4 @@ pub(crate) async fn record_switch(
         return Err(error);
     }
     Ok(session)
-}
-
-async fn target_directories(registry: &Registry, local_cwd: &Path) -> anyhow::Result<Vec<String>> {
-    let mut directories = Vec::new();
-    for directory in &registry.additional_directories {
-        let path = PathBuf::from(directory);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            local_cwd.join(path)
-        };
-        let path = tokio::fs::canonicalize(path)
-            .await
-            .map_err(|_| anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()))?;
-        if !path.is_dir() {
-            return Err(anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()));
-        }
-        directories.push(
-            path.to_str()
-                .ok_or_else(|| anyhow!(t!(ADDITIONAL_DIRECTORY_NOT_UTF8).to_string()))?
-                .to_owned(),
-        );
-    }
-    Ok(directories)
 }

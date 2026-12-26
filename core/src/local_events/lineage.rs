@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, NextTurnSettings};
 use anyhow::ensure;
 use serde_json::Value;
 use uuid::Uuid;
@@ -113,6 +113,7 @@ pub async fn fork_session_events(
                 false
             }
             Event::PromptQueued { turn_id, .. } => started.contains(turn_id),
+            Event::AgentUpdate { update } => NextTurnSettings::from_update(update).is_none(),
             _ => true,
         })
         .collect();

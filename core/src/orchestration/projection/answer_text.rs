@@ -3,7 +3,7 @@ use std::collections::VecDeque;
 
 use serde_json::Value;
 
-use super::message_content::{MAX_MESSAGE_ID_BYTES, chunk_text, full_text, message_id};
+use super::message_content::{chunk_text, full_text, message_id};
 
 const ANSWER_LIMIT_BYTES: usize = 64 * 1024;
 const MAX_COLLECTED_MESSAGES: usize = 1024;
@@ -77,7 +77,7 @@ impl AnswerCollector {
         read(&end_of_text(&text, self.longest_answer))
     }
 
-    pub fn push(&mut self, update: &Value) -> anyhow::Result<()> {
+    pub fn push(&mut self, update: &Value) {
         let kind = update
             .get("sessionUpdate")
             .and_then(Value::as_str)
@@ -89,7 +89,7 @@ impl AnswerCollector {
                     if id.is_empty() {
                         self.start_new_line_after_ended_message();
                     }
-                    self.change_message(id, &text, String::push_str)?;
+                    self.change_message(id, &text, String::push_str);
                 }
             }
             "agent_thought_chunk" | "agent_thought" | "tool_call" => {
@@ -98,13 +98,12 @@ impl AnswerCollector {
             "agent_message" => {
                 if let Some(content) = update.get("content") {
                     let text = full_text(content);
-                    self.change_message(message_id(update), &text, replace_text)?;
+                    self.change_message(message_id(update), &text, replace_text);
                 }
             }
             "notice" => self.push_notice(update),
             _ => {}
         }
-        Ok(())
     }
 
     pub fn failure_context(&self) -> Option<String> {
@@ -114,16 +113,7 @@ impl AnswerCollector {
         Some(self.notices.join("; "))
     }
 
-    fn change_message(
-        &mut self,
-        id: &str,
-        text: &str,
-        change: fn(&mut String, &str),
-    ) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            id.len() <= MAX_MESSAGE_ID_BYTES,
-            "agent message id exceeds the local size limit"
-        );
+    fn change_message(&mut self, id: &str, text: &str, change: fn(&mut String, &str)) {
         if let Some(message) = self.messages.iter_mut().rev().find(|known| known.id == id) {
             change(&mut message.text, text);
         } else if !text.is_empty() {
@@ -133,7 +123,6 @@ impl AnswerCollector {
             });
         }
         self.omit_oldest_text();
-        Ok(())
     }
 
     fn start_new_line_after_ended_message(&mut self) {

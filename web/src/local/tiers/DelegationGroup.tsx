@@ -16,9 +16,6 @@ const POLICIES: ReadonlyArray<{ value: DelegationPolicy; label: string }> = [
   { value: 'coordinator', label: TEXT.handChoices.coordinator },
 ]
 
-const wholeSeconds = (text: string): number | null =>
-  /^[1-9]\d*$/.test(text.trim()) ? Number(text) : null
-
 function SecondsField({
   seconds,
   onChange,
@@ -27,10 +24,10 @@ function SecondsField({
   onChange: (seconds: number) => void
 }) {
   const [typed, setTyped] = useState<string | null>(null)
-  const text = typed ?? String(seconds)
+  const text = typed ?? (seconds === 0 ? '' : String(seconds))
   const finish = () => {
-    const next = wholeSeconds(text)
-    if (next !== null && next !== seconds) onChange(next)
+    const next = Number(text)
+    if (next !== seconds) onChange(next)
     setTyped(null)
   }
   return (
@@ -39,6 +36,7 @@ function SecondsField({
         hideLabel
         label={TEXT.timePerTask}
         inputMode="numeric"
+        placeholder={TEXT.noLimit}
         value={text}
         className="text-right tabular-nums"
         onChange={(event) => setTyped(event.currentTarget.value.replace(/\D/g, ''))}
@@ -47,7 +45,7 @@ function SecondsField({
           if (event.key === 'Enter') finish()
         }}
       />
-      <span className="text-text-secondary">{TEXT.seconds}</span>
+      {text !== '' && <span className="text-text-secondary">{TEXT.seconds}</span>}
     </div>
   )
 }

@@ -65,8 +65,8 @@ async fn create_session_inner(
         harness_id: &target.harness_id,
         model_id: None,
     };
-    let requested_model = match choices.apply(&mut session).await {
-        Ok(applied) => applied.requested_model,
+    let model_id = match choices.apply(&mut session).await {
+        Ok(model_id) => model_id,
         Err(error) => {
             session.shutdown().await;
             return Err(DetailedError::message(
@@ -79,7 +79,7 @@ async fn create_session_inner(
         harness_id: target.harness_id.clone(),
         native_session_id: session.native_id.clone(),
         cwd: Some(target.wire_cwd.clone()),
-        model_id: session.controls().current_model.clone().or(requested_model),
+        model_id,
     };
     let recorded = async {
         state
@@ -88,6 +88,7 @@ async fn create_session_inner(
             .await?;
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
+            .chain(session.take_notice_events())
             .collect();
         state.store.append_batch(logical_session_id, events).await?;
         Ok::<(), anyhow::Error>(())
@@ -160,6 +161,7 @@ async fn open_target_session(
     let orchestration = settings.active_orchestration();
     let opened = async {
         let (connection, delegation) = open_lead_connection(
+            &target.registry,
             &target.harness,
             &target.workspace,
             orchestration.as_ref(),

@@ -1,22 +1,22 @@
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::Arc;
 use std::time::Duration;
 
-use acpc_protocol::events::{Event, SessionEvent};
-use anyhow::{anyhow, bail};
-use tokio::sync::{Mutex, broadcast, mpsc, oneshot, watch};
+use acpc_protocol::events::Event;
+use anyhow::anyhow;
+use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::db::transient_sqlite_error;
+use super::write_queue::{Batch, WriteQueue, Written};
+use super::write_status::WriteStatus;
+use crate::db::{retry_delay, storage_error, storage_error_cause};
 use crate::local_events::database::{EncodedEvent, append_batch_tx, numbered_events};
 
 const CHANNEL_CAPACITY: usize = 64;
-const COALESCED_BATCH_WINDOW: Duration = Duration::from_millis(8);
-const COALESCED_BATCH_BYTES: usize = 64 * 1024;
-const COALESCED_BATCH_EVENTS: usize = 16;
-const BROADCAST_CAPACITY: usize = 128;
-const TRANSIENT_WRITE_RETRY_BUDGET: Duration = Duration::from_secs(10);
+const QUIET_TIME: Duration = Duration::from_secs(1);
+const TIME_BETWEEN_ATTEMPTS: Duration = Duration::from_secs(1);
+const WAITING_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const WAIT_AT_THE_END: Duration = Duration::from_secs(10);
 
 pub(crate) enum Write {
     Coalesced {
@@ -26,141 +26,70 @@ pub(crate) enum Write {
     Boundary {
         id: Uuid,
         events: Vec<Event>,
-        reply: oneshot::Sender<anyhow::Result<Arc<[SessionEvent]>>>,
+        reply: oneshot::Sender<Written>,
     },
     Flush {
         reply: oneshot::Sender<()>,
     },
+    GiveUp {
+        id: Option<Uuid>,
+        reply: oneshot::Sender<Vec<UnsavedHistory>>,
+    },
 }
 
-pub(crate) struct WriteShared {
-    poisoned: Mutex<BTreeMap<Uuid, String>>,
-    broadcasts: StdMutex<BTreeMap<Uuid, broadcast::Sender<Arc<[SessionEvent]>>>>,
-    failures: StdMutex<BTreeMap<Uuid, watch::Sender<Option<String>>>>,
-}
-
-impl WriteShared {
-    pub(crate) fn new() -> Self {
-        Self {
-            poisoned: Mutex::new(BTreeMap::new()),
-            broadcasts: StdMutex::new(BTreeMap::new()),
-            failures: StdMutex::new(BTreeMap::new()),
-        }
-    }
-
-    pub(crate) fn broadcast_sender(
-        &self,
-        logical_session_id: Uuid,
-    ) -> broadcast::Sender<Arc<[SessionEvent]>> {
-        let mut broadcasts = self
-            .broadcasts
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        broadcasts
-            .entry(logical_session_id)
-            .or_insert_with(|| broadcast::channel(BROADCAST_CAPACITY).0)
-            .clone()
-    }
-
-    pub(crate) async fn poison_error(&self, logical_session_id: Uuid) -> Option<String> {
-        self.poisoned.lock().await.get(&logical_session_id).cloned()
-    }
-
-    pub(crate) fn failure_watch(
-        &self,
-        logical_session_id: Uuid,
-    ) -> watch::Receiver<Option<String>> {
-        let mut failures = self
-            .failures
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        failures
-            .entry(logical_session_id)
-            .or_insert_with(|| watch::channel(None).0)
-            .subscribe()
-    }
-
-    async fn fail(&self, logical_session_id: Uuid, error: &anyhow::Error, fatal: bool) {
-        let message = error.to_string();
-        if fatal {
-            self.poisoned
-                .lock()
-                .await
-                .entry(logical_session_id)
-                .or_insert_with(|| message.clone());
-        }
-        let sender = {
-            let mut failures = self
-                .failures
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            failures
-                .entry(logical_session_id)
-                .or_insert_with(|| watch::channel(None).0)
-                .clone()
-        };
-        sender.send_replace(Some(message));
-    }
-
-    async fn clear_failure(&self, logical_session_id: Uuid) {
-        let sender = {
-            let failures = self
-                .failures
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            failures.get(&logical_session_id).cloned()
-        };
-        if let Some(sender) = sender
-            && sender.borrow().is_some()
-        {
-            sender.send_replace(None);
-        }
-    }
+#[derive(Debug, Clone)]
+pub struct UnsavedHistory {
+    pub logical_session_id: Uuid,
+    pub error: String,
 }
 
 pub(crate) fn spawn_writer(
     db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
-    shared: Arc<WriteShared>,
+    status: Arc<WriteStatus>,
 ) -> mpsc::Sender<Write> {
     let (sender, receiver) = mpsc::channel(CHANNEL_CAPACITY);
     let writer = Writer {
         db,
         writer_lock,
-        shared,
-        staged: BTreeMap::new(),
+        status,
+        queue: WriteQueue::default(),
+        stall: None,
+        flushes: Vec::new(),
     };
     tokio::spawn(writer.run(receiver));
     sender
 }
 
-struct StagedEvents {
-    events: Vec<EncodedEvent>,
-    bytes: usize,
-    deadline: Instant,
+struct Stall {
+    since: Instant,
+    attempts: u32,
+    next_attempt: Instant,
+    error: String,
+    reported: bool,
+    given_up: bool,
 }
 
 struct Writer {
     db: toasty::Db,
     writer_lock: Arc<Mutex<()>>,
-    shared: Arc<WriteShared>,
-    staged: BTreeMap<Uuid, StagedEvents>,
+    status: Arc<WriteStatus>,
+    queue: WriteQueue,
+    stall: Option<Stall>,
+    flushes: Vec<oneshot::Sender<()>>,
 }
 
 enum NextWrite {
     Write(Option<Write>),
-    Deadline,
+    Due,
 }
 
-async fn recv_next_write(
-    receiver: &mut mpsc::Receiver<Write>,
-    deadline: Option<Instant>,
-) -> NextWrite {
-    if let Some(deadline) = deadline {
+async fn recv_next_write(receiver: &mut mpsc::Receiver<Write>, due: Option<Instant>) -> NextWrite {
+    if let Some(due) = due {
         return tokio::select! {
             biased;
             write = receiver.recv() => NextWrite::Write(write),
-            _ = tokio::time::sleep_until(deadline) => NextWrite::Deadline,
+            _ = tokio::time::sleep_until(due) => NextWrite::Due,
         };
     }
     NextWrite::Write(receiver.recv().await)
@@ -169,192 +98,221 @@ async fn recv_next_write(
 impl Writer {
     async fn run(mut self, mut receiver: mpsc::Receiver<Write>) {
         loop {
-            let deadline = self.staged.values().map(|staged| staged.deadline).min();
-            match recv_next_write(&mut receiver, deadline).await {
-                NextWrite::Deadline => {}
+            match recv_next_write(&mut receiver, self.next_attempt()).await {
+                NextWrite::Due => {}
                 NextWrite::Write(None) => {
-                    self.flush_all().await;
+                    self.write_the_rest().await;
                     return;
                 }
-                NextWrite::Write(Some(Write::Coalesced { id, event })) => {
-                    self.stage(id, event).await;
-                }
-                NextWrite::Write(Some(Write::Boundary { id, events, reply })) => {
-                    let _ = reply.send(self.write_boundary(id, events).await);
-                }
-                NextWrite::Write(Some(Write::Flush { reply })) => {
-                    self.flush_all().await;
-                    let _ = reply.send(());
-                }
+                NextWrite::Write(Some(write)) => self.accept(write),
             }
-            self.flush_due(Instant::now()).await;
+            self.write_due().await;
         }
     }
 
-    async fn stage(&mut self, logical_session_id: Uuid, event: Event) {
-        let event = match EncodedEvent::new(event) {
-            Ok(event) => event,
-            Err(error) => {
-                self.shared.fail(logical_session_id, &error, true).await;
+    fn next_attempt(&self) -> Option<Instant> {
+        let due = self.queue.next_due()?;
+        Some(match &self.stall {
+            Some(stall) => stall.next_attempt,
+            None => due,
+        })
+    }
+
+    fn accept(&mut self, write: Write) {
+        match write {
+            Write::Coalesced { id, event } => self.accept_update(id, event),
+            Write::Boundary { id, events, reply } => {
+                let encoded = match self.status.failure(id) {
+                    Some(message) => Err(anyhow!(message)),
+                    None => events.into_iter().map(EncodedEvent::new).collect(),
+                };
+                match encoded {
+                    Ok(events) => self.queue.add_boundary(id, events, reply),
+                    Err(error) => {
+                        let _ = reply.send(Err(error));
+                    }
+                }
+            }
+            Write::Flush { reply } => self.flushes.push(reply),
+            Write::GiveUp { id, reply } => {
+                let _ = reply.send(self.give_up(id));
+            }
+        }
+    }
+
+    fn accept_update(&mut self, logical_session_id: Uuid, event: Event) {
+        if self.status.failure(logical_session_id).is_some() {
+            return;
+        }
+        match EncodedEvent::new(event) {
+            Ok(event) => self.queue.add_update(logical_session_id, event),
+            Err(error) => self.end_session(logical_session_id, &error.to_string()),
+        }
+        if self.queue.bytes() > WAITING_BYTES
+            && let Some(stall) = &self.stall
+        {
+            let error = stall.error.clone();
+            self.end_session(logical_session_id, &error);
+        }
+    }
+
+    fn give_up(&mut self, id: Option<Uuid>) -> Vec<UnsavedHistory> {
+        let Some(stall) = &mut self.stall else {
+            return Vec::new();
+        };
+        stall.given_up = true;
+        let error = stall.error.clone();
+        let sessions = id.map_or_else(|| self.queue.sessions(), |id| vec![id]);
+        for logical_session_id in &sessions {
+            self.end_session(*logical_session_id, &error);
+        }
+        sessions
+            .into_iter()
+            .map(|logical_session_id| UnsavedHistory {
+                logical_session_id,
+                error: error.clone(),
+            })
+            .collect()
+    }
+
+    fn end_session(&mut self, logical_session_id: Uuid, message: &str) {
+        self.status.fail(logical_session_id, message);
+        for batch in self.queue.remove_session(logical_session_id) {
+            batch.answer(Err(anyhow!(message.to_owned())));
+        }
+    }
+
+    async fn write_due(&mut self) {
+        if self
+            .stall
+            .as_ref()
+            .is_some_and(|stall| stall.next_attempt > Instant::now())
+            && !self.queue.is_empty()
+        {
+            return;
+        }
+        while let Some((logical_session_id, batch)) =
+            self.queue.take_first(!self.flushes.is_empty())
+        {
+            if !batch.abandoned() && !self.write(logical_session_id, batch).await {
                 return;
             }
+        }
+        if self.queue.is_empty() {
+            if self.stall.as_ref().is_none_or(|stall| !stall.given_up) {
+                self.storage_works();
+            }
+            for flush in self.flushes.drain(..) {
+                let _ = flush.send(());
+            }
+        }
+    }
+
+    async fn write_the_rest(&mut self) {
+        let end = Instant::now() + WAIT_AT_THE_END;
+        while let Some(attempt) = self.next_attempt().filter(|attempt| *attempt < end) {
+            tokio::time::sleep_until(attempt).await;
+            self.write_due().await;
+        }
+    }
+
+    async fn write(&mut self, logical_session_id: Uuid, batch: Batch) -> bool {
+        let started = Instant::now();
+        let written = {
+            let _guard = self.writer_lock.lock().await;
+            append_batch_tx(&mut self.db, logical_session_id, &batch.events).await
         };
-        let bytes = event.payload.len();
-        if self
-            .staged
-            .get(&logical_session_id)
-            .is_some_and(|staged| staged.bytes.saturating_add(bytes) > COALESCED_BATCH_BYTES)
-        {
-            let _ = self.flush(logical_session_id).await;
-        }
-        let staged = self
-            .staged
-            .entry(logical_session_id)
-            .or_insert_with(|| StagedEvents {
-                events: Vec::new(),
-                bytes: 0,
-                deadline: Instant::now() + COALESCED_BATCH_WINDOW,
-            });
-        staged.bytes = staged.bytes.saturating_add(bytes);
-        staged.events.push(event);
-        if staged.events.len() >= COALESCED_BATCH_EVENTS {
-            let _ = self.flush(logical_session_id).await;
-        }
-    }
-
-    async fn write_boundary(
-        &mut self,
-        logical_session_id: Uuid,
-        events: Vec<Event>,
-    ) -> anyhow::Result<Arc<[SessionEvent]>> {
-        self.flush(logical_session_id).await?;
-        let events = events
-            .into_iter()
-            .map(EncodedEvent::new)
-            .collect::<anyhow::Result<Vec<_>>>()?;
-        let first_seq = self.commit(logical_session_id, &events).await?;
-        Ok(self.publish(logical_session_id, first_seq, events))
-    }
-
-    async fn flush_due(&mut self, now: Instant) {
-        let due: Vec<Uuid> = self
-            .staged
-            .iter()
-            .filter(|(_, staged)| staged.deadline <= now)
-            .map(|(id, _)| *id)
-            .collect();
-        for logical_session_id in due {
-            let _ = self.flush(logical_session_id).await;
-        }
-    }
-
-    async fn flush_all(&mut self) {
-        for logical_session_id in self.staged.keys().copied().collect::<Vec<_>>() {
-            let _ = self.flush(logical_session_id).await;
-        }
-    }
-
-    async fn flush(&mut self, logical_session_id: Uuid) -> anyhow::Result<()> {
-        let Some(staged) = self.staged.remove(&logical_session_id) else {
-            return Ok(());
-        };
-        match self.commit(logical_session_id, &staged.events).await {
+        match written {
             Ok(first_seq) => {
-                self.publish(logical_session_id, first_seq, staged.events);
-                Ok(())
+                self.storage_works();
+                self.publish(logical_session_id, first_seq, batch);
+                true
+            }
+            Err(error) if storage_error(&error) => {
+                self.queue.put_back(logical_session_id, batch);
+                self.storage_failed(logical_session_id, &error, started);
+                false
             }
             Err(error) => {
-                if transient_sqlite_error(&error) {
-                    let kept = StagedEvents {
-                        deadline: Instant::now() + COALESCED_BATCH_WINDOW,
-                        ..staged
-                    };
-                    self.staged.insert(logical_session_id, kept);
-                }
-                Err(error)
+                log_failed_write(logical_session_id, &error);
+                self.end_session(logical_session_id, &error.to_string());
+                batch.answer(Err(error));
+                true
             }
         }
     }
 
-    async fn commit(
-        &mut self,
-        logical_session_id: Uuid,
-        events: &[EncodedEvent],
-    ) -> anyhow::Result<i64> {
-        if let Some(message) = self.shared.poison_error(logical_session_id).await {
-            bail!(message);
-        }
-        let writer_lock = Arc::clone(&self.writer_lock);
-        let guard = writer_lock.lock().await;
-        let result = self
-            .append_batch_recoverable(logical_session_id, events)
-            .await;
-        drop(guard);
-        match &result {
-            Ok(_) => self.shared.clear_failure(logical_session_id).await,
-            Err(error) => {
-                crate::diagnostics::log_error(
-                    "local_db",
-                    "write_failed",
-                    format!("session event write failed: {error:#}"),
-                    &crate::diagnostics::LogFields::new()
-                        .session(logical_session_id.to_string())
-                        .details(serde_json::json!({"operation": "append_batch"})),
-                );
-                self.shared
-                    .fail(logical_session_id, error, !transient_sqlite_error(error))
-                    .await;
-            }
-        }
-        result
+    fn storage_works(&mut self) {
+        self.stall = None;
+        self.status.clear_storage_problem();
     }
 
-    fn publish(
-        &self,
-        logical_session_id: Uuid,
-        first_seq: i64,
-        events: Vec<EncodedEvent>,
-    ) -> Arc<[SessionEvent]> {
+    fn storage_failed(&mut self, logical_session_id: Uuid, error: &anyhow::Error, at: Instant) {
+        let now = Instant::now();
+        let (since, attempts, reported) = self.stall.as_ref().map_or((at, 1, false), |stall| {
+            (
+                stall.since,
+                stall.attempts.saturating_add(1),
+                stall.reported,
+            )
+        });
+        let lasts = now.duration_since(since) >= QUIET_TIME;
+        let cause = storage_error_cause(error);
+        if lasts {
+            self.status.report_storage_problem(cause.clone());
+            if !reported {
+                log_failed_write(logical_session_id, error);
+            }
+        }
+        let pause = if lasts {
+            TIME_BETWEEN_ATTEMPTS
+        } else {
+            retry_delay(attempts)
+        };
+        self.stall = Some(Stall {
+            since,
+            attempts,
+            next_attempt: now + pause,
+            error: cause,
+            reported: lasts,
+            given_up: false,
+        });
+    }
+
+    fn publish(&self, logical_session_id: Uuid, first_seq: i64, mut batch: Batch) {
+        let events = std::mem::take(&mut batch.events);
         let committed = numbered_events(logical_session_id, first_seq, events);
         if !committed.is_empty() {
             let _ = self
-                .shared
+                .status
                 .broadcast_sender(logical_session_id)
                 .send(Arc::clone(&committed));
         }
-        committed
-    }
-
-    async fn append_batch_recoverable(
-        &mut self,
-        logical_session_id: Uuid,
-        events: &[EncodedEvent],
-    ) -> anyhow::Result<i64> {
-        let started = Instant::now();
-        let mut attempt = 0u32;
-        loop {
-            match append_batch_tx(&mut self.db, logical_session_id, events).await {
-                Err(error) if transient_sqlite_error(&error) => {
-                    let elapsed = started.elapsed();
-                    if elapsed >= TRANSIENT_WRITE_RETRY_BUDGET {
-                        return Err(error);
-                    }
-                    attempt += 1;
-                    let remaining = TRANSIENT_WRITE_RETRY_BUDGET - elapsed;
-                    tokio::time::sleep(crate::db::retry_delay(attempt).min(remaining)).await;
-                }
-                result => return result,
-            }
-        }
+        batch.answer(Ok(committed));
     }
 }
 
-pub(crate) async fn send_boundary(
+fn log_failed_write(logical_session_id: Uuid, error: &anyhow::Error) {
+    crate::diagnostics::log_error(
+        "local_db",
+        "write_failed",
+        format!("session event write failed: {error:#}"),
+        &crate::diagnostics::LogFields::new()
+            .session(logical_session_id.to_string())
+            .details(serde_json::json!({"operation": "append_batch"})),
+    );
+}
+
+fn closed() -> anyhow::Error {
+    anyhow!("session history writer is closed")
+}
+
+pub(crate) async fn start_boundary(
     sender: &mpsc::Sender<Write>,
     logical_session_id: Uuid,
     events: Vec<Event>,
-) -> anyhow::Result<Arc<[SessionEvent]>> {
-    let (reply, outcome) = oneshot::channel();
+) -> anyhow::Result<impl Future<Output = Written> + Send + use<>> {
+    let (reply, written) = oneshot::channel();
     sender
         .send(Write::Boundary {
             id: logical_session_id,
@@ -362,31 +320,38 @@ pub(crate) async fn send_boundary(
             reply,
         })
         .await
-        .map_err(|_| anyhow!("session history writer is closed"))?;
-    outcome
-        .await
-        .map_err(|_| anyhow!("session history writer stopped before replying"))?
+        .map_err(|_| closed())?;
+    Ok(async { written.await.map_err(|_| closed())? })
 }
 
 pub(crate) async fn send_flush(sender: &mpsc::Sender<Write>) -> anyhow::Result<()> {
-    let (reply, outcome) = oneshot::channel();
+    let (reply, flushed) = oneshot::channel();
     sender
         .send(Write::Flush { reply })
         .await
-        .map_err(|_| anyhow!("session history writer is closed"))?;
-    outcome
-        .await
-        .map_err(|_| anyhow!("session history writer stopped before replying"))
+        .map_err(|_| closed())?;
+    flushed.await.map_err(|_| closed())
+}
+
+pub(crate) async fn send_give_up(
+    sender: &mpsc::Sender<Write>,
+    id: Option<Uuid>,
+) -> Vec<UnsavedHistory> {
+    let (reply, unsaved) = oneshot::channel();
+    match sender.send(Write::GiveUp { id, reply }).await {
+        Ok(()) => unsaved.await.unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
 }
 
 pub(crate) async fn send_coalesced(
     sender: &mpsc::Sender<Write>,
-    shared: &WriteShared,
+    status: &WriteStatus,
     logical_session_id: Uuid,
     event: Event,
 ) -> anyhow::Result<()> {
-    if let Some(message) = shared.poison_error(logical_session_id).await {
-        bail!(message);
+    if let Some(message) = status.failure(logical_session_id) {
+        return Err(anyhow!(message));
     }
     sender
         .send(Write::Coalesced {
@@ -394,5 +359,5 @@ pub(crate) async fn send_coalesced(
             event,
         })
         .await
-        .map_err(|_| anyhow!("session history writer is closed"))
+        .map_err(|_| closed())
 }

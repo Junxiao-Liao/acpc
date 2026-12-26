@@ -3,5 +3,3 @@ _version = 1
 "handoff.summary_collector_poisoned" = "handoff summary collector poisoned"
 "handoff.summary_empty" = "handoff summary was empty"
 "handoff.summary_timed_out" = "handoff summary timed out"
-"handoff.additional_directory_unresolved" = "additional directory cannot be resolved"
-"handoff.additional_directory_not_utf8" = "additional directory is not valid UTF-8"

@@ -4,41 +4,30 @@ use std::sync::Arc;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
-use tokio::sync::{Mutex, Notify, RwLock, mpsc, oneshot};
+use tokio::sync::{Mutex, MutexGuard, Notify, RwLock, mpsc};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::admission::{Admission, Shared};
-use super::strings::{
-    ACTION_MODE, ACTION_MODEL, ACTION_THOUGHT_LEVEL, MODE_ID_EMPTY, RESEARCH_NEEDS_LOCAL_SESSION,
-    SESSION_ACTIVE_OR_QUEUED, SESSION_CANNOT_ACCEPT_PROMPTS, SESSION_CANNOT_CHANGE_ACTION,
-    SESSION_CANNOT_SWITCH, SESSION_CLOSED_DURING_ACTION_UPDATE, SESSION_CLOSED_DURING_SWITCH,
-    SESSION_NOT_LOCAL,
-};
+use super::strings::{RESEARCH_NEEDS_LOCAL_SESSION, SESSION_CANNOT_ACCEPT_PROMPTS};
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
-use crate::live_session::switch_request::{
-    ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
-};
-use crate::local_events::{LocalEventStore, SessionLease};
-use crate::registry::{ActiveOrchestration, Registry, TierCandidate};
+use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
+use crate::local_events::{LocalEventStore, SessionLease, WAIT_AT_THE_END};
+use crate::registry::{ActiveOrchestration, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModeChange {
-    InEffect,
-    AfterThisTurn,
-}
-
-struct Inner {
-    queue: TurnQueue,
-    broker: DecisionBroker,
-    shared: Shared,
+pub(super) struct Inner {
+    pub(super) store: LocalEventStore,
+    pub(super) logical_session_id: Uuid,
+    pub(super) queue: TurnQueue,
+    pub(super) broker: DecisionBroker,
+    pub(super) shared: Shared,
     driver: Mutex<Option<JoinHandle<()>>>,
-    switch_requests: Option<mpsc::Sender<SwitchRequest>>,
-    model_config_requests: mpsc::Sender<ModelConfigRequest>,
+    pub(super) switch_requests: Option<mpsc::Sender<SwitchRequest>>,
+    pub(super) model_config_requests: mpsc::Sender<ModelConfigRequest>,
     orchestration_override: Arc<Mutex<OrchestrationOverride>>,
 }
 
@@ -50,7 +39,7 @@ impl Drop for Inner {
 
 #[derive(Clone)]
 pub struct LiveSession {
-    inner: Arc<Inner>,
+    pub(super) inner: Arc<Inner>,
 }
 
 impl LiveSession {
@@ -119,10 +108,7 @@ impl LiveSession {
         broker.set_native_auto(session.controls().supports_native_auto_mode());
         let orchestration_override = Arc::new(Mutex::new(orchestration_override));
         let shared = Shared {
-            admission: Arc::new(Mutex::new(Admission {
-                closed: false,
-                switching: false,
-            })),
+            admission: Arc::default(),
             notify: Arc::new(Notify::new()),
             cancellation: CancellationToken::new(),
             controls: Arc::new(RwLock::new(session.controls().clone())),
@@ -142,6 +128,7 @@ impl LiveSession {
             store.mark_ephemeral_owner(id);
         }
         let driver_store = store.clone();
+        let handle_store = store.clone();
         let driver_task = tokio::spawn(Box::pin(async move {
             let result = Box::pin(driver::run(
                 session,
@@ -168,6 +155,8 @@ impl LiveSession {
         }));
         Self {
             inner: Arc::new(Inner {
+                store: handle_store,
+                logical_session_id: id,
                 queue,
                 broker,
                 shared,
@@ -200,72 +189,35 @@ impl LiveSession {
         &self,
         submission: impl Future<Output = anyhow::Result<Uuid>>,
     ) -> anyhow::Result<Uuid> {
-        let mut admission = self.inner.shared.admission.lock().await;
-        if self.inner.shared.cancellation.is_cancelled() || self.driver_finished().await {
-            admission.closed = true;
-            self.inner.shared.cancellation.cancel();
-        }
-        anyhow::ensure!(
-            !admission.closed && !admission.switching,
-            t!(SESSION_CANNOT_ACCEPT_PROMPTS).to_string()
-        );
+        let admission = self
+            .admission_while_open()
+            .await
+            .ok_or_else(|| anyhow::anyhow!(t!(SESSION_CANNOT_ACCEPT_PROMPTS).to_string()))?;
         let id = submission.await?;
         drop(admission);
         self.inner.shared.notify.notify_one();
         Ok(id)
     }
 
-    pub async fn cancel(&self, id: Uuid) -> anyhow::Result<bool> {
-        let mut admission = self.inner.shared.admission.lock().await;
-        if self.inner.shared.cancellation.is_cancelled() || self.driver_finished().await {
+    pub(super) async fn admission_while_open(&self) -> Option<MutexGuard<'_, Admission>> {
+        let shared = &self.inner.shared;
+        let mut admission = shared.admission.lock().await;
+        if shared.cancellation.is_cancelled() || self.driver_finished().await {
             admission.closed = true;
-            self.inner.shared.cancellation.cancel();
+            shared.cancellation.cancel();
         }
-        if admission.closed || admission.switching {
-            return Ok(false);
-        }
-        let queue = &self.inner.queue;
-        Ok(queue.cancel_active(id).await? || queue.withdraw(id).await?)
+        (!admission.closed).then_some(admission)
     }
 
-    pub async fn switch_local_harness(
-        &self,
-        registry: Arc<Registry>,
-        cwd: PathBuf,
-        target: String,
-    ) -> anyhow::Result<()> {
-        let requests = self
-            .inner
-            .switch_requests
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!(t!(SESSION_NOT_LOCAL).to_string()))?;
-        let (reply, outcome) = oneshot::channel();
-        {
-            let mut admission = self.inner.shared.admission.lock().await;
-            anyhow::ensure!(
-                !admission.closed
-                    && !admission.switching
-                    && !self.inner.shared.cancellation.is_cancelled()
-                    && !self.driver_finished().await,
-                t!(SESSION_CANNOT_SWITCH).to_string()
-            );
-            anyhow::ensure!(
-                self.inner.queue.is_idle().await,
-                t!(SESSION_ACTIVE_OR_QUEUED).to_string()
-            );
-            requests
-                .try_send(SwitchRequest {
-                    registry,
-                    cwd,
-                    target,
-                    reply,
-                })
-                .map_err(|_| anyhow::anyhow!(t!(SESSION_CANNOT_SWITCH).to_string()))?;
-            admission.switching = true;
+    pub async fn cancel(&self, id: Uuid) -> anyhow::Result<bool> {
+        let queue = &self.inner.queue;
+        if queue.cancel_active(id).await? {
+            return Ok(true);
         }
-        outcome
-            .await
-            .map_err(|_| anyhow::anyhow!(t!(SESSION_CLOSED_DURING_SWITCH).to_string()))?
+        match self.admission_while_open().await {
+            Some(_admission) => queue.withdraw(id).await,
+            None => Ok(false),
+        }
     }
 
     pub async fn is_idle(&self) -> bool {
@@ -280,60 +232,6 @@ impl LiveSession {
         self.inner.shared.controls.read().await.clone()
     }
 
-    pub async fn set_model(&self, model_id: String) -> anyhow::Result<()> {
-        self.send_model_request(
-            ModelConfigRequestKind::SelectModel(model_id),
-            t!(ACTION_MODEL).to_string(),
-        )
-        .await
-    }
-
-    pub async fn set_thought_level(&self, level: String) -> anyhow::Result<()> {
-        self.send_model_request(
-            ModelConfigRequestKind::SetThoughtLevel(level),
-            t!(ACTION_THOUGHT_LEVEL).to_string(),
-        )
-        .await
-    }
-
-    pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<ModeChange> {
-        let mode_id = mode_id.trim().to_owned();
-        anyhow::ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
-        if self.inner.queue.is_idle().await {
-            match self
-                .send_model_request(
-                    ModelConfigRequestKind::SetMode(mode_id.clone()),
-                    t!(ACTION_MODE).to_string(),
-                )
-                .await
-            {
-                Ok(()) => return Ok(ModeChange::InEffect),
-                Err(error) if error.to_string() == t!(SESSION_ACTIVE_OR_QUEUED) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let shared = &self.inner.shared;
-        let (policy, harness_must_change) = {
-            let controls = shared.controls.read().await;
-            self.inner
-                .broker
-                .set_native_auto(controls.supports_native_auto_mode());
-            (
-                controls.classify_mode(&mode_id),
-                controls.changes_harness_mode(&mode_id),
-            )
-        };
-        self.inner.broker.set_policy(policy).await;
-        let mut pending = shared.desired_mode_pending.lock().await;
-        *shared.desired_mode.lock().await = Some(mode_id);
-        *pending = true;
-        Ok(if harness_must_change {
-            ModeChange::AfterThisTurn
-        } else {
-            ModeChange::InEffect
-        })
-    }
-
     pub async fn active_mode(&self) -> Option<String> {
         let desired = self.inner.shared.desired_mode.lock().await.clone();
         match desired {
@@ -343,49 +241,6 @@ impl LiveSession {
                 controls.current_mode().map(str::to_owned)
             }
         }
-    }
-
-    async fn send_model_request(
-        &self,
-        kind: ModelConfigRequestKind,
-        action: String,
-    ) -> anyhow::Result<()> {
-        let (reply, outcome) = oneshot::channel();
-        {
-            let mut admission = self.inner.shared.admission.lock().await;
-            anyhow::ensure!(
-                !admission.closed
-                    && !admission.switching
-                    && !self.inner.shared.cancellation.is_cancelled()
-                    && !self.driver_finished().await,
-                t!(SESSION_CANNOT_CHANGE_ACTION, action = action.as_str()).to_string()
-            );
-            anyhow::ensure!(
-                self.inner.queue.is_idle().await,
-                t!(SESSION_ACTIVE_OR_QUEUED).to_string()
-            );
-            admission.switching = true;
-            if self
-                .inner
-                .model_config_requests
-                .try_send(ModelConfigRequest { kind, reply })
-                .is_err()
-            {
-                admission.switching = false;
-                anyhow::bail!(
-                    t!(SESSION_CANNOT_CHANGE_ACTION, action = action.as_str()).to_string()
-                );
-            }
-        }
-        outcome.await.map_err(|_| {
-            anyhow::anyhow!(
-                t!(
-                    SESSION_CLOSED_DURING_ACTION_UPDATE,
-                    action = action.as_str()
-                )
-                .to_string()
-            )
-        })?
     }
 
     pub async fn clear_orchestration_override(&self) -> Option<ActiveOrchestration> {
@@ -430,7 +285,19 @@ impl LiveSession {
         let mut driver_task = self.inner.driver.lock().await;
         let driver = driver_task.take();
         drop(driver_task);
-        if let Some(driver) = driver {
+        if let Some(mut driver) = driver {
+            let store = &self.inner.store;
+            let kept_waiting = async {
+                tokio::time::sleep(WAIT_AT_THE_END).await;
+                store.wait_for_storage_problem().await;
+            };
+            tokio::select! {
+                _ = &mut driver => return,
+                () = kept_waiting => {}
+            }
+            store
+                .give_up_waiting(Some(self.inner.logical_session_id))
+                .await;
             let _ = driver.await;
         }
     }

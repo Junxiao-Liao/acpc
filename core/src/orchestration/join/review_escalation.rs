@@ -169,7 +169,7 @@ pub(crate) async fn escalate_review_to_user(
         ReviewExpectation::Form { .. } => decision_reply(&rpc_id, "cancel", None),
     };
     match opening {
-        ApprovalOpening::Reply(reply) => {
+        ApprovalOpening::Reply(reply) | ApprovalOpening::NotShown { reply, .. } => {
             let _ = response.send(reply);
         }
         ApprovalOpening::Pending { response: reopened } => {

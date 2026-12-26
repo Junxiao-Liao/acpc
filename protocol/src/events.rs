@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::approvals::{PermissionCard, PermissionDecision};
@@ -131,4 +131,32 @@ pub fn merge_subagent_event(previous: &SessionEvent, mut latest: SessionEvent) -
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+pub const NEXT_TURN_UPDATE: &str = "next_turn_update";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NextTurnSettings {
+    pub harness_id: Option<String>,
+    pub model_id: Option<String>,
+    pub thought_level: Option<String>,
+}
+
+impl NextTurnSettings {
+    pub fn to_update(&self) -> Value {
+        json!({
+            "sessionUpdate": NEXT_TURN_UPDATE,
+            "harnessId": self.harness_id,
+            "modelId": self.model_id,
+            "thoughtLevel": self.thought_level,
+        })
+    }
+
+    pub fn from_update(update: &Value) -> Option<Self> {
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+        (kind == Some(NEXT_TURN_UPDATE))
+            .then(|| Self::deserialize(update).ok())
+            .flatten()
+    }
 }

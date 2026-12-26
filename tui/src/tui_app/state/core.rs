@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use acpc_core::{LocalEventStore, LocalSettings};
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::events::SessionEvent;
+use acpc_protocol::events::{NextTurnSettings, SessionEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use tokio::sync::mpsc;
@@ -345,6 +345,7 @@ impl TuiState {
         self.session.logical_session_id = Some(logical_session_id);
         self.session.harness = harness;
         self.session.controls = controls;
+        self.session.next_turn = NextTurnSettings::default();
         self.streaming.transcript.clear();
         self.streaming.research_runs.clear();
         self.streaming.expanded_transcript_folds.clear();

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::Path;
 
-use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
+use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl, session_notices};
 use acpc_e2e::fake_acp_spec::{
     McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text,
 };
@@ -198,6 +198,7 @@ fn seed_handoff_target(world: &AcpcWorld, use_system_prompt: bool) {
 async fn configure_handoff(world: &AcpcWorld) {
     for args in [
         &["config", "add-dir", "shared"][..],
+        &["config", "add-dir", "unmounted"][..],
         &[
             "config",
             "handoff",
@@ -297,6 +298,18 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         &evidence(),
     )?;
     assert_handoff_events(&events, use_system_prompt);
+    let unmounted = world.workspace.join("unmounted");
+    let notice = if use_system_prompt {
+        let shared = shared.canonicalize()?;
+        format!(
+            "This harness cannot use the additional folders: {}, {}",
+            shared.display(),
+            unmounted.display()
+        )
+    } else {
+        format!("Additional folders not found: {}", unmounted.display())
+    };
+    assert_eq!(session_notices(&events).last(), Some(&notice.as_str()));
     Ok(())
 }
 

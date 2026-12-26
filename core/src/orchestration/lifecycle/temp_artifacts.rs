@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 use std::sync::Once;
-use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 
@@ -8,8 +7,6 @@ pub(crate) const SHIM_DIRECTORY_PREFIX: &str = "acpc-worker-bin-";
 pub(crate) const SOCKET_DIRECTORY_PREFIX: &str = "acpc-subagent-";
 pub(crate) const HARNESS_CONFIG_DIRECTORY_PREFIX: &str = "acpc-harness-config-";
 pub(crate) const PID_FILE_NAME: &str = "pid";
-const GRACE_PERIOD_ENV: &str = "ACPC_SCAVENGE_GRACE_MS";
-const DEFAULT_GRACE_PERIOD: Duration = Duration::from_secs(60);
 
 pub(crate) fn artifact_directory(name: &str) -> PathBuf {
     std::env::temp_dir().join(name)
@@ -88,9 +85,6 @@ fn collect_if_orphan(directory: &Path) {
     if !metadata.is_dir() {
         return;
     }
-    if !older_than_grace_period(&metadata) {
-        return;
-    }
     let Some(pid) = read_owner_pid(directory) else {
         return;
     };
@@ -112,23 +106,6 @@ fn collect_if_orphan(directory: &Path) {
             })),
         );
     }
-}
-
-fn older_than_grace_period(metadata: &std::fs::Metadata) -> bool {
-    let Ok(modified) = metadata.modified() else {
-        return false;
-    };
-    match SystemTime::now().duration_since(modified) {
-        Ok(age) => age >= grace_period(),
-        Err(_) => false,
-    }
-}
-
-fn grace_period() -> Duration {
-    std::env::var(GRACE_PERIOD_ENV)
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .map_or(DEFAULT_GRACE_PERIOD, Duration::from_millis)
 }
 
 fn read_owner_pid(directory: &Path) -> Option<u32> {

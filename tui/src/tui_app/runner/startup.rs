@@ -11,6 +11,7 @@ use crate::tui_app::background::{
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::session_ops::ResumeFolder;
 use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ThemeId, set_active_theme};
@@ -149,7 +150,12 @@ fn resume_requested_session(
         &launch.store,
         sess_tx,
     );
-    spawn_resume_session(op, id, launch.model_override.clone());
+    let folder = if launch.folder_chosen {
+        ResumeFolder::Chosen(launch.local_cwd.clone())
+    } else {
+        ResumeFolder::Saved
+    };
+    spawn_resume_session(op, id, launch.model_override.clone(), folder);
 }
 
 fn connect_initial_harness(
@@ -169,6 +175,6 @@ fn connect_initial_harness(
         .harness_override
         .clone()
         .or_else(|| (!harness.is_empty()).then_some(harness));
-    let model_id = state.session.controls.current_model.clone();
+    let model_id = launch.model_override.clone();
     spawn_start_session(op, launch.local_cwd.clone(), harness_id, model_id, notice);
 }

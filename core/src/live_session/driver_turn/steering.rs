@@ -162,12 +162,8 @@ where
         .input
         .store
         .writer_failure_watch(context.input.logical_session_id);
-    if let Some(message) = context
-        .input
-        .store
-        .writer_fatal_error(context.input.logical_session_id)
-        .await
-    {
+    let failed_before = writer_failure.borrow_and_update().clone();
+    if let Some(message) = failed_before {
         context.prompt_cancellation.cancel();
         let _ = run.await;
         return Err(DriverError::history_write_failed(message));
@@ -176,7 +172,6 @@ where
         Completed(anyhow::Result<T>),
         Shutdown,
         WriterFailed(String),
-        WriterRecovered,
         NewInput,
         Steering(SteerOutcome),
     }
@@ -184,14 +179,11 @@ where
         let selected = tokio::select! {
             biased;
             _ = context.input.shared.cancellation.cancelled() => Wait::Shutdown,
-            changed = writer_failure.changed() => {
-                if changed.is_err() {
-                    Wait::WriterFailed(t!(HISTORY_WRITER_CLOSED).to_string())
-                } else if let Some(message) = writer_failure.borrow().clone() {
-                    Wait::WriterFailed(message)
-                } else {
-                    Wait::WriterRecovered
-                }
+            failed = writer_failure.wait_for(Option::is_some) => {
+                let message = failed.ok().and_then(|failure| failure.clone());
+                Wait::WriterFailed(
+                    message.unwrap_or_else(|| t!(HISTORY_WRITER_CLOSED).to_string()),
+                )
             }
             result = &mut run => Wait::Completed(result),
             _ = context.input.shared.notify.notified() => Wait::NewInput,
@@ -208,7 +200,6 @@ where
                 let _ = run.await;
                 break Err(DriverError::history_write_failed(message));
             }
-            Wait::WriterRecovered => {}
             Wait::NewInput => {
                 if let Some(steering) = &mut context.steering {
                     steering

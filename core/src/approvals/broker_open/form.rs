@@ -1,8 +1,9 @@
 use super::{
     ApprovalOpening, DecisionBroker, DecisionState, ElicitationCard, Event, LEAD_ACTOR,
-    PENDING_LIMIT, PendingForm, RoutedFormReview, Uuid, Value, bounded_text, cancel_reply,
-    cancel_reply_with_reason, duplicate_rpc, invalid_params, log_broker_event, next_sequence,
-    oneshot, parse_form, pending_count, t,
+    PENDING_LIMIT, PendingForm, QUESTION_NOT_SHOWN, RoutedFormReview, TOO_MANY_OPEN_QUESTIONS,
+    Uuid, Value, bounded_text, cancel_reply, cancel_reply_with_reason, duplicate_rpc, form_title,
+    invalid_params, log_broker_event, next_sequence, oneshot, parse_form, t,
+    too_many_open_questions,
 };
 use crate::approvals::elicitation_form::ValidatedForm;
 
@@ -36,15 +37,25 @@ pub(super) fn prepare_form_open(
             "harness elicitation form could not be parsed and was rejected",
             serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
         );
-        return FormPreparation::Opening(ApprovalOpening::Reply(invalid_params(rpc_id)));
+        let reply = invalid_params(rpc_id);
+        return FormPreparation::Opening(match form_title(params, native_id) {
+            Some(title) => ApprovalOpening::NotShown {
+                reply,
+                notice: t!(QUESTION_NOT_SHOWN, title = title).into_owned(),
+            },
+            None => ApprovalOpening::Reply(reply),
+        });
     };
-    if pending_count(state) + state.opening_rpc.len() >= PENDING_LIMIT {
+    if too_many_open_questions(state) {
         log_broker_event(
             "pending_limit_cancel",
             "elicitation form auto-cancelled because the pending approval limit is full",
             serde_json::json!({"pending_limit": PENDING_LIMIT}),
         );
-        return FormPreparation::Opening(ApprovalOpening::Reply(cancel_reply(rpc_id)));
+        return FormPreparation::Opening(ApprovalOpening::NotShown {
+            reply: cancel_reply(rpc_id),
+            notice: t!(TOO_MANY_OPEN_QUESTIONS).into_owned(),
+        });
     }
     state.opening_rpc.insert((broker.scope, rpc_key.clone()));
     let card = ElicitationCard {

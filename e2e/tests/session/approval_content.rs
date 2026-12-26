@@ -10,7 +10,7 @@ struct AskedPermission {
     content: Value,
 }
 
-fn execute(raw_input: &Value) -> Value {
+pub(crate) fn execute(raw_input: &Value) -> Value {
     json!({"toolCallId": "call", "kind": "execute", "title": "Run it", "rawInput": raw_input})
 }
 
@@ -349,18 +349,20 @@ async fn the_always_answer_repeats_a_harness_only_where_it_covers_more() {
 }
 
 #[tokio::test]
-async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
-    let line = "0123456789\n";
-    let script = line.repeat(10_000);
-    let paths = (0..40)
+async fn a_huge_request_shows_its_start_and_its_end() {
+    let long = "0123456789\n".repeat(11_000);
+    let huge = format!("first\n{}last", "0123456789\n".repeat(100_000));
+    let paths = (0..240)
         .map(|index| json!({"path": format!("file-{index}")}))
         .collect::<Vec<_>>();
+    let script = |id: &str, command: &str| PermissionStep {
+        id: id.into(),
+        tool_call: Some(execute(&json!({"command": command}))),
+        ..PermissionStep::default()
+    };
     let (cards, _) = asked_cards(vec![
-        PermissionStep {
-            id: "script".into(),
-            tool_call: Some(execute(&json!({"command": script}))),
-            ..PermissionStep::default()
-        },
+        script("long", &long),
+        script("huge", &huge),
         PermissionStep {
             id: "paths".into(),
             tool_call: Some(json!({
@@ -370,19 +372,29 @@ async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
         },
     ])
     .await;
-    let command = &cards[0]["content"][0]["command"];
-    let shown = command["text"].as_str().expect("command text").len();
+    assert_eq!(
+        cards[0]["content"][0]["command"],
+        json!({"text": long.trim_end()}),
+        "a long script is shown whole"
+    );
+    let command = &cards[1]["content"][0]["command"];
+    let part = |name: &str| command[name].as_str().unwrap_or_default();
     let omitted = command["omitted_characters"].as_u64().expect("omitted") as usize;
-    assert!(shown > 10_000 && shown < 20_000, "{shown} characters shown");
-    assert_eq!(shown + omitted, script.trim_end().len());
-    let deleted = cards[1]["content"].as_array().expect("deleted files");
+    assert!(part("text").starts_with("first\n0123456789\n"));
+    assert!(part("end").ends_with("\n0123456789\nlast"));
+    assert!(part("text").len() > 60_000 && part("end").len() > 60_000);
+    assert_eq!(part("text").len() + omitted + part("end").len(), huge.len());
+    let deleted = cards[2]["content"].as_array().expect("deleted files");
     assert_eq!(
         deleted.last(),
-        Some(&json!({"type": "more", "items": 41 - deleted.len()}))
+        Some(&json!({"type": "more", "items": 241 - deleted.len()}))
     );
 }
 
-async fn ask_in_plain_mode(world: &AcpcWorld, steps: Vec<PermissionStep>) -> InteractiveRun {
+pub(crate) async fn ask_in_plain_mode(
+    world: &AcpcWorld,
+    steps: Vec<PermissionStep>,
+) -> InteractiveRun {
     world.seed_fake_harness("asker", &asking_scenario(world, steps));
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
@@ -417,40 +429,4 @@ async fn a_request_that_nobody_can_answer_is_cancelled_and_named() {
         .expect("resolved request");
     assert_eq!(resolved["decision"], "cancel");
     assert_eq!(resolved.get("answered_by_user"), None);
-}
-
-#[tokio::test]
-async fn always_is_not_offered_once_no_more_can_be_remembered() {
-    const REMEMBERED: usize = 128;
-    let world = AcpcWorld::new();
-    let steps = (0..=REMEMBERED)
-        .map(|index| PermissionStep {
-            id: format!("tool-{index}"),
-            tool_call: Some(execute(&json!({"command": format!("tool{index} run")}))),
-            expect_outcome: Some("selected".into()),
-            ..PermissionStep::default()
-        })
-        .collect();
-    let mut run = ask_in_plain_mode(&world, steps).await;
-    for index in 0..REMEMBERED {
-        run.wait_stderr_count(&format!("/always-this-session (tool{index} run …)"), 1, 10)
-            .await
-            .expect("always is offered");
-        run.write_line("/always-this-session")
-            .await
-            .expect("answer always");
-    }
-    run.wait_stderr_count(&format!("$ tool{REMEMBERED} run"), 1, 10)
-        .await
-        .expect("last request");
-    run.wait_stderr_count("/approve, /deny, /cancel", 1, 5)
-        .await
-        .expect("only answers that work");
-    run.write_line("/approve").await.expect("answer once");
-    run.wait_stdout_text("finished", 10)
-        .await
-        .expect("finished");
-    run.close_stdin();
-    assert_eq!(run.wait_exit(15).await.expect("exit"), Some(0));
-    world.assert_clean_fixture();
 }

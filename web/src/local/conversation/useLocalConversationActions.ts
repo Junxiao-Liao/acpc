@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
-import { getDraft } from '../../features/conversation/useDraft'
+import { draftWithoutSent } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../strings'
 import { type Continued, replyError } from '../api'
@@ -60,7 +60,7 @@ export function useLocalConversationActions({
       if (!(await ensureSessionActive(active, onResume, setNotice))) return false
       const reply = await api.prompt(id, original, research)
       if (reply.status === 202) {
-        if (getDraft(draftId) === original) setDraft('')
+        setDraft(draftWithoutSent(draftId, original))
         setNotice('')
         return true
       }
@@ -115,7 +115,7 @@ export function useLocalConversationActions({
       if (reply.status >= 200 && reply.status < 300) {
         await refreshControls()
       } else {
-        setNotice(replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget))
+        setNotice(replyError(reply, STRINGS.errors.local.switchHarness))
       }
     } catch {
       setNotice(STRINGS.errors.local.switchHarness)

@@ -323,8 +323,8 @@ pub(crate) fn step_number(mut options: Vec<u64>, current: u64, delta: isize) -> 
 pub(crate) fn step_delegation_timeout(current: u64, delta: isize) -> u64 {
     let longest = acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS;
     step_number(
-        vec![60, 300, 600, 900, 1800, 3600, 7200, 21600, longest],
-        current.clamp(1, longest),
+        vec![0, 60, 300, 600, 900, 1800, 3600, 7200, 21600, longest],
+        current.min(longest),
         delta,
     )
 }

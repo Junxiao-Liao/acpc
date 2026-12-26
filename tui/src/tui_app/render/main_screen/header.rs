@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use acpc_core::{TierCandidate, TierMode};
+use acpc_protocol::events::NextTurnSettings;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -152,7 +153,28 @@ fn lead_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
         parts.push(TierPart::new("/", None));
         parts.push(TierPart::new(model, Some(HitTarget::StatusModel)));
     }
+    parts.extend(next_turn_part(&state.session.next_turn, detail));
     parts
+}
+
+fn next_turn_part(next: &NextTurnSettings, detail: TierDetail) -> Option<TierPart> {
+    let model = next.model_id.as_deref();
+    let effort = next
+        .thought_level
+        .as_deref()
+        .filter(|_| matches!(detail, TierDetail::ModelAndEffort));
+    let agent = match model {
+        Some(_) => model_and_effort(model, effort),
+        None => effort.map(str::to_owned),
+    };
+    let next = [next.harness_id.clone(), agent];
+    let next = next.into_iter().flatten().collect::<Vec<_>>().join("/");
+    (!next.is_empty()).then(|| {
+        TierPart::new(
+            t!(app::HEADER_NEXT_TURN, agent = next),
+            Some(HitTarget::StatusModel),
+        )
+    })
 }
 
 fn delegated_candidates(state: &TuiState) -> [&[TierCandidate]; 2] {

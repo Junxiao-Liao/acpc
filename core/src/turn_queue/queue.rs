@@ -10,14 +10,13 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::strings::{
-    MESSAGE_TOO_LONG, QUEUED_PROMPT_CHANGED, QUEUED_PROMPT_DISAPPEARED, QUEUED_PROMPT_LIMIT,
-    QUEUED_PROMPT_WHITESPACE, TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
+    MESSAGE_TOO_LONG, QUEUED_PROMPT_CHANGED, QUEUED_PROMPT_DISAPPEARED, QUEUED_PROMPT_WHITESPACE,
+    TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
 };
 use crate::local_events::LocalEventStore;
 use crate::research::continued_question;
 use crate::turn_queue::{QueuedTurn, TurnOutcome};
 
-const WAITING_LIMIT: usize = 16;
 const MESSAGE_LIMIT_MEBIBYTES: usize = 4;
 const MESSAGE_LIMIT_BYTES: usize = MESSAGE_LIMIT_MEBIBYTES * 1024 * 1024;
 const EVENT_CHANNEL_CAPACITY: usize = 64;
@@ -87,15 +86,17 @@ impl TurnQueue {
             text.len() <= MESSAGE_LIMIT_BYTES,
             t!(MESSAGE_TOO_LONG, mebibytes = MESSAGE_LIMIT_MEBIBYTES).to_string()
         );
+        let added = Box::pin(self.add_waiting(text, research));
+        self.store.unless_storage_fails(added).await
+    }
+
+    async fn add_waiting(
+        &self,
+        text: String,
+        research: Option<ResearchRequest>,
+    ) -> anyhow::Result<Uuid> {
         let id = Uuid::new_v4();
         let _mutation = self.mutation.lock().await;
-        {
-            let state = self.state.lock().await;
-            ensure!(
-                state.waiting.len() < WAITING_LIMIT,
-                t!(QUEUED_PROMPT_LIMIT).to_string()
-            );
-        }
         let committed = self
             .store
             .append(
@@ -299,33 +300,37 @@ impl TurnQueue {
     }
 
     pub async fn cancel_active(&self, id: Uuid) -> anyhow::Result<bool> {
-        let _mutation = self.mutation.lock().await;
-        let active = {
+        let written = {
             let state = self.state.lock().await;
-            let Some(active) = state.active.as_ref() else {
+            let running = state.active.as_ref().filter(|active| {
+                active.id == id
+                    && !active.cancellation.is_cancelled()
+                    && !state.finishing.contains(&id)
+            });
+            let Some(active) = running else {
                 return Ok(false);
             };
-            if active.id != id
-                || active.cancellation.is_cancelled()
-                || state.finishing.contains(&id)
-            {
-                return Ok(false);
-            }
-            active.clone()
+            active.cancellation.cancel();
+            let event = Event::PromptCancelRequested { turn_id: id };
+            self.store.start_append(self.session_id, vec![event]).await
         };
-        let committed = self
-            .store
-            .append(
-                self.session_id,
-                Event::PromptCancelRequested { turn_id: id },
-            )
-            .await?;
-        active.cancellation.cancel();
-        let _ = self.events.send(committed);
+        let events = self.events.clone();
+        self.store
+            .see_written(written?, move |committed| {
+                for event in committed.iter() {
+                    let _ = events.send(event.clone());
+                }
+            })
+            .await;
         Ok(true)
     }
 
     pub async fn withdraw(&self, id: Uuid) -> anyhow::Result<bool> {
+        let removed = Box::pin(self.remove_waiting(id));
+        self.store.unless_storage_fails(removed).await
+    }
+
+    async fn remove_waiting(&self, id: Uuid) -> anyhow::Result<bool> {
         let _mutation = self.mutation.lock().await;
         {
             let state = self.state.lock().await;

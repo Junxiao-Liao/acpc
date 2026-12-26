@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { STRINGS } from '../../../strings'
-import type { FormDecision } from './questionAnswers'
+import { answerTooLong, type FormDecision } from './questionAnswers'
 import type { FormField } from './questionFields'
 
 const TEXT = STRINGS.chat.forms
@@ -87,6 +87,11 @@ export function useQuestionForm(id: string, { load, decide }: QuestionSource) {
     async (decision: FormDecision) => {
       const signal = lifetime.current?.signal
       if (signal === undefined || signal.aborted || sending.current) return
+      const tooLong = answerTooLong(decision)
+      if (tooLong !== undefined) {
+        setState((current) => ({ ...current, notice: tooLong }))
+        return
+      }
       sending.current = true
       setState((current) => ({ ...current, stage: 'sending', notice: undefined }))
       const sent = await decide(id, decision, signal).catch(

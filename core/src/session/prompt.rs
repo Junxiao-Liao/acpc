@@ -1,14 +1,14 @@
+use std::collections::HashSet;
+
 use super::announced_tools::AnnouncedTools;
-use super::cancel::{send_cancellation, wait_for_decision};
+use super::cancel::send_cancellation;
 use super::steer::SteerState;
 use super::{
-    ApprovalOpening, CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError,
-    Duration, FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage,
-    Session, SteerOutcome, StreamExt, TurnOutcome, UNSUPPORTED_CLIENT_RPC, Value, Version,
-    cancel_reply, delegation_permission_reply, ensure, invalid_params, json, mpsc,
-    own_session_update, parse_form, redacted_delegation_params, reject_agent_request, t, timeout,
+    CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError, Duration,
+    FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage, Session,
+    SteerOutcome, StreamExt, TurnOutcome, Value, Version, ensure, json, mpsc, own_session_update,
+    session_notice, t, timeout,
 };
-use crate::orchestration::assignment::WorkingTurn;
 
 use super::turn::{
     AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
@@ -122,6 +122,7 @@ impl Session {
                 completion: None,
                 prompt_evidence: false,
                 failure_notices: Vec::new(),
+                refusals_told: HashSet::new(),
                 cancel_requested: false,
                 cancel_deadline: None,
                 steer: SteerState::new(immediate_steer_ack, steer_method),
@@ -181,6 +182,7 @@ impl Session {
                         return Ok(outcome);
                     }
                 }
+                PromptEvent::Notice(notice) => (io.on_update)(session_notice(notice)).await?,
                 PromptEvent::Ignored => {}
                 PromptEvent::Steer(text) => {
                     runtime
@@ -251,114 +253,6 @@ impl Session {
                 Ok(None)
             }
         }
-    }
-
-    async fn handle_agent_request<F>(
-        &mut self,
-        request: AgentRequest,
-        context: &TurnContext<'_>,
-        runtime: &mut TurnRuntime,
-        io: &mut TurnIo<'_, F>,
-    ) -> anyhow::Result<()>
-    where
-        F: AsyncFnMut(Value) -> anyhow::Result<()>,
-    {
-        let AgentRequest { id, method, params } = request;
-        let in_scope =
-            params.get("sessionId").and_then(Value::as_str) == Some(self.native_id.as_str());
-        if method == "elicitation/create" {
-            return self
-                .handle_elicitation(id, params, context, runtime, io)
-                .await;
-        }
-        if method == "session/request_permission" && in_scope && !runtime.cancel_requested {
-            let params = runtime.announced_tools.complete(params);
-            if let Some(reply) = delegation_permission_reply(
-                self.delegation.as_ref(),
-                self.negotiated.version,
-                &id,
-                &params,
-            ) {
-                runtime.prompt_evidence = true;
-                self.peer.send(reply).await?;
-                return Ok(());
-            }
-            if let Some(broker) = context.broker {
-                runtime.prompt_evidence = true;
-                let redacted_params = redacted_delegation_params(self.delegation.as_ref(), &params);
-                match broker
-                    .open_request(id, &redacted_params, self.negotiated.version)
-                    .await?
-                {
-                    ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
-                    ApprovalOpening::Pending { response } => {
-                        let turn = self
-                            .working_turn
-                            .as_ref()
-                            .map(WorkingTurn::wait_for_decision);
-                        io.pending_replies
-                            .push(Box::pin(wait_for_decision(response, turn)));
-                    }
-                    ApprovalOpening::Ignored => {}
-                }
-                return Ok(());
-            }
-        }
-        if method != "session/request_permission" {
-            let _ = (io.on_update)(json!({
-                "sessionUpdate": "session_notice",
-                "message": t!(UNSUPPORTED_CLIENT_RPC, method = method.as_str()).to_string(),
-            }))
-            .await;
-        }
-        reject_agent_request(&self.peer, id, &method).await?;
-        Ok(())
-    }
-
-    async fn handle_elicitation<F>(
-        &mut self,
-        id: Value,
-        params: Value,
-        context: &TurnContext<'_>,
-        runtime: &mut TurnRuntime,
-        io: &mut TurnIo<'_, F>,
-    ) -> anyhow::Result<()>
-    where
-        F: AsyncFnMut(Value) -> anyhow::Result<()>,
-    {
-        if !self.forms {
-            reject_agent_request(&self.peer, id, "elicitation/create").await?;
-        } else if let Some(reply) = crate::session_delegation::mcp_approval_elicitation_reply(
-            self.delegation.as_ref(),
-            &id,
-            &params,
-        ) {
-            runtime.prompt_evidence = true;
-            self.peer.send(reply).await?;
-        } else if let (Some(broker), false) = (context.broker, runtime.cancel_requested) {
-            let redacted_params = redacted_delegation_params(self.delegation.as_ref(), &params);
-            match broker
-                .open_form(id, &redacted_params, &self.native_id)
-                .await?
-            {
-                ApprovalOpening::Reply(reply) => self.peer.send(reply).await?,
-                ApprovalOpening::Pending { response } => {
-                    runtime.prompt_evidence = true;
-                    let turn = self
-                        .working_turn
-                        .as_ref()
-                        .map(WorkingTurn::wait_for_decision);
-                    io.pending_replies
-                        .push(Box::pin(wait_for_decision(response, turn)));
-                }
-                ApprovalOpening::Ignored => {}
-            }
-        } else if parse_form(&params, &self.native_id).is_ok() {
-            self.peer.send(cancel_reply(&id)).await?;
-        } else {
-            self.peer.send(invalid_params(&id)).await?;
-        }
-        Ok(())
     }
 
     async fn handle_session_notification<F>(

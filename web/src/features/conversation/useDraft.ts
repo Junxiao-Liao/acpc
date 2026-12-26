@@ -21,6 +21,8 @@ const store = (key: string, value: string): boolean =>
     return true
   }, false)
 
+const shownDrafts = new Set<() => void>()
+
 const removeStored = (key: string): void =>
   fromStorage((storage) => storage.removeItem(STORED + key), undefined)
 
@@ -36,7 +38,12 @@ export function draftKey(identity: string, kind: string, id: string): string {
 export function useDraft(key: string): [string, (value: string) => void] {
   const [draft, setDraftState] = useState(() => getDraft(key))
   useEffect(() => {
-    setDraftState(getDraft(key))
+    const show = () => setDraftState(getDraft(key))
+    show()
+    shownDrafts.add(show)
+    return () => {
+      shownDrafts.delete(show)
+    }
   }, [key])
   const setDraft = (value: string) => {
     writeDraft(key, value)
@@ -58,6 +65,18 @@ export function writeDraft(key: string, value: string): void {
   if (value !== '' && !isTemporary(key) && store(key, value)) return
   removeStored(key)
   if (value !== '') unstored.set(key, value)
+}
+
+export function returnToDraft(key: string, unsent: readonly string[]): void {
+  if (unsent.length === 0) return
+  writeDraft(key, [...unsent, getDraft(key)].filter((part) => part !== '').join('\n\n'))
+  for (const show of shownDrafts) show()
+}
+
+export function draftWithoutSent(key: string, sent: string): string {
+  const draft = getDraft(key)
+  if (draft === sent) return ''
+  return draft.endsWith(`\n\n${sent}`) ? draft.slice(0, -sent.length - 2) : draft
 }
 
 export function moveDraft(from: string, to: string): void {

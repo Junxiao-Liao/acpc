@@ -1,8 +1,45 @@
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::capabilities::{
     SessionCommand, SessionConfigChoice, SessionConfigOption, SessionConfigOptionKind,
+    SessionControls,
 };
+
+impl SessionControls {
+    pub fn to_update(&self) -> Value {
+        let models: Vec<Value> = self
+            .models
+            .iter()
+            .map(|model| json!({"modelId": model.id, "name": model.name, "description": model.description}))
+            .collect();
+        json!({
+            "sessionUpdate": "config_option_update",
+            "models": {"availableModels": models, "currentModelId": self.current_model},
+            "configOptions": self.config_options.iter().map(config_option_value).collect::<Vec<_>>(),
+        })
+    }
+}
+
+fn config_option_value(option: &SessionConfigOption) -> Value {
+    let (kind, current, choices) = match &option.kind {
+        SessionConfigOptionKind::Select {
+            current_value,
+            options,
+        } => ("select", json!(current_value), json!(options)),
+        SessionConfigOptionKind::Boolean { current_value } => {
+            ("boolean", json!(current_value), Value::Null)
+        }
+    };
+    json!({
+        "id": option.id,
+        "name": option.name,
+        "description": option.description,
+        "category": option.category,
+        "type": kind,
+        "currentValue": current,
+        "options": choices,
+    })
+}
 
 pub(crate) fn parse_config_option(item: &Value) -> Option<SessionConfigOption> {
     let id = item

@@ -50,6 +50,10 @@ impl WorkClock {
         });
     }
 
+    pub(crate) fn is_paused(&self) -> bool {
+        self.reading.borrow().running_since.is_none()
+    }
+
     pub(crate) fn time_used_up(&self, limit: Duration) -> impl Future<Output = ()> + use<> {
         wait_for_working_time(limit + self.worked(), self.reading.subscribe())
     }

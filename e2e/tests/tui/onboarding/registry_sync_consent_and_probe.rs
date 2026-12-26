@@ -4,6 +4,9 @@ pub fn registry_payload() -> Vec<u8> {
     serde_json::to_vec(&json!({
         "version": "1.0.0",
         "agents": [
+            {"id": "broken-agent", "distribution": 7},
+            {"name": "Nobody"},
+            {"id": "two words", "name": "Two Words"},
             {
                 "id": "local-agent",
                 "name": "Local Mock ACP",

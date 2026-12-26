@@ -9,23 +9,10 @@ pub(super) struct JsonlSink {
     path: PathBuf,
     file: File,
     bytes: u64,
-    max_active_bytes: u64,
-}
-
-fn max_active_bytes() -> u64 {
-    std::env::var("ACPC_LOG_MAX_BYTES")
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .unwrap_or(MAX_ACTIVE_BYTES)
-        .max(1024)
 }
 
 impl JsonlSink {
     pub(super) fn open(path: &Path) -> io::Result<Self> {
-        Self::open_with_limit(path, max_active_bytes())
-    }
-
-    pub(super) fn open_with_limit(path: &Path, max_active_bytes: u64) -> io::Result<Self> {
         if let Some(parent) = path.parent() {
             create_private_dirs(parent)?;
         }
@@ -35,14 +22,13 @@ impl JsonlSink {
             path: path.to_path_buf(),
             file,
             bytes,
-            max_active_bytes: max_active_bytes.max(1024),
         })
     }
 
     pub(super) fn write_line(&mut self, line: &str) -> io::Result<()> {
         let entry = format!("{line}\n");
         let incoming = entry.len() as u64;
-        if self.bytes > 0 && self.bytes + incoming > self.max_active_bytes {
+        if self.bytes > 0 && self.bytes + incoming > MAX_ACTIVE_BYTES {
             self.rotate()?;
         }
         self.file.write_all(entry.as_bytes())?;

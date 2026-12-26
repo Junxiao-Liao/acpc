@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 
+use crate::orchestration::concurrency::SignsOfLife;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 use crate::registry::ConcurrencyLimit;
@@ -16,6 +17,7 @@ pub(crate) struct ProjectionSender {
     pub tx: tokio::sync::mpsc::Sender<ProjectionMessage>,
     pub broker: Option<DecisionBroker>,
     pub cancellation: CancellationToken,
+    pub signs_of_life: SignsOfLife,
 }
 
 pub(crate) enum ProjectionMessage {

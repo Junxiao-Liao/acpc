@@ -9,6 +9,7 @@ import { openLocalEventStream } from './localEventStream'
 type LocalEventsState = TimelineSnapshot & {
   ready: boolean
   failed: boolean
+  storageProblem: string | null
   canLoadOlder: boolean
   loadingOlder: boolean
   loadOlder: () => void
@@ -18,6 +19,7 @@ type LocalStatus = {
   failed: boolean
   loadingOlder: boolean
   ready: boolean
+  storageProblem: string | null
 }
 
 type StatusStore = {
@@ -27,7 +29,12 @@ type StatusStore = {
 }
 
 function createStatusStore(): StatusStore {
-  let current: LocalStatus = { failed: false, loadingOlder: false, ready: false }
+  let current: LocalStatus = {
+    failed: false,
+    loadingOlder: false,
+    ready: false,
+    storageProblem: null,
+  }
   const listeners = new Set<() => void>()
   return {
     subscribe(listener) {
@@ -126,6 +133,7 @@ export function useLocalEvents(id: string): LocalEventsState {
     ...snapshot,
     ready: status.ready,
     failed: status.failed,
+    storageProblem: status.storageProblem,
     canLoadOlder: snapshot.floor > 1,
     loadingOlder: status.loadingOlder,
     loadOlder,

@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::support::*;
 
 pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
@@ -18,7 +20,10 @@ pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
     let login_script = world.path("login.sh");
     std::fs::write(
         &login_script,
-        "echo 'Visit https://auth.example.invalid/device and enter code: ABCD-1234'\nsleep 0.35\necho 'Authorized'\n",
+        "echo 'Key sk-0123456789abcdefghij, password=hunter2, task-force sk-shop'\n\
+         echo 'Visit https://auth.example.invalid/desk-task-1?code=a1 and enter code: ABCD-1234'\n\
+         echo 'Authorization: Bearer abc.def.ghi and \"access_token\": \"tok-1\" stay hidden'\n\
+         sleep 0.35\necho 'Authorized'\n",
     )?;
     let mut command = std::process::Command::new(resolve_acpc_bin());
     command
@@ -44,7 +49,11 @@ pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn launch_local_host(world: &AcpcWorld, token: &str) -> anyhow::Result<LocalHost> {
+pub async fn launch_local_host(
+    world: &AcpcWorld,
+    token: &str,
+    skills: &Path,
+) -> anyhow::Result<LocalHost> {
     let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
     command
         .arg("--data-dir")
@@ -52,7 +61,7 @@ pub async fn launch_local_host(world: &AcpcWorld, token: &str) -> anyhow::Result
         .arg("--workspace-root")
         .arg(&world.workspace)
         .arg("--skills-dir")
-        .arg(workspace_root().join("skills"))
+        .arg(skills)
         .args(["--port", "0"]);
     let mut process = CliSession::spawn_command(command)?;
     process.send_line(token).await?;
@@ -98,6 +107,7 @@ async fn assert_login_succeeds_without_leaking(
         .as_str()
         .context("missing login attempt id")?;
     let mut succeeded = false;
+    let mut shown = Vec::new();
     for _ in 0..40 {
         let (status, polled) = api_json(
             client,
@@ -113,6 +123,14 @@ async fn assert_login_succeeds_without_leaking(
             !serde_json::to_string(&polled)?.contains("do-not-leak"),
             "secret env value leaked into login status: {polled}"
         );
+        if polled["status"]["state"] == "awaiting_user" {
+            assert_eq!(
+                polled["status"]["url"],
+                "https://auth.example.invalid/desk-task-1?code=a1"
+            );
+            assert_eq!(polled["status"]["code"], "ABCD-1234");
+            shown.push(polled["status"]["message"].clone());
+        }
         if polled["status"]["state"] == "succeeded" {
             succeeded = true;
             break;
@@ -120,6 +138,12 @@ async fn assert_login_succeeds_without_leaking(
         sleep(Duration::from_millis(100)).await;
     }
     assert!(succeeded, "harness login did not complete");
+    assert_eq!(
+        shown.last(),
+        Some(&json!(
+            "Authorization: Bearer *** and \"access_token\": \"***\" stay hidden"
+        )),
+    );
 
     Ok(())
 }
@@ -185,7 +209,7 @@ pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_demo_harness(&world)?;
     let token = "a".repeat(64);
-    let host = launch_local_host(&world, &token).await?;
+    let host = launch_local_host(&world, &token, &workspace_root().join("skills")).await?;
     let client = &host.client;
     let base = &host.base;
 
@@ -222,5 +246,72 @@ pub async fn verify_local_login_models_and_skills() -> anyhow::Result<()> {
 #[tokio::test]
 async fn local_login_models_and_skills() -> anyhow::Result<()> {
     timeout(CASE_ONE_BUDGET, verify_local_login_models_and_skills()).await??;
+    Ok(())
+}
+
+fn write_skill(folder: &Path, content: &str) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("SKILL.md"), content)
+}
+
+#[tokio::test]
+async fn every_skill_of_the_folder_is_listed() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let skills = world.path("skills");
+    for number in 0..70 {
+        let content = format!("---\nname: skill-{number:02}\ndescription: Number {number}\n---\n");
+        write_skill(&skills.join(format!("folder-{number:02}")), &content)?;
+    }
+    let block =
+        "---\nname: large\ndescription: >-\n  Reads a page\n  and answers.\nother: x\n---\n";
+    write_skill(
+        &skills.join("large"),
+        &(block.to_owned() + &"text ".repeat(40_000)),
+    )?;
+    write_skill(
+        &skills.join("plain"),
+        &format!("# Title\n\n{}\n", "word ".repeat(60)),
+    )?;
+    let mut named = vec![("large", "Reads a page and answers.".to_owned())];
+    #[cfg(unix)]
+    {
+        let elsewhere = world.path("dotfiles/linked");
+        write_skill(&elsewhere, "---\ndescription: \"From my dotfiles\"\n---\n")?;
+        std::os::unix::fs::symlink(&elsewhere, skills.join("linked"))?;
+        std::os::unix::fs::symlink("nowhere", skills.join("large/again"))?;
+        std::fs::create_dir(skills.join("lost"))?;
+        std::os::unix::fs::symlink("nowhere", skills.join("lost/SKILL.md"))?;
+        named.push(("linked", "From my dotfiles".to_owned()));
+        named.push(("lost", "Skill pack".to_owned()));
+    }
+    named.push(("plain", "word ".repeat(32).trim_end().to_owned() + "…"));
+    let numbered = (0..70).map(|number| (format!("skill-{number:02}"), format!("Number {number}")));
+    let wanted: Vec<_> = named
+        .into_iter()
+        .map(|(name, description)| (name.to_owned(), description))
+        .chain(numbered)
+        .collect();
+    let token = "a".repeat(64);
+    let host = launch_local_host(&world, &token, &skills).await?;
+    let (status, listed) = api_json(
+        &host.client,
+        &host.base,
+        Method::GET,
+        "/api/skills",
+        &token,
+        None,
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let found: Vec<_> = listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|skill| {
+            let text = |key: &str| skill[key].as_str().unwrap_or_default().to_owned();
+            (text("name"), text("description"))
+        })
+        .collect();
+    assert_eq!(found, wanted);
     Ok(())
 }

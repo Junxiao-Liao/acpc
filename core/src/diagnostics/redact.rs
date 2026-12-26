@@ -57,6 +57,84 @@ fn is_token_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '=' | '+' | '/')
 }
 
+const ASSIGNED_SECRETS: [(&str, &[char]); 5] = [
+    ("api_key", &['=', ':']),
+    ("access_token", &['=', ':']),
+    ("refresh_token", &['=', ':']),
+    ("secret", &['=']),
+    ("password", &['=']),
+];
+const LEAST_KEY_CHARACTERS: usize = 16;
+const MASK: &str = "***";
+
+pub fn mask_secret_values(line: &str) -> String {
+    let mut shown = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(first) = rest.chars().next() {
+        let at_word_start = !shown.ends_with(|ch: char| ch.is_ascii_alphanumeric());
+        let taken = if is_address(rest) {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            shown.push_str(rest.get(..end).unwrap_or(rest));
+            end
+        } else if at_word_start && let Some(end) = end_of_provider_key(rest) {
+            shown.push_str(MASK);
+            end
+        } else if let Some(start) = start_of_secret_value(rest, at_word_start) {
+            let value = rest.get(start..).unwrap_or_default();
+            let length = if is_address(value) {
+                0
+            } else {
+                value.find(ends_a_value).unwrap_or(value.len())
+            };
+            shown.push_str(rest.get(..start).unwrap_or_default());
+            if length > 0 {
+                shown.push_str(MASK);
+            }
+            start + length
+        } else {
+            shown.push(first);
+            first.len_utf8()
+        };
+        rest = rest.get(taken..).unwrap_or_default();
+    }
+    shown
+}
+
+fn is_address(text: &str) -> bool {
+    text.starts_with("https://") || text.starts_with("http://")
+}
+
+fn end_of_provider_key(text: &str) -> Option<usize> {
+    let key = text.strip_prefix("sk-")?;
+    let length = key
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_')))
+        .unwrap_or(key.len());
+    (length >= LEAST_KEY_CHARACTERS).then_some("sk-".len() + length)
+}
+
+fn start_of_secret_value(text: &str, at_word_start: bool) -> Option<usize> {
+    let after = |name: &str| {
+        text.get(..name.len())
+            .filter(|start| start.eq_ignore_ascii_case(name))
+            .and_then(|_| text.get(name.len()..))
+    };
+    let value = after("bearer ")
+        .filter(|_| at_word_start)
+        .or_else(|| {
+            ASSIGNED_SECRETS.into_iter().find_map(|(name, separators)| {
+                after(name)?
+                    .trim_start_matches(['"', '\'', ' '])
+                    .strip_prefix(separators)
+            })
+        })?
+        .trim_start_matches(['"', '\'', ' ']);
+    Some(text.len() - value.len())
+}
+
+fn ends_a_value(ch: char) -> bool {
+    ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';' | '&')
+}
+
 pub fn redact_json_value(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::String(text) => serde_json::Value::String(redact_secrets(text)),

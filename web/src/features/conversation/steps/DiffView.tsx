@@ -26,7 +26,8 @@ function DiffRow({ line, numbered }: { line: DiffLine; numbered: boolean }) {
   if (line.kind === 'gap')
     return (
       <div className="border-y border-border bg-canvas px-3 py-1 text-text-tertiary select-none">
-        {line.hidden === undefined ? STRINGS.steps.gap : STRINGS.steps.hiddenLines(line.hidden)}
+        {line.note ??
+          (line.hidden === undefined ? STRINGS.steps.gap : STRINGS.steps.hiddenLines(line.hidden))}
       </div>
     )
   return (

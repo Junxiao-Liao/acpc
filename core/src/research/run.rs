@@ -24,6 +24,7 @@ use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
 use crate::orchestration::OrchestrationConfig;
 use crate::orchestration::concurrency::AgentSlots;
+use crate::orchestration::concurrency::SignsOfLife;
 use crate::orchestration::control::{
     AssignmentLaunch, ControlShared, RuntimeOrchestration, SubagentControl,
 };
@@ -113,6 +114,7 @@ pub async fn run_research(
             .clone()
             .map(|broker| broker.for_research(turn.turn_id)),
         cancellation: cancellation.clone(),
+        signs_of_life: SignsOfLife::new(),
     };
     let progress = ResearchProgress {
         sender: sender.clone(),

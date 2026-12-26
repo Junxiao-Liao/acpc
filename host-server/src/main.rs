@@ -10,6 +10,7 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use acpc_core::default_data_dir;
+use acpc_core::diagnostics::{LogFields, log_error};
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_host_server::{HostState, router};
@@ -160,7 +161,14 @@ async fn main() -> anyhow::Result<()> {
     state.stop_local_sessions().await;
     retention.abort();
     let _ = retention.await;
-    store.checkpoint_wal().await;
+    for unsaved in store.finish_writing().await {
+        log_error(
+            "local_db",
+            "history_end_not_saved",
+            unsaved.error,
+            &LogFields::new().session(unsaved.logical_session_id.to_string()),
+        );
+    }
     result?;
     if let Ok(Some(Err(error))) = cause_rx.await {
         return Err(error.into());

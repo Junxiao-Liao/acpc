@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use acpc_core::LocalEventStore;
+use acpc_core::{LocalEventStore, SettingChange};
 use tokio::sync::mpsc;
 
 use rust_i18n::t;
@@ -58,11 +58,18 @@ pub(crate) async fn apply_session_bg_result(
         } => {
             ctx.state.finish_pending_op(op_id);
             match outcome {
-                Ok(()) => {
+                Ok(change) => {
                     if becomes_default {
                         keep_as_default(ctx.store, ctx.state, &target).await;
                     }
-                    apply_switched_harness(&mut ctx, &target).await;
+                    match change {
+                        SettingChange::InEffect => apply_switched_harness(&mut ctx, &target).await,
+                        SettingChange::AfterThisTurn => show_setup_status(
+                            ctx.state,
+                            t!(app::SWITCHES_NEXT_TURN, target = target).into_owned(),
+                            ToastKind::Success,
+                        ),
+                    }
                 }
                 Err(error) => {
                     ctx.state.return_queued_prompts();

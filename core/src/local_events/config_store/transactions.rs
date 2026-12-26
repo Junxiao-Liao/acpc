@@ -38,16 +38,13 @@ pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<Lo
         additional_directories: Vec::new(),
         bridge_origin: row.bridge_origin,
         bridge_enabled: row.bridge_enabled,
-        delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs)
-            .unwrap_or_else(|_| crate::registry::default_delegation_timeout_secs()),
+        delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs).unwrap_or_default(),
         delegation_include_session_brief: row.delegation_include_session_brief,
         storage: StorageSettings {
-            max_sessions: u64::try_from(row.storage_max_sessions)
-                .unwrap_or(StorageSettings::default().max_sessions),
+            max_sessions: u64::try_from(row.storage_max_sessions).unwrap_or_default(),
             max_session_age_days: u64::try_from(row.storage_max_session_age_days)
-                .unwrap_or(StorageSettings::default().max_session_age_days),
-            max_db_bytes: u64::try_from(row.storage_max_db_bytes)
-                .unwrap_or(StorageSettings::default().max_db_bytes),
+                .unwrap_or_default(),
+            max_db_bytes: u64::try_from(row.storage_max_db_bytes).unwrap_or_default(),
         },
     })
 }
@@ -220,7 +217,7 @@ pub(super) async fn save_settings_tx(
 
 fn validate_delegation_timeout(seconds: u64) -> anyhow::Result<()> {
     ensure!(
-        (1..=DELEGATION_MAX_TIMEOUT_SECS).contains(&seconds),
+        seconds <= DELEGATION_MAX_TIMEOUT_SECS,
         t!(
             DELEGATION_TIMEOUT_OUT_OF_RANGE,
             max = DELEGATION_MAX_TIMEOUT_SECS
@@ -255,7 +252,9 @@ async fn save_settings_row(
         .handoff_minimum_events(handoff_min)
         .bridge_origin(nullable_text(settings.bridge_origin.as_deref()))
         .bridge_enabled(settings.bridge_enabled)
-        .delegation_timeout_secs(i64::try_from(settings.delegation_timeout_secs).unwrap_or(600))
+        .delegation_timeout_secs(
+            i64::try_from(settings.delegation_timeout_secs).unwrap_or_default(),
+        )
         .storage_max_sessions(i64::try_from(settings.storage.max_sessions).unwrap_or(i64::MAX))
         .storage_max_session_age_days(
             i64::try_from(settings.storage.max_session_age_days).unwrap_or(i64::MAX),

@@ -5,6 +5,8 @@ use super::{
 };
 use acpc_protocol::approval_mode::ApprovalPolicy;
 
+const CANCELLED_START_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
+
 #[derive(Clone)]
 pub(crate) struct OpeningProjection {
     pub projection_id: String,
@@ -54,7 +56,9 @@ pub(crate) async fn open_assignment(
     };
     let opened = match opened {
         Some(opened) => opened,
-        None => opening.await,
+        None => tokio::time::timeout(CANCELLED_START_GRACE, opening)
+            .await
+            .unwrap_or_else(|_| Err(StartupFailure::cancelled().error)),
     };
     let mut child = match opened {
         Ok(child) => child,

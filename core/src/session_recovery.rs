@@ -1,19 +1,23 @@
+use std::borrow::Cow;
 use std::path::Path;
 
 use acpc_protocol::events::Event;
-use anyhow::ensure;
 use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::diagnostics::{LogFields, log_error};
 use crate::driver_error::{DriverError, classify_driver_error};
-use crate::handoff::{HandoffSource, SwitchContext, record_switch, stage_switch};
-use crate::local_events::LocalEventStore;
+use crate::handoff::{SwitchContext, record_switch, start_from_history};
+use crate::local_events::{LocalEventStore, StoredBinding};
 use crate::native_connection::NativeSessionNotIdle;
 use crate::orchestration::open_lead_connection;
-use crate::registry::{ActiveOrchestration, Registry};
+use crate::registry::{ActiveOrchestration, Harness, Registry};
 use crate::session::Session;
-use crate::strings::session_recovery::{IDLE_HARNESS_DISCONNECTED, WORKSPACE_BINDING_MISMATCH};
+use crate::session_notice::session_notice;
+use crate::strings::session_recovery::{
+    CONTINUES_FROM_HISTORY, CONTINUES_IN_OTHER_FOLDER, CONTINUES_WITH_OTHER_HARNESS,
+    IDLE_HARNESS_DISCONNECTED,
+};
 
 pub struct SavedSession<'a> {
     pub store: &'a LocalEventStore,
@@ -43,60 +47,121 @@ pub async fn record_harness_loss(
         &LogFields::new().session(logical_session_id.to_string()),
     );
     let message = t!(IDLE_HARNESS_DISCONNECTED).to_string();
-    let update = serde_json::json!({"sessionUpdate": "session_notice", "message": message});
+    let update = session_notice(&message);
     let _ = store
-        .append(logical_session_id, Event::AgentUpdate { update })
+        .enqueue_update(logical_session_id, Event::AgentUpdate { update })
         .await;
     message
 }
 
-pub async fn reopen_saved_session(saved: SavedSession<'_>) -> anyhow::Result<Session> {
-    let SavedSession {
-        store,
-        registry,
-        logical_session_id,
-        local_cwd,
-        forms,
-        orchestration,
-    } = saved;
-    let binding = store.latest_binding(logical_session_id).await?;
-    let harness = registry.harness(&binding.harness_id)?;
-    ensure!(
-        harness.wire_cwd(local_cwd)? == binding.cwd,
-        t!(WORKSPACE_BINDING_MISMATCH).to_string()
-    );
-    let (connection, delegation) =
-        open_lead_connection(harness, local_cwd, orchestration.as_ref(), forms).await?;
+pub struct ReopenedSession {
+    pub session: Session,
+    pub harness_id: String,
+}
+
+pub async fn reopen_saved_session(saved: SavedSession<'_>) -> anyhow::Result<ReopenedSession> {
+    let binding = saved.store.latest_binding(saved.logical_session_id).await?;
+    let folder = saved.local_cwd.display();
+    let moved = (folder.to_string() != binding.cwd).then(|| {
+        t!(
+            CONTINUES_IN_OTHER_FOLDER,
+            folder = folder,
+            previous = binding.cwd
+        )
+    });
+    let (harness_id, changed) = match saved.registry.harness(&binding.harness_id) {
+        Ok(harness) if moved.is_none() => {
+            if let Some(session) = resume_at_harness(&saved, harness, &binding).await? {
+                return Ok(ReopenedSession {
+                    session,
+                    harness_id: binding.harness_id,
+                });
+            }
+            let forgotten = t!(CONTINUES_FROM_HISTORY, harness = binding.harness_id);
+            (binding.harness_id.clone(), Some(forgotten))
+        }
+        Ok(_) => (binding.harness_id.clone(), None),
+        Err(unknown) => {
+            let settings = saved.store.load_settings().await?;
+            let lead = settings.effective_lead(saved.registry).ok_or(unknown)?;
+            let replaced = t!(
+                CONTINUES_WITH_OTHER_HARNESS,
+                missing = binding.harness_id,
+                harness = lead
+            );
+            (lead.to_owned(), Some(replaced))
+        }
+    };
+    let reasons = moved.into_iter().chain(changed).map(Cow::into_owned);
+    let session = Box::pin(continue_from_history(&saved, &harness_id, reasons)).await?;
+    Ok(ReopenedSession {
+        session,
+        harness_id,
+    })
+}
+
+async fn resume_at_harness(
+    saved: &SavedSession<'_>,
+    harness: &Harness,
+    binding: &StoredBinding,
+) -> anyhow::Result<Option<Session>> {
+    let (connection, delegation) = open_lead_connection(
+        saved.registry,
+        harness,
+        saved.local_cwd,
+        saved.orchestration.as_ref(),
+        saved.forms,
+    )
+    .await?;
     let resumed = connection
         .resume_session(&binding.cwd, &binding.native_session_id, delegation)
         .await;
-    let native_error = match resumed {
-        Ok(session) => return Ok(session),
-        Err(error) if error.is::<NativeSessionNotIdle>() => return Err(error),
-        Err(error) => error,
+    match resumed {
+        Ok(session) => Ok(Some(session)),
+        Err(error) if error.is::<NativeSessionNotIdle>() => Err(error),
+        Err(error) => {
+            log_error(
+                "live_session",
+                "native_resume_failed",
+                format!("native harness resume failed: {error:#}"),
+                &LogFields::new()
+                    .session(saved.logical_session_id.to_string())
+                    .harness(binding.harness_id.clone()),
+            );
+            Ok(None)
+        }
+    }
+}
+
+async fn continue_from_history(
+    saved: &SavedSession<'_>,
+    harness_id: &str,
+    reasons: impl Iterator<Item = String>,
+) -> anyhow::Result<Session> {
+    let context = SwitchContext {
+        store: saved.store,
+        logical_session_id: saved.logical_session_id,
+        registry: saved.registry,
+        local_cwd: saved.local_cwd,
     };
-    log_error(
-        "live_session",
-        "native_resume_failed",
-        format!("native harness resume failed: {native_error:#}"),
-        &LogFields::new()
-            .session(logical_session_id.to_string())
-            .harness(binding.harness_id.clone()),
-    );
-    let (session, events) = Box::pin(stage_switch(
-        SwitchContext {
-            store,
-            logical_session_id,
-            registry,
-            local_cwd,
-        },
-        HandoffSource {
-            harness_id: &binding.harness_id,
-            is_local: true,
-        },
-        &binding.harness_id,
-        orchestration,
+    let mut started = Box::pin(start_from_history(
+        context,
+        Some(saved.local_cwd),
+        harness_id,
+        saved.orchestration.clone(),
     ))
     .await?;
-    record_switch(store, logical_session_id, session, events).await
+    reasons.for_each(|reason| started.session.add_notice(reason));
+    let events = started
+        .events
+        .into_iter()
+        .chain(started.session.take_notice_events())
+        .collect();
+    record_switch(
+        saved.store,
+        saved.logical_session_id,
+        started.session,
+        events,
+    )
+    .await
 }

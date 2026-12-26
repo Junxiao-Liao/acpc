@@ -4,9 +4,13 @@ use acpc_protocol::capabilities::SessionControls;
 use tokio::sync::{Mutex, Notify, RwLock};
 use tokio_util::sync::CancellationToken;
 
+use super::waiting_changes::WaitingChanges;
+
+#[derive(Default)]
 pub(crate) struct Admission {
     pub closed: bool,
     pub switching: bool,
+    pub waiting_changes: WaitingChanges,
 }
 
 #[derive(Clone)]

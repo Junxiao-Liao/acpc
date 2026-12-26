@@ -405,6 +405,13 @@ fn assert_accepted_prompts_were_queued(rows: &[Value], extra: &[String]) {
     }
 }
 
+fn assert_switched_once(rows: &[Value]) {
+    let bound = rows
+        .iter()
+        .filter(|row| row["kind"] == "harness_bound" && row["harness_id"] == "storm-target");
+    assert_eq!(bound.count(), 1, "{rows:?}");
+}
+
 async fn verify_storm() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     fs::create_dir(world.workspace.join("project"))?;
@@ -444,7 +451,7 @@ async fn verify_storm() -> anyhow::Result<()> {
         collect(stream_tasks),
     )?;
 
-    assert_eq!(switch_status, 409);
+    assert_eq!(switch_status, 200);
     assert_eq!(stream_reads.iter().sum::<usize>(), 12);
     let extra_turns = accepted_distinct_turns(prompts);
     assert_first_cancellation_wins(&cancels);
@@ -460,6 +467,7 @@ async fn verify_storm() -> anyhow::Result<()> {
         "storm failed at least one turn: {rows:?}"
     );
     assert_accepted_prompts_were_queued(&rows, &extra_turns);
+    assert_switched_once(&rows);
 
     let released = client.delete(&format!("/api/sessions/{session}")).await?;
     assert_eq!(released.status, 204, "{released:?}");

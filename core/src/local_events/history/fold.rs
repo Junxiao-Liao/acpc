@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use acpc_protocol::events::{Event, SessionEvent, merge_subagent_event};
+use acpc_protocol::events::{Event, NEXT_TURN_UPDATE, SessionEvent, merge_subagent_event};
 use acpc_protocol::orchestration::RESEARCH_UPDATE;
 use anyhow::ensure;
 use serde_json::Value;
@@ -194,7 +194,8 @@ impl SparseState {
                 kind @ ("available_commands_update"
                 | "current_model_update"
                 | "current_mode_update"
-                | "config_option_update"),
+                | "config_option_update"
+                | NEXT_TURN_UPDATE),
             ) => {
                 let scope = scope.cloned();
                 self.events.retain(|_, existing| {
@@ -303,6 +304,7 @@ fn control_key(event: &SessionEvent) -> Option<(Option<String>, &'static str)> {
         Some("current_model_update") => Some((scope, "current_model_update")),
         Some("current_mode_update") => Some((scope, "current_mode_update")),
         Some("config_option_update") => Some((scope, "config_option_update")),
+        Some(NEXT_TURN_UPDATE) => Some((scope, NEXT_TURN_UPDATE)),
         _ => None,
     }
 }

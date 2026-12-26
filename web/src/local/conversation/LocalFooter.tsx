@@ -28,6 +28,7 @@ export function LocalFooter({
   onDecisionFocusConsumed?: () => void
 }) {
   const { actions, turns } = view
+  const { storageProblem } = view
   const connectionLost = useConnectionLost(view.failed)
   const { choice, sendWith } = useResearchChoice(true)
   const running = active && turns.active !== null && researchTakesText(view.rows)
@@ -45,7 +46,13 @@ export function LocalFooter({
       }}
       waiting={active ? turns.waiting : []}
       withdraw={actions.cancelTurn}
-      offline={connectionLost ? STRINGS.works.localConversation.reconnecting : undefined}
+      offline={
+        connectionLost
+          ? STRINGS.works.localConversation.reconnecting
+          : storageProblem !== null
+            ? STRINGS.works.localConversation.notSavedNow(storageProblem)
+            : undefined
+      }
       composer={{
         draft: view.draft,
         setDraft: view.setDraft,

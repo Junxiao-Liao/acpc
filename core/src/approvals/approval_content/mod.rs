@@ -85,7 +85,7 @@ fn text_item(text: &str) -> ApprovalContent {
 fn full_text(text: &str) -> ApprovalText {
     ApprovalText {
         text: spell_out_hidden_characters(text.trim_end_matches(['\r', '\n'])),
-        omitted_characters: 0,
+        ..ApprovalText::default()
     }
 }
 

@@ -47,7 +47,8 @@ impl Progress {
         self.last_update = Instant::now();
         self.is_shown = false;
         self.activities.take_in(update)?;
-        self.answer.push(update)
+        self.answer.push(update);
+        Ok(())
     }
 
     fn show(&mut self, show_text: impl FnOnce(&str)) {

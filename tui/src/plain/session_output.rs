@@ -46,6 +46,7 @@ pub(crate) async fn prompt(
         },
     ))
     .await;
+    let _limit = store.give_up_waiting_soon();
     let recorded = store.finish_updates(logical_session_id).await;
     let result = outcome.and_then(|outcome| match outcome {
         TurnOutcome::Finished => recorded,

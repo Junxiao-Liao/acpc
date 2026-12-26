@@ -8,6 +8,7 @@ use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{busy_active, busy_toast, replace_with_disconnected_new};
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::session_ops::ResumeFolder;
 use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
 use crate::tui_app::state::ToastKind;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
@@ -15,7 +16,7 @@ use crate::tui_app::tree_overlay::open_tree_overlay;
 
 pub(super) async fn cancel_turn(ctx: &mut IdleActionContext<'_>) {
     if let (Some(active), Some(turn_id)) = (ctx.active.as_ref(), ctx.state.session.active_turn) {
-        let _ = active.live.cancel(turn_id).await;
+        ctx.state.session.cancelling_turn |= active.live.cancel(turn_id).await.is_ok();
     }
 }
 
@@ -56,8 +57,13 @@ pub(super) async fn resolve_permission(
     id: Uuid,
     decision: PermissionDecision,
 ) {
-    if let Some(active) = ctx.active.as_ref() {
-        let _ = active.live.broker().resolve(id, decision).await;
+    if let Some(active) = ctx.active.as_ref()
+        && let Err(error) = active.live.broker().resolve(id, decision).await
+    {
+        ctx.state.set_toast(
+            t!(app::DECISION_NOT_SENT, error = error).into_owned(),
+            ToastKind::Error,
+        );
     }
 }
 
@@ -87,7 +93,8 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         ctx.store,
         ctx.sess_tx,
     );
-    spawn_resume_session(op, id, None);
+    let folder = ResumeFolder::SavedOr(ctx.local_cwd.to_path_buf());
+    spawn_resume_session(op, id, None, folder);
 }
 
 pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {

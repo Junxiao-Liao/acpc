@@ -179,7 +179,7 @@ export const TIER_SETUP = {
   ],
   concurrency_limits: [{ harness_id: 'claude', model_id: 'claude-sonnet-5', max_concurrent: 1 }],
   delegation_policy: 'flexible',
-  delegation_timeout_secs: 600,
+  delegation_timeout_secs: 0,
   delegation_include_session_brief: true,
   allow_automated_workers: true,
 }

@@ -1,19 +1,15 @@
 use super::{
-    Choice, FieldKind, FormField, HashSet, MAX_OPTIONS, MAX_PROPERTIES, MAX_TEXT_CHARACTERS, Map,
-    ValidatedForm, Value,
+    Choice, FieldKind, FormField, HashSet, MAX_FIELD_NAME_BYTES, MAX_OPTIONS, MAX_PROPERTIES,
+    MAX_SCHEMA_BYTES, MAX_TEXT_CHARACTERS, Map, ValidatedForm, Value,
 };
 
 impl ValidatedForm {
     pub(crate) fn parse(message: &Value, schema: &Value) -> Result<Self, ()> {
-        let raw_message = message.as_str().ok_or(())?;
-        if raw_message.trim().is_empty() {
-            return Err(());
-        }
-        let message = readable_text(raw_message);
+        let message = readable_text(message.as_str().ok_or(())?);
         if message.trim().is_empty() {
             return Err(());
         }
-        if serde_json::to_vec(schema).map_err(|_| ())?.len() > 64 * 1024 {
+        if serde_json::to_vec(schema).map_err(|_| ())?.len() > MAX_SCHEMA_BYTES {
             return Err(());
         }
         let object = schema.as_object().ok_or(())?;
@@ -24,38 +20,29 @@ impl ValidatedForm {
             .get("properties")
             .and_then(Value::as_object)
             .ok_or(())?;
-        if properties.len() > MAX_PROPERTIES {
+        let required = object
+            .get("required")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<HashSet<_>>();
+        if properties.len() > MAX_PROPERTIES
+            || required.iter().any(|name| !properties.contains_key(*name))
+        {
             return Err(());
         }
-        let mut required = HashSet::new();
-        match object.get("required") {
-            None | Some(Value::Null) => {}
-            Some(value) => {
-                for name in value.as_array().ok_or(())? {
-                    let name = name.as_str().ok_or(())?;
-                    if !required.insert(name.to_owned()) {
-                        return Err(());
-                    }
+        let fields = properties
+            .iter()
+            .filter_map(|(name, definition)| {
+                let required = required.contains(name.as_str());
+                match parse_field(name, definition, required) {
+                    Err(()) if !required => None,
+                    field => Some(field),
                 }
-            }
-        }
-        let mut fields = Vec::new();
-        for (name, definition) in properties {
-            if !valid_field_name(name) {
-                return Err(());
-            }
-            let field = parse_field(
-                name,
-                definition.as_object().ok_or(())?,
-                required.contains(name),
-            )?;
-            fields.push(field);
-        }
-        if required.iter().any(|name| {
-            !fields
-                .iter()
-                .any(|field| field.name.as_str() == name.as_str())
-        }) {
+            })
+            .collect::<Result<Vec<_>, ()>>()?;
+        if fields.is_empty() && !properties.is_empty() {
             return Err(());
         }
         Ok(Self {
@@ -88,17 +75,10 @@ impl FieldConstraints {
         {
             return Err(());
         }
-        let has_enum = definition.contains_key("enum");
-        let has_one_of = definition.contains_key("oneOf");
-        if has_enum && has_one_of {
-            return Err(());
-        }
-        if has_enum {
-            self.choices = enum_choices(definition.get("enum").ok_or(())?)?;
-        }
-        if has_one_of {
-            self.choices = titled_choices(definition.get("oneOf").ok_or(())?)?;
-        }
+        self.choices = match (definition.get("oneOf"), definition.get("enum")) {
+            (None, None) => Vec::new(),
+            (titled, plain) => choices(titled, plain)?,
+        };
         Ok(())
     }
 
@@ -129,18 +109,8 @@ impl FieldConstraints {
             .get("items")
             .and_then(Value::as_object)
             .ok_or(())?;
-        match items.get("type").and_then(Value::as_str) {
-            Some("string") => {
-                if items.contains_key("anyOf") {
-                    return Err(());
-                }
-                self.choices = enum_choices(items.get("enum").ok_or(())?)?;
-            }
-            None => {
-                self.choices = titled_choices(items.get("anyOf").ok_or(())?)?;
-            }
-            Some(_) => return Err(()),
-        }
+        let titled = items.get("anyOf").or_else(|| items.get("oneOf"));
+        self.choices = choices(titled, items.get("enum"))?;
         Ok(())
     }
 }
@@ -159,11 +129,11 @@ fn parse_constraints(
     Ok(constraints)
 }
 
-fn parse_field(
-    name: &str,
-    definition: &Map<String, Value>,
-    required: bool,
-) -> Result<FormField, ()> {
+fn parse_field(name: &str, definition: &Value, required: bool) -> Result<FormField, ()> {
+    if !valid_field_name(name) {
+        return Err(());
+    }
+    let definition = definition.as_object().ok_or(())?;
     let kind = match definition.get("type").and_then(Value::as_str) {
         Some("string") => FieldKind::String,
         Some("integer") => FieldKind::Integer,
@@ -206,53 +176,51 @@ fn safe_default(field: &FormField, value: &Value) -> Option<Value> {
     field.valid_value(value).then(|| value.clone())
 }
 
-fn enum_choices(value: &Value) -> Result<Vec<Choice>, ()> {
-    let values = value.as_array().ok_or(())?;
-    if values.is_empty() || values.len() > MAX_OPTIONS {
+fn choices(titled: Option<&Value>, plain: Option<&Value>) -> Result<Vec<Choice>, ()> {
+    let titled = choices_from(titled, titled_choice);
+    let choices = if titled.is_empty() {
+        choices_from(plain, plain_choice)
+    } else {
+        titled
+    };
+    if choices.is_empty() || choices.len() > MAX_OPTIONS {
         return Err(());
-    }
-    let mut unique = HashSet::new();
-    let mut choices = Vec::new();
-    for value in values {
-        let value = value.as_str().ok_or(())?;
-        if !unique.insert(value.to_owned()) {
-            return Err(());
-        }
-        choices.push(Choice {
-            value: value.to_owned(),
-            title: readable_line(value),
-            description: None,
-        });
     }
     Ok(choices)
 }
 
-fn titled_choices(value: &Value) -> Result<Vec<Choice>, ()> {
-    let values = value.as_array().ok_or(())?;
-    if values.is_empty() || values.len() > MAX_OPTIONS {
-        return Err(());
-    }
-    let mut unique = HashSet::new();
-    let mut choices = Vec::new();
-    for value in values {
-        let object = value.as_object().ok_or(())?;
-        let value = object.get("const").and_then(Value::as_str).ok_or(())?;
-        let title = object
-            .get("title")
-            .and_then(Value::as_str)
-            .filter(|text| !text.trim().is_empty())
-            .unwrap_or(value);
-        if title.trim().is_empty() || !unique.insert(value.to_owned()) {
-            return Err(());
-        }
-        let description = optional_text(object.get("description"));
-        choices.push(Choice {
-            value: value.to_owned(),
-            title: readable_line(title),
-            description,
-        });
-    }
-    Ok(choices)
+fn choices_from(values: Option<&Value>, choice: fn(&Value) -> Option<Choice>) -> Vec<Choice> {
+    let mut known = HashSet::new();
+    values
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(choice)
+        .filter(|choice| known.insert(choice.value.clone()))
+        .collect()
+}
+
+fn plain_choice(value: &Value) -> Option<Choice> {
+    let value = value.as_str()?;
+    Some(Choice {
+        value: value.to_owned(),
+        title: readable_line(value),
+        description: None,
+    })
+}
+
+fn titled_choice(option: &Value) -> Option<Choice> {
+    let value = option.get("const").and_then(Value::as_str)?;
+    let title = option
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+        .unwrap_or(value);
+    Some(Choice {
+        value: value.to_owned(),
+        title: readable_line(title),
+        description: optional_text(option.get("description")),
+    })
 }
 
 fn length_bound(value: Option<&Value>) -> Result<Option<usize>, ()> {
@@ -295,7 +263,7 @@ fn readable_text(text: &str) -> String {
     shortened(readable.trim_matches('\n'))
 }
 
-pub(super) fn readable_line(text: &str) -> String {
+pub(crate) fn readable_line(text: &str) -> String {
     let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
     shortened(&readable_text(&words))
 }
@@ -308,9 +276,7 @@ fn shortened(text: &str) -> String {
 }
 
 fn valid_field_name(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= 64
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+    !name.trim().is_empty()
+        && name.len() <= MAX_FIELD_NAME_BYTES
+        && !name.chars().any(char::is_control)
 }

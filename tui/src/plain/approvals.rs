@@ -1,8 +1,8 @@
-use acpc_core::approvals::{BrokerCard, DecisionBroker};
+use acpc_core::approvals::{BrokerCard, DecisionBroker, answer_too_long};
 use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session, TierCandidate};
-use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
+use acpc_protocol::approvals::{DecisionAcknowledgment, PermissionCard, PermissionDecision};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::{Event, SessionEvent};
@@ -153,23 +153,15 @@ async fn handle_input_line(
             write_stderr_line(t!(cli::PLAIN_ANSWER_JSON_HINT));
             return Ok(());
         };
-        match broker
-            .resolve_form(
-                view.card.decision_id,
-                FormDecision::Accept {
-                    content,
-                    notes: None,
-                },
-            )
-            .await?
-        {
-            acpc_protocol::approvals::DecisionAcknowledgment::Resolved
-            | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
-            | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
-            acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                write_stderr_line(t!(forms::INVALID_ANSWER));
-            }
-        }
+        let too_long = answer_too_long(&content);
+        let answer = FormDecision::Accept {
+            content,
+            notes: None,
+        };
+        let answered = broker.resolve_form(view.card.decision_id, answer).await;
+        tell_refused_answer(answered, || {
+            too_long.unwrap_or_else(|| t!(forms::INVALID_ANSWER).into_owned())
+        });
         return Ok(());
     }
     if line == "/decline" {
@@ -177,9 +169,10 @@ async fn handle_input_line(
             write_stderr_line(t!(cli::PLAIN_NO_OPEN_QUESTION));
             return Ok(());
         };
-        broker
+        let answered = broker
             .resolve_form(view.card.decision_id, FormDecision::Decline)
-            .await?;
+            .await;
+        tell_refused_answer(answered, || t!(forms::INVALID_ANSWER).into_owned());
         return Ok(());
     }
     if matches!(
@@ -201,19 +194,16 @@ async fn handle_input_line(
                     }
                     _ => PermissionDecision::Cancel,
                 };
-                match broker.resolve(card.decision_id, decision).await? {
-                    acpc_protocol::approvals::DecisionAcknowledgment::Resolved
-                    | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
-                    | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
-                    acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                        write_stderr_line(t!(cli::PLAIN_DECISION_UNAVAILABLE));
-                    }
-                }
+                let answered = broker.resolve(card.decision_id, decision).await;
+                tell_refused_answer(answered, || {
+                    t!(cli::PLAIN_DECISION_UNAVAILABLE).into_owned()
+                });
             }
             Some(BrokerCard::Form(view)) if line == "/cancel" => {
-                broker
+                let answered = broker
                     .resolve_form(view.card.decision_id, FormDecision::Cancel)
-                    .await?;
+                    .await;
+                tell_refused_answer(answered, || t!(forms::INVALID_ANSWER).into_owned());
             }
             Some(BrokerCard::Form(_)) => {
                 write_stderr_line(t!(cli::PLAIN_FORM_ACTIONS_HINT));
@@ -230,6 +220,17 @@ async fn handle_input_line(
     }
     submit_interactive(queue, line.to_owned()).await;
     Ok(())
+}
+
+fn tell_refused_answer(
+    answered: anyhow::Result<DecisionAcknowledgment>,
+    invalid: impl FnOnce() -> String,
+) {
+    match answered {
+        Ok(DecisionAcknowledgment::Invalid) => write_stderr_line(invalid()),
+        Ok(_) => {}
+        Err(error) => write_stderr_line(t!(forms::NOT_SENT, error = error)),
+    }
 }
 
 fn decisions_may_have_changed(event: Result<Event, RecvError>) -> bool {

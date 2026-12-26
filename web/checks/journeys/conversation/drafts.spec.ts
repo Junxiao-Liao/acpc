@@ -5,6 +5,7 @@ import { openHostedPage } from '../../gallery/hostedPage'
 import { CHAT_IDS, WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 import { chooseFromAccountMenu, chooseFromTitleMenu } from '../../support/actions'
+import { watchLocalHost } from '../../support/localHost'
 
 const DRAFT = 'Keep this until I am back'
 const message = (page: Page) => page.getByLabel('Message', { exact: true })
@@ -92,4 +93,19 @@ test('a message in the desktop app survives a reload', async ({ page }) => {
   await message(page).fill(DRAFT)
   await page.reload()
   await expect(message(page)).toHaveValue(DRAFT)
+})
+
+test('messages that waited when acpc ended come back into the message field', async ({ page }) => {
+  const id = SESSION_IDS.failed
+  await openDesktopPage(page, {}, '#/sessions')
+  const host = await watchLocalHost(page)
+  await page.evaluate((hash) => {
+    location.hash = hash
+  }, `#/session/${id}`)
+  await host.replyWith('resume', { id, unsent_messages: ['First.', 'Second.'] }, 201)
+  await host.replyWith('prompt', { turn_id: id }, 202)
+  await message(page).fill(DRAFT)
+  await message(page).press('Enter')
+  await expect(message(page)).toHaveValue('First.\n\nSecond.')
+  expect(await host.callsOf('prompt')).toEqual([[id, DRAFT, undefined]])
 })

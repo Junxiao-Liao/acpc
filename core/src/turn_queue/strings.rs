@@ -1,6 +1,5 @@
 pub(super) const QUEUED_PROMPT_WHITESPACE: &str = "turn_queue.queued_prompt_whitespace";
 pub(super) const MESSAGE_TOO_LONG: &str = "turn_queue.message_too_long";
-pub(super) const QUEUED_PROMPT_LIMIT: &str = "turn_queue.queued_prompt_limit";
 pub(super) const TURN_BECAME_ACTIVE: &str = "turn_queue.turn_became_active";
 pub(super) const QUEUED_PROMPT_DISAPPEARED: &str = "turn_queue.queued_prompt_disappeared";
 pub(super) const QUEUED_PROMPT_CHANGED: &str = "turn_queue.queued_prompt_changed";

@@ -1,12 +1,11 @@
 use serde_json::{Value, json};
 
-use crate::orchestration::message_content::{MAX_MESSAGE_ID_BYTES, content_text, message_id};
+use crate::orchestration::message_content::{content_text, message_id};
 use crate::orchestration::redaction::redact_update;
 
 const DELEGATE_FENCE: &str = "```acpc-delegate";
 const CLOSE_FENCE: &str = "```";
 
-const MAX_FILTERED_MESSAGES: usize = 64;
 const LONGEST_SHOWN_SECRET_START: usize = 4;
 
 pub(crate) struct FallbackStreamFilter {
@@ -42,9 +41,6 @@ impl FallbackStreamFilter {
     }
 
     fn filter_message(&mut self, id: &str, update: &Value) -> Option<Value> {
-        if id.len() > MAX_MESSAGE_ID_BYTES {
-            return None;
-        }
         if update.get("sessionUpdate").and_then(Value::as_str) == Some("agent_message") {
             self.forget_message(id);
         }
@@ -101,12 +97,7 @@ impl FallbackStreamFilter {
         if let Some((_, message)) = self.messages.iter_mut().rfind(|(known, _)| known == id) {
             return message.push(text);
         }
-        if self.messages.len() >= MAX_FILTERED_MESSAGES {
-            self.messages.retain(|(_, message)| message.holds_text());
-        }
-        if self.messages.len() >= MAX_FILTERED_MESSAGES {
-            self.messages.remove(0);
-        }
+        self.messages.retain(|(_, message)| message.holds_text());
         let mut message = MessageFilter::new(self.secrets.clone(), self.filter_fallback);
         let filtered = message.push(text);
         self.messages.push((id.to_owned(), message));
@@ -151,7 +142,7 @@ impl MessageFilter {
     }
 
     fn holds_text(&self) -> bool {
-        self.in_block || !self.pending.is_empty() || self.redaction_pending.len() > self.shown
+        self.in_block || !self.pending.is_empty() || !self.redaction_pending.is_empty()
     }
 
     fn push(&mut self, text: &str) -> String {

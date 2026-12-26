@@ -6,17 +6,17 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::strings::{
-    ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, MISSING_REQUIRED_FIELD, UNKNOWN_FIELD,
+    ANSWER_TOO_LONG, FIELD_INVALID, FIELD_NOT_NULL, MISSING_REQUIRED_FIELD, UNKNOWN_FIELD,
 };
 use crate::approvals::question_parts::{
     PartOfQuestion, QuestionPart, field_for_part, non_empty_string, part_of_question,
 };
 
-const MAX_PROPERTIES: usize = 64;
-const MAX_OPTIONS: usize = 32;
+const MAX_SCHEMA_BYTES: usize = 256 * 1024;
+const MAX_PROPERTIES: usize = 256;
+const MAX_OPTIONS: usize = 1_000;
+const MAX_FIELD_NAME_BYTES: usize = 256;
 const MAX_TEXT_CHARACTERS: usize = 4_000;
-const MAX_RESPONSE_BYTES: usize = 32 * 1024;
-const MAX_STRING_BYTES: usize = 4096;
 const MAX_SAFE_BINARY64_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 #[derive(Clone, Serialize)]
@@ -86,5 +86,7 @@ pub(super) struct Choice {
 }
 
 mod schema;
+pub(crate) use schema::readable_line;
 mod summary;
 mod validate;
+pub use validate::answer_too_long;

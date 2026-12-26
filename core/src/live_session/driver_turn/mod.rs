@@ -8,7 +8,7 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::strings::{
-    HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS, MODE_CHANGE_FAILED,
+    ACTION_MODE, CHANGE_FAILED, HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
     ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
 };
 use crate::driver_error::DriverError;
@@ -17,10 +17,11 @@ use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::research::prompt_with_reports;
 use crate::session::{PromptSteering, Session, SteerOutcome};
+use crate::session_recovery::harness_was_lost;
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
 mod errors;
-mod mode;
+pub(super) mod mode;
 mod orchestrated;
 mod research;
 mod solo;
@@ -86,18 +87,21 @@ pub(super) async fn execute_turn(
     let (outcome, error) = match execution {
         Ok(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
         Ok(outcome) => (outcome, None),
-        Err(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
+        Err(error) if turn.cancellation.is_cancelled() => {
+            let lost = input.local_cwd.is_some() && harness_was_lost(&error);
+            (TurnOutcome::Cancelled, lost.then_some(error))
+        }
         Err(error) => (TurnOutcome::Failed, Some(error)),
     };
-    let failure_reason = error.as_ref().map(|err| format!("{err:#}"));
+    let failure_reason = error
+        .as_ref()
+        .filter(|_| outcome == TurnOutcome::Failed)
+        .map(|err| format!("{err:#}"));
     input
         .queue
         .finish_with_reason(turn.id, outcome, failure_reason)
         .await?;
     let fatal_error = error.as_ref().is_some_and(errors::is_fatal_driver_error);
-    if !fatal_error {
-        mode::apply_deferred_mode(session, input).await;
-    }
     *input.shared.controls.write().await = session.controls().clone();
     if outcome != TurnOutcome::Finished && turn.research.is_none() {
         if let Some(orchestration) = mem::take(orch_session) {

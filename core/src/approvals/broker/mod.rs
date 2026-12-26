@@ -13,7 +13,8 @@ use uuid::Uuid;
 use super::strings::{LEAD_ACTOR, UNREPRESENTABLE_REQUEST};
 pub(crate) use crate::approvals::broker_state::{ApprovalOpening, BrokerCard};
 use crate::approvals::broker_state::{
-    DecisionState, GRANT_LIMIT, ReroutedDecision, policy_allows, policy_strictness, push_resolved,
+    DecisionState, PendingDecision, ReroutedDecision, policy_allows, policy_strictness,
+    push_resolved,
 };
 use crate::approvals::elicitation_form::FormView;
 use crate::approvals::elicitation_request::decision_reply;
@@ -21,8 +22,8 @@ use crate::approvals::permission_request::reply;
 use crate::approvals::review_routing::{DecisionReviewRouter, RoutedPermissionReview};
 use crate::local_events::LocalEventStore;
 
+mod cancel;
 mod resolve;
-mod timeouts;
 
 #[derive(Clone)]
 pub struct DecisionBroker {
@@ -111,6 +112,17 @@ impl DecisionBroker {
     pub(crate) fn with_review_router(mut self, router: Arc<dyn DecisionReviewRouter>) -> Self {
         self.review_router = Some(router);
         self
+    }
+
+    pub(crate) async fn forget_closed_worker(&self, scope: Uuid) {
+        self.state
+            .lock()
+            .await
+            .grants
+            .retain(|(granted, _)| *granted != scope);
+        if let Ok(mut values) = self.native_auto.lock() {
+            values.remove(&scope);
+        }
     }
 
     pub(crate) fn set_native_auto(&self, native_auto: bool) {

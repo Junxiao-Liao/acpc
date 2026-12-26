@@ -1,6 +1,6 @@
 use acpc_protocol::orchestration::Tier;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
@@ -33,6 +33,7 @@ use crate::orchestration::projection::{
 use crate::orchestration::worker_names::child_meta;
 
 const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
+const NO_SIGN_OF_LIFE_MINUTES: u64 = 60;
 
 pub(crate) struct AssignmentSpec {
     pub handle: String,
@@ -45,7 +46,7 @@ pub(crate) struct AssignmentSpec {
 }
 
 struct TimeLimits {
-    hit: Arc<AtomicBool>,
+    hit: Arc<OnceLock<String>>,
     assignment_token: CancellationToken,
     parent_token: CancellationToken,
     watches: JoinSet<()>,
@@ -54,21 +55,25 @@ struct TimeLimits {
 impl TimeLimits {
     fn new(assignment_token: CancellationToken, parent_token: CancellationToken) -> Self {
         Self {
-            hit: Arc::new(AtomicBool::new(false)),
+            hit: Arc::new(OnceLock::new()),
             assignment_token,
             parent_token,
             watches: JoinSet::new(),
         }
     }
 
-    fn end_assignment_after(&mut self, time_used_up: impl Future<Output = ()> + Send + 'static) {
+    fn end_assignment_after(
+        &mut self,
+        time_used_up: impl Future<Output = ()> + Send + 'static,
+        report: String,
+    ) {
         let hit = Arc::clone(&self.hit);
         let assignment_token = self.assignment_token.clone();
         let parent_token = self.parent_token.clone();
         self.watches.spawn(async move {
             tokio::select! {
                 _ = time_used_up => {
-                    hit.store(true, Ordering::SeqCst);
+                    let _ = hit.set(report);
                     assignment_token.cancel();
                 }
                 _ = assignment_token.cancelled() => {}

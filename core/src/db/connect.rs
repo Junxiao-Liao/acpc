@@ -4,7 +4,9 @@ use anyhow::Context;
 
 use super::driver::PragmaTurso;
 use super::migrate::{MigrationPlan, migrate_file};
-pub(crate) use super::open::{retry_delay, transient_sqlite_error};
+pub(crate) use super::open::{
+    retry_delay, storage_error, storage_error_cause, transient_sqlite_error,
+};
 use super::opening::{forget_unused_coordination, lock_opening};
 
 pub async fn open_file(

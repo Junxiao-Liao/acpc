@@ -14,6 +14,8 @@ use acpc_e2e::{
 use anyhow::Context;
 use serde_json::{Value, json};
 
+mod while_working;
+
 const MODEL: &str = "fixture-model";
 const NATIVE: &str = "host-fixture-session";
 
@@ -470,10 +472,14 @@ async fn a_save_keeps_what_the_client_leaves_out_and_checks_what_it_sends() -> a
     wanted["delegation_policy"] = json!("coordinator");
     assert_eq!(changed["setup"], wanted);
 
-    for seconds in [0, 86_401] {
+    let too_long = json!({"delegation_timeout_secs":86_401});
+    save_setup(&client, &too_long, &changed["revision"], 400).await?;
+    require(client.put_json("/api/settings", too_long).await?, 400);
+    for seconds in [86_400, 0] {
         let timeout = json!({"delegation_timeout_secs":seconds});
-        save_setup(&client, &timeout, &changed["revision"], 400).await?;
-        require(client.put_json("/api/settings", timeout).await?, 400);
+        require(client.put_json("/api/settings", timeout).await?, 204);
+        let setup = require(client.get("/api/tier-setup").await?, 200);
+        assert_eq!(setup["setup"]["delegation_timeout_secs"], seconds);
     }
     require(
         client
@@ -482,6 +488,44 @@ async fn a_save_keeps_what_the_client_leaves_out_and_checks_what_it_sends() -> a
         204,
     );
     assert_eq!(require(client.get("/api/tier-setup").await?, 200), changed);
+    assert!(host.wait_exit(15).await?.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_profile_may_have_any_name_without_a_slash() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("fixture", &Scenario::v1());
+    let (host, client, _) = launch_host(&world, true).await?;
+    let profile = json!({"name":"","tier_mode":"solo","lead_harness":"fixture","lead_model":null});
+    let refused = "a".repeat(201);
+    for (path, status) in [
+        ("Pr%C3%BCfung%20gro%C3%9F", 204),
+        ("%E5%BF%AB%E9%80%9F", 204),
+        ("50%25%20cheaper%3F", 204),
+        ("fast%2Fcheap", 400),
+        ("two%0Alines", 400),
+        (refused.as_str(), 400),
+    ] {
+        let saved = client
+            .put_json(&format!("/api/profiles/{path}"), profile.clone())
+            .await?;
+        assert_eq!(saved.status, status, "{path}: {saved:?}");
+    }
+    let profiles = require(client.get("/api/profiles").await?, 200);
+    let names: Vec<_> = profiles
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|profile| profile["name"].as_str())
+        .collect();
+    assert_eq!(names, ["50% cheaper?", "Prüfung groß", "快速"]);
+    require(
+        client
+            .delete("/api/profiles/Pr%C3%BCfung%20gro%C3%9F")
+            .await?,
+        204,
+    );
     assert!(host.wait_exit(15).await?.success());
     Ok(())
 }

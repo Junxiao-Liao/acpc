@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::env;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -14,12 +14,17 @@ use crate::strings::acp_registry::{
 };
 
 use crate::local_events::LocalEventStore;
-use crate::registry::validate_harness_id;
+
+mod registry_file;
+
+use registry_file::{WireRegistry, usable_agents};
 
 pub const OFFICIAL_ACP_REGISTRY_URL: &str =
     "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 
-const MAX_REGISTRY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_REGISTRY_BYTES: usize = 32 * 1024 * 1024;
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const SILENCE_TIMEOUT: Duration = Duration::from_secs(30);
 const PATH_INDEX_TTL: Duration = Duration::from_secs(30);
 type SharedPathIndexCache = OnceLock<Mutex<Option<(Instant, Arc<PathIndex>)>>>;
 static PATH_INDEX_CACHE: SharedPathIndexCache = OnceLock::new();
@@ -95,109 +100,27 @@ pub struct RegistryCatalogSnapshot {
     pub agents: Vec<RegistryAgentCandidate>,
 }
 
-#[derive(Deserialize)]
-struct WireRegistry {
-    #[serde(default)]
-    agents: Vec<WireAgent>,
-}
-
-#[derive(Deserialize)]
-struct WireAgent {
-    id: String,
-    name: String,
-    #[serde(default)]
-    version: String,
-    #[serde(default)]
-    description: String,
-    #[serde(default)]
-    repository: Option<String>,
-    #[serde(default)]
-    website: Option<String>,
-    #[serde(default)]
-    distribution: WireDistribution,
-}
-
-#[derive(Default, Deserialize)]
-struct WireDistribution {
-    #[serde(default)]
-    npx: Option<WireRunner>,
-    #[serde(default)]
-    uvx: Option<WireRunner>,
-    #[serde(default)]
-    binary: BTreeMap<String, WireBinaryTarget>,
-}
-
-#[derive(Deserialize)]
-struct WireRunner {
-    package: String,
-    #[serde(default)]
-    args: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct WireBinaryTarget {
-    cmd: String,
-    #[serde(default)]
-    args: Vec<String>,
-}
-
 pub async fn sync_official_registry(
     store: &LocalEventStore,
 ) -> anyhow::Result<RegistryCatalogSnapshot> {
     invalidate_path_index();
     let url = registry_url();
     let client = shared_http_client()?;
-    let response = client.get(&url).send().await?;
+    let mut response = client.get(&url).send().await?;
     if !response.status().is_success() {
         bail!(t!(REGISTRY_HTTP_FAILURE, status = response.status()).to_string());
     }
-    let body = response.bytes().await?;
-    ensure!(
-        body.len() <= MAX_REGISTRY_BYTES,
-        t!(REGISTRY_PAYLOAD_TOO_LARGE).to_string()
-    );
+    let mut body = Vec::new();
+    while let Some(part) = response.chunk().await? {
+        ensure!(
+            body.len() + part.len() <= MAX_REGISTRY_BYTES,
+            t!(REGISTRY_PAYLOAD_TOO_LARGE).to_string()
+        );
+        body.extend_from_slice(&part);
+    }
     let parsed: WireRegistry = serde_json::from_slice(&body)
         .map_err(|error| anyhow!(t!(REGISTRY_INVALID_JSON, error = error).to_string()))?;
-    let mut cached = Vec::new();
-    for entry in parsed.agents {
-        let id = entry.id.trim().to_owned();
-        if id.is_empty() || validate_harness_id(&id).is_err() {
-            continue;
-        }
-        let name = if entry.name.trim().is_empty() {
-            id.clone()
-        } else {
-            entry.name.trim().to_owned()
-        };
-        let (binary_cmd, binary_args) = select_binary_target(&entry.distribution.binary);
-        let (npx_package, npx_args) = match entry.distribution.npx {
-            Some(spec) if !spec.package.trim().is_empty() => {
-                (Some(spec.package.trim().to_owned()), spec.args)
-            }
-            _ => (None, Vec::new()),
-        };
-        let (uvx_package, uvx_args) = match entry.distribution.uvx {
-            Some(spec) if !spec.package.trim().is_empty() => {
-                (Some(spec.package.trim().to_owned()), spec.args)
-            }
-            _ => (None, Vec::new()),
-        };
-        cached.push(CachedRegistryAgent {
-            id,
-            name,
-            version: entry.version.trim().to_owned(),
-            description: entry.description.trim().to_owned(),
-            repository: clean_url(entry.repository),
-            website: clean_url(entry.website),
-            binary_cmd,
-            binary_args,
-            npx_package,
-            npx_args,
-            uvx_package,
-            uvx_args,
-            synced_at_ms: 0,
-        });
-    }
+    let cached = usable_agents(parsed);
     let synced_at_ms = store.replace_registry_cache(cached).await?;
     invalidate_path_index();
     let mut snapshot = cached_registry_catalog(store).await?;
@@ -259,7 +182,8 @@ fn shared_http_client() -> anyhow::Result<&'static reqwest::Client> {
         return Ok(client);
     }
     let built = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(SILENCE_TIMEOUT)
         .user_agent(format!("acpc/{}", env!("CARGO_PKG_VERSION")))
         .build()?;
     Ok(CLIENT.get_or_init(|| built))
@@ -344,31 +268,6 @@ fn resolve_agent(
     }
 }
 
-fn select_binary_target(
-    targets: &BTreeMap<String, WireBinaryTarget>,
-) -> (Option<String>, Vec<String>) {
-    if targets.is_empty() {
-        return (None, Vec::new());
-    }
-    let key = current_platform_key();
-    if let Some(target) = targets.get(key) {
-        return (non_empty(&target.cmd), target.args.clone());
-    }
-    (None, Vec::new())
-}
-
-fn current_platform_key() -> &'static str {
-    match (env::consts::OS, env::consts::ARCH) {
-        ("macos", "aarch64") => "darwin-aarch64",
-        ("macos", "x86_64") => "darwin-x86_64",
-        ("linux", "aarch64") => "linux-aarch64",
-        ("linux", "x86_64") => "linux-x86_64",
-        ("windows", "aarch64") => "windows-aarch64",
-        ("windows", "x86_64") => "windows-x86_64",
-        _ => "unknown",
-    }
-}
-
 fn binary_basename(cmd: &str) -> Option<String> {
     let trimmed = cmd.trim();
     if trimmed.is_empty() {
@@ -414,12 +313,6 @@ fn pypi_package_binary_name(package: &str) -> Option<String> {
     } else {
         Some(name.to_owned())
     }
-}
-
-fn clean_url(value: Option<String>) -> Option<String> {
-    value
-        .map(|text| text.trim().to_owned())
-        .filter(|text| text.starts_with("https://") || text.starts_with("http://"))
 }
 
 fn non_empty(text: &str) -> Option<String> {

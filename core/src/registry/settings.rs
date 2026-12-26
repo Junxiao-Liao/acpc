@@ -5,36 +5,12 @@ use super::{
     TierCandidate, TierMode, TierSetup,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct StorageSettings {
-    #[serde(default = "default_storage_max_sessions")]
     pub max_sessions: u64,
-    #[serde(default = "default_storage_max_session_age_days")]
     pub max_session_age_days: u64,
-    #[serde(default = "default_storage_max_db_bytes")]
     pub max_db_bytes: u64,
-}
-
-impl Default for StorageSettings {
-    fn default() -> Self {
-        Self {
-            max_sessions: default_storage_max_sessions(),
-            max_session_age_days: default_storage_max_session_age_days(),
-            max_db_bytes: default_storage_max_db_bytes(),
-        }
-    }
-}
-
-fn default_storage_max_sessions() -> u64 {
-    200
-}
-
-fn default_storage_max_session_age_days() -> u64 {
-    90
-}
-
-fn default_storage_max_db_bytes() -> u64 {
-    512 * 1024 * 1024
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +37,7 @@ pub struct LocalSettings {
     pub bridge_origin: Option<String>,
     #[serde(default)]
     pub bridge_enabled: bool,
-    #[serde(default = "default_delegation_timeout_secs")]
+    #[serde(default)]
     pub delegation_timeout_secs: u64,
     #[serde(default = "default_delegation_include_session_brief")]
     pub delegation_include_session_brief: bool,
@@ -86,7 +62,7 @@ impl Default for LocalSettings {
             additional_directories: Vec::new(),
             bridge_origin: None,
             bridge_enabled: false,
-            delegation_timeout_secs: default_delegation_timeout_secs(),
+            delegation_timeout_secs: 0,
             delegation_include_session_brief: default_delegation_include_session_brief(),
             storage: StorageSettings::default(),
         }
@@ -99,10 +75,6 @@ fn default_theme() -> String {
 
 fn default_approval_mode() -> String {
     "manual".to_owned()
-}
-
-pub fn default_delegation_timeout_secs() -> u64 {
-    600
 }
 
 pub fn default_delegation_include_session_brief() -> bool {

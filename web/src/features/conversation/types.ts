@@ -17,6 +17,7 @@ export type SessionEvent = {
   decision?: unknown
   outcome?: unknown
   answers?: unknown
+  error?: unknown
   receivedAt?: number
 }
 

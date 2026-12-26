@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 
+import { draftKey, returnToDraft } from '../../features/conversation/useDraft'
 import type { ShowMessage } from '../../interface/overlays/Toast'
 import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
@@ -11,7 +12,8 @@ const OF_ANOTHER_FOLDER = 421
 async function continueSession(api: LocalApi, id: string): Promise<Continued> {
   const reply = await api.resume(id)
   if (reply.status !== OF_ANOTHER_FOLDER || api.openSessionFolder === undefined) {
-    requireSuccess(reply)
+    const { data } = requireSuccess(reply)
+    returnToDraft(draftKey('local', 'session', id), data?.unsent_messages ?? [])
     return 'here'
   }
   const problem = await api.openSessionFolder(id)

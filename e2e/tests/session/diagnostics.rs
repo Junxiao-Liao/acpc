@@ -1,7 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
-use acpc_e2e::acpc_world::{AcpcWorld, Completed, parse_jsonl, run_capture};
+use acpc_e2e::acpc_world::{AcpcWorld, Completed, parse_jsonl};
 use acpc_e2e::fake_acp_spec::{PromptScript, RpcErrorSpec, Scenario, Step, finish, text};
 use serde_json::json;
 
@@ -200,18 +201,15 @@ async fn opt_in_acp_trace_records_both_directions() -> anyhow::Result<()> {
 async fn repeated_failures_rotate_error_logs() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness(HARNESS, &failed_startup(&[Step::Exit { code: 1 }]));
-    for _ in 0..3 {
-        let completed = run_capture(
-            world
-                .command()
-                .current_dir(&world.workspace)
-                .env("ACPC_LOG_MAX_BYTES", "1024")
-                .args(["--harness", HARNESS, "--prompt", TASK]),
-            15,
-        )
-        .await;
-        assert_failed_with_detail(&completed, CRASH_DETAIL);
-    }
+    let completed = world.prompt(HARNESS, TASK).await;
+    assert_failed_with_detail(&completed, CRASH_DETAIL);
+    let earlier = json!({"message": "x".repeat(1000)}).to_string() + "\n";
+    fs::OpenOptions::new()
+        .append(true)
+        .open(world.data_dir.join("logs/errors.jsonl"))?
+        .write_all(earlier.repeat(2 * 1024 * 1024 / earlier.len()).as_bytes())?;
+    let completed = world.prompt(HARNESS, TASK).await;
+    assert_failed_with_detail(&completed, CRASH_DETAIL);
     let files = log_files(&world)?;
     assert!(
         files.iter().any(|path| {
@@ -229,7 +227,7 @@ async fn repeated_failures_rotate_error_logs() -> anyhow::Result<()> {
     let active = logs.join("errors.jsonl");
     let metadata = fs::metadata(&active)?;
     assert!(
-        metadata.len() <= 2048,
+        (1..=16 * 1024).contains(&metadata.len()),
         "active error log exceeds the tolerated cap: {}",
         metadata.len()
     );

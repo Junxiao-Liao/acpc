@@ -1,5 +1,6 @@
 import { ApprovalModeMenu } from '../../features/models/ApprovalModeMenu'
 import { ModelMenu } from '../../features/models/ModelMenu'
+import { agentOfNextTurn } from '../../hosted/controls/nextTurn'
 import type { LocalConversationState } from './useLocalConversationView'
 
 export function LocalControlMenus({
@@ -14,6 +15,8 @@ export function LocalControlMenus({
   const { controlsState, liveControls, controlEffortOptions } = view
   const disabled = view.actions.actionBusy || busy || controlsState.busy
   const model = liveControls.model ?? controlsState.controls?.current_model
+  const models = controlsState.controls?.models
+  const current = { harness, model, givenName: models?.find(({ id }) => id === model)?.name }
   const withdrawnEffort =
     controlEffortOptions.length === 0 && liveControls.effortOptions !== undefined
   return (
@@ -26,11 +29,8 @@ export function LocalControlMenus({
       />
       <ModelMenu
         source={{ kind: 'search', harness: harness ?? '', search: controlsState.searchModels }}
-        current={{
-          harness,
-          model,
-          givenName: controlsState.controls?.models.find(({ id }) => id === model)?.name,
-        }}
+        current={current}
+        next={agentOfNextTurn(current, liveControls.nextTurn, models)}
         effort={{
           current:
             liveControls.effort ?? (withdrawnEffort ? undefined : view.thoughtControl.current),

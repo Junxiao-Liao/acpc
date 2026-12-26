@@ -14,7 +14,7 @@ use crate::tui_app::background::PendingOp;
 use crate::tui_app::preference_actions::effective_mode_badge;
 use crate::tui_app::render::popups::message_rows::MessageRows;
 use crate::tui_app::render::{spinner_frame, truncate_width};
-use crate::tui_app::state::{TuiState, WorkersFocus};
+use crate::tui_app::state::{TuiState, WorkersFocus, on_one_line};
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
@@ -72,6 +72,10 @@ fn status_message(state: &TuiState) -> StatusMessage {
     }
     if let Some(toast) = state.toast_beside_transcript() {
         return StatusMessage::new(toast.message.clone(), toast_color(toast.kind)).passing();
+    }
+    if let Some(error) = &state.notifications.storage_problem {
+        let error = on_one_line(error);
+        return StatusMessage::new(t!(app::HISTORY_NOT_SAVED_NOW, error = error), err_color());
     }
     if state.overlay.form_waits_for_the_user()
         && let Some(form) = state.overlay.pending_forms.first()

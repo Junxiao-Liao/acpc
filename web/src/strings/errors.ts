@@ -59,7 +59,6 @@ export const ERROR_STRINGS = {
     resumeSavedSessionDraftPreserved: 'Could not continue the session. Your message is still here.',
     sendMessage: 'Could not send the message. Try again.',
     recordApprovalDecision: 'Could not send your answer.',
-    switchHarnessTurnOrTarget: 'Could not change the harness while a reply is running.',
     switchHarness: 'Could not change the harness.',
     connectRemoteBridge: 'Could not connect to the server.',
     loadTiers: 'Could not load the tiers.',

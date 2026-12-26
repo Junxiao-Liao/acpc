@@ -1,6 +1,6 @@
 use super::{
-    DecisionAcknowledgment, DecisionBroker, Event, FormDecision, FormOutcome, GRANT_LIMIT,
-    PermissionDecision, Uuid, decision_reply, push_resolved, reply,
+    DecisionAcknowledgment, DecisionBroker, Event, FormDecision, FormOutcome, PendingDecision,
+    PermissionDecision, SessionEvent, Uuid, decision_reply, push_resolved, reply,
 };
 
 impl DecisionBroker {
@@ -18,6 +18,11 @@ impl DecisionBroker {
         decision: PermissionDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
         self.resolve_permission(id, decision, false).await
+    }
+
+    async fn record_answer(&self, answer: Event) -> anyhow::Result<SessionEvent> {
+        let recorded = self.store.append(self.logical_session_id, answer);
+        self.store.unless_storage_fails(Box::pin(recorded)).await
     }
 
     async fn resolve_permission(
@@ -53,9 +58,6 @@ impl DecisionBroker {
                     let (Some(option), Some(grant)) = (option, pending.grant.clone()) else {
                         return Ok(DecisionAcknowledgment::Invalid);
                     };
-                    if state.grants.len() >= GRANT_LIMIT {
-                        return Ok(DecisionAcknowledgment::Invalid);
-                    }
                     (Some(option), Some(grant))
                 }
                 PermissionDecision::Deny => (pending.reject_once.clone(), None),
@@ -65,15 +67,11 @@ impl DecisionBroker {
             prepared
         };
         let event = self
-            .store
-            .append(
-                self.logical_session_id,
-                Event::PermissionResolved {
-                    decision_id: id,
-                    decision,
-                    answered_by_user,
-                },
-            )
+            .record_answer(Event::PermissionResolved {
+                decision_id: id,
+                decision,
+                answered_by_user,
+            })
             .await;
         let event = match event {
             Ok(event) => event,
@@ -89,21 +87,7 @@ impl DecisionBroker {
         };
         let also_allowed = grant.map_or_default(|grant| state.add_grant(grant));
         push_resolved(&mut state, id);
-        crate::diagnostics::log(
-            crate::diagnostics::LogLevel::Info,
-            "approvals",
-            "permission_resolved",
-            format!(
-                "permission '{}' resolved as {:?}",
-                pending.card.title, decision
-            ),
-            &crate::diagnostics::LogFields::new().details(serde_json::json!({
-                "decision_id": id.to_string(),
-                "decision": format!("{decision:?}"),
-                "title": pending.card.title,
-                "scope": pending.scope.to_string(),
-            })),
-        );
+        log_resolved(&pending, decision);
         let _ = self.notifications.send(event);
         let _ = pending
             .response
@@ -154,15 +138,11 @@ impl DecisionBroker {
             _ => None,
         };
         let event = self
-            .store
-            .append(
-                self.logical_session_id,
-                Event::ElicitationResolved {
-                    decision_id: id,
-                    outcome,
-                    answers,
-                },
-            )
+            .record_answer(Event::ElicitationResolved {
+                decision_id: id,
+                outcome,
+                answers,
+            })
             .await;
         let event = match event {
             Ok(event) => event,
@@ -183,4 +163,20 @@ impl DecisionBroker {
             .send(decision_reply(&pending.rpc_id, action, content));
         Ok(DecisionAcknowledgment::Resolved)
     }
+}
+
+pub(super) fn log_resolved(pending: &PendingDecision, decision: PermissionDecision) {
+    let title = &pending.card.title;
+    crate::diagnostics::log(
+        crate::diagnostics::LogLevel::Info,
+        "approvals",
+        "permission_resolved",
+        format!("permission '{title}' resolved as {decision:?}"),
+        &crate::diagnostics::LogFields::new().details(serde_json::json!({
+            "decision_id": pending.card.decision_id.to_string(),
+            "decision": format!("{decision:?}"),
+            "title": title,
+            "scope": pending.scope.to_string(),
+        })),
+    );
 }
