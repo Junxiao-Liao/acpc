@@ -19,6 +19,7 @@ use crate::tui_app::worker_display::is_asked_by;
 use crate::tui_app::worker_transcript_rows::flush_worker_streaming;
 
 const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
+const END_OF_SENTENCE: [char; 7] = ['?', '!', '.', ':', '？', '！', '。'];
 
 pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool) {
     if record.seq <= state.session.last_seq {
@@ -328,7 +329,13 @@ fn form_summary(
         if shown.is_empty() {
             continue;
         }
-        summary.push_str(&format!("\n  {}: {shown}", answer.question));
+        let question = answer.question.trim_end();
+        let colon = if question.ends_with(END_OF_SENTENCE) {
+            ""
+        } else {
+            ":"
+        };
+        summary.push_str(&format!("\n  {question}{colon} {shown}"));
         if let Some(note) = &answer.note
             && !note.trim().is_empty()
         {

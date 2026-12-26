@@ -118,12 +118,12 @@ async fn answer_platform_question_with_note(pty: &PtySessionHandle) -> anyhow::R
 fn assert_custom_answers_summarized(pty: &PtySessionHandle) {
     let flat = flat_screen(pty);
     assert!(
-        flat.contains("Which storage engine?: custom storage"),
+        flat.contains("Which storage engine? custom storage"),
         "custom Other summary did not use the parent question title:\n{}",
         pty.screen_text()
     );
     assert!(
-        flat.contains("Target platforms?: Linux, macOS"),
+        flat.contains("Target platforms? Linux, macOS"),
         "the summary does not show the chosen labels:\n{}",
         pty.screen_text()
     );

@@ -109,3 +109,58 @@ async fn structured_form() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_long_question_and_its_answer_stay_together_in_the_conversation() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let question = "Which storage engine should the new session store use? It has to work offline, on all three platforms and without a service.";
+    let schema = json!({
+        "type": "object",
+        "required": ["engine"],
+        "properties": {
+            "engine": {
+                "type": "string",
+                "title": question,
+                "oneOf": [
+                    {"const": "sqlite", "title": "SQLite"},
+                    {"const": "files", "title": "Plain files"},
+                ],
+            },
+        },
+    });
+    let mut scenario = base_scenario(&world);
+    scenario.expect_elicitation_capability = Some(true);
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            elicit_step("engine-form", "Session store", schema, "accept", None),
+            text("The store is chosen."),
+            finish(),
+        ],
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    settle(800).await;
+    pty.write_str("choose\r")?;
+    wait_screen(&pty, "Plain files", 8).await?;
+    settle(500).await;
+    pty.write_str("2\r")?;
+    wait_screen(&pty, "The store is chosen.", 8).await?;
+    let screen = pty.screen_text();
+    let rows = screen
+        .lines()
+        .skip_while(|row| !row.contains("Q&A · Session store"))
+        .skip(1)
+        .take(2)
+        .collect::<Vec<_>>();
+    let start = |row: &str| row.chars().take_while(|letter| *letter == ' ').count();
+    assert_eq!(rows.len(), 2, "{screen}");
+    assert_eq!(start(rows[0]), start(rows[1]), "{screen}");
+    assert!(rows[1].contains("service. Plain files"), "{screen}");
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    world.assert_clean_fixture();
+    Ok(())
+}

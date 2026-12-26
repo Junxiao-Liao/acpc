@@ -6,7 +6,7 @@ use rust_i18n::t;
 
 use super::tool_card::{ToolDisplay, tool_lines};
 use crate::strings::app;
-use crate::tui_app::markdown::{render_markdown_wrapped, wrap_words};
+use crate::tui_app::markdown::{WrappedRow, render_markdown_wrapped, wrap_words};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, PlanStep, TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::sanitize_terminal_text;
@@ -171,6 +171,21 @@ fn assistant_lines(
     (lines, markdown.code_blocks)
 }
 
+fn hanging_rows(line: &str, width: usize) -> Vec<(usize, WrappedRow)> {
+    let words = line.trim_start_matches(' ');
+    let indent = (line.len() - words.len()).min(width / 2);
+    wrap_words(words, width - indent)
+        .into_iter()
+        .map(|row| match row.join_with_previous {
+            Some(_) => (indent, row),
+            None => {
+                let text = format!("{}{}", " ".repeat(indent), row.text);
+                (0, WrappedRow { text, ..row })
+            }
+        })
+        .collect()
+}
+
 fn marked_lines(
     mark: &str,
     mark_style: Style,
@@ -181,17 +196,17 @@ fn marked_lines(
     let body_width = wrap_width.saturating_sub(4).max(8);
     sanitize_terminal_text(text)
         .lines()
-        .flat_map(|line| wrap_words(line, body_width))
+        .flat_map(|line| hanging_rows(line, body_width))
         .enumerate()
-        .map(|(index, row)| {
+        .map(|(index, (indent, row))| {
             let mark = if index == 0 { mark } else { " " };
             RenderedLine::plain(
                 Line::from(vec![
-                    Span::styled(format!("  {mark} "), mark_style),
+                    Span::styled(format!("  {mark} {}", " ".repeat(indent)), mark_style),
                     Span::styled(row.text.clone(), text_style),
                 ]),
                 row.text,
-                4,
+                4 + indent,
                 row.join_with_previous,
             )
         })
