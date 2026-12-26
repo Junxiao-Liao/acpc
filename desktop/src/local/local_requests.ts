@@ -90,7 +90,7 @@ const buildFiles: RequestBuilder = (args) => {
   if (args.length < 1 || args.length > 2 || !isUuid(args[0])) return null
   const query = args.length === 2 ? args[1] : ''
   if (typeof query !== 'string' || query.length > 240) return null
-  return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
+  return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=100`]
 }
 
 const buildResolvePermission: RequestBuilder = (args) => {

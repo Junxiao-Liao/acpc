@@ -242,7 +242,7 @@ export function fetchWorkFiles(
   signal?: AbortSignal,
 ): Promise<WorkspaceFilesResult> {
   return request<WorkspaceFilesResult>(
-    `/api/works/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}&limit=30`,
+    `/api/works/${encodeURIComponent(id)}/files?q=${encodeURIComponent(q)}&limit=100`,
     { signal },
   )
 }

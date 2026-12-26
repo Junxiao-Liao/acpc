@@ -432,7 +432,7 @@ async fn search_files(
             BridgeServerMessage::SearchFiles {
                 request_id: Uuid::new_v4(),
                 q,
-                limit: query.limit.unwrap_or(30).clamp(1, 30),
+                limit: query.limit.unwrap_or(100).clamp(1, 100),
             },
         )
         .await?;

@@ -135,7 +135,7 @@ export function Composer(props: ComposerProps) {
         {completionKind === 'file' && (
           <FileMentionPopup
             listId={listId}
-            matches={file.visibleFileMatches}
+            matches={file.fileMatches}
             loading={file.filesLoading}
             selected={selected}
             setSelected={setSelected}

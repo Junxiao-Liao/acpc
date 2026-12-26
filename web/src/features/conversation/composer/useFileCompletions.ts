@@ -78,7 +78,7 @@ export function useFileCompletions({
 
   return {
     atToken,
-    visibleFileMatches: fileMatches.slice(0, 8),
+    fileMatches,
     filesLoading,
     fileQueryActive,
     acceptFile,
