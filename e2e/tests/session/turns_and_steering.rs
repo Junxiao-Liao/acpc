@@ -1,5 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
-use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Scenario, Step};
+use acpc_e2e::fake_acp_spec::{
+    AttachScript, FakeVersion, PromptScript, Scenario, Step, finish, text,
+};
 use acpc_e2e::interactive::{InteractiveRun, wait_for_file};
 
 fn turns_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
@@ -256,39 +258,38 @@ async fn queue_capacity_overflow() {
 }
 
 #[tokio::test]
-async fn transport_loss_discards_waiting_prompts() {
+async fn a_waiting_prompt_is_answered_after_transport_loss() {
     let world = AcpcWorld::new();
     let release = world.path("close-now");
     let prompt_count_path = world.path("prompt-count");
     let mut scenario = turns_scenario(&world, FakeVersion::V1);
     scenario.prompt_count_file = Some(prompt_count_path.display().to_string());
-    scenario.prompts = vec![
-        PromptScript {
-            expect_text: Some("first".into()),
-            ack: None,
-            steps: vec![
-                Step::WriteFile {
-                    path: world.path("first-dispatched").display().to_string(),
-                    content: "dispatched".into(),
-                },
-                Step::WaitFile {
-                    path: release.display().to_string(),
-                    timeout_ms: Some(30_000),
-                },
-                Step::Exit { code: 0 },
-            ],
-        },
-        PromptScript {
-            expect_text: Some("second".into()),
-            ack: None,
-            steps: vec![
-                Step::Text {
-                    text: "second answer".into(),
-                },
-                Step::Finish { stop_reason: None },
-            ],
-        },
-    ];
+    scenario.capabilities.load = true;
+    scenario.attach = Some(AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    });
+    let lost = PromptScript {
+        expect_text: Some("first".into()),
+        ack: None,
+        steps: vec![
+            Step::WriteFile {
+                path: world.path("first-dispatched").display().to_string(),
+                content: "dispatched".into(),
+            },
+            Step::WaitFile {
+                path: release.display().to_string(),
+                timeout_ms: Some(30_000),
+            },
+            Step::Exit { code: 0 },
+        ],
+    };
+    scenario.prompts_by_task = [("first".to_owned(), vec![lost])].into();
+    scenario.prompts = vec![PromptScript {
+        expect_text: Some("second".into()),
+        ack: None,
+        steps: vec![text("second answer"), finish()],
+    }];
     world.seed_fake_harness("turns", &scenario);
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
@@ -306,6 +307,9 @@ async fn transport_loss_discards_waiting_prompts() {
     run.wait_stderr_count("exited with code 0", 1, 15)
         .await
         .expect("transport-loss error surfaced");
+    run.wait_stdout_text("second answer", 15)
+        .await
+        .expect("waiting prompt answered");
     run.close_stdin();
     let code = run.wait_exit(15).await.expect("exit");
     assert_ne!(code, Some(0), "transport-loss run unexpectedly succeeded");
@@ -318,7 +322,7 @@ async fn transport_loss_discards_waiting_prompts() {
     let prompt_count = std::fs::read_to_string(&prompt_count_path).unwrap_or_default();
     assert_eq!(
         prompt_count, "1",
-        "waiting prompt was dispatched after transport loss"
+        "the harness that started again did not get exactly one prompt"
     );
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
     let events = world.replay_events(&session_id, None).await;
@@ -342,13 +346,14 @@ async fn transport_loss_discards_waiting_prompts() {
             "prompt_submitted",
             "prompt_queued",
             "prompt_failed",
-            "queued_prompt_discarded",
+            "prompt_submitted",
+            "prompt_finished",
         ],
         "transport-loss queue event order mismatch: {events:?}"
     );
     assert_eq!(
         turn_events[2]["turn_id"].as_str(),
         turn_events[4]["turn_id"].as_str(),
-        "discarded turn id mismatch"
+        "the waiting turn is not the one that was answered"
     );
 }
