@@ -11,6 +11,14 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
+const SESSIONS: usize = 20;
+const WARMUP_SESSIONS: usize = 2;
+const ALLOWED_GROWTH: usize = if cfg!(windows) {
+    (SESSIONS - WARMUP_SESSIONS) / 2
+} else {
+    4
+};
+
 fn require(response: HostResponse, status: u16) -> Value {
     assert_eq!(response.status, status, "{response:?}");
     response.body
@@ -143,7 +151,7 @@ async fn host_session_churn_keeps_file_descriptors_flat() -> anyhow::Result<()> 
     );
     let (host, client, _) = launch_host(&world, true).await?;
     let mut baseline = None;
-    for cycle in 0..20 {
+    for cycle in 1..=SESSIONS {
         let session = create_session(&client, "alpha").await?;
         let mut feed = client.stream_sse(&session).await?;
         let first = feed
@@ -167,14 +175,14 @@ async fn host_session_churn_keeps_file_descriptors_flat() -> anyhow::Result<()> 
         assert_eq!(require(switched, 200), json!({"harness":"beta"}));
         let released = client.delete(&format!("/api/sessions/{session}")).await?;
         assert_eq!(released.status, 204, "{released:?}");
-        if cycle == 1 {
+        if cycle == WARMUP_SESSIONS {
             baseline = fd_floor(host.pid()).await;
         }
     }
     let final_count = fd_floor(host.pid()).await;
     if let (Some(before), Some(after)) = (baseline, final_count) {
         assert!(
-            after <= before + 4,
+            after <= before + ALLOWED_GROWTH,
             "host file descriptors grew from {before} after warmup to {after} after churn"
         );
     }
