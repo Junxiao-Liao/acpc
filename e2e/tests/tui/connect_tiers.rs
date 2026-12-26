@@ -51,9 +51,8 @@ async fn wait_compact_alias(
 async fn fresh_workspace_opens_connect_without_legacy_setup() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let pty = start(&world)?;
-    pty.wait_for_text("Connect a Harness", 10).await?;
-    pty.wait_for_text("Not synced. Press s to fetch registry.", 5)
-        .await?;
+    pty.wait_for_text("Connect a harness", 10).await?;
+    pty.wait_for_text("Not synced yet", 5).await?;
     let view = pty.screen_text();
     assert!(
         view.contains("Configured") && view.contains("ACP Registry"),
@@ -92,7 +91,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     wait_compact_alias(&pty, "/connect", "/login").await?;
     pty.write_str("\t")?;
     pty.write_str("\r")?;
-    pty.wait_for_text("2 client(s)", 5).await?;
+    pty.wait_for_text("Configured (2)", 5).await?;
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/help\r")?;

@@ -89,10 +89,6 @@ pub(crate) fn render_divider(frame: &mut Frame<'_>, rect: Rect, active: bool) {
     }
 }
 
-pub(crate) fn panel_block(_title: &str, _focused: bool) -> Block<'static> {
-    Block::default().style(Style::default().bg(surface_bg()))
-}
-
 type KeyHint<'a, L> = (&'a str, L, Option<HitTarget>);
 
 pub(crate) fn render_screen_chrome<L: AsRef<str>>(

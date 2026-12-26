@@ -189,13 +189,8 @@ pub async fn add_harness_command(
     pty.write(ENTER)?;
     wait_screen(pty, "Command", 3).await?;
     pty.write_str(command)?;
-    settle(300).await;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
     pty.write(ENTER)?;
-    wait_screen(pty, &format!("Saved '{expected_id}'"), 10).await?;
+    wait_screen(pty, &format!("Saved {expected_id}"), 10).await?;
     Ok(())
 }
 

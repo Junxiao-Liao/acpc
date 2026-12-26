@@ -307,8 +307,8 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
             "missing exact theme color {sequence} in raw terminal output"
         );
     }
-    let loading_at = raw.find("Loading clients").unwrap_or(usize::MAX);
-    let configured_at = raw.find("● Configured").unwrap_or(usize::MAX);
+    let loading_at = raw.find("Loading ").unwrap_or(usize::MAX);
+    let configured_at = raw.find("● Configured (").unwrap_or(usize::MAX);
     assert!(
         loading_at < usize::MAX && configured_at > loading_at,
         "connect did not render its loading state before the loaded catalog"

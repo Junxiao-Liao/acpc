@@ -8,7 +8,9 @@ use rust_i18n::t;
 
 use crate::strings::connect;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
-use crate::tui_app::form_input_connect::{handle_connect_form_key, take_connect_form_model_picker};
+use crate::tui_app::form_input_connect::{
+    handle_connect_form_key, leave_form, take_connect_form_model_picker,
+};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent, RunnerPackage};
 use crate::tui_app::state::TuiState;
@@ -17,6 +19,10 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
     let Some(Overlay::Connect(mut connect)) = state.overlay.overlay.take() else {
         return UiAction::None;
     };
+    let starts_something = key.code == KeyCode::Enter || !connect.status_is_error;
+    if starts_something && connect.pending_delete.is_none() {
+        connect.status.clear();
+    }
     let action = if key.code == KeyCode::Esc {
         let Some(action) = close_connect_layer(state, &mut connect) else {
             return UiAction::None;
@@ -32,8 +38,8 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
         UiAction::None
     } else if let Some(harness_id) = connect.pending_delete.clone() {
         answer_delete_confirmation(&mut connect, harness_id, key.code)
-    } else if let Some(consent) = connect.pending_consent.clone() {
-        answer_runner_consent(&mut connect, *consent, key.code)
+    } else if connect.pending_consent.is_some() {
+        answer_runner_consent(&mut connect, key.code)
     } else if connect.form.is_some() {
         return handle_connect_form_layer(state, connect, key);
     } else if connect.filtering {
@@ -54,14 +60,14 @@ fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Opt
         connect.status.clear();
         return Some(UiAction::None);
     }
-    if connect.login.take().is_some() || connect.form.take().is_some() {
+    if connect.login.take().is_some() {
         return Some(UiAction::None);
     }
-    if connect.filtering {
+    if let Some(action) = leave_form(connect) {
+        return Some(action);
+    }
+    if connect.filtering || !connect.filter.is_empty() {
         connect.filtering = false;
-        return Some(UiAction::None);
-    }
-    if !connect.filter.is_empty() {
         connect.filter.clear();
         connect.right_selected = 0;
         connect.right_scroll = 0;
@@ -70,7 +76,7 @@ fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Opt
     (connect.first_run && connect.configured.is_empty()).then_some(UiAction::Quit)
 }
 
-fn login_finished(status: &HarnessLoginStatus) -> bool {
+pub(crate) fn login_finished(status: &HarnessLoginStatus) -> bool {
     matches!(
         status,
         HarnessLoginStatus::Succeeded { .. } | HarnessLoginStatus::Failed { .. }
@@ -102,18 +108,13 @@ fn answer_delete_confirmation(
     }
 }
 
-fn answer_runner_consent(
-    connect: &mut ConnectScreen,
-    consent: RunnerConsent,
-    code: KeyCode,
-) -> UiAction {
+fn answer_runner_consent(connect: &mut ConnectScreen, code: KeyCode) -> UiAction {
     let Some(confirmed) = confirmation_answer(code) else {
         return UiAction::None;
     };
-    connect.pending_consent = None;
-    if !confirmed {
+    let Some(consent) = connect.pending_consent.take().filter(|_| confirmed) else {
         return UiAction::None;
-    }
+    };
     UiAction::SaveHarness {
         original_id: None,
         id: consent.id,
@@ -319,6 +320,15 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
     let Some(agent) = reg_list.get(index) else {
         return UiAction::None;
     };
+    if let Some(position) = connect
+        .configured
+        .iter()
+        .position(|(id, _)| *id == agent.id)
+    {
+        connect.active_pane = ConnectPane::Configured;
+        connect.left_selected = position + 2;
+        return UiAction::None;
+    }
     match &agent.resolution {
         RegistryResolution::LocalBinary { command, args } => {
             connect.pending_consent = Some(Box::new(RunnerConsent {

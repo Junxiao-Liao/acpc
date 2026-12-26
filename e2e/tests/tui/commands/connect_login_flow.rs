@@ -18,13 +18,13 @@ async fn a_small_terminal_keeps_the_login_code_beside_a_long_address() -> anyhow
     let pty = spawn_sized_tui(&world, 60, 16)?;
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "/connect").await?;
-    wait_screen(&pty, "1 client(s)", 5).await?;
-    acpc_e2e::tui_support::focus_row_down(&pty, "main  model", 4).await?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "main  ", 4).await?;
     pty.write_str("l")?;
     wait_screen(&pty, "ABCD-1234", 5).await?;
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "more rows need a taller window");
-    assert_screen(&pty, "Close (Esc)");
+    assert_screen(&pty, "Esc cancel");
     wait_screen(&pty, "Harness login completed", 6).await?;
     close_overlay_with_esc(&pty, "Harness login completed").await?;
     close_overlay_with_esc(&pty, "Configured").await?;
@@ -44,7 +44,7 @@ async fn connect_login_flow() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
-    wait_screen(&pty, "3 client(s)", 5).await?;
+    wait_screen(&pty, "Configured (3)", 5).await?;
     settle(300).await;
     for _ in 0..3 {
         pty.write(DOWN)?;

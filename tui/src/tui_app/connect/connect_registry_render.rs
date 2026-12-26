@@ -1,21 +1,20 @@
 use acpc_core::{RegistryAgentCandidate, RegistryResolution};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Margin, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, Wrap};
 use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 
 use super::connect_render::render_pane_header;
 use crate::strings::connect;
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
-use crate::tui_app::overlay_state::format_cmd_line;
-use crate::tui_app::render::spinner_frame;
+use crate::tui_app::render::{pad_width, truncate_width};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_color, ok_color, row_focus_bg, surface_bg, text_faint_color, text_muted_color,
-    warn_color,
+    accent_color, ok_color, row_focus_bg, surface_bg, text_color, text_faint_color,
+    text_muted_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, full_row, render_scrollbar, scroll_to_selection,
@@ -56,6 +55,18 @@ pub(super) fn render_registry_pane(
         return;
     }
 
+    if connect.loading {
+        return;
+    }
+    if connect.registry_agents.is_empty() {
+        let message = if connect.registry_synced_at_ms.is_none() {
+            t!(connect::REGISTRY_NOT_SYNCED)
+        } else {
+            t!(connect::REGISTRY_EMPTY)
+        };
+        render_note(frame, inner, &message);
+        return;
+    }
     let filter_area = Rect::new(inner.x, inner.y, inner.width, 1);
     let list_area = Rect::new(
         inner.x,
@@ -69,17 +80,22 @@ pub(super) fn render_registry_pane(
 
     let agents = connect.filtered_registry();
     if agents.is_empty() {
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                empty_registry_message(state, connect),
-                Style::default().fg(text_faint_color()),
-            )))
-            .wrap(Wrap { trim: false }),
-            list_area,
-        );
+        let message = t!(connect::REGISTRY_NO_MATCH, query = connect.filter.value());
+        render_note(frame, list_area, &message);
         return;
     }
     render_registry_list(frame, list_area, state, connect, &agents, hit_map);
+}
+
+fn render_note(frame: &mut Frame<'_>, area: Rect, text: &str) {
+    let note = Paragraph::new(Span::styled(
+        text.to_owned(),
+        Style::default().fg(text_faint_color()),
+    ));
+    frame.render_widget(
+        note.wrap(Wrap { trim: false }),
+        area.inner(Margin::new(2, 0)),
+    );
 }
 
 fn render_registry_filter(frame: &mut Frame<'_>, area: Rect, connect: &ConnectScreen) {
@@ -114,25 +130,6 @@ fn render_registry_filter(frame: &mut Frame<'_>, area: Rect, connect: &ConnectSc
     }
 }
 
-fn empty_registry_message(state: &TuiState, connect: &ConnectScreen) -> String {
-    let message = if matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::SyncingRegistry)
-    ) {
-        t!(
-            connect::SYNCING_REGISTRY_INDENTED,
-            spin = spinner_frame(state)
-        )
-    } else if connect.registry_synced_at_ms.is_none() {
-        t!(connect::REGISTRY_NOT_SYNCED)
-    } else if connect.filter.is_empty() {
-        t!(connect::REGISTRY_ALL_CONFIGURED)
-    } else {
-        t!(connect::REGISTRY_NO_MATCH, query = connect.filter.value())
-    };
-    message.into_owned()
-}
-
 fn render_registry_list(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -160,7 +157,12 @@ fn render_registry_list(
     for (offset, agent) in agents.iter().skip(scroll).take(viewport_rows).enumerate() {
         let index = scroll + offset;
         let selected = highlights_selection && index == connect.right_selected;
-        lines.push(registry_agent_row(agent, selected, row_area_width as usize));
+        lines.push(registry_agent_row(
+            connect,
+            agent,
+            selected,
+            row_area_width as usize,
+        ));
         hit_map.push_target(
             Rect::new(area.x, area.y + offset as u16, row_area_width, 1),
             HitTarget::ConnectRegistryRow(index),
@@ -183,47 +185,50 @@ fn render_registry_list(
 }
 
 fn registry_agent_row(
+    connect: &ConnectScreen,
     agent: &RegistryAgentCandidate,
     selected: bool,
     width: usize,
 ) -> Line<'static> {
-    let (badge, detail, color) = match &agent.resolution {
-        RegistryResolution::LocalBinary { command, args } => (
-            t!(connect::BADGE_PATH),
-            format_cmd_line(command, args),
-            ok_color(),
-        ),
-        RegistryResolution::PackageRunner {
-            runner,
-            runner_available,
-            command,
-            args,
-            ..
-        } => {
-            let badge = match (runner.as_str(), *runner_available) {
-                ("uvx", true) => t!(connect::BADGE_UVX),
-                ("uvx", false) => t!(connect::BADGE_UVX_MISSING),
-                (_, true) => t!(connect::BADGE_NPX),
-                (_, false) => t!(connect::BADGE_NPX_MISSING),
-            };
-            (badge, format_cmd_line(command, args), warn_color())
-        }
-        RegistryResolution::Unavailable {
-            expected_binary, ..
-        } => {
-            let install = expected_binary
-                .as_deref()
-                .map(|bin| t!(connect::INSTALL_BINARY, bin = bin).into_owned())
-                .or_else(|| agent.website.clone())
-                .unwrap_or_else(|| t!(connect::MANUAL_SETUP).into_owned());
-            (t!(connect::BADGE_MANUAL), install, text_faint_color())
+    let (state, color) = if connect.is_configured(&agent.id) {
+        (t!(connect::AGENT_CONFIGURED), text_faint_color())
+    } else {
+        match &agent.resolution {
+            RegistryResolution::LocalBinary { .. } => (t!(connect::AGENT_INSTALLED), ok_color()),
+            RegistryResolution::PackageRunner {
+                runner,
+                runner_available: true,
+                ..
+            } => (t!(connect::AGENT_RUNS_WITH, runner = runner), text_color()),
+            RegistryResolution::PackageRunner { runner, .. } => (
+                t!(connect::AGENT_NEEDS_RUNNER, runner = runner),
+                text_muted_color(),
+            ),
+            RegistryResolution::Unavailable { .. } => {
+                (t!(connect::AGENT_NOT_INSTALLED), text_muted_color())
+            }
         }
     };
+    let name = Some(agent.name.as_str()).filter(|name| *name != agent.id);
+    let detail = std::iter::once(state.as_ref())
+        .chain(name)
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let names_width = connect
+        .registry_agents
+        .iter()
+        .map(|agent| agent.id.width())
+        .max()
+        .unwrap_or_default()
+        .min(width * 3 / 5);
     full_row(
         selected,
         width,
-        &format!("+ {} {badge}", agent.id),
-        &format!("{} · {detail}", agent.name),
+        &pad_width(&agent.id, names_width),
+        &truncate_width(
+            &detail,
+            width.saturating_sub(names_width.max(agent.id.width()) + 4),
+        ),
         color,
         text_muted_color(),
     )

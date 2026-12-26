@@ -35,7 +35,7 @@ fn show_save_failure(state: &mut TuiState, error: String, is_current: bool) {
         && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
         && let Some(form) = connect.form.as_mut()
     {
-        form.error = error;
+        form.status = Some(Err(error));
         return;
     }
     show_setup_status(

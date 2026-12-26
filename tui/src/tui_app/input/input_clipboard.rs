@@ -3,7 +3,7 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::clipboard::copy_text;
 use crate::tui_app::form_input::handle_form_paste;
-use crate::tui_app::overlay_state::{HarnessFormSlot, Overlay};
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::screen_selection::extract_screen_text;
 use crate::tui_app::selection::extract_markdown;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
@@ -13,16 +13,8 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
         match overlay {
             Overlay::Connect(connect) => {
                 if let Some(form) = connect.form.as_mut() {
-                    match form.focused_slot() {
-                        HarnessFormSlot::CommandLine => form.command_line.insert_str(text),
-                        HarnessFormSlot::DefaultModel => form.default_model.insert_str(text),
-                        HarnessFormSlot::IdOverride => {
-                            form.id_override.insert_str(text);
-                            form.id_touched = !form.id_override.is_empty();
-                        }
-                        HarnessFormSlot::Env => form.env.insert_str(text),
-                        HarnessFormSlot::Login => form.login.insert_str(text),
-                        _ => {}
+                    if let Some(input) = form.text_input_mut(form.focused) {
+                        input.insert_str(text);
                     }
                 } else if connect.filtering {
                     connect.filter.insert_str(text);

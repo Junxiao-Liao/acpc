@@ -64,6 +64,7 @@ pub(crate) fn dispatch_click(
             UiAction::None
         }
         HitTarget::CloseOverlay => handle_overlay_key(state, KeyCode::Esc.into(), metrics),
+        &HitTarget::PressKey(code) => handle_overlay_key(state, code.into(), metrics),
         HitTarget::StatusFusion
         | HitTarget::StatusHarnesses
         | HitTarget::StatusModel

@@ -97,7 +97,7 @@ async fn failed_launch_returns_every_unsent_prompt_to_the_composer() -> anyhow::
     pty.write(CTRL_C)?;
     wait_screen_clear(&pty, &["unfinished draft"], 5).await?;
     pty.write_str("/connect\r")?;
-    wait_screen(&pty, "2 client(s)", 5).await?;
+    wait_screen(&pty, "Configured (2)", 5).await?;
     focus_row_down(&pty, "main", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "● main", 5).await?;

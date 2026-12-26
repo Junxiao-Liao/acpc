@@ -16,17 +16,13 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
     wait_screen(&pty, "Command", 5).await?;
     pty.write_str(&agent.display().to_string())?;
     settle(300).await;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
     pty.write(ENTER)?;
-    wait_screen(&pty, "Saving...", 5).await?;
+    wait_screen(&pty, "Trying and saving slow-acp", 5).await?;
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Saving..."], 5).await?;
+    wait_screen_clear(&pty, &["Trying and saving slow-acp"], 5).await?;
     settle(1500).await;
     assert_screen(&pty, "Command");
-    assert_screen_absent(&pty, "Saved 'slow-acp'");
+    assert_screen_absent(&pty, "Saved slow-acp");
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
 

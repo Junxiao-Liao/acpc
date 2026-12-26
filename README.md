@@ -19,7 +19,7 @@ This is a monorepo of:
 ## Core features
 
 - **Zero-config, config-only ACP client**: no hardcoded harnesses; sync the official ACP Registry (local `PATH` first, explicit consent for `npx`/`uvx`) or add any custom local ACP command with ACP v2 preferred and v1 fallback
-- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. The `Flexible` policy lets the lead also work directly; `Coordinator` denies it workspace edits so that it must delegate
+- **Pure-ACP 1/2/3-tier orchestration**: compose Lead, optional Middle, and Worker harnesses with per-harness defaults, per-tier model/effort preferences, and live worker inspection. A parent delegates one bounded assignment or a parallel batch, keeps working, and receives each result or question once it is ready; delegation uses ACP MCP servers, shell IPC, or a bounded text fallback, depending on what the harness supports. With `Optional` delegation the lead also works directly; with `Required` it cannot edit the workspace and must delegate
 - **One place that delegates**: `acpc` always keeps a harness from starting its own subagents, swarms or workflows, in every tier and also with a single harness, so that work, limits and approvals stay visible. See [Harness subagents](#harness-subagents)
 - **Recoverable assignments**: each assignment is stored in `acpc.db` and has a runtime limit (ten minutes by default). When a worker fails, times out, is cancelled, or is lost with `acpc` itself, the parent is told and can resume the assignment in a new worker that starts from the stored trace and the workspace diff. The harness's own session resume is used only when the parent asks for it and the worker did not crash, and otherwise the handoff applies
 - **Shared local history & mid-session switching**: one embedded [Turso](https://turso.tech/) store (`acpc.db`) across TUI and Electron Desktop, native `session/list` resume, and semantic handoff when activating another harness in `/connect` (or `/switch` in `--plain` mode)
@@ -78,7 +78,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client hands off a live session and makes the client the default lead once the switch has worked |
+| `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form |
 | `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |

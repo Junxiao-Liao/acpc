@@ -3,7 +3,7 @@ pub(crate) use core::*;
 mod chrome_layout;
 pub(crate) mod docks;
 mod main_screen;
-pub(crate) use main_screen::{bridge_status_color, pending_op_status, unscoped_pending_op};
+pub(crate) use main_screen::{bridge_status_color, pending_op_status};
 pub(crate) mod markdown;
 pub(crate) mod markdown_inline;
 pub(crate) mod markdown_parse;

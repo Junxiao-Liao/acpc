@@ -16,7 +16,7 @@ use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
 pub(crate) use crate::tui_app::harness_form_state::{
-    HarnessForm, HarnessFormSlot, RunnerConsent, RunnerPackage,
+    HarnessForm, HarnessFormRow, RunnerConsent, RunnerPackage,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

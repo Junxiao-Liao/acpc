@@ -48,7 +48,7 @@ impl StatusMessage {
     }
 }
 
-pub(crate) fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
+fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
     state
         .notifications
         .pending_op

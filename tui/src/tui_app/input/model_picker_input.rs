@@ -55,8 +55,8 @@ pub(crate) fn apply_model_picker_choice(
                     return_overlay.as_mut()
                 && let Some(form) = connect.form.as_mut()
             {
-                form.default_model.set_value(chosen_id);
-                form.default_effort = Some(effort.unwrap_or_default());
+                form.fields.default_model.set_value(chosen_id);
+                form.fields.default_effort = Some(effort.unwrap_or_default());
             }
             UiAction::None
         }

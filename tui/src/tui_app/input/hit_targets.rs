@@ -1,3 +1,4 @@
+use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
@@ -32,8 +33,6 @@ pub(crate) enum HitTarget {
     ConnectFilterInput,
     ConnectConfiguredRow(usize),
     ConnectRegistryRow(usize),
-    ConnectConsentConfirm,
-    ConnectConsentCancel,
     FormField(usize),
     FormTab(usize),
     FormOption(usize),
@@ -42,10 +41,6 @@ pub(crate) enum HitTarget {
     FormDecline,
     FormCancel,
     FormHide,
-    FormToggleAdvanced,
-    FormProbeButton,
-    FormSaveButton,
-    FormCancelButton,
     TiersRow(crate::tui_app::tiers_state::TiersRow),
     TiersStep(crate::tui_app::tiers_state::TiersRow, isize),
     TiersDropdownOption(usize),
@@ -56,6 +51,7 @@ pub(crate) enum HitTarget {
     BridgeSubmit,
     BridgeSecondary,
     CloseOverlay,
+    PressKey(KeyCode),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

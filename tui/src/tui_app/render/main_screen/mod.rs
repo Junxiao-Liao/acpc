@@ -13,7 +13,7 @@ use self::composer_dock::{
 };
 use self::header::render_header;
 use self::status_bar::render_status_bar;
-pub(crate) use self::status_bar::{bridge_status_color, pending_op_status, unscoped_pending_op};
+pub(crate) use self::status_bar::{bridge_status_color, pending_op_status};
 use super::core::render_hairline;
 use crate::strings::app;
 use crate::tui_app::form_state::FormState;

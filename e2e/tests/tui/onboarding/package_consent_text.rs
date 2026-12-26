@@ -2,7 +2,7 @@ use super::support::*;
 
 const RUNNER_TEXT: [&str; 4] = [
     "Add NPX Mock ACP",
-    "npx will download and run the package",
+    "npx downloads and runs the package",
     "@example/a-package-with-a-rather-long-name-for-acp@0.2.0",
     "--config=/etc/acp/one-more-long-argument.json",
 ];
@@ -53,12 +53,12 @@ async fn a_narrow_terminal_shows_the_whole_command_before_a_package_is_added() -
     pty.write(RIGHT)?;
     settle(200).await;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Add (y)", 5).await?;
+    wait_screen(&pty, "Enter add · Esc cancel", 5).await?;
     for needle in RUNNER_TEXT {
         assert_screen(&pty, needle);
     }
     pty.write_str("n")?;
-    wait_screen_clear(&pty, &["Add (y)"], 5).await?;
+    wait_screen_clear(&pty, &["Esc cancel"], 5).await?;
     close_overlay_with_esc(&pty, "ACP Registry").await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
