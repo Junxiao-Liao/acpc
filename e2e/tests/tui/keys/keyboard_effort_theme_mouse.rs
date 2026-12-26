@@ -18,7 +18,7 @@ async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyh
     let echo_row = screen_row(&pty.screen_text(), "echo(model-alpha): hello a4")
         .expect("echo row before transcript drag");
     pty.write(&mouse_drag(4, 24, echo_row))?;
-    wait_screen(pty, "Copied (1 line(s), 20 chars)", 5).await?;
+    wait_screen(pty, "Copied 20 characters", 5).await?;
 
     Ok(())
 }

@@ -188,7 +188,7 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     type_line(&pty, "/resume").await?;
     wait_screen(&pty, "main · just now", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Resumed session", 8).await?;
+    wait_screen(&pty, "Opened session #", 8).await?;
     settle(500).await;
     assert_screen(&pty, "Bee question?");
     assert_screen(&pty, "bee note");

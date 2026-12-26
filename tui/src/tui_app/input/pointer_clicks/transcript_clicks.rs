@@ -1,9 +1,7 @@
-use rust_i18n::t;
-
 use crate::strings::app;
-use crate::tui_app::clipboard::copy_text;
+use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub(super) fn toggle_streaming_thought(state: &mut TuiState, key: &str) {
     if !state.streaming.expanded_streaming_thoughts.remove(key) {
@@ -25,10 +23,5 @@ pub(super) fn copy_code_block(state: &mut TuiState, idx: usize, metrics: &Render
     let Some(code) = metrics.transcript_cache.code_blocks.get(idx) else {
         return;
     };
-    let _ = copy_text(code);
-    let lines = code.lines().count().max(1);
-    state.set_toast(
-        t!(app::COPIED_CODE, lines = lines).into_owned(),
-        ToastKind::Success,
-    );
+    copy_with_notice(state, Some(app::COPIED_CODE), code);
 }

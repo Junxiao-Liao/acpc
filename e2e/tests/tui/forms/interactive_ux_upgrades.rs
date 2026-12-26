@@ -78,7 +78,7 @@ async fn complete_file_path_and_slash_command(pty: &PtySessionHandle) -> anyhow:
     settle(200).await;
 
     pty.write_str("/th")?;
-    wait_screen(pty, "Switch terminal color theme", 5).await?;
+    wait_screen(pty, "Change the colors", 5).await?;
     pty.write(TAB)?;
     settle(300).await;
     let screen = pty.screen_text();

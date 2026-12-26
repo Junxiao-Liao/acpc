@@ -78,14 +78,14 @@ async fn wait_slash_row(
 
 async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("/")?;
-    wait_screen(pty, "Connect, configure, and authenticate", 5).await?;
+    wait_screen(pty, "Add, log in to and choose harnesses", 5).await?;
     pty.write(DOWN)?;
     settle(150).await;
-    wait_screen(pty, "Configure 1/2/3-tier harnesses, models, and effort", 5).await?;
+    wait_screen(pty, "Set lead, middle and workers with model and effort", 5).await?;
     wait_screen(pty, "/tiers (/tier, /fusion, /model, /effort)", 5).await?;
     let tiers_row = slash_popup_row(&pty.screen_text(), "/tiers");
     assert!(
-        tiers_row.contains("Configure 1/2/3-tier harnesses, models, and effort")
+        tiers_row.contains("Set lead, middle and workers with model and effort")
             && !tiers_row.contains('…'),
         "/tiers row is clipped: {tiers_row}"
     );
@@ -139,12 +139,12 @@ async fn assert_connect_aliases_stay_compact(pty: &PtySessionHandle) -> anyhow::
 
 async fn assert_export_ranks_above_effort_alias(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_text(pty, "/e").await?;
-    wait_screen(pty, "Export transcript as Markdown", 5).await?;
+    wait_screen(pty, "Save the conversation as Markdown", 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let export_row = lines
         .iter()
-        .position(|line| line.contains("Export transcript as Markdown"))
+        .position(|line| line.contains("Save the conversation as Markdown"))
         .expect("export row");
     let effort_row = lines
         .iter()

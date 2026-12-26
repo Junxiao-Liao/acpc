@@ -79,7 +79,7 @@ async fn question_tabs_do_not_take_focus_from_note_editor() -> anyhow::Result<()
     }
     pty.wait_for_text("Type a message", 5).await?;
     pty.write(b"\x03")?;
-    pty.wait_for_text("Press Ctrl+C again to exit.", 5).await?;
+    pty.wait_for_text("Ctrl+C again to exit", 5).await?;
     pty.write(b"\x03")?;
     assert!(pty.wait_exit(5).await?.status.success());
     world.assert_clean_fixture();

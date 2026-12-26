@@ -127,11 +127,11 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     wait_screen(&pty, "‹refusing›", 5).await?;
     set_default_model(&pty, "main", "model-beta").await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    wait_screen(&pty, "Applying the tiers", 5).await?;
     type_line(&pty, "/theme light").await?;
     type_line(&pty, "for the new harness").await?;
     wait_screen(&pty, "1 queued", 5).await?;
-    wait_screen(&pty, "Tier update failed", 15).await?;
+    wait_screen(&pty, "The tiers could not be changed", 15).await?;
     assert_screen(&pty, "▸ for the new harness");
     assert_screen_absent(&pty, "1 queued");
 
@@ -175,7 +175,7 @@ async fn refused_tiers_open_again_with_the_edits_and_the_error() -> anyhow::Resu
 
     change_lead_harness(&pty, "refusing").await?;
     wait_screen(&pty, "Esc discard", 15).await?;
-    assert_screen(&pty, "Tier update failed");
+    assert_screen(&pty, "The tiers could not be changed");
     assert_screen(&pty, "refuses new sessions");
     focus_row_down(&pty, "refusing", 4).await?;
 
@@ -190,7 +190,7 @@ async fn refused_tiers_open_again_with_the_edits_and_the_error() -> anyhow::Resu
     wait_screen(&pty, "Esc close", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     assert_screen_absent(&pty, "● changed");
-    assert_screen_absent(&pty, "Tier update failed");
+    assert_screen_absent(&pty, "The tiers could not be changed");
     exit_success(pty, "refused tiers TUI").await?;
     Ok(())
 }
@@ -211,7 +211,7 @@ async fn a_prompt_entered_during_a_lead_change_goes_to_the_new_harness() -> anyh
     wait_screen(&pty, "the old harness answered", 10).await?;
 
     change_lead_harness(&pty, "newer").await?;
-    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    wait_screen(&pty, "Applying the tiers", 5).await?;
     type_line(&pty, "hello during the switch").await?;
     wait_screen(&pty, "1 queued", 5).await?;
     wait_screen(&pty, "the new harness answered", 15).await?;
@@ -238,7 +238,7 @@ async fn cancelling_a_lead_change_keeps_the_running_harness() -> anyhow::Result<
     wait_screen(&pty, "echo(model-alpha): hello before the switch", 10).await?;
 
     change_lead_harness(&pty, "slow").await?;
-    wait_screen(&pty, "Applying tier configuration", 5).await?;
+    wait_screen(&pty, "Applying the tiers", 5).await?;
     wait_for_file(&slow_pid, 5).await?;
     type_line(&pty, "hello after the cancel").await?;
     wait_screen(&pty, "1 queued", 5).await?;

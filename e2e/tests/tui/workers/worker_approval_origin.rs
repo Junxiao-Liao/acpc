@@ -6,7 +6,7 @@ async fn look_at_the_worker_without_answering(pty: &PtySessionHandle) -> anyhow:
     wait_screen(pty, "▸ Workers", 5).await?;
     acpc_e2e::tui_support::assert_screen_absent(pty, "Esc Cancel");
     pty.write(ENTER)?;
-    wait_screen(pty, "running · approval required", 5).await?;
+    wait_screen(pty, "running · approval needed", 5).await?;
     pty.write(ESC)?;
     wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ESC)?;
@@ -67,7 +67,7 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     type_prompt(&pty, "a5 approval").await?;
     wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
-    acpc_e2e::tui_support::assert_screen(&pty, "approval required");
+    acpc_e2e::tui_support::assert_screen(&pty, "approval needed");
     settle(350).await;
     look_at_the_worker_without_answering(&pty).await?;
     settle(350).await;

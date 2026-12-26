@@ -4,6 +4,11 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use base64::Engine as _;
+use rust_i18n::t;
+
+use crate::strings::app;
+use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::transcript_folds::line_count_label;
 
 const MAX_OSC52_RAW_BYTES: usize = 100_000;
 
@@ -16,7 +21,28 @@ enum ClipboardRequest {
 
 static OS_CLIPBOARD: OnceLock<Option<Sender<ClipboardRequest>>> = OnceLock::new();
 
-pub(crate) fn copy_text(text: &str) -> io::Result<()> {
+pub(crate) fn copy_with_notice(state: &mut TuiState, what: Option<&str>, text: &str) {
+    let _ = copy_text(text);
+    let characters = match text.chars().count() {
+        1 => t!(app::ONE_CHARACTER),
+        count => t!(app::CHARACTERS, count = count),
+    };
+    let amount = match text.lines().count() {
+        0 | 1 => characters,
+        count => t!(
+            app::LINES_AND_CHARACTERS,
+            lines = line_count_label(count),
+            characters = characters
+        ),
+    };
+    let notice = match what {
+        Some(what) => t!(app::COPIED_WHAT, what = t!(what), amount = amount),
+        None => t!(app::COPIED, amount = amount),
+    };
+    state.set_toast(notice, ToastKind::Success);
+}
+
+fn copy_text(text: &str) -> io::Result<()> {
     let osc_result = if text.len() <= MAX_OSC52_RAW_BYTES {
         write_osc52(text)
     } else {

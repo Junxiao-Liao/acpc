@@ -43,7 +43,7 @@ async fn lazy_launch_and_failed_draft() -> anyhow::Result<()> {
     settle(800).await;
     wait_screen(&failed, "Type a message", 10).await?;
     failed.write_str("keep this draft\r")?;
-    wait_output(&failed, "Launch failed", 6).await?;
+    wait_output(&failed, "The session could not start", 6).await?;
     let screen = failed.screen_text();
     assert!(
         screen.contains("keep this draft"),
@@ -58,7 +58,7 @@ async fn lazy_launch_and_failed_draft() -> anyhow::Result<()> {
     );
     let out = plain_text(&outcome.output);
     assert!(
-        out.contains("Launch failed"),
+        out.contains("The session could not start"),
         "missing launch failure notice"
     );
     let compact: String = out.split_whitespace().collect();
@@ -89,7 +89,7 @@ async fn failed_launch_returns_every_unsent_prompt_to_the_composer() -> anyhow::
     pty.write_str("second request\r")?;
     wait_screen(&pty, "2 queued", 5).await?;
     pty.write_str("unfinished draft")?;
-    wait_screen(&pty, "Launch failed", 10).await?;
+    wait_screen(&pty, "The session could not start", 10).await?;
     for text in ["first request", "second request", "unfinished draft"] {
         assert_screen(&pty, text);
     }

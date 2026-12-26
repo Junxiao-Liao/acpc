@@ -75,7 +75,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     let pty = start(&world)?;
     pty.wait_for_text(COMPOSER, 10).await?;
     pty.write_str("/")?;
-    pty.wait_for_text("Connect, configure, and authenticate", 5)
+    pty.wait_for_text("Add, log in to and choose harnesses", 5)
         .await?;
     let view = pty.screen_text();
     assert!(view.contains("/connect") && view.contains("/tiers"));
@@ -84,7 +84,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
         "noncanonical listing: {view}"
     );
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Connect, configure, and authenticate"], 5).await?;
+    wait_screen_clear(&pty, &["Add, log in to and choose harnesses"], 5).await?;
     pty.write(BACKSPACE)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/login")?;
@@ -149,7 +149,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write(b"\x03")?;
-    pty.wait_for_text("Press Ctrl+C again to exit.", 5).await?;
+    pty.wait_for_text("Ctrl+C again to exit", 5).await?;
     pty.write(b"\x03")?;
     assert!(pty.wait_exit(5).await?.status.success());
     let settings = open_store(&world.data_dir).await?.load_settings().await?;

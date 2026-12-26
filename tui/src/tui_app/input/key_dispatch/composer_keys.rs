@@ -82,15 +82,12 @@ pub(super) fn handle_composer_key(
 fn toggle_transcript_detail(state: &mut TuiState) {
     state.streaming.full_detail = !state.streaming.full_detail;
     state.bump_transcript();
-    let label = if state.streaming.full_detail {
-        t!(app::FULL_DETAIL)
+    let detail = if state.streaming.full_detail {
+        app::TRANSCRIPT_FULL
     } else {
-        t!(app::CONCISE_DETAIL)
+        app::TRANSCRIPT_CONCISE
     };
-    state.set_toast(
-        t!(app::TRANSCRIPT_TOAST, label = label).into_owned(),
-        ToastKind::Info,
-    );
+    state.set_toast(t!(detail), ToastKind::Info);
 }
 
 fn delete_word_back(state: &mut TuiState) {

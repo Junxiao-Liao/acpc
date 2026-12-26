@@ -114,11 +114,13 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(&mouse_drag_rows(78, worker_row, 105, worker_row + 3))?;
     settle(500).await;
     let screen = pty.screen_text();
-    let copied = regex::Regex::new(r"Copied \((\d+) line\(s\), (\d+) chars\)")
+    let copied = regex::Regex::new(r"Copied (?:(\d+) lines, )?(\d+) characters")
         .expect("regex")
         .captures(&screen)
         .context("workers pane drag produced no copy toast")?;
-    let drag_lines: usize = copied[1].parse()?;
+    let drag_lines = copied
+        .get(1)
+        .map_or(Ok(1), |lines| lines.as_str().parse::<usize>())?;
     let drag_chars: usize = copied[2].parse()?;
     assert!(
         drag_lines <= 4,

@@ -92,7 +92,7 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     pty.write_str("another")?;
     wait_screen_clear(&pty, &["· open"], 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Launch failed", 15).await?;
+    wait_screen(&pty, "The session could not start", 15).await?;
     assert_screen(&pty, "code 7");
     assert_screen(&pty, "echo(model-alpha): before");
     pty.write_str("after\r")?;
