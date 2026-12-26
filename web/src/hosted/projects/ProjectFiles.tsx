@@ -11,6 +11,7 @@ import { ListRow } from '../../interface/layout/ListRow'
 import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
 import { Dialog } from '../../interface/overlays/Dialog'
 import { useToast } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import { addProjectFile, deleteProjectFile, listProjectFiles } from '../catalog/api'
 import type { ProjectFile } from '../types'
@@ -100,7 +101,7 @@ export function ProjectFiles({
   projectId: string
   onOpen: (file: ProjectFile) => void
 }) {
-  const toast = useToast()
+  const tell = useProblem(useToast())
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<ProjectFile | null>(null)
@@ -109,20 +110,21 @@ export function ProjectFiles({
     try {
       setFiles(await listProjectFiles(projectId))
     } catch {
-      toast(STRINGS.errors.project.loadReferenceFiles, 'error')
+      tell(STRINGS.errors.project.loadReferenceFiles)
     }
-  }, [projectId, toast])
+  }, [projectId, tell])
   useEffect(() => {
     void load()
   }, [load])
 
   const change = async (action: () => Promise<unknown>, failure: string) => {
+    tell(null)
     try {
       await action()
       await load()
       return true
     } catch {
-      toast(failure, 'error')
+      tell(failure)
       return false
     }
   }

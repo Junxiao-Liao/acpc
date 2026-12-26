@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import type { ShowMessage } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import type { useAttention } from '../conversation/useAttention'
 import type { AttentionItem, Chat, Conversation, RemoteWorkSummary } from '../types'
@@ -12,7 +13,7 @@ type WorkspaceAttentionOptions = {
   refreshWorks: () => Promise<RemoteWorkSummary[]>
   openConversation: (conversation: Conversation) => void
   setSecret: (secret: Conversation) => void
-  setCatalogNotice: (updater: string | null) => void
+  toast: ShowMessage
 }
 
 async function resolveAttentionConversation(
@@ -53,7 +54,7 @@ export function useWorkspaceAttention({
   refreshWorks,
   openConversation,
   setSecret,
-  setCatalogNotice,
+  toast,
 }: WorkspaceAttentionOptions) {
   const [attentionFocus, setAttentionFocus] = useState<{
     conversationId: string
@@ -67,11 +68,11 @@ export function useWorkspaceAttention({
       if (signal?.aborted) return
       const item = valid.find((entry) => entry.decision_id === decisionId)
       if (item === undefined) {
-        setCatalogNotice(STRINGS.works.hostedWorkspace.requestNoLongerPending)
+        toast(STRINGS.works.hostedWorkspace.requestNoLongerPending)
         return
       }
       if (typeof item.expires_at_ms === 'number' && item.expires_at_ms <= Date.now()) {
-        setCatalogNotice(STRINGS.works.hostedWorkspace.secretRequestExpired)
+        toast(STRINGS.works.hostedWorkspace.secretRequestExpired)
         return
       }
       const conversation = await resolveAttentionConversation(
@@ -84,22 +85,13 @@ export function useWorkspaceAttention({
       )
       if (signal?.aborted) return
       if (conversation === null) {
-        setCatalogNotice(STRINGS.works.hostedWorkspace.sessionUnreachable)
+        toast(STRINGS.works.hostedWorkspace.sessionUnreachable, 'error')
         return
       }
       setAttentionFocus({ conversationId: conversation.id, decisionId: item.decision_id })
       openConversation(conversation)
     },
-    [
-      attentionApi,
-      chats,
-      lifetime,
-      openConversation,
-      refreshWorks,
-      setCatalogNotice,
-      setSecret,
-      works,
-    ],
+    [attentionApi, chats, lifetime, openConversation, refreshWorks, toast, setSecret, works],
   )
 
   useEffect(() => {

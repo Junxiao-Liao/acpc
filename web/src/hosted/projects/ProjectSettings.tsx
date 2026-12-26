@@ -4,6 +4,7 @@ import { SaveMark, type SaveState } from '../../features/settings/SaveMark'
 import { SettingBox } from '../../features/settings/SettingBox'
 import { TextArea } from '../../interface/fields/TextArea'
 import { useToast } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import { updateProject } from '../catalog/api'
 import type { Project, ProjectFile } from '../types'
@@ -21,20 +22,21 @@ export function ProjectSettings({
   onChanged: () => void
   onOpenFile: (file: ProjectFile) => void
 }) {
-  const toast = useToast()
+  const tell = useProblem(useToast())
   const [instructions, setInstructions] = useState(project.instructions)
   const [saved, setSaved] = useState<{ part: string; state: SaveState } | null>(null)
   useEffect(() => setInstructions(project.instructions), [project.instructions])
 
   const save = async (part: string, patch: Patch) => {
     setSaved({ part, state: 'saving' })
+    tell(null)
     try {
       await updateProject(project.id, patch)
       setSaved({ part, state: 'saved' })
       onChanged()
     } catch {
       setSaved(null)
-      toast(STRINGS.errors.project.updateDefaults, 'error')
+      tell(STRINGS.errors.project.updateDefaults)
     }
   }
   const mark = (part: string) => (

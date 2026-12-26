@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { ShowMessage } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import type { LocalApi, LoginStatus } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
@@ -35,11 +37,12 @@ function pollLoginAttempt(
 
 export function useLocalLogin(
   api: LocalApi | undefined,
-  report: (message: string) => void,
+  report: ShowMessage,
   onSignedIn: (harness: string) => void,
 ) {
   const [attempt, setAttempt] = useState<{ harness: string; status: LoginStatus } | null>(null)
   const [starting, setStarting] = useState(false)
+  const tell = useProblem(report)
   const pollRef = useRef<LoginPollState>({ cancelled: false })
   const signedIn = useRef(onSignedIn)
   signedIn.current = onSignedIn
@@ -54,6 +57,7 @@ export function useLocalLogin(
     if (api === undefined || starting) return
     stopPolling()
     setStarting(true)
+    tell(null)
     try {
       const started = requireData(requireSuccess(await api.startLogin(harness)))
       const state: LoginPollState = { cancelled: false }
@@ -65,7 +69,7 @@ export function useLocalLogin(
         if (done) signedIn.current(harness)
       })
     } catch (error) {
-      report(errorMessage(error, STRINGS.errors.local.startHarnessLogin))
+      tell(errorMessage(error, STRINGS.errors.local.startHarnessLogin))
     } finally {
       setStarting(false)
     }

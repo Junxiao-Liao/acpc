@@ -48,7 +48,7 @@ export function useWorkspaceShell(route: Route) {
 
   useEffect(() => {
     if (catalogNotice === null) return
-    toast(catalogNotice)
+    toast(catalogNotice, 'error')
     setCatalogNotice(null)
   }, [catalogNotice, setCatalogNotice, toast])
 
@@ -69,7 +69,7 @@ export function useWorkspaceShell(route: Route) {
     { loaded: works !== null, failed: worksFailed, reload: refreshWorks },
   )
   useWorkspaceLiveUpdates(refreshWorks, attentionApi.refresh)
-  const push = useWorkspacePush({ lifetime, beginPending, endPending, setCatalogNotice })
+  const push = useWorkspacePush({ lifetime, beginPending, endPending, toast })
   const { secret, setSecret, conversationClosed } = useWorkspaceSecretLifecycle({
     email: identity?.email,
     setWorks,
@@ -96,7 +96,7 @@ export function useWorkspaceShell(route: Route) {
     refreshWorks,
     openConversation,
     setSecret,
-    setCatalogNotice,
+    toast,
   })
   const leaveConversation = useLeaveConversation({
     lifetime,

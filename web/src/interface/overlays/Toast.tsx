@@ -9,6 +9,10 @@ import { LONG_TEXT } from '../feedback/longText'
 import { POPUP_SURFACE } from './popupStyles'
 
 const TOAST_MS = 5000
+const UNTIL_CLOSED = 0
+const MOST_AT_ONCE = 100
+
+export type ShowMessage = (message: string, type?: 'info' | 'error') => () => void
 
 function ToastList() {
   const { toasts } = BaseToast.useToastManager()
@@ -40,10 +44,10 @@ function ToastList() {
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   return (
-    <BaseToast.Provider timeout={TOAST_MS} limit={3}>
+    <BaseToast.Provider timeout={TOAST_MS} limit={MOST_AT_ONCE}>
       {children}
       <BaseToast.Portal>
-        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-sm flex-col gap-2">
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-h-[calc(100dvh-2rem)] max-w-sm flex-col gap-2 overflow-y-auto">
           <ToastList />
         </BaseToast.Viewport>
       </BaseToast.Portal>
@@ -51,12 +55,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
-export function useToast(): (message: string, type?: 'info' | 'error') => void {
-  const { add } = BaseToast.useToastManager()
+export function useToast(): ShowMessage {
+  const { add, close } = BaseToast.useToastManager()
   return useCallback(
     (message, type = 'info') => {
-      add({ id: message, title: message, type })
+      const timeout = type === 'error' ? UNTIL_CLOSED : TOAST_MS
+      const id = add({ id: message, title: message, type, timeout })
+      return () => close(id)
     },
-    [add],
+    [add, close],
   )
 }

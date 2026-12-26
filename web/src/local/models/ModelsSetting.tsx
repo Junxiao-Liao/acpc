@@ -7,6 +7,7 @@ import { SettingGroup } from '../../features/settings/SettingGroup'
 import { SettingRow } from '../../features/settings/SettingRow'
 import { SettingsActions } from '../../features/settings/SettingsActions'
 import { Spinner } from '../../interface/feedback/Spinner'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { errorMessage, requireSuccess } from '../api'
@@ -20,6 +21,7 @@ const TEXT = STRINGS.models
 
 export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState }) {
   const { api, refresh, report } = workspace
+  const tell = useProblem(report)
   const harnesses = workspace.harnesses ?? []
   const stateOf = useHarnessStates(api, harnesses, refresh)
   const [saving, setSaving] = useState<SaveState>('untouched')
@@ -27,6 +29,7 @@ export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState })
   const save = async (harness: Harness, model: string) => {
     if (api === undefined) return false
     setSaving('saving')
+    tell(null)
     try {
       requireSuccess(
         await api.saveHarness(harness.id, {
@@ -38,7 +41,7 @@ export function ModelsSetting({ workspace }: { workspace: LocalWorkspaceState })
       setSaving('saved')
       return true
     } catch (error) {
-      report(errorMessage(error, TEXT.notSaved(harnessName(harness.id))), 'error')
+      tell(errorMessage(error, TEXT.notSaved(harnessName(harness.id))))
       setSaving('untouched')
       return false
     }
