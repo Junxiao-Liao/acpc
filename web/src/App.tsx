@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { purgeDrafts } from './features/conversation/useDraft'
 import { SignIn } from './hosted/auth/SignIn'
 import { SignInFrame } from './hosted/auth/SignInFrame'
 import { useHosted } from './hosted/auth/store'
@@ -55,11 +54,6 @@ export default function App() {
     session(controller.signal).then(
       (current) => {
         if (controller.signal.aborted) return
-        if (
-          useHosted.getState().identity !== null &&
-          useHosted.getState().identity?.email !== current.email
-        )
-          purgeDrafts()
         setIdentity(current)
         setChecked(true)
         setFailed(false)
