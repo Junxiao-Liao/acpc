@@ -162,6 +162,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                 return match command.name {
                     "/connect" => UiAction::OpenConnect,
                     "/tiers" => UiAction::OpenTiers,
+                    "/mode" => UiAction::OpenModePicker,
                     "/resume" => UiAction::OpenSessionsOverlay,
                     "/new" => UiAction::NewSession,
                     "/bridge" => UiAction::OpenBridgeOverlay,

@@ -63,6 +63,27 @@ async fn a_harness_that_cannot_ask_before_edits_says_so_once_and_keeps_working()
 }
 
 #[tokio::test]
+async fn the_mode_is_chosen_from_a_list_that_a_command_opens() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = mode_scenario(&world, &DEVIN_MODES, "ask");
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    connect_with_message(&pty).await?;
+    wait_screen(&pty, "mode:Code", 5).await?;
+    pty.write_str("/mode\r")?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "Plan", DEVIN_MODES.len()).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "mode:Plan", 5).await?;
+    pty.write_str("/mode\r")?;
+    for row in ["▸ ● Plan", "    Code", "    Bypass Permissions"] {
+        wait_screen(&pty, row, 5).await?;
+    }
+    close(pty, &world).await?;
+    assert_eq!(mode_records(&world), ["accept-edits", "plan"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_mode_picked_during_a_turn_is_shown_as_the_next_one() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut scenario = mode_scenario(&world, &[MANUAL, ("plan", "Plan")], "manual");

@@ -48,7 +48,7 @@ async fn a_small_terminal_shows_that_the_command_list_goes_on() -> anyhow::Resul
     };
     let at_top = marks();
     anyhow::ensure!(at_top.starts_with('┃') && at_top.ends_with('│'), "{at_top}");
-    focus_row_down(&pty, "/help", 12).await?;
+    focus_row_down(&pty, "/help", 13).await?;
     let at_bottom = marks();
     anyhow::ensure!(
         at_bottom.starts_with('│') && at_bottom.ends_with('┃'),
@@ -98,7 +98,7 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
             pty.screen_text()
         );
     }
-    for _ in 0..10 {
+    for _ in 0..11 {
         pty.write(DOWN)?;
         settle(60).await;
     }

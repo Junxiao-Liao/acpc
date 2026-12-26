@@ -79,7 +79,8 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | Command | Description |
 |---|---|
 | `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form |
-| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
+| `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose 1, 2 or 3 tiers, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
+| `/mode` | Choose what agents may do [without asking](#permissions); `Shift+Tab` takes the next mode |
 | `/theme [name]` | Change the colors |
 | `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |
 | `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
@@ -166,7 +167,7 @@ When nothing could be checked, the marks carry no sign and one line at the top s
 
 The report stays in the session: `acpc -c` shows it again, and `/copy` and `/export` contain it. The agent of the session receives it together with your next prompt, so you can ask about it.
 
-## Runs without a screen
+## Permissions
 
 In a run with a prompt (`acpc "<prompt>"` or `-p`) nobody can answer a request, so these flags decide every one of them, and the run says at its start what is allowed. Saved interactive approval modes and "always" grants never apply to these runs. Harnesses are driven in their manual callback mode so the broker sees every request; enforcement is cooperative (a granted shell command can itself perform further actions, so grant commands narrowly).
 

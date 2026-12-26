@@ -70,6 +70,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         choices: &[],
     },
     SlashCommand {
+        name: "/mode",
+        aliases: &[],
+        description_key: commands::DESCRIPTION_MODE,
+        completes_on_enter: false,
+        accepts_args: false,
+        input_hint_key: None,
+        choices: &[],
+    },
+    SlashCommand {
         name: RESEARCH_COMMAND,
         aliases: &[],
         description_key: commands::DESCRIPTION_RESEARCH,

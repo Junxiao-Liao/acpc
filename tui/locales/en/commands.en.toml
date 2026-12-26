@@ -2,6 +2,7 @@ _version = 1
 
 "commands.description.connect" = "Add, log in to and choose harnesses"
 "commands.description.tiers" = "Set lead, middle and workers with model and effort"
+"commands.description.mode" = "Choose what agents may do without asking"
 "commands.description.research" = "Research on the web and write a cited report"
 "commands.hint.research" = "[--deep] <question>"
 "commands.description.theme" = "Change the colors"

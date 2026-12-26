@@ -1,5 +1,6 @@
 pub(crate) const DESCRIPTION_CONNECT: &str = "commands.description.connect";
 pub(crate) const DESCRIPTION_TIERS: &str = "commands.description.tiers";
+pub(crate) const DESCRIPTION_MODE: &str = "commands.description.mode";
 pub(crate) const DESCRIPTION_RESEARCH: &str = "commands.description.research";
 pub(crate) const HINT_RESEARCH: &str = "commands.hint.research";
 pub(crate) const DESCRIPTION_THEME: &str = "commands.description.theme";
