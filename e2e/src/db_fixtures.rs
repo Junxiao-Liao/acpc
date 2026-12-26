@@ -1,15 +1,34 @@
 use std::path::Path;
+use std::time::Duration;
+
+use acpc_core::db::{RetriesWhileInUse, database_shared_by_programs};
 
 pub async fn connect(data_dir: &Path) -> anyhow::Result<turso::Connection> {
-    let path = data_dir.join("acpc.db");
-    let text = path
+    connect_to(&data_dir.join("acpc.db")).await
+}
+
+pub async fn connect_to(database: &Path) -> anyhow::Result<turso::Connection> {
+    let text = database
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("db path is not valid UTF-8"))?;
-    let database = acpc_core::db::database_shared_by_programs(text)
+    let mut retries = RetriesWhileInUse::default();
+    loop {
+        let connected = connect_once(text).await;
+        match retries.delay_after(&connected) {
+            Some(delay) => tokio::time::sleep(delay).await,
+            None => return connected,
+        }
+    }
+}
+
+async fn connect_once(database: &str) -> anyhow::Result<turso::Connection> {
+    let connection = database_shared_by_programs(database)
         .build()
-        .await?;
-    let connection = database.connect()?;
-    connection.busy_timeout(std::time::Duration::from_secs(5))?;
+        .await?
+        .connect()?;
+    connection.busy_timeout(Duration::from_secs(5))?;
+    let mut version = connection.query("PRAGMA schema_version", ()).await?;
+    while version.next().await?.is_some() {}
     Ok(connection)
 }
 

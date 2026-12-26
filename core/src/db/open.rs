@@ -7,6 +7,8 @@ pub(crate) const WAL_AUTOCHECKPOINT_SQL: &str = "PRAGMA wal_autocheckpoint = 100
 pub(crate) const SYNCHRONOUS_NORMAL_SQL: &str = "PRAGMA synchronous = NORMAL";
 pub(crate) const FOREIGN_KEYS_ON_SQL: &str = "PRAGMA foreign_keys = ON";
 
+const RETRIES_WHILE_IN_USE: u32 = 20;
+
 pub(crate) fn unsupported_multiprocess_wal(error: impl std::fmt::Display) -> bool {
     error
         .to_string()
@@ -54,7 +56,27 @@ async fn apply_pragma(connection: &turso::Connection, statement: &str) -> anyhow
     Ok(())
 }
 
-pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
+#[derive(Default)]
+pub struct RetriesWhileInUse {
+    made: u32,
+}
+
+impl RetriesWhileInUse {
+    pub fn delay_after<Output>(&mut self, result: &anyhow::Result<Output>) -> Option<Duration> {
+        let error = result.as_ref().err()?;
+        let in_use = transient_sqlite_error(error) || log_was_just_shortened(error);
+        (in_use && self.made < RETRIES_WHILE_IN_USE).then(|| {
+            self.made += 1;
+            retry_delay(self.made)
+        })
+    }
+}
+
+fn log_was_just_shortened(error: &anyhow::Error) -> bool {
+    cfg!(windows) && format!("{error:#}").contains("unexpected end of file")
+}
+
+fn transient_sqlite_error(error: &anyhow::Error) -> bool {
     let message = format!("{error:#}").to_ascii_lowercase();
     [
         "lock",
