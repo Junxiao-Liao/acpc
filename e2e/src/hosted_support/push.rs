@@ -15,6 +15,8 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 pub struct PushDelivery {
     pub authorization: String,
     pub encoding: String,
+    pub ttl: String,
+    pub topic: String,
     pub body_len: usize,
 }
 
@@ -79,6 +81,8 @@ async fn handle_connection(
     );
     let mut authorization = String::new();
     let mut encoding = String::new();
+    let mut ttl = String::new();
+    let mut topic = String::new();
     let mut content_length = 0_usize;
     for line in lines {
         if line.is_empty() {
@@ -92,6 +96,8 @@ async fn handle_connection(
         match name.as_str() {
             "authorization" => authorization = value.to_owned(),
             "content-encoding" => encoding = value.to_owned(),
+            "ttl" => ttl = value.to_owned(),
+            "topic" => topic = value.to_owned(),
             "content-length" => {
                 content_length = value.parse().context("invalid push content-length")?;
             }
@@ -104,6 +110,8 @@ async fn handle_connection(
     let delivery = PushDelivery {
         authorization,
         encoding,
+        ttl,
+        topic,
         body_len: body.len(),
     };
     let _ = sender.send(delivery);

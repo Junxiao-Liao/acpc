@@ -309,7 +309,7 @@ fn spawn_push_watcher(
                                     &owner,
                                     t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
                                     t!(PUSH_REVIEW_BODY).into_owned(),
-                                    format!("acpc-decision-{}", card.decision_id),
+                                    card.decision_id,
                                 );
                             }
                             Event::ElicitationRequested { card } => {
@@ -317,7 +317,7 @@ fn spawn_push_watcher(
                                     &owner,
                                     t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
                                     t!(PUSH_REVIEW_BODY).into_owned(),
-                                    format!("acpc-decision-{}", card.decision_id),
+                                    card.decision_id,
                                 );
                             }
                             _ => {}

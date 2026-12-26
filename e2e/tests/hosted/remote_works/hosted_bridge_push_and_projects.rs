@@ -189,6 +189,10 @@ async fn assert_permission_is_pushed(
         "unexpected push authorization: {push:?}"
     );
     ensure!(push.body_len > 86, "push body too small: {push:?}");
+    ensure!(
+        push.ttl == "86400" && push.topic == perm_id.simple().to_string(),
+        "a sleeping phone would lose the push: {push:?}"
+    );
 
     Ok(())
 }

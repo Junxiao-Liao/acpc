@@ -13,7 +13,7 @@ pub(super) fn maybe_push_event(push: &WebPushService, owner: &str, _work_id: Uui
                 owner,
                 t!(PUSH_APPROVAL_TITLE).into_owned(),
                 t!(PUSH_REVIEW_BODY).into_owned(),
-                format!("acpc-decision-{}", card.decision_id),
+                card.decision_id,
             );
         }
         Event::ElicitationRequested { card } => {
@@ -21,7 +21,7 @@ pub(super) fn maybe_push_event(push: &WebPushService, owner: &str, _work_id: Uui
                 owner,
                 t!(PUSH_INPUT_TITLE).into_owned(),
                 t!(PUSH_REVIEW_BODY).into_owned(),
-                format!("acpc-decision-{}", card.decision_id),
+                card.decision_id,
             );
         }
         _ => {}

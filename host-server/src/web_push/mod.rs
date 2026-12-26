@@ -10,11 +10,13 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Router, routing};
+use futures_util::{StreamExt, stream};
 use reqwest::Client;
 use rust_i18n::t;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
+use uuid::Uuid;
 
 use crate::ApiError;
 use crate::extract::json_body;
@@ -26,7 +28,9 @@ use self::strings::{
     MISSING_VAPID_PRIVATE_KEY_ENV, WEB_PUSH_UNAVAILABLE,
 };
 
-const MAX_SUBSCRIPTIONS_PER_OWNER: usize = 16;
+const MAX_SUBSCRIPTIONS_PER_OWNER: usize = 256;
+const PUSHES_AT_ONCE: usize = 16;
+const KEPT_FOR_A_SLEEPING_PHONE_SECONDS: &str = "86400";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,7 +126,7 @@ impl WebPushService {
         }
     }
 
-    pub(crate) fn notify_owner(&self, owner: &str, title: String, body: String, tag: String) {
+    pub(crate) fn notify_owner(&self, owner: &str, title: String, body: String, decision: Uuid) {
         let service = self.clone();
         let owner = owner.to_owned();
         tokio::spawn(async move {
@@ -130,50 +134,52 @@ impl WebPushService {
                 let all = service.subscriptions.lock().await;
                 all.get(&owner).cloned().unwrap_or_default()
             };
-            if targets.is_empty() {
-                return;
-            }
             let Ok(payload) = serde_json::to_vec(&json!({
                 "title": title,
                 "body": body,
-                "tag": tag,
+                "tag": format!("acpc-decision-{decision}"),
             })) else {
                 return;
             };
-            let exp = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs() + 12 * 3600);
-            for target in targets {
-                let Ok(url) = reqwest::Url::parse(&target.endpoint) else {
-                    continue;
-                };
-                let audience = url.origin().ascii_serialization();
-                let Ok(auth_header) = service.keys.authorization_header(&audience, exp) else {
-                    continue;
-                };
-                let Ok(encrypted) =
-                    encrypt_aes128gcm(&payload, &target.keys.p256dh, &target.keys.auth)
-                else {
-                    continue;
-                };
-                let response = service
-                    .client
-                    .post(url)
-                    .header("Authorization", auth_header)
-                    .header("Content-Encoding", "aes128gcm")
-                    .header("Content-Type", "application/octet-stream")
-                    .header("TTL", "120")
-                    .header("Urgency", "high")
-                    .body(encrypted)
-                    .send()
-                    .await;
-                if let Ok(response) = response
-                    && matches!(response.status().as_u16(), 404 | 410)
-                {
-                    service.unsubscribe(&owner, &target.endpoint).await;
-                }
-            }
+            let topic = decision.simple().to_string();
+            stream::iter(&targets)
+                .for_each_concurrent(PUSHES_AT_ONCE, |target| {
+                    service.send(&owner, target, &payload, &topic)
+                })
+                .await;
         });
+    }
+
+    async fn send(&self, owner: &str, target: &PushSubscription, payload: &[u8], topic: &str) {
+        let expires_at = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |now| now.as_secs() + 12 * 3600);
+        let Ok(url) = reqwest::Url::parse(&target.endpoint) else {
+            return;
+        };
+        let audience = url.origin().ascii_serialization();
+        let Ok(authorization) = self.keys.authorization_header(&audience, expires_at) else {
+            return;
+        };
+        let Ok(encrypted) = encrypt_aes128gcm(payload, &target.keys.p256dh, &target.keys.auth)
+        else {
+            return;
+        };
+        let response = self
+            .client
+            .post(url)
+            .header("Authorization", authorization)
+            .header("Content-Encoding", "aes128gcm")
+            .header("Content-Type", "application/octet-stream")
+            .header("TTL", KEPT_FOR_A_SLEEPING_PHONE_SECONDS)
+            .header("Topic", topic)
+            .header("Urgency", "high")
+            .body(encrypted)
+            .send()
+            .await;
+        if response.is_ok_and(|response| matches!(response.status().as_u16(), 404 | 410)) {
+            self.unsubscribe(owner, &target.endpoint).await;
+        }
     }
 
     fn validate_endpoint(&self, endpoint: &str) -> Result<(), ApiError> {
