@@ -41,7 +41,7 @@ export function SessionsPage({
   const [query, setQuery] = useState('')
   const shown = foundSessions(entries ?? [], query)
   const startButton = (
-    <Button variant="primary" size="small" icon={Plus} working={starting} onClick={onStart}>
+    <Button variant="primary" icon={Plus} working={starting} onClick={onStart}>
       {STRINGS.frame.newSession}
     </Button>
   )

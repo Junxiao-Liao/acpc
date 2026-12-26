@@ -27,9 +27,9 @@ test('an outage is told once and in one place', async ({ page }) => {
 })
 
 for (const { address, told } of [
-  { address: '#/projects', told: 'Could not load your projects.' },
-  { address: '#/sessions', told: 'Could not load your sessions.' },
-  { address: `#/session/${WORK_IDS.running}`, told: 'Could not load your sessions.' },
+  { address: '#/projects', told: 'Could not load your projects' },
+  { address: '#/sessions', told: 'Could not load your sessions' },
+  { address: `#/session/${WORK_IDS.running}`, told: 'Could not load your sessions' },
 ])
   test(`an outage is told only on the page at ${address.slice(0, 12)}`, async ({ page }) => {
     await mockApi(page, (url, route) =>
@@ -38,7 +38,7 @@ for (const { address, told } of [
         : undefined,
     )
     await page.goto(`/${address}`)
-    await expect(page.getByRole('main').getByText(told)).toBeVisible()
+    await expect(page.getByRole('main').getByText(told, { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(1)
   })
 

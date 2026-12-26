@@ -61,7 +61,13 @@ export function Dialog({
                 )}
               </div>
               <BaseDialog.Close
-                render={<IconButton icon={X} label={STRINGS.common.actions.close} />}
+                render={
+                  <IconButton
+                    icon={X}
+                    label={STRINGS.common.actions.close}
+                    className="-mr-2 touch:-mt-1.5 touch:-mr-3.25"
+                  />
+                }
               />
             </header>
             {children !== undefined && (

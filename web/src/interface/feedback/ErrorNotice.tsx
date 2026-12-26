@@ -2,6 +2,7 @@ import { CircleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
 import { Icon } from '../Icon'
+import { titleText } from './titleText'
 
 export function ErrorNotice({
   title,
@@ -19,7 +20,7 @@ export function ErrorNotice({
     >
       <Icon icon={CircleAlert} size="medium" className="mt-px text-danger" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium wrap-anywhere">{title}</p>
+        <p className="font-medium wrap-anywhere">{titleText(title)}</p>
         {detail !== undefined && (
           <p className="mt-0.5 text-text-secondary wrap-anywhere">{detail}</p>
         )}
