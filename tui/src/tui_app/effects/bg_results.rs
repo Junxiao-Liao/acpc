@@ -53,10 +53,16 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
         BgResult::HarnessSaved {
             op_id,
             id,
+            renamed_from,
             snapshot,
             note,
             error,
-        } => apply_harness_saved(state, op_id, &id, snapshot, note, error),
+        } => {
+            if error.is_none() && renamed_from.is_some_and(|name| name == state.session.harness) {
+                state.session.harness.clone_from(&id);
+            }
+            apply_harness_saved(state, op_id, &id, snapshot, note, error);
+        }
         BgResult::HarnessDeleted {
             op_id,
             id,

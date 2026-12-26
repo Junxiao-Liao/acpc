@@ -78,7 +78,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form |
+| `/connect` (`/harnesses`, `/login`) | Add, edit, log in to and choose harnesses, and load their models. Choosing one hands off a live session and makes it the default lead once the switch has worked. Changes to a harness are saved when you leave its form, and a renamed harness keeps its place in the tiers |
 | `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose 1, 2 or 3 tiers, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/mode` | Choose what agents may do [without asking](#permissions); `Shift+Tab` takes the next mode |
 | `/theme [name]` | Change the colors |

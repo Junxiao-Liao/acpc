@@ -1,6 +1,8 @@
 _version = 1
 
 "registry.harness_not_registered" = "there is no harness '%{id}'"
+"registry.harness_command_empty" = "the command is missing"
+"registry.harness_name_taken" = "there is already a harness '%{id}'"
 "registry.no_usable_candidate" = "none of the harnesses chosen for this tier is registered: %{harnesses}"
 "registry.candidate_harness_empty" = "a tier candidate and a concurrency limit need a harness"
 "registry.intelligence_out_of_range" = "the intelligence of '%{candidate}' must be between 1 and %{max}"

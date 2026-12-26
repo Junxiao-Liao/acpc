@@ -2,18 +2,21 @@ use std::collections::BTreeMap;
 
 use acpc_protocol::capabilities::HarnessLoginConfig;
 use anyhow::ensure;
+use rust_i18n::t;
 
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
 use super::orm;
 use crate::registry::{Harness, LocalSettings, Registry, validate_harness_id};
+use crate::strings::registry::HARNESS_COMMAND_EMPTY;
 
+mod harness_name;
 mod profiles;
 mod remembered_choices;
 mod tier_setup;
 mod transactions;
 
 pub use tier_setup::StaleTierSetup;
-use transactions::{delete_harness_tx, load_settings_tx, save_settings_tx, upsert_harness_tx};
+use transactions::{delete_harness_row, load_settings_tx, save_settings_tx, write_harness};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TierPreferenceValues {
@@ -99,15 +102,16 @@ impl LocalEventStore {
     }
 
     pub async fn upsert_harness(&self, id: &str, harness: &Harness) -> anyhow::Result<()> {
-        validate_harness_id(id)?;
-        ensure!(
-            !harness.command.trim().is_empty(),
-            "harness command must not be empty"
-        );
+        validate_harness(id, harness)?;
         let id = id.to_owned();
         let harness = harness.clone();
-        self.write_exclusively(async move |mut db| upsert_harness_tx(&mut db, id, harness).await)
-            .await?;
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            write_harness(&mut transaction, &id, harness).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await?;
         self.changes.send_replace(());
         Ok(())
     }
@@ -115,7 +119,12 @@ impl LocalEventStore {
     pub async fn delete_harness(&self, id: &str) -> anyhow::Result<bool> {
         let id = id.to_owned();
         let deleted = self
-            .write_exclusively(async move |mut db| delete_harness_tx(&mut db, id).await)
+            .write_exclusively(async move |mut db| {
+                let mut transaction = immediate_transaction(&mut db).await?;
+                let deleted = delete_harness_row(&mut transaction, id).await?;
+                transaction.commit().await?;
+                Ok(deleted)
+            })
             .await?;
         if deleted > 0 {
             self.changes.send_replace(());
@@ -182,6 +191,15 @@ impl LocalEventStore {
         self.changes.send_replace(());
         Ok(settings)
     }
+}
+
+fn validate_harness(id: &str, harness: &Harness) -> anyhow::Result<()> {
+    validate_harness_id(id)?;
+    ensure!(
+        !harness.command.trim().is_empty(),
+        t!(HARNESS_COMMAND_EMPTY).to_string()
+    );
+    Ok(())
 }
 
 pub(crate) fn nullable_text(value: Option<&str>) -> Option<String> {

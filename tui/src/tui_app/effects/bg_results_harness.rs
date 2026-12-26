@@ -36,6 +36,7 @@ fn show_save_failure(state: &mut TuiState, error: String, is_current: bool) {
         && let Some(form) = connect.form.as_mut()
     {
         form.status = Some(Err(error));
+        form.refused = true;
         return;
     }
     show_setup_status(

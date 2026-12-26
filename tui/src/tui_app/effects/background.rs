@@ -60,6 +60,7 @@ pub(crate) enum BgResult {
     HarnessSaved {
         op_id: u64,
         id: String,
+        renamed_from: Option<String>,
         snapshot: SetupSnapshot,
         note: Option<String>,
         error: Option<String>,
@@ -311,7 +312,7 @@ pub(crate) fn spawn_save_harness(
     } = req;
     tokio::spawn(async move {
         let mut note = None;
-        if auto_detect && harness.args.is_empty() {
+        if auto_detect {
             let detected = tokio::select! {
                 _ = cancel.cancelled() => None,
                 res = probe_harness_auto(&harness, &local_cwd) => Some(res),
@@ -347,12 +348,8 @@ pub(crate) fn spawn_save_harness(
         if cancel.is_cancelled() {
             return;
         }
-        if let Some(old_id) = original_id
-            && old_id != id
-        {
-            let _ = store.delete_harness(&old_id).await;
-        }
-        let error = match store.upsert_harness(&id, &harness).await {
+        let saved = store.save_harness_under_free_name(original_id.as_deref(), &id, &harness);
+        let error = match saved.await {
             Ok(()) => {
                 if !discovered_models.is_empty() {
                     let _ = store.replace_harness_models(&id, discovered_models).await;
@@ -388,6 +385,7 @@ pub(crate) fn spawn_save_harness(
         let snapshot = Box::pin(load_setup_snapshot(&store)).await;
         let _ = tx.send(BgResult::HarnessSaved {
             op_id,
+            renamed_from: original_id.filter(|original_id| *original_id != id),
             id,
             snapshot,
             note,
