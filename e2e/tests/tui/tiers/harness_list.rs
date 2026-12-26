@@ -1,6 +1,6 @@
 use acpc_e2e::tui_support::{click_text, focused_row_text};
 
-use super::support::*;
+use crate::commands::support::*;
 
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
 const HOME: &[u8] = b"\x1b[H";

@@ -2,7 +2,7 @@ use acpc_core::{ConcurrencyLimit, TierCandidate, TierMode, TierSetup};
 use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::tui_support::{focused_row_text, press_and_wait_for_marked_row};
 
-use super::support::*;
+use crate::commands::support::*;
 
 const HOME: &[u8] = b"\x1b[H";
 const LONG_MODEL: &str =

@@ -2,7 +2,7 @@ use acpc_e2e::db_fixtures::open_store;
 use acpc_e2e::tui_support::focused_row_text;
 use acpc_protocol::orchestration::Tier;
 
-use super::support::*;
+use crate::commands::support::*;
 
 const REMEMBERED: [(&str, &str, &str); 2] = [
     ("main", "model-beta", "high"),

@@ -1,6 +1,6 @@
 use acpc_e2e::tui_support::{click_text, focused_row_text, mouse_click};
 
-use super::support::*;
+use crate::commands::support::*;
 
 async fn click_in_focused_row(
     pty: &PtySessionHandle,

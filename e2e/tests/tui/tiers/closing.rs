@@ -7,7 +7,7 @@ use acpc_e2e::tui_support::{CTRL_C, click_text};
 
 use anyhow::Context;
 
-use super::support::*;
+use crate::commands::support::*;
 
 async fn wait_saved_tier_mode(data_dir: &Path, expected: TierMode) -> anyhow::Result<()> {
     for _ in 0..40 {

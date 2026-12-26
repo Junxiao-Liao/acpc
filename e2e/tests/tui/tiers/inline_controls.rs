@@ -1,4 +1,4 @@
-use super::support::*;
+use crate::commands::support::*;
 
 pub async fn first_string(data_dir: &Path, sql: &str) -> anyhow::Result<Option<String>> {
     let connection = connect(data_dir).await?;
