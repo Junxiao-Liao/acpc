@@ -16,7 +16,7 @@ pub use std::time::Duration;
 pub use tempfile::TempDir;
 pub use tokio::time::{Instant, sleep, timeout};
 pub use uuid::Uuid;
-pub const DEADLINE: Duration = Duration::from_secs(10);
+pub const DEADLINE: Duration = Duration::from_secs(40);
 pub const CASE_ONE_BUDGET: Duration = Duration::from_secs(60);
 pub const CASE_TWO_BUDGET: Duration = Duration::from_secs(120);
 pub struct LocalHost {

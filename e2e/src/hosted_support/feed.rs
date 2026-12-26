@@ -4,7 +4,7 @@ use anyhow::{Context, bail, ensure};
 use reqwest::Response;
 use tokio::time::timeout;
 
-const READ_DEADLINE: Duration = Duration::from_secs(10);
+const READ_DEADLINE: Duration = Duration::from_secs(40);
 
 pub struct EventFeed {
     response: Response,

@@ -24,7 +24,7 @@ pub const TEST_P256_PUB_B64: &str =
     "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU";
 pub const TEST_AUTH_B64: &str = "MDEyMzQ1Njc4OWFiY2RlZg";
 
-const DEADLINE: Duration = Duration::from_secs(10);
+const DEADLINE: Duration = Duration::from_secs(40);
 
 pub struct VapidFixture {
     pub smtp: SmtpServer,

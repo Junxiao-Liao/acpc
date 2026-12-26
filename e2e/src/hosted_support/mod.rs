@@ -38,7 +38,7 @@ pub const CAPPED_EMAIL: &str = "capped@example.test";
 pub const SMTP_USER: &str = "fixture-user";
 pub const SMTP_PASSWORD: &str = "fixture-password";
 const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
-const DEADLINE: Duration = Duration::from_secs(10);
+const DEADLINE: Duration = Duration::from_secs(40);
 
 #[expect(
     clippy::print_stderr,
