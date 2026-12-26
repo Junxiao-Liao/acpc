@@ -10,6 +10,7 @@ use uuid::Uuid;
 use crate::strings::{app, approvals, forms};
 use crate::tui_app::research_runs::{apply_report_message, end_research_turn, start_research};
 use crate::tui_app::state::overlay::DecisionSubject;
+use crate::tui_app::state::session::WaitingPrompt;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::state_updates::{
     apply_agent_update, apply_orchestration_update, stop_running_tools,
@@ -36,9 +37,17 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
             to_harness,
             summarized,
         } => announce_handoff(state, from_harness, to_harness, *summarized),
-        Event::PromptQueued { turn_id, text, .. } => {
+        Event::PromptQueued {
+            turn_id,
+            text,
+            research,
+        } => {
             if live {
-                state.session.waiting_prompts.push((*turn_id, text.clone()));
+                state.session.waiting_prompts.push(WaitingPrompt {
+                    turn_id: *turn_id,
+                    text: text.clone(),
+                    research: research.clone(),
+                });
                 state.bump_transcript();
             }
         }
@@ -76,7 +85,11 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
         Event::PromptCancelled { turn_id } => cancel_turn(state, *turn_id),
         Event::PromptFinished { turn_id } => finish_turn(state, *turn_id),
         Event::PromptFailed { turn_id, reason } => fail_turn(state, *turn_id, reason.as_deref()),
-        Event::QueuedPromptDiscarded { turn_id } => forget_waiting_prompt(state, *turn_id),
+        Event::QueuedPromptDiscarded { .. } => {
+            if live {
+                state.return_waiting_prompts();
+            }
+        }
         Event::PermissionRequested { card } => request_permission(state, card, live),
         Event::PermissionResolved {
             decision_id,
@@ -130,7 +143,7 @@ fn forget_waiting_prompt(state: &mut TuiState, turn_id: Uuid) {
     state
         .session
         .waiting_prompts
-        .retain(|(waiting, _)| *waiting != turn_id);
+        .retain(|waiting| waiting.turn_id != turn_id);
     state.bump_transcript();
 }
 

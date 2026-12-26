@@ -18,6 +18,7 @@ use crate::tui_app::render_worker_inspector::InspectedWorker;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
+use crate::tui_app::state::session::WaitingPrompt;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
@@ -285,15 +286,21 @@ impl TuiState {
         self.return_prompts_to_composer(queued);
     }
 
+    pub(crate) fn return_waiting_prompts(&mut self) {
+        let waiting = std::mem::take(&mut self.session.waiting_prompts);
+        self.return_texts_to_composer(waiting.iter().map(WaitingPrompt::as_typed));
+        self.bump_transcript();
+    }
+
     pub(crate) fn return_prompts_to_composer(
         &mut self,
         prompts: impl IntoIterator<Item = SubmittedPrompt>,
     ) {
-        let unsent = prompts
-            .into_iter()
-            .map(SubmittedPrompt::into_text)
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        self.return_texts_to_composer(prompts.into_iter().map(SubmittedPrompt::into_text));
+    }
+
+    fn return_texts_to_composer(&mut self, texts: impl Iterator<Item = String>) {
+        let unsent = texts.collect::<Vec<_>>().join("\n\n");
         if !unsent.is_empty() {
             self.composer.editor.insert_before_draft(&unsent);
         }

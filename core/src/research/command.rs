@@ -66,3 +66,12 @@ pub fn parse_research_command(text: &str) -> Option<ResearchCommand> {
         question: question.to_owned(),
     })
 }
+
+pub fn research_command_line(request: &ResearchRequest, question: &str) -> String {
+    let flag = match (request.continues, request.depth) {
+        (Some(_), _) => format!("{CONTINUE_FLAG} "),
+        (None, ResearchDepth::Deep) => format!("{DEEP_FLAG} "),
+        (None, ResearchDepth::Standard) => String::new(),
+    };
+    format!("{RESEARCH_COMMAND} {flag}{question}")
+}

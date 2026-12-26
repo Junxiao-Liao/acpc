@@ -211,7 +211,7 @@ impl AppEventLoop {
         }
         state.session.active_turn = None;
         state.session.turn_started_at = None;
-        state.session.waiting_prompts.clear();
+        state.return_waiting_prompts();
         state.overlay.approvals = PendingApprovals::default();
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
