@@ -14,6 +14,7 @@ type WorkspaceAttentionOptions = {
   openConversation: (conversation: Conversation) => void
   setSecret: (secret: Conversation) => void
   toast: ShowMessage
+  setCatalogNotice: (problem: string | null) => void
 }
 
 async function resolveAttentionConversation(
@@ -55,6 +56,7 @@ export function useWorkspaceAttention({
   openConversation,
   setSecret,
   toast,
+  setCatalogNotice,
 }: WorkspaceAttentionOptions) {
   const [attentionFocus, setAttentionFocus] = useState<{
     conversationId: string
@@ -64,6 +66,7 @@ export function useWorkspaceAttention({
   const openAttention = useCallback(
     async (decisionId: string) => {
       const signal = lifetime.current?.signal
+      setCatalogNotice(null)
       const valid = await attentionApi.refresh()
       if (signal?.aborted) return
       const item = valid.find((entry) => entry.decision_id === decisionId)
@@ -85,13 +88,23 @@ export function useWorkspaceAttention({
       )
       if (signal?.aborted) return
       if (conversation === null) {
-        toast(STRINGS.works.hostedWorkspace.sessionUnreachable, 'error')
+        setCatalogNotice(STRINGS.works.hostedWorkspace.sessionUnreachable)
         return
       }
       setAttentionFocus({ conversationId: conversation.id, decisionId: item.decision_id })
       openConversation(conversation)
     },
-    [attentionApi, chats, lifetime, openConversation, refreshWorks, toast, setSecret, works],
+    [
+      attentionApi,
+      chats,
+      lifetime,
+      openConversation,
+      refreshWorks,
+      toast,
+      setCatalogNotice,
+      setSecret,
+      works,
+    ],
   )
 
   useEffect(() => {

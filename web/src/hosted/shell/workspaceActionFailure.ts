@@ -1,4 +1,3 @@
-import type { Dispatch, SetStateAction } from 'react'
 import { STRINGS } from '../../strings'
 import { HostedError } from '../catalog/api'
 import type { Identity } from '../types'
@@ -8,7 +7,7 @@ export function workspaceActionFailure(
   fallback: string,
   signal: AbortSignal,
   setIdentity: (identity: Identity | null) => void,
-  setCatalogNotice: Dispatch<SetStateAction<string | null>>,
+  setCatalogNotice: (problem: string | null) => void,
 ) {
   if (signal.aborted) return
   if (error instanceof HostedError && error.status === 401) {

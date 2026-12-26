@@ -12,6 +12,7 @@ type WorkspacePushOptions = {
   beginPending: () => boolean
   endPending: () => void
   toast: ShowMessage
+  setCatalogNotice: (problem: string | null) => void
 }
 
 export function useWorkspacePush({
@@ -19,6 +20,7 @@ export function useWorkspacePush({
   beginPending,
   endPending,
   toast,
+  setCatalogNotice,
 }: WorkspacePushOptions) {
   const [pushAvailable, setPushAvailable] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -51,9 +53,9 @@ export function useWorkspacePush({
       const subscribed = await subscribePush(signal)
       setPushEnabled(subscribed)
       if (subscribed) toast(TEXT.pushAlertsEnabled)
-      else toast(TEXT.notificationPermissionDenied, 'error')
+      else setCatalogNotice(TEXT.notificationPermissionDenied)
     } catch {
-      toast(STRINGS.errors.hosted.updatePushNotifications, 'error')
+      setCatalogNotice(STRINGS.errors.hosted.updatePushNotifications)
     } finally {
       endPending()
     }

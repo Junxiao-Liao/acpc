@@ -1,5 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useToast } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import { openReopenedStream } from '../reopenedStream'
 import type { Chat, Identity, Project } from '../types'
@@ -146,7 +148,7 @@ function useCatalogSync(options: CatalogSyncOptions) {
 export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [chats, setChats] = useState<Chat[] | null>(null)
-  const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
+  const setCatalogNotice = useProblem(useToast())
   const [failed, setFailed] = useState(false)
   const [hasMoreChats, setHasMoreChats] = useState(false)
   const [loadingChats, setLoadingChats] = useState(false)
@@ -191,6 +193,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const loadMoreProjects = useCallback(async () => {
     const signal = lifetime.current?.signal
     if (!projectMore.current || signal === undefined || signal.aborted) return
+    setCatalogNotice(null)
     try {
       const page = await catalogPage<Project>('/api/cloud/projects', {
         before: projectCursor.current,
@@ -204,11 +207,12 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     } catch (error) {
       if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadMoreProjects)
     }
-  }, [authFailure])
+  }, [authFailure, setCatalogNotice])
 
   const loadMoreChats = useCallback(async () => {
     const signal = lifetime.current?.signal
     if (!chatMore.current || signal === undefined || signal.aborted) return
+    setCatalogNotice(null)
     setLoadingChats(true)
     try {
       const page = await catalogPage<Chat>('/api/cloud/chats', {
@@ -225,12 +229,13 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     } finally {
       if (!signal.aborted) setLoadingChats(false)
     }
-  }, [authFailure])
+  }, [authFailure, setCatalogNotice])
 
   const loadProjectChats = useCallback(
     async (projectId: string, reset = false) => {
       const signal = lifetime.current?.signal
       if (signal === undefined || signal.aborted) return
+      setCatalogNotice(null)
       try {
         const before = reset ? null : projectChatCursors.current.get(projectId)
         const page = await catalogPage<Chat>('/api/cloud/chats', { before, projectId, signal })
@@ -242,7 +247,7 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
         if (!authFailure(error)) setCatalogNotice(STRINGS.errors.hosted.loadProjectChats)
       }
     },
-    [authFailure],
+    [authFailure, setCatalogNotice],
   )
 
   const forgetChat = useCallback((id: string) => {
@@ -260,7 +265,6 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     failed,
     forgetChat,
     forgetProject,
-    catalogNotice,
     setCatalogNotice,
     reload,
     lifetime,
