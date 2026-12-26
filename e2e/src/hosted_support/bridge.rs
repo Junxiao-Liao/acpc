@@ -100,30 +100,37 @@ impl Drop for BridgeSocket {
     }
 }
 
+pub async fn open_bridge_socket(
+    host: &super::HostedHost,
+    token: &str,
+) -> anyhow::Result<HostedSocket> {
+    let mut request = format!(
+        "{}/api/remote-works/connect",
+        host.base.replacen("http://", "ws://", 1)
+    )
+    .into_client_request()?;
+    request.headers_mut().insert(
+        reqwest::header::HOST,
+        reqwest::header::HeaderValue::from_static(HOSTNAME),
+    );
+    request.headers_mut().insert(
+        reqwest::header::AUTHORIZATION,
+        format!("Bearer {token}").parse()?,
+    );
+    let (socket, response) = Box::pin(timeout(DEADLINE, tokio_tungstenite::connect_async(request)))
+        .await
+        .context("bridge websocket handshake timed out")??;
+    ensure!(
+        response.status() == reqwest::StatusCode::SWITCHING_PROTOCOLS,
+        "bridge websocket rejected with {}",
+        response.status()
+    );
+    Ok(socket)
+}
+
 impl BridgeSocket {
     pub async fn connect(host: &super::HostedHost, token: &str) -> anyhow::Result<Self> {
-        let mut request = format!(
-            "{}/api/remote-works/connect",
-            host.base.replacen("http://", "ws://", 1)
-        )
-        .into_client_request()?;
-        request.headers_mut().insert(
-            reqwest::header::HOST,
-            reqwest::header::HeaderValue::from_static(HOSTNAME),
-        );
-        request.headers_mut().insert(
-            reqwest::header::AUTHORIZATION,
-            format!("Bearer {token}").parse()?,
-        );
-        let (socket, response) =
-            Box::pin(timeout(DEADLINE, tokio_tungstenite::connect_async(request)))
-                .await
-                .context("bridge websocket handshake timed out")??;
-        ensure!(
-            response.status() == reqwest::StatusCode::SWITCHING_PROTOCOLS,
-            "bridge websocket rejected with {}",
-            response.status()
-        );
+        let socket = open_bridge_socket(host, token).await?;
         let (sink, mut stream) = socket.split();
         let sink = Arc::new(Mutex::new(sink));
         let (sender, incoming) = mpsc::unbounded_channel();

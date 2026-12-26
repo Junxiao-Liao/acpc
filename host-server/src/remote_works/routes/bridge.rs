@@ -77,7 +77,10 @@ async fn run_bridge_socket(auth: HostedAuth, owner: String, mut socket: WebSocke
     };
     bridge.follow_replay(resume_seq).await;
     let (mut sink, mut stream) = socket.split();
-    let end = bridge.serve(&mut sink, &mut stream, &mut commands).await;
+    let end = tokio::select! {
+        end = bridge.listen(&mut stream) => end,
+        end = deliver(&mut sink, &mut commands) => end,
+    };
     drop(commands);
     let works = &bridge.auth.remote_works;
     match end {
@@ -146,12 +149,7 @@ async fn refuse(mut socket: WebSocket, reason: &'static str) {
 }
 
 impl Bridge {
-    async fn serve(
-        &mut self,
-        sink: &mut SplitSink<WebSocket, Message>,
-        stream: &mut SplitStream<WebSocket>,
-        commands: &mut mpsc::Receiver<BridgeServerMessage>,
-    ) -> BridgeEnd {
+    async fn listen(&mut self, stream: &mut SplitStream<WebSocket>) -> BridgeEnd {
         let mut heard_at = Instant::now();
         loop {
             let quiet_at = match self.replay {
@@ -159,10 +157,9 @@ impl Bridge {
                 Replay::UntilEvent(_) | Replay::Finished => None,
             };
             let flow = tokio::select! {
-                Some(command) = commands.recv() => send_command(sink, &command).await,
                 incoming = stream.next() => {
                     heard_at = Instant::now();
-                    self.receive(sink, incoming).await
+                    self.receive(incoming).await
                 }
                 () = sleep_until(quiet_at.unwrap_or(heard_at)), if quiet_at.is_some() => {
                     self.replay = Replay::Finished;
@@ -181,12 +178,10 @@ impl Bridge {
 
     async fn receive(
         &mut self,
-        sink: &mut SplitSink<WebSocket, Message>,
         incoming: Option<Result<Message, axum::Error>>,
     ) -> ControlFlow<BridgeEnd> {
         match incoming {
             Some(Ok(Message::Text(text))) => self.receive_text(&text).await,
-            Some(Ok(Message::Ping(data))) => send(sink, Message::Pong(data)).await,
             Some(Ok(Message::Close(_))) => ControlFlow::Break(BridgeEnd::ClosedByComputer),
             Some(Err(_)) | None => ControlFlow::Break(BridgeEnd::Lost),
             Some(Ok(_)) => ControlFlow::Continue(()),
@@ -253,26 +248,34 @@ impl Bridge {
     }
 }
 
+async fn deliver(
+    sink: &mut SplitSink<WebSocket, Message>,
+    commands: &mut mpsc::Receiver<BridgeServerMessage>,
+) -> BridgeEnd {
+    while let Some(command) = commands.recv().await {
+        if let ControlFlow::Break(end) = send_command(sink, &command).await {
+            return end;
+        }
+    }
+    BridgeEnd::Lost
+}
+
 async fn send_command(
     sink: &mut SplitSink<WebSocket, Message>,
     command: &BridgeServerMessage,
 ) -> ControlFlow<BridgeEnd> {
     if let Ok(encoded) = serde_json::to_string(command) {
-        send(sink, Message::Text(encoded.into())).await?;
+        let sending = sink.send(Message::Text(encoded.into()));
+        if !matches!(
+            timeout(SILENCE_OF_A_LOST_COMPUTER, sending).await,
+            Ok(Ok(()))
+        ) {
+            return ControlFlow::Break(BridgeEnd::Lost);
+        }
     }
     if matches!(command, BridgeServerMessage::Close) {
         ControlFlow::Break(BridgeEnd::Lost)
     } else {
         ControlFlow::Continue(())
-    }
-}
-
-async fn send(
-    sink: &mut SplitSink<WebSocket, Message>,
-    message: Message,
-) -> ControlFlow<BridgeEnd> {
-    match timeout(SILENCE_OF_A_LOST_COMPUTER, sink.send(message)).await {
-        Ok(Ok(())) => ControlFlow::Continue(()),
-        _ => ControlFlow::Break(BridgeEnd::Lost),
     }
 }
