@@ -68,9 +68,12 @@ test('the answer stays free of worker output, and the details show the worker tr
   const transcript = page.getByRole('list', { name: 'Transcript' })
   await expect(transcript.getByText('Lead root reply')).toBeVisible()
   await expect(transcript.getByText('worker hidden stream')).toHaveCount(0)
-  await expect(transcript.getByRole('listitem').filter({ hasText: 'helper' }).last()).toContainText(
-    'Read crew files',
-  )
+  const helper = transcript.getByRole('listitem').filter({ hasText: 'helper' }).last()
+  await expect(helper).toHaveText(/^helperWaiting for you$/)
+  const planner = transcript.getByRole('listitem').filter({ hasText: 'planner' }).last()
+  await expect(planner).toHaveText(/^plannerRunning( \d.*)?$/i)
+  for (const progress of ['Read crew files', 'Inspect the worker tree.', 'worker report complete'])
+    await expect(transcript.getByText(progress)).toHaveCount(0)
   await expect(transcript.getByText('Lead review')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toContainText(
     'Worker · helper',

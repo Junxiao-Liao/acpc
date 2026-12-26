@@ -78,20 +78,22 @@ export function WorkerWithoutConversation({
 export function WorkerRow({
   worker,
   detail,
+  showsActivity = true,
   onOpen,
 }: {
   worker: WorkerNode
   detail?: ReactNode
+  showsActivity?: boolean
   onOpen: (workerId: string) => void
 }) {
   return (
     <ListRow
       title={worker.title}
-      detail={detail ?? (workerActivity(worker) || undefined)}
+      detail={detail ?? ((showsActivity && workerActivity(worker)) || undefined)}
       leading={<WorkerMark status={worker.status} asks={workerAsks(worker)} />}
       trailing={
         <>
-          {detail === undefined && (
+          {detail === undefined && showsActivity && (
             <span className="max-w-2/5 truncate text-meta text-text-tertiary @max-xl:hidden">
               {workerModel(worker)}
             </span>
