@@ -44,7 +44,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     focus_row_down(&pty, "Model", 4).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Tier Model", 5).await?;
+    wait_screen(&pty, " model · ", 5).await?;
     assert_screen(&pty, "Alpha Fast");
     assert_screen(&pty, "Beta Deep");
 

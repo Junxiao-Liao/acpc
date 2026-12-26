@@ -3,7 +3,6 @@ use acpc_e2e::tui_support::{click_text, focused_row_text};
 use super::support::*;
 
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const HOME: &[u8] = b"\x1b[H";
 const WHEEL_DOWN: &[u8] = b"\x1b[<65;30;10M";
 const LONG_NAME: &str = "zz-provider-with-a-very-long-harness-name-for-reviews";
 

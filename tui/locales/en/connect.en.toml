@@ -29,7 +29,6 @@ _version = 1
 "connect.form_command_required" = "Command is missing."
 "connect.form_id_underivable" = "Name is missing."
 "connect.form_invalid_env" = "Environment: '%{entry}' is not KEY=VALUE."
-"connect.form_pick_model_title" = "Default model of %{id}"
 "connect.consent_title" = "Add %{name}"
 "connect.consent_package_notice" = "%{runner} downloads and runs the package %{package} when this harness starts:"
 "connect.consent_runner_missing" = "%{runner} is not installed."

@@ -3,7 +3,7 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
 
-use crate::strings::connect;
+use crate::strings::tiers;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
@@ -125,7 +125,7 @@ pub(crate) fn take_connect_form_model_picker(
         model_efforts.insert(model_id, effort);
     }
     let mut picker = ModelPickerState {
-        title: t!(connect::FORM_PICK_MODEL_TITLE, id = id).into_owned(),
+        title: t!(tiers::PICKER_TITLE_DEFAULT, harness = id).into_owned(),
         harness_id: id,
         models: form.probed_models.clone(),
         current_model,

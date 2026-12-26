@@ -27,7 +27,6 @@ pub(crate) const FORM_ENV_PLACEHOLDER: &str = "connect.form_env_placeholder";
 pub(crate) const FORM_COMMAND_REQUIRED: &str = "connect.form_command_required";
 pub(crate) const FORM_ID_UNDERIVABLE: &str = "connect.form_id_underivable";
 pub(crate) const FORM_INVALID_ENV: &str = "connect.form_invalid_env";
-pub(crate) const FORM_PICK_MODEL_TITLE: &str = "connect.form_pick_model_title";
 pub(crate) const CONSENT_TITLE: &str = "connect.consent_title";
 pub(crate) const CONSENT_PACKAGE_NOTICE: &str = "connect.consent_package_notice";
 pub(crate) const CONSENT_RUNNER_MISSING: &str = "connect.consent_runner_missing";

@@ -46,7 +46,7 @@ pub(crate) enum HitTarget {
     TiersDropdownOption(usize),
     PickerSearchInput,
     PickerRow(usize),
-    PickerAction(&'static str),
+    PickerEffort,
     BridgeField(usize),
     BridgeSubmit,
     BridgeSecondary,

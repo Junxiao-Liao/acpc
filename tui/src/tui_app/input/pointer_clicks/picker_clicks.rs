@@ -2,9 +2,7 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::{
     apply_model_picker_choice, resolve_picker_selection, sync_model_picker_row_change,
 };
-use crate::tui_app::overlay_state::{
-    ModelPickerState, ModelPickerTarget, Overlay, matching_sessions, session_at_row,
-};
+use crate::tui_app::overlay_state::{ModelPickerState, Overlay, matching_sessions, session_at_row};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tree_overlay::choose_turn;
 use crate::tui_app::ui_chrome::HitTarget;
@@ -94,32 +92,9 @@ fn click_model_row(
     action
 }
 
-pub(super) fn click_picker_action(state: &mut TuiState, kind: &str) -> UiAction {
-    let Some(Overlay::ModelPicker(mut picker)) = state.overlay.overlay.take() else {
-        return UiAction::None;
-    };
-    let action = match kind {
-        "probe" => probe_highlighted_model(&mut picker),
-        "effort" => {
-            select_next_effort(&mut picker);
-            UiAction::None
-        }
-        _ => UiAction::None,
-    };
-    state.overlay.overlay = Some(Overlay::ModelPicker(picker));
-    action
-}
-
-fn probe_highlighted_model(picker: &mut ModelPickerState) -> UiAction {
-    if matches!(picker.target, ModelPickerTarget::FormDefaultModel) {
-        return UiAction::None;
-    }
-    let model_id = picker.highlighted_model_id();
-    picker.loading = true;
-    picker.probing_model = model_id.clone();
-    UiAction::ProbeActiveHarnessForPicker {
-        harness_id: picker.harness_id.clone(),
-        model_id,
+pub(super) fn click_picker_effort(state: &mut TuiState) {
+    if let Some(Overlay::ModelPicker(picker)) = state.overlay.overlay.as_mut() {
+        select_next_effort(picker);
     }
 }
 

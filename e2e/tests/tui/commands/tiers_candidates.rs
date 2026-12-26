@@ -4,7 +4,6 @@ use acpc_e2e::tui_support::{focused_row_text, press_and_wait_for_marked_row};
 
 use super::support::*;
 
-const HOME: &[u8] = b"\x1b[H";
 const LONG_MODEL: &str =
     "provider/very-long-organisation-name/omega-reasoning-preview-2026-12-01-extended-context";
 

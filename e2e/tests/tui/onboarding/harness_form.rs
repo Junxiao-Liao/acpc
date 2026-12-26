@@ -80,7 +80,7 @@ async fn loaded_models_can_be_picked_in_the_harness_form() -> anyhow::Result<()>
     focus_row_down(&pty, "Default model", 7).await?;
     assert_screen(&pty, "Enter pick");
     pty.write(ENTER)?;
-    wait_screen(&pty, "Default model of main", 5).await?;
+    wait_screen(&pty, "Default model · main", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Enter pick", 5).await?;
     pty.write(ESC)?;
