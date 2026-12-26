@@ -119,14 +119,9 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
         shared.record("set_config", &json!({"config":"model","value":model}));
     }
     if !shared.scenario.controls.models.is_empty()
-        && !shared
-            .scenario
-            .controls
-            .models
-            .iter()
-            .any(|entry| entry.id == model)
+        && refuse_unknown_model(shared, id.as_ref(), model)
     {
-        shared.violation(format!("unknown model requested: {model}"));
+        return;
     }
     {
         let mut runtime = shared
@@ -148,6 +143,22 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
     }
 }
 
+fn refuse_unknown_model(shared: &Arc<Shared>, id: Option<&Value>, model: &str) -> bool {
+    let models = &shared.scenario.controls.models;
+    if models.iter().any(|entry| entry.id == model) {
+        return false;
+    }
+    shared.violation(format!("unknown model requested: {model}"));
+    if let Some(id) = id {
+        shared.send(json!({
+            "jsonrpc":"2.0",
+            "id":id,
+            "error":{"code":-32602,"message":format!("unknown model {model}")},
+        }));
+    }
+    true
+}
+
 pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, params: &Value) {
     let config_id = params
         .get("configId")
@@ -163,6 +174,9 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
     if shared.scenario.record_config_options {
         shared.record("set_config", &json!({"config": config_id, "value": value}));
     }
+    if config_id == "model" && refuse_unknown_model(shared, id.as_ref(), &value) {
+        return;
+    }
     {
         let mut runtime = shared
             .control_state
@@ -170,15 +184,6 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match config_id.as_str() {
             "model" => {
-                if !shared
-                    .scenario
-                    .controls
-                    .models
-                    .iter()
-                    .any(|entry| entry.id == value)
-                {
-                    shared.violation(format!("unknown config model requested: {value}"));
-                }
                 runtime.current_model = value;
                 let efforts = effort_options_for(shared, &runtime.current_model);
                 if let Some(first) = efforts.first()

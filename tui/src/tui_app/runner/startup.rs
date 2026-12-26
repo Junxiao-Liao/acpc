@@ -169,6 +169,6 @@ fn connect_initial_harness(
         .harness_override
         .clone()
         .or_else(|| (!harness.is_empty()).then_some(harness));
-    let model_id = state.session.controls.current_model.clone();
+    let model_id = launch.model_override.clone();
     spawn_start_session(op, launch.local_cwd.clone(), harness_id, model_id, notice);
 }

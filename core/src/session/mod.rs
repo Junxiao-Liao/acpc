@@ -44,7 +44,7 @@ use opening_notices::OpeningNotices;
 mod prompt;
 pub(crate) use prompt::SteeringChannels;
 mod saved_choices;
-pub use saved_choices::{AppliedLeadChoices, SavedLeadChoices};
+pub use saved_choices::SavedLeadChoices;
 mod steer;
 mod turn;
 mod updates;

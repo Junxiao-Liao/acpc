@@ -8,7 +8,7 @@ use acpc_core::local_events::lineage::{
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
-    AppliedLeadChoices, Harness, NewSession, SavedLeadChoices, SavedSession, Session, SessionLease,
+    Harness, NewSession, SavedLeadChoices, SavedSession, Session, SessionLease,
     reopen_saved_session,
 };
 use acpc_protocol::events::Event;
@@ -106,7 +106,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
             ..NewSession::in_directory(&target.wire_cwd)
         })
         .await?;
-    let (session, requested_model) =
+    let (session, model_id) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     if let Err(error) = input
         .store
@@ -116,7 +116,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         session.shutdown().await;
         return Err(error);
     }
-    target.bind(&input, session, requested_model).await
+    target.bind(&input, session, model_id).await
 }
 
 pub(crate) async fn fork_launch(
@@ -144,7 +144,7 @@ pub(crate) async fn fork_launch(
     } else {
         start_handoff_session(connection, delegation, &target.wire_cwd, &conversation).await
     }?;
-    let (session, requested_model) =
+    let (session, model_id) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
     let copied = fork_session_events(
         input.store,
@@ -157,7 +157,7 @@ pub(crate) async fn fork_launch(
         session.shutdown().await;
         return Err(error);
     }
-    target.bind(&input, session, requested_model).await
+    target.bind(&input, session, model_id).await
 }
 
 struct NewSessionTarget<'a> {
@@ -202,14 +202,13 @@ impl<'a> NewSessionTarget<'a> {
         self,
         input: &LaunchInput<'_>,
         mut session: Session,
-        requested_model: Option<String>,
+        model_id: Option<String>,
     ) -> anyhow::Result<LaunchedSession> {
-        let active_model = session.controls().current_model.clone().or(requested_model);
         let binding = Event::HarnessBound {
             harness_id: self.harness_id.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(self.wire_cwd),
-            model_id: active_model,
+            model_id,
         };
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
@@ -249,19 +248,13 @@ async fn apply_choices_or_shut_down(
     choices: SavedLeadChoices<'_>,
     mut session: Session,
 ) -> anyhow::Result<(Session, Option<String>)> {
-    let error = match choices.apply(&mut session).await {
-        Ok(AppliedLeadChoices {
-            requested_model,
-            refused_model: None,
-        }) => return Ok((session, requested_model)),
-        Ok(AppliedLeadChoices {
-            refused_model: Some(error),
-            ..
-        })
-        | Err(error) => error,
-    };
-    session.shutdown().await;
-    Err(error)
+    match choices.apply(&mut session).await {
+        Ok(model_id) => Ok((session, model_id)),
+        Err(error) => {
+            session.shutdown().await;
+            Err(error)
+        }
+    }
 }
 
 pub(crate) fn canonical_cwd(cwd: Option<&Path>) -> anyhow::Result<PathBuf> {

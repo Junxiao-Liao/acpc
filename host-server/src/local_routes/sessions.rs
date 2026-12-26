@@ -77,8 +77,8 @@ async fn create_session_inner(
         harness_id: &target.harness_id,
         model_id: None,
     };
-    let requested_model = match choices.apply(&mut session).await {
-        Ok(applied) => applied.requested_model,
+    let model_id = match choices.apply(&mut session).await {
+        Ok(model_id) => model_id,
         Err(error) => {
             session.shutdown().await;
             return Err(DetailedError::message(
@@ -91,7 +91,7 @@ async fn create_session_inner(
         harness_id: target.harness_id.clone(),
         native_session_id: session.native_id.clone(),
         cwd: Some(target.wire_cwd.clone()),
-        model_id: session.controls().current_model.clone().or(requested_model),
+        model_id,
     };
     let recorded = async {
         state

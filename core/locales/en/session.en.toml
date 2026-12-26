@@ -74,3 +74,5 @@ _version = 1
 
 "session.additional_directories_missing" = "Additional folders not found: %{folders}"
 "session.additional_directories_unsupported" = "This harness cannot use the additional folders: %{folders}"
+"session.saved_model_unavailable" = "The model %{missing} is not available. Using %{used}"
+"session.saved_model_unavailable_unnamed" = "The model %{missing} is not available. Using the model of the harness"

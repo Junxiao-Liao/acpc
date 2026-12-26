@@ -1,5 +1,7 @@
 use acpc_e2e::acpc_world::{AcpcWorld, session_notices, standard_scenario};
-use acpc_e2e::fake_acp_spec::{AttachScript, FakeVersion, PromptScript, Scenario, finish, text};
+use acpc_e2e::fake_acp_spec::{
+    AttachScript, FakeModelSpec, FakeVersion, PromptScript, Scenario, finish, text,
+};
 use acpc_e2e::orchestration_support::read_jsonl;
 use anyhow::Context;
 use serde_json::{Value, json};
@@ -83,5 +85,53 @@ async fn a_harness_that_cannot_use_additional_folders_is_named() -> anyhow::Resu
     );
     assert!(completed.stderr.contains(&notice), "{completed:?}");
     assert_eq!(opened_folders(&world), [Value::Null]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_saved_model_that_is_gone_does_not_stop_the_start() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = answering_scenario(&world);
+    scenario.controls.models = vec![FakeModelSpec {
+        id: "model-now".into(),
+        name: "Now".into(),
+        description: None,
+    }];
+    scenario.controls.current_model = "model-now".into();
+    world.seed_fake_harness("main", &scenario);
+    let store = acpc_core::LocalEventStore::open(&world.data_dir).await?;
+    store
+        .set_harness_default_model("main", Some("model-gone"))
+        .await?;
+    drop(store);
+    let notice = "The model model-gone is not available. Using model-now";
+    let first = world.prompt("main", "first").await;
+    assert!(first.success(), "{first:?}");
+    assert!(first.stderr.contains(notice), "{first:?}");
+    let id = first.session_id().context("session id")?;
+    let resumed = world
+        .run(&["--resume", &id, "--prompt", "second"], 15)
+        .await;
+    assert!(resumed.success(), "{resumed:?}");
+    let events = world.replay_events(&id, None).await;
+    assert_eq!(session_notices(&events), [notice, notice]);
+    let bound: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "harness_bound")
+        .map(|event| &event["model_id"])
+        .collect();
+    assert_eq!(bound, ["model-now"]);
+    let typed = world
+        .prompt_extra("main", "third", &["--model", "model-gone"])
+        .await;
+    assert!(!typed.success(), "{typed:?}");
+    assert!(
+        typed.stderr.contains("unknown model model-gone"),
+        "{typed:?}"
+    );
+    let store = acpc_core::LocalEventStore::open(&world.data_dir).await?;
+    let registry = store.load_registry().await?;
+    let saved = registry.harness("main")?.default_model();
+    assert_eq!(saved, Some("model-gone"));
     Ok(())
 }

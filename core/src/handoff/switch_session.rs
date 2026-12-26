@@ -74,14 +74,13 @@ pub(crate) async fn stage_switch(
         harness_id: to_harness,
         model_id: None,
     };
-    let requested_model = match choices.apply(&mut session).await {
-        Ok(applied) => applied.requested_model,
+    let model_id = match choices.apply(&mut session).await {
+        Ok(model_id) => model_id,
         Err(error) => {
             session.shutdown().await;
             return Err(error);
         }
     };
-    let active_model = session.controls().current_model.clone().or(requested_model);
     let mut events = vec![
         Event::HandoffCompiled {
             from_harness: source.harness_id.to_owned(),
@@ -92,7 +91,7 @@ pub(crate) async fn stage_switch(
             harness_id: to_harness.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(wire_cwd),
-            model_id: active_model,
+            model_id,
         },
     ];
     events.extend(session.take_notice_events());

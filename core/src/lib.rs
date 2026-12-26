@@ -62,7 +62,7 @@ pub use registry::{
     StorageSettings, TierCandidate, TierMode, TierSetup, default_data_dir, validate_harness_id,
     validate_profile_name,
 };
-pub use session::{AppliedLeadChoices, SavedLeadChoices, Session};
+pub use session::{SavedLeadChoices, Session};
 pub use session_recovery::{
     SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
 };
