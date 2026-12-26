@@ -242,7 +242,13 @@ fn text_leaves(value: &Value) -> Vec<&str> {
     match value {
         Value::String(text) => vec![text],
         Value::Array(items) => items.iter().flat_map(text_leaves).collect(),
-        Value::Object(map) => map.values().flat_map(text_leaves).collect(),
+        Value::Object(map) => {
+            let is_picture = map.get("type").and_then(Value::as_str) == Some("image");
+            map.iter()
+                .filter(|(name, _)| !(is_picture && matches!(name.as_str(), "data" | "source")))
+                .flat_map(|(_, value)| text_leaves(value))
+                .collect()
+        }
         Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
     }
 }

@@ -3,7 +3,7 @@ use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{BRIDGE_REGISTRATION_BYTES, BridgeClientMessage};
 use rust_i18n::t;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::strings::bridge_messages::{ANSWER_TOO_LARGE, REST_LEFT_OUT};
 
@@ -100,7 +100,11 @@ fn encode_within(
     if whole.len() <= most_bytes {
         return Ok(Some(whole));
     }
-    let value = serde_json::to_value(message)?;
+    let value = without_pictures(serde_json::to_value(message)?);
+    let without_pictures = value.to_string();
+    if without_pictures.len() <= most_bytes {
+        return Ok(Some(without_pictures));
+    }
     let halved = |longest: &usize| Some(longest / 2);
     let texts = std::iter::successors(Some(most_bytes / 2), halved)
         .take_while(|longest_text| *longest_text >= SHORTEST_TEXT);
@@ -137,11 +141,43 @@ fn shortened(value: &Value, longest: Longest, name: &str, raw: bool) -> Value {
                 .chain(mark.flatten())
                 .collect()
         }
+        Value::Object(fields) if is_picture(fields) && holds_longer_text(fields, longest.text) => {
+            without_picture_data(fields.clone())
+        }
         Value::Object(fields) => fields
             .iter()
             .map(|(name, value)| (name.clone(), shortened(value, longest, name, raw)))
             .collect(),
         _ => value.clone(),
+    }
+}
+
+fn is_picture(fields: &Map<String, Value>) -> bool {
+    fields.get("type").and_then(Value::as_str) == Some("image")
+}
+
+fn holds_longer_text(fields: &Map<String, Value>, longest: usize) -> bool {
+    let nested = fields.get("source").and_then(|source| source.get("data"));
+    let data = fields.get("data").or(nested).and_then(Value::as_str);
+    data.is_some_and(|data| data.len() > longest)
+}
+
+fn without_picture_data(mut fields: Map<String, Value>) -> Value {
+    fields.remove("data");
+    fields.remove("source");
+    fields.insert("omitted".to_owned(), Value::Bool(true));
+    Value::Object(fields)
+}
+
+fn without_pictures(value: Value) -> Value {
+    match value {
+        Value::Array(items) => items.into_iter().map(without_pictures).collect(),
+        Value::Object(fields) if is_picture(&fields) => without_picture_data(fields),
+        Value::Object(fields) => fields
+            .into_iter()
+            .map(|(name, value)| (name, without_pictures(value)))
+            .collect(),
+        other => other,
     }
 }
 

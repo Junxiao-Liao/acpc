@@ -248,6 +248,49 @@ async fn a_huge_answer_reaches_the_web_shortened() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn large_pictures_of_a_tool_are_left_out_whole() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let picture = |uri: &str| {
+        json!({"type": "content", "content": {
+            "type": "image", "mimeType": "image/png", "uri": uri, "data": "iVBORw0K".repeat(80_000),
+        }})
+    };
+    let look = Step::Update {
+        update: json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "look",
+            "title": "Look at both pages",
+            "status": "completed",
+            "content": [
+                picture("file:///shots/first.png"),
+                picture("file:///shots/second.png"),
+                {"type": "content", "content": {"type": "text", "text": "two pages look fine"}},
+            ],
+        }),
+    };
+    let prompts = vec![script(vec![look, text("looked"), finish()])];
+    let (mut run, mut work) = bridged_plain_session(&world, prompts).await?;
+    run.write_line("hello").await?;
+    let shown = work
+        .wait_for("the call with pictures", |message| {
+            message.to_string().contains("two pages look fine")
+        })
+        .await?
+        .to_string();
+    assert_eq!(shown.matches(r#""omitted":true"#).count(), 2, "{shown}");
+    for kept in ["first.png", "second.png", "image/png"] {
+        assert!(shown.contains(kept), "{kept} is missing: {shown}");
+    }
+    for cut in ["iVBORw0K", "The rest is only on the computer"] {
+        assert!(!shown.contains(cut), "{cut} was sent");
+    }
+    work.wait_event("prompt_finished").await?;
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    Ok(())
+}
+
+#[tokio::test]
 async fn the_computer_is_heard_while_a_large_event_is_on_its_way() -> anyhow::Result<()> {
     const PIECE_BYTES: usize = 256 * 1024;
     let world = AcpcWorld::new();
