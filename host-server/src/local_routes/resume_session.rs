@@ -1,4 +1,8 @@
-use acpc_core::{LiveSession, SavedLeadChoices, SavedSession, reopen_saved_session};
+use std::path::{Path as FilePath, PathBuf};
+
+use acpc_core::{
+    LiveSession, ReopenedSession, SavedLeadChoices, SavedSession, reopen_saved_session,
+};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -13,8 +17,7 @@ use crate::local_routes::workspace::stored_workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
     INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED,
-    SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR,
-    SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
+    SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR, SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
 };
 use crate::{DetailedError, HostState};
 
@@ -63,13 +66,13 @@ async fn resume_session_inner(
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
     let orchestration = settings.active_orchestration();
-    let harness = registry
-        .harness(&binding.harness_id)
-        .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
-    let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
+    let local_cwd = folder_to_continue_in(&state.workspace_root, &binding.cwd)
         .await
         .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
-    let mut session = Box::pin(reopen_saved_session(SavedSession {
+    let ReopenedSession {
+        mut session,
+        harness_id,
+    } = Box::pin(reopen_saved_session(SavedSession {
         store: &state.store,
         registry: &registry,
         logical_session_id: id,
@@ -79,14 +82,14 @@ async fn resume_session_inner(
     }))
     .await
     .map_err(|error| resume_failed(&error))?;
-    let choices = SavedLeadChoices {
-        store: &state.store,
-        registry: &registry,
-        harness,
-        harness_id: &binding.harness_id,
-        model_id: None,
-    };
     let prepared = async {
+        let choices = SavedLeadChoices {
+            store: &state.store,
+            registry: &registry,
+            harness: registry.harness(&harness_id)?,
+            harness_id: &harness_id,
+            model_id: None,
+        };
         choices.apply(&mut session).await?;
         session.record_notices(&state.store, id).await
     };
@@ -109,6 +112,13 @@ async fn resume_session_inner(
         return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+}
+
+async fn folder_to_continue_in(workspace_root: &FilePath, saved: &str) -> Option<PathBuf> {
+    match tokio::fs::try_exists(saved).await {
+        Ok(false) => tokio::fs::canonicalize(workspace_root).await.ok(),
+        _ => stored_workspace_path(workspace_root, saved).await,
+    }
 }
 
 fn resume_failed(error: &anyhow::Error) -> DetailedError {

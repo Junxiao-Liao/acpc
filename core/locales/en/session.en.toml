@@ -70,7 +70,9 @@ _version = 1
 "live_session.session_recovery_unavailable" = "session harness recovery requires a local workspace"
 "live_session.idle_harness_disconnected" = "The harness disconnected; it starts again with your next message"
 
-"live_session.workspace_binding_mismatch" = "the saved folder of this session is not the folder of the harness"
+"live_session.continues_from_history" = "%{harness} no longer has this conversation and continues from the saved history"
+"live_session.continues_with_other_harness" = "%{missing} is no longer set up. %{harness} continues from the saved history"
+"live_session.continues_in_other_folder" = "Continues in %{folder} from the saved history. It was in %{previous} before"
 
 "session.additional_directories_missing" = "Additional folders not found: %{folders}"
 "session.additional_directories_unsupported" = "This harness cannot use the additional folders: %{folders}"

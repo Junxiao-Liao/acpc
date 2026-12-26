@@ -86,6 +86,7 @@ pub(crate) const WORKSPACE_NOT_UTF8: &str = "cli.workspace_not_utf8";
 pub(crate) const NO_SAVED_SESSION: &str = "cli.no_saved_session";
 pub(crate) const UNKNOWN_LOGICAL_SESSION: &str = "cli.unknown_logical_session";
 pub(crate) const SESSION_ACTIVE_ELSEWHERE: &str = "cli.session_active_elsewhere";
+pub(crate) const SAVED_FOLDER_MISSING: &str = "cli.saved_folder_missing";
 pub(crate) const CWD_RESOLVE_FAILED: &str = "cli.cwd_resolve_failed";
 pub(crate) const EXE_PATH_UNRESOLVED: &str = "cli.exe_path_unresolved";
 pub(crate) const EXE_NO_PARENT_DIRECTORY: &str = "cli.exe_no_parent_directory";

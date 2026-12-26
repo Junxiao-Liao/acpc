@@ -5,7 +5,7 @@ use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::research::{parse_research_command, prompt_with_reports};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
-    LocalEventStore, SavedSession, Session, harness_was_lost, record_harness_loss,
+    LocalEventStore, ReopenedSession, SavedSession, Session, harness_was_lost, record_harness_loss,
     reopen_saved_session,
 };
 use acpc_protocol::events::Event;
@@ -277,7 +277,10 @@ impl<'a> InteractiveSession<'a> {
             return Ok(());
         }
         let registry = self.store.load_registry().await?;
-        let mut reopened = Box::pin(reopen_saved_session(SavedSession {
+        let ReopenedSession {
+            session: mut reopened,
+            harness_id,
+        } = Box::pin(reopen_saved_session(SavedSession {
             store: self.store,
             registry: &registry,
             logical_session_id: self.logical_session_id,
@@ -290,6 +293,7 @@ impl<'a> InteractiveSession<'a> {
             .record_notices(self.store, self.logical_session_id)
             .await?;
         write_opening_notices(&reopened);
+        self.context.current_harness = harness_id;
         if let Some(mode) = self.session.mode_in_effect() {
             match reopened.set_mode_or_manual_fallback(mode).await {
                 Ok(_) => {

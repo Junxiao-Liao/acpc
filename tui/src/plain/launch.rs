@@ -38,6 +38,7 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
         registry: &registry,
         store,
         cwd: launch.cwd.as_deref(),
+        folder_if_missing: None,
         harness_id: lead_harness(
             launch.resume_id,
             launch.harness.as_deref(),

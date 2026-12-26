@@ -8,7 +8,7 @@ use acpc_core::local_events::lineage::{
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
-    Harness, NewSession, SavedLeadChoices, SavedSession, Session, SessionLease,
+    Harness, NewSession, ReopenedSession, SavedLeadChoices, SavedSession, Session, SessionLease,
     reopen_saved_session,
 };
 use acpc_protocol::events::Event;
@@ -22,6 +22,7 @@ pub(crate) struct LaunchInput<'a> {
     pub registry: &'a Registry,
     pub store: &'a LocalEventStore,
     pub cwd: Option<&'a Path>,
+    pub folder_if_missing: Option<&'a Path>,
     pub harness_id: Option<&'a str>,
     pub model_id: Option<&'a str>,
     pub resume: Option<Uuid>,
@@ -54,11 +55,11 @@ async fn resume(
         anyhow::bail!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = logical_session_id).to_string());
     }
     let session_lease = claim_session(input.store, logical_session_id).await?;
-    let binding = input.store.latest_binding(logical_session_id).await?;
-    let harness = input.registry.harness(&binding.harness_id)?;
-    let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
-    let local_cwd = canonical_cwd(Some(path))?;
-    let session = Box::pin(reopen_saved_session(SavedSession {
+    let local_cwd = folder_to_continue_in(&input, logical_session_id).await?;
+    let ReopenedSession {
+        session,
+        harness_id,
+    } = Box::pin(reopen_saved_session(SavedSession {
         store: input.store,
         registry: input.registry,
         logical_session_id,
@@ -70,8 +71,8 @@ async fn resume(
     let choices = SavedLeadChoices {
         registry: input.registry,
         store: input.store,
-        harness,
-        harness_id: &binding.harness_id,
+        harness: input.registry.harness(&harness_id)?,
+        harness_id: &harness_id,
         model_id: input.model_id,
     };
     let (mut session, _) = apply_choices_or_shut_down(choices, session).await?;
@@ -83,10 +84,29 @@ async fn resume(
         session,
         logical_session_id,
         is_new: false,
-        harness_id: binding.harness_id,
+        harness_id,
         local_cwd,
         orchestration: input.orchestration.cloned(),
     })
+}
+
+async fn folder_to_continue_in(
+    input: &LaunchInput<'_>,
+    logical_session_id: Uuid,
+) -> anyhow::Result<PathBuf> {
+    if input.cwd.is_some() {
+        return canonical_cwd(input.cwd);
+    }
+    let saved = input.store.latest_binding(logical_session_id).await?.cwd;
+    let folder = Path::new(&saved);
+    if folder.is_dir() {
+        return canonical_cwd(Some(folder));
+    }
+    let Some(replacement) = input.folder_if_missing else {
+        let id = logical_session_id;
+        anyhow::bail!(t!(cli::SAVED_FOLDER_MISSING, folder = saved, id = id).into_owned());
+    };
+    canonical_cwd(Some(replacement))
 }
 
 async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {

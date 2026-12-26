@@ -8,6 +8,7 @@ use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{busy_active, busy_toast, replace_with_disconnected_new};
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::session_ops::ResumeFolder;
 use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
 use crate::tui_app::state::ToastKind;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
@@ -87,7 +88,8 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         ctx.store,
         ctx.sess_tx,
     );
-    spawn_resume_session(op, id, None);
+    let folder = ResumeFolder::SavedOr(ctx.local_cwd.to_path_buf());
+    spawn_resume_session(op, id, None, folder);
 }
 
 pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {

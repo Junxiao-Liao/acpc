@@ -139,16 +139,24 @@ pub(crate) fn spawn_start_session(
     });
 }
 
+pub(crate) enum ResumeFolder {
+    Saved,
+    SavedOr(PathBuf),
+    Chosen(PathBuf),
+}
+
 pub(crate) fn spawn_resume_session(
     op: LaunchOp,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    folder: ResumeFolder,
 ) {
     spawn_launch(op, async move |store, orchestration| {
         let launched = resume_existing_raw(
             &store,
             logical_session_id,
             model_override.as_deref(),
+            &folder,
             orchestration,
         )
         .await?;
@@ -175,6 +183,7 @@ pub(crate) fn spawn_fork_session(
                 registry: &registry,
                 store: &store,
                 cwd: Some(local_cwd.as_path()),
+                folder_if_missing: None,
                 harness_id: Some(&binding.harness_id),
                 model_id: None,
                 resume: None,
@@ -287,6 +296,7 @@ pub(crate) async fn start_new_session_raw(
         registry: &registry,
         store,
         cwd: Some(local_cwd),
+        folder_if_missing: None,
         harness_id: Some(chosen_harness),
         model_id,
         resume: None,
@@ -300,6 +310,7 @@ pub(crate) async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
+    folder: &ResumeFolder,
     orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
@@ -307,7 +318,14 @@ pub(crate) async fn resume_existing_raw(
     Box::pin(launch_session::start(LaunchInput {
         registry: &registry,
         store,
-        cwd: None,
+        cwd: match folder {
+            ResumeFolder::Chosen(folder) => Some(folder),
+            _ => None,
+        },
+        folder_if_missing: match folder {
+            ResumeFolder::SavedOr(folder) => Some(folder),
+            _ => None,
+        },
         harness_id: None,
         model_id: model_override,
         resume: Some(logical_session_id),

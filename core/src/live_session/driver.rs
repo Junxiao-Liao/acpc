@@ -443,7 +443,7 @@ async fn recover_harness(
     };
     let orchestration = orchestration_plan(input).await?.map(|plan| plan.active);
     let registry = input.store.load_registry().await?;
-    let mut recovered = Box::pin(reopen_saved_session(SavedSession {
+    let reopened = Box::pin(reopen_saved_session(SavedSession {
         store: &input.store,
         registry: &registry,
         logical_session_id: input.logical_session_id,
@@ -452,6 +452,7 @@ async fn recover_harness(
         orchestration,
     }))
     .await?;
+    let mut recovered = reopened.session;
     recovered
         .record_notices(&input.store, input.logical_session_id)
         .await?;

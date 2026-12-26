@@ -36,7 +36,6 @@ pub(crate) const SESSION_DELETION_FAILED: &str = "api.session_deletion_failed";
 pub(crate) const SESSION_ACTIVE: &str = "api.session_active";
 pub(crate) const SESSION_RESUME_FAILED: &str = "api.session_resume_failed";
 pub(crate) const SESSION_RESUME_FAILED_WITH_ERROR: &str = "api.session_resume_failed_with_error";
-pub(crate) const SESSION_NOT_RESUMABLE: &str = "api.session_not_resumable";
 pub(crate) const LOCAL_SESSION_CATALOG_UNAVAILABLE: &str = "api.local_session_catalog_unavailable";
 pub(crate) const HARNESSES_UNAVAILABLE: &str = "api.harnesses_unavailable";
 pub(crate) const REGISTRY_CACHE_UNAVAILABLE: &str = "api.registry_cache_unavailable";

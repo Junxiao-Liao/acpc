@@ -500,43 +500,6 @@ async fn logical_resume_busy_v2() {
 }
 
 #[tokio::test]
-async fn logical_resume_workspace_mismatch() {
-    let (world, _marker, seed) = prepare_logical_resume(FakeVersion::V1, false).await;
-    let other = world.path("other");
-    std::fs::create_dir_all(&other).expect("other dir");
-    let other_text = other.display().to_string();
-    let completed = world
-        .run(
-            &[
-                "--resume",
-                &seed.session_id,
-                "--cwd",
-                &other_text,
-                "--prompt",
-                "hello",
-            ],
-            15,
-        )
-        .await;
-    assert!(
-        !completed.success(),
-        "workspace-mismatched logical resume unexpectedly succeeded"
-    );
-    assert!(
-        completed
-            .stderr
-            .contains("the saved folder of this session is not the folder of the harness"),
-        "workspace mismatch diagnostic mismatch: {}",
-        completed.stderr
-    );
-    let events = world.replay_events(&seed.session_id, None).await;
-    assert_eq!(
-        events, seed.initial_events,
-        "workspace-mismatched logical resume changed canonical history"
-    );
-}
-
-#[tokio::test]
 async fn exit_during_prompt_v2() {
     let world = AcpcWorld::new();
     let mut scenario = standard_scenario(&world, FakeVersion::V2);

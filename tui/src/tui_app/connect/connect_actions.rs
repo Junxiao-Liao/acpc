@@ -7,7 +7,9 @@ use rust_i18n::t;
 
 use crate::strings::connect;
 use crate::tui_app::background::PendingOpKind;
-use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
+use crate::tui_app::session_ops::{
+    ResumeFolder, SessionBgResult, spawn_resume_session, spawn_start_session,
+};
 use crate::tui_app::state::TuiState;
 
 pub(crate) fn spawn_connect_current(
@@ -23,7 +25,8 @@ pub(crate) fn spawn_connect_current(
             store,
             sess_tx,
         );
-        spawn_resume_session(op, id, None);
+        let folder = ResumeFolder::SavedOr(local_cwd.to_path_buf());
+        spawn_resume_session(op, id, None, folder);
         return true;
     }
     if state.session.harness.is_empty() {

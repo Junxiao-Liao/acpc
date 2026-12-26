@@ -96,6 +96,7 @@ Examples:
 "cli.no_saved_session" = "this folder has no session yet"
 "cli.unknown_logical_session" = "there is no session %{id}"
 "cli.session_active_elsewhere" = "the session is open in another acpc"
+"cli.saved_folder_missing" = "the folder %{folder} is gone; continue in another one with: acpc -r %{id} -C <folder>"
 "cli.cwd_resolve_failed" = "the folder %{path} cannot be opened"
 "cli.exe_path_unresolved" = "the acpc program was not found"
 "cli.exe_no_parent_directory" = "the acpc program is in no folder"

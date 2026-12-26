@@ -105,6 +105,7 @@ pub(crate) use runner::run_app;
 pub(crate) struct AppLaunch {
     pub store: LocalEventStore,
     pub local_cwd: PathBuf,
+    pub folder_chosen: bool,
     pub harness_override: Option<String>,
     pub model_override: Option<String>,
     pub resume_id: Option<Uuid>,

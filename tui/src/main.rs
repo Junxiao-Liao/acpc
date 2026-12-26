@@ -160,6 +160,7 @@ async fn local_main(
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {
             store,
             local_cwd,
+            folder_chosen: args.session.cwd.is_some(),
             harness_override: args.session.harness,
             model_override: args.session.model,
             resume_id,

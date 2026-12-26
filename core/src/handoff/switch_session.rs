@@ -41,6 +41,35 @@ pub(crate) async fn stage_switch(
     to_harness: &str,
     orchestration: Option<ActiveOrchestration>,
 ) -> anyhow::Result<(Session, Vec<Event>)> {
+    let compile_cwd = source.is_local.then_some(context.local_cwd);
+    let started = Box::pin(start_from_history(
+        context,
+        compile_cwd,
+        to_harness,
+        orchestration,
+    ))
+    .await?;
+    let compiled = Event::HandoffCompiled {
+        from_harness: source.harness_id.to_owned(),
+        to_harness: to_harness.to_owned(),
+        summarized: started.summarized,
+    };
+    let events = std::iter::once(compiled).chain(started.events).collect();
+    Ok((started.session, events))
+}
+
+pub(crate) struct StartedFromHistory {
+    pub session: Session,
+    pub events: Vec<Event>,
+    summarized: bool,
+}
+
+pub(crate) async fn start_from_history(
+    context: SwitchContext<'_>,
+    compile_cwd: Option<&Path>,
+    to_harness: &str,
+    orchestration: Option<ActiveOrchestration>,
+) -> anyhow::Result<StartedFromHistory> {
     let SwitchContext {
         store,
         logical_session_id,
@@ -48,7 +77,6 @@ pub(crate) async fn stage_switch(
         local_cwd,
     } = context;
     let target = registry.harness(to_harness)?;
-    let compile_cwd = source.is_local.then_some(local_cwd);
     let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
     let mut summarized = false;
     let mut summary = None;
@@ -81,21 +109,20 @@ pub(crate) async fn stage_switch(
             return Err(error);
         }
     };
-    let mut events = vec![
-        Event::HandoffCompiled {
-            from_harness: source.harness_id.to_owned(),
-            to_harness: to_harness.to_owned(),
-            summarized,
-        },
-        Event::HarnessBound {
-            harness_id: to_harness.to_owned(),
-            native_session_id: session.native_id.clone(),
-            cwd: Some(wire_cwd),
-            model_id,
-        },
-    ];
-    events.extend(session.take_notice_events());
-    Ok((session, events))
+    let binding = Event::HarnessBound {
+        harness_id: to_harness.to_owned(),
+        native_session_id: session.native_id.clone(),
+        cwd: Some(wire_cwd),
+        model_id,
+    };
+    let events = std::iter::once(binding)
+        .chain(session.take_notice_events())
+        .collect();
+    Ok(StartedFromHistory {
+        session,
+        events,
+        summarized,
+    })
 }
 
 pub async fn start_handoff_session(

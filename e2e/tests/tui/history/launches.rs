@@ -212,3 +212,23 @@ async fn leaving_a_screen_does_not_stop_the_start_behind_it() -> anyhow::Result<
     wait_screen(&pty, "echo(model-alpha): first request", 15).await?;
     close(pty).await
 }
+
+#[tokio::test]
+async fn a_conversation_of_a_missing_folder_continues_in_the_open_one() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = resume_scenario(&world);
+    scenario.capabilities.system_prompt = true;
+    world.seed_fake_harness("main", &scenario);
+    let missing = world.path("missing").display().to_string();
+    seed_turn_history(&world.data_dir, &missing, 1, false, false).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    resume_first(&pty, "question-0").await?;
+    wait_screen(&pty, "from the saved history", 10).await?;
+    let screen = pty.screen_text().split_whitespace().collect::<String>();
+    let folder = canonical_workspace(&world);
+    let notice = format!("Continuesin{folder}fromthesavedhistory.Itwasin{missing}before");
+    assert!(screen.contains(&notice), "{}", pty.screen_text());
+    assert_screen(&pty, "answer-0");
+    close(pty).await
+}

@@ -64,7 +64,7 @@ pub use registry::{
 };
 pub use session::{SavedLeadChoices, Session};
 pub use session_recovery::{
-    SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
+    ReopenedSession, SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
 };
 pub use tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 pub use transport::connect_process;

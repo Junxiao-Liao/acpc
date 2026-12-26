@@ -373,6 +373,13 @@ pub(super) async fn append_batch_tx(
         "unknown logical session"
     );
     let first_seq = append_events(&mut transaction, &key, events).await?;
+    if let Some(folder) = events
+        .iter()
+        .rev()
+        .find_map(|encoded| bound_folder(&encoded.event))
+    {
+        record_folder(&mut transaction, &key, folder).await?;
+    }
     if events.iter().any(|encoded| marks_activity(&encoded.event)) {
         record_activity(&mut transaction, &key).await?;
     }
@@ -398,6 +405,26 @@ fn marks_activity(event: &Event) -> bool {
         event,
         Event::HarnessBound { .. } | Event::PromptSubmitted { .. }
     )
+}
+
+fn bound_folder(event: &Event) -> Option<&str> {
+    match event {
+        Event::HarnessBound { cwd, .. } => cwd.as_deref(),
+        _ => None,
+    }
+}
+
+async fn record_folder(
+    executor: &mut dyn toasty::Executor,
+    key: &str,
+    folder: &str,
+) -> anyhow::Result<()> {
+    toasty::sql::statement("UPDATE sessions SET cwd = ?1 WHERE logical_session_id = ?2")
+        .bind(folder)
+        .bind(key)
+        .exec(executor)
+        .await?;
+    Ok(())
 }
 
 async fn record_activity(executor: &mut dyn toasty::Executor, key: &str) -> anyhow::Result<()> {
