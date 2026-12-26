@@ -49,7 +49,7 @@ async fn a_narrow_terminal_shows_the_whole_name_of_the_selected_model() -> anyho
         pty.screen_text()
     );
     pty.write(END)?;
-    wait_screen(&pty, "▸ A Reasoning Model", 5).await?;
+    wait_screen(&pty, "▸   A Reasoning Model", 5).await?;
     let selected = text_without_breaks();
     for whole in [
         "AReasoningModelWithARatherLongNameForANarrowTerminal",

@@ -318,6 +318,10 @@ fn render_key_hints<L: AsRef<str>>(
     frame.render_widget(Paragraph::new(Line::from(spans)), row);
 }
 
+pub(crate) const fn current_choice_mark(is_current: bool) -> &'static str {
+    if is_current { "● " } else { "  " }
+}
+
 pub(crate) fn full_row(
     selected: bool,
     width: usize,

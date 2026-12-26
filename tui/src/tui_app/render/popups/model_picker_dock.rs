@@ -20,8 +20,8 @@ use crate::tui_app::theme::{
     warn_style,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, full_row, render_dock_chrome,
-    render_scrollbar, scroll_to_selection, search_input_width,
+    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, current_choice_mark, full_row,
+    render_dock_chrome, render_scrollbar, scroll_to_selection, search_input_width,
 };
 
 const GUTTER_WIDTH: usize = 2;
@@ -248,12 +248,8 @@ fn render_model_list(
     }
 }
 
-fn model_name(picker: &ModelPickerState, model: &SessionModel) -> String {
-    if picker.current_model.as_deref() == Some(model.id.as_str()) {
-        format!("★ {}", model.name)
-    } else {
-        model.name.clone()
-    }
+fn is_current(picker: &ModelPickerState, model: &SessionModel) -> bool {
+    picker.current_model.as_deref().unwrap_or_default() == model.id
 }
 
 fn model_detail(model: &SessionModel) -> String {
@@ -272,18 +268,22 @@ fn selected_model_rows(
     model: &SessionModel,
     width: usize,
 ) -> Vec<Line<'static>> {
-    let name = model_name(picker, model);
+    let mark = current_choice_mark(is_current(picker, model));
+    let name = format!("{mark}{}", model.name);
     let detail = model_detail(model);
     let color = text_muted_color();
     if GUTTER_WIDTH + name.width() + COLUMN_GAP + detail.width() <= width {
         return vec![full_row(true, width, &name, &detail, color, color)];
     }
-    let room = width.saturating_sub(GUTTER_WIDTH).max(1);
-    let names = wrap_words(&name, room)
+    let indent = GUTTER_WIDTH + mark.width();
+    let room = width.saturating_sub(indent).max(1);
+    let names = wrap_words(&model.name, room)
         .into_iter()
         .enumerate()
         .map(|(index, row)| {
-            let mut line = full_row(true, width, &row.text, "", color, color);
+            let mark = current_choice_mark(index == 0 && is_current(picker, model));
+            let name = format!("{mark}{}", row.text);
+            let mut line = full_row(true, width, &name, "", color, color);
             if index > 0
                 && let Some(marker) = line.spans.first_mut()
             {
@@ -294,20 +294,21 @@ fn selected_model_rows(
     let detail_style = text_muted_style().bg(row_focus_bg());
     let details = wrap_words(&detail, room)
         .into_iter()
-        .map(|row| Line::styled(format!("  {:room$}", row.text), detail_style));
+        .map(|row| Line::styled(format!("{:indent$}{:room$}", "", row.text), detail_style));
     names
         .chain(details.filter(|_| !detail.is_empty()))
         .collect()
 }
 
 fn model_row(picker: &ModelPickerState, model: &SessionModel, width: usize) -> Line<'static> {
-    let color = if picker.current_model.as_deref() == Some(model.id.as_str()) {
+    let current = is_current(picker, model);
+    let color = if current {
         ok_color()
     } else {
         text_muted_color()
     };
     let name = truncate_width(
-        &model_name(picker, model),
+        &format!("{}{}", current_choice_mark(current), model.name),
         width.saturating_sub(GUTTER_WIDTH),
     );
     let room = width.saturating_sub(GUTTER_WIDTH + name.width() + COLUMN_GAP);

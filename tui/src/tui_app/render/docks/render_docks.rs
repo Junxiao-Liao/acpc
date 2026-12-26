@@ -9,8 +9,8 @@ use crate::strings::overlays;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ok_color, text_color, text_muted_color};
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, full_row, render_dock_chrome, render_scrollbar,
-    scroll_to_selection,
+    HitMap, HitTarget, ScrollZone, current_choice_mark, full_row, render_dock_chrome,
+    render_scrollbar, scroll_to_selection,
 };
 
 #[derive(Clone, Copy)]
@@ -46,11 +46,7 @@ pub(crate) fn render_mode_picker_dock(
     for (offset, choice) in modes.iter().skip(start).take(view_h).enumerate() {
         let abs = start + offset;
         let active = choice.value.eq_ignore_ascii_case(&current);
-        let left = if active {
-            format!("★ {}", choice.name)
-        } else {
-            choice.name.clone()
-        };
+        let left = format!("{}{}", current_choice_mark(active), choice.name);
         lines.push(full_row(
             abs == selected,
             content_w,

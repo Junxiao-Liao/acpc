@@ -11,7 +11,7 @@ use crate::tui_app::theme::{
     warn_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
-use crate::tui_app::ui_chrome::{HitTarget, button_span, styled_field_row};
+use crate::tui_app::ui_chrome::{HitTarget, button_span, current_choice_mark, styled_field_row};
 
 pub(super) const LABEL_WIDTH: usize = 22;
 const GUTTER_WIDTH: usize = 2;
@@ -234,7 +234,8 @@ impl<'a> TiersRows<'a> {
         } else {
             Style::default().fg(text_color()).bg(surface_bg())
         };
-        let markers = iter::once(if assigned { "● " } else { "  " }).chain(iter::repeat("  "));
+        let markers = iter::once(current_choice_mark(assigned))
+            .chain(iter::repeat(current_choice_mark(false)));
         let parts = wrap_name(name, self.width.saturating_sub(LABEL_COLUMN + 3));
         for (marker, part) in markers.zip(parts) {
             self.push_target(
