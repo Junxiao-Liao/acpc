@@ -13,7 +13,7 @@ pub use std::collections::BTreeSet;
 pub use std::path::PathBuf;
 pub use std::time::Duration;
 pub use tempfile::TempDir;
-pub use tokio::io::AsyncWriteExt;
+pub use tokio::io::{AsyncReadExt, AsyncWriteExt};
 pub use tokio::task::JoinHandle;
 pub use tokio::time::{Instant, timeout};
 pub use uuid::Uuid;

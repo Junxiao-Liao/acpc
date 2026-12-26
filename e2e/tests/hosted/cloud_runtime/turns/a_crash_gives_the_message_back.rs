@@ -18,16 +18,10 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     let chat = create_chat(&host, &token, json!({"title":"crash chat"})).await?;
     let chat = id_text(&chat)?;
     let request_id = Uuid::new_v4();
-    let pending = send_raw_prompt(&host, &chat, &token, "slow answer", 0, request_id).await?;
-    wait_attempt_visible(
-        &host,
-        &chat,
-        &token,
-        request_id,
-        &["starting", "generating"],
-    )
-    .await?;
-    drop(pending);
+    let mut sent = send_raw_prompt(&host, &chat, &token, "slow answer", 0, request_id).await?;
+    let mut answer = String::new();
+    timeout(TURN_TIMEOUT, sent.read_to_string(&mut answer)).await??;
+    ensure!(answer.starts_with("HTTP/1.1 202"), "{answer}");
     host.stop().await?;
     let host = fixture.start(&runtime).await?;
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
