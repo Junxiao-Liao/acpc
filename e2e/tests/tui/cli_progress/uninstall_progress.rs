@@ -45,7 +45,7 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
         outcome.status.success(),
         "TTY purge uninstall failed; output:\n{raw}"
     );
-    for marker in ["█", "░", "items", "acpc has been uninstalled"] {
+    for marker in ["█", "░", "items", "Deleted "] {
         assert!(
             raw.contains(marker),
             "TTY uninstall output missing {marker:?}:\n{raw}"
@@ -83,57 +83,71 @@ async fn uninstall_tty_purge_renders_live_item_progress() -> anyhow::Result<()> 
     Ok(())
 }
 
-#[tokio::test]
-async fn uninstall_piped_no_color_uses_plain_step_lines() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
-    let install_dir = world.path("piped-uninstall-bin");
-    let copied = copied_uninstall_binary(&install_dir)?;
-    let data_dir = world.path("piped-uninstall-data");
-    std::fs::create_dir_all(&data_dir)?;
-    std::fs::write(data_dir.join("acpc.db"), "retained")?;
-    let mut command = tokio::process::Command::new(&copied);
+async fn uninstall_in_a_pipe(
+    binary: &Path,
+    data_dir: &Path,
+    home: &Path,
+    flags: &[&str],
+) -> anyhow::Result<acpc_e2e::acpc_world::Completed> {
+    std::fs::create_dir_all(data_dir)?;
+    std::fs::write(data_dir.join("acpc.db"), "sessions")?;
+    let mut command = tokio::process::Command::new(binary);
     command
         .arg("--data-dir")
-        .arg(&data_dir)
+        .arg(data_dir)
         .arg("uninstall")
-        .arg("--yes")
+        .args(flags)
         .env("NO_COLOR", "1")
+        .env("HOME", home)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     let removed = run_capture(&mut command, 15).await;
-    assert!(
-        removed.success(),
-        "piped uninstall failed: {}\nstdout: {}",
-        removed.stderr,
-        removed.stdout
+    assert!(removed.success(), "piped uninstall failed: {removed:?}");
+    assert!(!binary.exists(), "piped uninstall left the binary behind");
+    Ok(removed)
+}
+
+#[tokio::test]
+async fn uninstall_in_a_pipe_names_each_step_and_each_result_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let install_dir = world.path("piped-uninstall-bin");
+    let data_dir = world.path("piped-uninstall-data");
+    let home = world.path("piped-uninstall-home");
+    std::fs::create_dir_all(&home)?;
+
+    let copied = copied_uninstall_binary(&install_dir)?;
+    let program = copied.canonicalize()?;
+    let removed = uninstall_in_a_pipe(&copied, &data_dir, &home, &["--yes"]).await?;
+    assert_eq!(removed.stderr, "[1/1] Delete the program\n");
+    assert_eq!(
+        removed.stdout,
+        format!(
+            "Deleted {}\nKept {} (sessions and settings)\n",
+            program.display(),
+            data_dir.display()
+        )
     );
-    let steps = regex::Regex::new(r"(?m)^\[[0-9]+/[0-9]+\]")
-        .expect("regex")
-        .find_iter(&removed.stderr)
-        .map(|found| found.as_str().to_owned())
-        .collect::<std::collections::BTreeSet<_>>();
-    assert!(
-        steps.len() >= 2,
-        "piped uninstall did not emit multiple plain step lines; stderr:\n{}\nstdout:\n{}",
-        removed.stderr,
-        removed.stdout
-    );
-    assert!(
-        !has_redraw_carriage_return(&removed.stderr) && !removed.stderr.contains("\x1b["),
-        "piped uninstall emitted redraw or ANSI spam:\n{}",
-        removed.stderr
-    );
-    assert!(
-        !removed.stdout.contains('█') && !removed.stdout.contains('░'),
-        "uninstall progress leaked into stdout:\n{}",
-        removed.stdout
-    );
-    assert!(!copied.exists(), "piped uninstall left the binary behind");
     assert!(
         data_dir.join("acpc.db").exists(),
         "non-purge uninstall removed retained data"
     );
+
+    let copied = copied_uninstall_binary(&install_dir)?;
+    let removed = uninstall_in_a_pipe(&copied, &data_dir, &home, &["--yes", "--purge"]).await?;
+    assert_eq!(
+        removed.stderr,
+        "[1/3] Delete the program\n[2/3] Delete the data\n[3/3] Clean up PATH\n"
+    );
+    assert_eq!(
+        removed.stdout,
+        format!(
+            "Deleted {}\nDeleted {}\n",
+            program.display(),
+            data_dir.display()
+        )
+    );
+    assert!(!data_dir.exists(), "purge left the data behind");
     Ok(())
 }

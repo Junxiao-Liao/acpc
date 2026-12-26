@@ -126,19 +126,11 @@ impl CliStatusBar {
         self.draw(&line, now);
     }
 
-    pub(crate) fn finish_ok(mut self, done_label: &str) {
+    pub(crate) fn finish(mut self) {
         if self.interactive {
-            let line = self.done_line(done_label);
+            let line = self.done_line();
             self.write_final_line(&line);
         }
-        self.active_line = false;
-    }
-
-    pub(crate) fn finish_err(mut self) {
-        if self.interactive && self.active_line {
-            self.clear_line();
-        }
-        self.active_line = false;
     }
 
     fn note_rate_sample(&mut self, now: Instant, downloaded: u64) {
@@ -303,8 +295,8 @@ impl CliStatusBar {
         (plain.width() <= width).then_some(plain)
     }
 
-    fn done_line(&self, done_label: &str) -> String {
-        let preferred = format!("{} ✓ {done_label}", self.stage_prefix());
+    fn done_line(&self) -> String {
+        let preferred = format!("{} ✓ {}", self.stage_prefix(), self.label);
         let compact = format!("{} ✓", self.stage_prefix());
         first_fitting_line(&[preferred, compact])
     }
@@ -332,7 +324,6 @@ impl CliStatusBar {
     fn clear_line(&mut self) {
         let mut stderr = io::stderr().lock();
         let _ = queue!(stderr, MoveToColumn(0), Clear(ClearType::CurrentLine));
-        let _ = writeln!(stderr);
         let _ = stderr.flush();
         self.mark_inactive();
     }
