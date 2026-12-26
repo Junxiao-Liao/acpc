@@ -29,7 +29,6 @@ async fn history_limits_are_shown_changed_and_switched_off_from_the_command_line
     assert_eq!(
         changed.lines().collect::<Vec<_>>(),
         [
-            "Updated history limits.",
             "Sessions kept: 1000",
             "Days kept: 90",
             "History size in MiB: 2048"
@@ -50,7 +49,6 @@ async fn history_limits_are_shown_changed_and_switched_off_from_the_command_line
     assert_eq!(
         unlimited.lines().collect::<Vec<_>>(),
         [
-            "Updated history limits.",
             "Sessions kept: no limit",
             "Days kept: no limit",
             "History size in MiB: no limit"

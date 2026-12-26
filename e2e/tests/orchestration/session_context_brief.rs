@@ -119,7 +119,7 @@ async fn run_brief(disable_setting: bool) -> anyhow::Result<(AcpcWorld, Vec<Valu
     let mut terminal = CliSession::spawn_command(command)?;
     terminal.wait_stderr("Session: ", 1, 10).await?;
     terminal.send_line(OBJECTIVE).await?;
-    terminal.wait_stderr("Input requested:", 1, 10).await?;
+    terminal.wait_stderr("Question:", 1, 10).await?;
     terminal
         .send_line("/answer {\"approach\":\"use sqlite\"}")
         .await?;

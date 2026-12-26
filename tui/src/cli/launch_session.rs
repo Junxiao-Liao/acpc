@@ -55,7 +55,7 @@ async fn resume(
     logical_session_id: Uuid,
 ) -> anyhow::Result<LaunchedSession> {
     if !input.store.exists(logical_session_id).await? {
-        anyhow::bail!(t!(cli::UNKNOWN_LOGICAL_SESSION).to_string());
+        anyhow::bail!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = logical_session_id).to_string());
     }
     let session_lease = claim_session(input.store, logical_session_id).await?;
     let binding = input.store.latest_binding(logical_session_id).await?;
@@ -152,7 +152,7 @@ impl<'a> NewSessionTarget<'a> {
     async fn claim(input: &LaunchInput<'a>, logical_session_id: Uuid) -> anyhow::Result<Self> {
         let harness_id = input
             .harness_id
-            .ok_or_else(|| anyhow::anyhow!(t!(cli::NO_HARNESS_CONFIGURED_SETUP).to_string()))?;
+            .ok_or_else(|| anyhow::anyhow!(t!(cli::NO_HARNESSES_CONFIGURED).to_string()))?;
         let harness = input.registry.harness(harness_id)?;
         let local_cwd = canonical_cwd(input.cwd)?;
         let wire_cwd = harness.wire_cwd(&local_cwd)?.to_owned();

@@ -7,6 +7,7 @@
 
 pub mod approval_content;
 pub mod approvals_and_posture;
+pub mod command_line_texts;
 pub mod db_concurrency;
 pub mod db_migrations;
 pub mod deep_research_oneshot;

@@ -105,16 +105,16 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | Command | Purpose |
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
-| `acpc -c` / `acpc -r [uuid]` | Continue the latest workspace session, or pick / resume a logical session by UUID |
+| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by its ID or from a list |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
-| `acpc --list-native` | List native harness sessions as JSONL |
-| `acpc --replay <uuid> [--after-seq <n>]` | Print canonical stored session events as JSONL |
+| `acpc --list-native` | Print the sessions the harness keeps itself, one JSON object per line |
+| `acpc --replay <session> [--after-seq <n>]` | Print the stored events of a session, one JSON object per line |
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
-| `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
-| `acpc fusion <show\|set>` | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
+| `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Add, test and remove harnesses, from the ACP Registry or your own |
+| `acpc tiers <show\|set>` (`fusion`) | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
-| `acpc sessions` | List recent local sessions, the last used first |
+| `acpc sessions` | List the sessions, the last used first: ID, folder, last use, harness and title, separated by tabs in a pipe |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
@@ -122,12 +122,12 @@ Install, update, and uninstall operations render concise stage and byte-progress
 
 ## Tiers
 
-With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup, and an open session follows it from its next message on; the options `--worker` and `--worker-candidate` choose the workers of a single session.
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc tiers set` change the same saved setup, and an open session follows it from its next message on; the options `--worker` and `--worker-candidate` choose the workers of a single session.
 
 A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one.
 
 ```sh
-acpc fusion set --mode 2-tier --lead lh --allow-automated-workers true \
+acpc tiers set --mode 2-tier --lead lh --allow-automated-workers true \
   --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
   --worker-candidate harness=devin,intelligence=6 \
   --limit harness=codex,max=2
@@ -166,21 +166,21 @@ When nothing could be checked, the marks carry no sign and one line at the top s
 
 The report stays in the session: `acpc -c` shows it again, and `/copy` and `/export` contain it. The agent of the session receives it together with your next prompt, so you can ask about it.
 
-## Non-interactive permission posture
+## Runs without a screen
 
-One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a human to approve decisions, so every permission request is decided centrally against an explicit posture. Saved interactive approval modes and "always" grants never apply to these runs. Harnesses are driven in their manual callback mode so the broker sees every request; enforcement is cooperative (a granted shell command can itself perform further actions, so grant commands narrowly).
+In a run with a prompt (`acpc "<prompt>"` or `-p`) nobody can answer a request, so these flags decide every one of them, and the run says at its start what is allowed. Saved interactive approval modes and "always" grants never apply to these runs. Harnesses are driven in their manual callback mode so the broker sees every request; enforcement is cooperative (a granted shell command can itself perform further actions, so grant commands narrowly).
 
 | Flag | Effect |
 |---|---|
-| *(none)* | Read-only: every write, command, and tool request is denied with a structured reason the agent can adapt to |
+| *(none)* | Only reading: every write, command and tool request is denied with a reason the agent can adapt to |
 | `--allow-write` | Auto-approve edit/write tools whose target paths stay inside the workspace |
 | `--allow-web` | Auto-approve web searches and reading `http` and `https` pages. Requests that name a local or private address stay denied, also by a name such as `nas.local`, `wiki.corp` or `vault.internal`; a public name that leads to such an address, or redirects there, is not recognised |
 | `--allow-exec <exe[:sub1,sub2]>` | Auto-approve matching shell commands (repeatable). Commands containing shell operators (`&&`, `;`, `\|`, `>`, `<`, `$(...)`, backticks) never match, and neither do commands routed through a shell wrapper such as `sh -c` |
 | `--dangerously-allow-all` | Approve every request without scoping; prints a warning and cannot be saved in configuration |
 
-Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
+Denials are printed to stderr as they happen. After 20 denials the run stops with a non-zero exit code, so an agent cannot burn tokens on what it is not allowed to do. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected by the posture: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one that can do work, shows the harness's own name for it and says once in the conversation that the harness may act without asking; a worker in this position says it too, and `-p/--prompt` runs, which always ask for Manual, print it as a warning. Modes that change what the agent does, such as Plan or Ask, are never chosen in place of an approval mode; you can still pick them by name. A mode picked while a turn runs is shown as `mode:Manual → Plan` until the turn ends. When the harness changes its mode by itself, the TUI and the desktop app show the new mode, and `acpc` approves no more than both that mode and your last choice allow. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+In interactive sessions you answer: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one that can do work, shows the harness's own name for it and says once in the conversation that the harness may act without asking; a worker in this position says it too, and `-p/--prompt` runs, which always ask for Manual, print it as a warning. Modes that change what the agent does, such as Plan or Ask, are never chosen in place of an approval mode; you can still pick them by name. A mode picked while a turn runs is shown as `mode:Manual → Plan` until the turn ends. When the harness changes its mode by itself, the TUI and the desktop app show the new mode, and `acpc` approves no more than both that mode and your last choice allow. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
 
 An approval shows what will run or change: the command, the changed lines, the arguments of the tool or the paths. `←`/`→` choose an answer, `Enter` gives it, and `↑`/`↓` scroll a long request. Letters always go to your message and never answer; while a message is being written, `Esc` returns to the approval and keeps the message. Your answers stay in the conversation as one line each.
 

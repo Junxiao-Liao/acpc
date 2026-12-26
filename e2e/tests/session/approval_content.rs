@@ -286,11 +286,11 @@ async fn a_card_carries_what_the_tool_call_will_do() {
     let last_title = cards[cards.len() - 1]["title"].as_str().expect("title");
     assert_eq!(last_title, "Fetch…", "a long title is not a heading");
     for denied in [
-        "Denied (headless scope): 'Run it · bash -lc 'echo one …",
-        "'Edit numbers.txt · +2 -2 · replace_all: true'",
-        "'Clean up · delete a.txt · delete b.txt'",
-        "'Tidy up a.txt · target: a.txt · delete a.txt'",
-        "'tracker · create_issue'",
+        "Denied: Run it · bash -lc 'echo one …",
+        "Denied: Edit numbers.txt · +2 -2 · replace_all: true\n",
+        "Denied: Clean up · delete a.txt · delete b.txt\n",
+        "Denied: Tidy up a.txt · target: a.txt · delete a.txt\n",
+        "Denied: tracker · create_issue\n",
     ] {
         assert!(
             stderr.contains(denied),

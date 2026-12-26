@@ -243,7 +243,7 @@ async fn worker_denials_trip_the_root_circuit_breaker() -> anyhow::Result<()> {
     assert_eq!(
         completed
             .stderr
-            .matches("20 permission denials hit the circuit breaker")
+            .matches("Stopped after 20 denied requests")
             .count(),
         1,
         "{completed:?}"

@@ -53,17 +53,18 @@ async fn assert_sync_resolves_launchers(world: &AcpcWorld, merged_path: &str, re
     let synced = run_capture(&mut sync_command, 15).await;
     assert!(synced.success(), "harness sync failed: {}", synced.stderr);
     assert!(
-        synced.stdout.contains("Synced 3 agent(s)"),
+        synced.stderr.contains("3 agents in the registry"),
         "unexpected sync output: {}",
-        synced.stdout
+        synced.stderr
     );
     assert!(
-        synced.stdout.contains("local-agent\t[PATH]"),
+        synced.stdout.contains("local-agent\tinstalled\t"),
         "missing PATH resolution: {}",
         synced.stdout
     );
     assert!(
-        synced.stdout.contains("npx-agent\t[npx:"),
+        synced.stdout.contains("npx-agent\truns with npx\t")
+            || synced.stdout.contains("npx-agent\tneeds npx\t"),
         "missing npx resolution: {}",
         synced.stdout
     );
@@ -128,7 +129,7 @@ async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
         catalog.stderr
     );
     assert!(
-        catalog.stdout.contains("local-agent\t[PATH]"),
+        catalog.stdout.contains("local-agent\tinstalled\t"),
         "offline cache missing entry: {}",
         catalog.stdout
     );

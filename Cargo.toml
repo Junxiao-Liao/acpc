@@ -10,7 +10,7 @@ edition = "2024"
 acpc-core = { path = "core" }
 acpc-protocol = { path = "protocol" }
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }
 futures-util = { version = "0.3", features = ["sink"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

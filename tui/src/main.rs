@@ -8,6 +8,7 @@ mod notice_text;
 mod plain;
 mod research_text;
 mod strings;
+mod time_ago;
 mod tui_app;
 mod update;
 mod worker_status;
@@ -70,13 +71,14 @@ async fn run() -> anyhow::Result<()> {
     }
     let args = Arguments::parse();
     let bridge_token = args
+        .hosted
         .bridge_token
         .clone()
         .or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
     if let Some(token) = bridge_token.as_deref() {
         acpc_core::diagnostics::register_secret(token);
     }
-    if let Some(remote_origin) = &args.remote_host {
+    if let Some(remote_origin) = &args.hosted.remote_host {
         return remote_host::run_remote_cloud(remote_origin, bridge_token).await;
     }
     if let Some(arguments::CliCommand::Update {
@@ -88,17 +90,18 @@ async fn run() -> anyhow::Result<()> {
         return self_update::run(version.as_deref(), *check, *force).await;
     }
     if let Some(arguments::CliCommand::Uninstall { purge, yes }) = &args.command {
-        let data_dir = resolve_data_dir(args.data_dir)?;
+        let data_dir = resolve_data_dir(args.data.data_dir)?;
         return self_uninstall::run(&data_dir, *purge, *yes);
     }
-    let data_dir = resolve_data_dir(args.data_dir.clone())?;
+    let data_dir = resolve_data_dir(args.data.data_dir.clone())?;
     acpc_core::diagnostics::initialize_from_environment(
         data_dir.clone(),
-        args.log_file.clone(),
-        args.trace_acp,
+        args.data.log_file.clone(),
+        args.data.trace_acp,
     );
     let store = LocalEventStore::open(&data_dir).await?;
-    let maintenance = args.command.is_none() && args.replay.is_none() && !args.list_native;
+    let maintenance =
+        args.command.is_none() && args.data.replay.is_none() && !args.data.list_native;
     let retention = maintenance.then(|| {
         remove_leftover_directories_in_background();
         store.spawn_retention_maintenance()
@@ -118,46 +121,51 @@ async fn local_main(
     store: LocalEventStore,
 ) -> anyhow::Result<()> {
     if let Some(command) = args.command {
-        return Box::pin(cli_commands::run(&store, command, args.cwd.as_deref())).await;
+        return Box::pin(cli_commands::run(
+            &store,
+            command,
+            args.session.cwd.as_deref(),
+        ))
+        .await;
     }
-    if let Some(logical_session_id) = args.replay {
-        return replay::run(&store, logical_session_id, args.after_seq.unwrap_or(0)).await;
+    if let Some(logical_session_id) = args.data.replay {
+        return replay::run(&store, logical_session_id, args.data.after_seq.unwrap_or(0)).await;
     }
 
     let prompt = args.prompt.or(args.positional_prompt);
-    let local_cwd = canonical_cwd(args.cwd.as_deref())?;
+    let local_cwd = canonical_cwd(args.session.cwd.as_deref())?;
     let headless_posture = build_headless_posture(
-        args.allow_write,
-        args.allow_web,
-        &args.allow_exec,
-        args.dangerously_allow_all,
+        args.permissions.allow_write,
+        args.permissions.allow_web,
+        &args.permissions.allow_exec,
+        args.permissions.dangerously_allow_all,
         &local_cwd,
     )?;
 
-    if args.list_native {
-        return list_native_sessions(&store, args.harness.as_deref(), &local_cwd).await;
+    if args.data.list_native {
+        return list_native_sessions(&store, args.session.harness.as_deref(), &local_cwd).await;
     }
 
     let (resume_id, open_resume_picker) = parse_resume_arg(
         &store,
         &local_cwd,
-        args.continue_latest,
-        args.resume.as_deref(),
+        args.session.continue_latest,
+        args.session.resume.as_deref(),
     )
     .await?;
 
     let cli_orchestration = session_orchestration(&store, args.tiers).await?;
 
-    if prompt.is_none() && tui_app::should_use_fullscreen(args.plain) {
+    if prompt.is_none() && tui_app::should_use_fullscreen(args.session.plain) {
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {
             store,
             local_cwd,
-            harness_override: args.harness,
-            model_override: args.model,
+            harness_override: args.session.harness,
+            model_override: args.session.model,
             resume_id,
             open_resume_picker,
             orchestration_override: cli_orchestration,
-            bridge_host: args.bridge_host,
+            bridge_host: args.hosted.bridge_host,
             bridge_token,
         }))
         .await;
@@ -166,13 +174,13 @@ async fn local_main(
     Box::pin(plain::launch::run(
         &store,
         PlainLaunch {
-            cwd: args.cwd,
-            harness: args.harness,
-            model: args.model,
+            cwd: args.session.cwd,
+            harness: args.session.harness,
+            model: args.session.model,
             resume_id,
             prompt,
             orchestration_override: cli_orchestration,
-            bridge_host: args.bridge_host,
+            bridge_host: args.hosted.bridge_host,
             bridge_token,
             headless_posture,
         },
@@ -189,7 +197,7 @@ async fn list_native_sessions(
     let settings = store.load_settings().await?;
     let harness_id = harness_override
         .or_else(|| settings.effective_lead(&registry))
-        .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESS_CONFIGURED).to_string()))?;
+        .ok_or_else(|| anyhow!(t!(cli_strings::NO_HARNESSES_CONFIGURED).to_string()))?;
     let harness = registry.harness(harness_id)?;
     let wire_cwd = harness.wire_cwd(local_cwd)?.to_owned();
     let mut connection = NativeConnection::launch(harness, local_cwd, false).await?;
@@ -241,7 +249,9 @@ async fn parse_resume_arg(
     match resume {
         None => Ok((None, false)),
         Some("pick") => Ok((None, true)),
-        Some(value) => Ok((Some(Uuid::parse_str(value)?), false)),
+        Some(value) => Uuid::parse_str(value)
+            .map(|id| (Some(id), false))
+            .map_err(|_| anyhow!(t!(cli_strings::UNKNOWN_LOGICAL_SESSION, id = value).to_string())),
     }
 }
 

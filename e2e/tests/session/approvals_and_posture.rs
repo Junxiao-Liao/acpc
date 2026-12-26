@@ -307,7 +307,9 @@ async fn run_allow_exec_case(version: FakeVersion) {
     );
     assert_eq!(completed.stdout, "exec posture finished");
     assert!(
-        completed.stderr.contains("exec grants: git:status"),
+        completed
+            .stderr
+            .contains("Allowed: reading, running git:status\n"),
         "posture summary missing exec grant: {}",
         completed.stderr
     );
@@ -359,9 +361,7 @@ async fn read_only_posture_denies_unlisted_command() {
     );
     assert_eq!(completed.stdout, "read-only finished");
     assert!(
-        completed
-            .stderr
-            .contains("Non-interactive permission posture: read-only"),
+        completed.stderr.contains("Allowed: reading\n"),
         "read-only posture summary missing: {}",
         completed.stderr
     );
@@ -484,7 +484,7 @@ async fn allow_write_scopes_writes_to_workspace() {
     assert!(
         completed
             .stderr
-            .contains("workspace writes (--allow-write)"),
+            .contains("Allowed: reading, writing in this folder\n"),
         "posture summary missing write grant: {}",
         completed.stderr
     );
@@ -552,7 +552,7 @@ async fn dangerously_allow_all_approves_with_warning() {
     assert!(
         completed
             .stderr
-            .contains("Warning: --dangerously-allow-all approves every permission request"),
+            .contains("Warning: everything is allowed without asking (--dangerously-allow-all)"),
         "allow-all warning missing: {}",
         completed.stderr
     );
@@ -583,7 +583,7 @@ async fn invalid_allow_exec_rule_is_rejected_before_launch() {
         "invalid allow-exec rule unexpectedly succeeded"
     );
     assert!(
-        completed.stderr.contains("invalid --allow-exec rule"),
+        completed.stderr.contains("is not a program for --allow-exec"),
         "invalid rule diagnostic mismatch: {}",
         completed.stderr
     );

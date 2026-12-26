@@ -27,7 +27,7 @@ use crate::bridge::controller::handle_bridge_command;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::session_output;
-use crate::strings::cli;
+use crate::strings::{cli, forms};
 use crate::terminal_bridge_commands::recv_bridge;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
@@ -146,7 +146,7 @@ async fn handle_input_line(
     }
     if line == "/answer" || line.starts_with("/answer ") {
         let Some(BrokerCard::Form(view)) = current else {
-            write_stderr_line(t!(cli::PLAIN_NO_ACTIVE_FORM_ANSWER));
+            write_stderr_line(t!(cli::PLAIN_NO_OPEN_QUESTION));
             return Ok(());
         };
         let Ok(content) = parse_answer(line) else {
@@ -167,14 +167,14 @@ async fn handle_input_line(
             | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
             | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
             acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                write_stderr_line(t!(cli::PLAIN_ANSWER_MISMATCH));
+                write_stderr_line(t!(forms::INVALID_ANSWER));
             }
         }
         return Ok(());
     }
     if line == "/decline" {
         let Some(BrokerCard::Form(view)) = current else {
-            write_stderr_line(t!(cli::PLAIN_NO_ACTIVE_FORM_DECLINE));
+            write_stderr_line(t!(cli::PLAIN_NO_OPEN_QUESTION));
             return Ok(());
         };
         broker

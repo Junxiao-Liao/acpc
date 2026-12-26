@@ -263,7 +263,7 @@ async fn run_native_list(version: FakeVersion) {
     assert!(world.harness_closed(), "native list harness did not close");
     let sessions = world.run(&["sessions"], 15).await;
     assert!(
-        sessions.stdout.contains("No local sessions yet."),
+        sessions.stdout.contains("No sessions yet"),
         "native list created a local session: {}",
         sessions.stdout
     );
@@ -310,7 +310,7 @@ async fn native_list_unsupported() {
     );
     let sessions = world.run(&["sessions"], 15).await;
     assert!(
-        sessions.stdout.contains("No local sessions yet."),
+        sessions.stdout.contains("No sessions yet"),
         "unsupported native list opened the local event store: {}",
         sessions.stdout
     );

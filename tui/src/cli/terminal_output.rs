@@ -3,11 +3,42 @@ use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use acpc_protocol::hidden_characters::remove_hidden_characters;
+use unicode_width::UnicodeWidthStr;
 
 static ANSWER_ENDS_MID_LINE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn write_stdout_line(line: impl Display) -> io::Result<()> {
     writeln!(io::stdout().lock(), "{line}")
+}
+
+pub(crate) fn write_stdout_table<const COLUMNS: usize>(
+    rows: &[[String; COLUMNS]],
+) -> io::Result<()> {
+    let rows = rows
+        .iter()
+        .map(|row| row.each_ref().map(|cell| remove_hidden_characters(cell)))
+        .collect::<Vec<_>>();
+    let aligned = io::stdout().is_terminal();
+    let widths: [usize; COLUMNS] = std::array::from_fn(|column| {
+        rows.iter()
+            .map(|row| row[column].width())
+            .max()
+            .unwrap_or(0)
+    });
+    rows.iter().try_for_each(|row| {
+        let line = row
+            .iter()
+            .zip(widths)
+            .map(|(cell, width)| {
+                if aligned {
+                    format!("{cell}{}", " ".repeat(width - cell.width() + 2))
+                } else {
+                    format!("{cell}\t")
+                }
+            })
+            .collect::<String>();
+        write_stdout_line(line.trim_end())
+    })
 }
 
 pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {

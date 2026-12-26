@@ -227,13 +227,8 @@ async fn text_after_a_form_is_a_message_of_its_own() -> anyhow::Result<()> {
         expect_action: Some("cancel".into()),
         ..ElicitStep::default()
     });
-    assert_text_after_question_stands_alone(
-        form,
-        "Which engine?",
-        &[ESC, ENTER],
-        "· Cancelled · ",
-    )
-    .await
+    assert_text_after_question_stands_alone(form, "Which engine?", &[ESC, ENTER], "· Cancelled · ")
+        .await
 }
 
 #[tokio::test]

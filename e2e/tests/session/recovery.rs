@@ -133,7 +133,7 @@ async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
     let code = run.wait_exit(15).await.expect("exit");
     assert_eq!(code, Some(0), "recovery run failed: {}", run.stderr_text());
     assert!(
-        !run.stderr_text().contains("Session ended:"),
+        !run.stderr_text().contains("The session stopped:"),
         "idle death terminated the logical session: {}",
         run.stderr_text()
     );

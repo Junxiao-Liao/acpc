@@ -46,7 +46,7 @@ async fn bare_command_autodetect() -> anyhow::Result<()> {
         listed.stdout.contains("mock-subcmd\tmock-subcmd acp")
             || listed
                 .stdout
-                .contains("mock-subcmd (default)\tmock-subcmd acp"),
+                .contains("mock-subcmd\tmock-subcmd acp\t\tlead\n"),
         "missing auto-detected harness args: {}",
         listed.stdout
     );

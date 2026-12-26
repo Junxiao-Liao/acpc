@@ -277,12 +277,13 @@ fn first_line(text: &str) -> &str {
 }
 
 pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) {
-    write_stderr_line(t!(
-        cli::POSTURE_SUMMARY_LINE,
-        summary = posture_summary(posture)
-    ));
     if posture.allow_all {
-        write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
+        write_stderr_line(t!(cli::POSTURE_EVERYTHING));
+    } else {
+        write_stderr_line(t!(
+            cli::POSTURE_SUMMARY_LINE,
+            summary = posture_summary(posture)
+        ));
     }
 }
 
@@ -295,9 +296,6 @@ pub(crate) async fn enter_manual_mode(session: &mut Session) -> anyhow::Result<(
 }
 
 fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
-    if posture.allow_all {
-        return t!(cli::POSTURE_UNRESTRICTED).into_owned();
-    }
     let mut parts = vec![t!(cli::POSTURE_READ_ONLY).into_owned()];
     if posture.allow_write {
         parts.push(t!(cli::POSTURE_WORKSPACE_WRITES).into_owned());
@@ -317,7 +315,7 @@ fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
             .join(" ");
         parts.push(t!(cli::POSTURE_EXEC_GRANTS, rules = rules).into_owned());
     }
-    parts.join(" + ")
+    parts.join(", ")
 }
 
 pub(crate) fn spawn_posture_supervisor(

@@ -3,14 +3,14 @@ use rust_i18n::t;
 use serde_json::{Map, Value};
 
 use crate::cli::terminal_output::write_stderr_line;
-use crate::strings::cli;
+use crate::strings::{cli, forms};
 
 pub(crate) fn render_form(view: &FormView) {
     write_stderr_line(t!(
         cli::PLAIN_FORM_INPUT_REQUESTED,
         message = view.card.message
     ));
-    write_stderr_line(t!(cli::PLAIN_FORM_CREDENTIAL_WARNING));
+    write_stderr_line(t!(forms::NO_SECRETS));
     for field in &view.fields {
         let mut details = vec![field.kind.to_owned()];
         if field.required {

@@ -4,11 +4,9 @@ use acpc_core::{ConcurrencyLimit, TierCandidate};
 use anyhow::{Context, bail};
 use rust_i18n::t;
 
-use super::fusion_cmd::non_empty;
+use super::tiers_cmd::non_empty;
 use crate::strings::cli;
 
-pub(super) const CANDIDATE_VALUE: &str = "harness=ID[,model=ID][,effort=LEVEL][,intelligence=1-10]";
-pub(super) const LIMIT_VALUE: &str = "harness=ID[,model=ID],max=COUNT|none";
 const CANDIDATE_FIELDS: &[&str] = &["harness", "model", "effort", "intelligence"];
 const LIMIT_FIELDS: &[&str] = &["harness", "model", "max"];
 
