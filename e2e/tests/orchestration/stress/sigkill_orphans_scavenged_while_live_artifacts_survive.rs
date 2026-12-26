@@ -42,7 +42,6 @@ pub async fn run_scavenger(world: &AcpcWorld, tmp_dir: &Path) -> acpc_e2e::acpc_
     command
         .current_dir(&world.workspace)
         .env("TMPDIR", tmp_dir)
-        .env("ACPC_SCAVENGE_GRACE_MS", "0")
         .args([
             "--harness",
             "lead",

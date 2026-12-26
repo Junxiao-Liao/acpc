@@ -59,7 +59,6 @@ async fn a_session_without_workers_removes_directories_of_crashed_ones() -> anyh
     command
         .current_dir(&world.workspace)
         .env("TMPDIR", &directories.root)
-        .env("ACPC_SCAVENGE_GRACE_MS", "0")
         .args(["--harness", "solo", "--prompt", "hello"]);
     let run = run_capture(&mut command, 15).await;
     assert!(run.success(), "{run:?}");
@@ -71,10 +70,7 @@ async fn a_session_without_workers_removes_directories_of_crashed_ones() -> anyh
 async fn a_starting_host_removes_directories_of_crashed_sessions() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let directories = TemporaryDirectories::seed(&world).await?;
-    let environment = [
-        ("TMPDIR", directories.root.display().to_string()),
-        ("ACPC_SCAVENGE_GRACE_MS", "0".to_owned()),
-    ];
+    let environment = [("TMPDIR", directories.root.display().to_string())];
     let _host = launch_host_with_env(&world, false, &environment).await?;
     directories.wait_until_swept().await;
     Ok(())
