@@ -5,7 +5,7 @@ use crate::tui_app::form_input_connect::load_models_of_form;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow, Overlay};
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::ui_chrome::HitTarget;
+use crate::tui_app::ui_chrome::{HitTarget, SEARCH_LABEL_WIDTH};
 
 pub(crate) fn is_connect_target(target: &HitTarget) -> bool {
     matches!(
@@ -51,8 +51,8 @@ pub(crate) fn dispatch_connect_click(
                 connect.active_pane = ConnectPane::Registry;
                 connect.filtering = true;
                 connect.filter.move_cursor_to_visual_col(
-                    rect.width.saturating_sub(13) as usize,
-                    col.saturating_sub(rect.x + 13) as usize,
+                    rect.width.saturating_sub(SEARCH_LABEL_WIDTH) as usize,
+                    col.saturating_sub(rect.x + SEARCH_LABEL_WIDTH) as usize,
                 );
             }
             UiAction::None

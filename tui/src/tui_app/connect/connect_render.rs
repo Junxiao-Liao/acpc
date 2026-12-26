@@ -155,15 +155,15 @@ fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
     if connect.pending_delete.is_some() {
         return vec![enter(app::HINT_DELETE), escape_hint(app::HINT_KEEP)];
     }
-    if connect.filtering {
-        return vec![enter(app::HINT_SELECT), escape_hint(app::HINT_CANCEL)];
-    }
     let hints = match connect.active_pane {
+        _ if connect.filtering => registry_row_hint(connect).into_iter().collect(),
         ConnectPane::Configured => configured_pane_hints(state, connect),
         ConnectPane::Registry => registry_pane_hints(connect),
     };
     let leave = if !connect.filter.is_empty() {
-        app::HINT_CLEAR_FILTER
+        app::HINT_CLEAR_SEARCH
+    } else if connect.filtering {
+        app::HINT_CANCEL
     } else if connect.first_run && connect.configured.is_empty() {
         app::HINT_QUIT
     } else {
@@ -232,21 +232,21 @@ fn registry_pane_hints(connect: &ConnectScreen) -> Vec<KeyHint> {
     if connect.registry_synced_at_ms.is_none() {
         return vec![hint("s", app::HINT_SYNC, KeyCode::Char('s')), back];
     }
-    let selected = connect
-        .filtered_registry()
-        .get(connect.right_selected)
-        .map(|agent| {
-            let label = if connect.is_configured(&agent.id) {
-                app::HINT_SHOW
-            } else {
-                app::HINT_ADD
-            };
-            hint("Enter", label, KeyCode::Enter)
-        });
-    selected
+    registry_row_hint(connect)
         .into_iter()
-        .chain([hint("/", app::HINT_FILTER, KeyCode::Char('/')), back])
+        .chain([hint("/", app::HINT_SEARCH, KeyCode::Char('/')), back])
         .collect()
+}
+
+fn registry_row_hint(connect: &ConnectScreen) -> Option<KeyHint> {
+    let agents = connect.filtered_registry();
+    let agent = agents.get(connect.right_selected)?;
+    let label = if connect.is_configured(&agent.id) {
+        app::HINT_SHOW
+    } else {
+        app::HINT_ADD
+    };
+    Some(hint("Enter", label, KeyCode::Enter))
 }
 
 fn render_connect_panes(

@@ -46,8 +46,7 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
         }
         UiAction::None
     } else if connect.filtering {
-        handle_registry_filter_key(&mut connect, key);
-        UiAction::None
+        handle_registry_filter_key(&mut connect, key)
     } else {
         handle_connect_list_key(&mut connect, key)
     };
@@ -159,12 +158,14 @@ fn handle_connect_form_layer(
     action
 }
 
-fn handle_registry_filter_key(connect: &mut ConnectScreen, key: KeyEvent) {
+fn handle_registry_filter_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
     match key.code {
-        KeyCode::Enter | KeyCode::Char('/') => {
+        KeyCode::Enter => {
             connect.filtering = false;
-            connect.active_pane = ConnectPane::Registry;
-            connect.clamp_selections();
+            return activate_registry_row(connect, connect.right_selected);
+        }
+        KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+            move_in_connect_lists(connect, key.code);
         }
         _ => {
             connect.filter.handle_key(key);
@@ -172,6 +173,7 @@ fn handle_registry_filter_key(connect: &mut ConnectScreen, key: KeyEvent) {
             connect.right_scroll = 0;
         }
     }
+    UiAction::None
 }
 
 fn selection_delta(code: KeyCode) -> Option<isize> {

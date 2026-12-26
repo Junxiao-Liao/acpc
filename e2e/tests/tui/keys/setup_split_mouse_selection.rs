@@ -47,7 +47,7 @@ async fn setup_split_mouse_selection() -> anyhow::Result<()> {
         pty.screen_text()
     );
     assert!(
-        !copied.contains("Not synced") && !copied.contains("Filter (/)") && !copied.contains("│"),
+        !copied.contains("Not synced") && !copied.contains("Search  ") && !copied.contains("│"),
         "connect split copy leaked the divider or right pane: {copied:?}\n{}",
         pty.screen_text()
     );

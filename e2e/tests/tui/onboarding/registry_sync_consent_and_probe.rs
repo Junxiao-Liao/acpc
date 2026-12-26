@@ -169,3 +169,35 @@ async fn registry_sync_consent_and_probe() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn an_agent_is_searched_and_added_without_leaving_the_search() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let bin_dir = world.path("bin");
+    std::fs::create_dir_all(&bin_dir)?;
+    install_mock_launcher(&bin_dir, "mock-local-acp")?;
+    let merged_path = prepend_path(&bin_dir)?;
+    let server =
+        StaticHttpServer::start(vec![("/registry.json".into(), registry_payload())]).await?;
+    let registry_url = format!("{}/registry.json", server.url);
+    assert_sync_resolves_launchers(&world, &merged_path, &registry_url).await;
+
+    let pty = spawn_tui(&world, &[("PATH".into(), merged_path)])?;
+    wait_screen(&pty, "ACP Registry (3)", 10).await?;
+    pty.write_str("/")?;
+    wait_screen(&pty, "Search  name or description", 5).await?;
+    pty.write_str("mock")?;
+    wait_screen(&pty, "Search  mock", 5).await?;
+    wait_screen_clear(&pty, &["missing-agent"], 5).await?;
+    focus_row_down(&pty, "npx-agent", 3).await?;
+    pty.write(UP)?;
+    wait_screen(&pty, "▸ local-agent", 5).await?;
+    assert_screen(&pty, "Enter add · Esc clear search");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "mock-local-acp acp", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Saved local-agent", 10).await?;
+    exit_tui(&pty).await?;
+    pty.wait_exit(10).await?;
+    Ok(())
+}

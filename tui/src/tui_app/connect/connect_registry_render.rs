@@ -17,10 +17,9 @@ use crate::tui_app::theme::{
     text_muted_color,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, full_row, render_scrollbar, scroll_to_selection,
+    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, full_row, render_scrollbar,
+    scroll_to_selection,
 };
-
-const FILTER_LABEL_WIDTH: u16 = 13;
 
 pub(super) fn render_registry_pane(
     frame: &mut Frame<'_>,
@@ -104,7 +103,7 @@ fn render_registry_filter(frame: &mut Frame<'_>, area: Rect, connect: &ConnectSc
     } else {
         (surface_bg(), text_muted_color())
     };
-    let query_width = area.width.saturating_sub(FILTER_LABEL_WIDTH) as usize;
+    let query_width = area.width.saturating_sub(SEARCH_LABEL_WIDTH) as usize;
     let mut spans = vec![Span::styled(
         t!(connect::FILTER_LABEL),
         Style::default()
@@ -122,7 +121,7 @@ fn render_registry_filter(frame: &mut Frame<'_>, area: Rect, connect: &ConnectSc
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
     if connect.filtering {
         let cursor_x = area.x.saturating_add(
-            FILTER_LABEL_WIDTH + connect.filter.cursor_visual_col(query_width) as u16,
+            SEARCH_LABEL_WIDTH + connect.filter.cursor_visual_col(query_width) as u16,
         );
         if cursor_x < area.x.saturating_add(area.width) {
             frame.set_cursor_position((cursor_x, area.y));
@@ -138,7 +137,7 @@ fn render_registry_list(
     agents: &[&RegistryAgentCandidate],
     hit_map: &mut HitMap,
 ) {
-    let highlights_selection = connect.active_pane == ConnectPane::Registry && !connect.filtering;
+    let highlights_selection = connect.active_pane == ConnectPane::Registry;
     let viewport_rows = area.height as usize;
     let row_area_width = area.width.saturating_sub(1);
     let scroll = if highlights_selection {
