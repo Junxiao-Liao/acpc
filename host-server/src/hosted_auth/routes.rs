@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, State};
@@ -7,9 +8,10 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, body::Body, extract::Request};
+use futures_util::StreamExt;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout};
 
 use super::HostedAuth;
 use super::config::normalize_email;
@@ -21,6 +23,7 @@ use crate::extract::json_body;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
 use crate::{ApiError, MESSAGE_BODY_BYTES};
 
+const UNREAD_BODY: Duration = Duration::from_secs(30);
 const COOKIE_NAME: &str = "__Host-acpc";
 const CLEAR_COOKIE: &str = "__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0";
 
@@ -76,8 +79,23 @@ async fn require_sign_in(
     request: Request,
     next: Next,
 ) -> Result<Response, ApiError> {
-    authenticate_session(&auth, request.headers()).await?;
-    Ok(next.run(request).await)
+    match authenticate_session(&auth, request.headers()).await {
+        Ok(_) => Ok(next.run(request).await),
+        Err(refusal) => {
+            let _ = timeout(UNREAD_BODY, skip(request.into_body())).await;
+            Err(refusal)
+        }
+    }
+}
+
+async fn skip(body: Body) {
+    let mut left = MESSAGE_BODY_BYTES;
+    let mut pieces = body.into_data_stream();
+    while let Some(Ok(piece)) = pieces.next().await
+        && piece.len() < left
+    {
+        left -= piece.len();
+    }
 }
 
 #[cfg(target_os = "linux")]
