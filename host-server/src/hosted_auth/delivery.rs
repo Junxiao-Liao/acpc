@@ -5,6 +5,7 @@ use rust_i18n::t;
 use serde_json::json;
 
 use super::config::DeliveryConfig;
+use super::open_codes::CODE_LIFETIME;
 use super::smtp;
 use super::strings::{
     DELIVERY_FAILED, INVALID_DELIVERY_CONFIGURATION, SIGN_IN_BODY, SIGN_IN_SUBJECT,
@@ -60,7 +61,12 @@ pub(crate) async fn build(config: &DeliveryConfig, config_dir: &Path) -> anyhow:
 impl Delivery {
     pub(crate) async fn send(&self, sender: &str, delivery: &OtpDelivery) -> anyhow::Result<()> {
         let subject = t!(SIGN_IN_SUBJECT).into_owned();
-        let text = t!(SIGN_IN_BODY, code = delivery.code).into_owned();
+        let text = t!(
+            SIGN_IN_BODY,
+            code = delivery.code,
+            minutes = CODE_LIFETIME.as_secs() / 60
+        )
+        .into_owned();
         match self {
             Self::Resend { client, api_key } => {
                 let body = json!({

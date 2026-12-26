@@ -6,7 +6,8 @@ export const AUTH_STRINGS = {
   sendCode: 'Send code',
   verificationCode: 'Verification code',
   resendCode: 'Send again',
-  resendIn: (seconds: number) => `Send again in ${seconds}s`,
+  resendIn: (seconds: number) =>
+    seconds > 90 ? `Send again in ${Math.ceil(seconds / 60)} min` : `Send again in ${seconds}s`,
   changeEmail: 'Other address',
   errors: {
     sendCode: 'Could not send the code.',

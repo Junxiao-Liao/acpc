@@ -296,12 +296,37 @@ pub async fn otp_request(
     host: &HostedHost,
     email: &str,
     headers: &[(&str, &str)],
-) -> anyhow::Result<()> {
+) -> anyhow::Result<u64> {
+    let response = post_otp_request(host, email, headers).await?;
+    ensure!(
+        response.status == StatusCode::ACCEPTED,
+        "unexpected OTP request status: {} {:?}",
+        response.status,
+        response.body
+    );
+    accepted_wait(response.body.as_ref())
+}
+
+pub async fn post_otp_request(
+    host: &HostedHost,
+    email: &str,
+    headers: &[(&str, &str)],
+) -> anyhow::Result<RawResponse> {
     let body = json!({"email":email});
-    let response = host
-        .raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
-        .await?;
-    ensure_accepted(&response)
+    host.raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
+        .await
+}
+
+fn accepted_wait(body: Option<&Value>) -> anyhow::Result<u64> {
+    let body = body.context("OTP request without an answer")?;
+    let seconds = body["resend_after_seconds"]
+        .as_u64()
+        .context("OTP request answer without its wait")?;
+    ensure!(
+        *body == json!({"status":"accepted","resend_after_seconds":seconds}),
+        "unexpected OTP request answer: {body}"
+    );
+    Ok(seconds)
 }
 
 pub async fn otp_request_from(
@@ -319,16 +344,11 @@ pub async fn otp_request_from(
         headers,
         Some(&body),
     );
-    ensure_accepted(&request.await?)
-}
-
-fn ensure_accepted(response: &RawResponse) -> anyhow::Result<()> {
+    let response = request.await?;
     ensure!(
-        response.status == StatusCode::ACCEPTED
-            && response.body == Some(json!({"status":"accepted"})),
-        "unexpected OTP request response: {} {:?}",
-        response.status,
-        response.body
+        response.status == StatusCode::ACCEPTED,
+        "unexpected OTP request status: {}",
+        response.status
     );
     Ok(())
 }

@@ -34,7 +34,10 @@ export function session(signal?: AbortSignal): Promise<Identity> {
   return request<Identity>('/api/auth/session', { signal })
 }
 
-export function requestCode(email: string, signal?: AbortSignal): Promise<unknown> {
+export function requestCode(
+  email: string,
+  signal?: AbortSignal,
+): Promise<{ resend_after_seconds: number }> {
   return request('/api/auth/otp/request', { method: 'POST', body: { email }, signal })
 }
 

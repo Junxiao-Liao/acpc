@@ -1,4 +1,5 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, Json, State};
@@ -14,7 +15,8 @@ use tokio::time::Instant;
 use super::HostedAuth;
 use super::config::normalize_email;
 use super::delivery::OtpDelivery;
-use super::state::ChallengeInspection;
+use super::mail_allowance::TIME_BETWEEN_MAILS;
+use super::state::AuthState;
 use super::strings::RESPONSE_ENCODING_FAILED;
 use super::token;
 use crate::ApiError;
@@ -99,30 +101,33 @@ async fn request_otp(
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    state.cleanup_challenges(now);
     if !state.allow_code_request_from(address.ip(), now) {
-        return Ok(accepted());
+        return Ok(accepted(TIME_BETWEEN_MAILS));
     }
     let Some(email) = normalize_email(&body.email) else {
-        return Ok(accepted());
+        return Ok(accepted(TIME_BETWEEN_MAILS));
     };
-    if !auth.allowlist.contains(&email) || !state.allow_code_request_for(&email, now) {
-        return Ok(accepted());
+    let mail = state.take_mail(&email, now);
+    if mail.granted && auth.allowlist.contains(&email) {
+        send_code(&auth, &mut state, email, now);
     }
+    Ok(accepted(mail.next_in))
+}
+
+fn send_code(auth: &HostedAuth, state: &mut AuthState, email: String, now: Instant) {
     let Some(code) = generate_otp() else {
-        return Ok(accepted());
+        return;
     };
     let Ok(digest) = token::otp_digest(&auth.otp_key, &email, &code) else {
-        return Ok(accepted());
+        return;
     };
     let delivery = OtpDelivery {
         email: email.clone(),
         code,
     };
     if auth.queue.try_send(delivery).is_ok() {
-        state.insert_challenge(email, digest, now);
+        state.add_code(email, digest, now);
     }
-    Ok(accepted())
 }
 
 async fn verify_otp(
@@ -140,12 +145,10 @@ async fn verify_otp(
     let Some(email) = normalize_email(&body.email) else {
         return Err(unauthorized());
     };
-    let inspection = state.inspect_challenge(&email, now);
-    let ChallengeInspection::Open { digest } = inspection else {
-        return Err(unauthorized());
-    };
-    let valid_syntax = body.code.len() == 6 && body.code.bytes().all(|byte| byte.is_ascii_digit());
-    if !valid_syntax || !token::otp_matches(&auth.otp_key, &email, &body.code, &digest) {
+    let redeemed = state.redeem_code(&email, now, |digest| {
+        token::otp_matches(&auth.otp_key, &email, &body.code, digest)
+    });
+    if !redeemed {
         return Err(unauthorized());
     }
     let (session_token, record) =
@@ -155,7 +158,6 @@ async fn verify_otp(
     if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
         return Err(unauthorized());
     }
-    state.complete_challenge(&email);
     let native = headers
         .get("x-acpc-client")
         .and_then(|value| value.to_str().ok())
@@ -278,8 +280,16 @@ fn validate_transport_boundary(auth: &HostedAuth, headers: &HeaderMap) -> Result
     Ok(())
 }
 
-fn accepted() -> (StatusCode, Json<Value>) {
-    (StatusCode::ACCEPTED, Json(json!({"status":"accepted"})))
+fn accepted(next_mail_in: Duration) -> (StatusCode, Json<Value>) {
+    let body = json!({
+        "status":"accepted",
+        "resend_after_seconds":whole_seconds(next_mail_in),
+    });
+    (StatusCode::ACCEPTED, Json(body))
+}
+
+fn whole_seconds(duration: Duration) -> u64 {
+    duration.as_millis().div_ceil(1000) as u64
 }
 
 fn unauthorized() -> ApiError {

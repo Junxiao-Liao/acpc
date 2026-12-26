@@ -46,9 +46,9 @@ export function SignIn() {
   const sendCode = () =>
     attempt(
       async () => {
-        await requestCode(email)
+        const { resend_after_seconds } = await requestCode(email)
         setStage('code')
-        startWait()
+        startWait(resend_after_seconds)
       },
       () => TEXT.errors.sendCode,
     )

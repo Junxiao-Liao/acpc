@@ -43,7 +43,7 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
     if (url.pathname === '/api/auth/otp/request' && request.method() === 'POST') {
       expect(request.postDataJSON()).toEqual({ email })
       requested = true
-      return route.fulfill({ status: 202, json: { status: 'accepted' } })
+      return route.fulfill({ status: 202, json: { status: 'accepted', resend_after_seconds: 60 } })
     }
     if (url.pathname === '/api/auth/otp/verify' && request.method() === 'POST') {
       expect(requested).toBe(true)

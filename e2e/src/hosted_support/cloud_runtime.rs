@@ -263,7 +263,7 @@ pub async fn native_login(
     let status = response.status();
     let body: Value = response.json().await?;
     ensure!(
-        status == StatusCode::ACCEPTED && body == json!({"status":"accepted"}),
+        status == StatusCode::ACCEPTED && super::accepted_wait(Some(&body)).is_ok(),
         "unexpected OTP request response: {status} {body}"
     );
     let delivery = smtp.next_delivery().await?;

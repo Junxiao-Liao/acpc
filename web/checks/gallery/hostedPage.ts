@@ -111,7 +111,10 @@ const ROUTES: Record<string, Handler> = {
   '/api/cloud/catalog/changes': () => QUIET_STREAM,
   '/api/live/changes': () => QUIET_STREAM,
   '/api/secret-chats': () => json({ id: SECRET_ID, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
-  '/api/auth/otp/request': () => ({ status: 202, json: { status: 'accepted' } }),
+  '/api/auth/otp/request': () => ({
+    status: 202,
+    json: { status: 'accepted', resend_after_seconds: 60 },
+  }),
   '/api/auth/otp/verify': () => ({ status: 401, json: { error: 'invalid code' } }),
   '/api/auth/logout': () => ({ status: 204 }),
 }
