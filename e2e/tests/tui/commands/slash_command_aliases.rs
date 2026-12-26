@@ -29,6 +29,35 @@ pub fn slash_popup_row(screen: &str, command: &str) -> String {
     String::new()
 }
 
+#[tokio::test]
+async fn a_small_terminal_shows_that_the_command_list_goes_on() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = generic_echo_scenario(&world);
+    seed_fake_harness_with_options(&world, "main", &scenario, true, false, None)?;
+    let pty = spawn_sized_tui(&world, 60, 20)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("/")?;
+    wait_screen(&pty, "▸ /connect", 5).await?;
+    let marks = || {
+        let screen = pty.screen_text();
+        let list = screen.lines().skip_while(|line| !line.contains("Commands"));
+        list.skip(1)
+            .take_while(|line| !line.contains("│───"))
+            .filter_map(|line| line.chars().rfind(|mark| matches!(mark, '│' | '┃')))
+            .collect::<String>()
+    };
+    let at_top = marks();
+    anyhow::ensure!(at_top.starts_with('┃') && at_top.ends_with('│'), "{at_top}");
+    focus_row_down(&pty, "/help", 12).await?;
+    let at_bottom = marks();
+    anyhow::ensure!(
+        at_bottom.starts_with('│') && at_bottom.ends_with('┃'),
+        "{at_bottom}"
+    );
+    exit_success(pty, "small command list TUI").await?;
+    Ok(())
+}
+
 async fn wait_slash_row(
     pty: &PtySessionHandle,
     command: &str,

@@ -12,7 +12,7 @@ use crate::tui_app::theme::{
     accent_style, border_focus_color, focus_modifier, row_focus_bg, surface_bg, text_faint_color,
     text_muted_style,
 };
-use crate::tui_app::ui_chrome::HitMap;
+use crate::tui_app::ui_chrome::{HitMap, render_scrollbar};
 
 pub(super) struct PopupWindow {
     pub start: usize,
@@ -140,11 +140,19 @@ pub(super) fn open_popup(frame: &mut Frame<'_>, popup: Rect, hit_map: &mut HitMa
     hit_map.mask_rect(popup);
 }
 
+pub(super) struct PopupRows {
+    pub drawn: usize,
+    pub start: usize,
+    pub visible: usize,
+    pub total: usize,
+}
+
 pub(super) fn render_popup_lines(
     frame: &mut Frame<'_>,
     popup: Rect,
     title: Cow<'static, str>,
     lines: Vec<Line<'static>>,
+    rows: &PopupRows,
 ) {
     let block = Block::default()
         .borders(Borders::ALL)
@@ -153,4 +161,13 @@ pub(super) fn render_popup_lines(
         .border_style(Style::default().fg(border_focus_color()).bg(surface_bg()))
         .title(Span::styled(title, text_muted_style().bg(surface_bg())));
     frame.render_widget(Paragraph::new(lines).block(block), popup);
+    let beside_rows = Rect::new(popup.x, popup.y + 1, popup.width, rows.drawn as u16);
+    render_scrollbar(
+        frame,
+        beside_rows,
+        rows.total,
+        rows.visible,
+        rows.start,
+        false,
+    );
 }
