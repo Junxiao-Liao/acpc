@@ -26,8 +26,9 @@ pub(crate) enum UiAction {
     },
     OpenTreeOverlay,
     ExportTranscript {
-        path: Option<String>,
+        path: String,
     },
+    CopyConversation,
     LoadOlderHistory,
     JumpLatestHistory,
     CancelTurn,

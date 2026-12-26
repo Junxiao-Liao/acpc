@@ -20,8 +20,8 @@ use crate::tui_app::bridge_actions::{
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::conversation_actions::{
-    cancel_turn, export_transcript, fork_session, open_sessions_overlay, open_tree,
-    resolve_permission, resume_session, start_new_session, submit_prompt,
+    cancel_turn, copy_whole_conversation, export_transcript, fork_session, open_sessions_overlay,
+    open_tree, resolve_permission, resume_session, start_new_session, submit_prompt,
 };
 use crate::tui_app::form_actions::resolve_form;
 use crate::tui_app::history_actions::{jump_latest_history, load_older_history};
@@ -121,6 +121,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::ForkSession { up_to_seq } => fork_session(&mut ctx, up_to_seq).boxed(),
         UiAction::OpenTreeOverlay => open_tree(&mut ctx).boxed(),
         UiAction::ExportTranscript { path } => export_transcript(&mut ctx, path).boxed(),
+        UiAction::CopyConversation => copy_whole_conversation(&mut ctx).boxed(),
         UiAction::NewSession => start_new_session(&mut ctx).boxed(),
         UiAction::LoadOlderHistory => load_older_history(ctx.store, ctx.state, ctx.metrics).boxed(),
         UiAction::JumpLatestHistory => jump_latest_history(ctx.store, ctx.state).boxed(),

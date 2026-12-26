@@ -364,7 +364,13 @@ impl<'a> InteractiveSession<'a> {
         } else if let Some(argument) = slash_command_argument(&line, "/detail") {
             handle_detail_command(self.context, argument);
         } else if let Some(argument) = slash_command_argument(&line, "/export") {
-            handle_export_command(self.store, self.logical_session_id, argument).await;
+            handle_export_command(
+                self.store,
+                self.logical_session_id,
+                &self.context.local_cwd,
+                argument,
+            )
+            .await;
         } else if line == "/login" {
             handle_login_command(self.store, self.context).await;
         } else if let Some(command) = parse_research_command(&line) {

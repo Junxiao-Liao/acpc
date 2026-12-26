@@ -3,13 +3,16 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use super::actions::{IdleActionContext, open_connect};
-use crate::strings::app;
+use crate::export_file::export_conversation;
+use crate::strings::{app, commands};
 use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
+use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{busy_active, busy_toast, replace_with_disconnected_new};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
 use crate::tui_app::state::ToastKind;
+use crate::tui_app::stored_conversation::stored_conversation;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::tree_overlay::open_tree_overlay;
 
@@ -99,9 +102,9 @@ pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {
 }
 
 pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Option<i64>) {
-    let Some(source) = ctx.active.as_ref().map(|active| active.logical_session_id) else {
+    let Some(source) = ctx.state.session.logical_session_id else {
         ctx.state
-            .set_toast(t!(app::CONNECT_BEFORE_FORK).into_owned(), ToastKind::Info);
+            .set_toast(t!(app::NOTHING_TO_FORK).into_owned(), ToastKind::Info);
         return;
     };
     if busy_active(ctx.active).await {
@@ -119,54 +122,39 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
 }
 
 pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {
-    if busy_active(ctx.active).await {
-        busy_toast(ctx.state);
-        return;
-    }
-    open_tree_overlay(ctx.active, ctx.store, ctx.state).await;
+    open_tree_overlay(ctx.store, ctx.state).await;
 }
 
-pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: Option<String>) {
+pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: String) {
     let IdleActionContext { state, store, .. } = ctx;
-    let Some(live) = ctx.active.as_ref() else {
-        state.set_toast(t!(app::CONNECT_BEFORE_EXPORT).into_owned(), ToastKind::Info);
+    let Some(id) = state.session.logical_session_id else {
+        state.set_toast(t!(app::NOTHING_TO_EXPORT).into_owned(), ToastKind::Info);
         return;
     };
-    let short = live.logical_session_id.to_string()[..8].to_owned();
-    let relative = path.unwrap_or_else(|| format!("acpc-session-{short}.md"));
-    if crate::terminal_export::validate_export_path(&relative).is_err() {
-        state.set_toast(
-            t!(app::EXPORT_PATH_WORKSPACE).into_owned(),
+    match export_conversation(store, id, &state.session.local_cwd, &path).await {
+        Ok(path) => state.set_toast(
+            t!(app::EXPORTED_TOAST, path = path.display()).into_owned(),
+            ToastKind::Success,
+        ),
+        Err(error) => state.set_toast(
+            t!(app::EXPORT_FAILED, error = format!("{error:#}")).into_owned(),
             ToastKind::Error,
-        );
-        return;
+        ),
     }
-    let rendered =
-        match crate::terminal_export::render_transcript_markdown(store, live.logical_session_id)
-            .await
-        {
-            Ok(rendered) => rendered,
-            Err(error) => {
-                state.set_toast(
-                    t!(app::EXPORT_FAILED, error = error).into_owned(),
-                    ToastKind::Error,
-                );
-                return;
-            }
-        };
-    let target = state.session.local_cwd.join(&relative);
-    match crate::export_file::write_bounded_export(&target, &rendered) {
-        Ok(()) => {
-            state.set_toast(
-                t!(app::EXPORTED_TOAST, path = relative).into_owned(),
-                ToastKind::Success,
-            );
-        }
-        Err(error) => {
-            state.set_toast(
-                t!(app::EXPORT_FAILED, error = error).into_owned(),
-                ToastKind::Error,
-            );
-        }
+}
+
+pub(super) async fn copy_whole_conversation(ctx: &mut IdleActionContext<'_>) {
+    let IdleActionContext { state, store, .. } = ctx;
+    let stored = match state.session.logical_session_id {
+        Some(id) => stored_conversation(store, id).await.map(Some),
+        None => Ok(None),
+    };
+    match stored {
+        Ok(Some(conversation)) if conversation.turns > 0 => copy_conversation(state, &conversation),
+        Ok(_) => state.set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info),
+        Err(error) => state.set_toast(
+            t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }

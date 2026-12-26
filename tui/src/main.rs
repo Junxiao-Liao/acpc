@@ -19,7 +19,6 @@ pub(crate) use bridge::remote_host;
 pub(crate) use cli::arguments;
 pub(crate) use cli::commands as cli_commands;
 pub(crate) use cli::launch_session;
-pub(crate) use plain::export as terminal_export;
 pub(crate) use plain::form as terminal_form;
 pub(crate) use plain::input as terminal_input;
 pub(crate) use plain::native_session;

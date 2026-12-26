@@ -12,3 +12,4 @@ pub mod removed_tool_rows;
 pub mod repeated_worker_reports;
 pub mod session_list;
 pub mod support;
+pub mod whole_conversation;

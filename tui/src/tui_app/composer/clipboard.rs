@@ -8,21 +8,26 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::stored_conversation::StoredConversation;
 use crate::tui_app::transcript_folds::line_count_label;
 
-const MAX_OSC52_RAW_BYTES: usize = 100_000;
+const MAX_OSC52_RAW_BYTES: usize = 8 * 1024 * 1024;
 
 const HAND_OVER_LIMIT: Duration = Duration::from_millis(500);
 
 enum ClipboardRequest {
-    Copy(String),
-    HandOver { done: Sender<()> },
+    Copy {
+        text: String,
+        accepted: Sender<bool>,
+    },
+    HandOver {
+        done: Sender<()>,
+    },
 }
 
 static OS_CLIPBOARD: OnceLock<Option<Sender<ClipboardRequest>>> = OnceLock::new();
 
 pub(crate) fn copy_with_notice(state: &mut TuiState, what: Option<&str>, text: &str) {
-    let _ = copy_text(text);
     let characters = match text.chars().count() {
         1 => t!(app::ONE_CHARACTER),
         count => t!(app::CHARACTERS, count = count),
@@ -39,19 +44,37 @@ pub(crate) fn copy_with_notice(state: &mut TuiState, what: Option<&str>, text: &
         Some(what) => t!(app::COPIED_WHAT, what = t!(what), amount = amount),
         None => t!(app::COPIED, amount = amount),
     };
-    state.set_toast(notice, ToastKind::Success);
+    copy_and_say(state, text, notice.into_owned());
 }
 
-fn copy_text(text: &str) -> io::Result<()> {
-    let osc_result = if text.len() <= MAX_OSC52_RAW_BYTES {
-        write_osc52(text)
-    } else {
-        Ok(())
+pub(crate) fn copy_conversation(state: &mut TuiState, conversation: &StoredConversation) {
+    let turns = match conversation.turns {
+        1 => t!(app::ONE_TURN),
+        count => t!(app::TURNS, count = count),
     };
-    if let Some(os_clipboard) = OS_CLIPBOARD.get_or_init(start_os_clipboard) {
-        let _ = os_clipboard.send(ClipboardRequest::Copy(text.to_owned()));
+    let what = t!(app::COPIED_CONVERSATION);
+    let notice = t!(app::COPIED_WHAT, what = what, amount = turns).into_owned();
+    copy_and_say(state, &conversation.markdown, notice);
+}
+
+fn copy_and_say(state: &mut TuiState, text: &str, copied: String) {
+    if copy_text(text) {
+        state.set_toast(copied, ToastKind::Success);
+    } else {
+        state.set_toast(t!(app::COPY_FAILED), ToastKind::Error);
     }
-    osc_result
+}
+
+fn copy_text(text: &str) -> bool {
+    let sent_to_terminal = text.len() <= MAX_OSC52_RAW_BYTES && write_osc52(text).is_ok();
+    let Some(os_clipboard) = OS_CLIPBOARD.get_or_init(start_os_clipboard) else {
+        return sent_to_terminal;
+    };
+    let (accepted, acceptance) = channel();
+    let text = text.to_owned();
+    let asked = os_clipboard.send(ClipboardRequest::Copy { text, accepted });
+    let is_accepted = || asked.is_ok() && acceptance.recv_timeout(HAND_OVER_LIMIT) == Ok(true);
+    sent_to_terminal || is_accepted()
 }
 
 pub(crate) fn hand_over_os_clipboard() {
@@ -88,10 +111,11 @@ fn serve_os_clipboard(requests: &Receiver<ClipboardRequest>) {
     let mut clipboard: Option<arboard::Clipboard> = None;
     for request in requests {
         match request {
-            ClipboardRequest::Copy(text) => {
+            ClipboardRequest::Copy { text, accepted } => {
                 clipboard = clipboard
                     .or_else(|| arboard::Clipboard::new().ok())
                     .and_then(|mut opened| opened.set_text(text).is_ok().then_some(opened));
+                let _ = accepted.send(clipboard.is_some());
             }
             ClipboardRequest::HandOver { done } => {
                 drop(clipboard.take());

@@ -13,7 +13,6 @@ use crate::tui_app::hit_targets::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{text_color, text_muted_color};
 use crate::tui_app::ui_chrome::{full_row, render_dock_chrome, scroll_to_selection};
@@ -36,16 +35,11 @@ pub(crate) struct TreeState {
     pub confirming: bool,
 }
 
-pub(crate) async fn open_tree_overlay(
-    active: &Option<ActiveSession>,
-    store: &LocalEventStore,
-    state: &mut TuiState,
-) {
-    let Some(live) = active.as_ref() else {
+pub(crate) async fn open_tree_overlay(store: &LocalEventStore, state: &mut TuiState) {
+    let Some(source) = state.session.logical_session_id else {
         state.set_toast(t!(overlays::NO_TURNS).into_owned(), ToastKind::Info);
         return;
     };
-    let source = live.logical_session_id;
     let marks = match turn_index(store, source).await {
         Ok(marks) => marks,
         Err(error) => {

@@ -89,7 +89,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/bridge` | Control the session from the web: host and token are saved, and the bridge connects with every session. The status bar names its state: connecting, connected, reconnecting, cannot connect, token refused or closed by host |
 | `/copy [last\|code\|all]` | Copy the last answer, the last code block or the whole conversation |
 | `/fork` | Continue in a new session that starts with a copy of this conversation |
-| `/export [path]` | Save the conversation as a Markdown file in the workspace |
+| `/export [path]` | Save the whole conversation as a Markdown file, with the reports of the workers; a relative path starts at the folder of the session. A file that is not an earlier export of the same session stays, and the export gets the next free name |
 | `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Commands and keys |
 

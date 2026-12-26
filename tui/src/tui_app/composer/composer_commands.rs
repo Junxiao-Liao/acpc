@@ -11,16 +11,13 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
-use crate::tui_app::transcript_copy::{last_assistant_message, last_code_block, transcript_text};
+use crate::tui_app::transcript_copy::{last_assistant_message, last_code_block};
 
 fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
     let (copied, what) = match arg {
         "" | "last" => (last_assistant_message(state), app::COPIED_ANSWER),
         "code" => (last_code_block(state), app::COPIED_CODE),
-        "all" => (
-            Some(transcript_text(state, None, false)).filter(|text| !text.is_empty()),
-            app::COPIED_CONVERSATION,
-        ),
+        "all" => return UiAction::CopyConversation,
         _ => {
             state.set_toast(t!(commands::COPY_USAGE), ToastKind::Info);
             return UiAction::None;
@@ -153,7 +150,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
             "/copy" => return dispatch_copy(state, arg),
             "/export" => {
                 return UiAction::ExportTranscript {
-                    path: (!arg.is_empty()).then(|| arg.to_owned()),
+                    path: arg.to_owned(),
                 };
             }
             "/theme" => return dispatch_theme(state, trimmed, arg),

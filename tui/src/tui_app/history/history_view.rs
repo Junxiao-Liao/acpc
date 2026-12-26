@@ -116,6 +116,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.session.local_cwd.clone());
     projection.session.harness = state.session.harness.clone();
+    projection.session.logical_session_id = state.session.logical_session_id;
     let mut errors = state.session.session_history.errors.iter().peekable();
     for event in events {
         while let Some(error) = errors.next_if(|error| error.after_seq < event.seq) {

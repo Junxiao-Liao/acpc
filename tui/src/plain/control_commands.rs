@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::atomic::Ordering;
 
 use acpc_core::model_effort::{
@@ -7,8 +8,8 @@ use acpc_core::{LocalEventStore, Session};
 use rust_i18n::t;
 use uuid::Uuid;
 
-use super::export::export_plain_transcript;
 use crate::cli::terminal_output::write_stderr_line;
+use crate::export_file::export_conversation;
 use crate::strings::{app, cli};
 use crate::terminal_session::TerminalSessionContext;
 
@@ -142,16 +143,11 @@ pub(super) fn handle_detail_command(context: &TerminalSessionContext, level: &st
 pub(super) async fn handle_export_command(
     store: &LocalEventStore,
     logical_session_id: Uuid,
+    session_folder: &Path,
     path: &str,
 ) {
-    let relative = if path.is_empty() {
-        let id = logical_session_id.to_string();
-        format!("acpc-session-{}.md", id.get(..8).unwrap_or(&id))
-    } else {
-        path.to_owned()
-    };
-    match export_plain_transcript(store, logical_session_id, &relative).await {
-        Ok(path) => write_stderr_line(t!(app::EXPORTED_TOAST, path = path)),
-        Err(error) => write_stderr_line(t!(app::EXPORT_FAILED, error = error)),
+    match export_conversation(store, logical_session_id, session_folder, path).await {
+        Ok(path) => write_stderr_line(t!(app::EXPORTED_TOAST, path = path.display())),
+        Err(error) => write_stderr_line(t!(app::EXPORT_FAILED, error = format!("{error:#}"))),
     }
 }

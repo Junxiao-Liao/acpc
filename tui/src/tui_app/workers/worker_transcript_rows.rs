@@ -16,7 +16,7 @@ pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
     format!("{session_id}\u{1f}{item_id}")
 }
 
-pub(super) fn dispatch_prefix(actor: &str) -> String {
+pub(crate) fn dispatch_prefix(actor: &str) -> String {
     format!("→ {actor} · ")
 }
 
