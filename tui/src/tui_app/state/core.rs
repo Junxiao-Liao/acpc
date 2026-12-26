@@ -281,6 +281,21 @@ impl TuiState {
         self.notifications.launch.is_some()
     }
 
+    pub(crate) fn is_starting(&self, op_id: u64) -> bool {
+        let launch = self.notifications.launch.as_ref();
+        launch.is_some_and(|op| op.id == op_id)
+    }
+
+    pub(crate) fn name_starting_harness(&mut self, harness: &str) {
+        if let Some(launch) = self.notifications.launch.as_mut() {
+            launch.kind = PendingOpKind::StartingSession(Some(harness.to_owned()));
+        }
+    }
+
+    pub(crate) fn shows_conversation(&self, id: Uuid) -> bool {
+        self.session.logical_session_id == Some(id) && self.session.last_seq > 0
+    }
+
     pub(crate) fn starting_harness(&self) -> Option<&str> {
         match &self.notifications.launch.as_ref()?.kind {
             PendingOpKind::StartingSession(harness) => harness.as_deref(),
@@ -313,9 +328,15 @@ impl TuiState {
         }
     }
 
+    pub(crate) fn hold_prompt(&mut self, prompt: SubmittedPrompt) {
+        self.session.queued_launch_prompts.push(prompt);
+        self.bump_transcript();
+    }
+
     pub(crate) fn return_queued_prompts(&mut self) {
         let queued = std::mem::take(&mut self.session.queued_launch_prompts);
         self.return_prompts_to_composer(queued);
+        self.bump_transcript();
     }
 
     pub(crate) fn return_waiting_prompts(&mut self) {

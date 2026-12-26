@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use acpc_core::LocalEventStore;
+use acpc_protocol::capabilities::SessionControls;
 use tokio::sync::mpsc;
 
 use rust_i18n::t;
@@ -16,7 +17,8 @@ use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::history_actions::{leave_session, with_stopped_task};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
-    ActiveSession, LaunchEnd, LaunchFailure, SessionBgResult, StartedOutcome, finalize_active,
+    ActiveSession, LaunchEnd, LaunchFailure, SavedConversation, SessionBgResult, StartedOutcome,
+    finalize_active, show_history,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::join_messages;
@@ -36,6 +38,14 @@ pub(crate) async fn apply_session_bg_result(
     mut ctx: SessionBgContext<'_>,
 ) {
     match result {
+        SessionBgResult::SavedConversation {
+            op_id,
+            conversation,
+        } => {
+            if ctx.active.is_none() && ctx.state.is_starting(op_id) {
+                show_saved_conversation(ctx.state, *conversation);
+            }
+        }
         SessionBgResult::Launch { op_id, end } => {
             let current = ctx.state.finish_pending_op(op_id);
             match end {
@@ -75,6 +85,20 @@ pub(crate) async fn apply_session_bg_result(
                 }
             }
         }
+    }
+}
+
+fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation) {
+    let SavedConversation {
+        id,
+        harness,
+        folder,
+        history,
+    } = conversation;
+    state.name_starting_harness(&harness);
+    if !state.shows_conversation(id) {
+        state.reset_for_session(id, harness, SessionControls::default());
+        show_history(state, folder, history);
     }
 }
 

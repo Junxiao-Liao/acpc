@@ -33,7 +33,7 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
         ..
     } = ctx;
     if state.pending_op_holds_prompts() {
-        state.session.queued_launch_prompts.push(prompt);
+        state.hold_prompt(prompt);
         state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
     } else if let Some(active) = ctx.active.as_ref() {
         let submitted = prompt
@@ -47,7 +47,7 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
             );
         }
     } else if spawn_connect_current(store, local_cwd, state, sess_tx) {
-        state.session.queued_launch_prompts.push(prompt);
+        state.hold_prompt(prompt);
     } else {
         state.composer.editor.set_text(prompt.into_text());
         open_connect(store, bg_tx, state, false);

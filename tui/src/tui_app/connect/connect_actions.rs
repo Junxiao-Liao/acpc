@@ -16,8 +16,10 @@ pub(crate) fn spawn_connect_current(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) -> bool {
     if let Some(id) = state.session.logical_session_id {
+        let harness = Some(state.session.harness.clone())
+            .filter(|harness| !harness.is_empty() && state.shows_conversation(id));
         let op = state.start_launch(None, t!(connect::CONNECTING_SESSION), store, sess_tx);
-        spawn_resume_session(op, id, None, None);
+        spawn_resume_session(op, id, None, harness);
         return true;
     }
     if state.session.harness.is_empty() {
