@@ -9,7 +9,7 @@ pub(crate) use candidates::{
     cooling_down_note, queue_note,
 };
 pub(crate) use roles::{
-    DelegationChannel, channel_instructions, common_delegation_rules, first_prompt,
-    interrupted_report, orphaned_summary, resume_continuation, resume_default_guidance,
-    resume_instruction, resume_wrapped_task, role_prompt,
+    DelegationChannel, cancelled_report, channel_instructions, common_delegation_rules,
+    first_prompt, interrupted_report, orphaned_summary, resume_continuation,
+    resume_default_guidance, resume_instruction, resume_wrapped_task, role_prompt,
 };

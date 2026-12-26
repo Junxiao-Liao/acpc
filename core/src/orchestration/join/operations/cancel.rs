@@ -1,6 +1,7 @@
 use super::{
     ActiveContext, Arc, CancelSubagentOutput, CancelSubagentStatus, ControlShared, output,
 };
+use crate::turn_queue::CancellationOrigin;
 
 pub(crate) async fn cancel_subagent(
     shared: Arc<ControlShared>,
@@ -16,7 +17,9 @@ pub(crate) async fn cancel_subagent(
         };
         let label = entry.worker.clone();
         if entry.live() {
-            entry.cancellation.cancel();
+            entry
+                .cancellation
+                .cancel(CancellationOrigin::ExplicitSubagentCancel);
             (label, false, None)
         } else {
             (label, true, Some(entry.state))

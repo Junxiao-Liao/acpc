@@ -1,11 +1,17 @@
 use std::sync::Arc;
 
+use rust_i18n::t;
+use serde_json::json;
+
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::decision_reply;
 use crate::approvals::permission_request::reply as permission_reply;
 use crate::orchestration::control::{
     ActiveContext, AssignmentReview, ControlShared, ReviewExpectation, ReviewReopen,
 };
+use crate::orchestration::projection::{publish, scoped};
+use crate::orchestration::strings::WORKER_REVIEW_UNANSWERED;
+use crate::turn_queue::CancellationOrigin;
 
 pub(crate) async fn restore_review(
     shared: &ControlShared,
@@ -121,15 +127,31 @@ async fn cancel_stalled_review(
         ReviewExpectation::Form { .. } => decision_reply(&review.rpc_id, "cancel", None),
     };
     let _ = review.response.send(reply);
-    if let Some(active) = active {
-        let mut state = shared.state.lock().await;
-        if let Some(entry) = state.assignments.get_mut(handle).filter(|entry| {
+    let Some(active) = active else {
+        return;
+    };
+    let cancelled = {
+        let state = shared.state.lock().await;
+        let entry = state.assignments.get(handle).filter(|entry| {
             entry.parent_scope == active.scope
                 && entry.generation == active.generation
                 && entry.live()
-        }) {
-            entry.cancellation.cancel();
+        });
+        if let Some(entry) = entry {
+            entry
+                .cancellation
+                .cancel(CancellationOrigin::ReviewEscalationStalled);
         }
+        entry.is_some()
+    };
+    if cancelled {
+        shared.notify_changed();
+        let notice = json!({
+            "sessionUpdate": "notice",
+            "severity": "warning",
+            "message": t!(WORKER_REVIEW_UNANSWERED),
+        });
+        let _ = publish(&active.sender, scoped(handle, notice)).await;
     }
 }
 

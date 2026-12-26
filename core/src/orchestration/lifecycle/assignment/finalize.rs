@@ -4,6 +4,7 @@ use super::{
     STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass, SubagentOutcome, await_delivery,
     bounded_report, publish, redact_text, scoped_with_meta, session_message, subagent,
 };
+use crate::turn_queue::{Cancellation, CancellationOrigin};
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub shared: &'a Arc<ControlShared>,
@@ -15,6 +16,7 @@ pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub model_id: Option<&'a str>,
     pub effort: Option<&'a str>,
     pub native_session_id: Option<&'a str>,
+    pub cancellation: &'a Cancellation,
     pub elapsed_ms: u64,
     pub status: AssignmentOutcomeStatus,
     pub failure: Option<AssignmentFailure>,
@@ -102,13 +104,25 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
                 resumable,
                 resume_instruction,
             },
-            nobody_awaits_outcome(request.active, request.status),
+            nobody_awaits_outcome(&request),
         )
         .await;
 }
 
-fn nobody_awaits_outcome(active: &ActiveContext, status: AssignmentOutcomeStatus) -> bool {
-    status == AssignmentOutcomeStatus::Cancelled && active.sender.cancellation.is_cancelled()
+fn nobody_awaits_outcome(request: &FinalizeAssignmentRequest<'_>) -> bool {
+    request.status == AssignmentOutcomeStatus::Cancelled
+        && match request.cancellation.origin() {
+            CancellationOrigin::SessionShutdown => true,
+            CancellationOrigin::ExplicitSubagentCancel => {
+                request.active.sender.cancellation.is_cancelled()
+            }
+            CancellationOrigin::ExplicitTurnCancel
+            | CancellationOrigin::SteeringFallbackInterrupt
+            | CancellationOrigin::DeliveryOrStorageError
+            | CancellationOrigin::TimeoutOrWatchdog
+            | CancellationOrigin::ReviewEscalationStalled
+            | CancellationOrigin::ParentTurnEnded => false,
+        }
 }
 
 async fn progress_before_stop(request: &FinalizeAssignmentRequest<'_>) -> Option<String> {
@@ -197,7 +211,7 @@ async fn persist_terminal(request: &FinalizeAssignmentRequest<'_>, report: &str)
         status,
         failure_class: request.failure_class().map(SubagentFailureClass::as_str),
         last_summary: report,
-        outcome_consumed: nobody_awaits_outcome(request.active, request.status),
+        outcome_consumed: nobody_awaits_outcome(request),
         elapsed_ms: request.elapsed_ms,
     };
     let store = &request.active.config.store;

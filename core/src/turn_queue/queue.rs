@@ -6,7 +6,6 @@ use acpc_protocol::orchestration::ResearchRequest;
 use anyhow::ensure;
 use rust_i18n::t;
 use tokio::sync::{Mutex, broadcast};
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::strings::{
@@ -15,7 +14,7 @@ use super::strings::{
 };
 use crate::local_events::LocalEventStore;
 use crate::research::continued_question;
-use crate::turn_queue::{QueuedTurn, TurnOutcome};
+use crate::turn_queue::{Cancellation, CancellationOrigin, QueuedTurn, TurnOutcome};
 
 const MESSAGE_LIMIT_MEBIBYTES: usize = 4;
 const MESSAGE_LIMIT_BYTES: usize = MESSAGE_LIMIT_MEBIBYTES * 1024 * 1024;
@@ -113,7 +112,7 @@ impl TurnQueue {
             id,
             text,
             research,
-            cancellation: CancellationToken::new(),
+            cancellation: Cancellation::default(),
         });
         let _ = self.events.send(committed);
         Ok(id)
@@ -300,6 +299,15 @@ impl TurnQueue {
     }
 
     pub async fn cancel_active(&self, id: Uuid) -> anyhow::Result<bool> {
+        self.cancel_active_because(id, CancellationOrigin::ExplicitTurnCancel)
+            .await
+    }
+
+    pub(crate) async fn cancel_active_because(
+        &self,
+        id: Uuid,
+        origin: CancellationOrigin,
+    ) -> anyhow::Result<bool> {
         let written = {
             let state = self.state.lock().await;
             let running = state.active.as_ref().filter(|active| {
@@ -310,7 +318,7 @@ impl TurnQueue {
             let Some(active) = running else {
                 return Ok(false);
             };
-            active.cancellation.cancel();
+            active.cancellation.cancel(origin);
             let event = Event::PromptCancelRequested { turn_id: id };
             self.store.start_append(self.session_id, vec![event]).await
         };
@@ -352,7 +360,9 @@ impl TurnQueue {
 
     pub(crate) async fn cancel_active_turn(&self) {
         if let Some(active) = self.state.lock().await.active.as_ref() {
-            active.cancellation.cancel();
+            active
+                .cancellation
+                .cancel(CancellationOrigin::SessionShutdown);
         }
     }
 

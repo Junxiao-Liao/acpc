@@ -2,7 +2,6 @@ use acpc_protocol::orchestration::Tier;
 use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
@@ -11,12 +10,13 @@ use crate::orchestration::concurrency::{CoolingDown, SignsOfLife};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 use crate::registry::ConcurrencyLimit;
+use crate::turn_queue::Cancellation;
 
 #[derive(Clone)]
 pub(crate) struct ProjectionSender {
     pub tx: tokio::sync::mpsc::Sender<ProjectionMessage>,
     pub broker: Option<DecisionBroker>,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
     pub signs_of_life: SignsOfLife,
 }
 

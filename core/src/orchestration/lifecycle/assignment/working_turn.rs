@@ -2,7 +2,6 @@ use std::sync::atomic::AtomicUsize;
 
 use acpc_protocol::orchestration::AssignmentLifecycle;
 use rust_i18n::t;
-use tokio_util::sync::CancellationToken;
 
 use super::{
     ActiveContext, Arc, ControlShared, DriverError, Duration, OpeningProjection, Ordering,
@@ -15,13 +14,14 @@ use crate::orchestration::concurrency::{
 use crate::orchestration::projection::{cooling_state, queued_state};
 use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
 use crate::session::failure_notice;
+use crate::turn_queue::Cancellation;
 
 pub(crate) struct WorkingTurn {
     pub shared: Arc<ControlShared>,
     pub active: ActiveContext,
     pub opening: OpeningProjection,
     pub ticket: SlotTicket,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
     pub clock: WorkClock,
     pub open_decisions: AtomicUsize,
     pub signs_of_life: SignsOfLife,

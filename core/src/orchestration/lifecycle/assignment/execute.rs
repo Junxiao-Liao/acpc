@@ -9,14 +9,16 @@ use super::{
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
+use crate::orchestration::policy::cancelled_report;
 use crate::research::{ResearchLead, ResearchRole};
+use crate::turn_queue::{Cancellation, CancellationOrigin};
 use std::ops::ControlFlow;
 
 pub(crate) struct AssignmentExecution {
     pub shared: Arc<ControlShared>,
     pub active: ActiveContext,
     pub spec: AssignmentSpec,
-    pub assignment_token: tokio_util::sync::CancellationToken,
+    pub cancellation: Cancellation,
     pub launch: AssignmentLaunch,
     pub opened: OpenedAssignment,
     pub started: Instant,
@@ -29,7 +31,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         shared,
         active,
         spec,
-        assignment_token,
+        cancellation,
         launch,
         opened,
         started,
@@ -50,13 +52,16 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
             worker: &worker,
             projection_id: &projection_id,
             task: &spec.task,
-            assignment_token: &assignment_token,
+            cancellation: &cancellation,
             child: &mut child,
             turn: &turn,
         })))
         .catch_unwind()
         .await;
-    child.control.cancel_children().await;
+    child
+        .control
+        .cancel_children(CancellationOrigin::ParentTurnEnded)
+        .await;
     if let (Some(broker), Some(native)) = (active.sender.broker.as_ref(), child.native.as_ref()) {
         broker.forget_closed_worker(native.scope).await;
     }
@@ -64,8 +69,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     turn.finish();
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let time_is_over = timeout_hit.get();
-    let cancelled = time_is_over.is_none()
-        && (assignment_token.is_cancelled() || active.sender.cancellation.is_cancelled());
+    let cancelled = time_is_over.is_none() && (cancellation.is_cancelled());
     let failed = |class, report: String| {
         let failure = AssignmentFailure::of_task(class, &report);
         (AssignmentOutcomeStatus::Failed, Some(failure), report)
@@ -73,7 +77,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let (status, failure, report) = if let Some(report) = time_is_over {
         failed(SubagentFailureClass::Timeout, report.clone())
     } else if cancelled {
-        let report = format!("worker '{worker}' cancelled");
+        let report = cancelled_report(&worker, cancellation.origin());
         let failure = AssignmentFailure::of_task(SubagentFailureClass::Cancelled, &report);
         (AssignmentOutcomeStatus::Cancelled, Some(failure), report)
     } else {
@@ -100,6 +104,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         model_id: model_id.as_deref(),
         effort: effort.as_deref(),
         native_session_id: native_session_id.as_deref(),
+        cancellation: &cancellation,
         elapsed_ms,
         status,
         failure,
@@ -114,7 +119,7 @@ struct ExecuteAssignmentRequest<'a> {
     worker: &'a str,
     projection_id: &'a str,
     task: &'a str,
-    assignment_token: &'a tokio_util::sync::CancellationToken,
+    cancellation: &'a Cancellation,
     child: &'a mut ChildSession,
     turn: &'a WorkingTurn,
 }
@@ -126,7 +131,7 @@ async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Re
         worker,
         projection_id,
         task,
-        assignment_token,
+        cancellation,
         child,
         turn,
     } = request;
@@ -140,7 +145,7 @@ async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Re
     ))
     .await;
     match result {
-        Ok(answer) if !assignment_token.is_cancelled() => Ok(answer),
+        Ok(answer) if !cancellation.is_cancelled() => Ok(answer),
         Ok(_) => anyhow::bail!("worker '{worker}' cancelled"),
         Err(error) => {
             let secrets = vec![

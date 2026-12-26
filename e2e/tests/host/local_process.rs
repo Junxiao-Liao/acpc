@@ -387,6 +387,15 @@ mod delegation {
                 Some("queued follow-up"),
                 vec![text("lead follow-up final"), finish()],
             ),
+            script(
+                None,
+                vec![
+                    Step::ExpectPromptContains {
+                        text: "the user stopped the turn that had started it".into(),
+                    },
+                    finish(),
+                ],
+            ),
         ];
         let mut worker = Scenario::v1();
         worker.cancel.count_file = Some(cancelled.display().to_string());
@@ -457,8 +466,8 @@ mod delegation {
             .filter(|row| row["kind"] == "prompt")
             .count();
         assert_eq!(
-            lead_prompts, 2,
-            "the lead was asked about a worker the user had already cancelled"
+            lead_prompts, 3,
+            "the lead was not told once about the worker of the cancelled turn"
         );
         stop(&world, host).await
     }

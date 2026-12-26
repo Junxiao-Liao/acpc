@@ -9,6 +9,7 @@ use crate::orchestration::assignment::{
 };
 use crate::orchestration::policy::queue_note;
 use crate::research::{ResearchHandle, time_nearly_up};
+use crate::turn_queue::Cancellation;
 use acpc_protocol::orchestration::SubagentDescriptor;
 
 pub(crate) struct PreparedAssignment {
@@ -46,7 +47,7 @@ struct PlannedAssignment {
     spec: AssignmentSpec,
     record: SubagentAssignmentRecord,
     launch: AssignmentLaunch,
-    cancellation: tokio_util::sync::CancellationToken,
+    cancellation: Cancellation,
 }
 
 struct ClaimedAssignments {
@@ -365,7 +366,7 @@ fn plan_assignment(
                 .map(|record| record.worker_name.clone())
         })
         .unwrap_or_else(|| format!("worker-{spawn_seq}"));
-    let cancellation = active.sender.cancellation.child_token();
+    let cancellation = active.sender.cancellation.child();
     let previous = state.assignments.insert(
         handle.clone(),
         AssignmentEntry {

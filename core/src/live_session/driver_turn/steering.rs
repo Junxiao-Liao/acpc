@@ -2,6 +2,7 @@ use super::{
     DriverError, DriverInput, HISTORY_WRITER_CLOSED, STEERING_CHANNEL_CLOSED, SteerOutcome,
     TurnOutcome, TurnQueue, VecDeque, anyhow, mpsc, t,
 };
+use crate::turn_queue::{Cancellation, CancellationOrigin};
 
 pub(super) struct SteeringFlow<'a> {
     queue: &'a TurnQueue,
@@ -35,7 +36,7 @@ impl<'a> SteeringFlow<'a> {
         if !self.queue.message_waits_first().await {
             return Ok(());
         }
-        if self.queue.cancel_active(turn.id).await? {
+        if self.interrupt(turn).await? {
             self.interrupting = true;
         }
         Ok(())
@@ -67,13 +68,16 @@ impl<'a> SteeringFlow<'a> {
     }
 
     async fn rejected(&mut self, turn: &crate::turn_queue::QueuedTurn) -> anyhow::Result<()> {
-        if !self.interrupting
-            && !turn.cancellation.is_cancelled()
-            && self.queue.cancel_active(turn.id).await?
-        {
+        if !self.interrupting && !turn.cancellation.is_cancelled() && self.interrupt(turn).await? {
             self.interrupting = true;
         }
         Ok(())
+    }
+
+    async fn interrupt(&self, turn: &crate::turn_queue::QueuedTurn) -> anyhow::Result<bool> {
+        self.queue
+            .cancel_active_because(turn.id, CancellationOrigin::SteeringFallbackInterrupt)
+            .await
     }
 
     async fn forward_waiting(&mut self) -> anyhow::Result<()> {
@@ -104,7 +108,7 @@ impl<'a> SteeringFlow<'a> {
 pub(super) struct TurnWaitContext<'a> {
     pub(super) input: &'a DriverInput,
     pub(super) turn: &'a crate::turn_queue::QueuedTurn,
-    pub(super) prompt_cancellation: tokio_util::sync::CancellationToken,
+    pub(super) prompt_cancellation: Cancellation,
     pub(super) steering: Option<TurnSteering<'a>>,
 }
 
@@ -164,7 +168,9 @@ where
         .writer_failure_watch(context.input.logical_session_id);
     let failed_before = writer_failure.borrow_and_update().clone();
     if let Some(message) = failed_before {
-        context.prompt_cancellation.cancel();
+        context
+            .prompt_cancellation
+            .cancel(CancellationOrigin::DeliveryOrStorageError);
         let _ = run.await;
         return Err(DriverError::history_write_failed(message));
     }
@@ -192,11 +198,16 @@ where
         match selected {
             Wait::Completed(result) => break map_outcome(result),
             Wait::Shutdown => {
-                context.turn.cancellation.cancel();
+                context
+                    .turn
+                    .cancellation
+                    .cancel(CancellationOrigin::SessionShutdown);
                 break map_outcome(run.await);
             }
             Wait::WriterFailed(message) => {
-                context.prompt_cancellation.cancel();
+                context
+                    .prompt_cancellation
+                    .cancel(CancellationOrigin::DeliveryOrStorageError);
                 let _ = run.await;
                 break Err(DriverError::history_write_failed(message));
             }

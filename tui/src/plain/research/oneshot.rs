@@ -67,7 +67,7 @@ pub(crate) async fn run_oneshot_research(
             lead,
             delegation,
             broker: Some(broker),
-            cancellation,
+            cancellation: cancellation.into(),
             queue: None,
         },
         async |event| -> anyhow::Result<()> {

@@ -3,6 +3,7 @@ use acpc_protocol::orchestration::Tier;
 use super::candidates::choose_candidate_rule;
 use crate::prompts;
 use crate::registry::{ActiveOrchestration, DelegationPolicy};
+use crate::turn_queue::CancellationOrigin;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DelegationChannel {
@@ -117,6 +118,40 @@ pub(crate) fn resume_instruction(handle: &str) -> anyhow::Result<String> {
         &[("handle", handle)],
     )
     .map(|text| text.trim_end().to_owned())
+}
+
+pub(crate) fn cancelled_report(worker: &str, origin: CancellationOrigin) -> String {
+    let (source, template) = match origin {
+        CancellationOrigin::ExplicitTurnCancel => (
+            "delegation/cancelled_with_turn.md",
+            prompts::CANCELLED_WITH_TURN,
+        ),
+        CancellationOrigin::SteeringFallbackInterrupt => (
+            "delegation/cancelled_by_message.md",
+            prompts::CANCELLED_BY_MESSAGE,
+        ),
+        CancellationOrigin::DeliveryOrStorageError => (
+            "delegation/cancelled_by_storage_error.md",
+            prompts::CANCELLED_BY_STORAGE_ERROR,
+        ),
+        CancellationOrigin::ReviewEscalationStalled => (
+            "delegation/cancelled_by_review.md",
+            prompts::CANCELLED_BY_REVIEW,
+        ),
+        CancellationOrigin::ParentTurnEnded => (
+            "delegation/cancelled_by_failed_parent.md",
+            prompts::CANCELLED_BY_FAILED_PARENT,
+        ),
+        CancellationOrigin::SessionShutdown
+        | CancellationOrigin::TimeoutOrWatchdog
+        | CancellationOrigin::ExplicitSubagentCancel => {
+            ("delegation/cancelled.md", prompts::CANCELLED)
+        }
+    };
+    prompts::render(source, template, &[("worker", worker)]).map_or_else(
+        |error| format!("{error:#}"),
+        |text| text.trim_end().to_owned(),
+    )
 }
 
 pub(crate) fn interrupted_report(

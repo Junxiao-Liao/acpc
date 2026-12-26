@@ -24,7 +24,7 @@ pub(super) async fn execute_research_turn(
     let registry = input.store.load_registry().await?;
     let binding = input.store.latest_binding(input.logical_session_id).await?;
     let lead = research_lead(session, &binding.harness_id);
-    let prompt_cancellation = turn.cancellation.child_token();
+    let prompt_cancellation = turn.cancellation.child();
     let store = input.store.clone();
     let logical_session_id = input.logical_session_id;
     let run = async {

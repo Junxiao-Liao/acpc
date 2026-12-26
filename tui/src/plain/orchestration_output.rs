@@ -56,7 +56,7 @@ pub(crate) async fn prompt(
             text: &told,
             root_scope: &root_scope,
             broker: Some(broker.clone()),
-            cancellation: cancellation.clone(),
+            cancellation: cancellation.clone().into(),
         },
         async |update| -> anyhow::Result<()> {
             record_and_show(

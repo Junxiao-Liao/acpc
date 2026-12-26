@@ -33,6 +33,17 @@ pub(crate) const CANDIDATE_WAITS: &str =
     include_str!("../../prompts/delegation/candidate_waits.md");
 pub(crate) const CANDIDATE_TRIED_ANYWAY: &str =
     include_str!("../../prompts/delegation/candidate_tried_anyway.md");
+pub(crate) const CANCELLED: &str = include_str!("../../prompts/delegation/cancelled.md");
+pub(crate) const CANCELLED_WITH_TURN: &str =
+    include_str!("../../prompts/delegation/cancelled_with_turn.md");
+pub(crate) const CANCELLED_BY_MESSAGE: &str =
+    include_str!("../../prompts/delegation/cancelled_by_message.md");
+pub(crate) const CANCELLED_BY_STORAGE_ERROR: &str =
+    include_str!("../../prompts/delegation/cancelled_by_storage_error.md");
+pub(crate) const CANCELLED_BY_REVIEW: &str =
+    include_str!("../../prompts/delegation/cancelled_by_review.md");
+pub(crate) const CANCELLED_BY_FAILED_PARENT: &str =
+    include_str!("../../prompts/delegation/cancelled_by_failed_parent.md");
 pub(crate) const QUEUED: &str = include_str!("../../prompts/delegation/queued.md");
 pub(crate) const QUEUED_ALTERNATIVES: &str =
     include_str!("../../prompts/delegation/queued_alternatives.md");

@@ -30,7 +30,7 @@ pub(super) async fn execute_orchestrated_turn(
     let shared = input.shared.clone();
     let broker = input.broker.clone();
     let mut steering_state = PromptSteering::new(steer_request_rx, steer_outcome_tx);
-    let prompt_cancellation = turn.cancellation.child_token();
+    let prompt_cancellation = turn.cancellation.child();
     let run = orchestration.run_turn_to_store(
         session,
         crate::orchestration::driver::StoreTurnRequest {

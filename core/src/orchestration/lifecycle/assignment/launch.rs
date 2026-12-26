@@ -8,15 +8,17 @@ use super::{
     publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
+use crate::orchestration::policy::cancelled_report;
 use crate::orchestration::projection::queued_state;
 use crate::research::ResearchRole;
+use crate::turn_queue::Cancellation;
 
 struct StartupFailureContext<'a> {
     shared: &'a Arc<ControlShared>,
     active: &'a ActiveContext,
     spec: &'a AssignmentSpec,
     launch: &'a AssignmentLaunch,
-    cancellation: &'a tokio_util::sync::CancellationToken,
+    cancellation: &'a Cancellation,
     started: Instant,
     timeout_hit: Arc<OnceLock<String>>,
     failure: StartupFailure,
@@ -25,7 +27,7 @@ struct StartupFailureContext<'a> {
 pub(crate) struct AssignmentStart {
     pub spec: AssignmentSpec,
     pub launch: AssignmentLaunch,
-    pub cancellation: tokio_util::sync::CancellationToken,
+    pub cancellation: Cancellation,
     pub ticket: SlotTicket,
     pub queued: Option<QueuedTurn>,
 }
@@ -71,7 +73,7 @@ async fn start_assignment(
         signs_of_life: active.sender.signs_of_life.of_new_worker(),
     });
     let time_is_over = format!("timed out after {} seconds", spec.timeout_secs);
-    let mut time_limits = TimeLimits::new(cancellation.clone(), active.sender.cancellation.clone());
+    let mut time_limits = TimeLimits::new(Arc::clone(&turn));
     let waited_for_slot = queued.is_some();
     if let Some(queued) = queued {
         turn.wait_to_start(queued).await;
@@ -124,7 +126,7 @@ async fn start_assignment(
                 shared,
                 active,
                 spec,
-                assignment_token: cancellation,
+                cancellation,
                 launch,
                 opened,
                 started,
@@ -150,13 +152,11 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         .min(u128::from(u64::MAX)) as u64;
     let time_is_over = context.timeout_hit.get();
     let cancelled = time_is_over.is_none()
-        && (context.failure.cancelled
-            || context.cancellation.is_cancelled()
-            || context.active.sender.cancellation.is_cancelled());
+        && (context.failure.cancelled || context.cancellation.is_cancelled());
     let detail = if let Some(report) = time_is_over {
         report.clone()
     } else if cancelled {
-        format!("worker '{worker}' cancelled")
+        cancelled_report(&worker, context.cancellation.origin())
     } else {
         format!("failed to start: {:#}", context.failure.error)
     };
@@ -182,6 +182,7 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         model_id: context.launch.model_id.as_deref(),
         effort: context.launch.effort.as_deref(),
         native_session_id: None,
+        cancellation: context.cancellation,
         elapsed_ms,
         status,
         failure: Some(failure),

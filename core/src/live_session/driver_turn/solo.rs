@@ -19,14 +19,14 @@ pub(super) async fn execute_solo_turn(
     let logical_session_id = input.logical_session_id;
     let shared = input.shared.clone();
     let broker = input.broker.clone();
-    let prompt_cancellation = turn.cancellation.child_token();
+    let prompt_cancellation = turn.cancellation.child();
     let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
     let (steer_request_tx, mut steer_request_rx) = mpsc::unbounded_channel();
     let (steer_outcome_tx, steer_outcome_rx) = mpsc::unbounded_channel();
     let prompt = session.prompt_controlled_with_steering(
         &turn.text,
         Some(&input.broker),
-        prompt_cancellation.clone(),
+        prompt_cancellation.child_token(),
         async move |update| {
             for update in follow_lead_update(&shared, &broker, update).await {
                 store

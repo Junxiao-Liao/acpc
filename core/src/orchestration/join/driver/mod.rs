@@ -2,7 +2,6 @@ use acpc_protocol::orchestration::Tier;
 use std::path::Path;
 
 use rust_i18n::t;
-use tokio_util::sync::CancellationToken;
 
 use crate::approvals::DecisionBroker;
 use crate::local_events::LocalEventStore;
@@ -18,6 +17,7 @@ use crate::orchestration::strings::CONSUMER_SUBSCRIPTION_WARNING;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::{PromptSteering, Session};
+use crate::turn_queue::{Cancellation, CancellationOrigin};
 
 mod delivery;
 mod dispatch;
@@ -40,7 +40,7 @@ pub struct TurnRequest<'a> {
     pub text: &'a str,
     pub root_scope: &'a str,
     pub broker: Option<DecisionBroker>,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
 }
 
 pub(crate) struct StoreTurnRequest<'a> {
@@ -49,7 +49,7 @@ pub(crate) struct StoreTurnRequest<'a> {
     pub store: &'a LocalEventStore,
     pub logical_session_id: uuid::Uuid,
     pub broker: DecisionBroker,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
     pub steering: Option<&'a mut PromptSteering>,
 }
 
@@ -111,7 +111,7 @@ impl OrchestrationSession {
         } = request;
         validate_config(config)?;
         let (tx, receiver) = projection_channel();
-        let turn_cancellation = cancellation.child_token();
+        let turn_cancellation = cancellation.child();
         let sender = ProjectionSender {
             tx,
             broker,
@@ -129,7 +129,7 @@ impl OrchestrationSession {
                 if failure.is_none()
                     && let Err(error) = output_updates(updates, &mut output).await
                 {
-                    turn_cancellation.cancel();
+                    turn_cancellation.cancel(CancellationOrigin::DeliveryOrStorageError);
                     failure = Some(error);
                 }
             }
@@ -162,7 +162,7 @@ impl OrchestrationSession {
         } = request;
         validate_config(config)?;
         let (tx, receiver) = projection_channel();
-        let turn_cancellation = cancellation.child_token();
+        let turn_cancellation = cancellation.child();
         let sender = ProjectionSender {
             tx,
             broker: Some(broker),
@@ -185,7 +185,7 @@ impl OrchestrationSession {
                     && let Err(error) =
                         write_orchestration_events(store, logical_session_id, events).await
                 {
-                    turn_cancellation.cancel();
+                    turn_cancellation.cancel(CancellationOrigin::DeliveryOrStorageError);
                     failure = Some(error);
                 }
             }

@@ -35,7 +35,7 @@ use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
 use crate::session::Session;
 use crate::tier_preferences::resolve_candidate;
-use crate::turn_queue::{TurnOutcome, TurnQueue};
+use crate::turn_queue::{Cancellation, CancellationOrigin, TurnOutcome, TurnQueue};
 
 pub const LEAD_LABEL: &str = "research";
 const REASON_LIMIT_BYTES: usize = 300;
@@ -51,7 +51,7 @@ pub struct ResearchTurn<'a> {
     pub lead: TierCandidate,
     pub delegation: ActiveOrchestration,
     pub broker: Option<DecisionBroker>,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
     pub queue: Option<&'a TurnQueue>,
 }
 
@@ -106,7 +106,7 @@ pub async fn run_research(
     let task = turn.task(&earlier)?;
     let (handle, inbox) = ResearchHandle::new(ResearchLimits::of(turn.request.depth));
     let (tx, receiver) = projection_channel();
-    let cancellation = turn.cancellation.child_token();
+    let cancellation = turn.cancellation.child();
     let sender = ProjectionSender {
         tx,
         broker: turn
@@ -140,7 +140,7 @@ pub async fn run_research(
                     && let Err(error) =
                         output(Event::OrchestrationUpdate { session_id, update }).await
                 {
-                    cancellation.cancel();
+                    cancellation.cancel(CancellationOrigin::DeliveryOrStorageError);
                     failure = Some(error);
                 }
             }

@@ -1,14 +1,15 @@
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::ResearchRequest;
-use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
+
+use super::Cancellation;
 
 #[derive(Clone)]
 pub struct QueuedTurn {
     pub id: Uuid,
     pub text: String,
     pub research: Option<ResearchRequest>,
-    pub cancellation: CancellationToken,
+    pub cancellation: Cancellation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

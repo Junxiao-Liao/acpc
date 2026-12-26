@@ -5,6 +5,7 @@ use super::{
     start_http, start_listener,
 };
 use crate::orchestration::control::policy_reviews::watch_policy_reviews;
+use crate::turn_queue::CancellationOrigin;
 use futures_util::future::join_all;
 
 const CHILDREN_END_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -155,18 +156,19 @@ impl SubagentControl {
     }
 
     pub(crate) async fn shutdown_children(&self) {
-        self.cancel_children().await;
+        self.cancel_children(CancellationOrigin::SessionShutdown)
+            .await;
         let closing = std::mem::take(&mut self.owner.shared.state.lock().await.closing_children);
         let _ = tokio::time::timeout(CHILDREN_END_LIMIT, join_all(closing.into_values())).await;
     }
 
-    pub(crate) async fn cancel_children(&self) {
+    pub(crate) async fn cancel_children(&self, origin: CancellationOrigin) {
         let handles = {
             let mut state = self.owner.shared.state.lock().await;
             state.shutting_down = true;
             for entry in state.assignments.values_mut() {
                 if entry.live() {
-                    entry.cancellation.cancel();
+                    entry.cancellation.cancel(origin);
                 }
             }
             state

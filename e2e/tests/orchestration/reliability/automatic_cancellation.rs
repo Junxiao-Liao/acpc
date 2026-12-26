@@ -1,0 +1,136 @@
+use std::path::{Path, PathBuf};
+
+use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::fake_acp_spec::{FakeVersion, Step, finish, text};
+use acpc_e2e::host_client::{HostClient, launch_host};
+use acpc_e2e::interactive::wait_for_file;
+use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario, read_jsonl};
+use anyhow::{Context, ensure};
+use serde_json::{Value, json};
+
+use crate::candidates::support::{
+    candidate, delegate, join_and_finish, row, save_candidates, script,
+};
+use crate::recovery::assignment_rows;
+
+const NEXT: &str = "what is next";
+
+struct Interruption {
+    explicit: bool,
+    reason: &'static str,
+}
+
+fn seed(world: &AcpcWorld) -> (PathBuf, PathBuf, PathBuf) {
+    let working = world.path("worker-active");
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(world, "lead", FakeVersion::V1, true);
+    lead.prompts = vec![
+        script(vec![
+            delegate(json!({"label":"helper","task":"long task"}), "delegated"),
+            finish(),
+        ]),
+        script(vec![
+            Step::ExpectPromptContains { text: NEXT.into() },
+            text("ready"),
+            finish(),
+        ]),
+        join_and_finish(),
+    ];
+    world.seed_fake_harness_as("lead", &lead, true);
+    let (mut worker, _, _) = orchestration_scenario(world, "worker", FakeVersion::V1, false);
+    worker.prompts = vec![script(vec![
+        text("half of the work"),
+        Step::WriteFile {
+            path: working.display().to_string(),
+            content: "active".into(),
+        },
+        Step::WaitCancel,
+        Step::Finish {
+            stop_reason: Some("cancelled".into()),
+        },
+    ])];
+    world.seed_fake_harness_as("worker", &worker, false);
+    (working, lead_log, lead_records)
+}
+
+async fn submit(client: &HostClient, session: &str, prompt: &str) -> anyhow::Result<String> {
+    let submitted = client.submit_prompt(session, prompt).await?;
+    ensure!(submitted.ok(), "{}", submitted.raw);
+    Ok(submitted.body["turn_id"]
+        .as_str()
+        .context("submitted turn has no ID")?
+        .to_owned())
+}
+
+async fn lead_hears_of_it(interruption: Interruption) -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    std::fs::create_dir(world.workspace.join("project"))?;
+    let (working, lead_log, lead_records) = seed(&world);
+    save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
+    let (host, client, _) = launch_host(&world, true).await?;
+    let created = client
+        .create_session(json!({"harness":"lead","workspace":"project"}))
+        .await?;
+    ensure!(created.status == 201, "{}", created.raw);
+    let session = created.body["id"]
+        .as_str()
+        .context("session id")?
+        .to_owned();
+    let mut stream = client.stream_sse(&session).await?;
+    let first = submit(&client, &session, "start").await?;
+    wait_for_file(&working, 20).await?;
+    if interruption.explicit {
+        let reply = client.cancel_turn(&session, &first).await?;
+        ensure!(reply.ok(), "{}", reply.raw);
+        stream
+            .wait_for_json("\"kind\":\"prompt_cancelled\"", 30)
+            .await?;
+    }
+    submit(&client, &session, NEXT).await?;
+    stream
+        .wait_for_json("\"kind\":\"prompt_finished\"", 30)
+        .await?;
+    drop(stream);
+    ensure!(host.wait_exit(20).await?.success());
+    assert_logs_clean(&[lead_log]);
+    let assignments = assignment_rows(&world.data_dir).await?;
+    assert_eq!(assignments.len(), 1);
+    assert_eq!(assignments[0]["status"], "cancelled");
+    assert_lead_was_told(&lead_records, interruption.reason)
+}
+
+fn assert_lead_was_told(lead_records: &Path, reason: &str) -> anyhow::Result<()> {
+    let rows = read_jsonl(lead_records);
+    let outcome: &Value = &row(&rows, "join")["outcomes"][0];
+    assert_eq!(outcome["status"], "cancelled", "{outcome}");
+    assert_eq!(outcome["resumable"], true, "{outcome}");
+    let report = outcome["report"].as_str().unwrap_or_default();
+    assert!(report.contains(reason), "{report}");
+    assert!(report.contains("half of the work"), "{report}");
+    let handle = outcome["handle"].as_str().context("handle")?;
+    let instruction = outcome["resume_instruction"].as_str().unwrap_or_default();
+    assert!(
+        instruction.contains("resume_handle") && instruction.contains(handle),
+        "{instruction}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn worker_interrupted_by_a_follow_up_message_is_reported_to_the_lead() -> anyhow::Result<()> {
+    Box::pin(lead_hears_of_it(Interruption {
+        explicit: false,
+        reason: "a new message of the user interrupted",
+    }))
+    .await
+}
+
+#[tokio::test]
+async fn worker_of_a_cancelled_turn_is_reported_to_the_lead_in_the_next_turn() -> anyhow::Result<()>
+{
+    Box::pin(lead_hears_of_it(Interruption {
+        explicit: true,
+        reason: "the user stopped the turn",
+    }))
+    .await
+}

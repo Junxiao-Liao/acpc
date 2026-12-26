@@ -5,6 +5,7 @@ use super::{
     ResearchHandle, ResearchOperation, ResearchRole, ResearchSeat, ReviewResponse, StdMutex,
     SubagentDescriptor, SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
+use crate::turn_queue::Cancellation;
 
 #[derive(Clone)]
 pub(crate) struct RuntimeOrchestration {
@@ -109,7 +110,7 @@ pub(crate) struct AssignmentEntry {
     pub parent_scope: String,
     pub generation: Uuid,
     pub state: AssignmentLifecycle,
-    pub cancellation: tokio_util::sync::CancellationToken,
+    pub cancellation: Cancellation,
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,
     pub reviews: BTreeMap<String, AssignmentReview>,

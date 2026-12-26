@@ -99,7 +99,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     let outcome = Box::pin(session.prompt_controlled_with_steering(
         prompt,
         scoped_broker.as_ref(),
-        sender.cancellation.clone(),
+        sender.cancellation.child_token(),
         async move |update| -> anyhow::Result<()> {
             sender_owned.signs_of_life.show();
             let redacted = redact_update(&update, &collector_secrets);

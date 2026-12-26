@@ -15,6 +15,7 @@ use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
 use crate::registry::{TierCandidate, candidate_that_ran};
 use crate::session::{PromptSteering, Session};
+use crate::turn_queue::CancellationOrigin;
 
 pub(crate) struct PreparedRoot {
     pub control: SubagentControl,
@@ -62,7 +63,10 @@ pub(crate) async fn run_root(
     .await;
     prepared.control.deactivate().await;
     if result.is_err() {
-        prepared.control.cancel_children().await;
+        prepared
+            .control
+            .cancel_children(CancellationOrigin::ParentTurnEnded)
+            .await;
     }
     result.map_err(|error| {
         let secrets = vec![
@@ -180,7 +184,7 @@ fn recovered_entry(
         parent_scope: root_scope.to_owned(),
         generation,
         state: lifecycle,
-        cancellation: sender.cancellation.child_token(),
+        cancellation: sender.cancellation.child(),
         outcome: Some(acpc_protocol::orchestration::SubagentOutcome {
             handle: record.handle.clone(),
             label: record.worker_name.clone(),

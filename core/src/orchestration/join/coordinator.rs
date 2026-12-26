@@ -6,6 +6,7 @@ use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{JoinSnapshot, SubagentControl};
 use crate::prompts;
 use crate::research::AddedText;
+use crate::turn_queue::Cancellation;
 
 #[derive(Default)]
 pub(crate) struct JoinProgress {
@@ -19,7 +20,7 @@ pub(crate) async fn continuation_prompt(
     scope: &str,
     generation: Uuid,
     progress: &mut JoinProgress,
-    cancellation: &tokio_util::sync::CancellationToken,
+    cancellation: &Cancellation,
     turn: Option<&WorkingTurn>,
 ) -> anyhow::Result<Option<String>> {
     let shared = control.shared();
@@ -111,7 +112,7 @@ pub(crate) async fn continuation_prompt(
 async fn wait_for_change(
     changed: impl Future<Output = ()>,
     added_text: Option<&AddedText>,
-    cancellation: &tokio_util::sync::CancellationToken,
+    cancellation: &Cancellation,
 ) -> anyhow::Result<()> {
     tokio::select! {
         _ = cancellation.cancelled() => anyhow::bail!("orchestration turn cancelled"),

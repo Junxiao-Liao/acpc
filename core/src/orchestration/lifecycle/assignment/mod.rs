@@ -4,8 +4,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use tokio::task::JoinSet;
-use tokio_util::sync::CancellationToken;
 
 use acpc_protocol::orchestration::{
     AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome,
@@ -45,44 +43,6 @@ pub(crate) struct AssignmentSpec {
     pub timeout_secs: u64,
 }
 
-struct TimeLimits {
-    hit: Arc<OnceLock<String>>,
-    assignment_token: CancellationToken,
-    parent_token: CancellationToken,
-    watches: JoinSet<()>,
-}
-
-impl TimeLimits {
-    fn new(assignment_token: CancellationToken, parent_token: CancellationToken) -> Self {
-        Self {
-            hit: Arc::new(OnceLock::new()),
-            assignment_token,
-            parent_token,
-            watches: JoinSet::new(),
-        }
-    }
-
-    fn end_assignment_after(
-        &mut self,
-        time_used_up: impl Future<Output = ()> + Send + 'static,
-        report: String,
-    ) {
-        let hit = Arc::clone(&self.hit);
-        let assignment_token = self.assignment_token.clone();
-        let parent_token = self.parent_token.clone();
-        self.watches.spawn(async move {
-            tokio::select! {
-                _ = time_used_up => {
-                    let _ = hit.set(report);
-                    assignment_token.cancel();
-                }
-                _ = assignment_token.cancelled() => {}
-                _ = parent_token.cancelled() => {}
-            }
-        });
-    }
-}
-
 pub(crate) struct OpenedAssignment {
     pub child: ChildSession,
     pub model_id: Option<String>,
@@ -110,6 +70,7 @@ mod failure;
 mod finalize;
 mod launch;
 mod open;
+mod time_limits;
 mod working_turn;
 
 pub(crate) use candidate_choice::*;
@@ -118,4 +79,5 @@ pub(crate) use failure::*;
 pub(crate) use finalize::*;
 pub(crate) use launch::*;
 pub(crate) use open::*;
+use time_limits::TimeLimits;
 pub(crate) use working_turn::*;
