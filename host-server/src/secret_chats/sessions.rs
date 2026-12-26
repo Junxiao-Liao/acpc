@@ -14,11 +14,11 @@ use super::strings::{
     SECRET_CHAT_LAUNCH_FAILED, SECRET_CHAT_LIMIT_REACHED, SECRET_CHAT_NOT_FOUND,
     SECRET_CHAT_RECORDING_FAILED, SECRET_PUSH_APPROVAL_TITLE, SECRET_PUSH_INPUT_TITLE,
 };
-use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
 use crate::local_routes::live_changes::LiveChanges;
 use crate::strings::PUSH_REVIEW_BODY;
 use crate::web_push::WebPushService;
+use crate::{ApiError, DetailedError};
 
 const SECRET_CHAT_LIMIT: usize = 8;
 const SECRET_CHAT_LIFETIME: Duration = Duration::from_secs(90);
@@ -81,7 +81,7 @@ impl SecretChats {
         }
     }
 
-    pub(super) async fn create(&self, owner: String) -> Result<Uuid, ApiError> {
+    pub(super) async fn create(&self, owner: String) -> Result<Uuid, DetailedError> {
         let slot = Arc::clone(&self.inner.slots)
             .try_acquire_owned()
             .map_err(|_| ApiError(StatusCode::CONFLICT, SECRET_CHAT_LIMIT_REACHED))?;
@@ -92,9 +92,17 @@ impl SecretChats {
                 SECRET_CHAT_RECORDING_FAILED,
             )
         })?;
-        let session =
-            self.inner.runtime.start_secret_chat().await.map_err(|_| {
-                ApiError(StatusCode::INTERNAL_SERVER_ERROR, SECRET_CHAT_LAUNCH_FAILED)
+        let session = self
+            .inner
+            .runtime
+            .start_secret_chat()
+            .await
+            .map_err(|error| {
+                DetailedError::because(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    SECRET_CHAT_LAUNCH_FAILED,
+                    error,
+                )
             })?;
         let binding = Event::HarnessBound {
             harness_id: "hosted".to_owned(),
@@ -113,7 +121,8 @@ impl SecretChats {
             return Err(ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SECRET_CHAT_RECORDING_FAILED,
-            ));
+            )
+            .into());
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let (expiry, expiry_closed) = oneshot::channel();
@@ -300,7 +309,7 @@ fn spawn_push_watcher(
                                     &owner,
                                     t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
                                     t!(PUSH_REVIEW_BODY).into_owned(),
-                                    format!("acpc-decision-{}", card.decision_id),
+                                    card.decision_id,
                                 );
                             }
                             Event::ElicitationRequested { card } => {
@@ -308,7 +317,7 @@ fn spawn_push_watcher(
                                     &owner,
                                     t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
                                     t!(PUSH_REVIEW_BODY).into_owned(),
-                                    format!("acpc-decision-{}", card.decision_id),
+                                    card.decision_id,
                                 );
                             }
                             _ => {}

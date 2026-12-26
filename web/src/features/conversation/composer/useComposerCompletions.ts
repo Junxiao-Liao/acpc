@@ -31,7 +31,7 @@ export function useComposerCompletions(params: ComposerCompletionParams) {
     completionKind === 'slash'
       ? slash.slashMatches.length
       : completionKind === 'file'
-        ? file.visibleFileMatches.length
+        ? file.fileMatches.length
         : 0
   const completionKey =
     completionKind === undefined
@@ -66,7 +66,7 @@ export function useComposerCompletions(params: ComposerCompletionParams) {
       return
     }
     if (completionKind === 'file') {
-      const item = file.visibleFileMatches[Math.min(selected, file.visibleFileMatches.length - 1)]
+      const item = file.fileMatches[Math.min(selected, file.fileMatches.length - 1)]
       if (item !== undefined) file.acceptFile(item.path)
     }
   }

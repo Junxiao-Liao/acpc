@@ -1,50 +1,142 @@
-use acpc_protocol::events::SessionEvent;
-use acpc_protocol::remote_work::{BridgeClientMessage, MAX_BRIDGE_MESSAGE_BYTES};
+use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::remote_work::{BRIDGE_REGISTRATION_BYTES, BridgeClientMessage};
 use rust_i18n::t;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use crate::strings::bridge_messages::REST_LEFT_OUT;
+use crate::strings::bridge_messages::{ANSWER_TOO_LARGE, REST_LEFT_OUT};
 
 const ROOM_AROUND_AN_EVENT: usize = 1024;
-const LONGEST_TEXT: usize = 128 * 1024;
-const LONGEST_LIST: usize = 4096;
-const HALVINGS: u32 = 11;
+const SHORTEST_TEXT: usize = 64;
+const LONGEST_LIST: usize = 65_536;
+const SHORTEST_LIST: usize = 16;
+const RAW_FIELDS: [&str; 2] = ["rawInput", "rawOutput"];
 
-pub fn encode_bridge_message(message: &BridgeClientMessage) -> serde_json::Result<String> {
-    encode_within(MAX_BRIDGE_MESSAGE_BYTES, message)
+pub struct EncodedRegistration {
+    pub text: String,
+    pub controls_follow: bool,
 }
 
-pub fn encode_bridge_event(event: &SessionEvent) -> serde_json::Result<String> {
-    encode_within(MAX_BRIDGE_MESSAGE_BYTES - ROOM_AROUND_AN_EVENT, event)
+pub fn encode_bridge_registration(
+    registration: BridgeClientMessage,
+) -> serde_json::Result<EncodedRegistration> {
+    let whole = serde_json::to_string(&registration)?;
+    if whole.len() <= BRIDGE_REGISTRATION_BYTES {
+        return Ok(EncodedRegistration {
+            text: whole,
+            controls_follow: false,
+        });
+    }
+    let mut without_controls = registration;
+    if let BridgeClientMessage::Register { controls, .. } = &mut without_controls {
+        *controls = SessionControls::default();
+    }
+    Ok(EncodedRegistration {
+        text: serde_json::to_string(&without_controls)?,
+        controls_follow: true,
+    })
 }
 
-fn encode_within(most_bytes: usize, message: &impl Serialize) -> serde_json::Result<String> {
+pub fn encode_bridge_message(
+    message: &BridgeClientMessage,
+    most_bytes: usize,
+) -> serde_json::Result<String> {
+    if let Some(encoded) = encode_within(most_bytes, message)? {
+        return Ok(encoded);
+    }
+    serde_json::to_string(&match message {
+        BridgeClientMessage::Event { event } => BridgeClientMessage::Event {
+            event: only_the_place_of(event),
+        },
+        BridgeClientMessage::Response { request_id, .. } => BridgeClientMessage::Response {
+            request_id: *request_id,
+            ok: false,
+            payload: json!({"error": t!(ANSWER_TOO_LARGE)}),
+        },
+        BridgeClientMessage::Register { .. }
+        | BridgeClientMessage::Controls { .. }
+        | BridgeClientMessage::Heartbeat => BridgeClientMessage::Heartbeat,
+    })
+}
+
+pub fn encode_bridge_event(event: &SessionEvent, most_bytes: usize) -> serde_json::Result<String> {
+    let most_bytes = most_bytes.saturating_sub(ROOM_AROUND_AN_EVENT);
+    match encode_within(most_bytes, event)? {
+        Some(encoded) => Ok(encoded),
+        None => serde_json::to_string(&only_the_place_of(event)),
+    }
+}
+
+fn only_the_place_of(event: &SessionEvent) -> SessionEvent {
+    SessionEvent {
+        logical_session_id: event.logical_session_id,
+        seq: event.seq,
+        event: Event::AgentUpdate {
+            update: json!({"sessionUpdate": "session_notice", "message": t!(REST_LEFT_OUT)}),
+        },
+    }
+}
+
+fn encode_within(
+    most_bytes: usize,
+    message: &impl Serialize,
+) -> serde_json::Result<Option<String>> {
     let whole = serde_json::to_string(message)?;
     if whole.len() <= most_bytes {
-        return Ok(whole);
+        return Ok(Some(whole));
     }
     let value = serde_json::to_value(message)?;
-    let fitting = (0..=HALVINGS)
-        .map(|halvings| shortened(&value, LONGEST_TEXT >> halvings, LONGEST_LIST >> halvings))
-        .map(|value| value.to_string())
+    let halved = |longest: &usize| Some(longest / 2);
+    let texts = std::iter::successors(Some(most_bytes / 2), halved)
+        .take_while(|longest_text| *longest_text >= SHORTEST_TEXT);
+    let lists = std::iter::successors(Some(LONGEST_LIST), halved);
+    let fitting = texts
+        .zip(lists)
+        .map(|(longest_text, longest_list)| Longest {
+            text: longest_text,
+            list: longest_list.max(SHORTEST_LIST),
+        })
+        .map(|longest| shortened(&value, longest, "", false).to_string())
         .find(|encoded| encoded.len() <= most_bytes);
-    Ok(fitting.unwrap_or(whole))
+    Ok(fitting)
 }
 
-fn shortened(value: &Value, longest_text: usize, longest_list: usize) -> Value {
-    let shorten = |value| shortened(value, longest_text, longest_list);
+#[derive(Clone, Copy)]
+struct Longest {
+    text: usize,
+    list: usize,
+}
+
+fn shortened(value: &Value, longest: Longest, name: &str, raw: bool) -> Value {
+    let raw = raw || RAW_FIELDS.contains(&name);
     match value {
-        Value::String(text) if text.len() > longest_text => {
-            let kept = text.floor_char_boundary(longest_text);
+        Value::String(text) if text.len() > longest.text => {
+            let kept = text.floor_char_boundary(longest.text);
             let start = text.get(..kept).unwrap_or_default();
-            Value::String(format!("{start}{}", t!(REST_LEFT_OUT)))
+            Value::String(format!("{start}\n{}", t!(REST_LEFT_OUT)))
         }
-        Value::Array(items) => items.iter().take(longest_list).map(shorten).collect(),
+        Value::Array(items) => {
+            let kept = items.iter().take(longest.list);
+            let mark = (items.len() > longest.list).then(|| rest_of_list(name, raw));
+            kept.map(|item| shortened(item, longest, "", raw))
+                .chain(mark.flatten())
+                .collect()
+        }
         Value::Object(fields) => fields
             .iter()
-            .map(|(name, value)| (name.clone(), shorten(value)))
+            .map(|(name, value)| (name.clone(), shortened(value, longest, name, raw)))
             .collect(),
         _ => value.clone(),
+    }
+}
+
+fn rest_of_list(name: &str, raw: bool) -> Option<Value> {
+    let mark = t!(REST_LEFT_OUT);
+    match name {
+        _ if raw => Some(json!(mark)),
+        "entries" => Some(json!({"content": mark, "priority": "medium", "status": "pending"})),
+        "content" => Some(json!({"type": "content", "content": {"type": "text", "text": mark}})),
+        _ => None,
     }
 }

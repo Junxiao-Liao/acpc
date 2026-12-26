@@ -24,7 +24,6 @@ export type ComposerProps = {
   sending: boolean
   disabled?: boolean
   canSend?: boolean
-  maxBytes?: number
   placeholder?: string
   tools?: ReactNode
   control?: ReactNode

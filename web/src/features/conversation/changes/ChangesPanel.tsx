@@ -21,7 +21,7 @@ function ChangedFileView({ file, openAtFirst }: { file: ChangedFile; openAtFirst
   const { folder } = useConversationContext()
   const path = shortPath(file.path, folder)
   return (
-    <li className={CODE_BLOCK}>
+    <li className={CODE_BLOCK} data-quote-from={path}>
       <button
         type="button"
         aria-expanded={open}

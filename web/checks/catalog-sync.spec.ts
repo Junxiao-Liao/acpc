@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { chooseFromAccountMenu } from './support/actions'
+import { eventStream, mockApi } from './support/api'
 import { expectNothingStored } from './support/pageChecks'
 
 test('synchronizes catalog invalidations across tabs without stream metadata', async ({
@@ -140,4 +141,36 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   await expect(pageA.getByLabel('Email address')).toBeVisible()
   await expect(pageB.getByLabel('Email address')).toBeVisible()
   await expectNothingStored(pageA)
+})
+
+test('the lists follow again after the server refused their streams', async ({ page }) => {
+  const chat = (id: string, title: string) => ({ id, title, project_id: null, created_at_ms: 1 })
+  const chats = [chat('3dce6441-f26e-49ec-a4f2-a492ef971ced', 'Known chat')]
+  const works: Record<string, unknown>[] = []
+  const asked = new Map<string, number>()
+  await page.clock.install()
+  await mockApi(page, (url, route) => {
+    if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: chats })
+    if (url.pathname === '/api/works') return route.fulfill({ json: works })
+    if (!url.pathname.endsWith('/changes')) return undefined
+    const times = (asked.get(url.pathname) ?? 0) + 1
+    asked.set(url.pathname, times)
+    return route.fulfill(times === 1 ? { status: 503 } : eventStream())
+  })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Known chat' })).toBeVisible()
+  await expect.poll(() => asked.size).toBe(2)
+  chats.push(chat('3dce6441-f26e-49ec-a4f2-a492ef971cee', 'Later chat'))
+  works.push({
+    id: '3dce6441-f26e-49ec-a4f2-a492ef971cef',
+    title: 'Later session',
+    harness: 'fixture',
+    cwd: '/work',
+    origin: 'local',
+    active: true,
+    created_at_ms: 2,
+  })
+  await page.clock.runFor(2500)
+  await expect(page.getByRole('link', { name: 'Later chat' })).toBeVisible()
+  await expect(page.getByRole('link', { name: /Later session/ })).toBeVisible()
 })

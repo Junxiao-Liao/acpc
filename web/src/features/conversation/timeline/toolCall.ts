@@ -24,7 +24,7 @@ export type ToolCall = {
   endedAt?: number
 }
 
-const OUTPUT_LIMIT = 64 * 1024
+const OUTPUT_KEPT = 4 * 1024 * 1024
 
 const STATUS: Record<string, ToolStatus> = {
   pending: 'waiting',
@@ -47,9 +47,9 @@ export const callFailed = (call: ToolCall): boolean =>
   call.status === 'failed' || (call.exitCode ?? 0) !== 0
 
 export function keepEnd(text: string): { output: string; outputCut: boolean } {
-  if (text.length <= OUTPUT_LIMIT) return { output: text, outputCut: false }
-  const from = text.indexOf('\n', text.length - OUTPUT_LIMIT) + 1
-  return { output: text.slice(from === 0 ? -OUTPUT_LIMIT : from), outputCut: true }
+  if (text.length <= 2 * OUTPUT_KEPT) return { output: text, outputCut: false }
+  const from = text.indexOf('\n', text.length - OUTPUT_KEPT) + 1
+  return { output: text.slice(from === 0 ? -OUTPUT_KEPT : from), outputCut: true }
 }
 
 function locationsIn(value: unknown): ToolLocation[] {
@@ -174,10 +174,11 @@ export function toolCallAfterChunk(call: ToolCall, update: Fields): ToolCall {
       .map(textInside)
       .find((value) => value !== null) ?? ''
   const terminals = terminalsIn(update.content)
+  const kept = keepEnd(call.output + text)
   return {
     ...call,
-    ...keepEnd(call.output + text),
-    outputCut: call.outputCut || call.output.length + text.length > OUTPUT_LIMIT,
+    output: kept.output,
+    outputCut: call.outputCut || kept.outputCut,
     changes: distinctChanges([...call.changes, ...fileChanges(update.content)]),
     terminals: terminals.length === 0 ? call.terminals : terminals,
   }

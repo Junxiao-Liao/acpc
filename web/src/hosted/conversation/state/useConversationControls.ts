@@ -1,7 +1,8 @@
 import { useCallback, useEffect } from 'react'
 import { STRINGS } from '../../../strings'
-import { fetchCloudHistory, fetchSecretControls, HostedError } from '../../catalog/api'
+import { fetchOlderPage, fetchSecretControls, HostedError } from '../../catalog/api'
 import type { Conversation } from '../../types'
+import { showEarlierHistory } from './stream/earlierHistory'
 import type { ConversationState } from './useConversationState'
 
 type ConversationControlsOptions = {
@@ -11,23 +12,21 @@ type ConversationControlsOptions = {
   setIdentity: (identity: null) => void
 }
 
-async function fetchOlderCloudPage(
-  id: string,
+async function loadOlderPage(
+  { kind, id, state, setIdentity }: ConversationControlsOptions,
   before: number,
   signal: AbortSignal,
-  state: ConversationState,
-  setIdentity: (identity: null) => void,
 ) {
+  if (kind === 'secret') return
+  state.setLoadingOlder(true)
   try {
-    const page = await fetchCloudHistory(id, before, signal)
+    const page = await fetchOlderPage(kind, id, before, signal)
     if (signal.aborted) return
-    const valid = page.before === before && page.head === before - 1
-    if (!valid || !state.timeline.prepend(page)) {
-      state.setNotice(STRINGS.errors.hosted.verifyOlderConversationHistory)
-      return
-    }
+    const isGone = page.head < before - 1
+    if (!isGone && !state.timeline.prepend(page))
+      throw new Error(STRINGS.errors.hosted.loadOlderHistory)
     state.syncTimeline()
-    state.setCanLoadOlder(page.floor > 1)
+    showEarlierHistory(state, kind, isGone ? { floor: before, oldest: before } : page)
     state.publishRef.current(true)
   } catch (error) {
     if (signal.aborted) return
@@ -44,31 +43,14 @@ export function useConversationControls({
   state,
   setIdentity,
 }: ConversationControlsOptions) {
-  const {
-    floorRef,
-    lifetimeRef,
-    publishRef,
-    timeline,
-    syncTimeline,
-    setCanLoadOlder,
-    setLoadingOlder,
-    setSecretControls,
-  } = state
+  const { floorRef, lifetimeRef, setSecretControls } = state
 
   const loadOlder = useCallback(() => {
     const signal = lifetimeRef.current?.signal
     const before = floorRef.current
-    if (kind !== 'cloud' || before <= 1 || signal === undefined || signal.aborted) return
-    setLoadingOlder(true)
-    void fetchOlderCloudPage(id, before, signal, state, setIdentity)
-  }, [floorRef, id, kind, lifetimeRef, setIdentity, setLoadingOlder, state])
-
-  const returnToLatest = useCallback(() => {
-    timeline.showLatest()
-    syncTimeline()
-    setCanLoadOlder(timeline.snapshot().floor > 1)
-    publishRef.current(true)
-  }, [publishRef, setCanLoadOlder, syncTimeline, timeline])
+    if (before <= 1 || signal === undefined || signal.aborted) return
+    void loadOlderPage({ kind, id, state, setIdentity }, before, signal)
+  }, [floorRef, id, kind, lifetimeRef, setIdentity, state])
 
   useEffect(() => {
     if (kind !== 'secret') {
@@ -85,5 +67,5 @@ export function useConversationControls({
     return () => controller.abort()
   }, [id, kind, setSecretControls])
 
-  return { loadOlder, returnToLatest, secretControls: state.secretControls }
+  return { loadOlder, secretControls: state.secretControls }
 }

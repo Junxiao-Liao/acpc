@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 
+import { replyTo, selectText } from '../support/actions'
 import { watchLocalHost } from '../support/localHost'
 import { openWorkerRows } from '../support/workers'
 import { runningConversation } from './samples/conversations'
@@ -181,4 +182,13 @@ export const writeAnswer: Prepare = async (page) => {
   const [event] = eventLog(id, [answered('message-9', text)])
   await host.send([{ ...event, seq: event.seq + known }])
   await page.getByText('the list of nig').waitFor()
+}
+
+export const quoteOfAnswer: Prepare = async (page) => {
+  const answer = page.getByRole('list', { name: 'Transcript' })
+  await replyTo(page, answer, 'trims once, right where a line is parsed')
+  await page.getByLabel('Message', { exact: true }).fill('Is that also true for old files?')
+  await replyTo(page, answer, 'both sides see the same text')
+  await selectText(answer, 'A renamed station is written as a change of its row')
+  await page.getByRole('button', { name: 'Reply', exact: true }).waitFor()
 }

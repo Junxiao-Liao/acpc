@@ -173,7 +173,10 @@ test('earlier messages load page by page and leave nothing of an old state behin
       return route.fulfill({
         json:
           before === null
-            ? { ...historyPage(97, 100, null), events: finished(97, 100) }
+            ? {
+                ...historyPage(97, 100, null),
+                events: [...finished(97, 99), agentMessage(100, 'newest', 'The newest message')],
+              }
             : olderPage(Number(before)),
       })
     }
@@ -184,19 +187,53 @@ test('earlier messages load page by page and leave nothing of an old state behin
   await page.getByRole('link', { name: 'Long saved chat' }).click()
   await expect.poll(() => requestedPages).toEqual([null])
   const earlier = page.getByRole('button', { name: 'Earlier messages' })
-  const latest = page.getByRole('button', { name: 'Return to latest' })
   const expected: Array<string | null> = [null]
-  for (const before of ['97', '93', '89', '85']) {
+  for (const before of ['97', '93', '89', '85', '81']) {
     expected.push(before)
     await earlier.click()
     await expect.poll(() => requestedPages).toEqual(expected)
   }
-  await expect(latest).toBeVisible()
-  await earlier.click()
-  await expect.poll(() => requestedPages).toEqual([...expected, '81'])
-  await latest.click()
-  await expect(earlier).toBeVisible()
+  await expect(earlier).toBeEnabled()
+  await expect(page.getByText('The newest message')).toBeVisible()
   await expect(page.getByText('overlapping older prefix')).toHaveCount(0)
   await expect(page.getByText('Expired older approval')).toHaveCount(0)
   await expect(await openDetails(page)).not.toContainText('1M of 1M')
+})
+
+test('what cannot be read is left out in the open, and the rest is shown', async ({ page }) => {
+  let answers = 0
+  const events = [
+    agentMessage(1, 'first', 'Before the broken part'),
+    { logical_session_id: CHAT_ID, kind: 'agent_update' },
+    'not an event',
+    agentMessage(4, 'second', 'After the broken part'),
+  ]
+  const live = [
+    'id: 5\nevent: session_event\ndata: {broken\n\n',
+    `id: 6\nevent: session_event\ndata: ${JSON.stringify(agentMessage(6, 'third', 'And still going on'))}\n\n`,
+  ]
+  await mockApi(page, (url, route) => {
+    if (url.pathname === '/api/cloud/chats')
+      return route.fulfill({ json: chatNamed('Broken chat') })
+    if (url.pathname === `/api/cloud/chats/${CHAT_ID}/stream`)
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `retry: 60000\n${live.join('')}`,
+      })
+    if (url.pathname !== `/api/cloud/chats/${CHAT_ID}/history`) return undefined
+    answers += 1
+    if (answers === 1)
+      return route.fulfill({ contentType: 'application/json', body: '{"version":1' })
+    return route.fulfill({ json: { ...historyPage(1, 4, null), events } })
+  })
+
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Broken chat' }).click()
+  await expect(page.getByText('Reconnecting')).toBeVisible()
+  await expect(page.getByText('And still going on')).toBeVisible()
+  await expect(page.getByText('Reconnecting')).toHaveCount(0)
+  await expect(page.getByText('Before the broken part')).toBeVisible()
+  await expect(page.getByText('After the broken part')).toBeVisible()
+  await expect(page.getByText('Part of this conversation could not be shown')).toHaveCount(2)
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeEnabled()
 })

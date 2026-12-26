@@ -22,7 +22,6 @@ type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
   canLoadOlder: boolean
   loadingOlder: boolean
   loadOlder: () => void
-  returnToLatest: () => void
   send: (text: string, research?: ResearchRequest) => Promise<boolean>
   decidePermission: (decisionId: string, decision: PermissionDecision) => Promise<boolean>
   stopTurn: (turnId: string) => Promise<boolean>
@@ -46,7 +45,7 @@ export function useConversation(
   const state = useConversationState(id)
 
   useConversationStream({ kind, id, state, setIdentity })
-  const { loadOlder, returnToLatest, secretControls } = useConversationControls({
+  const { loadOlder, secretControls } = useConversationControls({
     kind,
     id,
     state,
@@ -91,7 +90,6 @@ export function useConversation(
     canLoadOlder: state.canLoadOlder,
     loadingOlder: state.loadingOlder,
     loadOlder,
-    returnToLatest,
     ...actions,
     secretControls,
   }

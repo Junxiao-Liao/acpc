@@ -11,10 +11,13 @@ export const CODE = '204816'
 
 type Message = Record<string, unknown>
 
+export const MESSAGE_BYTES = 16 * 1024
+
 export async function openRemoteControlServer() {
   const { key, cert, certPath, remove } = createCertificate()
   const received: Message[] = []
   let accepting = true
+  let refusal: string | null = null
   let connection: ReturnType<typeof acceptTextSocket> | null = null
   const allowed = (authorization: string | undefined) =>
     accepting && authorization === `Bearer ${TOKEN}`
@@ -50,8 +53,16 @@ export async function openRemoteControlServer() {
     connection = acceptTextSocket(request, socket, (text) => {
       const message = JSON.parse(text) as Message
       received.push(message)
-      if (message.type === 'register')
-        send({ type: 'registered', work_id: message.id, resume_seq: 0 })
+      if (message.type !== 'register') return
+      if (refusal === null)
+        send({
+          type: 'registered',
+          work_id: message.id,
+          resume_seq: 0,
+          max_message_bytes: MESSAGE_BYTES,
+        })
+      else connection?.refuse(refusal)
+      refusal = null
     })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -62,6 +73,9 @@ export async function openRemoteControlServer() {
     received: (type: string) => received.filter((message) => message.type === type),
     signIns,
     send,
+    refuseNextSession: (reason: string) => {
+      refusal = reason
+    },
     drop: () => connection?.drop(),
     refuseFromNow: () => {
       accepting = false

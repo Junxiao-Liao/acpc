@@ -4,6 +4,7 @@ import { purgeDrafts } from '../../features/conversation/useDraft'
 import { useActivity } from '../../features/frame/activity'
 import { goTo } from '../../features/navigation/useRoute'
 import { STRINGS } from '../../strings'
+import { unsubscribePush } from '../auth/push'
 import { createHostedWork, createSecret, HostedError, logout } from '../catalog/api'
 import type { Conversation, Identity, RemoteWorkSummary } from '../types'
 import { workConversation } from './conversationRoutes'
@@ -54,6 +55,7 @@ export function useWorkspaceConversationActions({
     const signal = lifetime.current?.signal
     try {
       await logout(signal)
+      void unsubscribePush().catch(() => {})
       if (!signal?.aborted) clearIdentity()
     } catch (error) {
       if (!signal?.aborted) handleSignOutError(error)

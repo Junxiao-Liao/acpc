@@ -8,7 +8,7 @@ import { app } from 'electron'
 import { resolveHostBinaryPath } from '../host_binary_resolver'
 import { STRINGS } from '../strings'
 
-const MAX_ERROR_BYTES = 4096
+const MAX_ERROR_BYTES = 64 * 1024
 const MAX_STDERR_TAIL_BYTES = 4096
 
 export type SidecarReply = {
@@ -29,7 +29,7 @@ export type Sidecar = {
     afterSeq: number,
     onEvent: (event: unknown) => void,
     onEnd: (status: number) => void,
-    forBridge?: boolean,
+    bridgeMessageBytes?: number,
   ) => () => void
   close: () => Promise<void>
 }
@@ -235,12 +235,14 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
     afterSeq: number,
     onEvent: (event: unknown) => void,
     onEnd: (status: number) => void,
-    forBridge = false,
+    bridgeMessageBytes?: number,
   ) => {
     let closed = false
     let buffer = ''
+    const forBridge =
+      bridgeMessageBytes === undefined ? '' : `&bridge_message_bytes=${bridgeMessageBytes}`
     const call = http.request(
-      `${origin}/api/sessions/${sessionId}/stream?after_seq=${afterSeq}&for_bridge=${forBridge}`,
+      `${origin}/api/sessions/${sessionId}/stream?after_seq=${afterSeq}${forBridge}`,
       {
         method: 'GET',
         headers: {

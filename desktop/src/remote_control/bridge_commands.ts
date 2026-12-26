@@ -38,8 +38,8 @@ function withOptionalTier<T extends Record<string, unknown>>(
 }
 
 function clampFileSearchLimit(rawLimit: unknown): number {
-  const requestedLimit = typeof rawLimit === 'number' && Number.isInteger(rawLimit) ? rawLimit : 30
-  return Math.min(Math.max(requestedLimit, 1), 30)
+  const requestedLimit = typeof rawLimit === 'number' && Number.isInteger(rawLimit) ? rawLimit : 100
+  return Math.min(Math.max(requestedLimit, 1), 100)
 }
 
 const BRIDGE_COMMAND_HANDLERS: Record<string, BridgeCommandHandler> = {

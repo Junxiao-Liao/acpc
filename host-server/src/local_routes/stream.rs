@@ -18,8 +18,7 @@ use crate::{ApiError, HostState};
 #[derive(Deserialize)]
 pub(crate) struct StreamQuery {
     after_seq: Option<i64>,
-    #[serde(default)]
-    for_bridge: bool,
+    bridge_message_bytes: Option<usize>,
 }
 
 pub(crate) async fn stream_events(
@@ -32,10 +31,9 @@ pub(crate) async fn stream_events(
     let query = query_value(query)?;
     let initial_cursor = parse_cursor(query.after_seq, &headers)?;
     let cursor = EventCursor::open(state.store.clone(), id, initial_cursor).await?;
-    let encode = if query.for_bridge {
-        encode_bridge_event
-    } else {
-        |event: &SessionEvent| serde_json::to_string(event)
+    let encode = move |event: &SessionEvent| match query.bridge_message_bytes {
+        Some(most_bytes) => encode_bridge_event(event, most_bytes),
+        None => serde_json::to_string(event),
     };
     let stream = stream::unfold(cursor, move |mut cursor| async move {
         let stored = cursor.next().await.ok()?;

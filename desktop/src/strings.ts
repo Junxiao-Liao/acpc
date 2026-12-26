@@ -56,6 +56,9 @@ export const STRINGS = {
       not_accepted: 'The server did not accept this session.',
       ended: 'Remote control was stopped.',
     },
+    notAcceptedBecause: (reason: string) => `The server did not accept this session: ${reason}`,
+    restLeftOut: '[The rest is only on the computer that runs this session.]',
+    answerTooLarge: 'the answer is too large to send',
     requestFailed: 'acpc did not answer.',
   },
   build: {

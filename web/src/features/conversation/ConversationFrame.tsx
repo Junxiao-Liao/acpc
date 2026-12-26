@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react'
 
 import { classNames } from '../../interface/classNames'
 import { PageHeader } from '../frame/PageHeader'
+import { ReplyToSelection } from '../quotes/ReplyToSelection'
 import { JumpButton } from './JumpButton'
 import type { ConversationScroll } from './useConversationScroll'
 
@@ -56,7 +57,7 @@ export function ConversationFrame({
         <div className={classNames('relative min-h-0', starting ? 'flex-[2] shrink-0' : 'flex-1')}>
           <div
             ref={scroll?.areaRef}
-            className="transcript-scroll flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
+            className="transcript-scroll relative flex h-full flex-col overflow-x-hidden overflow-y-auto overscroll-contain"
             onScroll={(event) => {
               setScrolled(event.currentTarget.scrollTop > 0)
               scroll?.onScroll()
@@ -72,6 +73,7 @@ export function ConversationFrame({
             >
               {starting ? intro : children}
             </div>
+            {scroll !== undefined && <ReplyToSelection area={scroll.areaRef} />}
           </div>
           {jump !== undefined && <JumpButton {...jump} />}
         </div>

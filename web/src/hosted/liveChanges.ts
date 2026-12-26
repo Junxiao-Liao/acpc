@@ -1,28 +1,27 @@
-type LiveListener = (event: 'changed' | 'open' | 'error') => void
+import { openReopenedStream } from './reopenedStream'
 
-let source: EventSource | null = null
-let references = 0
+type LiveEvent = 'changed' | 'open' | 'error'
+type LiveListener = (event: LiveEvent) => void
+
+let close: (() => void) | null = null
 const listeners = new Set<LiveListener>()
 
-function emit(event: 'changed' | 'open' | 'error') {
+function emit(event: LiveEvent) {
   for (const listener of listeners) listener(event)
 }
 
 export function subscribeLiveChanges(listener: LiveListener): () => void {
   listeners.add(listener)
-  references += 1
-  if (source === null) {
-    source = new EventSource('/api/live/changes')
-    source.addEventListener('live_changed', () => emit('changed'))
-    source.onopen = () => emit('open')
-    source.onerror = () => emit('error')
-  }
+  close ??= openReopenedStream('/api/live/changes', {
+    event: 'live_changed',
+    onEvent: () => emit('changed'),
+    onOpen: () => emit('open'),
+    onError: () => emit('error'),
+  })
   return () => {
     listeners.delete(listener)
-    references = Math.max(0, references - 1)
-    if (references === 0 && source !== null) {
-      source.close()
-      source = null
-    }
+    if (listeners.size > 0) return
+    close?.()
+    close = null
   }
 }

@@ -1,6 +1,7 @@
 mod attempts;
 mod config;
 mod delivery;
+mod open_streams;
 mod routes;
 mod smtp;
 mod state;
@@ -11,7 +12,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, Semaphore, mpsc};
+use tokio::sync::{Mutex, mpsc};
 
 use crate::cloud_catalog::CatalogRoutes;
 #[cfg(target_os = "linux")]
@@ -22,6 +23,7 @@ use crate::secret_chats::SecretChats;
 use crate::web_push::WebPushService;
 
 use self::delivery::OtpDelivery;
+use self::open_streams::OpenStreams;
 use self::state::AuthState;
 
 #[derive(Clone)]
@@ -34,7 +36,7 @@ pub struct HostedAuth {
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     catalog: CatalogRoutes,
-    pub(crate) stream_slots: Arc<Semaphore>,
+    pub(crate) open_streams: OpenStreams,
     pub(crate) remote_works: RemoteWorks,
     pub(crate) web_push: Option<WebPushService>,
     #[cfg(target_os = "linux")]
@@ -56,7 +58,7 @@ impl HostedAuth {
             public_origin: parts.public_origin,
             authority: parts.authority,
             catalog: parts.catalog,
-            stream_slots: parts.stream_slots,
+            open_streams: parts.open_streams,
             remote_works: parts.remote_works,
             web_push: parts.web_push,
             runtime: None,
@@ -76,7 +78,7 @@ impl HostedAuth {
             public_origin: parts.public_origin,
             authority: parts.authority,
             catalog: parts.catalog,
-            stream_slots: parts.stream_slots,
+            open_streams: parts.open_streams,
             remote_works: parts.remote_works,
             web_push: parts.web_push,
         })
@@ -117,7 +119,7 @@ struct AuthParts {
     public_origin: Arc<str>,
     authority: Arc<str>,
     catalog: CatalogRoutes,
-    stream_slots: Arc<Semaphore>,
+    open_streams: OpenStreams,
     remote_works: RemoteWorks,
     web_push: Option<WebPushService>,
 }
@@ -141,7 +143,7 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
         public_origin: Arc::from(settings.public_origin),
         authority: Arc::from(settings.authority),
         catalog,
-        stream_slots: Arc::new(Semaphore::new(32)),
+        open_streams: OpenStreams::default(),
         remote_works: RemoteWorks::default(),
         web_push: settings.web_push,
     })
@@ -167,6 +169,7 @@ async fn deliver(
     }
 }
 
+pub(crate) use open_streams::OpenStream;
 pub(crate) use routes::{authenticate_session, authenticated_email};
 pub(crate) use state::SessionRecord;
 

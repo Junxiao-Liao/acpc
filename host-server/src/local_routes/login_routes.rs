@@ -24,7 +24,7 @@ use crate::strings::{
     REGISTRY_UNAVAILABLE, SETTINGS_UNAVAILABLE, THOUGHT_LEVEL_UPDATE_REJECTED,
     TIER_HAS_SEVERAL_CANDIDATES, TIER_NOT_ACTIVE, UNKNOWN_TIER,
 };
-use crate::{ApiError, HostState};
+use crate::{ApiError, DetailedError, HostState};
 
 const MAX_LOGIN_ATTEMPTS: usize = 16;
 
@@ -98,11 +98,11 @@ pub(crate) async fn set_session_model(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SetModelBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.model_id.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID).into());
     }
     let session = live_session(&state, id).await?;
     if let Some((tier, harness_id)) = delegated_tier_target(&state, body.tier.as_deref()).await? {
@@ -110,7 +110,9 @@ pub(crate) async fn set_session_model(
             .store
             .set_tier_preferences(tier, &harness_id, Some(body.model_id.trim()), None, None)
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, MODEL_PREFERENCE_SAVE_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, MODEL_PREFERENCE_SAVE_FAILED, error)
+            })?;
         return Ok(Json(json!({
             "tier": tier.as_str(),
             "harness_id": harness_id,
@@ -123,7 +125,9 @@ pub(crate) async fn set_session_model(
     session
         .set_model(body.model_id.clone())
         .await
-        .map_err(|_| ApiError(StatusCode::CONFLICT, MODEL_UPDATE_REJECTED))?;
+        .map_err(|error| {
+            DetailedError::because(StatusCode::CONFLICT, MODEL_UPDATE_REJECTED, error)
+        })?;
     Ok(Json(json!({"model_id": body.model_id})))
 }
 
@@ -157,12 +161,12 @@ pub(crate) async fn set_session_effort(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SetEffortBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let id = path_value(id)?;
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
     if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL).into());
     }
     let session = live_session(&state, id).await?;
     if let Some((tier, harness_id)) = delegated_tier_target(&state, body.tier.as_deref()).await? {
@@ -179,7 +183,9 @@ pub(crate) async fn set_session_effort(
             .store
             .set_tier_model_effort(tier, &harness_id, &model_id, &thought_level)
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, EFFORT_PREFERENCE_SAVE_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, EFFORT_PREFERENCE_SAVE_FAILED, error)
+            })?;
         let saved = state
             .store
             .get_tier_preferences(tier, &harness_id)
@@ -197,7 +203,9 @@ pub(crate) async fn set_session_effort(
     session
         .set_thought_level(thought_level.clone())
         .await
-        .map_err(|_| ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_UPDATE_REJECTED))?;
+        .map_err(|error| {
+            DetailedError::because(StatusCode::CONFLICT, THOUGHT_LEVEL_UPDATE_REJECTED, error)
+        })?;
     Ok(Json(json!({"thought_level": thought_level})))
 }
 
@@ -205,18 +213,17 @@ pub(crate) async fn set_session_mode(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SetModeBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let id = path_value(id)?;
     let body = json_body(body)?;
     let mode_id = body.mode_id.trim().to_owned();
     if mode_id.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID).into());
     }
     let session = live_session(&state, id).await?;
-    session
-        .set_mode(mode_id.clone())
-        .await
-        .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_UPDATE_REJECTED))?;
+    session.set_mode(mode_id.clone()).await.map_err(|error| {
+        DetailedError::because(StatusCode::CONFLICT, MODE_UPDATE_REJECTED, error)
+    })?;
     let active_mode = session.active_mode().await.unwrap_or(mode_id);
     let saved_mode = active_mode.clone();
     let _ = state
@@ -232,7 +239,7 @@ pub(crate) async fn set_session_mode(
 pub(crate) async fn start_harness_login(
     State(state): State<HostState>,
     id: Result<Path<String>, PathRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let harness_id = path_value(id)?;
     let registry = state
         .store
@@ -243,13 +250,15 @@ pub(crate) async fn start_harness_login(
         .harness(&harness_id)
         .map_err(|_| ApiError(StatusCode::NOT_FOUND, HARNESS_NOT_FOUND))?;
     let Some(config) = harness.login() else {
-        return Err(ApiError(
-            StatusCode::NOT_FOUND,
-            HARNESS_LOGIN_NOT_CONFIGURED,
-        ));
+        return Err(ApiError(StatusCode::NOT_FOUND, HARNESS_LOGIN_NOT_CONFIGURED).into());
     };
-    let attempt = HarnessLoginAttempt::start(config, harness.env())
-        .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, LOGIN_LAUNCH_FAILED))?;
+    let attempt = HarnessLoginAttempt::start(config, harness.env()).map_err(|error| {
+        DetailedError::because(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            LOGIN_LAUNCH_FAILED,
+            error,
+        )
+    })?;
     let status = attempt.status().await;
     let attempt_id = Uuid::new_v4();
     let mut entries = state.login_attempts.entries.lock().await;

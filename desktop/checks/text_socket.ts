@@ -4,6 +4,8 @@ import type { Duplex } from 'node:stream'
 
 const ACCEPT_SUFFIX = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
 const TEXT_FRAME = 0x81
+const CLOSE_FRAME = 0x88
+const REFUSED = 1008
 const TEXT = 1
 const CONTINUED = 0
 const CLOSE = 8
@@ -42,7 +44,7 @@ export function acceptTextSocket(
   request: IncomingMessage,
   socket: Duplex,
   onText: (text: string) => void,
-): { send: (text: string) => void; drop: () => void } {
+): { send: (text: string) => void; refuse: (reason: string) => void; drop: () => void } {
   const accept = createHash('sha1')
     .update(`${request.headers['sec-websocket-key']}${ACCEPT_SUFFIX}`)
     .digest('base64')
@@ -67,5 +69,13 @@ export function acceptTextSocket(
       take(frame)
     }
   })
-  return { send: (text) => socket.write(textFrame(text)), drop: () => socket.destroy() }
+  return {
+    send: (text) => socket.write(textFrame(text)),
+    refuse: (reason) => {
+      const content = Buffer.from(`  ${reason}`)
+      content.writeUInt16BE(REFUSED)
+      socket.write(Buffer.concat([Buffer.from([CLOSE_FRAME, content.length]), content]))
+    },
+    drop: () => socket.destroy(),
+  }
 }

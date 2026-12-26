@@ -55,6 +55,7 @@ _version = 1
 "bridge.closed_by_host" = "The host closed the bridge. /bridge reconnects."
 "bridge.connect_timed_out" = "no answer within %{seconds} seconds"
 "bridge.session_not_accepted" = "the host did not accept this session"
+"bridge.session_not_accepted_because" = "the host did not accept this session: %{reason}"
 "bridge.state_waits_for_session" = "connects with the next session"
 "bridge.state_off" = "off"
 "bridge.field_host" = "Host"

@@ -1,7 +1,9 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { classNames } from '../classNames'
 import { Icon } from '../Icon'
+import { LONG_TEXT } from './longText'
 import { titleText } from './titleText'
 
 export function EmptyState({
@@ -22,7 +24,9 @@ export function EmptyState({
           <Icon icon={icon} size="medium" />
         </span>
       )}
-      <h2 className="text-heading font-medium">{titleText(title)}</h2>
+      <h2 className={classNames(LONG_TEXT, 'w-full text-heading font-medium')}>
+        {titleText(title)}
+      </h2>
       {text !== undefined && <div className="mt-1.5 text-balance text-text-secondary">{text}</div>}
       {action !== undefined && <div className="mt-5">{action}</div>}
     </div>

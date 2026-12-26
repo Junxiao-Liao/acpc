@@ -1,17 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
-
 #[cfg(target_os = "linux")]
 use acpc_core::LiveSession;
 #[cfg(target_os = "linux")]
 use acpc_core::approvals::BrokerCard;
-use acpc_protocol::events::Event;
-use uuid::Uuid;
+use serde_json::Value;
 
-use super::store::{BridgedState, RemoteWorks, WorkBackend};
+use super::history::OpenDecision;
+use super::store::{RemoteWorks, WorkBackend};
 
 enum Source {
-    Bridged(Arc<BridgedState>),
+    Bridged(Vec<OpenDecision>),
     #[cfg(target_os = "linux")]
     Hosted(LiveSession),
 }
@@ -19,33 +16,33 @@ enum Source {
 #[cfg(target_os = "linux")]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     match &entry.backend {
-        WorkBackend::Bridged(state) => Source::Bridged(Arc::clone(state)),
+        WorkBackend::Bridged(bridged) => Source::Bridged(bridged.history.open_decisions().to_vec()),
         WorkBackend::Hosted { session, .. } => Source::Hosted(session.clone()),
     }
 }
 
 #[cfg(not(target_os = "linux"))]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    Source::Bridged(Arc::clone(state))
+    let WorkBackend::Bridged(bridged) = &entry.backend;
+    Source::Bridged(bridged.history.open_decisions().to_vec())
 }
 
 #[cfg(target_os = "linux")]
-async fn source_attention(source: &Source) -> Vec<serde_json::Value> {
+async fn source_attention(source: &Source) -> Vec<Value> {
     match source {
-        Source::Bridged(state) => bridged_attention(state).await,
+        Source::Bridged(open) => open.iter().map(OpenDecision::attention).collect(),
         Source::Hosted(session) => hosted_attention(session).await,
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn source_attention(source: &Source) -> Vec<serde_json::Value> {
-    let Source::Bridged(state) = source;
-    bridged_attention(state).await
+async fn source_attention(source: &Source) -> Vec<Value> {
+    let Source::Bridged(open) = source;
+    open.iter().map(OpenDecision::attention).collect()
 }
 
 impl RemoteWorks {
-    pub(crate) async fn attention(&self, owner: &str) -> Vec<serde_json::Value> {
+    pub(crate) async fn attention(&self, owner: &str) -> Vec<Value> {
         let entries = {
             let works = self.inner.works.lock().await;
             works
@@ -70,7 +67,7 @@ impl RemoteWorks {
 }
 
 #[cfg(target_os = "linux")]
-async fn hosted_attention(session: &LiveSession) -> Vec<serde_json::Value> {
+async fn hosted_attention(session: &LiveSession) -> Vec<Value> {
     session
         .broker()
         .cards()
@@ -86,51 +83,6 @@ async fn hosted_attention(session: &LiveSession) -> Vec<serde_json::Value> {
                 "decision_id": view.card.decision_id,
                 "type": "form",
             }),
-        })
-        .collect()
-}
-
-async fn bridged_attention(state: &Arc<BridgedState>) -> Vec<serde_json::Value> {
-    let history = state.history.lock().await;
-    let snapshot = history.snapshot(Uuid::nil());
-    let mut requested = BTreeMap::new();
-    let mut resolved = BTreeSet::new();
-    for event in snapshot.state.iter().chain(snapshot.events.iter()) {
-        match &event.event {
-            Event::PermissionRequested { card } => {
-                requested.insert(
-                    card.decision_id,
-                    serde_json::json!({
-                        "decision_id": card.decision_id,
-                        "type": "permission",
-                        "origin": card.origin,
-                    }),
-                );
-            }
-            Event::ElicitationRequested { card } => {
-                requested.insert(
-                    card.decision_id,
-                    serde_json::json!({
-                        "decision_id": card.decision_id,
-                        "type": "form",
-                    }),
-                );
-            }
-            Event::PermissionResolved { decision_id, .. }
-            | Event::PermissionWithdrawn { decision_id }
-            | Event::ElicitationResolved { decision_id, .. } => {
-                resolved.insert(*decision_id);
-            }
-            _ => {}
-        }
-    }
-    requested
-        .into_values()
-        .filter(|item| {
-            item.get("decision_id")
-                .and_then(|value| value.as_str())
-                .and_then(|value| Uuid::parse_str(value).ok())
-                .is_some_and(|id| !resolved.contains(&id))
         })
         .collect()
 }

@@ -1,10 +1,6 @@
 use std::net::SocketAddr;
 
-use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
-use tokio_tungstenite::tungstenite::{
-    Message, client::IntoClientRequest, protocol::frame::coding::CloseCode,
-};
 use uuid::Uuid;
 
 use crate::{acpc_world::AcpcWorld, process::CliSession, resolve_acpc_host_bin};
@@ -179,15 +175,6 @@ impl HostClient {
         .await
     }
 
-    pub async fn connect_ws(&self, session_id: &str) -> anyhow::Result<WsStream> {
-        Box::pin(WsStream::connect(
-            &self.base_url,
-            &format!("/api/sessions/{session_id}/ws"),
-            self.token.as_deref(),
-        ))
-        .await
-    }
-
     pub async fn reconnect_sse(&self, session_id: &str, last_id: i64) -> anyhow::Result<SseStream> {
         SseStream::connect_from(
             &self.base_url,
@@ -318,102 +305,6 @@ impl SseStream {
                 && event.data.contains(needle)
             {
                 return Ok(serde_json::from_str(&event.data).unwrap_or(Value::Null));
-            }
-        }
-    }
-}
-
-pub struct WsStream {
-    inner: tokio_tungstenite::WebSocketStream<
-        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
-    >,
-}
-
-impl WsStream {
-    pub async fn connect(base_url: &str, path: &str, token: Option<&str>) -> anyhow::Result<Self> {
-        let ws_base = base_url
-            .trim_end_matches('/')
-            .replace("http://", "ws://")
-            .replace("https://", "wss://");
-        let url = format!("{ws_base}{path}");
-        let mut request = url.into_client_request()?;
-        if let Some(token) = token {
-            request.headers_mut().insert(
-                "authorization",
-                format!("Bearer {token}")
-                    .parse()
-                    .map_err(|_| anyhow::anyhow!("invalid ws token"))?,
-            );
-        }
-        let (stream, _) = Box::pin(tokio_tungstenite::connect_async(request)).await?;
-        Ok(Self { inner: stream })
-    }
-
-    pub async fn send_text(&mut self, text: &str) -> anyhow::Result<()> {
-        self.inner
-            .send(tokio_tungstenite::tungstenite::Message::Text(text.into()))
-            .await?;
-        Ok(())
-    }
-
-    pub async fn next_message(&mut self, timeout_secs: u64) -> anyhow::Result<Option<Message>> {
-        Ok(tokio::time::timeout(
-            std::time::Duration::from_secs(timeout_secs),
-            self.inner.next(),
-        )
-        .await?
-        .transpose()?)
-    }
-
-    pub async fn next_text(&mut self, timeout_secs: u64) -> anyhow::Result<Option<String>> {
-        match self.next_message(timeout_secs).await {
-            Ok(Some(Message::Text(text))) => Ok(Some(text.to_string())),
-            Ok(Some(Message::Binary(bytes))) => {
-                Ok(Some(String::from_utf8_lossy(&bytes).into_owned()))
-            }
-            Ok(Some(Message::Close(_))) | Ok(None) => Ok(None),
-            Ok(Some(_)) => Ok(Some(String::new())),
-            Err(error) => anyhow::bail!("ws read failed: {error}"),
-        }
-    }
-
-    pub async fn wait_close(&mut self, timeout_secs: u64) -> anyhow::Result<CloseCode> {
-        tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), async {
-            loop {
-                match self.next_message(timeout_secs).await? {
-                    Some(Message::Close(Some(frame))) => return Ok(frame.code),
-                    None | Some(Message::Close(None)) => {
-                        anyhow::bail!("WebSocket closed without a close code")
-                    }
-                    Some(Message::Ping(_) | Message::Pong(_)) => {}
-                    Some(frame) => {
-                        anyhow::bail!("unexpected WebSocket frame before close: {frame:?}")
-                    }
-                }
-            }
-        })
-        .await?
-    }
-
-    pub async fn wait_for_json(
-        &mut self,
-        needle: &str,
-        timeout_secs: u64,
-    ) -> anyhow::Result<Value> {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(timeout_secs);
-        loop {
-            if deadline
-                .saturating_duration_since(std::time::Instant::now())
-                .is_zero()
-            {
-                anyhow::bail!("timed out waiting for ws message containing {needle:?}");
-            }
-            if let Some(text) = self.next_text(timeout_secs).await? {
-                if text.contains(needle) {
-                    return Ok(serde_json::from_str(&text).unwrap_or(Value::Null));
-                }
-            } else {
-                anyhow::bail!("ws closed before {needle:?}");
             }
         }
     }

@@ -8,6 +8,7 @@ import { FullPage } from '../../../../interface/overlays/FullPage'
 import { STRINGS } from '../../../../strings'
 import { PanelPage } from '../../../frame/SidePanel'
 import { PHONE, useMediaQuery } from '../../../frame/useMediaQuery'
+import { ReplyToSelection } from '../../../quotes/ReplyToSelection'
 import type { Research, ResearchReport } from '../researchTypes'
 import { SourcesList, sourceElementId } from '../SourcesList'
 import { sourcesOf } from '../sources'
@@ -131,7 +132,7 @@ export function ReportPage({
         <div
           ref={attach}
           tabIndex={-1}
-          className="report-text min-w-0 flex-1 overflow-y-auto outline-none px-5 pt-6 pb-24 md:px-8 md:pt-8"
+          className="report-text relative min-w-0 flex-1 overflow-y-auto outline-none px-5 pt-6 pb-24 md:px-8 md:pt-8"
           onScroll={(event) => {
             setTitlePassed(event.currentTarget.scrollTop > TITLE_HEIGHT)
             follow()
@@ -144,6 +145,7 @@ export function ReportPage({
             sources={sources}
             onShowSource={showSource}
           />
+          <ReplyToSelection area={area} onReply={onClose} />
         </div>
         {sources.length > 0 && roomForSources && (
           <aside

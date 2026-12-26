@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
-import { memo, useState } from 'react'
+import { Fragment, memo, useMemo, useState } from 'react'
 
 import { CopyButton } from '../../../interface/actions/CopyButton'
 import { classNames } from '../../../interface/classNames'
 import { STRINGS } from '../../../strings'
+import { Excerpt } from '../../quotes/Excerpt'
+import { readReplies } from '../../quotes/quotedReplies'
 import { Markdown } from '../markdown/Markdown'
 
 const timeOf = (at: number): string =>
@@ -48,6 +50,8 @@ export function MessageActions({
   )
 }
 
+const MESSAGE_TEXT = 'text-conversation wrap-anywhere whitespace-pre-wrap'
+
 const LONG_MESSAGE_CHARS = 1400
 const LONG_MESSAGE_LINES = 16
 
@@ -64,22 +68,24 @@ export const UserMessage = memo(function UserMessage({
   label?: string
 }) {
   const [whole, setWhole] = useState(false)
-  const long = isLong(text)
+  const { replies, text: said } = useMemo(() => readReplies(text), [text])
+  const long = isLong(said)
   return (
     <div className="group/message flex flex-col items-end">
       <div className="max-w-[85%] rounded-bubble bg-surface-hover px-4 py-2.5 md:max-w-[80%]">
-        <p
-          className={classNames(
-            'text-conversation wrap-anywhere whitespace-pre-wrap',
-            long && !whole && 'line-clamp-10',
-          )}
-        >
-          <span className="sr-only">
-            {label}
-            {STRINGS.common.separators.colon}
-          </span>
-          {text}
-        </p>
+        <span className="sr-only">
+          {label}
+          {STRINGS.common.separators.colon}
+        </span>
+        <div className="flex flex-col gap-2">
+          {replies.map(({ excerpt, note }, index) => (
+            <Fragment key={`reply-${String(index)}`}>
+              <Excerpt text={excerpt} />
+              {note !== '' && <p className={classNames(MESSAGE_TEXT, 'mb-1')}>{note}</p>}
+            </Fragment>
+          ))}
+          <p className={classNames(MESSAGE_TEXT, long && !whole && 'line-clamp-10')}>{said}</p>
+        </div>
         {long && (
           <button
             type="button"

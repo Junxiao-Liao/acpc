@@ -1,9 +1,7 @@
 import { STRINGS } from '../../../../strings'
 import type { Conversation } from '../../../types'
-import type { Ref } from '../conversationActionTypes'
 import type { ConversationState } from '../useConversationState'
 import { probeConversation } from './conversationProbe'
-import { recoverConversationSnapshot } from './conversationSnapshotRecovery'
 
 type StreamRecoveryOptions = {
   kind: Conversation['kind']
@@ -12,9 +10,6 @@ type StreamRecoveryOptions = {
   signal: AbortSignal
   alive: () => boolean
   clearTimers: () => void
-  publish: (urgent?: boolean) => void
-  snapshotAttempted: Ref<boolean>
-  catchingUp: Ref<boolean>
   setIdentity: (identity: null) => void
 }
 
@@ -25,9 +20,6 @@ export function createConversationStreamRecovery({
   signal,
   alive,
   clearTimers,
-  publish,
-  snapshotAttempted,
-  catchingUp,
   setIdentity,
 }: StreamRecoveryOptions) {
   const {
@@ -62,25 +54,6 @@ export function createConversationStreamRecovery({
         : STRINGS.chat.conversation.secretChatClosed,
     )
   }
-  const failHistory = (message: string) => {
-    if (!alive()) return
-    readyRef.current = false
-    setReady(false)
-    setNotice(message)
-  }
-  const recoverSnapshot = () =>
-    recoverConversationSnapshot({
-      kind,
-      id,
-      attempted: snapshotAttempted,
-      signal,
-      alive,
-      state,
-      publish,
-      markClosed,
-      failHistory,
-      catchingUp: () => catchingUp.current,
-    })
   const probe = () =>
     probeConversation({
       kind,
@@ -93,5 +66,5 @@ export function createConversationStreamRecovery({
       markClosed,
     })
 
-  return { markClosed, failHistory, recoverSnapshot, probe }
+  return { markClosed, probe }
 }

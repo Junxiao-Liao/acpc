@@ -34,6 +34,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
         'ignored/alpha_ignored.rs',
       ]
     }
+    if (query === 'many') return Array.from({ length: 60 }, (_, index) => `many/file-${index}.rs`)
     if (query === 'long') {
       return [
         'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs',
@@ -141,6 +142,11 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await typeComposer('@alpha')
   await fileMenu.getByRole('option', { name: /core\/src\/alpha_rank\.rs/ }).click()
   await expect(composer).toHaveValue('@core/src/alpha_rank.rs ')
+
+  await typeComposer('@many')
+  await expect(fileMenu.getByRole('option')).toHaveCount(60)
+  for (let row = 1; row < 60; row += 1) await page.keyboard.press('ArrowDown')
+  await expect(fileMenu.getByRole('option', { name: 'many/file-59.rs' })).toBeInViewport()
 
   await typeComposer('@long')
   const longPath =

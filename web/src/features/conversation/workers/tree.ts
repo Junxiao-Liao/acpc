@@ -1,7 +1,7 @@
 import { joinParts, STRINGS } from '../../../strings'
 import { agentName } from '../../models/agentNames'
 import type { WorkerNode, WorkerTreeRow } from './types'
-import { firstLine } from './updates'
+import { firstLine, lastLine } from './updates'
 
 export function workerTreeRows(workers: readonly WorkerNode[], rootId: string): WorkerTreeRow[] {
   const byId = new Map(workers.map((worker) => [worker.id, worker]))
@@ -50,9 +50,7 @@ export const workerModel = (worker: WorkerNode): string => agentName(worker) ?? 
 export function workerActivity(worker: WorkerNode): string {
   if (worker.atOnce !== undefined) return STRINGS.chat.workers.waitsForPlace(worker.atOnce)
   const active = workerActive(worker)
-  const now = active
-    ? (worker.runningTools.at(-1)?.title ?? firstLine(worker.said?.text ?? ''))
-    : ''
+  const now = active ? (worker.runningTools.at(-1)?.title ?? lastLine(worker.said?.text ?? '')) : ''
   return now || worker.summary || worker.failure || firstLine(worker.task)
 }
 

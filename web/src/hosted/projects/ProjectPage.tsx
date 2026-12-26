@@ -15,6 +15,7 @@ import { ListRow } from '../../interface/layout/ListRow'
 import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
 import { MenuItem } from '../../interface/overlays/Menu'
 import { useToast } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import { deleteProject } from '../catalog/api'
 import FirstTurn from '../home/FirstTurn'
@@ -65,15 +66,16 @@ function DeleteProjectDialog({
   onDeleted: () => void
   onClose: () => void
 }) {
-  const toast = useToast()
+  const tell = useProblem(useToast())
   const [working, setWorking] = useState(false)
   const remove = async () => {
     setWorking(true)
+    tell(null)
     try {
       await deleteProject(project.id)
       onDeleted()
     } catch {
-      toast(STRINGS.projects.removeFailed, 'error')
+      tell(STRINGS.projects.removeFailed)
       onClose()
     }
   }

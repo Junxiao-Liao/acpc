@@ -1,13 +1,14 @@
 import { ChevronDown, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { IconButton } from '../../interface/actions/IconButton'
 import { Icon } from '../../interface/Icon'
 import { Drawer } from '../../interface/overlays/Drawer'
 import { Menu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
+import { ReplyToSelection } from '../quotes/ReplyToSelection'
 import { useFrame } from './frameContext'
-import { PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
+import { mostPanelWidth, PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
 import { rememberedPanelWidth, rememberPanelWidth } from './rememberedLayout'
 import { NO_ROOM_FOR_PANEL, useMediaQuery } from './useMediaQuery'
 import { focusIsLost, useBackCloses, usePanelFocus } from './usePanelDismiss'
@@ -48,6 +49,8 @@ export function PanelPage({
   onClose: () => void
   children: ReactNode
 }) {
+  const body = useRef<HTMLDivElement>(null)
+  const covers = useMediaQuery(NO_ROOM_FOR_PANEL)
   return (
     <>
       <header className="window-bar flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5">
@@ -60,9 +63,26 @@ export function PanelPage({
         {actions}
         <IconButton icon={X} label={STRINGS.common.actions.close} onClick={onClose} />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto">
+        {children}
+        <ReplyToSelection area={body} onReply={covers ? onClose : undefined} />
+      </div>
     </>
   )
+}
+
+function useMostWidth(panel: RefObject<HTMLElement | null>, overlay: boolean): number {
+  const [most, setMost] = useState(Number.POSITIVE_INFINITY)
+  useLayoutEffect(() => {
+    const place = panel.current?.parentElement
+    if (overlay || place === null || place === undefined) return
+    const measure = () => setMost(mostPanelWidth(place.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(place)
+    return () => observer.disconnect()
+  }, [panel, overlay])
+  return most
 }
 
 export function SidePanel({
@@ -77,9 +97,9 @@ export function SidePanel({
   const overlay = useMediaQuery(NO_ROOM_FOR_PANEL)
   const { phone, setPanelOpen } = useFrame()
   const panel = useRef<HTMLElement>(null)
-  const [width, setWidth] = useState(() =>
-    panelWidthWithin(rememberedPanelWidth() ?? PANEL_WIDTH.usual),
-  )
+  const [wanted, setWanted] = useState(() => rememberedPanelWidth() ?? PANEL_WIDTH.usual)
+  const most = useMostWidth(panel, overlay)
+  const width = panelWidthWithin(wanted, most)
   useBackCloses(onClose, phone)
   usePanelFocus(panel, onClose, !overlay)
   useEffect(() => {
@@ -102,9 +122,9 @@ export function SidePanel({
       aria-label={label}
       tabIndex={-1}
       style={{ width }}
-      className="window-column relative flex max-w-[50%] shrink-0 flex-col bg-canvas outline-none"
+      className="window-column relative flex shrink-0 flex-col bg-canvas outline-none"
     >
-      <PanelResizer width={width} onChange={setWidth} onEnd={rememberPanelWidth} />
+      <PanelResizer width={width} most={most} onChange={setWanted} onEnd={rememberPanelWidth} />
       {children}
     </aside>
   )

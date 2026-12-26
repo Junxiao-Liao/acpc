@@ -1,7 +1,7 @@
 use std::net::SocketAddr;
 
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{ConnectInfo, Json, State};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, State};
 use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, ORIGIN, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
@@ -17,9 +17,9 @@ use super::delivery::OtpDelivery;
 use super::state::ChallengeInspection;
 use super::strings::RESPONSE_ENCODING_FAILED;
 use super::token;
-use crate::ApiError;
 use crate::extract::json_body;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
+use crate::{ApiError, MESSAGE_BODY_BYTES};
 
 const COOKIE_NAME: &str = "__Host-acpc";
 const CLEAR_COOKIE: &str = "__Host-acpc=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0";
@@ -37,24 +37,47 @@ pub(super) struct OtpVerifyBody {
     code: String,
 }
 
+const SIGN_IN_BODY_BYTES: usize = 64 * 1024;
+
 pub(crate) fn router(auth: HostedAuth) -> Router {
-    let router = Router::new()
-        .route("/api/auth/otp/request", axum::routing::post(request_otp))
-        .route("/api/auth/otp/verify", axum::routing::post(verify_otp))
-        .route("/api/auth/session", axum::routing::get(session))
-        .route("/api/auth/logout", axum::routing::post(logout))
-        .merge(crate::remote_works::router())
-        .merge(crate::hosted_live::router())
-        .merge(crate::web_push::router());
-    let router = merge_secret_chats(router, &auth);
-    auth.catalog
-        .merge(router)
+    sign_in_routes()
+        .merge(signed_in_routes(&auth))
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
             authorize_hosted,
         ))
-        .layer(axum::extract::DefaultBodyLimit::max(64 * 1024))
         .with_state(auth)
+}
+
+fn sign_in_routes() -> Router<HostedAuth> {
+    Router::new()
+        .route("/api/auth/otp/request", axum::routing::post(request_otp))
+        .route("/api/auth/otp/verify", axum::routing::post(verify_otp))
+        .route("/api/auth/session", axum::routing::get(session))
+        .route("/api/auth/logout", axum::routing::post(logout))
+        .layer(DefaultBodyLimit::max(SIGN_IN_BODY_BYTES))
+}
+
+fn signed_in_routes(auth: &HostedAuth) -> Router<HostedAuth> {
+    let router = crate::remote_works::router()
+        .merge(crate::hosted_live::router())
+        .merge(crate::web_push::router());
+    auth.catalog
+        .merge(merge_secret_chats(router, auth))
+        .route_layer(middleware::from_fn_with_state(
+            auth.clone(),
+            require_sign_in,
+        ))
+        .layer(DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
+}
+
+async fn require_sign_in(
+    State(auth): State<HostedAuth>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    authenticate_session(&auth, request.headers()).await?;
+    Ok(next.run(request).await)
 }
 
 #[cfg(target_os = "linux")]

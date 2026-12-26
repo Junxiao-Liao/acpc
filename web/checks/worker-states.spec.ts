@@ -13,7 +13,7 @@ const QUEUED = {
   limit: { harnessId: 'codex', modelId: null, maxConcurrent: 1 },
 }
 const ended = (stopReason: string) => ({ state: 'idle', stopReason })
-const { message, update, worker } = workerHistory(ROOT)
+const { chunk, message, update, worker } = workerHistory(ROOT)
 
 function heldStream(events: ReturnType<typeof sessionEvent>[]) {
   let release: () => void = () => {}
@@ -119,6 +119,21 @@ test('worker rows tell how each worker ended, and a failure leads to its failed 
   await expect(alpha).toHaveCount(0)
   await anchors.nth(2).click()
   await expect(page.getByLabel('Worker gamma')).toContainText('Read gamma files')
+})
+
+test('a worker row says the last thing the worker wrote, however much that was', async ({
+  page,
+}) => {
+  await mockTemporaryChat(page, ROOT, () => [
+    sessionEvent(ROOT, 1, { kind: 'prompt_submitted', text: 'Go.' }),
+    worker(2, 'alpha-worker', 'alpha', 1, RUNNING),
+    chunk(3, 'alpha-worker', 'notes', `Reading the plan.\n${'A long thought. '.repeat(200)}`),
+    chunk(4, 'alpha-worker', 'notes', '\nComparing the last two tables.\n'),
+  ])
+  await openTemporaryChat(page)
+  const row = page.getByRole('region', { name: 'Workers' }).getByRole('listitem')
+  await expect(row).toContainText('Comparing the last two tables.')
+  await expect(row).not.toContainText('Reading the plan.')
 })
 
 test('time in the queue is not counted as working time', async ({ page }) => {

@@ -124,12 +124,3 @@ export type AttentionItem = {
   origin?: string | null
   expires_at_ms?: number | null
 }
-
-export type BridgeSnapshot = {
-  version: number
-  logical_session_id: string
-  head: number
-  floor: number
-  state: SessionEvent[]
-  events: SessionEvent[]
-}

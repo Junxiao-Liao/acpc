@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import type { ShowMessage } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import type { LocalApi, Summary } from '../api'
 
@@ -14,7 +15,7 @@ export function useLocalAttention({
   api: LocalApi | undefined
   sessions: Summary[] | null
   openSession: (id: string) => void
-  report: (message: string) => void
+  report: ShowMessage
 }) {
   const [items, setItems] = useState<LocalAttentionItem[]>([])
   const [focus, setFocus] = useState<{ sessionId: string; decisionId: string } | null>(null)

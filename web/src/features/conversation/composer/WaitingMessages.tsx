@@ -32,7 +32,7 @@ function WaitingRow({
         icon={message.research === undefined ? CornerDownRight : Telescope}
         className="text-text-tertiary"
       />
-      <span className="line-clamp-2 min-w-0 flex-1 py-1.5 wrap-anywhere">
+      <span className="my-1.5 max-h-[8lh] min-w-0 flex-1 overflow-y-auto whitespace-pre-wrap wrap-anywhere">
         {message.research !== undefined && (
           <span className="sr-only">{STRINGS.research.of('')}</span>
         )}

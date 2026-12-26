@@ -46,10 +46,6 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
             routing::get(stream::chat_stream),
         )
         .route(
-            "/api/cloud/chats/{id}/ws",
-            routing::get(stream::chat_websocket),
-        )
-        .route(
             "/api/cloud/chats/{id}/targets",
             routing::get(controls::chat_targets),
         )

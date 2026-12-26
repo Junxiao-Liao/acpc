@@ -53,3 +53,35 @@ test('a saved chat changes its model after a confirmation and keeps the old one 
     { harness: 'alpha', model: 'alpha-deep' },
   ])
 })
+
+test('a very long list of models grows while it is scrolled', async ({ page }) => {
+  const models = Array.from({ length: 1500 }, (_, index) => `model-${index}`)
+  const targets = [{ harness: 'alpha', models, default_model: 'model-0' }]
+  await mockApi(page, (url, route) => {
+    if (url.pathname === '/api/cloud/chats')
+      return route.fulfill({
+        json: [{ id: CHAT_ID, title: 'Many models', project_id: null, created_at_ms: 1 }],
+      })
+    if (url.pathname === `/api/cloud/chats/${CHAT_ID}/targets`)
+      return route.fulfill({
+        json: { targets, harness: 'alpha', model: 'model-700', source: 'chat' },
+      })
+    if (url.pathname === `/api/cloud/chats/${CHAT_ID}/events`) return route.fulfill({ json: [] })
+    return undefined
+  })
+
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Many models' }).click()
+  await page.getByRole('button', { name: 'Model: Model 700' }).click()
+  const options = page.getByRole('dialog').getByRole('option')
+  const chosen = options.filter({ hasText: /^Model 700$/ })
+  await expect(chosen).toBeInViewport()
+  expect(await options.count()).toBeLessThan(models.length)
+  const last = options.filter({ hasText: /^Model 1499$/ })
+  await expect(async () => {
+    await options.last().scrollIntoViewIfNeeded()
+    await expect(last).toBeInViewport({ timeout: 100 })
+  }).toPass()
+  await page.getByLabel('Search models').fill('1499')
+  await expect(options).toHaveCount(1)
+})

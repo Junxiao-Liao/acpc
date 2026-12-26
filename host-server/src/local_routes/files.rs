@@ -120,7 +120,7 @@ pub(crate) async fn session_files(
     if invalid_file_query(&q) {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_QUERY));
     }
-    let limit = query.limit.unwrap_or(30).clamp(1, 30);
+    let limit = query.limit.unwrap_or(100).clamp(1, 100);
     let _session = live_session(&state, id).await?;
     let binding = state
         .store

@@ -1,5 +1,4 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const PROMPT_LIMIT = 64 * 1024
 
 const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
@@ -58,7 +57,7 @@ function researchRequest(value: unknown): Record<string, unknown> | null {
 const buildPrompt: RequestBuilder = (args) => {
   const [id, text, asked] = args
   if (args.length < 2 || args.length > 3 || !isUuid(id)) return null
-  if (!isTrimmedBoundedString(text, PROMPT_LIMIT)) return null
+  if (typeof text !== 'string' || text.trim() === '') return null
   const research = args.length === 3 ? researchRequest(asked) : undefined
   if (research === null) return null
   return [
@@ -91,7 +90,7 @@ const buildFiles: RequestBuilder = (args) => {
   if (args.length < 1 || args.length > 2 || !isUuid(args[0])) return null
   const query = args.length === 2 ? args[1] : ''
   if (typeof query !== 'string' || query.length > 240) return null
-  return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
+  return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=100`]
 }
 
 const buildResolvePermission: RequestBuilder = (args) => {

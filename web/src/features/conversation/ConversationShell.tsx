@@ -18,8 +18,6 @@ type ConversationHistory = {
   canLoadOlder: boolean
   loadingOlder: boolean
   loadOlder: () => void
-  atLatest: boolean
-  returnToLatest: () => void
 }
 
 type ConversationShellProps = Omit<
@@ -41,19 +39,6 @@ type ConversationShellProps = Omit<
 const stepsAreRunning = (rows: readonly Row[]): boolean => {
   const last = rows[rows.length - 1]?.kind
   return last === 'tool' || last === 'thought' || last === 'research'
-}
-
-function jumpTo(history: ConversationHistory, scroll: ConversationScroll) {
-  if (!scroll.away && history.atLatest) return undefined
-  return {
-    label: history.atLatest
-      ? STRINGS.chat.history.jumpToLatest
-      : STRINGS.chat.history.returnToLatest,
-    go: () => {
-      history.returnToLatest()
-      scroll.follow()
-    },
-  }
 }
 
 function HistoryStart({
@@ -109,7 +94,11 @@ export function ConversationShell({
           {...frame}
           label={STRINGS.chat.conversation.conversation}
           scroll={scroll}
-          jump={jumpTo(history, scroll)}
+          jump={
+            scroll.away
+              ? { label: STRINGS.chat.history.jumpToLatest, go: scroll.follow }
+              : undefined
+          }
         >
           <HistoryStart history={history} scroll={scroll} text={historyStart} />
           {loading ? (

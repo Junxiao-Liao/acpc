@@ -5,7 +5,6 @@ use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::remote_work::BridgeServerMessage;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -14,6 +13,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::stored_event::StoredEvent;
 use super::strings::{
     HOSTED_WORKS_RUNTIME_UNAVAILABLE, PROMPT_MUST_NOT_BE_EMPTY, REMOTE_PEER_NO_FILE_SEARCH,
 };
@@ -22,10 +22,10 @@ use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 use crate::local_routes::files::invalid_file_query;
-use crate::local_routes::routes::PromptBody;
+use crate::local_routes::routes::{HistoryQuery, PromptBody};
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
-use crate::strings::{ENCODING_FAILED, INVALID_REPLAY_CURSOR};
+use crate::strings::{ENCODING_FAILED, INVALID_HISTORY_CURSOR, INVALID_REPLAY_CURSOR};
 use crate::{ApiError, DetailedError};
 
 #[derive(Deserialize)]
@@ -72,7 +72,6 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/events", routing::get(work_events))
         .route("/api/works/{id}/snapshot", routing::get(work_snapshot))
         .route("/api/works/{id}/stream", routing::get(work_stream))
-        .route("/api/works/{id}/ws", routing::get(work_websocket))
         .route("/api/works/{id}/prompts", routing::post(submit_prompt))
         .route(
             "/api/works/{id}/turns/{turn_id}/cancel",
@@ -126,7 +125,7 @@ async fn create_hosted_work(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     body: Result<Json<CreateWorkBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = body.title.unwrap_or_default();
@@ -156,13 +155,10 @@ async fn create_hosted_work(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     body: Result<Json<CreateWorkBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     hosted_auth::authenticated_email(&auth, &headers).await?;
     let _ = json_body(body)?.title;
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        HOSTED_WORKS_RUNTIME_UNAVAILABLE,
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_WORKS_RUNTIME_UNAVAILABLE).into())
 }
 
 async fn close_work(
@@ -198,10 +194,15 @@ async fn work_snapshot(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
-    let snapshot = auth.remote_works.snapshot(&owner, id).await?;
+    let before = query_value(query)?.before;
+    if before.is_some_and(|before| before < 1) {
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_HISTORY_CURSOR));
+    }
+    let snapshot = auth.remote_works.snapshot(&owner, id, before).await?;
     let encoded = serde_json::to_value(&snapshot)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?;
     Ok(Json(encoded))
@@ -217,23 +218,12 @@ async fn work_stream(
     Ok(hosted_stream::sse(feed))
 }
 
-async fn work_websocket(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<EventsQuery>, QueryRejection>,
-    upgrade: WebSocketUpgrade,
-) -> Result<Response, ApiError> {
-    let feed = work_feed(auth, headers, id, query).await?;
-    Ok(hosted_stream::websocket(upgrade, feed))
-}
-
 async fn work_feed(
     auth: HostedAuth,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
-) -> Result<hosted_stream::HostedFeed, ApiError> {
+) -> Result<hosted_stream::HostedFeed<StoredEvent>, ApiError> {
     let access = StreamAccess::open(auth.clone(), &headers).await?;
     let id = path_value(id)?;
     let seq = parse_cursor(query_value(query)?.after_seq, &headers)?;
@@ -442,7 +432,7 @@ async fn search_files(
             BridgeServerMessage::SearchFiles {
                 request_id: Uuid::new_v4(),
                 q,
-                limit: query.limit.unwrap_or(30).clamp(1, 30),
+                limit: query.limit.unwrap_or(100).clamp(1, 100),
             },
         )
         .await?;

@@ -10,15 +10,16 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::strings::{
-    QUEUED_PROMPT_CHANGED, QUEUED_PROMPT_DISAPPEARED, QUEUED_PROMPT_LIMIT,
-    QUEUED_PROMPT_SIZE_LIMIT, QUEUED_PROMPT_WHITESPACE, TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
+    MESSAGE_TOO_LONG, QUEUED_PROMPT_CHANGED, QUEUED_PROMPT_DISAPPEARED, QUEUED_PROMPT_LIMIT,
+    QUEUED_PROMPT_WHITESPACE, TURN_BECAME_ACTIVE, TURN_NOT_ACTIVE,
 };
 use crate::local_events::LocalEventStore;
 use crate::research::continued_question;
 use crate::turn_queue::{QueuedTurn, TurnOutcome};
 
 const WAITING_LIMIT: usize = 16;
-const PROMPT_LIMIT_BYTES: usize = 64 * 1024;
+const MESSAGE_LIMIT_MEBIBYTES: usize = 4;
+const MESSAGE_LIMIT_BYTES: usize = MESSAGE_LIMIT_MEBIBYTES * 1024 * 1024;
 const EVENT_CHANNEL_CAPACITY: usize = 64;
 
 struct State {
@@ -83,8 +84,8 @@ impl TurnQueue {
             t!(QUEUED_PROMPT_WHITESPACE).to_string()
         );
         ensure!(
-            text.len() <= PROMPT_LIMIT_BYTES,
-            t!(QUEUED_PROMPT_SIZE_LIMIT).to_string()
+            text.len() <= MESSAGE_LIMIT_BYTES,
+            t!(MESSAGE_TOO_LONG, mebibytes = MESSAGE_LIMIT_MEBIBYTES).to_string()
         );
         let id = Uuid::new_v4();
         let _mutation = self.mutation.lock().await;

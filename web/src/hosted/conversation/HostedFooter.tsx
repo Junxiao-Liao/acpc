@@ -10,8 +10,6 @@ import { STRINGS } from '../../strings'
 import type { Conversation as Selection } from '../types'
 import type { HostedConversation } from './useHostedConversationView'
 
-const SECRET_MESSAGE_BYTES = 16 * 1024
-
 const offlineText = (closed: boolean, offline: boolean): string | undefined =>
   !closed && offline ? STRINGS.chat.conversation.offline : undefined
 
@@ -67,7 +65,6 @@ export function HostedFooter({
         sending: view.sending,
         disabled: view.closed,
         canSend: view.ready && !hostOffline,
-        maxBytes: selection.kind === 'secret' ? SECRET_MESSAGE_BYTES : undefined,
         control,
         problem: view.notice ?? undefined,
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',

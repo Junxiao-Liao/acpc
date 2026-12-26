@@ -23,6 +23,7 @@ import {
   sameModel,
 } from './modelChoices'
 import { useModelGroups } from './useModelGroups'
+import { useRowsWhileScrolling } from './useRowsWhileScrolling'
 
 type ModelMenuContentProps = {
   source: ModelSource
@@ -63,8 +64,9 @@ const choiceOf = (
   groups.flatMap(({ items }) => items).find((choice) => sameModel(current, choice)) ?? null
 
 function sharedNames(groups: readonly ModelGroup[]): ReadonlySet<string> {
+  const seen = new Set<string>()
   const places = groups.flatMap(({ items }) => items).map(placeOf)
-  return new Set(places.filter((place, position) => places.indexOf(place) !== position))
+  return new Set(places.filter((place) => seen.size === seen.add(place).size))
 }
 
 const switchedTo = ({ harness, id, name }: ModelChoice, current?: string | null): string =>
@@ -171,6 +173,7 @@ export function ModelMenuContent({
     [groups, typedHarness, query],
   )
   const shared = useMemo(() => sharedNames(shown), [shown])
+  const { rows, end } = useRowsWhileScrolling(shown, query, (choice) => sameModel(current, choice))
 
   const apply = async (choice: ModelChoice) => {
     setWorking(true)
@@ -200,7 +203,7 @@ export function ModelMenuContent({
     <Combobox.Root
       inline
       open
-      filteredItems={shown}
+      filteredItems={rows}
       value={choiceOf(shown, current)}
       isItemEqualToValue={sameChoice}
       inputValue={query}
@@ -251,6 +254,7 @@ export function ModelMenuContent({
             )}
           </Combobox.List>
         </div>
+        {end !== undefined && <div ref={end} />}
       </div>
       {effort !== undefined && effort.options.length > 0 && (
         <div className="shrink-0 border-t border-border px-3.5 pt-2.5 pb-3">

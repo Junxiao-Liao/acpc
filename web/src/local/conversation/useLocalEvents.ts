@@ -12,7 +12,6 @@ type LocalEventsState = Omit<TimelineSnapshot, 'floor'> & {
   canLoadOlder: boolean
   loadingOlder: boolean
   loadOlder: () => void
-  returnToLatest: () => void
 }
 
 type LocalStatus = {
@@ -123,10 +122,6 @@ export function useLocalEvents(id: string): LocalEventsState {
     })()
   }, [id, setStatus, timeline])
 
-  const returnToLatest = useCallback(() => {
-    timeline.showLatest()
-  }, [timeline])
-
   return {
     ...snapshot,
     ready: status.ready,
@@ -134,6 +129,5 @@ export function useLocalEvents(id: string): LocalEventsState {
     canLoadOlder: snapshot.floor > 1,
     loadingOlder: status.loadingOlder,
     loadOlder,
-    returnToLatest,
   }
 }

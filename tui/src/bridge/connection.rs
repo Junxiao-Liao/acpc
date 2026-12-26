@@ -2,7 +2,9 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use acpc_core::{EventSubscription, LocalEventStore, encode_bridge_message};
+use acpc_core::{
+    EventSubscription, LocalEventStore, encode_bridge_message, encode_bridge_registration,
+};
 use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::remote_work::{
     BridgeClientMessage, BridgeServerMessage, DEEP_RESEARCH_CAPABILITY,
@@ -26,9 +28,28 @@ use crate::remote_host::validate_origin;
 use crate::strings::bridge;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const STALLED_SEND: Duration = Duration::from_secs(120);
+const CLOSING_SEND: Duration = Duration::from_secs(5);
 
 type BridgeStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
-type BridgeSink<'a> = SplitSink<&'a mut BridgeStream, Message>;
+
+struct BridgeSink<'a> {
+    frames: SplitSink<&'a mut BridgeStream, Message>,
+    most_bytes: usize,
+    cancel: CancellationToken,
+}
+
+struct OpenBridge {
+    stream: BridgeStream,
+    subscription: EventSubscription,
+    most_bytes: usize,
+}
+
+struct Registered {
+    resume_seq: i64,
+    most_bytes: usize,
+    controls_follow: bool,
+}
 
 pub(super) struct BridgeConnection {
     pub registration: BridgeRegistration,
@@ -62,9 +83,9 @@ enum ConnectionInput {
 impl BridgeConnection {
     pub(super) async fn run(mut self) {
         let mut delay = Duration::ZERO;
-        while let Some((mut stream, mut subscription)) = self.connect(delay).await {
+        while let Some(mut bridge) = self.connect(delay).await {
             self.status.send_replace(BridgeStatus::Connected);
-            match self.serve(&mut stream, &mut subscription).await {
+            match self.serve(&mut bridge).await {
                 ConnectionEnd::Cancelled => return,
                 ConnectionEnd::ClosedByHost => {
                     self.status.send_replace(BridgeStatus::Closed);
@@ -78,7 +99,7 @@ impl BridgeConnection {
         }
     }
 
-    async fn connect(&self, first_delay: Duration) -> Option<(BridgeStream, EventSubscription)> {
+    async fn connect(&self, first_delay: Duration) -> Option<OpenBridge> {
         let mut delay = first_delay;
         let mut failed_attempts = 0_u32;
         loop {
@@ -103,17 +124,32 @@ impl BridgeConnection {
         }
     }
 
-    async fn register(
-        &self,
-        mut stream: BridgeStream,
-    ) -> Result<(BridgeStream, EventSubscription), ConnectFailure> {
-        let resume_seq = within_limit(register_session(&mut stream, &self.registration)).await?;
+    async fn register(&self, mut stream: BridgeStream) -> Result<OpenBridge, ConnectFailure> {
+        let id = self.registration.logical_session_id;
+        let head = self.store.head(id).await.ok();
+        let register = register_message(&self.registration, head);
+        let registered = within_limit(register_session(&mut stream, register)).await?;
+        if registered.controls_follow {
+            let controls = BridgeClientMessage::Controls {
+                controls: self.registration.controls.clone(),
+            };
+            let text =
+                encode_bridge_message(&controls, registered.most_bytes).map_err(retryable)?;
+            stream
+                .feed(Message::Text(text.into()))
+                .await
+                .map_err(retryable)?;
+        }
         let subscription = self
             .store
-            .subscribe(self.registration.logical_session_id, resume_seq)
+            .subscribe(id, registered.resume_seq)
             .await
             .map_err(retryable)?;
-        Ok((stream, subscription))
+        Ok(OpenBridge {
+            stream,
+            subscription,
+            most_bytes: registered.most_bytes,
+        })
     }
 
     fn report_first_failure(&self, reason: String) {
@@ -126,12 +162,14 @@ impl BridgeConnection {
         });
     }
 
-    async fn serve(
-        &mut self,
-        stream: &mut BridgeStream,
-        subscription: &mut EventSubscription,
-    ) -> ConnectionEnd {
-        let (mut sink, mut source) = stream.split();
+    async fn serve(&mut self, bridge: &mut OpenBridge) -> ConnectionEnd {
+        let subscription = &mut bridge.subscription;
+        let (frames, mut source) = (&mut bridge.stream).split();
+        let mut sink = BridgeSink {
+            frames,
+            most_bytes: bridge.most_bytes,
+            cancel: self.cancel.clone(),
+        };
         let mut heartbeat = tokio::time::interval(Duration::from_secs(20));
         heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -264,19 +302,36 @@ async fn open_stream(registration: &BridgeRegistration) -> Result<BridgeStream, 
 
 async fn register_session(
     stream: &mut BridgeStream,
-    registration: &BridgeRegistration,
-) -> Result<i64, ConnectFailure> {
-    let register = serde_json::to_string(&register_message(registration)).map_err(retryable)?;
+    register: BridgeClientMessage,
+) -> Result<Registered, ConnectFailure> {
+    let register = encode_bridge_registration(register).map_err(retryable)?;
     stream
-        .send(Message::Text(register.into()))
+        .send(Message::Text(register.text.into()))
         .await
         .map_err(retryable)?;
     while let Some(Ok(frame)) = stream.next().await {
-        if let Message::Text(text) = frame
-            && let Ok(BridgeServerMessage::Registered { resume_seq, .. }) =
-                serde_json::from_str(&text)
-        {
-            return Ok(resume_seq);
+        match frame {
+            Message::Text(text) => {
+                if let Ok(BridgeServerMessage::Registered {
+                    resume_seq,
+                    max_message_bytes,
+                    ..
+                }) = serde_json::from_str(&text)
+                {
+                    return Ok(Registered {
+                        resume_seq,
+                        most_bytes: max_message_bytes,
+                        controls_follow: register.controls_follow,
+                    });
+                }
+            }
+            Message::Close(Some(frame)) if !frame.reason.is_empty() => {
+                return Err(retryable(t!(
+                    bridge::SESSION_NOT_ACCEPTED_BECAUSE,
+                    reason = frame.reason
+                )));
+            }
+            _ => {}
         }
     }
     Err(retryable(t!(bridge::SESSION_NOT_ACCEPTED)))
@@ -317,7 +372,7 @@ fn is_auth_failure(error: &WebSocketError) -> bool {
     }
 }
 
-fn register_message(registration: &BridgeRegistration) -> BridgeClientMessage {
+fn register_message(registration: &BridgeRegistration, head: Option<i64>) -> BridgeClientMessage {
     BridgeClientMessage::Register {
         id: registration.logical_session_id,
         title: String::new(),
@@ -331,6 +386,7 @@ fn register_message(registration: &BridgeRegistration) -> BridgeClientMessage {
             "file_search".to_owned(),
             DEEP_RESEARCH_CAPABILITY.to_owned(),
         ],
+        head,
     }
 }
 
@@ -366,7 +422,7 @@ fn reconnect_delay(attempt: u32) -> Duration {
 }
 
 async fn close_connection(sink: &mut BridgeSink<'_>) -> ControlFlow<ConnectionEnd> {
-    let _ = send_bounded(sink, Message::Close(None)).await;
+    let _ = tokio::time::timeout(CLOSING_SEND, sink.frames.send(Message::Close(None))).await;
     ControlFlow::Break(ConnectionEnd::Cancelled)
 }
 
@@ -374,22 +430,17 @@ async fn send_packet(
     sink: &mut BridgeSink<'_>,
     packet: &BridgeClientMessage,
 ) -> ControlFlow<ConnectionEnd> {
-    match encode_bridge_message(packet) {
+    match encode_bridge_message(packet, sink.most_bytes) {
         Ok(text) => send_frame(sink, Message::Text(text.into())).await,
         Err(_) => ControlFlow::Break(ConnectionEnd::Lost),
     }
 }
 
 async fn send_frame(sink: &mut BridgeSink<'_>, frame: Message) -> ControlFlow<ConnectionEnd> {
-    if send_bounded(sink, frame).await {
-        ControlFlow::Continue(())
-    } else {
-        ControlFlow::Break(ConnectionEnd::Lost)
+    let sending = tokio::time::timeout(STALLED_SEND, sink.frames.send(frame));
+    match sink.cancel.run_until_cancelled(sending).await {
+        Some(Ok(Ok(()))) => ControlFlow::Continue(()),
+        Some(_) => ControlFlow::Break(ConnectionEnd::Lost),
+        None => close_connection(sink).await,
     }
-}
-
-async fn send_bounded(sink: &mut BridgeSink<'_>, frame: Message) -> bool {
-    tokio::time::timeout(Duration::from_secs(5), sink.send(frame))
-        .await
-        .is_ok_and(|result| result.is_ok())
 }

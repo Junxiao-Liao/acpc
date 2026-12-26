@@ -40,6 +40,8 @@ use uuid::Uuid;
 use crate::auth::authorize;
 use crate::local_routes::login_routes::LoginAttempts;
 
+pub(crate) const MESSAGE_BODY_BYTES: usize = 8 * 1024 * 1024;
+
 type FileIndexCache = BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>;
 
 #[derive(Clone)]
@@ -88,8 +90,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-#[cfg(feature = "hosted")]
-const LONGEST_REASON: usize = 300;
+const LONGEST_REASON: usize = 16 * 1024;
 
 #[derive(Clone)]
 pub struct DetailedError(pub StatusCode, pub String);
@@ -98,16 +99,13 @@ impl DetailedError {
     pub fn message(status: StatusCode, text: impl Into<String>) -> Self {
         Self(status, localized_text(&text.into()))
     }
-}
 
-#[cfg(feature = "hosted")]
-impl DetailedError {
     pub(crate) fn because(
         status: StatusCode,
         failure: &str,
         reason: impl std::fmt::Display,
     ) -> Self {
-        let reason = reason.to_string();
+        let reason = format!("{reason:#}");
         let failure = localized_text(failure);
         acpc_core::diagnostics::log_error(
             "host",
@@ -115,19 +113,23 @@ impl DetailedError {
             &reason,
             &acpc_core::diagnostics::LogFields::new(),
         );
-        let reason: String = acpc_core::diagnostics::redact_secrets(&reason)
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default()
-            .chars()
-            .take(LONGEST_REASON)
-            .collect();
+        let reason = last_lines(&acpc_core::diagnostics::redact_secrets(&reason));
         if reason.is_empty() {
             return Self(status, failure);
         }
         let text = rust_i18n::t!(strings::FAILED_BECAUSE, failure = failure, reason = reason);
         Self(status, text.into_owned())
+    }
+}
+
+fn last_lines(reason: &str) -> String {
+    let reason = reason.trim();
+    let start = reason.ceil_char_boundary(reason.len().saturating_sub(LONGEST_REASON));
+    match reason.get(start..) {
+        Some(kept) if start > 0 => {
+            format!("{}\n{kept}", rust_i18n::t!(strings::EARLIER_LINES_LEFT_OUT))
+        }
+        _ => reason.to_owned(),
     }
 }
 
@@ -154,7 +156,7 @@ pub fn router(state: HostState) -> Router {
         .merge(catalog_api())
         .merge(login_api())
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
-        .layer(axum::extract::DefaultBodyLimit::max(80 * 1024))
+        .layer(axum::extract::DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
         .with_state(state)
 }
 
@@ -302,9 +304,5 @@ fn session_api() -> Router<HostState> {
         .route(
             "/api/sessions/{id}/stream",
             axum::routing::get(local_routes::stream::stream_events),
-        )
-        .route(
-            "/api/sessions/{id}/ws",
-            axum::routing::get(local_routes::websocket::stream_events),
         )
 }

@@ -90,7 +90,7 @@ pub(crate) async fn workspace_files_payload(
     limit: usize,
 ) -> Result<Value, String> {
     let index = cached_workspace_index(root).await?;
-    let matches = search_workspace_files(&index, query, limit.clamp(1, 30));
+    let matches = search_workspace_files(&index, query, limit.clamp(1, 100));
     let files = matches
         .iter()
         .map(|entry| {

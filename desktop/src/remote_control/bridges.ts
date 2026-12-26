@@ -34,13 +34,13 @@ export function createLocalBridges(
   }
 
   const keepOpen = (request: ConnectRequest, address: string, token: string) =>
-    new Promise<BridgeState>((resolve) => {
+    new Promise<{ state: BridgeState; reason: string }>((resolve) => {
       const { sidecar, workspace, sessionId, harness } = request
       const bridge: Bridge = {
         status: { state: 'connecting', address },
         close: () => {
           opened.close()
-          resolve('ended')
+          resolve({ state: 'ended', reason: '' })
         },
       }
       bridges.set(sessionId, bridge)
@@ -51,9 +51,9 @@ export function createLocalBridges(
         cwd: workspace,
         origin: address,
         token,
-        onState: (state) => {
+        onState: (state, reason) => {
           bridge.status = { state, address }
-          resolve(state)
+          resolve({ state, reason })
           if (bridges.get(sessionId) === bridge) onChange(sessionId, bridge.status)
         },
       })
@@ -63,11 +63,13 @@ export function createLocalBridges(
     const { address, token } = account.read()
     if (address === '' || token === '') return refused(STRINGS.bridge.signInFirst)
     disconnect(request.sessionId)
-    const state = await keepOpen(request, address, token)
+    const { state, reason } = await keepOpen(request, address, token)
     if (state === 'on') return { ok: true, error: null }
     if (state === 'refused') account.forgetToken()
     if (bridges.get(request.sessionId)?.status.state === state) disconnect(request.sessionId)
-    return refused(STRINGS.bridge.problems[state])
+    return refused(
+      reason === '' ? STRINGS.bridge.problems[state] : STRINGS.bridge.notAcceptedBecause(reason),
+    )
   }
 
   return {

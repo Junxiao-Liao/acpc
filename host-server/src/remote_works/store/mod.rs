@@ -13,11 +13,10 @@ use tokio::sync::{Mutex, mpsc, oneshot, watch};
 use uuid::Uuid;
 
 use super::history::BridgeHistory;
+use super::stored_event::StoredEvent;
+use super::strings::REMOTE_WORK_CLOSED;
 #[cfg(target_os = "linux")]
-use super::strings::{
-    BRIDGE_SNAPSHOT_UNAVAILABLE, WORK_IDENTIFIER_UNAVAILABLE, WORK_REPLAY_FAILED,
-};
-use super::strings::{REMOTE_WORK_CLOSED, REMOTE_WORK_REPLACED};
+use super::strings::WORK_REPLAY_FAILED;
 use crate::local_routes::live_changes::LiveChanges;
 use crate::{ApiError, DetailedError};
 
@@ -25,10 +24,11 @@ mod connections;
 #[cfg(target_os = "linux")]
 mod lifecycle;
 mod progress;
+mod room;
 mod works;
 
-pub(super) const MAX_WORKS_PER_OWNER: usize = 16;
-pub(super) const MAX_BUFFERED_EVENTS: usize = 4096;
+const LONGEST_FOLDER: usize = 4096;
+const LONGEST_NAME: usize = 1000;
 #[cfg(target_os = "linux")]
 pub(super) const HOSTED_DEATH_POLL_INTERVAL: std::time::Duration =
     std::time::Duration::from_secs(1);
@@ -64,7 +64,7 @@ pub(super) struct WorkEntry {
 }
 
 pub(super) enum WorkBackend {
-    Bridged(Arc<BridgedState>),
+    Bridged(Bridged),
     #[cfg(target_os = "linux")]
     Hosted {
         session: LiveSession,
@@ -72,8 +72,13 @@ pub(super) enum WorkBackend {
     },
 }
 
+pub(super) struct Bridged {
+    pub(super) state: Arc<BridgedState>,
+    pub(super) history: BridgeHistory,
+    pub(super) controls_bytes: usize,
+}
+
 pub(crate) struct BridgedState {
-    pub(super) history: Mutex<BridgeHistory>,
     pub(super) outbound: mpsc::Sender<BridgeServerMessage>,
     pub(super) pending: Mutex<HashMap<Uuid, PendingReply>>,
 }
@@ -130,13 +135,43 @@ impl WorkEntry {
     }
 
     async fn stop_with_host(self) {
-        match bridged_state_of(&self) {
-            Some(state) => {
+        match self.backend.bridged() {
+            Some(bridged) => {
                 self.closed.send_replace(true);
-                reject_pending(&state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+                reject_pending(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
             }
             None => self.stop().await,
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl WorkBackend {
+    pub(super) fn bridged(&self) -> Option<&Bridged> {
+        match self {
+            Self::Bridged(bridged) => Some(bridged),
+            Self::Hosted { .. } => None,
+        }
+    }
+
+    pub(super) fn bridged_mut(&mut self) -> Option<&mut Bridged> {
+        match self {
+            Self::Bridged(bridged) => Some(bridged),
+            Self::Hosted { .. } => None,
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+impl WorkBackend {
+    pub(super) fn bridged(&self) -> Option<&Bridged> {
+        let Self::Bridged(bridged) = self;
+        Some(bridged)
+    }
+
+    pub(super) fn bridged_mut(&mut self) -> Option<&mut Bridged> {
+        let Self::Bridged(bridged) = self;
+        Some(bridged)
     }
 }
 
@@ -149,7 +184,7 @@ pub(super) async fn close_bridged(
     reject_pending(state, status, error).await;
 }
 
-async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'static str) {
+pub(super) async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'static str) {
     let mut pending = state.pending.lock().await;
     for (_, reply) in pending.drain() {
         let _ = reply.send(Err(ApiError(status, error).into()));
@@ -160,8 +195,8 @@ async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'stati
 impl WorkBackend {
     async fn stop(self) {
         match self {
-            WorkBackend::Bridged(state) => {
-                close_bridged(&state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+            WorkBackend::Bridged(bridged) => {
+                close_bridged(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
             }
             WorkBackend::Hosted { session, .. } => {
                 session.stop().await;
@@ -173,8 +208,8 @@ impl WorkBackend {
 #[cfg(not(target_os = "linux"))]
 impl WorkBackend {
     async fn stop(self) {
-        let WorkBackend::Bridged(state) = self;
-        close_bridged(&state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+        let WorkBackend::Bridged(bridged) = self;
+        close_bridged(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
     }
 }
 
@@ -186,6 +221,7 @@ pub(crate) struct BridgedRegistration {
     pub computer: Option<String>,
     pub cwd: String,
     pub controls: SessionControls,
+    pub controls_bytes: usize,
     pub capabilities: Vec<String>,
     pub outbound: mpsc::Sender<BridgeServerMessage>,
 }
@@ -210,128 +246,70 @@ impl RemoteWorks {
     }
 }
 
-#[cfg(target_os = "linux")]
-pub(super) async fn reclaim_bridge_history(entry: &WorkEntry) -> Result<BridgeHistory, ApiError> {
-    match &entry.backend {
-        WorkBackend::Bridged(previous) => Ok(std::mem::take(&mut *previous.history.lock().await)),
-        WorkBackend::Hosted { .. } => {
-            Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE))
-        }
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn reclaim_bridge_history(entry: &WorkEntry) -> Result<BridgeHistory, ApiError> {
-    let WorkBackend::Bridged(previous) = &entry.backend;
-    Ok(std::mem::take(&mut *previous.history.lock().await))
-}
-
-#[cfg(target_os = "linux")]
-pub(super) async fn retire_previous(entry: &WorkEntry) {
-    match &entry.backend {
-        WorkBackend::Bridged(state) => {
-            close_bridged(state, StatusCode::CONFLICT, REMOTE_WORK_REPLACED).await;
-        }
-        WorkBackend::Hosted { .. } => {}
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn retire_previous(entry: &WorkEntry) {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    close_bridged(state, StatusCode::CONFLICT, REMOTE_WORK_REPLACED).await;
-}
-
-#[cfg(target_os = "linux")]
-pub(super) fn bridged_state_of(entry: &WorkEntry) -> Option<Arc<BridgedState>> {
-    match &entry.backend {
-        WorkBackend::Bridged(state) => Some(Arc::clone(state)),
-        WorkBackend::Hosted { .. } => None,
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn bridged_state_of(entry: &WorkEntry) -> Option<Arc<BridgedState>> {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    Some(Arc::clone(state))
-}
-
-pub(super) enum ReplaySource {
-    Bridged(Arc<BridgedState>),
+pub(super) enum Replay {
+    Bridged(Vec<StoredEvent>),
     #[cfg(target_os = "linux")]
     Hosted(LocalEventStore),
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn replay_source_of(entry: &WorkEntry) -> ReplaySource {
-    match &entry.backend {
-        WorkBackend::Bridged(state) => ReplaySource::Bridged(Arc::clone(state)),
-        WorkBackend::Hosted { store, .. } => ReplaySource::Hosted(store.clone()),
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn replay_source_of(entry: &WorkEntry) -> ReplaySource {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    ReplaySource::Bridged(Arc::clone(state))
-}
-
-#[cfg(target_os = "linux")]
-pub(super) async fn replay_events(
-    source: ReplaySource,
-    id: Uuid,
-    after_seq: i64,
-) -> Result<Vec<SessionEvent>, ApiError> {
-    match source {
-        ReplaySource::Bridged(state) => {
-            let history = state.history.lock().await;
-            Ok(history.tail_after(after_seq, 128))
-        }
-        ReplaySource::Hosted(store) => store
-            .replay(id, after_seq)
-            .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, WORK_REPLAY_FAILED)),
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn replay_events(
-    source: ReplaySource,
-    _: Uuid,
-    after_seq: i64,
-) -> Result<Vec<SessionEvent>, ApiError> {
-    let ReplaySource::Bridged(state) = source;
-    let history = state.history.lock().await;
-    Ok(history.tail_after(after_seq, 128))
-}
-
-#[cfg(target_os = "linux")]
-pub(super) fn snapshot_bridged_state(entry: &WorkEntry) -> Result<Arc<BridgedState>, ApiError> {
-    match &entry.backend {
-        WorkBackend::Bridged(state) => Ok(Arc::clone(state)),
-        WorkBackend::Hosted { .. } => {
-            Err(ApiError(StatusCode::NOT_FOUND, BRIDGE_SNAPSHOT_UNAVAILABLE))
+impl Replay {
+    #[cfg(target_os = "linux")]
+    pub(super) fn of(entry: &WorkEntry, after_seq: i64) -> Self {
+        match &entry.backend {
+            WorkBackend::Bridged(bridged) => Self::Bridged(bridged.history.replay(after_seq)),
+            WorkBackend::Hosted { store, .. } => Self::Hosted(store.clone()),
         }
     }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn of(entry: &WorkEntry, after_seq: i64) -> Self {
+        let WorkBackend::Bridged(bridged) = &entry.backend;
+        Self::Bridged(bridged.history.replay(after_seq))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) async fn events(
+        self,
+        id: Uuid,
+        after_seq: i64,
+    ) -> Result<Vec<StoredEvent>, ApiError> {
+        let failed = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, WORK_REPLAY_FAILED);
+        match self {
+            Self::Bridged(events) => Ok(events),
+            Self::Hosted(store) => store
+                .replay(id, after_seq)
+                .await
+                .map_err(|_| failed())?
+                .iter()
+                .map(|event| StoredEvent::encode(event).map_err(|_| failed()))
+                .collect(),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(super) async fn events(self, _: Uuid, _: i64) -> Result<Vec<StoredEvent>, ApiError> {
+        let Self::Bridged(events) = self;
+        Ok(events)
+    }
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) fn snapshot_bridged_state(entry: &WorkEntry) -> Result<Arc<BridgedState>, ApiError> {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    Ok(Arc::clone(state))
+pub(super) fn folder_name(input: &str) -> String {
+    readable_name(input, ".", LONGEST_FOLDER)
 }
 
-pub(super) fn sanitize_title(input: &str, fallback: &str) -> String {
-    let clean: String = input
-        .chars()
-        .filter(|ch| !ch.is_control())
-        .take(160)
-        .collect();
+pub(super) fn short_name(input: &str, fallback: &str) -> String {
+    readable_name(input, fallback, LONGEST_NAME)
+}
+
+fn readable_name(input: &str, fallback: &str, longest: usize) -> String {
+    let clean: String = input.chars().filter(|ch| !ch.is_control()).collect();
     let trimmed = clean.trim();
     if trimmed.is_empty() {
-        fallback.to_owned()
-    } else {
-        trimmed.to_owned()
+        return fallback.to_owned();
+    }
+    match trimmed.char_indices().nth(longest) {
+        Some((end, _)) => format!("{}…", trimmed.get(..end).unwrap_or_default().trim_end()),
+        None => trimmed.to_owned(),
     }
 }
 

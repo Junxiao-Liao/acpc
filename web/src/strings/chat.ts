@@ -108,6 +108,12 @@ export const CHAT_STRINGS = {
     permissionOriginSuffix: (part: string) => ` · ${part}`,
     permissionTierPrefix: (tier: string) => `${tier} ·`,
   },
+  quotes: {
+    reply: 'Reply',
+    excerpts: 'Selected text',
+    note: 'Your reply to it',
+    remove: 'Remove this text',
+  },
   composer: {
     placeholder: 'Reply',
     message: 'Message',
@@ -213,7 +219,6 @@ export const CHAT_STRINGS = {
   history: {
     loadOlder: 'Earlier messages',
     jumpToLatest: 'Jump to latest',
-    returnToLatest: 'Return to latest',
   },
   conversation: {
     conversation: 'Conversation',
@@ -257,7 +262,7 @@ export const CHAT_STRINGS = {
     offline: 'Offline, reconnecting',
     missing: 'This chat does not exist any more',
     conversationUnavailable: 'This conversation is not available.',
-    historyStoppedAdvancing: 'The rest of this conversation did not load.',
+    partNotShown: 'Part of this conversation could not be shown',
   },
   artifacts: {
     open: (label: string) => `Preview ${label}`,
@@ -270,6 +275,7 @@ export const CHAT_STRINGS = {
     arraySummary: (count: number) => `Array (${count})`,
     objectSummary: (count: number) => `Object (${count})`,
     labeledSummary: (label: string, count: number) => `${label} (${count})`,
+    moreInSource: (count: number) => `${count.toLocaleString('en-GB')} more in Source`,
   },
   usage: {
     sessionUsage: 'Session usage',

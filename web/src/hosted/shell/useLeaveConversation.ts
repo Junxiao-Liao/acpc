@@ -1,6 +1,7 @@
 import { type RefObject, useCallback } from 'react'
 
 import { useToast } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import { closeSecret, closeWork, deleteChat, HostedError } from '../catalog/api'
 import type { Conversation } from '../types'
@@ -24,10 +25,11 @@ export function useLeaveConversation({
   setIdentity: (identity: null) => void
   conversationClosed: (id: string) => void
 }) {
-  const toast = useToast()
+  const tell = useProblem(useToast())
   return useCallback(
     async ({ kind, id }: Pick<Conversation, 'kind' | 'id'>) => {
       const signal = lifetime.current?.signal
+      tell(null)
       try {
         await LEAVE[kind](id, signal)
         if (!signal?.aborted) conversationClosed(id)
@@ -36,9 +38,9 @@ export function useLeaveConversation({
         const status = failureStatus(error)
         if (status === 404) conversationClosed(id)
         else if (status === 401) setIdentity(null)
-        else toast(LEAVE_FAILED[kind], 'error')
+        else tell(LEAVE_FAILED[kind])
       }
     },
-    [lifetime, setIdentity, conversationClosed, toast],
+    [lifetime, setIdentity, conversationClosed, tell],
   )
 }

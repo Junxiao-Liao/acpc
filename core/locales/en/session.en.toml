@@ -11,7 +11,8 @@ _version = 1
 "session.agent_prompt_error" = "the agent reported an error"
 "session.unsupported_client_rpc" = "Unsupported client RPC '%{method}' rejected (acpc relies on harness-native tools)"
 
-"bridge_messages.rest_left_out" = "\n[The rest is only on the computer that runs this session.]"
+"bridge_messages.rest_left_out" = "[The rest is only on the computer that runs this session.]"
+"bridge_messages.answer_too_large" = "the answer is too large to send"
 
 "session_controls.model_id_empty" = "the model is empty"
 "session_controls.model_echo_mismatch" = "the harness uses %{echo} instead of %{model_id}"
@@ -41,7 +42,7 @@ _version = 1
 "native_connection.state_unavailable" = "the harness does not say whether the session is still working"
 
 "turn_queue.queued_prompt_whitespace" = "the message is empty"
-"turn_queue.queued_prompt_size_limit" = "the message is too long"
+"turn_queue.message_too_long" = "the message is longer than %{mebibytes} MiB"
 "turn_queue.queued_prompt_limit" = "too many messages are waiting"
 "turn_queue.turn_became_active" = "another turn became active"
 "turn_queue.queued_prompt_disappeared" = "queued prompt disappeared"

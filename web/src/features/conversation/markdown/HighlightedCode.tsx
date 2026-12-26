@@ -2,21 +2,22 @@ import { memo, useEffect, useRef, useState } from 'react'
 
 import type { CodePart } from './highlightedParts'
 
-const MAX_HIGHLIGHTED = 48 * 1024
+const LONGEST_COLORED = 256 * 1024
+const LONGEST_COLORED_WHILE_GROWING = 48 * 1024
 const GROWING_PAUSE_MS = 120
 
 type Highlighted = { text: string; language: string; parts: readonly CodePart[] }
 
-function useHighlighted(language: string, text: string): Highlighted | null {
+function useHighlighted(language: string, text: string, growing: boolean): Highlighted | null {
   const [highlighted, setHighlighted] = useState<Highlighted | null>(null)
   const wanted = useRef(text)
   const timer = useRef<number | null>(null)
   const colored = highlighted?.text === text && highlighted.language === language
+  const tooLong = text.length > (growing ? LONGEST_COLORED_WHILE_GROWING : LONGEST_COLORED)
   wanted.current = text
 
   useEffect(() => {
-    if (language === '' || colored || text.length > MAX_HIGHLIGHTED || timer.current !== null)
-      return
+    if (language === '' || text === '' || colored || tooLong || timer.current !== null) return
     timer.current = window.setTimeout(
       () => {
         timer.current = null
@@ -28,7 +29,7 @@ function useHighlighted(language: string, text: string): Highlighted | null {
       },
       highlighted === null ? 0 : GROWING_PAUSE_MS,
     )
-  }, [colored, highlighted, language, text])
+  }, [colored, highlighted, language, text, tooLong])
 
   useEffect(
     () => () => {
@@ -43,11 +44,13 @@ function useHighlighted(language: string, text: string): Highlighted | null {
 export const HighlightedCode = memo(function HighlightedCode({
   language,
   text,
+  growing = false,
 }: {
   language: string
   text: string
+  growing?: boolean
 }) {
-  const highlighted = useHighlighted(language, text)
+  const highlighted = useHighlighted(language, text, growing)
   const usable = highlighted?.language === language && text.startsWith(highlighted.text)
   if (!usable) return <code>{text}</code>
   let position = 0

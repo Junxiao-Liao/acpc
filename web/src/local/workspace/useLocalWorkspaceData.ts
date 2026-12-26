@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useActivity } from '../../features/frame/activity'
+import type { ShowMessage } from '../../interface/overlays/Toast'
+import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
 import type { Harness, LocalApi, LocalSettings, Summary } from '../api'
 import { errorMessage, requireData, requireSuccess } from '../api'
@@ -36,10 +38,8 @@ async function loadLists(api: LocalApi) {
   }
 }
 
-export function useLocalWorkspaceData(
-  api: LocalApi | undefined,
-  report: (message: string) => void,
-) {
+export function useLocalWorkspaceData(api: LocalApi | undefined, report: ShowMessage) {
+  const tell = useProblem(report)
   const [harnesses, setHarnesses] = useState<Harness[] | null>(null)
   const [settings, setSettings] = useState<LocalSettings | null>(null)
   const [sessions, setSessions] = useState<Summary[] | null>(null)
@@ -63,16 +63,17 @@ export function useLocalWorkspaceData(
       setActiveIds((current) => activeAmong(lists.sessions, current))
       tellWorking(lists.sessions, setWorking)
       setFailed(false)
+      tell(null)
       loaded.current = true
       failing.current = false
     } catch (error) {
       if (request !== latest.current) return
       setFailed(true)
       if (loaded.current && !failing.current)
-        report(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
+        tell(errorMessage(error, STRINGS.errors.local.catalogLoadFailed))
       failing.current = true
     }
-  }, [api, report, setWorking])
+  }, [api, tell, setWorking])
 
   useEffect(() => {
     void refresh()

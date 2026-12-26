@@ -4,7 +4,7 @@ use super::hosted_bridge_push_and_projects::snapshot_at_head;
 use super::support::*;
 
 const FINISHED_WORKERS: usize = 320;
-pub const EVENTS_KEPT_BY_THE_HOST: usize = 4096;
+pub const NEWEST_PAGE: usize = 1000;
 const STATE_LIMIT: usize = 256;
 
 fn worker_update(worker: &str, update: &Value) -> Value {
@@ -62,7 +62,7 @@ async fn a_bridge_keeps_working_after_hundreds_of_workers() -> anyhow::Result<()
     );
     let events = std::iter::once(still_running)
         .chain((0..FINISHED_WORKERS).flat_map(finished_worker))
-        .chain(std::iter::repeat_n(filler, EVENTS_KEPT_BY_THE_HOST))
+        .chain(std::iter::repeat_n(filler, NEWEST_PAGE))
         .collect::<Vec<_>>();
     let head = i64::try_from(events.len())?;
     for (seq, mut event) in (1..).zip(events) {

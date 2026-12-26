@@ -6,6 +6,8 @@ use axum::http::{HeaderMap, StatusCode};
 use uuid::Uuid;
 
 use crate::ApiError;
+#[cfg(target_os = "linux")]
+use crate::DetailedError;
 use crate::cloud_catalog::records::{
     ChatEffortInput, ChatSwitchInput, valid_optional_identifier, valid_title,
 };
@@ -102,7 +104,7 @@ pub(super) async fn switch_chat(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
-) -> Result<Json<Vec<SessionEvent>>, ApiError> {
+) -> Result<Json<Vec<SessionEvent>>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
@@ -120,10 +122,9 @@ pub(super) async fn switch_chat(
     let model = match model {
         Some(model) if target.models.contains_key(&model) => model,
         Some(_) => {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
-            ));
+            return Err(
+                ApiError(StatusCode::CONFLICT, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET).into(),
+            );
         }
         None => target.default_model.clone(),
     };
@@ -134,10 +135,11 @@ pub(super) async fn switch_chat(
         let probe = runtime
             .start_target(&target, &model, None, false)
             .await
-            .map_err(|_| {
-                ApiError(
+            .map_err(|error| {
+                DetailedError::because(
                     StatusCode::BAD_GATEWAY,
                     HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED,
+                    error,
                 )
             })?;
         crate::cloud_catalog::turn::capture_effort_options(
@@ -151,6 +153,7 @@ pub(super) async fn switch_chat(
             &catalog, &owner, id, &harness, &model, &native_id,
         )
         .await
+        .map_err(DetailedError::from)
     })
     .await?;
     Ok(Json(Vec::new()))

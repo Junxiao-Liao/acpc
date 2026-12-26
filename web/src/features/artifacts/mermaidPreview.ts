@@ -1,4 +1,7 @@
+import { LONGEST_SHOWN } from './artifacts'
 import './diagram.css'
+
+const MOST_LINES = 10_000
 
 type Mermaid = typeof import('mermaid')['default']
 
@@ -10,6 +13,8 @@ function loadMermaid(): Promise<Mermaid> {
     module.default.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
+      maxTextSize: LONGEST_SHOWN,
+      maxEdges: MOST_LINES,
       htmlLabels: false,
       flowchart: { htmlLabels: false },
     })

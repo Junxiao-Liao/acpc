@@ -1,32 +1,27 @@
 import type { HistoryPage, SessionEvent } from '../types'
-import { mergedEvents, validEvent, validPage } from './historyPages'
+import { mergedEvents, readPage, validEvent } from './historyPages'
 import { createRowProjection } from './rowProjection'
 import type { Row } from './rows'
-
-const MAX_OLDER_PAGES = 4
 
 export type TimelineSnapshot = {
   floor: number
   liveEvents: readonly SessionEvent[]
   everyEvent: readonly SessionEvent[]
   rows: readonly Row[]
-  atLatest: boolean
 }
 
 export type Timeline = ReturnType<typeof createTimeline>
 
 export function createTimeline(id: string) {
   let latest: SessionEvent[] = []
-  let older: SessionEvent[][] = []
+  let older: readonly SessionEvent[] = []
   let controls: readonly SessionEvent[] = []
+  let beforeLatest: readonly SessionEvent[] = []
   let cursor = 0
   let floor = 1
-  let liveFloor = 1
   let projection = createRowProjection(id)
   let cached: TimelineSnapshot | null = null
   const listeners = new Set<() => void>()
-
-  const showsLatest = () => older.length < MAX_OLDER_PAGES
 
   const changed = () => {
     cached = null
@@ -34,16 +29,19 @@ export function createTimeline(id: string) {
   }
 
   const rebuild = () => {
+    beforeLatest = mergedEvents(controls, older)
     projection = createRowProjection(id)
-    const shown = showsLatest() ? [...older, latest] : older
     for (const event of controls) if (event.kind === 'harness_bound') projection.apply(event)
-    for (const event of shown.flat()) projection.apply(event)
+    for (const event of older) projection.apply(event)
+    for (const event of latest) projection.apply(event)
     changed()
   }
 
   const nextEvents = (batch: readonly SessionEvent[]): SessionEvent[] | null => {
     const fresh = batch.filter((event) => validEvent(id, event) && event.seq > cursor)
-    return fresh.every((event, index) => event.seq === cursor + 1 + index) ? fresh : null
+    const follows = (event: SessionEvent, index: number) =>
+      (event.follows ?? event.seq - 1) === (index === 0 ? cursor : fresh[index - 1].seq)
+    return fresh.every(follows) ? fresh : null
   }
 
   const snapshot = (): TimelineSnapshot => {
@@ -52,22 +50,19 @@ export function createTimeline(id: string) {
     cached = {
       floor,
       liveEvents,
-      everyEvent:
-        older.length === 0 ? liveEvents : mergedEvents(controls, [...older.flat(), ...latest]),
+      everyEvent: older.length === 0 ? liveEvents : [...beforeLatest, ...latest],
       rows: projection.rows(),
-      atLatest: showsLatest(),
     }
     return cached
   }
 
   const restart = (page: Pick<HistoryPage, 'head' | 'floor' | 'state' | 'events'>) => {
     const canonical = new Set(page.events.map(({ seq }) => seq))
-    controls = page.state.filter(({ seq }) => seq <= page.floor && !canonical.has(seq))
+    controls = page.state.filter(({ seq }) => !canonical.has(seq))
     latest = [...page.events]
     older = []
     cursor = page.head
     floor = page.floor
-    liveFloor = page.floor
     rebuild()
   }
 
@@ -80,15 +75,17 @@ export function createTimeline(id: string) {
       }
     },
     snapshot,
-    open: (page: HistoryPage): boolean => {
-      if (!validPage(page, id)) return false
+    open: (answer: HistoryPage): boolean => {
+      const page = readPage(id, answer)
+      if (page === null) return false
       restart(page)
       return true
     },
     clear: () => restart({ head: 0, floor: 1, state: [], events: [] }),
-    prepend: (page: HistoryPage): boolean => {
-      if (!validPage(page, id) || page.head !== floor - 1) return false
-      older = [[...page.events], ...older].slice(0, MAX_OLDER_PAGES)
+    prepend: (answer: HistoryPage): boolean => {
+      const page = readPage(id, answer)
+      if (page === null || page.head !== floor - 1) return false
+      older = [...page.events, ...older]
       floor = page.floor
       rebuild()
       return true
@@ -100,16 +97,10 @@ export function createTimeline(id: string) {
       cursor = fresh[fresh.length - 1].seq
       for (const event of fresh) {
         latest.push(event)
-        if (showsLatest()) projection.apply(event)
+        projection.apply(event)
       }
       changed()
       return true
-    },
-    showLatest: () => {
-      if (older.length === 0) return
-      older = []
-      floor = liveFloor
-      rebuild()
     },
   }
 }

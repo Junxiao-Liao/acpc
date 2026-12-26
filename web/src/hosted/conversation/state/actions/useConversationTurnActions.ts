@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import type { ResearchRequest } from '../../../../features/conversation/research/researchTypes'
 import { STRINGS } from '../../../../strings'
-import { HostedError, submitCloud, submitSecret, submitWork } from '../../../catalog/api'
+import { HostedError, reasonOf, submitCloud, submitSecret, submitWork } from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
 import { useConversationAttemptRecovery } from './useConversationAttemptRecovery'
 import { useConversationLifecycleActions } from './useConversationLifecycleActions'
@@ -23,13 +23,13 @@ function applyTurnSendErrorNotice(
   }
   if (error.status === 401) setIdentity(null)
   else if (error.status === 409 && kind !== 'cloud')
-    setNotice(STRINGS.errors.hosted.turnRunningOrChanged)
+    setNotice(reasonOf(error, STRINGS.errors.hosted.turnRunningOrChanged))
   else if (error.status === 409)
     setNotice((current) => current ?? STRINGS.errors.hosted.turnRunningOrChanged)
   else if (error.status === 413) setNotice(STRINGS.errors.hosted.messageExceedsCapacity)
   else if (error.status === 503) setNotice(STRINGS.errors.hosted.runtimeUnavailable)
   else if (!(error.status >= 500 && kind === 'cloud'))
-    setNotice(STRINGS.errors.hosted.sendFailedDraftPreserved)
+    setNotice(reasonOf(error, STRINGS.errors.hosted.sendFailedDraftPreserved))
 }
 
 export function useConversationTurnActions(context: ConversationActionContext) {

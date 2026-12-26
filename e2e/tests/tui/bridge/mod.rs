@@ -1,5 +1,6 @@
 pub mod cloud_prompt;
 pub mod connection_states;
+pub mod long_model_lists;
 pub mod plain_controls;
 pub mod plain_turns;
 pub mod remote_origin;

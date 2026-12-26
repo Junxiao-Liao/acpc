@@ -62,7 +62,7 @@ export function useLocalWorkspace(route: Route) {
   const started = useCallback(
     (id: string, firstMessage: string, problem: string | null) => {
       if (problem === null) nameStarted(id, firstMessage)
-      else report(problem)
+      else report(problem, 'error')
       markActive(id, true)
       openSession(id)
       void refresh()
