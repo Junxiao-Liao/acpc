@@ -162,7 +162,7 @@ impl<'a> InteractiveSession<'a> {
         let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
         let _ = self
             .store
-            .append(self.logical_session_id, Event::AgentUpdate { update })
+            .enqueue_update(self.logical_session_id, Event::AgentUpdate { update })
             .await;
     }
 
@@ -262,7 +262,7 @@ impl<'a> InteractiveSession<'a> {
                     .await;
                 let _ = self
                     .store
-                    .append(self.logical_session_id, Event::AgentUpdate { update })
+                    .enqueue_update(self.logical_session_id, Event::AgentUpdate { update })
                     .await;
             }
             IdleInput::HarnessIdle(Ok(None)) => {}

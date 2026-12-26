@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, form_title, invalid_params, parse_form};
-use crate::approvals::permission_request::requested_title;
+use crate::approvals::permission_request::{reply as permission_reply, requested_title};
 use crate::driver_error::DriverError;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};

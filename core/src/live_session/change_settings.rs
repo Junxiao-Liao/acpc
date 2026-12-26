@@ -45,7 +45,7 @@ impl LiveSession {
             requests.try_send(SwitchRequest { change, reply }).is_ok()
         };
         match self.request_while_idle(ACTION_HARNESS, send).await? {
-            Some(outcome) => changed(ACTION_HARNESS, outcome).await,
+            Some(outcome) => self.changed(ACTION_HARNESS, outcome).await,
             None => {
                 let change = WaitingChange::Harness(change);
                 Box::pin(self.change_after_this_turn(ACTION_HARNESS, change)).await
@@ -56,7 +56,7 @@ impl LiveSession {
     pub async fn set_model(&self, model_id: String) -> anyhow::Result<SettingChange> {
         let kind = ModelConfigRequestKind::SelectModel(model_id.clone());
         match self.request_model_config(ACTION_MODEL, kind).await? {
-            Some(outcome) => changed(ACTION_MODEL, outcome).await,
+            Some(outcome) => self.changed(ACTION_MODEL, outcome).await,
             None => {
                 let change = WaitingChange::Model(model_id);
                 Box::pin(self.change_after_this_turn(ACTION_MODEL, change)).await
@@ -70,7 +70,7 @@ impl LiveSession {
             .request_model_config(ACTION_THOUGHT_LEVEL, kind)
             .await?
         {
-            Some(outcome) => changed(ACTION_THOUGHT_LEVEL, outcome).await,
+            Some(outcome) => self.changed(ACTION_THOUGHT_LEVEL, outcome).await,
             None => {
                 let change = WaitingChange::ThoughtLevel(level);
                 Box::pin(self.change_after_this_turn(ACTION_THOUGHT_LEVEL, change)).await
@@ -83,7 +83,7 @@ impl LiveSession {
         anyhow::ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
         let kind = ModelConfigRequestKind::SetMode(mode_id.clone());
         if let Some(outcome) = self.request_model_config(ACTION_MODE, kind).await? {
-            return changed(ACTION_MODE, outcome).await;
+            return self.changed(ACTION_MODE, outcome).await;
         }
         let shared = &self.inner.shared;
         let (policy, harness_must_change) = {
@@ -165,23 +165,31 @@ impl LiveSession {
         })
     }
 
+    async fn changed(
+        &self,
+        action: &'static str,
+        outcome: Outcome,
+    ) -> anyhow::Result<SettingChange> {
+        let answer = async {
+            outcome.await.map_err(|_| {
+                anyhow::anyhow!(t!(SESSION_CLOSED_DURING_CHANGE, action = t!(action)).to_string())
+            })?
+        };
+        self.inner.store.unless_storage_fails(answer).await?;
+        Ok(SettingChange::InEffect)
+    }
+
     async fn announce_waiting_changes(&self, admission: &Admission) -> anyhow::Result<()> {
         let event = admission.waiting_changes.event();
-        self.inner
-            .store
-            .append(self.inner.logical_session_id, event)
+        let store = &self.inner.store;
+        let written = store
+            .start_append(self.inner.logical_session_id, vec![event])
             .await?;
+        store.see_written(written, |_| {}).await;
         Ok(())
     }
 }
 
 fn cannot_change(action: &'static str) -> anyhow::Error {
     anyhow::anyhow!(t!(SESSION_CANNOT_CHANGE, action = t!(action)).to_string())
-}
-
-async fn changed(action: &'static str, outcome: Outcome) -> anyhow::Result<SettingChange> {
-    outcome.await.map_err(|_| {
-        anyhow::anyhow!(t!(SESSION_CLOSED_DURING_CHANGE, action = t!(action)).to_string())
-    })??;
-    Ok(SettingChange::InEffect)
 }

@@ -49,7 +49,7 @@ pub async fn record_harness_loss(
     let message = t!(IDLE_HARNESS_DISCONNECTED).to_string();
     let update = session_notice(&message);
     let _ = store
-        .append(logical_session_id, Event::AgentUpdate { update })
+        .enqueue_update(logical_session_id, Event::AgentUpdate { update })
         .await;
     message
 }

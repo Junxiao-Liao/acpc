@@ -218,15 +218,12 @@ async fn handle_idle_update(
                 .and_then(serde_json::Value::as_str),
             Some("config_option_update" | "current_model_update")
         );
-        let events = driver_turn::follow_lead_update(&input.shared, &input.broker, update)
-            .await
-            .into_iter()
-            .map(|update| Event::AgentUpdate { update })
-            .collect();
-        let _ = input
-            .store
-            .append_batch(input.logical_session_id, events)
-            .await;
+        for update in driver_turn::follow_lead_update(&input.shared, &input.broker, update).await {
+            let _ = input
+                .store
+                .enqueue_update(input.logical_session_id, Event::AgentUpdate { update })
+                .await;
+        }
         if control_changed
             && let Ok(binding) = input.store.latest_binding(input.logical_session_id).await
             && let Some(session) = harness.connected_mut()

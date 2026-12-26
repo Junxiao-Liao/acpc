@@ -40,6 +40,7 @@ export const WORK_STRINGS = {
     resume: 'Continue session',
     stopSession: 'Stop session',
     reconnecting: 'acpc does not answer. Trying again.',
+    notSavedNow: (error: string) => `Cannot save the conversation: ${error}`,
   },
   localStart: {
     firstMessageRejected: 'The first message was not accepted. It is still in the composer.',

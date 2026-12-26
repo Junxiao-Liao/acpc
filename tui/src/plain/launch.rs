@@ -5,6 +5,7 @@ use acpc_core::orchestration::consumer_subscription_warning;
 use acpc_core::{ActiveOrchestration, LocalEventStore, LocalSettings, Registry, Session};
 use anyhow::anyhow;
 use rust_i18n::t;
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use crate::cli::terminal_output::write_stderr_line;
@@ -54,6 +55,8 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     let _session_lease = launched.session_lease;
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
+    let _storage_problems =
+        AbortOnDropHandle::new(tokio::spawn(tell_storage_problems(store.clone())));
     write_stderr_line(t!(cli::SESSION_LABEL, id = logical_session_id));
     write_opening_notices(&session);
     for text in store.take_waiting_prompts(logical_session_id).await? {
@@ -78,6 +81,27 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     .await;
     session.shutdown().await;
     result
+}
+
+async fn tell_storage_problems(store: LocalEventStore) {
+    let mut problems = store.storage_problem();
+    loop {
+        let problem = problems.wait_for(Option::is_some).await;
+        let Some(error) = problem.ok().and_then(|problem| problem.clone()) else {
+            return;
+        };
+        write_stderr_line(t!(cli::HISTORY_NOT_SAVED_NOW, error = error));
+        let saved_again = tokio::select! {
+            _ = problems.wait_for(Option::is_none) => true,
+            _ = tokio::signal::ctrl_c() => false,
+        };
+        if saved_again {
+            write_stderr_line(t!(cli::HISTORY_SAVED_AGAIN));
+        } else {
+            store.give_up_waiting(None).await;
+            let _ = problems.wait_for(Option::is_none).await;
+        }
+    }
 }
 
 pub(crate) fn write_opening_notices(session: &Session) {

@@ -2,6 +2,7 @@ use std::{fs, sync::Arc, time::Duration};
 
 use acpc_e2e::{
     acpc_world::{AcpcWorld, parse_jsonl},
+    db_fixtures::connect,
     fake_acp_spec::{PermissionStep, PromptScript, Scenario, Step, finish, text},
     host_client::{HostClient, SseStream, WsStream, launch_host},
 };
@@ -328,5 +329,37 @@ async fn a_huge_answer_is_shortened_only_for_the_bridge() -> anyhow::Result<()> 
     );
     assert!(host.wait_exit(15).await?.success());
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_full_disk_is_told_to_the_open_page() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    fs::create_dir(world.workspace.join("project"))?;
+    fixture(&world);
+    let (host, client, token) = launch_host(&world, true).await?;
+    let id = create_fixture_session(&client).await?;
+    let head = events(&client, &id, 0).await?.len();
+    let connection = connect(&world.data_dir).await?;
+    connection
+        .execute(
+            "CREATE TRIGGER disk_is_full BEFORE INSERT ON session_events \
+             BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+            (),
+        )
+        .await?;
+    let path = format!("/api/sessions/{id}/stream?after_seq={head}");
+    let mut stream = SseStream::connect(&client.base_url, &path, Some(&token)).await?;
+    let refused = client.submit_prompt(&id, "resumed stream prompt").await?;
+    assert!(!refused.ok(), "{refused:?}");
+    for error in [json!("database or disk is full"), Value::Null] {
+        let frame = stream.next_event(10).await?.context("missing SSE event")?;
+        assert_eq!(frame.event.as_deref(), Some("storage_problem"));
+        let update: Value = serde_json::from_str(&frame.data)?;
+        assert_eq!(update["error"], error);
+        assert_eq!(update["seq"], 0);
+    }
+    connection.execute("DROP TRIGGER disk_is_full", ()).await?;
+    assert!(host.wait_exit(15).await?.success());
     Ok(())
 }

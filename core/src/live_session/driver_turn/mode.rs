@@ -85,7 +85,10 @@ impl ModeOwner<'_> {
     }
 
     async fn record(&self, event: Event) {
-        let _ = self.store.append(self.logical_session_id, event).await;
+        let _ = self
+            .store
+            .enqueue_update(self.logical_session_id, event)
+            .await;
     }
 }
 

@@ -28,6 +28,7 @@ pub(crate) struct NotificationState {
     pub next_op_id: u64,
     pub last_ctrl_c: Option<Instant>,
     pub bridge: Option<BridgeStatus>,
+    pub storage_problem: Option<String>,
     pub usage: Usage,
 }
 
@@ -40,6 +41,7 @@ impl Default for NotificationState {
             next_op_id: 1,
             last_ctrl_c: None,
             bridge: None,
+            storage_problem: None,
             usage: Usage::default(),
         }
     }
@@ -72,6 +74,12 @@ impl TuiState {
         }
         self.notifications.bridge = status;
         true
+    }
+
+    pub(crate) fn show_storage_problem(&mut self, problem: Option<String>) -> bool {
+        let changed = self.notifications.storage_problem != problem;
+        self.notifications.storage_problem = problem;
+        changed
     }
 
     pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {

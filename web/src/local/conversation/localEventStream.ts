@@ -15,8 +15,15 @@ type LocalEventStreamRefs = {
 type LocalEventStreamOptions = LocalEventStreamRefs & {
   id: string
   timeline: Timeline
-  setStatus: (next: { failed?: boolean; loadingOlder?: boolean; ready?: boolean }) => void
+  setStatus: (next: {
+    failed?: boolean
+    loadingOlder?: boolean
+    ready?: boolean
+    storageProblem?: string | null
+  }) => void
 }
+
+const problemOf = (event: SessionEvent) => (typeof event.error === 'string' ? event.error : null)
 
 export function openLocalEventStream({
   id,
@@ -98,7 +105,9 @@ export function openLocalEventStream({
       id,
       timeline.cursor(),
       (event) => {
-        if (dead || event.logical_session_id !== id || event.seq <= timeline.cursor()) return
+        if (dead || event.logical_session_id !== id) return
+        if (event.kind === 'storage_problem') return setStatus({ storageProblem: problemOf(event) })
+        if (event.seq <= timeline.cursor()) return
         if (failedRef.current) {
           failedRef.current = false
           setStatus({ failed: false, ready: readyRef.current })
@@ -111,7 +120,7 @@ export function openLocalEventStream({
         if (frameRef.current !== null) window.cancelAnimationFrame(frameRef.current)
         flushQueued()
         failedRef.current = true
-        setStatus({ failed: true, ready: readyRef.current })
+        setStatus({ failed: true, ready: readyRef.current, storageProblem: null })
         scheduleReconnect(1200)
       },
     )

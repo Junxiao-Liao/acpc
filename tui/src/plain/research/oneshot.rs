@@ -80,6 +80,7 @@ pub(crate) async fn run_oneshot_research(
         },
     ))
     .await;
+    let _limit = store.give_up_waiting_soon();
     let (outcome, reason) = turn_outcome(&result);
     let recorded = store
         .append(logical_session_id, outcome.event(turn_id, reason))

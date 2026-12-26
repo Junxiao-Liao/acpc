@@ -16,7 +16,7 @@ use crate::tui_app::tree_overlay::open_tree_overlay;
 
 pub(super) async fn cancel_turn(ctx: &mut IdleActionContext<'_>) {
     if let (Some(active), Some(turn_id)) = (ctx.active.as_ref(), ctx.state.session.active_turn) {
-        let _ = active.live.cancel(turn_id).await;
+        ctx.state.session.cancelling_turn |= active.live.cancel(turn_id).await.is_ok();
     }
 }
 
@@ -57,8 +57,13 @@ pub(super) async fn resolve_permission(
     id: Uuid,
     decision: PermissionDecision,
 ) {
-    if let Some(active) = ctx.active.as_ref() {
-        let _ = active.live.broker().resolve(id, decision).await;
+    if let Some(active) = ctx.active.as_ref()
+        && let Err(error) = active.live.broker().resolve(id, decision).await
+    {
+        ctx.state.set_toast(
+            t!(app::DECISION_NOT_SENT, error = error).into_owned(),
+            ToastKind::Error,
+        );
     }
 }
 

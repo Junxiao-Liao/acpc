@@ -2,8 +2,8 @@ use super::cancel::wait_for_decision;
 use super::turn::{AgentRequest, TurnContext, TurnIo, TurnRuntime};
 use super::{
     ApprovalOpening, Session, UNSUPPORTED_CLIENT_RPC, Value, cancel_reply,
-    delegation_permission_reply, invalid_params, parse_form, redacted_delegation_params,
-    reject_agent_request, session_notice, t,
+    delegation_permission_reply, invalid_params, parse_form, permission_reply,
+    redacted_delegation_params, reject_agent_request, session_notice, t,
 };
 use crate::orchestration::assignment::WorkingTurn;
 
@@ -41,8 +41,14 @@ impl Session {
             if let Some(broker) = context.broker {
                 runtime.prompt_evidence = true;
                 let redacted_params = redacted_delegation_params(self.delegation.as_ref(), &params);
+                let version = self.negotiated.version;
                 let opening = broker
-                    .open_request(id, &redacted_params, self.negotiated.version)
+                    .opened_unless_cancelled(
+                        &id,
+                        Box::pin(broker.open_request(id.clone(), &redacted_params, version)),
+                        context.cancellation,
+                        permission_reply(&id, None),
+                    )
                     .await?;
                 return self.follow_opening(opening, runtime, io).await;
             }
@@ -78,7 +84,12 @@ impl Session {
         } else if let (Some(broker), false) = (context.broker, runtime.cancel_requested) {
             let redacted_params = redacted_delegation_params(self.delegation.as_ref(), &params);
             let opening = broker
-                .open_form(id, &redacted_params, &self.native_id)
+                .opened_unless_cancelled(
+                    &id,
+                    broker.open_form(id.clone(), &redacted_params, &self.native_id),
+                    context.cancellation,
+                    cancel_reply(&id),
+                )
                 .await?;
             self.follow_opening(opening, runtime, io).await?;
         } else if parse_form(&params, &self.native_id).is_ok() {

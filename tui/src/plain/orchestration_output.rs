@@ -71,6 +71,7 @@ pub(crate) async fn prompt(
         },
     ))
     .await;
+    let _limit = store.give_up_waiting_soon();
     let result = result.and(store.finish_updates(logical_session_id).await);
     let recorded = record_prompt_outcome(store, logical_session_id, &result).await;
     if result.is_ok() {

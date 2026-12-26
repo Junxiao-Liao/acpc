@@ -100,10 +100,12 @@ async fn apply_waiting_changes(
         .map(|update| Event::AgentUpdate { update })
         .collect();
     events.push(admission.waiting_changes.event());
-    input
-        .store
-        .append_batch(input.logical_session_id, events)
-        .await?;
+    for event in events {
+        input
+            .store
+            .enqueue_update(input.logical_session_id, event)
+            .await?;
+    }
     Ok(true)
 }
 
@@ -207,7 +209,7 @@ async fn follow_model(session: &mut Session, input: &DriverInput, model_id: &str
     });
     let _ = input
         .store
-        .append(input.logical_session_id, Event::AgentUpdate { update })
+        .enqueue_update(input.logical_session_id, Event::AgentUpdate { update })
         .await;
     if let Ok(binding) = input.store.latest_binding(input.logical_session_id).await {
         record_session_model_effort_options(session, &input.store, &binding.harness_id).await;

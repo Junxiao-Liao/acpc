@@ -14,7 +14,7 @@ use super::strings::{RESEARCH_NEEDS_LOCAL_SESSION, SESSION_CANNOT_ACCEPT_PROMPTS
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
-use crate::local_events::{LocalEventStore, SessionLease};
+use crate::local_events::{LocalEventStore, SessionLease, WAIT_AT_THE_END};
 use crate::registry::{ActiveOrchestration, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
@@ -210,11 +210,14 @@ impl LiveSession {
     }
 
     pub async fn cancel(&self, id: Uuid) -> anyhow::Result<bool> {
-        let Some(_admission) = self.admission_while_open().await else {
-            return Ok(false);
-        };
         let queue = &self.inner.queue;
-        Ok(queue.cancel_active(id).await? || queue.withdraw(id).await?)
+        if queue.cancel_active(id).await? {
+            return Ok(true);
+        }
+        match self.admission_while_open().await {
+            Some(_admission) => queue.withdraw(id).await,
+            None => Ok(false),
+        }
     }
 
     pub async fn is_idle(&self) -> bool {
@@ -282,7 +285,19 @@ impl LiveSession {
         let mut driver_task = self.inner.driver.lock().await;
         let driver = driver_task.take();
         drop(driver_task);
-        if let Some(driver) = driver {
+        if let Some(mut driver) = driver {
+            let store = &self.inner.store;
+            let kept_waiting = async {
+                tokio::time::sleep(WAIT_AT_THE_END).await;
+                store.wait_for_storage_problem().await;
+            };
+            tokio::select! {
+                _ = &mut driver => return,
+                () = kept_waiting => {}
+            }
+            store
+                .give_up_waiting(Some(self.inner.logical_session_id))
+                .await;
             let _ = driver.await;
         }
     }

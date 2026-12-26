@@ -63,6 +63,28 @@ pub(crate) fn transient_sqlite_error(error: &anyhow::Error) -> bool {
     .any(|part| message.contains(part))
 }
 
+pub(crate) fn storage_error(error: &anyhow::Error) -> bool {
+    let message = format!("{error:#}").to_ascii_lowercase();
+    transient_sqlite_error(error)
+        || [
+            "disk is full",
+            "i/o error",
+            "readonly",
+            "read-only",
+            "unable to open",
+        ]
+        .iter()
+        .any(|part| message.contains(part))
+}
+
+pub(crate) fn storage_error_cause(error: &anyhow::Error) -> String {
+    let cause = error.root_cause();
+    match cause.downcast_ref::<turso::Error>() {
+        Some(turso::Error::IoError(kind, _)) => kind.to_string(),
+        _ => cause.to_string(),
+    }
+}
+
 pub(crate) fn retry_delay(attempt: u32) -> Duration {
     let jitter = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

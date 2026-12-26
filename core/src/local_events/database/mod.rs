@@ -13,7 +13,8 @@ use uuid::Uuid;
 
 use super::binding::StoredBinding;
 use super::history::EventSubscription;
-use super::history::writer::{self, WriteShared};
+use super::history::write_status::WriteStatus;
+use super::history::writer;
 use super::orm;
 use super::session_lease::{self, SessionLease};
 use crate::db::{connect_memory, ensure_schema_version, open_file, prepare_database_path};
@@ -34,7 +35,7 @@ pub struct LocalEventStore {
     pub(super) writer: Arc<Mutex<()>>,
     pub(super) changes: tokio::sync::watch::Sender<()>,
     pub(super) writer_tx: tokio::sync::mpsc::Sender<writer::Write>,
-    pub(super) write_shared: Arc<WriteShared>,
+    pub(super) write_status: Arc<WriteStatus>,
     pub(super) lease_owners: Arc<StdMutex<HashSet<Uuid>>>,
     pub(super) history_cache_lock: Arc<Mutex<()>>,
     checkpoint_schedules: Arc<StdMutex<HashMap<Uuid, CheckpointSchedule>>>,
@@ -46,6 +47,7 @@ pub struct LocalEventStore {
 mod deletes;
 mod events;
 mod sessions;
+mod unsaved_history;
 
 impl LocalEventStore {
     pub async fn open(data_dir: &Path) -> anyhow::Result<Self> {
@@ -80,15 +82,15 @@ impl LocalEventStore {
     fn from_database(db: toasty::Db, data_dir: Option<PathBuf>) -> Self {
         let (changes, _) = tokio::sync::watch::channel(());
         let writer = Arc::new(Mutex::new(()));
-        let write_shared = Arc::new(WriteShared::new());
+        let write_status = Arc::new(WriteStatus::new());
         let writer_tx =
-            writer::spawn_writer(db.clone(), Arc::clone(&writer), Arc::clone(&write_shared));
+            writer::spawn_writer(db.clone(), Arc::clone(&writer), Arc::clone(&write_status));
         Self {
             db,
             writer,
             changes,
             writer_tx,
-            write_shared,
+            write_status,
             lease_owners: Arc::new(StdMutex::new(HashSet::new())),
             history_cache_lock: Arc::new(Mutex::new(())),
             checkpoint_schedules: Arc::new(StdMutex::new(HashMap::new())),
@@ -163,7 +165,6 @@ impl LocalEventStore {
         if self.data_dir.is_none() {
             return;
         }
-        let _ = self.flush_pending_writes().await;
         self.finish_history_checkpoints().await;
         let _ = self
             .write_exclusively(async move |mut db| {
@@ -204,10 +205,6 @@ impl LocalEventStore {
         })
         .await
         .map_err(|error| anyhow!("local store write stopped: {error}"))?
-    }
-
-    pub async fn flush_pending_writes(&self) -> anyhow::Result<()> {
-        writer::send_flush(&self.writer_tx).await
     }
 
     pub(crate) fn mark_ephemeral_owner(&self, logical_session_id: Uuid) {

@@ -203,6 +203,7 @@ fn subagent_key(scope: &str, update: &Value) -> Option<((String, String), bool)>
 
 impl LocalEventStore {
     pub(super) async fn reconcile_claimed(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
+        self.write_status.forget_failure(logical_session_id);
         let key = logical_session_id.to_string();
         let running = self.running_subagent_assignments(&key).await?;
         let mut progress_snapshots = HashMap::new();
@@ -232,7 +233,7 @@ impl LocalEventStore {
     pub(super) fn announce(&self, logical_session_id: Uuid, committed: &Arc<[SessionEvent]>) {
         if !committed.is_empty() {
             let _ = self
-                .write_shared
+                .write_status
                 .broadcast_sender(logical_session_id)
                 .send(Arc::clone(committed));
         }

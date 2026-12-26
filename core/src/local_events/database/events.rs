@@ -1,5 +1,5 @@
 use super::{
-    DriverError, Event, EventSubscription, LocalEventStore, SessionEvent, Uuid, anyhow,
+    Arc, DriverError, Event, EventSubscription, LocalEventStore, SessionEvent, Uuid, anyhow,
     ends_a_turn, ensure, latest_seq, orm, session_exists, writer,
 };
 
@@ -20,19 +20,29 @@ impl LocalEventStore {
         logical_session_id: Uuid,
         events: Vec<Event>,
     ) -> anyhow::Result<Vec<SessionEvent>> {
+        let committed = self.start_append(logical_session_id, events).await?.await?;
+        if committed.iter().any(ends_a_turn) {
+            self.schedule_checkpoint(logical_session_id);
+        }
+        Ok(committed.to_vec())
+    }
+
+    pub(crate) async fn start_append(
+        &self,
+        logical_session_id: Uuid,
+        events: Vec<Event>,
+    ) -> anyhow::Result<impl Future<Output = anyhow::Result<Arc<[SessionEvent]>>> + Send + use<>>
+    {
         ensure!(
             events
                 .iter()
                 .all(|event| !matches!(event, Event::SessionCreated)),
             "SessionCreated is only written by create"
         );
-        let committed = writer::send_boundary(&self.writer_tx, logical_session_id, events)
+        let written = writer::start_boundary(&self.writer_tx, logical_session_id, events)
             .await
-            .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))?;
-        if committed.iter().any(ends_a_turn) {
-            self.schedule_checkpoint(logical_session_id);
-        }
-        Ok(committed.to_vec())
+            .map_err(|error| history_write_failed(&error))?;
+        Ok(async { written.await.map_err(|error| history_write_failed(&error)) })
     }
 
     pub(crate) fn schedule_checkpoint(&self, logical_session_id: Uuid) {
@@ -85,11 +95,7 @@ impl LocalEventStore {
         &self,
         logical_session_id: Uuid,
     ) -> tokio::sync::watch::Receiver<Option<String>> {
-        self.write_shared.failure_watch(logical_session_id)
-    }
-
-    pub(crate) async fn writer_fatal_error(&self, logical_session_id: Uuid) -> Option<String> {
-        self.write_shared.poison_error(logical_session_id).await
+        self.write_status.failure_watch(logical_session_id)
     }
 
     pub async fn enqueue_update(
@@ -99,21 +105,17 @@ impl LocalEventStore {
     ) -> anyhow::Result<()> {
         writer::send_coalesced(
             &self.writer_tx,
-            &self.write_shared,
+            &self.write_status,
             logical_session_id,
             event,
         )
         .await
-        .map_err(|error| DriverError::history_write_failed(format!("{error:#}")))
+        .map_err(|error| history_write_failed(&error))
     }
 
     pub async fn finish_updates(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
-        self.flush_pending_writes().await?;
-        let failure = self
-            .writer_failure_watch(logical_session_id)
-            .borrow()
-            .clone();
-        match failure {
+        writer::send_flush(&self.writer_tx).await?;
+        match self.write_status.failure(logical_session_id) {
             Some(message) => Err(DriverError::history_write_failed(message)),
             None => Ok(()),
         }
@@ -126,7 +128,7 @@ impl LocalEventStore {
     ) -> anyhow::Result<EventSubscription> {
         ensure!(after_seq >= 0, "subscription cursor must not be negative");
         let receiver = self
-            .write_shared
+            .write_status
             .broadcast_sender(logical_session_id)
             .subscribe();
         let head = self.head(logical_session_id).await?;
@@ -184,4 +186,8 @@ impl LocalEventStore {
         }
         Ok(events)
     }
+}
+
+fn history_write_failed(error: &anyhow::Error) -> anyhow::Error {
+    DriverError::history_write_failed(format!("{error:#}"))
 }
