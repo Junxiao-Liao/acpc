@@ -8,6 +8,7 @@ use acpc_core::turn_queue::TurnQueue;
 use acpc_core::{LocalEventStore, Session, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::{ResearchRequest, Tier};
+use anyhow::anyhow;
 use rust_i18n::t;
 use serde_json::json;
 use uuid::Uuid;
@@ -67,7 +68,7 @@ impl BridgeFrontEnd for PlainBridgeFrontEnd<'_> {
     }
 
     async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel) {
-        switch_plain_harness(
+        let switched = switch_plain_harness(
             self.session,
             self.store,
             self.logical_session_id,
@@ -76,14 +77,14 @@ impl BridgeFrontEnd for PlainBridgeFrontEnd<'_> {
             self.broker,
         )
         .await;
-        let switched = self.context.current_harness == harness;
-        reply
-            .send(BridgeResponse {
-                controls: switched.then(|| self.session.controls().clone()),
-                ok: switched,
-                payload: json!({"harness": self.context.current_harness.as_str()}),
-            })
-            .await;
+        let response = match switched {
+            Err(error) if self.context.current_harness != harness => BridgeResponse::failed(&error),
+            _ => BridgeResponse::accepted_with_controls(
+                json!({"harness": harness}),
+                self.session.controls().clone(),
+            ),
+        };
+        reply.send(response).await;
     }
 
     async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls> {
@@ -180,7 +181,8 @@ pub(crate) async fn handle_switch(
         write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
         return;
     };
-    switch_plain_harness(session, store, logical_session_id, context, harness, broker).await;
+    let _ =
+        switch_plain_harness(session, store, logical_session_id, context, harness, broker).await;
 }
 
 async fn switch_plain_harness(
@@ -190,21 +192,19 @@ async fn switch_plain_harness(
     context: &mut TerminalSessionContext,
     harness: &str,
     broker: &mut DecisionBroker,
-) {
+) -> anyhow::Result<()> {
     let next = harness.trim();
     if next.is_empty()
         || next == context.current_harness.as_str()
         || next.chars().any(char::is_control)
     {
-        write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
-        return;
+        let reason = t!(cli::PLAIN_SWITCH_INVALID_HARNESS);
+        write_stderr_line(&reason);
+        return Err(anyhow!(reason.into_owned()));
     }
     let registry = match store.load_registry().await {
         Ok(registry) => registry,
-        Err(error) => {
-            write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error));
-            return;
-        }
+        Err(error) => return Err(tell_failed_switch(error)),
     };
     let prepared = Box::pin(prepare_switch(
         SwitchContext {
@@ -228,7 +228,14 @@ async fn switch_plain_harness(
             next.clone_into(&mut context.current_harness);
             *broker = session_broker(session, store, logical_session_id).await;
             write_stderr_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
+            Ok(())
         }
-        Err(error) => write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error)),
+        Err(error) => Err(tell_failed_switch(error)),
     }
+}
+
+fn tell_failed_switch(error: anyhow::Error) -> anyhow::Error {
+    let reason = format!("{error:#}");
+    write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = reason));
+    error
 }

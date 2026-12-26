@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
+use acpc_core::diagnostics::redact_secrets;
 use acpc_core::local_events::lineage::ForkPoint;
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
@@ -243,7 +244,7 @@ pub(crate) fn spawn_switch_harness(
     tokio::spawn(async move {
         let outcome = switch_live_harness(&store, &live, local_cwd, &target, &cancel)
             .await
-            .map_err(|error| error.to_string());
+            .map_err(|error| redact_secrets(&format!("{error:#}")));
         let becomes_default = matches!(requested_by, SwitchRequester::ConnectScreen);
         if let SwitchRequester::Bridge(reply, request_id) = requested_by {
             if outcome.is_ok() {
