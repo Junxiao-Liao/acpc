@@ -182,3 +182,16 @@ export const writeAnswer: Prepare = async (page) => {
   await host.send([{ ...event, seq: event.seq + known }])
   await page.getByText('the list of nig').waitFor()
 }
+
+export const chooseLargeFile: Prepare = async (page) => {
+  await page.getByRole('button', { name: 'Add file' }).click()
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'all-stops.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('x'.repeat(3.4 * 1024 * 1024)),
+    })
+  await page.getByText(/^Larger than/).waitFor()
+}

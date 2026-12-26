@@ -6,8 +6,9 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::page::{self, PageQuery};
 use crate::cloud_catalog::records::{
-    ProjectFileInput, ProjectFileRecord, ProjectInput, ProjectRecord, ProjectUpdateInput,
-    valid_file_name, valid_optional_identifier, valid_title,
+    ProjectFileEntry, ProjectFileInput, ProjectFileRecord, ProjectInput, ProjectRecord,
+    ProjectUpdateInput, valid_file_content, valid_instructions, valid_name,
+    valid_optional_identifier, valid_title,
 };
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::{
@@ -18,7 +19,7 @@ use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 
 use super::chats::{finish_workspace_removal, prepare_workspace_removal};
-use super::controls::{validate_instructions, validate_note_content, validate_project_defaults};
+use super::controls::validate_project_defaults;
 
 pub(super) async fn create_project(
     State(auth): State<HostedAuth>,
@@ -29,7 +30,7 @@ pub(super) async fn create_project(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_TITLE))?;
-    let instructions = validate_instructions(body.instructions.unwrap_or_default())?;
+    let instructions = valid_instructions(body.instructions.unwrap_or_default())?;
     let default_harness = valid_optional_identifier(body.default_harness)
         .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_HARNESS))?;
     let default_model = valid_optional_identifier(body.default_model)
@@ -54,7 +55,7 @@ pub(super) async fn update_project(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
-    let instructions = body.instructions.map(validate_instructions).transpose()?;
+    let instructions = body.instructions.map(valid_instructions).transpose()?;
     let default_harness = match body.default_harness {
         Some(value) => Some(
             valid_optional_identifier(value)
@@ -130,8 +131,8 @@ pub(super) async fn add_project_file(
     let id = path_value(id)?;
     let body = json_body(body)?;
     let name =
-        valid_file_name(&body.name).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_NAME))?;
-    let content = validate_note_content(body.content)?;
+        valid_name(&body.name).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_NAME))?;
+    let content = valid_file_content(body.content)?;
     let record =
         commit(async move { catalog.add_project_file(owner, id, name, content).await }).await?;
     Ok((StatusCode::CREATED, Json(record)))
@@ -142,11 +143,23 @@ pub(super) async fn list_project_files(
     Extension(catalog): Extension<CloudCatalog>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
-) -> Result<Json<Vec<ProjectFileRecord>>, ApiError> {
+) -> Result<Json<Vec<ProjectFileEntry>>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let files = catalog.list_project_files(owner, id).await?;
     Ok(Json(files))
+}
+
+pub(super) async fn project_file(
+    State(auth): State<HostedAuth>,
+    Extension(catalog): Extension<CloudCatalog>,
+    headers: HeaderMap,
+    ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
+) -> Result<Json<ProjectFileRecord>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let (project_id, file_id) = path_value(ids)?;
+    let file = catalog.project_file(owner, project_id, file_id).await?;
+    Ok(Json(file))
 }
 
 pub(super) async fn delete_project_file(

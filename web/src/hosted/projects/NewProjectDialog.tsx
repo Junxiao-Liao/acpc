@@ -6,7 +6,7 @@ import { TextField } from '../../interface/fields/TextField'
 import { Dialog } from '../../interface/overlays/Dialog'
 import { STRINGS } from '../../strings'
 import { useHosted } from '../auth/store'
-import { createProject, HostedError } from '../catalog/api'
+import { createProject, failureWithReason, HostedError } from '../catalog/api'
 import type { Project } from '../types'
 import { DefaultModel } from './DefaultModel'
 
@@ -39,7 +39,7 @@ export function NewProjectDialog({
       )
     } catch (failure) {
       if (failure instanceof HostedError && failure.status === 401) setIdentity(null)
-      setError(STRINGS.errors.hosted.createProject)
+      setError(failureWithReason(STRINGS.errors.hosted.createProject, failure))
       setWorking(false)
     }
   }
@@ -58,18 +58,11 @@ export function NewProjectDialog({
       }
     >
       <form id={formId} onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
-        <TextField
-          label={STRINGS.projects.name}
-          name="title"
-          maxLength={200}
-          required
-          error={error}
-        />
+        <TextField label={STRINGS.projects.name} name="title" required error={error} />
         <TextArea
           label={STRINGS.projects.instructions}
           name="instructions"
           rows={4}
-          maxLength={3000}
           placeholder={STRINGS.projects.instructionsPlaceholder}
         />
         <div className="flex flex-col gap-1.5">

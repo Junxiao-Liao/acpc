@@ -25,7 +25,7 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
         )
         .route(
             "/api/cloud/projects/{id}/files/{file_id}",
-            routing::delete(projects::delete_project_file),
+            routing::get(projects::project_file).delete(projects::delete_project_file),
         )
         .route(
             "/api/cloud/catalog/changes",

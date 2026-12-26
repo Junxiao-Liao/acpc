@@ -87,6 +87,7 @@ export const PROJECT_STRINGS = {
   chooseFile: 'Choose a file',
   fileNamePlaceholder: 'architecture.md',
   fileText: 'Text',
+  fileTooLarge: (megabytes: string) => `Larger than 1 MB: ${megabytes} MB`,
   removeFile: (name: string) => `Delete ${name}`,
   removeFileButton: 'Delete file',
   missing: 'This project does not exist any more',

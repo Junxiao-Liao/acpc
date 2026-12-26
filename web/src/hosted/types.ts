@@ -9,13 +9,13 @@ export type Project = Metadata & {
   default_harness?: string | null
   default_model?: string | null
 }
-export type ProjectFile = {
+export type ProjectFileEntry = {
   id: string
   project_id: string
   name: string
-  content: string
   created_at_ms: number
 }
+export type ProjectFile = ProjectFileEntry & { content: string }
 export type Chat = Metadata & { project_id: string | null }
 export type SessionModel = { id: string; name: string; description?: string }
 export type SessionCommand = { name: string; description?: string; input_hint?: string }

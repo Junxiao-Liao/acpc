@@ -144,8 +144,15 @@ export async function openHostedPage(page: Page, state: HostedState = {}, addres
       return route.fulfill(
         state.signedIn === false ? { status: 401 } : { json: { email: SAMPLE_EMAIL } },
       )
-    if (/^\/api\/cloud\/projects\/[^/]+\/files$/.test(url.pathname))
-      return route.fulfill(json(PROJECT_FILES))
+    const projectFile = /^\/api\/cloud\/projects\/[^/]+\/files\/?(.*)$/.exec(url.pathname)
+    if (projectFile !== null)
+      return route.fulfill(
+        json(
+          projectFile[1] === ''
+            ? PROJECT_FILES
+            : PROJECT_FILES.find((file) => file.id === projectFile[1]),
+        ),
+      )
     const handler = ROUTES[url.pathname]
     return route.fulfill(
       handler === undefined ? conversationAnswer(url, state) : handler(url, state, method),

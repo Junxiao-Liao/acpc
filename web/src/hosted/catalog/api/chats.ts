@@ -3,6 +3,7 @@ import type {
   HistoryPage,
   Project,
   ProjectFile,
+  ProjectFileEntry,
   RemoteWorkSummary,
   SecretSummary,
   SessionEvent,
@@ -84,8 +85,21 @@ export function updateProject(
   })
 }
 
-export function listProjectFiles(id: string, signal?: AbortSignal): Promise<ProjectFile[]> {
-  return request<ProjectFile[]>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, { signal })
+export function listProjectFiles(id: string, signal?: AbortSignal): Promise<ProjectFileEntry[]> {
+  return request<ProjectFileEntry[]>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, {
+    signal,
+  })
+}
+
+const projectFilePath = (projectId: string, fileId: string): string =>
+  `/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`
+
+export function fetchProjectFile(
+  projectId: string,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<ProjectFile> {
+  return request<ProjectFile>(projectFilePath(projectId, fileId), { signal })
 }
 
 export function addProjectFile(
@@ -106,13 +120,7 @@ export function deleteProjectFile(
   fileId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  return request<void>(
-    `/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
-    {
-      method: 'DELETE',
-      signal,
-    },
-  )
+  return request<void>(projectFilePath(projectId, fileId), { method: 'DELETE', signal })
 }
 
 export function createChat(

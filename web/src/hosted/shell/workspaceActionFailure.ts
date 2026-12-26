@@ -1,12 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { STRINGS } from '../../strings'
-import { HostedError } from '../catalog/api'
+import { failureWithReason, HostedError } from '../catalog/api'
 import type { Identity } from '../types'
-
-const failureWithReason = (failure: string, error: unknown): string =>
-  error instanceof HostedError && error.reason !== null
-    ? STRINGS.errors.because(failure, error.reason)
-    : failure
 
 export function workspaceActionFailure(
   error: unknown,

@@ -1,5 +1,5 @@
 import { FileText, Plus, Trash2 } from 'lucide-react'
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 
 import { SettingBox } from '../../features/settings/SettingBox'
 import { Button } from '../../interface/actions/Button'
@@ -12,11 +12,25 @@ import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
 import { Dialog } from '../../interface/overlays/Dialog'
 import { useToast } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
-import { addProjectFile, deleteProjectFile, listProjectFiles } from '../catalog/api'
-import type { ProjectFile } from '../types'
+import {
+  addProjectFile,
+  deleteProjectFile,
+  failureWithReason,
+  listProjectFiles,
+} from '../catalog/api'
+import type { ProjectFileEntry } from '../types'
 
 const TEXT = STRINGS.projects
-const MOST_CHARACTERS = 32_000
+const MEGABYTE = 1024 * 1024
+const SHORT_TEXT = MEGABYTE / 4
+
+const bytesOf = (text: string): number =>
+  text.length < SHORT_TEXT ? text.length : new TextEncoder().encode(text).byteLength
+
+const tooLarge = (bytes: number): string | undefined =>
+  bytes > MEGABYTE
+    ? TEXT.fileTooLarge((Math.ceil((bytes / MEGABYTE) * 10) / 10).toFixed(1))
+    : undefined
 
 function AddFileDialog({
   onAdd,
@@ -29,8 +43,10 @@ function AddFileDialog({
   const picker = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [content, setContent] = useState('')
+  const [refusedBytes, setRefusedBytes] = useState<number | null>(null)
   const [working, setWorking] = useState(false)
-  const complete = name.trim() !== '' && content.trim() !== ''
+  const problem = useMemo(() => tooLarge(refusedBytes ?? bytesOf(content)), [content, refusedBytes])
+  const complete = name.trim() !== '' && content.trim() !== '' && problem === undefined
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (!complete || working) return
@@ -41,7 +57,9 @@ function AddFileDialog({
   const take = async (file: File | undefined) => {
     if (file === undefined) return
     setName(file.name)
-    setContent((await file.text()).slice(0, MOST_CHARACTERS))
+    const fits = tooLarge(file.size) === undefined
+    setRefusedBytes(fits ? null : file.size)
+    setContent(fits ? await file.text() : '')
   }
   return (
     <Dialog
@@ -77,7 +95,6 @@ function AddFileDialog({
         <TextField
           label={TEXT.name}
           value={name}
-          maxLength={120}
           placeholder={TEXT.fileNamePlaceholder}
           onChange={(event) => setName(event.currentTarget.value)}
         />
@@ -85,8 +102,11 @@ function AddFileDialog({
           label={TEXT.fileText}
           value={content}
           rows={8}
-          maxLength={MOST_CHARACTERS}
-          onChange={(event) => setContent(event.currentTarget.value)}
+          error={problem}
+          onChange={(event) => {
+            setRefusedBytes(null)
+            setContent(event.currentTarget.value)
+          }}
         />
       </form>
     </Dialog>
@@ -98,12 +118,12 @@ export function ProjectFiles({
   onOpen,
 }: {
   projectId: string
-  onOpen: (file: ProjectFile) => void
+  onOpen: (file: ProjectFileEntry) => void
 }) {
   const toast = useToast()
-  const [files, setFiles] = useState<ProjectFile[]>([])
+  const [files, setFiles] = useState<ProjectFileEntry[]>([])
   const [adding, setAdding] = useState(false)
-  const [removing, setRemoving] = useState<ProjectFile | null>(null)
+  const [removing, setRemoving] = useState<ProjectFileEntry | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -121,8 +141,8 @@ export function ProjectFiles({
       await action()
       await load()
       return true
-    } catch {
-      toast(failure, 'error')
+    } catch (error) {
+      toast(failureWithReason(failure, error), 'error')
       return false
     }
   }

@@ -48,6 +48,7 @@ export const ERROR_STRINGS = {
   project: {
     loadReferenceFiles: 'Could not load the files.',
     updateDefaults: 'Could not save the project.',
+    openReferenceFile: 'Could not open the file.',
     addReferenceFile: 'Could not add the file.',
     deleteReferenceFile: 'Could not remove the file.',
   },
