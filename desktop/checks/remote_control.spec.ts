@@ -168,7 +168,7 @@ test('a local session is shared, steered from the server and stopped again', asy
       .toMatchObject({
         request_id: 'request-3',
         ok: false,
-        payload: { error: 'prompt not accepted: queued prompt must not be whitespace' },
+        payload: { error: 'prompt not accepted: the message is empty' },
       })
     server.send({ type: 'paint_the_wall', request_id: 'request-4' })
     await expect
