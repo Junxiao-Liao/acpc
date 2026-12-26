@@ -384,6 +384,7 @@ impl AppEventLoop {
                 (UiAction::None, true)
             }
             TermEvent::Paste(text) => {
+                self.state.close_refusal();
                 handle_paste(&mut self.state, &text);
                 (UiAction::None, true)
             }

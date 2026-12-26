@@ -3,7 +3,7 @@ use acpc_e2e::fake_acp_spec::{
     CostSpec, FakeModelSpec, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::pty::{PtySession, PtySessionHandle};
-use acpc_e2e::tui_support::{ENTER, ESC, exit_tui, mouse_click, settle};
+use acpc_e2e::tui_support::{ENTER, ESC, exit_tui, mouse_click, settle, wait_screen_clear};
 
 const COLS: u16 = 84;
 const ROWS: u16 = 30;
@@ -323,6 +323,10 @@ async fn a_long_message_hides_nothing_that_needs_attention() -> anyhow::Result<(
         "{}",
         pty.screen_text()
     );
+    settle(4_500).await;
+    pty.wait_for_text("No theme 'rainbow'", 1).await?;
+    pty.write_str("\u{1b}[200~pasted\u{1b}[201~")?;
+    wait_screen_clear(&pty, &["No theme 'rainbow'"], 5).await?;
     std::fs::write(&finish_file, "")?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
