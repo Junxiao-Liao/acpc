@@ -1,5 +1,6 @@
 import { distinctChanges, type FileChange, fileChanges } from '../changes/fileChanges'
 import { plainFields } from './readableFields'
+import { imagesAfter, imagesWith, type ToolImage } from './toolImages'
 import { type Fields, firstNumber, firstText, record, textInside } from './values'
 
 type ToolStatus = 'waiting' | 'running' | 'done' | 'failed' | 'stopped'
@@ -15,6 +16,7 @@ export type ToolCall = {
   input?: unknown
   locations: readonly ToolLocation[]
   changes: readonly FileChange[]
+  images: readonly ToolImage[]
   output: string
   outputCut: boolean
   exitCode?: number
@@ -123,6 +125,7 @@ const EMPTY: Omit<ToolCall, 'id'> = {
   status: 'waiting',
   locations: [],
   changes: [],
+  images: [],
   output: '',
   outputCut: false,
   terminals: [],
@@ -161,6 +164,7 @@ export function toolCallAfter(
     input: update.rawInput ?? update.input ?? previous.input,
     locations,
     changes: changesAfter(previous, update, locations),
+    images: imagesAfter(previous.images, [update.content, update.rawOutput]),
     ...(output === null ? {} : keepEnd(output)),
     exitCode: exitCodeOf(update) ?? previous.exitCode,
     terminals: terminals.length === 0 ? previous.terminals : terminals,
@@ -180,6 +184,7 @@ export function toolCallAfterChunk(call: ToolCall, update: Fields): ToolCall {
     output: kept.output,
     outputCut: call.outputCut || kept.outputCut,
     changes: distinctChanges([...call.changes, ...fileChanges(update.content)]),
+    images: imagesWith(call.images, update.content),
     terminals: terminals.length === 0 ? call.terminals : terminals,
   }
 }

@@ -10,9 +10,10 @@ import type { RowOf } from '../timeline/rows'
 import { callFailed, type ToolCall } from '../timeline/toolCall'
 import { askerName } from '../workers/workerName'
 import { withoutFolder } from './callDetails'
+import { ImagePreviewStrip } from './ImagePreviewStrip'
 import { LineCounts } from './LineCounts'
 import { RowButton } from './RowButton'
-import { hasStepDetail, headingIsWhole, StepDetail } from './StepDetail'
+import { hasStepDetail, headingIsWhole, StepDetail, showsImagesUnderHeading } from './StepDetail'
 import { STEP_ICONS } from './stepIcons'
 import { durationText, secondsBetween, stepText } from './stepText'
 import { shownTool } from './toolNames'
@@ -85,6 +86,11 @@ export const ToolStepRow = memo(function ToolStepRow({
       >
         <StepLabel call={call} />
       </RowButton>
+      {showsImagesUnderHeading(call) && (
+        <div className="pl-6.5">
+          <ImagePreviewStrip images={call.images} />
+        </div>
+      )}
       {open && detailed && (
         <div className={DETAIL}>
           <StepDetail call={call} />

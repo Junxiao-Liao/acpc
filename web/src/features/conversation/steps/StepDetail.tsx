@@ -5,6 +5,7 @@ import type { ToolCall } from '../timeline/toolCall'
 import { CommandBlock } from './CommandBlock'
 import { inputBeyond, shownCommand, stepKind } from './callDetails'
 import { DiffView } from './DiffView'
+import { ImagePreviewStrip } from './ImagePreviewStrip'
 import { OutputBlock } from './OutputBlock'
 import { stepText } from './stepText'
 
@@ -36,24 +37,42 @@ const commandInHeading = (call: ToolCall): boolean => {
   return !command.includes('\n') && command.length <= LONGEST_COMMAND_IN_HEADING
 }
 
+export const showsImagesUnderHeading = (call: ToolCall): boolean =>
+  call.images.length > 0 && stepKind(call) === 'read'
+
+const hidesImages = (call: ToolCall): boolean =>
+  call.images.length > 0 && !showsImagesUnderHeading(call)
+
 export const headingIsWhole = (call: ToolCall): boolean =>
   !isCommand(call) || commandInHeading(call)
 
 export const hasStepDetail = (call: ToolCall, folder: string | undefined): boolean =>
-  isCommand(call)
+  hidesImages(call) ||
+  (isCommand(call)
     ? hasOutput(call) || !commandInHeading(call)
-    : call.changes.length > 0 || showsOutput(call) || showsInput(call, folder)
+    : call.changes.length > 0 || showsOutput(call) || showsInput(call, folder))
 
 export function StepDetail({ call }: { call: ToolCall }) {
-  const { folder } = useConversationContext()
-  if (isCommand(call))
-    return commandInHeading(call) ? (
-      <OutputBlock text={call.output} cut={call.outputCut} />
-    ) : (
-      <CommandBlock command={commandText(call)} output={call.output} outputCut={call.outputCut} />
-    )
   return (
     <div className="flex flex-col gap-2">
+      {isCommand(call) ? <CommandDetail call={call} /> : <ToolDetail call={call} />}
+      {hidesImages(call) && <ImagePreviewStrip images={call.images} />}
+    </div>
+  )
+}
+
+function CommandDetail({ call }: { call: ToolCall }) {
+  if (!commandInHeading(call))
+    return (
+      <CommandBlock command={commandText(call)} output={call.output} outputCut={call.outputCut} />
+    )
+  return hasOutput(call) && <OutputBlock text={call.output} cut={call.outputCut} />
+}
+
+function ToolDetail({ call }: { call: ToolCall }) {
+  const { folder } = useConversationContext()
+  return (
+    <>
       {call.changes.map((change) => (
         <DiffView key={JSON.stringify(change)} change={change} folder={folder} />
       ))}
@@ -61,6 +80,6 @@ export function StepDetail({ call }: { call: ToolCall }) {
         <OutputBlock label={STRINGS.steps.input} text={inputText(call, folder)} />
       )}
       {showsOutput(call) && <OutputBlock text={call.output} cut={call.outputCut} />}
-    </div>
+    </>
   )
 }

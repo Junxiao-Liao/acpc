@@ -16,7 +16,7 @@ function firstTarget(popup: HTMLElement | null, opened: string): HTMLElement | n
   return target ?? popup?.querySelector<HTMLElement>(`[data-part="${FOOTER}"] button`) ?? popup
 }
 
-const WIDTHS = { small: 'max-w-md', medium: 'max-w-xl', large: 'max-w-3xl' }
+const WIDTHS = { small: 'max-w-md', medium: 'max-w-xl', large: 'max-w-3xl', picture: 'max-w-5xl' }
 
 export function Dialog({
   open,

@@ -45,7 +45,7 @@ export function textInside(value: unknown): string | null {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   if (Array.isArray(value)) return joined(value.map(textInside))
   const fields = record(value)
-  if (fields === null) return null
+  if (fields === null || fields.type === 'image') return null
   if (typeof fields.text === 'string') return fields.text
   if (typeof fields.output === 'string' && fields.output !== '') return fields.output
   return joined(TEXT_FIELDS.map((key) => textInside(fields[key])))
