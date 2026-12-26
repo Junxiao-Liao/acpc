@@ -320,11 +320,12 @@ fn form_summary(
     }
     .into_owned();
     for answer in answers.unwrap_or_default() {
-        let first = answer.answer.lines().next().unwrap_or("").trim();
-        if first.is_empty() {
+        let shown = answer.answer_label.as_ref().unwrap_or(&answer.answer);
+        let shown = shown.trim().lines().collect::<Vec<_>>().join("\n    ");
+        if shown.is_empty() {
             continue;
         }
-        summary.push_str(&format!("\n  {}: {first}", answer.question));
+        summary.push_str(&format!("\n  {}: {shown}", answer.question));
         if let Some(note) = &answer.note
             && !note.trim().is_empty()
         {

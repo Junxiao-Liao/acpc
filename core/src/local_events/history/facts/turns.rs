@@ -172,6 +172,7 @@ fn clean_answer(answer: &QuestionAnswerSummary) -> QuestionAnswerSummary {
     QuestionAnswerSummary {
         question: clean_limit(&answer.question, 160),
         answer: clean_limit(&answer.answer, 240),
+        answer_label: None,
         note: answer
             .note
             .as_deref()

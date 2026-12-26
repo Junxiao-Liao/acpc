@@ -17,6 +17,8 @@ test('secret chat forms render typed fields and post exact wire values', async (
     seq: 2,
     kind: 'elicitation_resolved',
     decision_id: decisionId,
+    outcome: 'accepted',
+    answers: [{ question: 'Approach', answer: 'wire-value', answer_label: 'Friendly label' }],
   }
   const view = {
     card: { decision_id: decisionId, message: '<b>Ordinary details</b>' },
@@ -164,6 +166,7 @@ test('secret chat forms render typed fields and post exact wire values', async (
 
     releaseStream()
     await expect(page.getByRole('region', { name: 'Waiting for your answer' })).toHaveCount(0)
+    await expect(page.getByRole('definition').getByText('Friendly label')).toBeVisible()
     await expect(page.getByText('browser-answer')).toHaveCount(0)
     await expectNothingStored(page)
   } finally {

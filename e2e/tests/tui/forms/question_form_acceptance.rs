@@ -123,6 +123,11 @@ fn assert_custom_answers_summarized(pty: &PtySessionHandle) {
         pty.screen_text()
     );
     assert!(
+        flat.contains("Target platforms?: Linux, macOS"),
+        "the summary does not show the chosen labels:\n{}",
+        pty.screen_text()
+    );
+    assert!(
         flat.contains("note: storage note"),
         "question note missing from summary:\n{}",
         pty.screen_text()

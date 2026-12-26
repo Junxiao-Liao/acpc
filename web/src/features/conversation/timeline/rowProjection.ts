@@ -15,7 +15,7 @@ type RowProjection = {
 
 const answersIn = (value: unknown): Answer[] =>
   (Array.isArray(value) ? value : []).map(record).flatMap((item) => {
-    const answer = firstText(item?.answer)
+    const answer = firstText(item?.answer_label, item?.answer)
     return answer === undefined ? [] : [{ question: firstText(item?.question) ?? '', answer }]
   })
 
