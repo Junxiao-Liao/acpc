@@ -30,10 +30,13 @@ pub(crate) async fn run_plain_or_oneshot(
         }
         return run_oneshot(session, store, logical_session_id, &prompt, context).await;
     }
-    InteractiveSession::open(session, store, logical_session_id, context)
-        .await?
-        .run()
-        .await
+    let opened = Box::pin(InteractiveSession::open(
+        session,
+        store,
+        logical_session_id,
+        context,
+    ));
+    Box::pin(opened.await?.run()).await
 }
 
 async fn run_oneshot(

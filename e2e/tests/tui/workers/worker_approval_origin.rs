@@ -51,7 +51,7 @@ async fn world_with_an_asking_worker() -> anyhow::Result<AcpcWorld> {
             ("worker", &worker, false),
         ],
     );
-    mark_worker_consumer(&world).await?;
+    Box::pin(mark_worker_consumer(&world)).await?;
     Ok(world)
 }
 
