@@ -19,11 +19,11 @@ pub(crate) fn write_stdout_table<const COLUMNS: usize>(
         .map(|row| row.each_ref().map(|cell| remove_hidden_characters(cell)))
         .collect::<Vec<_>>();
     let aligned = io::stdout().is_terminal();
-    let widths: [usize; COLUMNS] = std::array::from_fn(|column| {
-        rows.iter()
-            .map(|row| row[column].width())
-            .max()
-            .unwrap_or(0)
+    let widths = rows.iter().fold([0; COLUMNS], |mut widths, row| {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = cell.width().max(*width);
+        }
+        widths
     });
     rows.iter().try_for_each(|row| {
         let line = row

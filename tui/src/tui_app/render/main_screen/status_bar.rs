@@ -243,13 +243,13 @@ impl<'a> StatusRow<'a> {
         self.used = offset + width;
     }
 
-    fn push(&mut self, text: String, style: Style, target: Option<HitTarget>) {
+    fn push(&mut self, text: &str, style: Style, target: Option<HitTarget>) {
         let gap = if self.used == 0 {
             1
         } else {
             BETWEEN_BADGES.width()
         };
-        let text = truncate_width(&text, self.room().saturating_sub(gap));
+        let text = truncate_width(text, self.room().saturating_sub(gap));
         if text.is_empty() {
             return;
         }
@@ -299,7 +299,7 @@ pub(super) fn render_status_bar(
     let mut row = StatusRow::new(area, hit_map);
     if !above && !message.text.is_empty() {
         row.push(
-            truncate_width(&message.text, message_room),
+            &truncate_width(&message.text, message_room),
             Style::default().fg(message.color),
             message.passing.then_some(HitTarget::ToastDismiss),
         );
@@ -312,12 +312,12 @@ pub(super) fn render_status_bar(
         } else {
             Style::default().fg(badge.color)
         };
-        row.push(badge.text, style, badge.target);
+        row.push(&badge.text, style, badge.target);
     }
     let help_width = BETWEEN_BADGES.width() + HELP_COMMAND.width() + 1;
     for badge in bridge_badge(state).into_iter().chain(usage_badges(state)) {
         if row.room() >= BETWEEN_BADGES.width() + badge.text.width() + help_width {
-            row.push(badge.text, Style::default().fg(badge.color), badge.target);
+            row.push(&badge.text, Style::default().fg(badge.color), badge.target);
         }
     }
     if row.room() >= help_width {

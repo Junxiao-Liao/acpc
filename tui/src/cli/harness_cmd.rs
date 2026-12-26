@@ -81,7 +81,7 @@ async fn install_harness(
 ) -> anyhow::Result<()> {
     let id = arguments.id;
     let snapshot = cached_registry_catalog(store).await?;
-    let Some(candidate) = snapshot.agents.into_iter().find(|entry| entry.id == id) else {
+    let Some(candidate) = snapshot.agents.iter().find(|entry| entry.id == id) else {
         bail!(t!(cli::HARNESS_AGENT_NOT_FOUND, id = id).to_string());
     };
     let (command, args) = installable_command(candidate, arguments.consent_runner)?;
@@ -104,7 +104,7 @@ async fn install_harness(
 }
 
 fn installable_command(
-    candidate: RegistryAgentCandidate,
+    candidate: &RegistryAgentCandidate,
     consent_runner: bool,
 ) -> anyhow::Result<(String, Vec<String>)> {
     match candidate.resolution.clone() {
@@ -138,7 +138,7 @@ fn installable_command(
             expected_binary, ..
         } => {
             let bin = expected_binary.as_deref().unwrap_or(&candidate.id);
-            let message = match agent_page(&candidate) {
+            let message = match agent_page(candidate) {
                 Some(link) => t!(
                     cli::HARNESS_BINARY_REQUIRED_FROM,
                     id = candidate.id,
