@@ -19,6 +19,16 @@ pub fn encode_bridge_event(event: &SessionEvent) -> serde_json::Result<String> {
     encode_within(MAX_BRIDGE_MESSAGE_BYTES - ROOM_AROUND_AN_EVENT, event)
 }
 
+pub fn with_shorter_texts(value: &Value, longest_text: usize) -> Value {
+    shortened(value, longest_text, usize::MAX)
+}
+
+pub fn add_unless_shortened(text: &mut String, addition: &str) {
+    if !text.ends_with(t!(REST_LEFT_OUT).as_ref()) {
+        text.push_str(addition);
+    }
+}
+
 fn encode_within(most_bytes: usize, message: &impl Serialize) -> serde_json::Result<String> {
     let whole = serde_json::to_string(message)?;
     if whole.len() <= most_bytes {
