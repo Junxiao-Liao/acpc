@@ -54,10 +54,6 @@ pub(super) async fn handle_model_command(
     let matches = session.controls().search_models(arg).matches;
     let model_id = match matches.as_slice() {
         [only] if !is_listed => only.id.clone(),
-        [] if !is_listed => {
-            write_stderr_line(t!(cli::PLAIN_NO_MATCHING_MODELS, query = arg));
-            return;
-        }
         [_, _, ..] if !is_listed => {
             for model in matches {
                 write_stderr_line(format_args!("  {}  {}", model.id, model.name));

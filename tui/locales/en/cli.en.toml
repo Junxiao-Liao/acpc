@@ -212,7 +212,6 @@ Examples:
 "cli.plain.unknown_slash_hint" = "Commands: /switch <harness>, /model [name], /effort [level], /detail [concise|full], /export [path], /login, /deep-research <question>"
 "cli.plain.available_models" = "Models (%{total}):"
 "cli.plain.model_set" = "Model: %{model}"
-"cli.plain.no_matching_models" = "No model matches '%{query}'"
 "cli.plain.no_effort_levels" = "The model has no effort levels"
 "cli.plain.unknown_effort" = "No effort '%{level}'; use %{valid}"
 "cli.plain.effort_set" = "Effort: %{level}"

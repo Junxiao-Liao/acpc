@@ -194,7 +194,6 @@ pub(crate) const PLAIN_UNKNOWN_DETAIL_LEVEL: &str = "cli.plain.unknown_detail_le
 pub(crate) const PLAIN_UNKNOWN_SLASH_HINT: &str = "cli.plain.unknown_slash_hint";
 pub(crate) const PLAIN_AVAILABLE_MODELS: &str = "cli.plain.available_models";
 pub(crate) const PLAIN_MODEL_SET: &str = "cli.plain.model_set";
-pub(crate) const PLAIN_NO_MATCHING_MODELS: &str = "cli.plain.no_matching_models";
 pub(crate) const PLAIN_NO_EFFORT_LEVELS: &str = "cli.plain.no_effort_levels";
 pub(crate) const PLAIN_UNKNOWN_EFFORT: &str = "cli.plain.unknown_effort";
 pub(crate) const PLAIN_EFFORT_SET: &str = "cli.plain.effort_set";

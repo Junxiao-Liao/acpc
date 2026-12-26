@@ -377,6 +377,23 @@ async fn commands_typed_during_a_plain_turn_are_not_lost() -> anyhow::Result<()>
 }
 
 #[tokio::test]
+async fn plain_model_takes_an_id_that_the_harness_does_not_list() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &recorded_scenario(&world, "main"));
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    session.send_line("/model brand-new-model").await?;
+    session.wait_stderr("Model: brand-new-model", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        selected_values(&world, "main", "model"),
+        ["brand-new-model"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_long_turn_is_printed_once() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let message = |kind: &str, id: &str, text: &str| Step::Update {
