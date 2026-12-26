@@ -2,12 +2,15 @@ use acpc_core::Session;
 use acpc_core::diagnostics::{LogFields, log_error};
 use rust_i18n::t;
 use serde_json::json;
+use tokio::sync::Mutex;
 
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_EFFORTS_NOT_READ;
 use crate::hosted_runtime::HostedRuntime;
 
 const NO_OPTIONS: &str = "[]";
+
+static LEARNING: Mutex<()> = Mutex::const_new(());
 
 pub(crate) struct ModelToLearn {
     pub owner: String,
@@ -67,7 +70,7 @@ async fn learn(
         model,
     }: &ModelToLearn,
 ) -> anyhow::Result<()> {
-    let _one_at_a_time = catalog.learning_efforts.lock().await;
+    let _one_at_a_time = LEARNING.lock().await;
     if matches!(catalog.effort_options(harness, model).await, Ok(Some(_))) {
         return Ok(());
     }

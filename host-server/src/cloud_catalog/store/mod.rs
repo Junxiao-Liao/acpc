@@ -44,26 +44,35 @@ pub(super) struct CloudCatalog {
     pub(super) live_turns: LiveTurns,
     #[cfg(target_os = "linux")]
     pub(super) turn_admission: TurnAdmission,
-    #[cfg(target_os = "linux")]
-    pub(super) learning_efforts: Arc<Mutex<()>>,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     super::path::validate(path)?;
     let db = acpc_core::db::open_file(path, &super::schema::MIGRATION_PLAN, super::orm::models())
         .await?;
-    Ok(CloudCatalog {
+    Ok(over(db))
+}
+
+#[cfg(target_os = "linux")]
+fn over(db: toasty::Db) -> CloudCatalog {
+    CloudCatalog {
         db,
-        writer: Arc::new(Mutex::new(())),
+        writer: Arc::default(),
         changes: watch::channel(()).0,
         catalog_changes: CatalogChanges::default(),
-        #[cfg(target_os = "linux")]
         live_turns: LiveTurns::default(),
-        #[cfg(target_os = "linux")]
         turn_admission: TurnAdmission::default(),
-        #[cfg(target_os = "linux")]
-        learning_efforts: Arc::default(),
-    })
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn over(db: toasty::Db) -> CloudCatalog {
+    CloudCatalog {
+        db,
+        writer: Arc::default(),
+        changes: watch::channel(()).0,
+        catalog_changes: CatalogChanges::default(),
+    }
 }
 
 pub(super) fn int_field(row: &toasty::stmt::Value, index: usize) -> Result<i64, ApiError> {
