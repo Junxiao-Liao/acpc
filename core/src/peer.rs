@@ -315,6 +315,8 @@ fn asks_for_login(error: &RpcError) -> bool {
             .any(|word| message.contains(word))
 }
 
+const ERROR_DATA_CHARACTERS: usize = 8_000;
+
 pub fn format_rpc_error(error: &RpcError) -> String {
     let message = redact_secrets(&error.message);
     let base = t!(RPC_ERROR, code = error.code, message = message.as_str()).to_string();
@@ -323,8 +325,11 @@ pub fn format_rpc_error(error: &RpcError) -> String {
     };
     let rendered = serde_json::to_string(&redact_json_value(data))
         .unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
-    let bounded: String = rendered.chars().take(400).collect();
-    let suffix = if rendered.chars().count() > 400 {
+    let shown = rendered
+        .char_indices()
+        .nth(ERROR_DATA_CHARACTERS)
+        .map_or(rendered.as_str(), |(end, _)| &rendered[..end]);
+    let suffix = if shown.len() < rendered.len() {
         "…"
     } else {
         ""
@@ -332,7 +337,7 @@ pub fn format_rpc_error(error: &RpcError) -> String {
     t!(
         RPC_ERROR_DATA,
         base = base,
-        bounded = bounded,
+        bounded = shown,
         suffix = suffix
     )
     .to_string()
