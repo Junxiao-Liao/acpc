@@ -101,8 +101,11 @@ fn inspect_container(args: &[String]) -> i32 {
     } else {
         println!(
             "{}|{}",
-            record["labels"],
-            record["status"].as_str().unwrap_or_default()
+            record.get("labels").unwrap_or(&Value::Null),
+            record
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
         );
     }
     0

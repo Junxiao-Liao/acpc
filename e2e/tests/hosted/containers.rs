@@ -28,7 +28,7 @@ impl Containers {
         self.root.path().join("mock-podman")
     }
 
-    fn remember(&self, name: &str, labels: Value, status: &str) -> anyhow::Result<()> {
+    fn remember(&self, name: &str, labels: &Value, status: &str) -> anyhow::Result<()> {
         let record = json!({"labels":labels,"status":status});
         std::fs::write(
             self.known().join(format!("{name}.json")),
@@ -71,16 +71,16 @@ async fn containers_of_a_dead_host_are_removed_and_those_of_a_living_one_stay() 
 {
     let containers = Containers::new()?;
     let same_process_id_other_start = json!({"io.acpc.owner":format!("{}:1", std::process::id())});
-    containers.remember("acpc-hosted-dead", same_process_id_other_start, "running")?;
+    containers.remember("acpc-hosted-dead", &same_process_id_other_start, "running")?;
     containers.remember(
         "acpc-ws-living",
-        json!({"io.acpc.owner":owner_of_this_test()?}),
+        &json!({"io.acpc.owner":owner_of_this_test()?}),
         "running",
     )?;
     let earlier_version = json!({"io.acpc.owner_pid":"1"});
-    containers.remember("acpc-hosted-ended", earlier_version.clone(), "exited")?;
-    containers.remember("acpc-hosted-running", earlier_version, "running")?;
-    containers.remember("somebody-else", json!({}), "exited")?;
+    containers.remember("acpc-hosted-ended", &earlier_version, "exited")?;
+    containers.remember("acpc-hosted-running", &earlier_version, "running")?;
+    containers.remember("somebody-else", &json!({}), "exited")?;
     let output = containers.check().await?;
     assert!(
         output.status.success(),

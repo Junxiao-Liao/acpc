@@ -187,9 +187,9 @@ async fn handle_connection(
             io.write_all(b"250-localhost\r\n250-AUTH PLAIN\r\n250 8BITMIME\r\n")
                 .await?;
         } else if upper.starts_with("AUTH PLAIN") {
-            if let Some(username) = accept_auth_plain(&mut io, &command, &mut line).await? {
-                authenticated = Some(username);
-            }
+            authenticated = accept_auth_plain(&mut io, &command, &mut line)
+                .await?
+                .or(authenticated);
         } else if upper.starts_with("MAIL FROM:") || upper == "NOOP" {
             write_line(&mut io, "250 accepted").await?;
         } else if upper.starts_with("RCPT TO:") {
