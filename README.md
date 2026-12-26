@@ -197,9 +197,7 @@ Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses,
 
 ## Local history retention
 
-While it runs, `acpc` checks local history at most once a day and deletes sessions beyond the 200 most recently used, sessions not used for more than 90 days, and then the least recently used sessions while the data stored in `acpc.db` exceeds 512 MiB. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink.
-
-`acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` change them for the terminal and desktop apps that share the data directory. A limit of `0` switches that rule off, so setting all three to `0` keeps all history. New limits apply from the next daily check.
+`acpc` keeps all local history unless you set a limit. `acpc config storage` prints the three limits, and `--max-sessions <count>`, `--max-age-days <days>` and `--max-db-mib <mib>` set them for the terminal and desktop apps that share the data directory; `0` takes a limit away. While it runs, `acpc` checks them at most once a day and deletes the sessions beyond the most recently used ones, those not used for longer, and then the least recently used ones while the data stored in `acpc.db` is larger. Sessions that are open anywhere are kept. Deleting history frees space inside `acpc.db` for new sessions; the file itself does not shrink. New limits apply from the next daily check.
 
 Do not open `acpc.db` with another SQLite program while `acpc` runs. Such a program can remove the log file `acpc.db-wal` when it closes; the running `acpc` keeps working and saves everything when it ends, but no other `acpc` starts until then.
 

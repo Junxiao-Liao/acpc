@@ -41,12 +41,10 @@ pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<Lo
         delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs).unwrap_or_default(),
         delegation_include_session_brief: row.delegation_include_session_brief,
         storage: StorageSettings {
-            max_sessions: u64::try_from(row.storage_max_sessions)
-                .unwrap_or(StorageSettings::default().max_sessions),
+            max_sessions: u64::try_from(row.storage_max_sessions).unwrap_or_default(),
             max_session_age_days: u64::try_from(row.storage_max_session_age_days)
-                .unwrap_or(StorageSettings::default().max_session_age_days),
-            max_db_bytes: u64::try_from(row.storage_max_db_bytes)
-                .unwrap_or(StorageSettings::default().max_db_bytes),
+                .unwrap_or_default(),
+            max_db_bytes: u64::try_from(row.storage_max_db_bytes).unwrap_or_default(),
         },
     })
 }

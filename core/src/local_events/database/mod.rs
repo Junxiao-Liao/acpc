@@ -101,7 +101,10 @@ impl LocalEventStore {
     async fn initialize(&self) -> anyhow::Result<()> {
         let mut db = self.db.clone();
         toasty::sql::statement(
-            "INSERT OR IGNORE INTO local_settings (id, tier_mode) VALUES (1, 'solo')",
+            "INSERT OR IGNORE INTO local_settings (
+                id, tier_mode, delegation_timeout_secs,
+                storage_max_sessions, storage_max_session_age_days, storage_max_db_bytes
+            ) VALUES (1, 'solo', 0, 0, 0, 0)",
         )
         .exec(&mut db)
         .await?;

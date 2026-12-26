@@ -112,6 +112,7 @@ async fn retention_gc_prunes_expired_inactive_sessions_without_touching_recent_o
     let active = Uuid::new_v4().to_string();
     insert_retention_session(&world.data_dir, &recent, now).await?;
     insert_retention_session(&world.data_dir, &active, now).await?;
+    limits(&world, &["--max-age-days", "90"]).await;
     let active_lock = lock_lease_file(&world, &active)?;
     let active_lease_path = world.data_dir.join("session-leases").join(&active);
 
@@ -153,6 +154,7 @@ async fn retention_gc_enforces_session_count_cap_by_pruning_oldest_inactive_rows
         .map(|index| (Uuid::new_v4().to_string(), base + index))
         .collect::<Vec<_>>();
     insert_retention_batch(&world.data_dir, &rows).await?;
+    limits(&world, &["--max-sessions", "200"]).await;
 
     let (mut host, _client, _) = launch_host(&world, true).await?;
     wait_total_sessions(&world.data_dir, 200).await?;
@@ -326,6 +328,7 @@ async fn retention_gc_keeps_an_old_session_that_was_used_recently() -> anyhow::R
     let unused = unused.session_id().expect("unused session ID");
     let used = used.session_id().expect("used session ID");
     age_every_session(&world.data_dir).await?;
+    limits(&world, &["--max-age-days", "90"]).await;
     let resumed = world
         .run(&["--resume", &used, "--prompt", "again"], 15)
         .await;
