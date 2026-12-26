@@ -36,9 +36,6 @@ export const STRINGS = {
     startupAborted: 'host startup aborted',
     unexpectedStartupOutput: 'unexpected host startup output',
   },
-  cloudCache: {
-    unexpectedRedirect: 'unexpected redirect',
-  },
   bridge: {
     hostMustBeHttps: 'Enter an https address without a path.',
     signInFirst: 'Sign in to the server first.',

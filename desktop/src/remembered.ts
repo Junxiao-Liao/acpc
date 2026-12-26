@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type { Rectangle } from 'electron'
 import { app } from 'electron'
@@ -74,6 +74,12 @@ export function remember(change: Partial<Remembered>): void {
   try {
     writeFileSync(file(), JSON.stringify(known), { mode: 0o600 })
   } catch {}
+}
+
+export function removeOldChatLists(): void {
+  const folder = app.getPath('userData')
+  for (const name of readdirSync(folder))
+    if (name.startsWith('cloud-cache-')) rmSync(path.join(folder, name), { force: true })
 }
 
 export const firstOf = (item: string, items: readonly string[]): string[] =>

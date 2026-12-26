@@ -3,11 +3,10 @@ import type { BaseWindow } from 'electron'
 import { app, dialog, ipcMain, nativeTheme } from 'electron'
 
 import { type MenuActions, showMenu } from './application_menu'
-import { sweepCloudCacheTempFiles } from './cloud_cache_store'
 import { registerLocalScheme } from './local/local_assets'
 import { installLocalMode } from './local/local_mode'
 import { type OpenProblem, problemText } from './local/open_folders'
-import { firstOf, remember, remembered, without } from './remembered'
+import { firstOf, remember, remembered, removeOldChatLists, without } from './remembered'
 import { STRINGS } from './strings'
 import { createLauncher } from './windows/launcher_window'
 import { createServerWindows } from './windows/server_windows'
@@ -170,7 +169,7 @@ app.on('browser-window-blur', () => showMenu(menuActions))
 app
   .whenReady()
   .then(async () => {
-    sweepCloudCacheTempFiles()
+    removeOldChatLists()
     applyTheme(remembered().theme)
     showMenu(menuActions)
     await launcher.start()

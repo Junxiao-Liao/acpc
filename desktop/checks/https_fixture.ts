@@ -59,7 +59,6 @@ type FixtureCounters = {
   redirectRequests: number
   blockedConnections: number
   logoutStarted: boolean
-  cacheTransients: number
 }
 
 type FixtureResponseHelpers = {
@@ -134,21 +133,6 @@ async function handleAuthRoute(
   return false
 }
 
-function shouldInjectCacheTransient(
-  url: URL,
-  method: string | undefined,
-  counters: FixtureCounters,
-): boolean {
-  const isCatalogPath =
-    url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats'
-  return (
-    isCatalogPath &&
-    method === 'GET' &&
-    url.searchParams.has('desktop_cache') &&
-    counters.cacheTransients === 0
-  )
-}
-
 function handleAuthenticatedApiRoute(
   request: IncomingMessage,
   response: ServerResponse,
@@ -170,11 +154,6 @@ function handleAuthenticatedApiRoute(
       })
       response.end()
     }, 700)
-    return
-  }
-  if (shouldInjectCacheTransient(url, request.method, counters)) {
-    counters.cacheTransients += 1
-    helpers.fail(503, 'transient fixture cache failure')
     return
   }
   if (url.pathname === '/api/cloud/projects' && request.method === 'GET') {
@@ -257,7 +236,6 @@ export async function openFixture() {
     redirectRequests: 0,
     blockedConnections: 0,
     logoutStarted: false,
-    cacheTransients: 0,
   }
   const pendingOtps = new Set<AccountEmail>()
 

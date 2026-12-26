@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, session } from 'electron'
-import { createCloudCache } from '../cloud_cache_sync'
 import { openLinksInBrowser } from './outside_links'
 import { allowCopyAndSave } from './page_permissions'
 import { rememberPlace, windowPlace } from './window_place'
@@ -14,7 +13,6 @@ type NavigationEvent = {
 export function createServerWindow(origin: string, beside?: BrowserWindow): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   allowCopyAndSave(remoteSession, origin)
-  const cache = createCloudCache(remoteSession, origin)
   const window = new BrowserWindow({
     ...windowPlace('server', beside),
     show: false,
@@ -51,7 +49,6 @@ export function createServerWindow(origin: string, beside?: BrowserWindow): Brow
   })
   contents.on('will-attach-webview', (event) => event.preventDefault())
   window.once('closed', () => {
-    cache.invalidate()
     void remoteSession.clearStorageData().catch(() => {})
   })
   return window
