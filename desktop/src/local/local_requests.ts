@@ -1,6 +1,8 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const HARNESS = /^[A-Za-z0-9._-]+$/
+const LONGEST_NEW_NAME = 1000
+const NOT_A_PATH_PART = /^\.{1,2}$|\p{Surrogate}/u
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
 type LocalRequest = [method: string, path: string, body?: unknown]
@@ -17,6 +19,11 @@ function isUuid(value: unknown): value is string {
 
 function isHarnessId(value: unknown): value is string {
   return typeof value === 'string' && HARNESS.test(value)
+}
+
+function isNewHarnessName(value: unknown): value is string {
+  if (typeof value !== 'string' || value === '' || value !== value.trim()) return false
+  return value.length <= LONGEST_NEW_NAME && !NOT_A_PATH_PART.test(value)
 }
 
 function isSafeIntAtLeast(value: unknown, min: number): value is number {
@@ -109,7 +116,7 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   syncRegistry: noArg(['POST', '/api/harnesses/registry/sync']),
   probeHarness: buildProbeHarness,
   saveHarness: (args) =>
-    args.length === 2 && isHarnessId(args[0]) && isRecord(args[1])
+    args.length === 2 && isNewHarnessName(args[0]) && isRecord(args[1])
       ? ['PUT', `/api/harnesses/${encodeURIComponent(args[0])}`, args[1]]
       : null,
   deleteHarness: (args) =>
