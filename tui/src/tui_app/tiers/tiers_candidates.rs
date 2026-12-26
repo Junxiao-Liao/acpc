@@ -61,7 +61,7 @@ impl TiersDraft {
     }
 
     pub(super) fn step_limit(&mut self, harness_id: &str, model_id: Option<&str>, delta: isize) {
-        let options = (0..=8).chain([10, 12, 16]).collect();
+        let options = (0..=8).chain([10, 12, 16, 24, 32, 48, 64]).collect();
         let current = self.limit(harness_id, model_id);
         let next = step_number(options, u64::from(current), delta);
         self.set_limit(
