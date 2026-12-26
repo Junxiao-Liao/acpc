@@ -137,6 +137,7 @@ impl AppEventLoop {
                 self.dirty = true;
             }
             self.refresh_bridge_status();
+            self.dirty |= auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
             self.redraw_if_needed(terminal)?;
             self.handle_next_event(terminal_events).await;
         }
@@ -242,10 +243,10 @@ impl AppEventLoop {
                 self.dirty = true;
             }
             batch = next_history_batch(&mut self.event_subscription) => {
-                self.apply_history_batch(batch).await;
+                self.apply_history_batch(batch);
             }
             decision_event = next_decision_event(&mut self.decision_subscription) => {
-                self.apply_decision_event(decision_event).await;
+                self.apply_decision_event(&decision_event);
             }
             Some(result) = self.bg_rx.recv() => {
                 self.apply_background_results(result);
@@ -264,7 +265,7 @@ impl AppEventLoop {
         }
     }
 
-    async fn apply_history_batch(&mut self, batch: anyhow::Result<Arc<[SessionEvent]>>) {
+    fn apply_history_batch(&mut self, batch: anyhow::Result<Arc<[SessionEvent]>>) {
         match batch {
             Ok(batch) => {
                 for event in batch.iter() {
@@ -277,7 +278,6 @@ impl AppEventLoop {
                 {
                     spawn_reload_setup(None, self.store.clone(), self.bg_tx.clone());
                 }
-                auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
             }
             Err(error) => {
                 if let Some((id, _)) = self.event_subscription.take() {
@@ -289,17 +289,9 @@ impl AppEventLoop {
         self.dirty = true;
     }
 
-    async fn apply_decision_event(&mut self, decision_event: Result<SessionEvent, RecvError>) {
-        let refresh_form = match decision_event {
-            Ok(event) => matches!(event.event, Event::ElicitationRequested { .. }),
-            Err(RecvError::Lagged(_)) => true,
-            Err(RecvError::Closed) => {
-                self.decision_subscription = None;
-                false
-            }
-        };
-        if refresh_form {
-            auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
+    fn apply_decision_event(&mut self, decision_event: &Result<SessionEvent, RecvError>) {
+        if matches!(decision_event, Err(RecvError::Closed)) {
+            self.decision_subscription = None;
         }
         self.dirty = true;
     }

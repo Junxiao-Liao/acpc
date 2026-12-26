@@ -56,16 +56,19 @@ pub(super) async fn next_history_batch(
     }
 }
 
-pub(super) async fn auto_open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    if !state.overlay.pending_forms.is_empty()
-        && state.overlay.overlay.is_none()
-        && !state.overlay.form_minimized
-    {
-        crate::tui_app::session_ops::open_pending_form(active, state).await;
-        if let Some(Overlay::Form(form)) = &mut state.overlay.overlay {
-            form.note_opened_by_itself();
-        }
+pub(super) async fn auto_open_pending_form(
+    active: Option<&ActiveSession>,
+    state: &mut TuiState,
+) -> bool {
+    if state.overlay.pending_forms.is_empty() || state.overlay.form_waits_for_the_user() {
+        return false;
     }
+    crate::tui_app::session_ops::open_pending_form(active, state).await;
+    let Some(Overlay::Form(form)) = &mut state.overlay.overlay else {
+        return false;
+    };
+    form.note_opened_by_itself();
+    true
 }
 
 pub(super) async fn next_decision_event(
