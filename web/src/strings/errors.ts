@@ -37,6 +37,8 @@ export const ERROR_STRINGS = {
     changeModelNow: 'Could not change the model right now.',
     changeEffortNow: 'Could not change the effort right now.',
     changeExecutionModeNow: 'Could not change the approval mode right now.',
+    modeOnlyForSession:
+      'The approval mode is changed for this session only. It could not be saved.',
     verifySavedReply: 'The reply is saved but could not be loaded. Reload before you send again.',
     turnFailedBeforeSaved: 'The reply failed. Your message is still here.',
     sendOutcomeUnknown:

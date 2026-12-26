@@ -251,7 +251,11 @@ export function setWorkModel(id: string, modelId: string, signal?: AbortSignal):
   })
 }
 
-export function setWorkMode(id: string, modeId: string, signal?: AbortSignal): Promise<unknown> {
+export function setWorkMode(
+  id: string,
+  modeId: string,
+  signal?: AbortSignal,
+): Promise<{ persisted?: boolean }> {
   return request(`/api/works/${encodeURIComponent(id)}/mode`, {
     method: 'POST',
     body: { mode_id: modeId },

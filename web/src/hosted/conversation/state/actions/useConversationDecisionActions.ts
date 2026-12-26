@@ -134,9 +134,13 @@ export function useConversationDecisionActions({
       if (signal === undefined || signal.aborted || (kind !== 'work' && kind !== 'secret'))
         return false
       try {
-        if (kind === 'secret') await setSecretMode(id, modeId, signal)
-        else await setWorkMode(id, modeId, signal)
-        setNotice(null)
+        if (kind === 'secret') {
+          await setSecretMode(id, modeId, signal)
+          setNotice(null)
+          return true
+        }
+        const { persisted } = await setWorkMode(id, modeId, signal)
+        setNotice(persisted === false ? STRINGS.errors.hosted.modeOnlyForSession : null)
         return true
       } catch {
         if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeExecutionModeNow)
