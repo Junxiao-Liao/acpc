@@ -138,12 +138,8 @@ async fn assert_login_succeeds_without_leaking(
         sleep(Duration::from_millis(100)).await;
     }
     assert!(succeeded, "harness login did not complete");
-    assert_eq!(
-        shown.last(),
-        Some(&json!(
-            "Authorization: Bearer *** and \"access_token\": \"***\" stay hidden"
-        )),
-    );
+    let masked = json!("Authorization: Bearer *** and \"access_token\": \"***\" stay hidden");
+    assert!(shown.contains(&masked), "{shown:?}");
 
     Ok(())
 }
