@@ -28,6 +28,8 @@ async fn typing_fills_the_message_and_never_answers() -> anyhow::Result<()> {
     wait_screen(&pty, "Esc answer", 5).await?;
     settle(400).await;
     assert_screen(&pty, "$ rm -rf build");
+    assert_screen(&pty, "waiting for you");
+    assert_screen_absent(&pty, "working");
     assert_screen_absent(&pty, "answered");
 
     pty.write(ESC)?;

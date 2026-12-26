@@ -111,6 +111,7 @@ _version = 1
 "app.placeholder_default" = "Type a message · / commands · @ files"
 "app.no_harness" = "no harness"
 "app.op_status" = "%{spin} %{label} (%{secs}s · Esc cancel)"
+"app.waiting_for_you" = "waiting for you"
 "app.working" = "%{spin} working %{elapsed}"
 "app.mode_badge" = "mode:%{label}"
 "app.mode_after_this_turn" = "%{now} → %{next}"
