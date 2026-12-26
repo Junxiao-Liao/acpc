@@ -79,6 +79,7 @@ pub(super) async fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: 
             ctx.state.session.harness = id;
             ctx.state.session.controls.current_model = default_model;
             if ctx.state.pending_op_kind() == Some(&PendingOpKind::ConnectingSession) {
+                ctx.state.overlay.overlay = None;
                 spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
             }
         }
