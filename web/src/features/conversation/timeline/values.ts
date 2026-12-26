@@ -28,7 +28,7 @@ const joined = (pieces: readonly (string | null)[]): string | null => {
   return known.length === 0 ? null : [...new Set(known)].join('\n')
 }
 
-const NESTED_TEXT = [
+export const TEXT_FIELDS = [
   'stdout',
   'stderr',
   'error',
@@ -48,5 +48,5 @@ export function textInside(value: unknown): string | null {
   if (fields === null) return null
   if (typeof fields.text === 'string') return fields.text
   if (typeof fields.output === 'string' && fields.output !== '') return fields.output
-  return joined(NESTED_TEXT.map((key) => textInside(fields[key])))
+  return joined(TEXT_FIELDS.map((key) => textInside(fields[key])))
 }

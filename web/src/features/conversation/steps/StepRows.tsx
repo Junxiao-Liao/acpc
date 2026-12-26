@@ -12,7 +12,7 @@ import { askerName } from '../workers/workerName'
 import { withoutFolder } from './callDetails'
 import { LineCounts } from './LineCounts'
 import { RowButton } from './RowButton'
-import { hasStepDetail, StepDetail } from './StepDetail'
+import { hasStepDetail, headingIsWhole, StepDetail } from './StepDetail'
 import { STEP_ICONS } from './stepIcons'
 import { durationText, secondsBetween, stepText } from './stepText'
 import { shownTool } from './toolNames'
@@ -70,20 +70,22 @@ export const ToolStepRow = memo(function ToolStepRow({
   const [open, setOpen] = useState(false)
   const { call } = row
   const { folder } = useConversationContext()
-  const detailed = hasStepDetail(call)
+  const detailed = hasStepDetail(call, folder)
   return (
     <li className="min-w-0" data-step={call.id}>
       <RowButton
         icon={STEP_ICONS[stepText(call, folder).kind]}
         open={open}
-        onToggle={detailed ? () => setOpen(!open) : undefined}
+        onToggle={() => setOpen(!open)}
+        hasDetail={detailed}
+        wraps={headingIsWhole(call)}
         failed={callFailed(call)}
         working={working}
         result={<StepResult call={call} />}
       >
         <StepLabel call={call} />
       </RowButton>
-      {open && (
+      {open && detailed && (
         <div className={DETAIL}>
           <StepDetail call={call} />
         </div>
@@ -118,13 +120,17 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
 })
 
 export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: RowOf<'decision'> }) {
+  const [open, setOpen] = useState(false)
   const { folder } = useConversationContext()
   const allowed = !['deny', 'cancel'].includes(row.decision)
   return (
     <li className="min-w-0">
       <RowButton
         icon={allowed ? ShieldCheck : ShieldX}
-        open={false}
+        open={open}
+        onToggle={() => setOpen(!open)}
+        hasDetail={false}
+        wraps
         result={row.origin === undefined ? undefined : askerName(row.origin)}
       >
         {joinParts(

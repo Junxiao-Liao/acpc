@@ -1,5 +1,6 @@
 import type { ToolCall } from '../timeline/toolCall'
 import { firstText, record, textInside } from '../timeline/values'
+import { withoutShell } from './shellWrapper'
 
 export type StepKind =
   'read' | 'search' | 'edit' | 'create' | 'delete' | 'move' | 'run' | 'fetch' | 'use'
@@ -38,8 +39,7 @@ const COMMAND_KEYS = [
 ]
 const PATH_KEYS = ['path', 'filePath', 'file_path', 'filepath', 'file', 'notebook_path']
 const QUERY_KEYS = ['pattern', 'query', 'url', 'uri']
-
-const SHELL_WRAPPER = /^(?:\S*\/)?(?:ba|z|da)?sh -l?i?c (?<quote>['"]?)(?<script>[\s\S]*)\k<quote>$/
+const TARGET_KEYS = new Set([...PATH_KEYS, ...QUERY_KEYS])
 
 const words = (value: unknown): string | undefined =>
   Array.isArray(value)
@@ -52,9 +52,6 @@ const named = (input: unknown, keys: readonly string[]): string | undefined => {
 }
 
 const withoutQuotes = (title: string): string => title.trim().replace(/^`([^`]*)`$/, '$1')
-
-const withoutShell = (command: string): string =>
-  SHELL_WRAPPER.exec(command)?.groups?.script ?? command
 
 export function stepKind(call: ToolCall): StepKind {
   const known =
@@ -87,6 +84,16 @@ export function pathsOf(call: ToolCall): string[] {
 export const queryOf = (call: ToolCall): string | undefined => named(call.input, QUERY_KEYS)
 
 export const askedPath = (call: ToolCall): string | undefined => named(call.input, PATH_KEYS)
+
+export function inputBeyond(heading: string, input: unknown, folder: string | undefined): unknown {
+  const fields = record(input)
+  if (fields === null) return input
+  const inHeading = ([name, value]: [string, unknown]) =>
+    TARGET_KEYS.has(name) &&
+    typeof value === 'string' &&
+    heading.includes(shortPath(value.trim(), folder))
+  return Object.fromEntries(Object.entries(fields).filter((field) => !inHeading(field)))
+}
 
 export function shortPath(path: string, folder: string | undefined): string {
   const plain = path.replace(/^file:\/\//, '')

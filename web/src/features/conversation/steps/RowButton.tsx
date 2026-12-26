@@ -1,13 +1,16 @@
 import { ChevronRight, type LucideIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 
 import { classNames } from '../../../interface/classNames'
 import { Icon } from '../../../interface/Icon'
+import { RowText } from './RowText'
 
 export function RowButton({
   icon,
   open,
   onToggle,
+  hasDetail = true,
+  wraps = false,
   failed = false,
   working = false,
   result,
@@ -15,23 +18,27 @@ export function RowButton({
 }: {
   icon: LucideIcon
   open: boolean
-  onToggle?: () => void
+  onToggle: () => void
+  hasDetail?: boolean
+  wraps?: boolean
   failed?: boolean
   working?: boolean
   result?: ReactNode
   children: ReactNode
 }) {
+  const [cut, setCut] = useState(false)
+  const opens = hasDetail || (wraps && cut)
   const content = (
     <>
       <Icon icon={icon} className={failed ? 'text-danger' : 'text-text-tertiary'} />
-      <span className={classNames('min-w-0 truncate', working && 'animate-shimmer')}>
+      <RowText whole={open && wraps} working={working} onCutChange={setCut}>
         {children}
-      </span>
-      {onToggle !== undefined && (
+      </RowText>
+      {opens && (
         <Icon
           icon={ChevronRight}
           className={classNames(
-            'size-3.5 text-text-tertiary transition-[rotate]',
+            'size-3.5 shrink-0 text-text-tertiary transition-[rotate]',
             open && 'rotate-90',
           )}
         />
@@ -44,7 +51,7 @@ export function RowButton({
     </>
   )
   const style = 'flex min-h-8 items-center gap-2.5 text-left text-text-secondary touch:min-h-11'
-  if (onToggle === undefined) return <div className={style}>{content}</div>
+  if (!opens) return <div className={style}>{content}</div>
   return (
     <button
       type="button"

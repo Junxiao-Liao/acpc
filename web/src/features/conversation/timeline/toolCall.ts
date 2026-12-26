@@ -1,5 +1,5 @@
 import { distinctChanges, type FileChange, fileChanges } from '../changes/fileChanges'
-import { readableFields } from './readableFields'
+import { plainFields } from './readableFields'
 import { type Fields, firstNumber, firstText, record, textInside } from './values'
 
 type ToolStatus = 'waiting' | 'running' | 'done' | 'failed' | 'stopped'
@@ -94,7 +94,7 @@ const FREE_FORM_KINDS = new Set([undefined, 'other', 'use'])
 
 const freeFormOutput = (update: Fields, kind: string | undefined): string | null =>
   FREE_FORM_KINDS.has(kind) && exitCodeOf(update) === undefined
-    ? readableFields(update.rawOutput)
+    ? plainFields(update.rawOutput)
     : null
 
 const outputOf = (update: Fields, kind: string | undefined): string | null =>
