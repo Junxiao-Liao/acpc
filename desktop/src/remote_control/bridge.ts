@@ -57,6 +57,7 @@ type OpenLocalBridgeOptions = {
   cwd: string
   origin: string
   token: string
+  first: 'connecting' | 'reconnecting'
   onState: (state: BridgeState) => void
 }
 
@@ -73,6 +74,7 @@ export function openLocalBridge({
   cwd,
   origin,
   token,
+  first,
   onState,
 }: OpenLocalBridgeOptions): { close: () => void } {
   const wsUrl = `${origin.replace(/^http/, 'ws')}/api/remote-works/connect`
@@ -85,7 +87,7 @@ export function openLocalBridge({
   let ws: BridgeWebSocket | null = null
   let reconnectAttempts = 0
   let socketGeneration = 0
-  let state: BridgeState = 'connecting'
+  let state: BridgeState = first
 
   const enter = (next: BridgeState) => {
     if (closed || next === state) return

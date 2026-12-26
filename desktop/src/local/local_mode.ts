@@ -21,6 +21,8 @@ type OpenFolder = (
   sessionId: string,
 ) => Promise<OpenProblem | null>
 
+const CREATED = 201
+
 const refused = (status: number, error: string) => ({ status, data: null, error })
 
 function installWindowRequests(
@@ -66,11 +68,19 @@ function installWindowRequests(
   })
 }
 
-async function folderOf({ sidecar }: LocalEntry, sessionId: unknown): Promise<string | null> {
+type StoredSession = { id: unknown; cwd: unknown; harness?: unknown }
+
+async function storedSession({ sidecar }: LocalEntry, sessionId: unknown) {
   const { data } = await sidecar.request('GET', '/api/sessions')
-  const sessions = Array.isArray(data) ? (data as Array<{ id: unknown; cwd: unknown }>) : []
-  const cwd = sessions.find(({ id }) => id === sessionId)?.cwd
-  return typeof cwd === 'string' ? cwd : null
+  const sessions = Array.isArray(data) ? (data as StoredSession[]) : []
+  return sessions.find(({ id }) => id === sessionId)
+}
+
+async function shareAgain(entry: LocalEntry, sessionId: string): Promise<void> {
+  const harness = (await storedSession(entry, sessionId))?.harness
+  if (entry.window.isDestroyed()) return
+  const { sidecar, paths, bridges } = entry
+  bridges.connectAgain({ sidecar, workspace: paths.workspace, sessionId, harness })
 }
 
 export function installLocalMode({
@@ -103,7 +113,10 @@ export function installLocalMode({
     const built = localRequest(action, args)
     if (built === null) return refused(400, TEXT.invalidRequest)
     try {
-      return await entry.sidecar.request(...built)
+      const reply = await entry.sidecar.request(...built)
+      if (action === 'resume' && reply.status === CREATED)
+        void shareAgain(entry, (args as [string])[0]).catch(() => {})
+      return reply
     } catch (error) {
       return refused(503, error instanceof Error ? error.message : TEXT.localHostUnreachable)
     }
@@ -113,8 +126,8 @@ export function installLocalMode({
     const entry = entryFor(event)
     if (entry === null || typeof sessionId !== 'string') return TEXT.forbidden
     try {
-      const folder = await folderOf(entry, sessionId)
-      if (folder === null) return STRINGS.launcher.folderGone
+      const folder = (await storedSession(entry, sessionId))?.cwd
+      if (typeof folder !== 'string') return STRINGS.launcher.folderGone
       const problem = await openFolder(folder, entry.paths.data, sessionId)
       return problem === null ? null : problemText(problem)
     } catch {

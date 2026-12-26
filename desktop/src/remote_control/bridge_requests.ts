@@ -4,6 +4,7 @@ import { ipcMain } from 'electron'
 import type { LocalEntry } from '../local/open_folders'
 import { STRINGS } from '../strings'
 import type { RemoteAccounts } from './remote_account'
+import { forgetAllShared } from './shared_sessions'
 import { createSignIn } from './sign_in'
 
 const FORBIDDEN = { ok: false, error: STRINGS.localMode.forbidden }
@@ -31,6 +32,7 @@ export function installBridgeRequests(
   ipcMain.handle('local-acpc-bridge-sign-out', async (event) => {
     if (entryFor(event) === null) return false
     account.forget()
+    forgetAllShared()
     return true
   })
   ipcMain.handle(
@@ -50,6 +52,6 @@ export function installBridgeRequests(
   ipcMain.handle(
     'local-acpc-bridge-disconnect',
     async (event, sessionId: unknown) =>
-      typeof sessionId === 'string' && entryFor(event)?.bridges.disconnect(sessionId) === true,
+      typeof sessionId === 'string' && entryFor(event)?.bridges.stop(sessionId) === true,
   )
 }

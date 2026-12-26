@@ -6,12 +6,15 @@ import { app } from 'electron'
 export type ThemeChoice = 'auto' | 'light' | 'dark'
 export type WindowName = 'launcher' | 'local' | 'server'
 
+export type SharedWith = { address: string; email: string }
+
 type Remembered = {
   folders: readonly string[]
   servers: readonly string[]
   dataFolder: string | null
   theme: ThemeChoice
   windows: Partial<Record<WindowName, Rectangle>>
+  shared: Readonly<Record<string, SharedWith>>
 }
 
 const MOST_FOLDERS = 50
@@ -44,6 +47,18 @@ function windowPlaces(value: unknown): Remembered['windows'] {
   )
 }
 
+function sharedSessions(value: unknown): Remembered['shared'] {
+  if (typeof value !== 'object' || value === null) return {}
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([id, account]) => {
+      const { address, email } = (account ?? {}) as Partial<Record<keyof SharedWith, unknown>>
+      return typeof address === 'string' && typeof email === 'string'
+        ? [[id, { address, email }]]
+        : []
+    }),
+  )
+}
+
 function stored(): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(readFileSync(file(), 'utf8'))
@@ -57,13 +72,14 @@ let known: Remembered | null = null
 
 export function remembered(): Remembered {
   if (known === null) {
-    const { folders, servers, dataFolder, theme, windows } = stored()
+    const { folders, servers, dataFolder, theme, windows, shared } = stored()
     known = {
       folders: texts(folders),
       servers: texts(servers),
       dataFolder: typeof dataFolder === 'string' ? dataFolder : null,
       theme: themeChoice(theme),
       windows: windowPlaces(windows),
+      shared: sharedSessions(shared),
     }
   }
   return known

@@ -2,6 +2,7 @@ import type { Sidecar } from '../local/local_sidecar'
 import { STRINGS } from '../strings'
 import { type BridgeState, openLocalBridge } from './bridge'
 import type { RemoteAccounts } from './remote_account'
+import { forgetShared, isSharedWith, rememberShared } from './shared_sessions'
 
 export type BridgeStatus = { state: BridgeState; address: string }
 
@@ -33,11 +34,15 @@ export function createLocalBridges(
     return true
   }
 
-  const keepOpen = (request: ConnectRequest, address: string, token: string) =>
+  const keepOpen = (
+    request: ConnectRequest,
+    { address, email, token }: ReturnType<RemoteAccounts['read']>,
+    first: 'connecting' | 'reconnecting',
+  ) =>
     new Promise<BridgeState>((resolve) => {
       const { sidecar, workspace, sessionId, harness } = request
       const bridge: Bridge = {
-        status: { state: 'connecting', address },
+        status: { state: first, address },
         close: () => {
           opened.close()
           resolve('ended')
@@ -51,8 +56,11 @@ export function createLocalBridges(
         cwd: workspace,
         origin: address,
         token,
+        first,
         onState: (state) => {
           bridge.status = { state, address }
+          if (state === 'on') rememberShared(sessionId, { address, email })
+          if (state === 'ended') forgetShared(sessionId)
           resolve(state)
           if (bridges.get(sessionId) === bridge) onChange(sessionId, bridge.status)
         },
@@ -60,19 +68,31 @@ export function createLocalBridges(
     })
 
   const connect = async (request: ConnectRequest): Promise<BridgeAnswer> => {
-    const { address, token } = account.read()
-    if (address === '' || token === '') return refused(STRINGS.bridge.signInFirst)
+    const known = account.read()
+    if (known.address === '' || known.token === '') return refused(STRINGS.bridge.signInFirst)
     disconnect(request.sessionId)
-    const state = await keepOpen(request, address, token)
+    const state = await keepOpen(request, known, 'connecting')
     if (state === 'on') return { ok: true, error: null }
     if (state === 'refused') account.forgetToken()
     if (bridges.get(request.sessionId)?.status.state === state) disconnect(request.sessionId)
     return refused(STRINGS.bridge.problems[state])
   }
 
+  const connectAgain = (request: ConnectRequest): void => {
+    const { sessionId } = request
+    const known = account.read()
+    if (known.token === '' || bridges.has(sessionId) || !isSharedWith(sessionId, known)) return
+    void keepOpen(request, known, 'reconnecting')
+    onChange(sessionId, bridges.get(sessionId)?.status ?? null)
+  }
+
   return {
     connect,
-    disconnect,
+    connectAgain,
+    stop: (sessionId: string): boolean => {
+      forgetShared(sessionId)
+      return disconnect(sessionId)
+    },
     status: (sessionId: string): BridgeStatus | null => bridges.get(sessionId)?.status ?? null,
     closeAll: () => {
       for (const bridge of bridges.values()) bridge.close()

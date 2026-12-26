@@ -8,6 +8,15 @@ import { CODE, EMAIL, openRemoteControlServer, TOKEN } from './remote_control_fi
 
 test.setTimeout(120_000)
 
+const CONTINUED = {
+  ...ECHO,
+  attach: {
+    expect_session_id: ECHO.session_id,
+    forbid_replay_from: true,
+    steps: [{ type: 'finish' }],
+  },
+}
+
 async function withSharingServer(
   use: (
     server: Awaited<ReturnType<typeof openRemoteControlServer>>,
@@ -70,6 +79,36 @@ test('a slow connection gets a long session without starting again', async () =>
     await expect.poll(finished, { timeout: 30_000 }).toBe(2)
     expect(server.received('register')).toHaveLength(1)
   }, scenario)
+})
+
+test('a shared session is shared again when it continues, until it is stopped', async () => {
+  await withSharingServer(async (server, { app, launcher, local }) => {
+    await startSession(local)
+    const { hash } = new URL(local.url())
+    await share(local, server.address)
+    const closeAndContinue = async (page: Page) => {
+      await page.close()
+      const opened = app.waitForEvent('window')
+      await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
+      const again = await opened
+      await again.waitForLoadState('domcontentloaded')
+      await again.locator(`a[href="${hash}"]`).first().click()
+      await again.getByLabel('Message').fill('go on')
+      await again.getByRole('button', { name: 'Send' }).click()
+      await expect(transcript(again)).toContainText('echo: go on', { timeout: 15_000 })
+      return again
+    }
+    const second = await closeAndContinue(local)
+    const on = second.getByRole('button', { name: 'Remote control on' })
+    await expect(on).toBeVisible()
+    expect(server.received('register')).toHaveLength(2)
+    await on.click()
+    await second.getByRole('button', { name: 'Stop remote control' }).click()
+
+    const third = await closeAndContinue(second)
+    await expect(third.getByRole('button', { name: 'Remote control', exact: true })).toBeVisible()
+    expect(server.received('register')).toHaveLength(2)
+  }, CONTINUED)
 })
 
 test('a local session is shared, steered from the server and stopped again', async () => {

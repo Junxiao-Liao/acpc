@@ -104,6 +104,8 @@ In Web and Desktop, deep research starts from the `+` menu or with `/deep-resear
 
 `Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The first time you sign in to the server with an email code or an access token; after that one click is enough. A sign-in lasts 30 days and ends earlier when you sign out or the server restarts. `Settings` lists the server and signs out. The desktop app remembers the address, and the sign-in only where the operating system can encrypt it. The hosted sessions page lists each session with its computer, folder, harness and state.
 
+A session shared from the desktop app is shared again whenever you continue it there, until you stop the sharing, sign out or the server closes it.
+
 While an answer runs in the TUI, the input line says what `Enter` does. With harnesses that take a message into the running turn the message is added to it, with the others the answer is stopped and the message is sent next. Messages that still wait stand below the answer. What you write while a session starts is sent as one message when it is ready.
 
 The workers pane appears with the first worker and stays when the tiers or the harness change. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, no key answers a waiting approval.
