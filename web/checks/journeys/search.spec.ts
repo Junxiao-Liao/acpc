@@ -82,25 +82,39 @@ test('the model menu opens on the model in use, and Enter keeps it', async ({ pa
   await expect(modelButton(page)).toHaveText(/Haiku/)
 })
 
-for (const { name, open } of [
-  { name: 'below its button', open: (page: Page) => openDesktopPage(page) },
-  {
-    name: 'above its button',
-    open: (page: Page) => openDesktopPage(page, {}, `#/session/${SESSION_IDS.workers}`),
-  },
-])
-  test(`the model menu ${name} stays in its place while the reader searches`, async ({ page }) => {
-    await open(page)
-    await modelButton(page).press('Enter')
-    await expect(models(page).getByRole('option').first()).toBeVisible()
-    await models(page).evaluate((menu) =>
-      Promise.all(menu.getAnimations().map(({ finished }) => finished)),
-    )
-    const place = await models(page).boundingBox()
-    await page.keyboard.type('sonnet')
-    await expect(models(page).getByRole('option').first()).toHaveText(/Sonnet/)
-    expect(await models(page).boundingBox()).toEqual(place)
-    await page.keyboard.type(' nothing')
-    await expect(models(page).getByText('No matching models')).toBeVisible()
-    expect(await models(page).boundingBox()).toEqual(place)
-  })
+const settledPlace = async (page: Page) => {
+  await models(page).evaluate((menu) =>
+    Promise.all(menu.getAnimations().map(({ finished }) => finished)),
+  )
+  const place = await models(page).boundingBox()
+  if (place === null) throw new Error('The model menu is not open')
+  return place
+}
+
+test('the model menu above its button stays in its place while the reader searches', async ({
+  page,
+}) => {
+  await openDesktopPage(page, {}, `#/session/${SESSION_IDS.workers}`)
+  await modelButton(page).press('Enter')
+  await expect(models(page).getByRole('option').first()).toBeVisible()
+  const place = await settledPlace(page)
+  await page.keyboard.type('sonnet')
+  await expect(models(page).getByRole('option').first()).toHaveText(/Sonnet/)
+  expect(await models(page).boundingBox()).toEqual(place)
+  await page.keyboard.type(' nothing')
+  await expect(models(page).getByText('No matching models')).toBeVisible()
+  expect(await models(page).boundingBox()).toEqual(place)
+})
+
+test('the model menu below its button keeps its top and shrinks to what is found', async ({
+  page,
+}) => {
+  await openDesktopPage(page)
+  await modelButton(page).press('Enter')
+  await expect(models(page).getByRole('option').first()).toBeVisible()
+  const { x, y, width, height } = await settledPlace(page)
+  await page.keyboard.type('sonnet')
+  await expect(models(page).getByRole('option').first()).toHaveText(/Sonnet/)
+  await expect.poll(async () => (await settledPlace(page)).height).toBeLessThan(height)
+  expect(await settledPlace(page)).toMatchObject({ x, y, width })
+})

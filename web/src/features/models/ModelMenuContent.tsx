@@ -1,6 +1,6 @@
 import { Combobox } from '@base-ui/react/combobox'
 import { Check, Search } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
+import { type CSSProperties, useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { Spinner } from '../../interface/feedback/Spinner'
@@ -214,7 +214,10 @@ export function ModelMenuContent({
         </p>
       )}
       <div ref={results} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div style={{ minHeight: height }} className="p-1.5">
+        <div
+          style={{ '--height-before-search': `${height ?? 0}px` } as CSSProperties}
+          className="p-1.5 group-data-[side=top]/popover:min-h-(--height-before-search)"
+        >
           {!searching && (
             <Combobox.Empty>
               <p className="px-2.5 py-4 text-text-tertiary">
