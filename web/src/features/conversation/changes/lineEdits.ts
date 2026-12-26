@@ -1,3 +1,5 @@
+import { sharedLines } from './sharedLines'
+
 export type Edit = { kind: 'same' | 'added' | 'removed'; text: string }
 
 type Furthest = { limit: number; steps: Int32Array[] }
@@ -43,8 +45,27 @@ function furthestSteps(before: readonly string[], after: readonly string[]): Fur
 
 function shortestEdits(before: readonly string[], after: readonly string[]): Edit[] {
   const furthest = furthestSteps(before, after)
-  if (furthest === null) return [...editsOf('removed', before), ...editsOf('added', after)]
-  const { limit, steps: history } = furthest
+  return furthest === null ? editsInPieces(before, after) : editsAlong(before, after, furthest)
+}
+
+function editsInPieces(before: readonly string[], after: readonly string[]): Edit[] {
+  const shared = sharedLines(before, after)
+  if (shared.length === 0) return [...editsOf('removed', before), ...editsOf('added', after)]
+  const starts = [{ x: -1, y: -1 }, ...shared]
+  return starts.flatMap(({ x, y }, index) => {
+    const next = shared[index]
+    return [
+      ...lineEdits(before.slice(x + 1, next?.x), after.slice(y + 1, next?.y)),
+      ...(next === undefined ? [] : editsOf('same', [before[next.x]])),
+    ]
+  })
+}
+
+function editsAlong(
+  before: readonly string[],
+  after: readonly string[],
+  { limit, steps: history }: Furthest,
+): Edit[] {
   const edits: Edit[][] = []
   let x = before.length
   let y = after.length
