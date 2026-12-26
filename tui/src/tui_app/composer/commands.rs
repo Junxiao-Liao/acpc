@@ -271,6 +271,11 @@ fn command_choices(input: &str) -> Vec<SlashMatch> {
 
 pub(crate) fn is_unknown_command(line: &str, controls: &SessionControls) -> bool {
     let token = line.split_whitespace().next().unwrap_or_default();
+    harness_lacks_command(line, controls) && resolve_slash_command(token).is_none()
+}
+
+pub(crate) fn harness_lacks_command(line: &str, controls: &SessionControls) -> bool {
+    let token = line.split_whitespace().next().unwrap_or_default();
     let Some(name) = token.strip_prefix('/') else {
         return false;
     };
@@ -285,7 +290,7 @@ pub(crate) fn is_unknown_command(line: &str, controls: &SessionControls) -> bool
             .trim_start_matches('/')
             .eq_ignore_ascii_case(name)
     });
-    looks_like_a_command && !offered && resolve_slash_command(token).is_none()
+    looks_like_a_command && !offered
 }
 
 pub(crate) fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {

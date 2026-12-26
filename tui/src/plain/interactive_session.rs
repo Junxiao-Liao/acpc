@@ -40,6 +40,7 @@ use crate::terminal_bridge_commands::{
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
+use crate::tui_app::commands::harness_lacks_command;
 
 pub(super) struct InteractiveSession<'a> {
     session: &'a mut Session,
@@ -397,7 +398,7 @@ impl<'a> InteractiveSession<'a> {
             handle_login_command(self.store, self.context).await;
         } else if let Some(command) = parse_research_command(&line) {
             queue_research(self.store, self.logical_session_id, &self.queue, command).await;
-        } else if line.starts_with('/') {
+        } else if harness_lacks_command(&line, self.session.controls()) {
             write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         } else {
             submit_interactive(&self.queue, line).await;

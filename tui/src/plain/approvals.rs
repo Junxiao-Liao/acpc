@@ -35,6 +35,7 @@ use crate::terminal_bridge_commands::recv_bridge;
 use crate::terminal_form::{parse_answer, render_form};
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
+use crate::tui_app::commands::harness_lacks_command;
 
 const ALLOW_WEB_COMMAND: &str = "/allow-web-for-this-research";
 const SWITCH_COMMAND: &str = "/switch ";
@@ -236,7 +237,7 @@ async fn handle_input_line(
         }
         return Ok(());
     }
-    if line.starts_with('/') {
+    if harness_lacks_command(line, &input.controls.borrow()) {
         write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         return Ok(());
     }

@@ -377,6 +377,34 @@ async fn commands_typed_during_a_plain_turn_are_not_lost() -> anyhow::Result<()>
 }
 
 #[tokio::test]
+async fn plain_mode_sends_the_commands_of_the_harness_and_paths() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = recorded_scenario(&world, "main");
+    scenario.record_prompts = true;
+    scenario.controls.available_commands =
+        vec![json!({"name": "compact", "description": "Compact the context"})];
+    world.seed_fake_harness("main", &scenario);
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    for (count, line) in ["/compact now", "/etc/hosts has a wrong line"]
+        .into_iter()
+        .enumerate()
+    {
+        session.send_line(line).await?;
+        session.wait_stdout("fixture answer", count + 1, 10).await?;
+    }
+    session.send_line("/modle other").await?;
+    session.wait_stderr("Commands: ", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        prompts_sent(&world, "main"),
+        ["/compact now", "/etc/hosts has a wrong line"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
 async fn plain_model_takes_an_id_that_the_harness_does_not_list() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("main", &recorded_scenario(&world, "main"));
