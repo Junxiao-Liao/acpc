@@ -17,7 +17,6 @@ pub(crate) async fn compile_recovery_context(
     let trace_digest = digest_child_trace(&events, &record.handle).ok()?;
     let (workspace_status, workspace_diff) =
         crate::handoff::workspace_git::snapshot(local_cwd).await;
-    let original_task = bounded(&record.task_text, TEXT_BUDGET_CHARS);
     let attempt = record.attempt.to_string();
     let failure_class = record.failure_class.as_deref().unwrap_or("");
     let failure_summary = bounded(
@@ -30,7 +29,7 @@ pub(crate) async fn compile_recovery_context(
         "delegation/resume_context.md",
         prompts::RESUME_CONTEXT,
         &[
-            ("original_task", original_task.as_str()),
+            ("original_task", record.task_text.as_str()),
             ("handle", record.handle.as_str()),
             ("failure_class", failure_class),
             ("attempt", attempt.as_str()),

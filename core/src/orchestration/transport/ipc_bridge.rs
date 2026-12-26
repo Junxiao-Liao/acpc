@@ -21,7 +21,7 @@ pub(crate) const SOCKET_ENV: &str = "ACPC_SUBAGENT_SOCK";
 pub(crate) const TOKEN_ENV: &str = "ACPC_SUBAGENT_TOKEN";
 const DESCRIBE_SERVER: &str = "describe_server";
 const DESCRIBE_TOOLS: &str = "describe_tools";
-const MAX_REQUEST_BYTES: usize = 256 * 1024;
+const MAX_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct IpcEndpoint {

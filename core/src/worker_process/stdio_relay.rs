@@ -10,7 +10,7 @@ use crate::orchestration::{
     WorkerInvocation, describe_subagent_server, describe_subagent_tools, invoke_subagent_once,
 };
 
-const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
+const MAX_MCP_REQUEST_BYTES: usize = 32 * 1024 * 1024;
 
 struct ParentSession;
 

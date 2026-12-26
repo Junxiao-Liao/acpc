@@ -1,8 +1,9 @@
 use super::{
-    BTreeMap, BTreeSet, COMPACT_SNAPSHOT_CHARS, COMPACT_TEXT_CHARS, Event, MAX_ASSISTANT_MESSAGES,
+    BTreeMap, BTreeSet, COMPACT_SNAPSHOT_CHARS, COMPACT_TEXT_BYTES, Event, MAX_ASSISTANT_MESSAGES,
     MAX_LOCATIONS, MAX_NOTICES, MAX_PROMPTS, MAX_TOOL_CALLS, TEXT_BUDGET_CHARS, TRACE_BUDGET_CHARS,
     Value, bounded, inline_bounded, prompts, recovery_line,
 };
+use crate::orchestration::answer_text::end_of_text;
 
 pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<String> {
     let trace = collect_child_trace(events, handle);
@@ -45,11 +46,11 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
         }
     }
     if let Some(text) = trace.latest_assistant() {
-        let text = inline_bounded(text, COMPACT_TEXT_CHARS);
+        let text = end_of_text(text.trim(), COMPACT_TEXT_BYTES);
         lines.push(recovery_line(
             "delegation/recovery_compact_assistant.md",
             prompts::RECOVERY_COMPACT_ASSISTANT,
-            &[("text", text.as_str())],
+            &[("text", text.as_ref())],
         )?);
     }
     if !trace.locations.is_empty() {
@@ -176,7 +177,7 @@ fn assistant_digest_items(trace: &TraceDigest) -> String {
         .take(MAX_ASSISTANT_MESSAGES)
         .rev()
         .filter_map(|id| trace.assistant_messages.get(id))
-        .map(|text| format!("- {}", bounded(text, TEXT_BUDGET_CHARS).trim_end()))
+        .map(|text| format!("- {}", end_of_text(text.trim_end(), TEXT_BUDGET_CHARS)))
         .collect::<Vec<_>>()
         .join("\n")
 }

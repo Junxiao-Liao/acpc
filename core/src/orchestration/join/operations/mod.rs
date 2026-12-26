@@ -15,7 +15,7 @@ use crate::orchestration::answer::redact_text;
 use crate::orchestration::assignment::AssignmentSpec;
 use crate::orchestration::control::{
     ActiveContext, AssignmentEntry, AssignmentLaunch, AssignmentReview, ControlShared,
-    ControlState, MAX_CHILDREN, MAX_MAILBOX_RESULTS, ReviewExpectation, WorkerInvocation,
+    ControlState, MAX_CHILDREN, ReviewExpectation, WorkerInvocation,
 };
 use crate::orchestration::review_escalation::{escalate_review, restore_review};
 use crate::orchestration::worker_names::normalize_worker;

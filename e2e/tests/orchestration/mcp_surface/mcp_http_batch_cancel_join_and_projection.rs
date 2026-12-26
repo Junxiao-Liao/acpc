@@ -164,12 +164,12 @@ fn surface_validation_steps() -> Vec<Step> {
         ),
         validation_request(
             "delegate",
-            &json!({"task":"x".repeat(16 * 1024 + 1)}),
+            &json!({"task":"x".repeat(256 * 1024 + 1)}),
             "validation_delegate_oversized_task",
         ),
         validation_request(
             "delegate",
-            &json!({"tasks":(0..9).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
+            &json!({"tasks":(0..65).map(|index| json!({"task":format!("task {index}")})).collect::<Vec<_>>()}),
             "validation_delegate_too_many",
         ),
         validation_request(
@@ -436,12 +436,12 @@ fn assert_validation_records(lead_rows: &[Value]) {
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_oversized_task",
-        "16384-byte limit",
+        "262144-byte limit",
     );
     assert_rpc_validation(
         lead_rows,
         "validation_delegate_too_many",
-        "at most 8 assignments",
+        "at most 64 assignments",
     );
     assert_rpc_validation(lead_rows, "validation_review_shape", "review response");
     assert_rpc_validation(

@@ -59,7 +59,7 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
     let names: Vec<String> = candidates.iter().map(TierCandidate::name).collect();
     [
         ("label", json!({"type":"string","minLength":1,"maxLength":32,"description":label})),
-        ("task", json!({"type":"string","minLength":1,"maxLength":16384,"description":task})),
+        ("task", json!({"type":"string","minLength":1,"maxLength":acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES,"description":task})),
         ("candidate", json!({"type":"string","enum":names,"description":candidate})),
         ("resume_handle", json!({"type":"string","minLength":1,"maxLength":128,"description":resume_handle})),
         ("timeout_secs", json!({"type":"integer","minimum":0,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
@@ -97,7 +97,7 @@ fn delegate_tool_definition(delegate: &ToolCopy, candidates: &[TierCandidate]) -
         json!({
             "type":"array",
             "minItems":1,
-            "maxItems":8,
+            "maxItems":acpc_protocol::orchestration::DELEGATION_BATCH_LIMIT,
             "items":{
                 "type":"object",
                 "properties":assignment,

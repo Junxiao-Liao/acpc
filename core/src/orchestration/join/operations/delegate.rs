@@ -1,8 +1,7 @@
 use super::{
     ActiveContext, Arc, AssignmentEntry, AssignmentLaunch, AssignmentLifecycle, AssignmentSpec,
     ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, MAX_CHILDREN,
-    MAX_MAILBOX_RESULTS, STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms,
-    output, sanitize_task,
+    STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms, output, sanitize_task,
 };
 use crate::orchestration::assignment::{
     AssignmentStart, offered_candidates, resolve_downstream_assignment, spawn_assignment,
@@ -308,22 +307,6 @@ async fn claim_assignments(
             "worker limit of this research reached ({}/{in_total}); continue with the results you have",
             state.next_spawn_seq
         ));
-    }
-    let unconsumed = state
-        .assignments
-        .values()
-        .filter(|entry| {
-            entry.parent_scope == active.scope
-                && entry.generation == active.generation
-                && entry.outcome.is_some()
-                && !entry.outcome_consumed
-        })
-        .count();
-    if unconsumed >= MAX_MAILBOX_RESULTS {
-        return Err(
-            "subagent result mailbox is full; wait for completed assignments to be delivered"
-                .to_owned(),
-        );
     }
     let timestamp = now_ms().map_err(|_| "system clock unavailable".to_owned())?;
     let mut planned = Vec::with_capacity(prepared.len());

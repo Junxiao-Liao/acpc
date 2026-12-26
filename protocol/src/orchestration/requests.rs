@@ -5,9 +5,9 @@ use super::assignments::is_false;
 use super::research::{ResearchOperation, parse_research_operation};
 use crate::elicitation::{ANSWER_LIMIT_BYTES, answer_bytes};
 
-pub const DELEGATION_TASK_LIMIT_BYTES: usize = 16 * 1024;
-pub const DELEGATION_BATCH_LIMIT: usize = 8;
-pub const DELEGATION_ACTION_LIMIT: usize = 8;
+pub const DELEGATION_TASK_LIMIT_BYTES: usize = 256 * 1024;
+pub const DELEGATION_BATCH_LIMIT: usize = 64;
+pub const DELEGATION_ACTION_LIMIT: usize = 64;
 pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
 const CANDIDATE_NAME_LIMIT_BYTES: usize = 512;
 const ASSIGNMENT_KEYS: [&str; 6] = [

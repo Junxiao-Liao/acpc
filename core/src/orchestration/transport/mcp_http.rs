@@ -17,7 +17,7 @@ use crate::orchestration::mcp_http_policy::{
 use crate::orchestration::mcp_messages::{MCP_PROTOCOL_VERSIONS, handle_mcp_message};
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_BODY_BYTES: usize = 256 * 1024;
+const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 struct ParsedRequest {
     method: Method,

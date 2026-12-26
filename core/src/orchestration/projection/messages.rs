@@ -1,6 +1,6 @@
 use super::answer_text::OMISSION_MARKER;
 
-pub const REPORT_LIMIT_BYTES: usize = 8 * 1024;
+pub const REPORT_LIMIT_BYTES: usize = 32 * 1024;
 const TRUNCATION_MARKER: &str = "\n[report truncated]";
 
 pub fn complete_lines(report: &str) -> &str {
