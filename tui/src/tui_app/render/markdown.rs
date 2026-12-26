@@ -19,6 +19,8 @@ pub(crate) struct RenderedMarkdown {
     pub code_blocks: Vec<String>,
 }
 
+const CODE_CORNER_WIDTH: usize = 3;
+
 struct MarkdownOutput {
     lines: Vec<RenderedLine>,
     code_blocks: Vec<String>,
@@ -160,26 +162,28 @@ fn render_rule(lines: &mut Vec<RenderedLine>, width: usize) {
 
 fn render_code_block(output: &mut MarkdownOutput, width: usize, language: &str, text: &str) {
     let block_index = output.code_blocks.len();
+    let first_line = output.lines.len();
     output.code_blocks.push(text.to_owned());
-    push_code_header(&mut output.lines, width, language, block_index);
+    push_code_header(&mut output.lines, language, block_index);
     for raw in text.lines() {
         push_code_line(&mut output.lines, width, raw);
     }
-    push_code_footer(&mut output.lines, width);
+    let widest = output
+        .lines
+        .iter()
+        .skip(first_line)
+        .map(|line| line.line.width())
+        .max()
+        .unwrap_or_default();
+    push_code_footer(&mut output.lines, widest);
 }
 
-fn push_code_header(
-    lines: &mut Vec<RenderedLine>,
-    width: usize,
-    language: &str,
-    block_index: usize,
-) {
+fn push_code_header(lines: &mut Vec<RenderedLine>, language: &str, block_index: usize) {
     let label = if language.is_empty() {
         t!(app::CODE_FALLBACK).into_owned()
     } else {
         language.to_owned()
     };
-    let _ = width;
     lines.push(
         RenderedLine::plain(
             Line::from(vec![
@@ -222,7 +226,7 @@ fn push_code_line(lines: &mut Vec<RenderedLine>, width: usize, raw: &str) {
 }
 
 fn push_code_footer(lines: &mut Vec<RenderedLine>, width: usize) {
-    let rule_width = width.saturating_sub(4).clamp(8, 72);
+    let rule_width = width.saturating_sub(CODE_CORNER_WIDTH);
     lines.push(
         RenderedLine::plain(
             Line::from(Span::styled(

@@ -48,7 +48,6 @@ pub(crate) fn render_table(table: &MarkdownTable, max_width: usize) -> Vec<Rende
             out.push(render_header_rule(&widths, overhead, max_width));
         }
     }
-    out.push(RenderedLine::empty());
     out
 }
 
@@ -95,24 +94,44 @@ fn faint_style() -> Style {
 
 fn column_widths(rows: &[Vec<Vec<InlineAtom>>], cols: usize, available: usize) -> Vec<usize> {
     let mut natural = vec![1; cols];
-    let mut minimum = vec![1; cols];
+    let mut longest_word = vec![1; cols];
+    let mut widest_character = vec![1; cols];
     for row in rows {
-        for ((natural, minimum), atoms) in natural.iter_mut().zip(&mut minimum).zip(row) {
-            let width = atoms.iter().map(|atom| atom.width).sum::<usize>();
-            *natural = (*natural).max(width.min(available));
-            *minimum = (*minimum).max(atoms.iter().map(|atom| atom.width).max().unwrap_or(0));
+        for (column, atoms) in row.iter().enumerate() {
+            let words = atoms.split(|atom| atom.text == " ").map(atoms_width);
+            let characters = atoms.iter().map(|atom| atom.width);
+            raise(&mut natural, column, atoms_width(atoms).min(available));
+            raise(&mut longest_word, column, words.max().unwrap_or(0));
+            raise(&mut widest_character, column, characters.max().unwrap_or(0));
         }
     }
-    let mut widths: Vec<_> = natural
-        .into_iter()
-        .zip(&minimum)
-        .map(|(width, &floor)| width.max(floor))
-        .collect();
+    raise_all(&mut natural, &widest_character);
+    let without_broken_words = shrink_to_fit(natural, &longest_word, available);
+    shrink_to_fit(without_broken_words, &widest_character, available)
+}
+
+fn atoms_width(atoms: &[InlineAtom]) -> usize {
+    atoms.iter().map(|atom| atom.width).sum()
+}
+
+fn raise(widths: &mut [usize], column: usize, width: usize) {
+    if let Some(known) = widths.get_mut(column) {
+        *known = width.max(*known);
+    }
+}
+
+fn raise_all(widths: &mut [usize], floors: &[usize]) {
+    for (width, floor) in widths.iter_mut().zip(floors) {
+        *width = (*width).max(*floor);
+    }
+}
+
+fn shrink_to_fit(mut widths: Vec<usize>, floors: &[usize], available: usize) -> Vec<usize> {
     let mut used = widths.iter().sum::<usize>();
     while used > available {
         let Some((widest, _)) = widths
             .iter_mut()
-            .zip(&minimum)
+            .zip(floors)
             .filter(|(width, floor)| **width > **floor)
             .max_by_key(|(width, floor)| (**width, **width - **floor))
         else {
@@ -151,7 +170,7 @@ fn render_cells(
         let atoms = cell
             .get(sub_row)
             .map_or_default(|(atoms, _)| atoms.as_slice());
-        let used = atoms.iter().map(|atom| atom.width).sum::<usize>();
+        let used = atoms_width(atoms);
         let padding = width.saturating_sub(used);
         let alignment = effective_alignment(alignments, numeric, col, row_index);
         let (before, after) = padding_parts(alignment, padding);
