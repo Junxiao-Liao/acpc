@@ -2,6 +2,7 @@ pub mod bridge_endings;
 pub mod bridge_long_history;
 pub mod cloud_projects;
 pub mod hosted_bridge_push_and_projects;
+pub mod kept_state;
 pub mod large_messages;
 pub mod local_login_models_and_skills;
 pub mod repeated_registrations;

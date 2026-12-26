@@ -1,15 +1,17 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use acpc_core::SparseState;
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, SessionEvent};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use super::store::short_name;
 use super::stored_event::{BridgedEvent, StoredEvent};
 use crate::hosted_stream::StreamedEvent;
 
 const SESSION_BYTES: usize = 64 * 1024 * 1024;
 const STATE_BYTES: usize = 16 * 1024 * 1024;
+const STATE_EVENTS: usize = 4096;
 const PAGE_EVENTS: usize = 1000;
 const PAGE_BYTES: usize = 8 * 1024 * 1024;
 const REPLAYED_EVENTS: usize = 128;
@@ -36,7 +38,7 @@ pub(super) struct OpenDecision {
 
 #[derive(Clone)]
 pub(super) enum OpenRequest {
-    Permission { origin: Value },
+    Permission { origin: Option<String> },
     Form,
 }
 
@@ -48,7 +50,7 @@ pub(crate) struct BridgeSnapshot {
     pub floor: i64,
     pub oldest: i64,
     pub before: Option<i64>,
-    pub state: Vec<acpc_protocol::events::SessionEvent>,
+    pub state: Vec<SessionEvent>,
     pub events: Vec<StoredEvent>,
 }
 
@@ -188,15 +190,27 @@ impl BridgeHistory {
         let Some(known) = event.known() else {
             return;
         };
+        self.remember(known);
+    }
+
+    fn remember(&mut self, known: SessionEvent) {
+        let seq = known.seq;
         self.state.apply(known);
-        self.state_bytes.insert(event.seq(), event.bytes());
+        if let Some(kept) = self.state.get(seq) {
+            self.state_bytes.insert(seq, bytes_of(kept));
+        }
         let state = &self.state;
-        self.state_bytes.retain(|seq, _| state.contains(*seq));
-        while self.state_bytes.values().sum::<usize>() > STATE_BYTES
-            && self.state_bytes.pop_first().is_some()
-        {
+        if self.state_bytes.len() > state.count() {
+            self.state_bytes.retain(|seq, _| state.get(*seq).is_some());
+        }
+        while self.state_is_too_large() && self.state_bytes.pop_first().is_some() {
             self.state.keep_latest(self.state_bytes.len());
         }
+    }
+
+    fn state_is_too_large(&self) -> bool {
+        self.state_bytes.len() > STATE_EVENTS
+            || self.state_bytes.values().sum::<usize>() > STATE_BYTES
     }
 
     fn drop_oldest(&mut self) {
@@ -214,7 +228,7 @@ impl BridgeHistory {
             Event::PermissionRequested { card } => self.open_decision(OpenDecision {
                 id: card.decision_id,
                 request: OpenRequest::Permission {
-                    origin: json!(card.origin),
+                    origin: card.origin.as_deref().map(|name| short_name(name, "")),
                 },
             }),
             Event::ElicitationRequested { card } => self.open_decision(OpenDecision {
@@ -251,6 +265,10 @@ fn within_bytes<'a>(
             fits.then(|| event.clone())
         })
         .collect()
+}
+
+fn bytes_of(event: &SessionEvent) -> usize {
+    StoredEvent::encode(event).map_or(0, |encoded| encoded.bytes())
 }
 
 fn place(index: usize) -> i64 {
