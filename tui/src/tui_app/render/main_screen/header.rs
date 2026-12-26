@@ -10,10 +10,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use crate::strings::app;
-use crate::tui_app::render::{
-    configured_lead_effort, configured_lead_model, harness_default_model, keep_end, short_model_id,
-    truncate_width,
-};
+use crate::tui_app::render::{keep_end, short_model_id, truncate_width};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{text_muted_style, text_strong_style};
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, compose_lr_line};
@@ -119,14 +116,10 @@ fn tier_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
 }
 
 fn lead_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
-    let settings = state
-        .session
-        .cached_setup
-        .as_ref()
-        .map(|setup| &setup.settings);
+    let setup = state.session.cached_setup.as_ref();
     let harness = Some(state.session.harness.as_str())
         .filter(|harness| !harness.is_empty())
-        .or_else(|| settings.and_then(|settings| settings.lead_harness.as_deref()))
+        .or_else(|| setup.and_then(|setup| setup.settings.lead_harness.as_deref()))
         .filter(|harness| !harness.is_empty());
     let Some(harness) = harness else {
         return vec![TierPart::new(
@@ -139,13 +132,12 @@ fn lead_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
         .current_model
         .as_deref()
         .filter(|model| !model.is_empty())
-        .or_else(|| configured_lead_model(state, harness))
-        .or_else(|| harness_default_model(state, harness));
+        .or_else(|| setup?.lead_model(harness));
     let effort = controls
         .thought_level_option()
         .and_then(|option| option.current_value_str())
         .filter(|effort| !effort.is_empty())
-        .or_else(|| configured_lead_effort(state, harness))
+        .or_else(|| setup?.lead_effort(harness))
         .filter(|_| matches!(detail, TierDetail::ModelAndEffort));
     let mut parts = vec![TierPart::new(harness, Some(HitTarget::StatusHarnesses))];
     if let Some(model) = model_and_effort(model, effort) {
