@@ -186,6 +186,8 @@ export const CHAT_STRINGS = {
     loadFailed: 'Could not load this question.',
     unavailable: 'This question is no longer open.',
     checkFields: 'Check your answers and try again.',
+    answerTooLong: (kilobytes: number, most: number) =>
+      `The answer is too long: ${kilobytes} KB of ${most} KB`,
     submitFailed: 'Could not send the answer.',
   },
   turnControls: {

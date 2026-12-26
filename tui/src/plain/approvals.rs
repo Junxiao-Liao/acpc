@@ -1,4 +1,4 @@
-use acpc_core::approvals::{BrokerCard, DecisionBroker};
+use acpc_core::approvals::{BrokerCard, DecisionBroker, answer_too_long};
 use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session, TierCandidate};
@@ -153,6 +153,7 @@ async fn handle_input_line(
             write_stderr_line(t!(cli::PLAIN_ANSWER_JSON_HINT));
             return Ok(());
         };
+        let too_long = answer_too_long(&content);
         match broker
             .resolve_form(
                 view.card.decision_id,
@@ -167,7 +168,9 @@ async fn handle_input_line(
             | acpc_protocol::approvals::DecisionAcknowledgment::AlreadyResolved
             | acpc_protocol::approvals::DecisionAcknowledgment::Unknown => {}
             acpc_protocol::approvals::DecisionAcknowledgment::Invalid => {
-                write_stderr_line(t!(forms::INVALID_ANSWER));
+                write_stderr_line(
+                    too_long.unwrap_or_else(|| t!(forms::INVALID_ANSWER).into_owned()),
+                );
             }
         }
         return Ok(());

@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use uuid::Uuid;
+
+pub const ANSWER_LIMIT_BYTES: usize = 256 * 1024;
+
+pub fn answer_bytes(content: &Map<String, Value>) -> usize {
+    serde_json::to_vec(content).map_or(usize::MAX, |bytes| bytes.len())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ElicitationCard {
@@ -18,7 +24,7 @@ pub struct FormNote {
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FormDecision {
     Accept {
-        content: serde_json::Map<String, Value>,
+        content: Map<String, Value>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         notes: Option<Vec<FormNote>>,
     },

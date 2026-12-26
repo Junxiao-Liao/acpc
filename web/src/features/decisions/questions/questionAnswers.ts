@@ -1,3 +1,4 @@
+import { STRINGS } from '../../../strings'
 import type { FormField, Question } from './questionFields'
 
 type Value = string | string[] | number | boolean
@@ -7,6 +8,8 @@ export type FormDecision = { action: 'decline' | 'cancel' } | { action: 'accept'
 export type Answers = Readonly<Record<string, readonly string[]>>
 
 export const OWN_ANSWER = 'own-answer'
+
+const MOST_ANSWER_KILOBYTES = 256
 
 const NOTHING: Content = {}
 
@@ -53,6 +56,15 @@ export function answerTo({ field, ownAnswer }: Question, answers: Answers): Cont
   if (own === '') return undefined
   const chosen = given.filter((value) => value !== OWN_ANSWER)
   return { ...givenContent(field, chosen, false), [ownAnswer.name]: own }
+}
+
+export function answerTooLong(decision: FormDecision): string | undefined {
+  if (decision.action !== 'accept') return undefined
+  const bytes = new TextEncoder().encode(JSON.stringify(decision.content)).length
+  const kilobytes = Math.ceil(bytes / 1024)
+  return kilobytes > MOST_ANSWER_KILOBYTES
+    ? STRINGS.chat.forms.answerTooLong(kilobytes, MOST_ANSWER_KILOBYTES)
+    : undefined
 }
 
 export const unansweredQuestion = (questions: readonly Question[], answers: Answers): number =>
