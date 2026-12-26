@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
+import { openReopenedStream } from '../reopenedStream'
 import type { Chat, Identity, Project } from '../types'
 import { catalogCursor, catalogPage, HostedError, session } from './api'
 
@@ -110,10 +111,7 @@ function useCatalogSync(options: CatalogSyncOptions) {
 
     trigger.current = invalidate
     void invalidate()
-    const stream = new EventSource('/api/cloud/catalog/changes')
-    const changed = () => void invalidate()
-    stream.addEventListener('catalog_changed', changed)
-    stream.onerror = () => {
+    const checkSignIn = () => {
       const now = Date.now()
       if (signal.aborted || probing || now - lastProbe < 1000) return
       lastProbe = now
@@ -127,11 +125,17 @@ function useCatalogSync(options: CatalogSyncOptions) {
           probing = false
         })
     }
+    const closeStream = openReopenedStream('/api/cloud/catalog/changes', {
+      event: 'catalog_changed',
+      onEvent: () => void invalidate(),
+      onOpen: (again) => {
+        if (again) void invalidate()
+      },
+      onError: checkSignIn,
+    })
 
     return () => {
-      stream.removeEventListener('catalog_changed', changed)
-      stream.onerror = null
-      stream.close()
+      closeStream()
       controller.abort()
       if (lifetime.current === controller) lifetime.current = null
       if (trigger.current === invalidate) trigger.current = null
