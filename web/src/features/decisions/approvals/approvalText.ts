@@ -1,5 +1,5 @@
 import { STRINGS } from '../../../strings'
-import { shortPath } from '../../conversation/steps/callDetails'
+import { shortPath, withoutFolder } from '../../conversation/steps/callDetails'
 import { shownTool, toolName } from '../../conversation/steps/toolNames'
 import { type ApprovalContent, contentOf } from './approvalContent'
 import type { PermissionCard } from './permissions'
@@ -43,13 +43,6 @@ function mentionsPath(text: string, path: string): boolean {
     const before = index === 0 ? first : rest[index - 1]
     return !PART_OF_A_PATH.test(before.slice(-1)) && !PART_OF_A_PATH.test(after.slice(0, 1))
   })
-}
-
-function withoutFolder(text: string, folder: string | undefined): string {
-  const root = folder?.replace(/[\\/]+$/, '')
-  return root === undefined || root === ''
-    ? text
-    : ['/', '\\'].reduce((shown, separator) => shown.replaceAll(root + separator, ''), text)
 }
 
 function askedFiles({ content, title }: PermissionCard, folder: string | undefined) {

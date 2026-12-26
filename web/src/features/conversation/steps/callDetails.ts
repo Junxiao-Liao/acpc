@@ -95,3 +95,10 @@ export function shortPath(path: string, folder: string | undefined): string {
   const rest = plain.slice(root.length)
   return /^[\\/]./.test(rest) ? rest.slice(1) : plain
 }
+
+export function withoutFolder(text: string, folder: string | undefined): string {
+  const root = folder?.replace(/[\\/]+$/, '')
+  return root === undefined || root === ''
+    ? text
+    : ['/', '\\'].reduce((shown, separator) => shown.replaceAll(root + separator, ''), text)
+}

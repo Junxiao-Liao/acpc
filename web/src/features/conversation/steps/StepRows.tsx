@@ -9,6 +9,7 @@ import { Markdown } from '../markdown/Markdown'
 import type { RowOf } from '../timeline/rows'
 import { callFailed, type ToolCall } from '../timeline/toolCall'
 import { askerName } from '../workers/workerName'
+import { withoutFolder } from './callDetails'
 import { LineCounts } from './LineCounts'
 import { RowButton } from './RowButton'
 import { hasStepDetail, StepDetail } from './StepDetail'
@@ -117,6 +118,7 @@ export const ThoughtStepRow = memo(function ThoughtStepRow({
 })
 
 export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: RowOf<'decision'> }) {
+  const { folder } = useConversationContext()
   const allowed = !['deny', 'cancel'].includes(row.decision)
   return (
     <li className="min-w-0">
@@ -125,7 +127,10 @@ export const DecisionStepRow = memo(function DecisionStepRow({ row }: { row: Row
         open={false}
         result={row.origin === undefined ? undefined : askerName(row.origin)}
       >
-        {joinParts([STRINGS.steps.decisions[row.decision], shownTool(row.subject)], ' ')}
+        {joinParts(
+          [STRINGS.steps.decisions[row.decision], withoutFolder(shownTool(row.subject), folder)],
+          STRINGS.common.separators.colon,
+        )}
       </RowButton>
     </li>
   )
