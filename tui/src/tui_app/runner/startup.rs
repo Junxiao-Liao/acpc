@@ -50,6 +50,7 @@ pub(super) async fn start_app(
             .lead_model(&state.session.harness)
             .map(str::to_owned)
     };
+    state.session.model_named_on_command_line = launch.model_override.clone();
     state.session.controls.current_model = launch.model_override.clone().or_else(saved_model);
     if let Some(error) = startup_error {
         state.show_lasting_error(&t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error));

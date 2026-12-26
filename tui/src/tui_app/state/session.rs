@@ -43,6 +43,7 @@ pub(crate) struct SessionState {
     pub next_mode: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
     pub tiers_named_on_command_line: bool,
+    pub model_named_on_command_line: Option<String>,
     pub controls: SessionControls,
     pub active_turn: Option<Uuid>,
     pub turn_started_at: Option<Instant>,
