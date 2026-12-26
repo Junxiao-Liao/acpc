@@ -21,6 +21,9 @@ fn main() {
     if argv.iter().any(|arg| arg == "--require-isolation") {
         require_isolation();
     }
+    if argv.iter().any(|arg| arg == "--out-of-memory") {
+        run_out_of_memory();
+    }
     let fixture = std::env::var_os("ACPC_HOSTED_AGENT_FIXTURE")
         .map(PathBuf::from)
         .or_else(|| {
@@ -402,6 +405,13 @@ fn answer_with_large_tool_calls(session: &Value) -> &'static str {
         );
     }
     "slow save complete"
+}
+
+fn run_out_of_memory() -> ! {
+    if let Some(marker) = std::env::var_os("MOCK_OUT_OF_MEMORY_MARKER") {
+        require(std::fs::write(marker, "").is_ok());
+    }
+    std::process::exit(137)
 }
 
 fn require(condition: bool) {

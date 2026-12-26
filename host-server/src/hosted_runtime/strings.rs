@@ -12,6 +12,7 @@ pub(super) const NO_DEFAULT_TARGET: &str = "cloud.hosted_runtime_no_default_targ
 #[cfg(feature = "cloud-catalog")]
 pub(super) const TARGET_UNAVAILABLE: &str = "cloud.hosted_runtime_target_unavailable";
 pub(super) const ROOTLESS_PODMAN_UNAVAILABLE: &str = "cloud.rootless_podman_unavailable";
+pub(super) const OUT_OF_MEMORY: &str = "cloud.container_out_of_memory";
 pub(super) const LAUNCH_FAILED: &str = "cloud.hosted_runtime_launch_failed";
 pub(super) const ACP_INITIALIZATION_FAILED: &str = "cloud.hosted_runtime_acp_initialization_failed";
 pub(super) const ACP_SESSION_FAILED: &str = "cloud.hosted_runtime_acp_session_failed";

@@ -8,6 +8,7 @@ pub mod auth;
 pub mod cloud;
 pub mod cloud_runtime;
 pub mod config_files;
+pub mod containers;
 pub mod deployment;
 pub mod many_addresses;
 pub mod podman_probe;

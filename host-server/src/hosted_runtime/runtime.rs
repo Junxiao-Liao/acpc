@@ -1,8 +1,9 @@
 use std::path::Path;
+use std::time::Duration;
 
 use acpc_core::transport::WireTransport;
 use acpc_core::{NativeConnection, NewSession, Session, connect_process};
-use anyhow::anyhow;
+use anyhow::Context;
 use rust_i18n::t;
 #[cfg(feature = "cloud-catalog")]
 use uuid::Uuid;
@@ -19,6 +20,8 @@ use crate::hosted_runtime::strings::{
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
+const TIME_BETWEEN_ORPHAN_CHECKS: Duration = Duration::from_secs(10 * 60);
+
 #[derive(Clone)]
 pub(crate) struct HostedRuntime(RuntimeConfig);
 
@@ -27,7 +30,9 @@ impl HostedRuntime {
         let config = config::read(path).await?;
         let commands = ContainerCommands::new(config.clone());
         commands.require_rootless().await?;
-        sweep_orphans(&commands, &config).await;
+        commands.remove_orphans().await;
+        remove_leftover_cidfiles(&config).await;
+        tokio::spawn(remove_orphans_regularly(commands));
         Ok(Self(config))
     }
 
@@ -104,22 +109,31 @@ impl HostedRuntime {
     }
 }
 
+async fn remove_orphans_regularly(commands: ContainerCommands) {
+    loop {
+        tokio::time::sleep(TIME_BETWEEN_ORPHAN_CHECKS).await;
+        commands.remove_orphans().await;
+    }
+}
+
 #[cfg(feature = "cloud-catalog")]
-async fn sweep_orphans(commands: &ContainerCommands, config: &RuntimeConfig) {
-    commands
-        .sweep_orphans(config.workspace_root.as_deref())
-        .await;
+async fn remove_leftover_cidfiles(config: &RuntimeConfig) {
+    if let Some(root) = &config.workspace_root {
+        super::command::remove_cidfiles(root).await;
+    }
 }
 
 #[cfg(not(feature = "cloud-catalog"))]
-async fn sweep_orphans(commands: &ContainerCommands, _: &RuntimeConfig) {
-    commands.sweep_orphans(None).await;
-}
+async fn remove_leftover_cidfiles(_: &RuntimeConfig) {}
 
 fn container_transport(commands: ContainerCommands) -> anyhow::Result<WireTransport> {
     let launch = commands.prepared_launch();
-    let mut transport = connect_process(commands.launch(&launch), commands.remove())
-        .map_err(|_| anyhow!(t!(LAUNCH_FAILED).to_string()))?;
+    let mut transport = connect_process(
+        commands.launch(&launch),
+        commands.cause_of_loss(),
+        commands.remove(),
+    )
+    .with_context(|| t!(LAUNCH_FAILED).into_owned())?;
     transport.native_delegation = launch.native_delegation;
     Ok(transport)
 }
@@ -130,9 +144,9 @@ async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Re
         forms,
     ))
     .await
-    .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
+    .with_context(|| t!(ACP_INITIALIZATION_FAILED).into_owned())?;
     connection
         .new_session(NewSession::in_directory("/workspace"))
         .await
-        .map_err(|_| anyhow!(t!(ACP_SESSION_FAILED).to_string()))
+        .with_context(|| t!(ACP_SESSION_FAILED).into_owned())
 }

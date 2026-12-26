@@ -5,7 +5,12 @@
     reason = "the fixture stands in for the podman command, whose contract is its output streams and exit code"
 )]
 
+use std::path::PathBuf;
 use std::process::exit;
+
+use serde_json::{Value, json};
+
+const KNOWN_CONTAINERS: &str = "mock-podman";
 
 fn main() {
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -30,7 +35,10 @@ fn dispatch(argv: &[String]) -> i32 {
             println!("true");
             0
         }
-        "rm" | "ps" => 0,
+        "wait" => 0,
+        "rm" => remove_container(args),
+        "ps" => list_containers(),
+        "inspect" => inspect_container(args),
         "image" => {
             println!("sha256:{}", "0".repeat(64));
             0
@@ -43,6 +51,83 @@ fn dispatch(argv: &[String]) -> i32 {
     }
 }
 
+fn known_containers() -> Option<PathBuf> {
+    let known = PathBuf::from(std::env::var_os("HOME")?).join(KNOWN_CONTAINERS);
+    known.is_dir().then_some(known)
+}
+
+fn record_of(name: &str) -> Option<PathBuf> {
+    Some(known_containers()?.join(format!("{name}.json")))
+}
+
+fn read_record(name: &str) -> Value {
+    record_of(name)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn remove_container(args: &[String]) -> i32 {
+    if let Some(record) = args.last().and_then(|name| record_of(name)) {
+        let _ = std::fs::remove_file(record.with_extension("oom"));
+        let _ = std::fs::remove_file(record);
+    }
+    0
+}
+
+fn list_containers() -> i32 {
+    let entries = known_containers().and_then(|known| std::fs::read_dir(known).ok());
+    for entry in entries.into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path
+            .extension()
+            .is_some_and(|extension| extension == "json")
+            && let Some(name) = path.file_stem().and_then(|name| name.to_str())
+        {
+            println!("{name} {name}");
+        }
+    }
+    0
+}
+
+fn inspect_container(args: &[String]) -> i32 {
+    let (Some(format), Some(name)) = (args.get(1), args.last()) else {
+        return 2;
+    };
+    let record = read_record(name);
+    if format.contains("OOMKilled") {
+        let killed = record_of(name).is_some_and(|path| path.with_extension("oom").exists());
+        println!("{killed}");
+    } else {
+        println!(
+            "{}|{}",
+            record["labels"],
+            record["status"].as_str().unwrap_or_default()
+        );
+    }
+    0
+}
+
+fn value_after<'a>(args: &'a [String], option: &str) -> Option<&'a String> {
+    let place = args.iter().position(|arg| arg == option)?;
+    args.get(place + 1)
+}
+
+fn remember_container(args: &[String]) -> Option<(String, String)> {
+    let record = record_of(value_after(args, "--name")?)?;
+    let labels: serde_json::Map<String, Value> = args
+        .iter()
+        .zip(args.iter().skip(1))
+        .filter(|(option, _)| *option == "--label")
+        .filter_map(|(_, label)| label.split_once('='))
+        .map(|(name, value)| (name.to_owned(), json!(value)))
+        .collect();
+    let content = json!({"labels":labels,"status":"running","args":args});
+    std::fs::write(&record, content.to_string()).ok()?;
+    let marker = record.with_extension("oom").display().to_string();
+    Some(("MOCK_OUT_OF_MEMORY_MARKER".to_owned(), marker))
+}
+
 fn run_container(args: &[String]) -> i32 {
     let Some(entry) = args.iter().position(|arg| arg == "--entrypoint") else {
         eprintln!("mock podman: run without --entrypoint");
@@ -53,10 +138,7 @@ fn run_container(args: &[String]) -> i32 {
         return 2;
     };
     let rest = args.get(entry + 3..).unwrap_or(&[]);
-    if let Some(cidfile) = args
-        .iter()
-        .position(|arg| arg == "--cidfile")
-        .and_then(|index| args.get(index + 1))
+    if let Some(cidfile) = value_after(args, "--cidfile")
         && std::fs::write(cidfile, "a".repeat(64)).is_err()
     {
         eprintln!("mock podman: cidfile write failed");
@@ -71,6 +153,7 @@ fn run_container(args: &[String]) -> i32 {
         environment.push((name.to_owned(), value.to_owned()));
     }
     environment.push(("MOCK_IMAGE".to_owned(), image.clone()));
+    environment.extend(remember_container(args));
     replace_process(executable, rest, &environment)
 }
 

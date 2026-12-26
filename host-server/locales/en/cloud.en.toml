@@ -3,6 +3,7 @@ _version = 1
 "cloud.hosted_runtime_no_default_target" = "hosted runtime has no default target"
 "cloud.hosted_runtime_target_unavailable" = "hosted runtime target is unavailable"
 "cloud.rootless_podman_unavailable" = "rootless Podman is unavailable"
+"cloud.container_out_of_memory" = "Out of memory (%{gigabytes} GB)"
 "cloud.hosted_runtime_launch_failed" = "hosted runtime launch failed"
 "cloud.hosted_runtime_acp_initialization_failed" = "hosted runtime ACP initialization failed"
 "cloud.hosted_runtime_acp_session_failed" = "hosted runtime ACP session failed"
