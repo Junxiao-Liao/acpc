@@ -14,6 +14,7 @@ pub mod effort_defaults;
 pub mod elicitation;
 pub mod handoff;
 pub mod native_delegation;
+pub mod opening_notices;
 pub mod plain_session;
 pub mod recovery;
 pub mod saved_conversations;

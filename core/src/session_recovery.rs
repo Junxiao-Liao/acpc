@@ -67,7 +67,7 @@ pub async fn reopen_saved_session(saved: SavedSession<'_>) -> anyhow::Result<Ses
         t!(WORKSPACE_BINDING_MISMATCH).to_string()
     );
     let (connection, delegation) =
-        open_lead_connection(harness, local_cwd, orchestration.as_ref(), forms).await?;
+        open_lead_connection(registry, harness, local_cwd, orchestration.as_ref(), forms).await?;
     let resumed = connection
         .resume_session(&binding.cwd, &binding.native_session_id, delegation)
         .await;

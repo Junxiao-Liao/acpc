@@ -74,7 +74,10 @@ async fn resume(
         harness_id: &binding.harness_id,
         model_id: input.model_id,
     };
-    let (session, _) = apply_choices_or_shut_down(choices, session).await?;
+    let (mut session, _) = apply_choices_or_shut_down(choices, session).await?;
+    session
+        .record_notices(input.store, logical_session_id)
+        .await?;
     Ok(LaunchedSession {
         session_lease,
         session,
@@ -90,6 +93,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
     let logical_session_id = Uuid::new_v4();
     let target = NewSessionTarget::claim(&input, logical_session_id).await?;
     let (connection, delegation) = open_lead_connection(
+        input.registry,
         target.harness,
         &target.local_cwd,
         input.orchestration,
@@ -123,6 +127,7 @@ pub(crate) async fn fork_launch(
     let conversation =
         compile_verbatim_prefix(input.store, point, DEFAULT_PREFIX_BUDGET_CHARS).await?;
     let (connection, delegation) = open_lead_connection(
+        input.registry,
         target.harness,
         &target.local_cwd,
         input.orchestration,
@@ -137,7 +142,7 @@ pub(crate) async fn fork_launch(
             })
             .await
     } else {
-        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation, &[]).await
+        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation).await
     }?;
     let (session, requested_model) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
@@ -196,7 +201,7 @@ impl<'a> NewSessionTarget<'a> {
     async fn bind(
         self,
         input: &LaunchInput<'_>,
-        session: Session,
+        mut session: Session,
         requested_model: Option<String>,
     ) -> anyhow::Result<LaunchedSession> {
         let active_model = session.controls().current_model.clone().or(requested_model);
@@ -208,6 +213,7 @@ impl<'a> NewSessionTarget<'a> {
         };
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
+            .chain(session.take_notice_events())
             .collect();
         if let Err(error) = input
             .store

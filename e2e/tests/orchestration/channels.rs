@@ -111,8 +111,16 @@ async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) 
     let (mut worker, worker_log, worker_records) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
     worker.prompts = vec![simple_join_worker(&gate)];
+    worker.capabilities.additional_directories = true;
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
+    let shared = world.path("shared");
+    std::fs::create_dir(&shared).expect("shared folder");
+    let shared = shared.canonicalize().expect("shared folder path");
+    let added = world
+        .run(&["config", "add-dir", &shared.display().to_string()], 10)
+        .await;
+    assert!(added.success(), "{added:?}");
     let completed = world
         .prompt_extra(
             "lead",
@@ -171,6 +179,9 @@ async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) 
         .filter(|row| row["kind"].as_str() == Some("session_new"))
         .collect();
     assert_eq!(worker_news.len(), 2, "worker session count mismatch");
+    for opened in worker_news {
+        assert_eq!(opened["additional_directories"], json!([shared]));
+    }
 }
 
 #[tokio::test]

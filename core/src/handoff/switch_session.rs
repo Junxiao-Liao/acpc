@@ -1,11 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use acpc_protocol::events::Event;
-use anyhow::anyhow;
-use rust_i18n::t;
 use uuid::Uuid;
 
-use super::strings::{ADDITIONAL_DIRECTORY_NOT_UTF8, ADDITIONAL_DIRECTORY_UNRESOLVED};
 use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
@@ -68,27 +65,8 @@ pub(crate) async fn stage_switch(
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
     let (connection, delegation) =
-        open_lead_connection(target, local_cwd, orchestration.as_ref(), true).await?;
-    let capabilities = connection.capabilities();
-    let additional_directories = if capabilities.additional_directories {
-        match target_directories(registry, local_cwd).await {
-            Ok(directories) => directories,
-            Err(error) => {
-                connection.shutdown().await;
-                return Err(error);
-            }
-        }
-    } else {
-        Vec::new()
-    };
-    let mut session = start_handoff_session(
-        connection,
-        delegation,
-        &wire_cwd,
-        &handoff,
-        &additional_directories,
-    )
-    .await?;
+        open_lead_connection(registry, target, local_cwd, orchestration.as_ref(), true).await?;
+    let mut session = start_handoff_session(connection, delegation, &wire_cwd, &handoff).await?;
     let choices = SavedLeadChoices {
         store,
         registry,
@@ -104,7 +82,7 @@ pub(crate) async fn stage_switch(
         }
     };
     let active_model = session.controls().current_model.clone().or(requested_model);
-    let events = vec![
+    let mut events = vec![
         Event::HandoffCompiled {
             from_harness: source.harness_id.to_owned(),
             to_harness: to_harness.to_owned(),
@@ -117,6 +95,7 @@ pub(crate) async fn stage_switch(
             model_id: active_model,
         },
     ];
+    events.extend(session.take_notice_events());
     Ok((session, events))
 }
 
@@ -125,13 +104,11 @@ pub async fn start_handoff_session(
     delegation: Option<SessionDelegation>,
     wire_cwd: &str,
     handoff: &str,
-    additional_directories: &[String],
 ) -> anyhow::Result<Session> {
     let takes_context = connection.capabilities().system_prompt;
     let mut session = connection
         .new_session(NewSession {
             context: takes_context.then_some(handoff),
-            additional_directories,
             delegation,
             ..NewSession::in_directory(wire_cwd)
         })
@@ -175,28 +152,4 @@ pub(crate) async fn record_switch(
         return Err(error);
     }
     Ok(session)
-}
-
-async fn target_directories(registry: &Registry, local_cwd: &Path) -> anyhow::Result<Vec<String>> {
-    let mut directories = Vec::new();
-    for directory in &registry.additional_directories {
-        let path = PathBuf::from(directory);
-        let path = if path.is_absolute() {
-            path
-        } else {
-            local_cwd.join(path)
-        };
-        let path = tokio::fs::canonicalize(path)
-            .await
-            .map_err(|_| anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()))?;
-        if !path.is_dir() {
-            return Err(anyhow!(t!(ADDITIONAL_DIRECTORY_UNRESOLVED).to_string()));
-        }
-        directories.push(
-            path.to_str()
-                .ok_or_else(|| anyhow!(t!(ADDITIONAL_DIRECTORY_NOT_UTF8).to_string()))?
-                .to_owned(),
-        );
-    }
-    Ok(directories)
 }

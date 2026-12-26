@@ -29,6 +29,7 @@ use crate::bridge::controller::handle_bridge_command;
 use crate::cli::terminal_output::{
     end_answer_line, end_answer_line_on_terminal, write_stderr_line,
 };
+use crate::plain::launch::write_opening_notices;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::{app, cli};
 use crate::terminal_bridge_commands::{
@@ -285,6 +286,10 @@ impl<'a> InteractiveSession<'a> {
             orchestration: self.context.orchestration.clone(),
         }))
         .await?;
+        reopened
+            .record_notices(self.store, self.logical_session_id)
+            .await?;
+        write_opening_notices(&reopened);
         if let Some(mode) = self.session.mode_in_effect() {
             match reopened.set_mode_or_manual_fallback(mode).await {
                 Ok(_) => {

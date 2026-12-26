@@ -331,7 +331,7 @@ impl AppEventLoop {
     }
 
     async fn apply_session_result(&mut self, result: SessionBgResult) {
-        apply_session_bg_result(
+        Box::pin(apply_session_bg_result(
             result,
             SessionBgContext {
                 active: &mut self.active,
@@ -342,7 +342,7 @@ impl AppEventLoop {
                 bg_tx: &self.bg_tx,
                 state: &mut self.state,
             },
-        )
+        ))
         .await;
         self.dirty = true;
     }

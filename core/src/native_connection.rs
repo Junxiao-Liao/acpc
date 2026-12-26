@@ -12,7 +12,7 @@ use crate::native_delegation::{initialize, start_harness};
 use crate::orchestration::control::SessionDelegation;
 use crate::peer::Peer;
 use crate::registry::Harness;
-use crate::session::Session;
+use crate::session::{AdditionalDirectories, Session};
 use crate::session_delegation::redacted_delegation_error;
 use crate::strings::native_connection::{
     ATTACH_UNSUPPORTED, CWD_NOT_ABSOLUTE, HANDOFF_UNSUPPORTED, INVALID_ATTACHMENT, INVALID_LIST,
@@ -34,7 +34,6 @@ pub struct NativeSessionList {
 pub struct NewSession<'a> {
     pub wire_cwd: &'a str,
     pub context: Option<&'a str>,
-    pub additional_directories: &'a [String],
     pub delegation: Option<SessionDelegation>,
 }
 
@@ -43,7 +42,6 @@ impl<'a> NewSession<'a> {
         Self {
             wire_cwd,
             context: None,
-            additional_directories: &[],
             delegation: None,
         }
     }
@@ -53,6 +51,7 @@ pub struct NativeConnection {
     peer: Peer,
     negotiated: Negotiated,
     forms: bool,
+    additional_directories: AdditionalDirectories,
 }
 
 impl NativeConnection {
@@ -82,7 +81,16 @@ impl NativeConnection {
             peer,
             negotiated,
             forms,
+            additional_directories: AdditionalDirectories::default(),
         })
+    }
+
+    pub(crate) fn with_additional_directories(
+        mut self,
+        directories: AdditionalDirectories,
+    ) -> Self {
+        self.additional_directories = directories;
+        self
     }
 
     pub fn capabilities(&self) -> Capabilities {
@@ -159,10 +167,12 @@ impl NativeConnection {
             }
         };
         let first_prompt_note = self.first_prompt_note();
+        let directories_notice = self.directories_notice();
         let Self {
             mut peer,
             negotiated,
             forms,
+            ..
         } = self;
         let mut control_updates = Vec::new();
         let created = peer
@@ -192,6 +202,7 @@ impl NativeConnection {
         peer.bind_trace_session(native_id);
         Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
             .with_controls(&created)
+            .with_notice(directories_notice)
             .with_first_prompt_note(first_prompt_note)
             .with_control_updates(&control_updates)
             .with_delegation(request.delegation))
@@ -208,16 +219,19 @@ impl NativeConnection {
             .filter(|_| !self.negotiated.capabilities.system_prompt)
     }
 
+    fn directories_notice(&self) -> Option<String> {
+        self.additional_directories
+            .notice(self.negotiated.capabilities.additional_directories)
+    }
+
     fn creation_params(&self, request: &NewSession<'_>) -> anyhow::Result<Value> {
-        let directories = request.additional_directories;
         ensure!(
-            absolute_wire_path(request.wire_cwd)
-                && directories.iter().all(|path| absolute_wire_path(path)),
+            absolute_wire_path(request.wire_cwd),
             t!(CWD_NOT_ABSOLUTE).to_string()
         );
         let capabilities = self.negotiated.capabilities;
         let delegation = request.delegation.as_ref();
-        let mut params = self.session_params(request.wire_cwd, request.context, delegation);
+        let params = self.session_params(request.wire_cwd, request.context, delegation);
         ensure!(
             capabilities.system_prompt || !params.contains_key("systemPrompt"),
             t!(HANDOFF_UNSUPPORTED).to_string()
@@ -227,9 +241,6 @@ impl NativeConnection {
                 || delegation.is_none_or(|delegation| delegation.mcp_servers.is_empty()),
             t!(MCP_UNSUPPORTED).to_string()
         );
-        if capabilities.additional_directories && !directories.is_empty() {
-            params.insert("additionalDirectories".to_owned(), json!(directories));
-        }
         Ok(Value::Object(params))
     }
 
@@ -251,6 +262,10 @@ impl NativeConnection {
         params.insert("cwd".to_owned(), json!(wire_cwd));
         if self.negotiated.version == Version::V1 || !mcp_servers.is_empty() {
             params.insert("mcpServers".to_owned(), json!(mcp_servers));
+        }
+        let directories = self.additional_directories.found();
+        if capabilities.additional_directories && !directories.is_empty() {
+            params.insert("additionalDirectories".to_owned(), json!(directories));
         }
         if let Some(text) = system_prompt {
             params.insert(
@@ -305,10 +320,12 @@ impl NativeConnection {
             }
         };
         let first_prompt_note = self.first_prompt_note();
+        let directories_notice = self.directories_notice();
         let Self {
             mut peer,
             negotiated,
             forms,
+            ..
         } = self;
         let mut state = None::<String>;
         let mut control_updates = Vec::new();
@@ -343,6 +360,7 @@ impl NativeConnection {
                 peer.bind_trace_session(native_id);
                 Ok(Session::new(peer, negotiated, native_id.to_owned(), forms)
                     .with_controls(&response)
+                    .with_notice(directories_notice)
                     .with_first_prompt_note(first_prompt_note)
                     .with_control_updates(&control_updates)
                     .with_delegation(delegation))

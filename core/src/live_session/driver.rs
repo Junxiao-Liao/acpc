@@ -452,6 +452,9 @@ async fn recover_harness(
         orchestration,
     }))
     .await?;
+    recovered
+        .record_notices(&input.store, input.logical_session_id)
+        .await?;
     let mode_before = input.shared.desired_mode.lock().await.clone();
     if let Some(mode) = mode_before {
         let resolved = match recovered.set_mode_or_manual_fallback(&mode).await {

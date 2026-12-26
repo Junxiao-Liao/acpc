@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use acpc_core::approvals::HeadlessPosture;
 use acpc_core::orchestration::consumer_subscription_warning;
-use acpc_core::{ActiveOrchestration, LocalEventStore, LocalSettings, Registry};
+use acpc_core::{ActiveOrchestration, LocalEventStore, LocalSettings, Registry, Session};
 use anyhow::anyhow;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -54,6 +54,7 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     let mut session = launched.session;
     let logical_session_id = launched.logical_session_id;
     write_stderr_line(t!(cli::SESSION_LABEL, id = logical_session_id));
+    write_opening_notices(&session);
     let mut context = TerminalSessionContext {
         local_cwd: launched.local_cwd,
         current_harness: launched.harness_id,
@@ -73,6 +74,10 @@ pub(crate) async fn run(store: &LocalEventStore, launch: PlainLaunch) -> anyhow:
     .await;
     session.shutdown().await;
     result
+}
+
+pub(crate) fn write_opening_notices(session: &Session) {
+    session.opening_notices().iter().for_each(write_stderr_line);
 }
 
 fn check_worker_harnesses_and_warn(

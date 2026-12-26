@@ -6,7 +6,7 @@ use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
 use crate::orchestration::delegated::open_connection_with_control;
 use crate::orchestration::policy::DelegationChannel;
 use crate::research::ResearchSeat;
-use crate::session::Session;
+use crate::session::{AdditionalDirectories, Session};
 use acpc_protocol::orchestration::Tier;
 
 pub(crate) struct ChildSession {
@@ -71,6 +71,8 @@ impl ChildSession {
             true,
         )
         .await?;
+        let directories = AdditionalDirectories::of(&config.registry, &config.local_cwd).await;
+        let connection = connection.with_additional_directories(directories);
         if !control.shared().checks_citations()
             && let Some(brief) =
                 crate::orchestration::session_brief::session_context_brief(config).await

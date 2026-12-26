@@ -122,7 +122,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | `acpc --bridge-host <url>` / `--remote-host <url>` | Bridge a live local session to a hosted server, or open hosted cloud Projects/Chats (`--bridge-token`) |
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Add, test and remove harnesses, from the ACP Registry or your own |
 | `acpc tiers <show\|set>` (`fusion`) | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
-| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
+| `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, folders that every session may use besides its own, and [local history limits](#local-history-retention) |
 | `acpc sessions` | List the sessions, the last used first: ID, folder, last use, harness and title, separated by tabs in a pipe |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |

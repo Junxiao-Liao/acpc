@@ -3,7 +3,7 @@ mod native_lists;
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::acpc_world::{AcpcWorld, session_notices};
 use acpc_e2e::fake_acp_spec::{
     AttachScript, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
@@ -67,17 +67,6 @@ async fn send(client: &HostClient, session: &str, message: &str) -> anyhow::Resu
 
 fn says(event: &Value, wanted: &str) -> bool {
     event["update"]["content"]["text"] == wanted
-}
-
-fn notices(events: &Value) -> Vec<String> {
-    events
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|event| event["update"]["sessionUpdate"] == "session_notice")
-        .filter_map(|event| event["update"]["message"].as_str())
-        .map(str::to_owned)
-        .collect()
 }
 
 async fn session_after_a_crash(message_waits: bool) -> anyhow::Result<Vec<Value>> {
@@ -169,16 +158,20 @@ async fn lines_that_are_no_messages_are_skipped() -> anyhow::Result<()> {
     let session = open_session(&world, &client).await?;
     send(&client, &session, "odd lines").await?;
     wait_history(&client, &session, |event| says(event, "finished anyway")).await?;
-    let told = notices(&client.events(&session, Some(0)).await?.body);
+    let events =
+        serde_json::from_value::<Vec<Value>>(client.events(&session, Some(0)).await?.body)?;
+    let told = session_notices(&events);
     assert_eq!(
         told,
         ["The harness wrote a line that is no message: Welcome to the odd agent"]
     );
     send(&client, &session, "large line").await?;
     wait_history(&client, &session, |event| says(event, "finished after it")).await?;
-    let told = notices(&client.events(&session, Some(0)).await?.body);
+    let events =
+        serde_json::from_value::<Vec<Value>>(client.events(&session, Some(0)).await?.body)?;
+    let told = session_notices(&events);
     assert_eq!(
-        told.last().map(String::as_str),
+        told.last().copied(),
         Some("One message of the harness was too large and was left out"),
         "{told:?}"
     );

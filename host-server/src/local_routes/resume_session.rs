@@ -86,7 +86,11 @@ async fn resume_session_inner(
         harness_id: &binding.harness_id,
         model_id: None,
     };
-    if let Err(error) = choices.apply(&mut session).await {
+    let prepared = async {
+        choices.apply(&mut session).await?;
+        session.record_notices(&state.store, id).await
+    };
+    if let Err(error) = prepared.await {
         session.shutdown().await;
         return Err(resume_failed(&error));
     }

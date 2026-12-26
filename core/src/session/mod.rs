@@ -34,9 +34,13 @@ use strings::{
 
 mod strings;
 
+mod additional_directories;
+pub(crate) use additional_directories::AdditionalDirectories;
 mod agent_requests;
 mod announced_tools;
 mod cancel;
+mod opening_notices;
+use opening_notices::OpeningNotices;
 mod prompt;
 pub(crate) use prompt::SteeringChannels;
 mod saved_choices;
@@ -85,6 +89,7 @@ pub struct Session {
     pub(crate) chosen_mode: Option<ChosenMode>,
     first_prompt_note: Option<&'static str>,
     pub(crate) working_turn: Option<Arc<WorkingTurn>>,
+    opening_notices: OpeningNotices,
 }
 
 impl Session {
@@ -104,6 +109,7 @@ impl Session {
             chosen_mode: None,
             first_prompt_note: None,
             working_turn: None,
+            opening_notices: OpeningNotices::default(),
         }
     }
 

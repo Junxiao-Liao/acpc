@@ -100,6 +100,7 @@ async fn create_session_inner(
             .await?;
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
+            .chain(session.take_notice_events())
             .collect();
         state.store.append_batch(logical_session_id, events).await?;
         Ok::<(), anyhow::Error>(())
@@ -187,6 +188,7 @@ async fn open_target_session(
     let orchestration = settings.active_orchestration();
     let opened = async {
         let (connection, delegation) = open_lead_connection(
+            &target.registry,
             &target.harness,
             &target.workspace,
             orchestration.as_ref(),

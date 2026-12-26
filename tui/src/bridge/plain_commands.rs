@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use super::controller::{BridgeFrontEnd, BridgeReplyChannel, BridgeResponse};
 use crate::cli::terminal_output::write_stderr_line;
+use crate::plain::launch::write_opening_notices;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, BridgeStatus, LiveBridge, start_bridge,
 };
@@ -225,6 +226,7 @@ async fn switch_plain_harness(
             next.clone_into(&mut context.current_harness);
             *broker = session_broker(session, store, logical_session_id).await;
             write_stderr_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
+            write_opening_notices(session);
         }
         Err(error) => write_stderr_line(&t!(app::SWITCH_FAILED, error = error)),
     }
