@@ -288,6 +288,17 @@ test('a task has no time limit until one is set and again when it is emptied', a
   expect(limits).toEqual([90, 0])
 })
 
+test('a half-typed value stays when the page changes to its phone layout', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await openTiers(page, [candidate('beta')])
+  const time = page.getByLabel('Time per task')
+  await time.fill('90')
+  await page.setViewportSize({ width: 700, height: 1024 })
+  await expect(page.getByRole('link', { name: 'Settings', exact: true })).toBeVisible()
+  await expect(time).toHaveValue('90')
+  await expect(time).toBeFocused()
+})
+
 test('the fields of a candidate stand in columns and fit a phone', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await openTiers(page, [candidate('beta'), candidate('alpha', 9)])

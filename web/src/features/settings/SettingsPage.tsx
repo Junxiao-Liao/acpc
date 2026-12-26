@@ -55,15 +55,6 @@ function SectionLinks({
   )
 }
 
-function SectionContent({ entry, children }: { entry: SettingsEntry; children?: ReactNode }) {
-  return (
-    <section aria-label={STRINGS.settings.sections[entry.section]} className="min-w-0">
-      {children}
-      {entry.content()}
-    </section>
-  )
-}
-
 export function SettingsPage({
   section,
   entries,
@@ -74,42 +65,47 @@ export function SettingsPage({
   const phone = useMediaQuery(PHONE)
   const [place, setPlace] = useState<HTMLElement | null>(null)
   const chosen = entries.find((entry) => entry.section === section)
-  const actions = <div ref={setPlace} className="flex items-center gap-2" />
 
-  if (phone)
-    return chosen === undefined ? (
+  if (phone && chosen === undefined)
+    return (
       <Page title={STRINGS.settings.title}>
         <SectionLinks entries={entries} current={null} phone />
       </Page>
-    ) : (
-      <SettingsActionsPlace value={place}>
-        <Page
-          title={STRINGS.settings.sections[chosen.section]}
-          back={{
-            label: STRINGS.settings.title,
-            address: routeAddress({ page: 'settings', section: null }),
-          }}
-          actions={actions}
-        >
-          <SectionContent entry={chosen} />
-        </Page>
-      </SettingsActionsPlace>
     )
 
   const shown = chosen ?? entries[0]
+  const name = STRINGS.settings.sections[shown.section]
+  const actions = <div ref={setPlace} className="flex items-center gap-2" />
   return (
     <SettingsActionsPlace value={place}>
-      <Page title={STRINGS.settings.title}>
-        <div className="grid grid-cols-[11rem_minmax(0,1fr)] gap-x-8 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-x-12">
-          <SectionLinks entries={entries} current={shown.section} phone={false} />
-          <SectionContent entry={shown}>
-            <header className="mb-4 flex min-h-9 items-center justify-between gap-3">
-              <h2 className="text-heading font-semibold">
-                {STRINGS.settings.sections[shown.section]}
-              </h2>
-              {actions}
-            </header>
-          </SectionContent>
+      <Page
+        title={phone ? name : STRINGS.settings.title}
+        back={
+          phone
+            ? {
+                label: STRINGS.settings.title,
+                address: routeAddress({ page: 'settings', section: null }),
+              }
+            : undefined
+        }
+        actions={phone ? actions : undefined}
+      >
+        <div
+          className={classNames(
+            !phone &&
+              'grid grid-cols-[11rem_minmax(0,1fr)] gap-x-8 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-x-12',
+          )}
+        >
+          {!phone && <SectionLinks entries={entries} current={shown.section} phone={false} />}
+          <section aria-label={name} className="min-w-0">
+            {!phone && (
+              <header className="mb-4 flex min-h-9 items-center justify-between gap-3">
+                <h2 className="text-heading font-semibold">{name}</h2>
+                {actions}
+              </header>
+            )}
+            {shown.content()}
+          </section>
         </div>
       </Page>
     </SettingsActionsPlace>
