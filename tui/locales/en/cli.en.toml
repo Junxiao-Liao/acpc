@@ -112,7 +112,7 @@ Examples:
 "cli.harness.agent_not_found" = "the ACP Registry has no agent '%{id}'; `acpc harness catalog` lists them"
 "cli.harness.runner_consent_required" = "'%{id}' is not installed; --consent-runner lets %{runner} download and run '%{package}' (%{command}%{args})"
 "cli.harness.runner_missing_warning" = "Warning: %{runner} is not installed; the harness starts once it is."
-"cli.harness.binary_required" = "'%{bin}' of '%{id}' is not installed"
+"cli.harness.binary_required" = "'%{bin}' is not installed"
 "cli.harness.installed" = "Added %{id} (%{command}%{args})"
 "cli.harness.test_ok" = "OK"
 "cli.harness.env_format_error" = "'%{entry}' is not KEY=VALUE"
@@ -120,7 +120,7 @@ Examples:
 "cli.harness.removed" = "Removed %{id}"
 "cli.harness.not_found" = "there is no harness '%{id}'"
 "cli.harness.lead_marker" = "lead"
-"cli.harness.binary_required_from" = "'%{bin}' of '%{id}' is not installed; get it from %{link}"
+"cli.harness.binary_required_from" = "'%{bin}' is not installed; get it from %{link}"
 
 "cli.tiers.field_mode" = "mode"
 "cli.tiers.field_lead" = "lead"

@@ -139,13 +139,8 @@ fn installable_command(
         } => {
             let bin = expected_binary.as_deref().unwrap_or(&candidate.id);
             let message = match agent_page(candidate) {
-                Some(link) => t!(
-                    cli::HARNESS_BINARY_REQUIRED_FROM,
-                    id = candidate.id,
-                    bin = bin,
-                    link = link
-                ),
-                None => t!(cli::HARNESS_BINARY_REQUIRED, id = candidate.id, bin = bin),
+                Some(link) => t!(cli::HARNESS_BINARY_REQUIRED_FROM, bin = bin, link = link),
+                None => t!(cli::HARNESS_BINARY_REQUIRED, bin = bin),
             };
             bail!(message.to_string());
         }
