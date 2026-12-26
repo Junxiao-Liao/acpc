@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use acpc_core::approvals::FormFieldView;
+use acpc_core::approvals::{FormFieldView, QuestionPart};
 use acpc_protocol::elicitation::FormNote;
 use serde_json::{Map, Number, Value};
 
@@ -44,6 +44,7 @@ pub(crate) fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
             || field.name.starts_with("question_")
             || field.kind == "array"
             || field.description.is_some()
+            || field.part_of.is_some()
             || field
                 .choices
                 .iter()
@@ -63,42 +64,6 @@ pub(crate) fn should_use_question_layout(fields: &[FormFieldView]) -> bool {
     matches!(fields, [only_field] if !only_field.choices.is_empty())
 }
 
-struct CompanionNames {
-    other: [String; 2],
-    note: String,
-}
-
-impl CompanionNames {
-    fn for_question(name: &str) -> Self {
-        if name == "answer" {
-            Self {
-                other: ["other".to_owned(), "custom".to_owned()],
-                note: "note".to_owned(),
-            }
-        } else {
-            Self {
-                other: [format!("{name}_other"), format!("{name}_custom")],
-                note: format!("{name}_note"),
-            }
-        }
-    }
-}
-
-struct CompanionField {
-    key: String,
-    default: String,
-}
-
-#[derive(Default)]
-struct QuestionCompanions {
-    other: Option<CompanionField>,
-    note: Option<CompanionField>,
-}
-
-fn is_free_text(field: &FormFieldView) -> bool {
-    field.kind == "string" && field.choices.is_empty()
-}
-
 fn default_text(field: &FormFieldView) -> &str {
     field
         .default
@@ -107,51 +72,17 @@ fn default_text(field: &FormFieldView) -> &str {
         .unwrap_or_default()
 }
 
-fn companion_field_indexes(fields: &[FormFieldView]) -> HashSet<usize> {
-    fields
-        .iter()
-        .enumerate()
-        .flat_map(|(base_idx, base)| {
-            let names = CompanionNames::for_question(&base.name);
-            fields
-                .iter()
-                .enumerate()
-                .filter(move |(idx, candidate)| {
-                    *idx != base_idx
-                        && is_free_text(candidate)
-                        && (names.other.contains(&candidate.name) || names.note == candidate.name)
-                })
-                .map(|(idx, _)| idx)
-        })
-        .collect()
-}
-
-fn take_question_companions(
-    fields: &[FormFieldView],
-    question_idx: usize,
+fn field_for_part<'a>(
+    fields: &'a [FormFieldView],
     question: &FormFieldView,
-    consumed: &mut HashSet<usize>,
-) -> QuestionCompanions {
-    let names = CompanionNames::for_question(&question.name);
-    let mut companions = QuestionCompanions::default();
-    for (idx, candidate) in fields.iter().enumerate() {
-        if idx == question_idx || consumed.contains(&idx) || !is_free_text(candidate) {
-            continue;
-        }
-        let slot = if companions.other.is_none() && names.other.contains(&candidate.name) {
-            &mut companions.other
-        } else if companions.note.is_none() && names.note == candidate.name {
-            &mut companions.note
-        } else {
-            continue;
-        };
-        *slot = Some(CompanionField {
-            key: candidate.name.clone(),
-            default: default_text(candidate).to_owned(),
-        });
-        consumed.insert(idx);
-    }
-    companions
+    part: QuestionPart,
+) -> Option<&'a FormFieldView> {
+    fields.iter().find(|field| {
+        field
+            .part_of
+            .as_ref()
+            .is_some_and(|known| known.question == question.name && known.part == part)
+    })
 }
 
 fn default_choice(field: &FormFieldView) -> Option<usize> {
@@ -200,8 +131,8 @@ fn build_question_kind(field: &FormFieldView) -> QuestionKind {
     }
 }
 
-fn build_question_item(field: &FormFieldView, companions: QuestionCompanions) -> QuestionItem {
-    let kind = build_question_kind(field);
+fn build_question_item(fields: &[FormFieldView], question: &FormFieldView) -> QuestionItem {
+    let kind = build_question_kind(question);
     let cursor = match &kind {
         QuestionKind::SingleChoice {
             chosen: Some(chosen),
@@ -210,38 +141,40 @@ fn build_question_item(field: &FormFieldView, companions: QuestionCompanions) ->
         QuestionKind::Boolean(Some(false)) => 1,
         _ => 0,
     };
-    let (other_key, other_default) = split_companion(companions.other);
-    let (note_key, note_default) = split_companion(companions.note);
+    let key_and_input = |part| {
+        let field = field_for_part(fields, question, part);
+        (
+            field.map(|field| field.name.clone()),
+            TextInput::new(field.map_or_default(default_text)),
+        )
+    };
+    let (other_key, other_input) = key_and_input(QuestionPart::OwnAnswer);
+    let (note_key, note_input) = key_and_input(QuestionPart::Note);
     QuestionItem {
-        key: field.name.clone(),
-        label: field.title.clone().unwrap_or_else(|| field.name.clone()),
-        description: field.description.clone(),
-        required: field.required,
+        key: question.name.clone(),
+        label: question
+            .title
+            .clone()
+            .unwrap_or_else(|| question.name.clone()),
+        description: question.description.clone(),
+        required: question.required,
         kind,
         cursor,
         other_key,
-        other_input: TextInput::new(other_default),
+        other_input,
         note_key,
-        note_input: TextInput::new(note_default),
+        note_input,
     }
-}
-
-fn split_companion(companion: Option<CompanionField>) -> (Option<String>, String) {
-    companion.map_or_default(|field| (Some(field.key), field.default))
 }
 
 pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
-    let companion_indexes = companion_field_indexes(fields);
-    let mut consumed = HashSet::new();
-    let mut items = Vec::new();
-    for (idx, field) in fields.iter().enumerate() {
-        if consumed.contains(&idx) || companion_indexes.contains(&idx) {
-            continue;
-        }
-        let companions = take_question_companions(fields, idx, field, &mut consumed);
-        items.push(build_question_item(field, companions));
-    }
-    QuestionForm::new(items)
+    QuestionForm::new(
+        fields
+            .iter()
+            .filter(|field| field.part_of.is_none())
+            .map(|question| build_question_item(fields, question))
+            .collect(),
+    )
 }
 
 pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Value>, String> {
