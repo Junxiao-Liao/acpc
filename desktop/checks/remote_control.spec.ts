@@ -87,6 +87,14 @@ test('a local session is shared, steered from the server and stopped again', asy
         ok: false,
         payload: { error: 'prompt not accepted: queued prompt must not be whitespace' },
       })
+    server.send({ type: 'paint_the_wall', request_id: 'request-4' })
+    await expect
+      .poll(() => server.received('response').at(-1))
+      .toMatchObject({
+        request_id: 'request-4',
+        ok: false,
+        payload: { error: 'this acpc does not know the command; update it' },
+      })
 
     server.drop()
     await expect.poll(() => server.received('register').length, { timeout: 15_000 }).toBe(2)

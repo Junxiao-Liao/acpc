@@ -72,3 +72,18 @@ async fn spaces_around_a_harness_name_do_not_turn_a_switch_into_a_failure() -> a
     assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_command_of_a_newer_server_is_refused_and_not_ignored() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut run, mut work) = bridged_plain_session(&world, Vec::new()).await?;
+    let refused = work.request(json!({"type":"paint_the_wall"})).await?;
+    assert_eq!(refused["ok"], false, "{refused}");
+    assert_eq!(
+        refused["payload"]["error"], "this acpc does not know the command; update it",
+        "{refused}"
+    );
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    Ok(())
+}

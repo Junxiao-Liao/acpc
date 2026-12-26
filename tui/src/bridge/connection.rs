@@ -13,6 +13,7 @@ use anyhow::anyhow;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 use rust_i18n::t;
+use serde::Deserialize;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -59,6 +60,11 @@ pub(super) struct BridgeConnection {
     pub outgoing: mpsc::Receiver<BridgeClientMessage>,
     pub status: watch::Sender<BridgeStatus>,
     pub cancel: CancellationToken,
+}
+
+#[derive(Deserialize)]
+struct UnknownCommand {
+    request_id: Uuid,
 }
 
 enum ConnectionEnd {
@@ -237,7 +243,10 @@ impl BridgeConnection {
             Some(Ok(Message::Text(text))) => {
                 match serde_json::from_str::<BridgeServerMessage>(&text) {
                     Ok(message) => self.receive_message(message),
-                    Err(_) => ControlFlow::Continue(()),
+                    Err(_) => {
+                        self.refuse_unknown_command(&text);
+                        ControlFlow::Continue(())
+                    }
                 }
             }
             Some(Ok(Message::Ping(payload))) => send_frame(sink, Message::Pong(payload)).await,
@@ -266,17 +275,30 @@ impl BridgeConnection {
         match self.commands.try_send(command) {
             Ok(()) => ControlFlow::Continue(()),
             Err(mpsc::error::TrySendError::Full(command)) => {
-                let _ = self.replies.try_send(BridgeClientMessage::Response {
-                    request_id: command.reply.request_id,
-                    ok: false,
-                    payload: error_payload(&t!(bridge::ERROR_COMMAND_QUEUE_FULL)),
-                });
+                self.refuse(
+                    command.reply.request_id,
+                    &t!(bridge::ERROR_COMMAND_QUEUE_FULL),
+                );
                 ControlFlow::Continue(())
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
                 ControlFlow::Break(ConnectionEnd::Cancelled)
             }
         }
+    }
+
+    fn refuse_unknown_command(&self, text: &str) {
+        if let Ok(UnknownCommand { request_id }) = serde_json::from_str(text) {
+            self.refuse(request_id, &t!(bridge::ERROR_UNKNOWN_COMMAND));
+        }
+    }
+
+    fn refuse(&self, request_id: Uuid, reason: &str) {
+        let _ = self.replies.try_send(BridgeClientMessage::Response {
+            request_id,
+            ok: false,
+            payload: error_payload(reason),
+        });
     }
 }
 

@@ -60,6 +60,7 @@ export const STRINGS = {
     restLeftOut: '[The rest is only on the computer that runs this session.]',
     answerTooLarge: 'the answer is too large to send',
     requestFailed: 'acpc did not answer.',
+    unknownCommand: 'this acpc does not know the command; update it',
   },
   build: {
     hostRequired:
