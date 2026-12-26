@@ -22,15 +22,22 @@ pub(in crate::approvals) fn always_applies_to(
         SessionGrantKey::ToolKind { tool_name, .. } => tool_name.clone(),
         SessionGrantKey::PublicWebPages => return None,
     };
-    let harness_scope = harness_option.filter(|name| says_more_than_always(name));
+    let harness_scope = harness_option.filter(|name| says_more_than(&scope, name));
     Some(limited_line(&match harness_scope {
         Some(harness_scope) => format!("{scope} · {harness_scope}"),
         None => scope,
     }))
 }
 
-fn says_more_than_always(name: &str) -> bool {
-    name.split(|character: char| !character.is_alphanumeric())
+fn says_more_than(scope: &str, name: &str) -> bool {
+    let named = words(name)
+        .filter(|word| !PLAIN_ALWAYS_WORDS.contains(&word.as_str()))
+        .collect::<Vec<_>>();
+    !named.is_empty() && named != words(scope).collect::<Vec<_>>()
+}
+
+fn words(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|character: char| !character.is_alphanumeric())
         .filter(|word| !word.is_empty())
-        .any(|word| !PLAIN_ALWAYS_WORDS.contains(&word.to_lowercase().as_str()))
+        .map(str::to_lowercase)
 }

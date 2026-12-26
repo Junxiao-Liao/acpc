@@ -1,6 +1,6 @@
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::fake_acp_spec::{
-    FakeVersion, PermissionStep, PromptScript, Scenario, Step, finish, text,
+    FakeVersion, PermissionOptionSpec, PermissionStep, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::interactive::InteractiveRun;
 use serde_json::{Value, json};
@@ -317,6 +317,35 @@ async fn a_command_request_without_a_tool_call_shows_its_command_and_folder() {
         }])
     );
     assert_eq!(cards[0]["always_applies_to"], "git push …");
+}
+
+#[tokio::test]
+async fn the_always_answer_repeats_a_harness_only_where_it_covers_more() {
+    let named = [
+        ("Always allow git push", "git push …"),
+        ("Always", "git push …"),
+        ("Always allow git", "git push … · Always allow git"),
+    ];
+    let steps = named.iter().enumerate().map(|(index, (name, _))| {
+        let option = |id: &str, name: &str, kind: &str| PermissionOptionSpec {
+            option_id: id.into(),
+            name: name.into(),
+            kind: kind.into(),
+        };
+        PermissionStep {
+            id: format!("push-{index}"),
+            tool_call: Some(execute(&json!({"command": "git push"}))),
+            options: vec![
+                option("yes", "Allow", "allow_once"),
+                option("always", name, "allow_always"),
+                option("no", "Reject", "reject_once"),
+            ],
+            ..PermissionStep::default()
+        }
+    });
+    let (cards, _) = asked_cards(steps.collect()).await;
+    let scopes = cards.iter().map(|card| card["always_applies_to"].as_str());
+    assert!(scopes.eq(named.map(|(_, scope)| Some(scope))), "{cards:?}");
 }
 
 #[tokio::test]
