@@ -8,10 +8,13 @@ import { workerName } from './workerName'
 
 const MAX_SAID_CHARS = 2048
 
-export const firstLine = (text: string, length = 160): string => {
-  const line = text.split('\n').find((part) => part.trim() !== '') ?? ''
-  return [...line.trim()].slice(0, length).join('')
-}
+const isWritten = (line: string): boolean => line.trim() !== ''
+
+const shortened = (line = ''): string => [...line.trim()].slice(0, 160).join('')
+
+export const firstLine = (text: string): string => shortened(text.split('\n').find(isWritten))
+
+export const lastLine = (text: string): string => shortened(text.split('\n').findLast(isWritten))
 
 export const awaitedLimit = (state: Fields | null): number | undefined =>
   firstNumber(record(state?.limit)?.maxConcurrent)
@@ -72,7 +75,7 @@ export function applyText(worker: WorkerNode, update: Fields) {
   if (text === null || text === '') return
   const id = `${kind.replace('_chunk', '')}:${identifier(update.messageId) ?? ''}`
   const before = !whole && worker.said?.id === id ? worker.said.text : ''
-  worker.said = { id, text: `${before}${text}`.slice(0, MAX_SAID_CHARS) }
+  worker.said = { id, text: `${before}${text}`.slice(-MAX_SAID_CHARS) }
 }
 
 export function applyPlan(worker: WorkerNode, update: Fields) {
