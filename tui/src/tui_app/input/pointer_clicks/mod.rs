@@ -181,9 +181,6 @@ fn click_status_item(state: &mut TuiState, target: &HitTarget) -> UiAction {
             UiAction::None
         }
         HitTarget::StatusScrollBottom => {
-            if state.session.session_history.truncated_newer {
-                return UiAction::JumpLatestHistory;
-            }
             state.scroll_transcript_bottom();
             UiAction::None
         }

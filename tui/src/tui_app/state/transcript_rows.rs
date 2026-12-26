@@ -72,26 +72,28 @@ impl TuiState {
         for row in self.streaming.message_positions.values_mut() {
             *row = row_after_removal(*row);
         }
+        self.move_opened_rows(|row| (row != index).then(|| row_after_removal(row)));
+        self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
+        self.bump_transcript();
+        Some(removed)
+    }
+
+    pub(crate) fn move_opened_rows(&mut self, new_place: impl Fn(usize) -> Option<usize>) {
         self.streaming.expanded_transcript_folds =
             std::mem::take(&mut self.streaming.expanded_transcript_folds)
                 .into_iter()
-                .filter(|row| *row != index)
-                .map(row_after_removal)
+                .filter_map(&new_place)
                 .collect();
-        self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
         self.streaming.focused_transcript_item = self
             .streaming
             .focused_transcript_item
             .take()
-            .filter(|focused| *focused != FocusedTranscriptItem::Thought(index))
-            .map(|focused| match focused {
+            .and_then(|focused| match focused {
                 FocusedTranscriptItem::Thought(row) => {
-                    FocusedTranscriptItem::Thought(row_after_removal(row))
+                    new_place(row).map(FocusedTranscriptItem::Thought)
                 }
-                tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
+                tool_card @ FocusedTranscriptItem::ToolCard(_) => Some(tool_card),
             });
-        self.bump_transcript();
-        Some(removed)
     }
 
     pub(crate) fn commit_streaming_thought(&mut self) {

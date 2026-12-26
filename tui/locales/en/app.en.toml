@@ -98,7 +98,6 @@ _version = 1
 "app.new_local_conversation" = "New session"
 "app.older_history_rejected" = "Earlier messages could not be shown: %{error}"
 "app.older_history_failed" = "Earlier messages could not be read: %{error}"
-"app.latest_history_failed" = "The latest messages could not be read: %{error}"
 "app.wait_for_turns" = "Wait for the running turn, or stop it with Esc"
 "app.history_not_contiguous" = "a part of the conversation is missing"
 "app.lines_below" = " ↓ %{lines} below "

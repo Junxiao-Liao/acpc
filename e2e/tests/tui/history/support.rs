@@ -5,13 +5,14 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
     CTRL_C, END, ENTER, ESC, assert_screen, assert_screen_absent, exit_tui, focus_row_down,
-    plain_output, plain_text, settle, wait_screen, wait_screen_clear,
+    mouse_click, plain_output, plain_text, settle, wait_screen, wait_screen_clear,
 };
 pub use serde_json::{Value, json};
 pub use std::path::Path;
 pub use std::time::{Duration, Instant};
 pub use uuid::Uuid;
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
+pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

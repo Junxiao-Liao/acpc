@@ -4,9 +4,7 @@ use rust_i18n::t;
 
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
-use crate::tui_app::history_view::{
-    apply_latest_page, clear_to_disconnected_draft, prepend_older_page,
-};
+use crate::tui_app::history_view::{clear_to_disconnected_draft, prepend_older_page};
 use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 
@@ -76,22 +74,6 @@ pub(crate) async fn load_older_history(
         ),
     }
     state.session.session_history.loading_older = false;
-}
-
-pub(crate) async fn jump_latest_history(store: &LocalEventStore, state: &mut TuiState) {
-    let Some(id) = state.session.logical_session_id else {
-        return;
-    };
-    match store.history_page(id, None).await {
-        Ok(page) => {
-            apply_latest_page(state, page);
-            state.scroll_transcript_bottom();
-        }
-        Err(error) => state.set_toast(
-            t!(app::LATEST_HISTORY_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        ),
-    }
 }
 
 pub(crate) async fn busy_active(active: &Option<ActiveSession>) -> bool {

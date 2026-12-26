@@ -24,7 +24,7 @@ use crate::tui_app::conversation_actions::{
     open_tree, resolve_permission, resume_session, start_new_session, submit_prompt,
 };
 use crate::tui_app::form_actions::resolve_form;
-use crate::tui_app::history_actions::{jump_latest_history, load_older_history};
+use crate::tui_app::history_actions::load_older_history;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_set_theme, cycle_mode, open_mode_picker, set_mode};
@@ -124,7 +124,6 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::CopyConversation => copy_whole_conversation(&mut ctx).boxed(),
         UiAction::NewSession => start_new_session(&mut ctx).boxed(),
         UiAction::LoadOlderHistory => load_older_history(ctx.store, ctx.state, ctx.metrics).boxed(),
-        UiAction::JumpLatestHistory => jump_latest_history(ctx.store, ctx.state).boxed(),
         UiAction::StartLogin(harness_name) => start_login(&mut ctx, harness_name).boxed(),
         UiAction::OpenBridgeOverlay => {
             open_bridge_overlay(ctx.store, ctx.bridge_config, ctx.state).boxed()

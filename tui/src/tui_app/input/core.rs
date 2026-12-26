@@ -30,7 +30,6 @@ pub(crate) enum UiAction {
     },
     CopyConversation,
     LoadOlderHistory,
-    JumpLatestHistory,
     CancelTurn,
     ResolvePermission(Uuid, PermissionDecision),
     ResolveForm(Uuid, FormDecision),

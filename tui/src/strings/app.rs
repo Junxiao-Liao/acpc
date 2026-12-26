@@ -80,7 +80,6 @@ pub(crate) const EXPORTED_TOAST: &str = "app.exported_toast";
 pub(crate) const NEW_LOCAL_CONVERSATION: &str = "app.new_local_conversation";
 pub(crate) const OLDER_HISTORY_REJECTED: &str = "app.older_history_rejected";
 pub(crate) const OLDER_HISTORY_FAILED: &str = "app.older_history_failed";
-pub(crate) const LATEST_HISTORY_FAILED: &str = "app.latest_history_failed";
 pub(crate) const WAIT_FOR_TURNS: &str = "app.wait_for_turns";
 pub(crate) const HISTORY_NOT_CONTIGUOUS: &str = "app.history_not_contiguous";
 pub(crate) const LINES_BELOW: &str = "app.lines_below";
