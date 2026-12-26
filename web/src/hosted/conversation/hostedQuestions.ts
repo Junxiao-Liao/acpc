@@ -1,7 +1,8 @@
-import type {
-  LoadedForm,
-  QuestionSource,
-  SentAnswer,
+import {
+  answerOfStatus,
+  type LoadedForm,
+  type QuestionSource,
+  type SentAnswer,
 } from '../../features/decisions/questions/useQuestionForm'
 import { STRINGS } from '../../strings'
 import {
@@ -48,8 +49,7 @@ export function hostedQuestions(
     decide: async (id, decision, signal) => {
       try {
         const { status } = await resolveForm(conversationId, id, decision, signal)
-        if (status === 'resolved' || status === 'already_resolved') return { kind: 'resolved' }
-        return { kind: status === 'unknown' ? 'unavailable' : 'invalid' }
+        return answerOfStatus(status)
       } catch (error) {
         return problemOf(error, signedOut, TEXT.submitFailed)
       }

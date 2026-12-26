@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
+import { QUESTION_ID } from '../../gallery/samples/catalog'
 import { RESEARCH_SESSION, SESSION_IDS } from '../../gallery/samples/desktop'
 import { watchLocalHost } from '../../support/localHost'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
@@ -74,13 +75,19 @@ for (const [way, answer] of Object.entries(choose))
 
 const ownText = (card: Locator) => card.getByRole('textbox', { name: 'Something else' })
 
-async function answersOf(page: Page) {
+async function openQuestion(page: Page, answered: string, form?: unknown) {
   await openDesktopPage(page, {}, '#/sessions')
   const host = await watchLocalHost(page)
-  await host.replyWith('resolveForm', { status: 'resolved' })
+  await host.replyWith('resolveForm', { status: answered })
+  if (form !== undefined) await host.replyWith('form', form)
   await page.evaluate((id) => {
     location.hash = `#/session/${id}`
   }, SESSION_IDS.question)
+  return host
+}
+
+async function answersOf(page: Page) {
+  const host = await openQuestion(page, 'resolved')
   await expect(waiting(page).getByText('1 of 3')).toBeVisible()
   await page.waitForTimeout(REVIEW_GUARD_MS)
   return () => host.callsOf('resolveForm').then((calls) => calls.at(0)?.at(-1))
@@ -150,4 +157,28 @@ test('the next stops after an answer lead to the button that goes on', async ({ 
   await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(card.getByText('2 of 3')).toBeVisible()
+})
+
+test('an answer the host refuses stays in the question and can be corrected', async ({ page }) => {
+  const host = await openQuestion(page, 'invalid', {
+    card: { decision_id: QUESTION_ID, message: 'How many copies?' },
+    fields: [
+      { name: 'copies', kind: 'integer', required: true, title: 'Copies, 1 to 5', choices: [] },
+    ],
+  })
+  const card = waiting(page)
+  const copies = card.getByLabel('Copies, 1 to 5')
+  await copies.fill('9')
+  await page.waitForTimeout(REVIEW_GUARD_MS)
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('Check your answers and try again.')).toBeVisible()
+  await expect(copies).toHaveValue('9')
+  await host.replyWith('resolveForm', { status: 'resolved' })
+  await copies.fill('5')
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('Sent, waiting for confirmation')).toBeVisible()
+  expect((await host.callsOf('resolveForm')).map((call) => call.at(-1))).toEqual([
+    { action: 'accept', content: { copies: 9 } },
+    { action: 'accept', content: { copies: 5 } },
+  ])
 })

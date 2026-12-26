@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { STRINGS } from '../../../strings'
+import type { PermissionStatus } from '../approvals/permissions'
 import { answerTooLong, type FormDecision } from './questionAnswers'
 import type { FormField } from './questionFields'
 
@@ -18,6 +19,11 @@ export type SentAnswer =
   | { kind: 'invalid' }
   | { kind: 'failed'; message: string }
   | { kind: 'silent' }
+
+export function answerOfStatus(status: PermissionStatus | undefined): SentAnswer {
+  if (status === 'resolved' || status === 'already_resolved') return { kind: 'resolved' }
+  return { kind: status === 'unknown' ? 'unavailable' : 'invalid' }
+}
 
 export type QuestionSource = {
   load: (id: string, signal: AbortSignal) => Promise<LoadedForm>
