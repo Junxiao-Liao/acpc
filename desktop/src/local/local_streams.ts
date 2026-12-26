@@ -24,7 +24,7 @@ export function installLocalStreams(
       sidecar.streamEvents(
         sessionId,
         afterSeq,
-        (payload) => send('local-acpc-stream-event', { event: payload }),
+        async (payload) => send('local-acpc-stream-event', { event: payload }),
         (status) => {
           streams.delete(streamId)
           send('local-acpc-stream-end', { status })

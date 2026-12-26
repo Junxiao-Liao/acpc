@@ -62,6 +62,8 @@ export async function openRemoteControlServer() {
     received: (type: string) => received.filter((message) => message.type === type),
     signIns,
     send,
+    stopReading: () => connection?.stopReading(),
+    readOn: () => connection?.readOn(),
     drop: () => connection?.drop(),
     refuseFromNow: () => {
       accepting = false

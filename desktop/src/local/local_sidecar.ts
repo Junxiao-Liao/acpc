@@ -19,12 +19,14 @@ export type SidecarReply = {
   error?: string | null
 }
 
+type TakeEvent = (event: unknown) => Promise<void>
+
 export type Sidecar = {
   request: (method: string, pathname: string, body?: unknown) => Promise<SidecarReply>
   streamEvents: (
     sessionId: string,
     afterSeq: number,
-    onEvent: (event: unknown) => void,
+    onEvent: TakeEvent,
     onEnd: (status: number) => void,
     forBridge?: boolean,
   ) => () => void
@@ -72,26 +74,24 @@ function settleHttpResponse(
   }
 }
 
-function emitSseFrame(frame: string, onEvent: (event: unknown) => void): void {
-  for (const line of frame.split('\n')) {
-    if (!line.startsWith('data:')) continue
-    const payload = line.slice(5).trim()
-    if (payload === '') continue
+function eventsIn(frame: string): unknown[] {
+  return frame.split('\n').flatMap((line) => {
+    if (!line.startsWith('data:')) return []
     try {
-      onEvent(JSON.parse(payload))
-    } catch {}
-  }
+      return [JSON.parse(line.slice('data:'.length))]
+    } catch {
+      return []
+    }
+  })
 }
 
-function consumeSseFrames(buffer: string, onEvent: (event: unknown) => void): string {
-  let remaining = buffer
-  let index = remaining.indexOf('\n\n')
-  while (index !== -1) {
-    emitSseFrame(remaining.slice(0, index), onEvent)
-    remaining = remaining.slice(index + 2)
-    index = remaining.indexOf('\n\n')
+async function readEvents(response: AsyncIterable<string>, onEvent: TakeEvent): Promise<void> {
+  let begun = ''
+  for await (const text of response) {
+    const frames = (begun + text).split('\n\n')
+    begun = frames.pop() ?? ''
+    for (const event of frames.flatMap(eventsIn)) await onEvent(event)
   }
-  return remaining
 }
 
 function readiness(
@@ -237,12 +237,14 @@ export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): P
   const streamEvents = (
     sessionId: string,
     afterSeq: number,
-    onEvent: (event: unknown) => void,
+    onEvent: TakeEvent,
     onEnd: (status: number) => void,
     forBridge = false,
   ) => {
     let closed = false
-    let buffer = ''
+    const end = (status: number) => {
+      if (!closed) onEnd(status)
+    }
     const call = http.request(
       `${origin}/api/sessions/${sessionId}/stream?after_seq=${afterSeq}&for_bridge=${forBridge}`,
       {
@@ -257,25 +259,20 @@ export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): P
         const status = response.statusCode ?? 503
         if (status < 200 || status >= 300) {
           response.resume()
-          if (!closed) onEnd(status)
+          end(status)
           return
         }
         response.setEncoding('utf8')
-        response.on('data', (chunk: string) => {
-          if (closed) return
-          buffer = consumeSseFrames(buffer + chunk, onEvent)
-        })
-        response.on('end', () => {
-          if (!closed) onEnd(200)
-        })
-        response.on('error', () => {
-          if (!closed) onEnd(503)
-        })
+        const take = async (event: unknown) => {
+          if (!closed) await onEvent(event)
+        }
+        void readEvents(response, take).then(
+          () => end(200),
+          () => end(503),
+        )
       },
     )
-    call.on('error', () => {
-      if (!closed) onEnd(503)
-    })
+    call.on('error', () => end(503))
     call.end()
     return () => {
       closed = true

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { expect, test } from '@playwright/test'
+import { expect, type Page, test } from '@playwright/test'
 import { ECHO, startSession, transcript } from './echo_session'
 import { type LocalApp, withLocalApp } from './local_app'
 import { CODE, EMAIL, openRemoteControlServer, TOKEN } from './remote_control_fixture'
@@ -13,11 +13,12 @@ async function withSharingServer(
     server: Awaited<ReturnType<typeof openRemoteControlServer>>,
     opened: LocalApp,
   ) => Promise<void>,
+  scenario: unknown = ECHO,
 ) {
   const server = await openRemoteControlServer()
   try {
     await withLocalApp(
-      () => ECHO,
+      () => scenario,
       (opened) => use(server, opened),
       {
         env: { NODE_EXTRA_CA_CERTS: server.certPath },
@@ -27,6 +28,49 @@ async function withSharingServer(
     await server.close()
   }
 }
+
+async function share(local: Page, address: string): Promise<void> {
+  await local.getByRole('button', { name: 'Remote control', exact: true }).click()
+  const dialog = local.getByRole('dialog', { name: 'Remote control' })
+  await dialog.getByLabel('Server address').fill(address)
+  await dialog.getByRole('button', { name: 'Use an access token' }).click()
+  await dialog.getByLabel('Access token').fill(TOKEN)
+  await dialog.getByRole('button', { name: 'Connect' }).click()
+  await expect(local.getByRole('button', { name: 'Remote control on' })).toBeVisible()
+}
+
+type LocalHistory = {
+  acpcLocal: { history: (id: string) => Promise<{ data: { events: Array<{ kind: string }> } }> }
+}
+
+const newestEvent = (local: Page, id: string) =>
+  local.evaluate(async (session) => {
+    const { data } = await (window as unknown as LocalHistory).acpcLocal.history(session)
+    return data.events.at(-1)?.kind
+  }, id)
+
+test('a slow connection gets a long session without starting again', async () => {
+  const repeated = Array.from({ length: 450 }, () => '{{prompt_text}}')
+  const long = [{ type: 'chunks', pieces: repeated }, { type: 'finish' }]
+  const scenario = { ...ECHO, prompts: [...ECHO.prompts, { steps: long }] }
+  await withSharingServer(async (server, { local }) => {
+    await startSession(local)
+    await share(local, server.address)
+    const id = local.url().split('/').at(-1) ?? ''
+    await local.getByRole('link', { name: 'New session' }).click()
+    server.stopReading()
+    server.send({ type: 'submit_prompt', request_id: 'long', text: 'x'.repeat(50_000) })
+    await expect.poll(() => newestEvent(local, id)).not.toBe('prompt_finished')
+    await expect.poll(() => newestEvent(local, id), { timeout: 30_000 }).toBe('prompt_finished')
+    server.readOn()
+    const finished = () =>
+      server
+        .received('event')
+        .filter(({ event }) => (event as { kind?: string }).kind === 'prompt_finished').length
+    await expect.poll(finished, { timeout: 30_000 }).toBe(2)
+    expect(server.received('register')).toHaveLength(1)
+  }, scenario)
+})
 
 test('a local session is shared, steered from the server and stopped again', async () => {
   await withSharingServer(async (server, { local, root }) => {

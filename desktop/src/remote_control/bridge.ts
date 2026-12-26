@@ -1,4 +1,5 @@
 import { hostname } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Sidecar } from '../local/local_sidecar'
 import { STRINGS } from '../strings'
 import type { BridgeCommand } from './bridge_commands'
@@ -59,6 +60,10 @@ type OpenLocalBridgeOptions = {
   onState: (state: BridgeState) => void
 }
 
+const MOST_WAITING_BYTES = 4 * 1024 * 1024
+const FEW_WAITING_BYTES = 1024 * 1024
+const LOOK_AGAIN_MS = 100
+
 const KEEPS_TRYING: readonly BridgeState[] = ['connecting', 'on', 'reconnecting']
 
 export function openLocalBridge({
@@ -92,18 +97,19 @@ export function openLocalBridge({
   const sendJson = (payload: unknown) => {
     const socket = ws
     if (closed || socket === null || socket.readyState !== NodeWebSocket.OPEN) return
-    if (socket.bufferedAmount > 4 * 1024 * 1024) {
-      try {
-        socket.close()
-      } catch {}
-      return
-    }
     socket.send(JSON.stringify(payload))
   }
 
   const publishControls = async () => {
     const controls = await fetchBridgeControls(sidecar, sessionId)
     if (controls !== null) sendJson({ type: 'controls', controls })
+  }
+
+  const roomToSend = async () => {
+    const socket = ws
+    if (socket === null || socket.bufferedAmount <= MOST_WAITING_BYTES) return
+    while (!closed && ws === socket && socket.bufferedAmount > FEW_WAITING_BYTES)
+      await delay(LOOK_AGAIN_MS)
   }
 
   const stopStream = () => {
@@ -122,7 +128,7 @@ export function openLocalBridge({
     }, 1000)
   }
 
-  const handleStreamEvent = (generation: number, value: unknown) => {
+  const handleStreamEvent = async (generation: number, value: unknown) => {
     if (closed || generation !== socketGeneration || value === null || typeof value !== 'object')
       return
     const event = value as { logical_session_id?: unknown; seq?: unknown }
@@ -139,6 +145,7 @@ export function openLocalBridge({
     }
     cursor = event.seq
     sendJson({ type: 'event', event: value })
+    await roomToSend()
   }
 
   const startStream = () => {
