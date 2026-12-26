@@ -282,7 +282,7 @@ async fn a_conversation_of_a_missing_folder_continues_in_the_open_one() -> anyho
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     resume_first(&pty, "question-0").await?;
-    wait_screen(&pty, "from the saved history", 10).await?;
+    wait_screen(&pty, "Continues in", 10).await?;
     let screen = pty.screen_text().split_whitespace().collect::<String>();
     let folder = canonical_workspace(&world);
     let notice = format!("Continuesin{folder}fromthesavedhistory.Itwasin{missing}before");

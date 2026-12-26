@@ -28,6 +28,7 @@ pub mod process_control;
 pub mod pty;
 pub mod tui_support;
 pub mod unwritable_output;
+mod whole_frames;
 mod windows_terminal_keys;
 
 use std::path::{Path, PathBuf};

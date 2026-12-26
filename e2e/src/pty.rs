@@ -6,6 +6,7 @@ use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
+use crate::whole_frames::WholeFrameScreen;
 use crate::windows_terminal_keys::write_like_a_windows_terminal;
 
 const RAW_OUTPUT_TAIL_BYTES: usize = 2048;
@@ -114,7 +115,7 @@ fn decode_base64(payload: &str) -> Option<String> {
 }
 
 pub struct PtySession {
-    parser: Arc<Mutex<vt100::Parser>>,
+    screen: Arc<Mutex<WholeFrameScreen>>,
     tap: Arc<Mutex<Osc52Tap>>,
     capture: Arc<Mutex<Vec<u8>>>,
     tail: Arc<Mutex<Vec<u8>>>,
@@ -172,17 +173,13 @@ impl PtySession {
         drop(pair.slave);
         let reader = pair.master.try_clone_reader()?;
         let writer = Arc::new(Mutex::new(pair.master.take_writer()?));
-        let parser = Arc::new(Mutex::new(vt100::Parser::new(
-            nonzero(rows),
-            nonzero(cols),
-            2000,
-        )));
+        let screen = Arc::new(Mutex::new(WholeFrameScreen::new(rows, cols)));
         let tap = Arc::new(Mutex::new(Osc52Tap::new()));
         let capture = Arc::new(Mutex::new(Vec::new()));
         let tail = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
         let inner = PtySession {
-            parser: Arc::clone(&parser),
+            screen: Arc::clone(&screen),
             tap: Arc::clone(&tap),
             capture: Arc::clone(&capture),
             tail: Arc::clone(&tail),
@@ -195,7 +192,7 @@ impl PtySession {
             _master: pair.master,
         };
         let targets = PtyReaderTargets {
-            parser,
+            screen,
             tap,
             capture,
             tail,
@@ -232,13 +229,11 @@ impl PtySessionHandle {
     }
 
     pub fn screen_text(&self) -> String {
-        screen_text(
-            self.inner
-                .parser
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .screen(),
-        )
+        self.inner
+            .screen
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .text()
     }
 
     pub async fn finish_drawing(&self) {
@@ -277,13 +272,12 @@ impl PtySessionHandle {
 
     pub fn diagnostic_report(&self) -> String {
         let (screen, cursor) = {
-            let parser = self
+            let screen = self
                 .inner
-                .parser
+                .screen
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let terminal = parser.screen();
-            (screen_text(terminal), terminal.cursor_position())
+            (screen.text(), screen.cursor_position())
         };
         let capture_len = self.captured_length();
         let tail = self
@@ -469,21 +463,8 @@ impl Drop for PtySessionHandle {
     }
 }
 
-fn screen_text(screen: &vt100::Screen) -> String {
-    if !screen.alternate_screen() {
-        return screen.contents();
-    }
-    let (_, columns) = screen.size();
-    let rows: Vec<String> = screen.rows(0, columns.get()).collect();
-    rows.join("\n").trim_end_matches('\n').to_owned()
-}
-
-fn nonzero(value: u16) -> std::num::NonZero<u16> {
-    std::num::NonZero::new(value.max(1)).unwrap_or(std::num::NonZero::<u16>::MIN)
-}
-
 struct PtyReaderTargets {
-    parser: Arc<Mutex<vt100::Parser>>,
+    screen: Arc<Mutex<WholeFrameScreen>>,
     tap: Arc<Mutex<Osc52Tap>>,
     capture: Arc<Mutex<Vec<u8>>>,
     tail: Arc<Mutex<Vec<u8>>>,
@@ -520,13 +501,13 @@ impl PtyReaderTargets {
     }
 
     fn process_screen(&self, bytes: &[u8], cursor_queries: usize) -> Option<String> {
-        let mut terminal = self
-            .parser
+        let mut screen = self
+            .screen
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        terminal.process(bytes);
+        screen.process(bytes);
         (cursor_queries > 0).then(|| {
-            let (row, col) = terminal.screen().cursor_position();
+            let (row, col) = screen.cursor_position();
             format!("\x1b[{};{}R", row + 1, col + 1).repeat(cursor_queries)
         })
     }
@@ -561,5 +542,10 @@ fn run_pty_reader(mut reader: Box<dyn Read + Send>, targets: &PtyReaderTargets) 
         }
         targets.notify.notify_waiters();
     }
+    targets
+        .screen
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .end_unfinished_frame();
     targets.notify.notify_waiters();
 }
