@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
 import type { Chat, Identity, Project } from '../types'
 import { catalogCursor, catalogPage, HostedError, session } from './api'
@@ -142,6 +142,7 @@ function useCatalogSync(options: CatalogSyncOptions) {
 export function useCatalog(setIdentity: (identity: Identity | null) => void) {
   const [projects, setProjects] = useState<Project[] | null>(null)
   const [chats, setChats] = useState<Chat[] | null>(null)
+  const [hiddenChats, setHiddenChats] = useState<ReadonlySet<string>>(new Set())
   const [catalogNotice, setCatalogNotice] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const [hasMoreChats, setHasMoreChats] = useState(false)
@@ -165,6 +166,11 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
       return false
     },
     [setIdentity],
+  )
+
+  const shownChats = useMemo(
+    () => chats?.filter(({ id }) => !hiddenChats.has(id)) ?? null,
+    [chats, hiddenChats],
   )
 
   const reload = useCallback(() => trigger.current?.() ?? Promise.resolve(), [])
@@ -241,8 +247,12 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     [authFailure],
   )
 
-  const forgetChat = useCallback((id: string) => {
-    setChats((current) => current?.filter((chat) => chat.id !== id) ?? null)
+  const hideChat = useCallback((id: string) => {
+    setHiddenChats((current) => new Set([...current, id]))
+  }, [])
+
+  const showChatAgain = useCallback((id: string) => {
+    setHiddenChats((current) => new Set([...current].filter((hidden) => hidden !== id)))
   }, [])
 
   const forgetProject = useCallback((id: string) => {
@@ -252,9 +262,10 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
 
   return {
     projects,
-    chats,
+    chats: shownChats,
     failed,
-    forgetChat,
+    hideChat,
+    showChatAgain,
     forgetProject,
     catalogNotice,
     setCatalogNotice,

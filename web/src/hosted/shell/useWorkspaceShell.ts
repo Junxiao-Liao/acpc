@@ -103,10 +103,9 @@ export function useWorkspaceShell(route: Route) {
   const leaveConversation = useLeaveConversation({
     lifetime,
     setIdentity,
-    conversationClosed: (id) => {
-      catalog.forgetChat(id)
-      conversationClosed(id)
-    },
+    conversationClosed,
+    hideChat: catalog.hideChat,
+    showChatAgain: catalog.showChatAgain,
   })
   const { entries, groups } = useWorkspaceEntries({
     chats,

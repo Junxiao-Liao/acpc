@@ -2,7 +2,7 @@ import { type RefObject, useCallback } from 'react'
 
 import { useToast } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
-import { closeSecret, closeWork, deleteChat, HostedError } from '../catalog/api'
+import { closeSecret, closeWork, deleteChat, failureStatus } from '../catalog/api'
 import type { Conversation } from '../types'
 
 const LEAVE = { cloud: deleteChat, secret: closeSecret, work: closeWork }
@@ -13,32 +13,51 @@ const LEAVE_FAILED = {
   work: STRINGS.errors.hosted.closeFailed,
 }
 
-const failureStatus = (error: unknown) => (error instanceof HostedError ? error.status : null)
+type Left = Pick<Conversation, 'kind' | 'id'>
 
 export function useLeaveConversation({
   lifetime,
   setIdentity,
   conversationClosed,
+  hideChat,
+  showChatAgain,
 }: {
   lifetime: RefObject<AbortController | null>
   setIdentity: (identity: null) => void
   conversationClosed: (id: string) => void
+  hideChat: (id: string) => void
+  showChatAgain: (id: string) => void
 }) {
   const toast = useToast()
-  return useCallback(
-    async ({ kind, id }: Pick<Conversation, 'kind' | 'id'>) => {
+  const leave = useCallback(
+    async ({ kind, id }: Left): Promise<boolean> => {
       const signal = lifetime.current?.signal
       try {
         await LEAVE[kind](id, signal)
-        if (!signal?.aborted) conversationClosed(id)
+        return true
       } catch (error) {
-        if (signal?.aborted) return
+        if (signal?.aborted) return false
         const status = failureStatus(error)
-        if (status === 404) conversationClosed(id)
-        else if (status === 401) setIdentity(null)
+        if (status === 404) return true
+        if (status === 401) setIdentity(null)
         else toast(LEAVE_FAILED[kind], 'error')
+        return false
       }
     },
-    [lifetime, setIdentity, conversationClosed, toast],
+    [lifetime, setIdentity, toast],
+  )
+  return useCallback(
+    async (left: Left) => {
+      if (left.kind !== 'cloud') {
+        if (await leave(left)) conversationClosed(left.id)
+        return
+      }
+      hideChat(left.id)
+      conversationClosed(left.id)
+      void leave(left).then((deleted) => {
+        if (!deleted) showChatAgain(left.id)
+      })
+    },
+    [conversationClosed, hideChat, leave, showChatAgain],
   )
 }
