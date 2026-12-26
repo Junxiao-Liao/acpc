@@ -19,9 +19,7 @@ pub(crate) async fn replace_with_disconnected_new(
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
 ) {
-    if state.pending_op_blocks_launch() {
-        state.cancel_pending_op();
-    }
+    state.cancel_launch();
     state.return_queued_prompts();
     let stopped = leave_session(active, bridge, state).await;
     clear_to_disconnected_draft(state);

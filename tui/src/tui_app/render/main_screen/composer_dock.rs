@@ -30,7 +30,10 @@ pub(super) fn render_composer_rule(
 }
 
 fn composer_rule_color(state: &TuiState) -> Color {
-    if state.session.active_turn.is_some() || state.notifications.pending_op.is_some() {
+    if state.session.active_turn.is_some()
+        || state.notifications.pending_op.is_some()
+        || state.session_is_starting()
+    {
         accent_color()
     } else if state.overlay.overlay.is_none() {
         border_focus_color()

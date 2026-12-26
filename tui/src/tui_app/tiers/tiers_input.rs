@@ -50,7 +50,8 @@ pub(crate) fn apply_closed_tiers(state: &mut TuiState, screen: Box<TiersScreen>)
     if !screen.has_edits_to_apply() {
         return UiAction::None;
     }
-    let apply = build_fusion_apply(&screen, state.session.session_connected);
+    let is_open = state.session.session_connected && !state.session_is_starting();
+    let apply = build_fusion_apply(&screen, is_open);
     state.overlay.closed_tiers = Some(screen);
     UiAction::ApplyFusion(apply)
 }

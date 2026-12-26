@@ -101,6 +101,32 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn texts_of_cancelled_starts_come_back_as_typed() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.open_delay_ms = 20_000;
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("first request\r")?;
+    wait_screen(&pty, "◌ first request", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "▸ first request", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "◌ first request", 5).await?;
+    pty.write_str("second request\r")?;
+    wait_screen(&pty, "2 queued", 5).await?;
+    pty.write_str("a draft")?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "▸ first request", 5).await?;
+    let screen = pty.screen_text();
+    let position = |text: &str| screen.find(text);
+    assert!(position("first request") < position("second request"));
+    assert!(position("second request") < position("a draft"));
+    close(pty).await
+}
+
+#[tokio::test]
 async fn a_harness_that_wants_a_login_says_where_to_log_in() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut scenario = echo_scenario(&world);

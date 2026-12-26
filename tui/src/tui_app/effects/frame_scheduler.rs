@@ -61,6 +61,7 @@ pub(crate) fn needs_animation(state: &TuiState, has_login: bool) -> bool {
     state.session.active_turn.is_some()
         || !state.session.queued_launch_prompts.is_empty()
         || state.notifications.pending_op.is_some()
+        || state.session_is_starting()
         || overlay_loading
         || has_login
 }

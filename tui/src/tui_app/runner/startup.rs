@@ -6,8 +6,7 @@ use uuid::Uuid;
 use crate::strings::{app, connect};
 use crate::tui_app::AppLaunch;
 use crate::tui_app::background::{
-    BgResult, PendingOpKind, SetupSnapshot, load_startup_snapshot, spawn_load_sessions,
-    spawn_reload_setup,
+    BgResult, SetupSnapshot, load_startup_snapshot, spawn_load_sessions, spawn_reload_setup,
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
@@ -128,12 +127,7 @@ fn resume_requested_session(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     state.session.logical_session_id = Some(id);
-    let op = state.start_launch(
-        PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING),
-        &launch.store,
-        sess_tx,
-    );
+    let op = state.start_launch(None, t!(app::OP_RESUMING), &launch.store, sess_tx);
     let (model, harness) = (
         launch.model_override.clone(),
         launch.harness_override.clone(),
@@ -148,7 +142,7 @@ fn connect_initial_harness(
 ) {
     let harness = state.session.harness.clone();
     let op = state.start_launch(
-        PendingOpKind::ConnectingSession,
+        Some(harness.clone()),
         t!(connect::CONNECTING_TO, id = harness),
         &launch.store,
         sess_tx,

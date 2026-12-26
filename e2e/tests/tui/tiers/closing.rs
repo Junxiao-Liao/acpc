@@ -259,3 +259,39 @@ async fn cancelling_a_lead_change_keeps_the_running_harness() -> anyhow::Result<
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_start_goes_on_with_tiers_saved_meanwhile_and_again_with_a_new_lead() -> anyhow::Result<()>
+{
+    let world = AcpcWorld::new();
+    let mut slow = generic_echo_scenario(&world);
+    slow.open_delay_ms = 60_000;
+    let slow_pid = world.path("slow.pid");
+    slow.pid_file = Some(slow_pid.display().to_string());
+    seed_fake_harness_with_options(&world, "main", &slow, true, false, None)?;
+    let mut new = generic_echo_scenario(&world);
+    new.prompts = vec![one_answer("the new harness answered")];
+    seed_fake_harness_with_options(&world, "newer", &new, false, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello during the start").await?;
+    wait_screen(&pty, "Connecting to main", 5).await?;
+    wait_for_file(&slow_pid, 5).await?;
+    let first_start = std::fs::read_to_string(&slow_pid)?;
+
+    step_tier_mode(&pty, "2-tier").await?;
+    pty.write(ESC)?;
+    wait_saved_tier_mode(&world.data_dir, TierMode::TwoTier).await?;
+    settle(500).await;
+    assert_screen(&pty, "Connecting to main");
+    assert_screen(&pty, "◌ hello during the start");
+    assert_eq!(std::fs::read_to_string(&slow_pid)?, first_start);
+    assert!(!harness_is_closed(&slow_pid), "the start was stopped");
+
+    change_lead_harness(&pty, "newer").await?;
+    wait_screen(&pty, "the new harness answered", 15).await?;
+    assert_screen(&pty, "› hello during the start");
+    wait_harness_closed(&slow_pid).await?;
+    exit_success(pty, "tiers during a start TUI").await?;
+    Ok(())
+}

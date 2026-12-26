@@ -337,6 +337,9 @@ pub(crate) async fn finalize_active(
         .filter(|_| state.session.tiers_named_on_command_line);
     let logical_session_id = launched.logical_session_id;
     state.session.orchestration = launched.orchestration;
+    if let Ok(settings) = store.load_settings().await {
+        state.follow_saved_tiers(&settings);
+    }
     let controls = launched.session.controls().clone();
     state.session.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);

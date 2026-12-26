@@ -12,6 +12,7 @@ use crate::tui_app::tiers_input::apply_closed_tiers;
 
 pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
     if copy_active_selection(state, metrics)
+        || state.cancel_launch()
         || state.cancel_pending_op_if(|op| !op.saves_settings())
     {
         return UiAction::None;

@@ -218,27 +218,36 @@ impl TuiState {
         {
             prev.cancel.cancel();
         }
+        let op = self.new_pending_op(kind, label);
+        let started = (op.id, op.cancel.clone());
+        self.notifications.pending_op = Some(op);
+        started
+    }
+
+    fn new_pending_op(&mut self, kind: PendingOpKind, label: impl Into<String>) -> PendingOp {
         let id = self.notifications.next_op_id;
         self.notifications.next_op_id = self.notifications.next_op_id.wrapping_add(1).max(1);
-        let cancel = tokio_util::sync::CancellationToken::new();
-        self.notifications.pending_op = Some(PendingOp {
+        PendingOp {
             id,
             kind,
             label: label.into(),
             started_at: Instant::now(),
-            cancel: cancel.clone(),
-        });
-        (id, cancel)
+            cancel: tokio_util::sync::CancellationToken::new(),
+        }
     }
 
     pub(crate) fn start_launch(
         &mut self,
-        kind: PendingOpKind,
+        harness: Option<String>,
         label: impl Into<String>,
         store: &LocalEventStore,
         results: &mpsc::UnboundedSender<SessionBgResult>,
     ) -> LaunchOp {
-        let (op_id, cancel) = self.start_pending_op(kind, label);
+        let op = self.new_pending_op(PendingOpKind::StartingSession(harness), label);
+        let (op_id, cancel) = (op.id, op.cancel.clone());
+        if let Some(previous) = self.notifications.launch.replace(op) {
+            previous.cancel.cancel();
+        }
         LaunchOp {
             op_id,
             cancel,
@@ -268,9 +277,22 @@ impl TuiState {
         self.notifications.pending_op.as_ref().map(|op| &op.kind)
     }
 
-    pub(crate) fn pending_op_blocks_launch(&self) -> bool {
-        self.pending_op_kind()
-            .is_some_and(PendingOpKind::blocks_launch)
+    pub(crate) fn session_is_starting(&self) -> bool {
+        self.notifications.launch.is_some()
+    }
+
+    pub(crate) fn starting_harness(&self) -> Option<&str> {
+        match &self.notifications.launch.as_ref()?.kind {
+            PendingOpKind::StartingSession(harness) => harness.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn starting_harness_is_outdated(&self) -> bool {
+        !self.session.harness.is_empty()
+            && self
+                .starting_harness()
+                .is_some_and(|starting| starting != self.session.harness)
     }
 
     pub(crate) fn pending_op_saves_harness(&self) -> bool {
@@ -279,8 +301,16 @@ impl TuiState {
     }
 
     pub(crate) fn pending_op_holds_prompts(&self) -> bool {
-        self.pending_op_kind()
-            .is_some_and(|kind| kind.blocks_launch() || kind.changes_live_session())
+        self.session_is_starting()
+            || self
+                .pending_op_kind()
+                .is_some_and(PendingOpKind::changes_live_session)
+    }
+
+    pub(crate) fn return_prompts_no_longer_held(&mut self) {
+        if !self.pending_op_holds_prompts() {
+            self.return_queued_prompts();
+        }
     }
 
     pub(crate) fn return_queued_prompts(&mut self) {
@@ -309,16 +339,11 @@ impl TuiState {
     }
 
     pub(crate) fn finish_pending_op(&mut self, op_id: u64) -> bool {
-        if self
-            .notifications
-            .pending_op
-            .as_ref()
-            .is_some_and(|op| op.id == op_id)
-        {
-            self.notifications.pending_op = None;
-            return true;
-        }
-        false
+        let notifications = &mut self.notifications;
+        let finished = [&mut notifications.pending_op, &mut notifications.launch]
+            .into_iter()
+            .find_map(|running| running.take_if(|op| op.id == op_id));
+        finished.is_some()
     }
 
     pub(crate) fn cancel_pending_op_if(
@@ -336,14 +361,26 @@ impl TuiState {
         else {
             return false;
         };
-        op.cancel.cancel();
         self.overlay.closed_tiers = None;
-        self.return_queued_prompts();
+        self.cancel_op(&op);
+        true
+    }
+
+    pub(crate) fn cancel_launch(&mut self) -> bool {
+        let Some(launch) = self.notifications.launch.take() else {
+            return false;
+        };
+        self.cancel_op(&launch);
+        true
+    }
+
+    fn cancel_op(&mut self, op: &PendingOp) {
+        op.cancel.cancel();
+        self.return_prompts_no_longer_held();
         self.set_toast(
             t!(app::OP_CANCELLED, label = op.label).into_owned(),
             ToastKind::Info,
         );
-        true
     }
 
     pub(crate) fn reset_for_session(

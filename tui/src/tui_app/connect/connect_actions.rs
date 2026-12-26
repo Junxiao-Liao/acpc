@@ -6,7 +6,6 @@ use tokio::sync::mpsc;
 use rust_i18n::t;
 
 use crate::strings::connect;
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
 use crate::tui_app::state::TuiState;
 
@@ -17,12 +16,7 @@ pub(crate) fn spawn_connect_current(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) -> bool {
     if let Some(id) = state.session.logical_session_id {
-        let op = state.start_launch(
-            PendingOpKind::ConnectingSession,
-            t!(connect::CONNECTING_SESSION),
-            store,
-            sess_tx,
-        );
+        let op = state.start_launch(None, t!(connect::CONNECTING_SESSION), store, sess_tx);
         spawn_resume_session(op, id, None, None);
         return true;
     }
@@ -31,7 +25,7 @@ pub(crate) fn spawn_connect_current(
     }
     let target = state.session.harness.clone();
     let op = state.start_launch(
-        PendingOpKind::ConnectingSession,
+        Some(target.clone()),
         t!(connect::CONNECTING_TO, id = target),
         store,
         sess_tx,

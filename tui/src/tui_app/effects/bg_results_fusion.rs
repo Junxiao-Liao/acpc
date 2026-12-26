@@ -35,7 +35,7 @@ pub(super) fn apply_fusion_applied(
         cached.settings = saved_settings;
         cache_tier_preferences(cached, &apply.setup);
     }
-    if apply.apply_to_session {
+    if apply.apply_to_session || state.session_is_starting() {
         state.session.tiers_named_on_command_line = false;
     }
     state.session.orchestration = orchestration;
@@ -76,7 +76,7 @@ fn applied_message(switched_to: Option<String>) -> String {
 }
 
 fn show_refused_tiers(state: &mut TuiState, message: String) {
-    state.return_queued_prompts();
+    state.return_prompts_no_longer_held();
     if let Some(screen) = state.overlay.closed_tiers.as_mut() {
         screen.show_refusal(message.clone());
     }
@@ -92,7 +92,7 @@ fn show_refused_tiers(state: &mut TuiState, message: String) {
 }
 
 fn show_tiers_error(state: &mut TuiState, message: String) {
-    state.return_queued_prompts();
+    state.return_prompts_no_longer_held();
     if let Some(Overlay::Tiers(screen)) = state.overlay.overlay.as_mut() {
         screen.status = message;
         screen.status_is_error = true;

@@ -48,7 +48,7 @@ pub(crate) async fn apply_session_bg_result(
                 LaunchEnd::Failed(failure) => {
                     report_launch_failure(&mut ctx, &failure);
                 }
-                LaunchEnd::Cancelled => return_launch_prompts(ctx.state),
+                LaunchEnd::Cancelled => ctx.state.return_prompts_no_longer_held(),
             }
         }
         SessionBgResult::Switched {
@@ -66,7 +66,7 @@ pub(crate) async fn apply_session_bg_result(
                     apply_switched_harness(&mut ctx, &target).await;
                 }
                 Err(error) => {
-                    ctx.state.return_queued_prompts();
+                    ctx.state.return_prompts_no_longer_held();
                     show_setup_status(
                         ctx.state,
                         t!(app::SWITCH_FAILED, error = error).into_owned(),
@@ -78,19 +78,13 @@ pub(crate) async fn apply_session_bg_result(
     }
 }
 
-fn return_launch_prompts(state: &mut TuiState) {
-    if !state.pending_op_blocks_launch() {
-        state.return_queued_prompts();
-    }
-}
-
 async fn discard_launched_session(ctx: &mut SessionBgContext<'_>, outcome: StartedOutcome) {
     let launched = outcome.launched;
     launched.session.shutdown().await;
     if launched.is_new {
         let _ = ctx.store.delete_session(launched.logical_session_id).await;
     }
-    return_launch_prompts(ctx.state);
+    ctx.state.return_prompts_no_longer_held();
 }
 
 async fn adopt_launched_session(
@@ -179,7 +173,7 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
 }
 
 fn report_launch_failure(ctx: &mut SessionBgContext<'_>, failure: &LaunchFailure) {
-    return_launch_prompts(ctx.state);
+    ctx.state.return_prompts_no_longer_held();
     let failed = t!(app::LAUNCH_FAILED, error = failure.message);
     let message = if failure.login_required {
         format!("{failed}\n{}", t!(app::LOGIN_FROM_CONNECT))

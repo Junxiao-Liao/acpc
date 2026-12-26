@@ -49,11 +49,9 @@ impl StatusMessage {
 }
 
 fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
-    state
-        .notifications
-        .pending_op
-        .as_ref()
-        .filter(|op| !op.kind.uses_scoped_indicator())
+    let pending_op = state.notifications.pending_op.as_ref();
+    let launch = state.notifications.launch.as_ref();
+    launch.or_else(|| pending_op.filter(|op| !op.kind.uses_scoped_indicator()))
 }
 
 pub(crate) fn pending_op_status(state: &TuiState, op: &PendingOp) -> String {
