@@ -146,3 +146,40 @@ async fn a_chosen_session_stays_chosen_when_the_list_is_renewed() -> anyhow::Res
     assert!(pty.wait_exit(10).await?.status.success());
     Ok(())
 }
+
+#[tokio::test]
+async fn every_session_is_found_however_many_there_are() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &resume_scenario(&world));
+    let folder = canonical_workspace(&world);
+    let long_title = "a long first message ".repeat(12);
+    for number in 0..150 {
+        let title = match number {
+            0 => "the very first one".to_owned(),
+            1 => long_title.clone(),
+            _ => format!("number {number}"),
+        };
+        let seeded = Seeded {
+            title: &title,
+            folder: folder.clone(),
+            created_hours_ago: 1_000 - number,
+            active_hours_ago: 1_000 - number,
+        };
+        seed(&world, &seeded).await?;
+    }
+    let listed = world.run(&["sessions"], 15).await;
+    assert_eq!(listed.stdout.lines().count(), 150, "{}", listed.stdout);
+    let shortened = "a long first message ".repeat(9) + "a long…";
+    assert!(listed.stdout.contains(&shortened), "{}", listed.stdout);
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("/resume\r")?;
+    wait_screen(&pty, "number 149", 10).await?;
+    pty.write_str("very first")?;
+    wait_screen(&pty, "the very first one", 10).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answer to the very first one", 10).await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}

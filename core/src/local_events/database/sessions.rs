@@ -4,6 +4,8 @@ use super::{
     insert_events, now_ms, orm, session_exists, session_lease,
 };
 
+const TITLE_CHARACTERS: usize = 200;
+
 impl LocalEventStore {
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
         self.try_claim_inner(id, true).await
@@ -157,19 +159,10 @@ impl LocalEventStore {
             };
             let created_at_ms = timestamp(2)?;
             let last_activity_ms = timestamp(3)?;
-            let prompt_payload = field(4).and_then(crate::db::value_as_string);
+            let title = field(4)
+                .and_then(crate::db::value_as_string)
+                .and_then(|first_prompt| title_of(&first_prompt));
             let binding_payload = field(5).and_then(crate::db::value_as_string);
-            let title = prompt_payload.and_then(|payload| {
-                serde_json::from_str::<Event>(&payload)
-                    .ok()
-                    .and_then(|event| match event {
-                        Event::PromptSubmitted { text, .. } => {
-                            let title = text.split('\n').next().unwrap_or("").trim();
-                            (!title.is_empty()).then(|| title.chars().take(80).collect())
-                        }
-                        _ => None,
-                    })
-            });
             let harness = binding_payload.and_then(|payload| {
                 serde_json::from_str::<Event>(&payload)
                     .ok()
@@ -204,4 +197,19 @@ impl LocalEventStore {
         row.map(|row| Uuid::parse_str(&row.logical_session_id).map_err(Into::into))
             .transpose()
     }
+}
+
+fn title_of(first_prompt: &str) -> Option<String> {
+    let line = first_prompt.split('\n').next().unwrap_or_default().trim();
+    if line.is_empty() {
+        return None;
+    }
+    let Some((end, _)) = line.char_indices().nth(TITLE_CHARACTERS) else {
+        return Some(line.to_owned());
+    };
+    let start = line.get(..end).unwrap_or(line);
+    let words = start
+        .rsplit_once(char::is_whitespace)
+        .map_or(start, |(words, _)| words);
+    Some(format!("{}…", words.trim_end()))
 }
