@@ -1,10 +1,9 @@
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const PROMPT_LIMIT = 64 * 1024
 
-const HARNESS = /^[A-Za-z0-9._-]{1,120}$/
+const HARNESS = /^[A-Za-z0-9._-]+$/
 const PERMISSION_DECISIONS = new Set(['approve', 'deny', 'always_this_session', 'cancel'])
 
-type LocalRequest = [method: string, path: string, body?: unknown, timeoutMs?: number]
+type LocalRequest = [method: string, path: string, body?: unknown]
 
 type RequestBuilder = (args: unknown[]) => LocalRequest | null
 
@@ -24,30 +23,22 @@ function isSafeIntAtLeast(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min
 }
 
-function isTrimmedBoundedString(value: unknown, maxLength: number): value is string {
-  return typeof value === 'string' && value.trim().length >= 1 && value.length <= maxLength
-}
-
 const noArg =
   (request: LocalRequest): RequestBuilder =>
   (args) =>
     args.length === 0 ? request : null
 
 const sessionAction =
-  (method: string, suffix: string, timeoutMs?: number): RequestBuilder =>
-  (args) => {
-    if (args.length !== 1 || !isUuid(args[0])) return null
-    const url = `/api/sessions/${args[0]}${suffix}`
-    return timeoutMs === undefined ? [method, url] : [method, url, undefined, timeoutMs]
-  }
+  (method: string, suffix: string): RequestBuilder =>
+  (args) =>
+    args.length === 1 && isUuid(args[0]) ? [method, `/api/sessions/${args[0]}${suffix}`] : null
 
 const sessionTextField =
-  (suffix: string, field: string, maxLength: number): RequestBuilder =>
-  (args) => {
-    if (args.length !== 2 || !isUuid(args[0]) || !isTrimmedBoundedString(args[1], maxLength))
-      return null
-    return ['POST', `/api/sessions/${args[0]}${suffix}`, { [field]: args[1].trim() }]
-  }
+  (suffix: string, field: string): RequestBuilder =>
+  (args) =>
+    args.length === 2 && isUuid(args[0]) && typeof args[1] === 'string'
+      ? ['POST', `/api/sessions/${args[0]}${suffix}`, { [field]: args[1].trim() }]
+      : null
 
 function researchRequest(value: unknown): Record<string, unknown> | null {
   if (!isRecord(value) || (value.depth !== 'standard' && value.depth !== 'deep')) return null
@@ -58,7 +49,7 @@ function researchRequest(value: unknown): Record<string, unknown> | null {
 const buildPrompt: RequestBuilder = (args) => {
   const [id, text, asked] = args
   if (args.length < 2 || args.length > 3 || !isUuid(id)) return null
-  if (!isTrimmedBoundedString(text, PROMPT_LIMIT)) return null
+  if (typeof text !== 'string' || text.trim() === '') return null
   const research = args.length === 3 ? researchRequest(asked) : undefined
   if (research === null) return null
   return [
@@ -72,11 +63,11 @@ const buildProbeHarness: RequestBuilder = (args) => {
   if (args.length < 1 || args.length > 2 || !isRecord(args[0])) return null
   const body =
     args.length === 2 && isHarnessId(args[1]) ? { ...args[0], harness_id: args[1] } : args[0]
-  return ['POST', '/api/harnesses/probe', body, 30_000]
+  return ['POST', '/api/harnesses/probe', body]
 }
 
 const buildSaveTierSetup: RequestBuilder = (args) => {
-  if (args.length !== 2 || !isRecord(args[0]) || !isTrimmedBoundedString(args[1], 64)) return null
+  if (args.length !== 2 || !isRecord(args[0]) || typeof args[1] !== 'string') return null
   return ['PUT', '/api/tier-setup', { setup: args[0], expected_revision: args[1] }]
 }
 
@@ -90,7 +81,7 @@ const buildHistory: RequestBuilder = (args) => {
 const buildFiles: RequestBuilder = (args) => {
   if (args.length < 1 || args.length > 2 || !isUuid(args[0])) return null
   const query = args.length === 2 ? args[1] : ''
-  if (typeof query !== 'string' || query.length > 240) return null
+  if (typeof query !== 'string') return null
   return ['GET', `/api/sessions/${args[0]}/files?q=${encodeURIComponent(query)}&limit=30`]
 }
 
@@ -108,7 +99,7 @@ const buildResolveForm: RequestBuilder = (args) => {
 const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   harnesses: noArg(['GET', '/api/harnesses']),
   registryCatalog: noArg(['GET', '/api/harnesses/registry']),
-  syncRegistry: noArg(['POST', '/api/harnesses/registry/sync', undefined, 30_000]),
+  syncRegistry: noArg(['POST', '/api/harnesses/registry/sync']),
   probeHarness: buildProbeHarness,
   saveHarness: (args) =>
     args.length === 2 && isHarnessId(args[0]) && isRecord(args[1])
@@ -126,10 +117,10 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   sessions: noArg(['GET', '/api/sessions']),
   skills: noArg(['GET', '/api/skills']),
   create: (args) =>
-    args.length === 1 && typeof args[0] === 'string' && args[0].length <= 256
-      ? ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }, 120_000]
+    args.length === 1 && typeof args[0] === 'string'
+      ? ['POST', '/api/sessions', { harness: args[0] || null, workspace: '.' }]
       : null,
-  resume: sessionAction('POST', '/resume', 120_000),
+  resume: sessionAction('POST', '/resume'),
   release: sessionAction('POST', '/release'),
   history: buildHistory,
   events: (args) =>
@@ -151,17 +142,17 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   resolveForm: buildResolveForm,
   switchHarness: (args) =>
     args.length === 2 && isUuid(args[0]) && isHarnessId(args[1])
-      ? ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }, 120_000]
+      ? ['POST', `/api/sessions/${args[0]}/switch`, { harness: args[1] }]
       : null,
   controls: sessionAction('GET', '/controls'),
   files: buildFiles,
   searchModels: (args) =>
-    args.length === 2 && isUuid(args[0]) && typeof args[1] === 'string' && args[1].length <= 120
+    args.length === 2 && isUuid(args[0]) && typeof args[1] === 'string'
       ? ['GET', `/api/sessions/${args[0]}/models?q=${encodeURIComponent(args[1])}`]
       : null,
-  setModel: sessionTextField('/model', 'model_id', 160),
-  setEffort: sessionTextField('/effort', 'thought_level', 120),
-  setMode: sessionTextField('/mode', 'mode_id', 120),
+  setModel: sessionTextField('/model', 'model_id'),
+  setEffort: sessionTextField('/effort', 'thought_level'),
+  setMode: sessionTextField('/mode', 'mode_id'),
   startLogin: (args) =>
     args.length === 1 && isHarnessId(args[0])
       ? ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]

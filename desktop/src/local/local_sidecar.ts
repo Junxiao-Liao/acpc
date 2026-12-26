@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import http from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { app } from 'electron'
 
@@ -10,6 +11,7 @@ import { STRINGS } from '../strings'
 
 const MAX_ERROR_BYTES = 4096
 const MAX_STDERR_TAIL_BYTES = 4096
+const EXIT_NOTICE_MS = 1_000
 
 export type SidecarReply = {
   status: number
@@ -18,12 +20,7 @@ export type SidecarReply = {
 }
 
 export type Sidecar = {
-  request: (
-    method: string,
-    pathname: string,
-    body?: unknown,
-    timeoutMs?: number,
-  ) => Promise<SidecarReply>
+  request: (method: string, pathname: string, body?: unknown) => Promise<SidecarReply>
   streamEvents: (
     sessionId: string,
     afterSeq: number,
@@ -38,6 +35,8 @@ export type SidecarPaths = {
   workspace: string
   data: string | null
 }
+
+const lastLineOf = (output: string): string => output.trimEnd().split('\n').at(-1)?.trim() ?? ''
 
 function parseReadinessLine(line: string): string | null {
   const match = /^Listening: http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\r?\n$/.exec(line)
@@ -89,20 +88,17 @@ function consumeSseFrames(buffer: string, onEvent: (event: unknown) => void): st
 
 function readiness(
   child: ChildProcessWithoutNullStreams,
-  signal: AbortSignal | undefined,
-  exited: Promise<unknown>,
+  signal: AbortSignal,
+  exited: Promise<string>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = ''
     let settled = false
-    const timeout = setTimeout(() => finish(new Error(STRINGS.sidecar.startupTimedOut)), 15_000)
     const onAbort = () => finish(new Error(STRINGS.sidecar.startupAborted))
-    const onExit = () => finish(new Error(STRINGS.sidecar.exitedBeforeReadiness))
     const cleanup = () => {
-      clearTimeout(timeout)
       child.stdout.off('data', onData)
       child.stdout.resume()
-      signal?.removeEventListener('abort', onAbort)
+      signal.removeEventListener('abort', onAbort)
     }
     const finish = (error: Error | null, value?: string) => {
       if (settled) return
@@ -125,12 +121,12 @@ function readiness(
       else finish(null, origin)
     }
     child.stdout.on('data', onData)
-    signal?.addEventListener('abort', onAbort, { once: true })
-    void exited.then(onExit)
+    signal.addEventListener('abort', onAbort, { once: true })
+    void exited.then((reason) => finish(new Error(reason)))
   })
 }
 
-export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): Promise<Sidecar> {
+export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): Promise<Sidecar> {
   const token = randomBytes(32).toString('hex')
   const args = ['--workspace-root', paths.workspace, '--port', '0', '--shutdown-on-stdin-eof']
   if (paths.data !== null) {
@@ -142,16 +138,18 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL_BYTES)
   })
   child.stderr.on('error', () => {})
-  const exited = new Promise((resolve) => {
-    child.once('error', resolve)
-    child.once('close', resolve)
+  const exited = new Promise<string>((resolve) => {
+    child.once('error', ({ message }) => resolve(message))
+    child.once('close', () => resolve(lastLineOf(stderrTail)))
   })
   child.stdin.on('error', () => {})
 
+  const closed = new AbortController()
   let closing: Promise<void> | null = null
   const close = (): Promise<void> => {
     if (closing !== null) return closing
     const closePromise = (async () => {
+      closed.abort()
       child.stdin.end()
       const fallback = setTimeout(() => child.kill(), 90_000)
       try {
@@ -171,24 +169,21 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
     origin = await ready
   } catch (error) {
     await close()
-    const tail = stderrTail.trim()
-    if (error instanceof Error) {
-      if (tail !== '' && !error.message.includes(tail))
-        error.message = `${error.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
-      throw error
-    }
-    const failure = new Error(STRINGS.sidecar.startupAborted)
-    if (tail !== '')
-      failure.message = `${failure.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
-    throw failure
+    throw error
   }
-  if (signal?.aborted) {
+  if (signal.aborted) {
     await close()
     throw new Error(STRINGS.sidecar.startupAborted)
   }
 
-  const request = (method: string, pathname: string, body?: unknown, timeoutMs = 20_000) =>
+  const unanswered = async (): Promise<Error> => {
+    const reason = await Promise.race([exited, delay(EXIT_NOTICE_MS, '', { ref: false })])
+    return new Error(reason === '' ? STRINGS.localMode.localHostUnreachable : reason)
+  }
+
+  const request = (method: string, pathname: string, body?: unknown) =>
     new Promise<SidecarReply>((resolve, reject) => {
+      const fail = () => void unanswered().then(reject)
       const headers: Record<string, string | number> = { Authorization: `Bearer ${token}` }
       const payload = body === undefined ? undefined : JSON.stringify(body)
       if (payload !== undefined) {
@@ -201,7 +196,7 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
           method,
           headers,
           agent: false,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: closed.signal,
         },
         (response) => {
           const status = response.statusCode ?? 503
@@ -222,11 +217,11 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
             }
             chunks.push(chunk)
           })
-          response.on('error', reject)
+          response.on('error', fail)
           response.on('end', () => settleHttpResponse(status, chunks, resolve, reject))
         },
       )
-      call.on('error', reject)
+      call.on('error', fail)
       call.end(payload)
     })
 

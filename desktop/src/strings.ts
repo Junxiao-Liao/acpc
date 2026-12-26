@@ -35,11 +35,8 @@ export const STRINGS = {
     startupAborted: 'local startup aborted',
   },
   sidecar: {
-    startupTimedOut: 'host startup timed out',
     startupAborted: 'host startup aborted',
-    exitedBeforeReadiness: 'host exited before readiness',
     unexpectedStartupOutput: 'unexpected host startup output',
-    stderrTailSeparator: '\nhost stderr tail:\n',
   },
   cloudCache: {
     unexpectedRedirect: 'unexpected redirect',

@@ -161,7 +161,7 @@ export function installLocalMode({
     const built = localRequest(action, args)
     if (built === null) return refused(400, TEXT.invalidRequest)
     try {
-      return await entry.sidecar.request(built[0], built[1], built[2], built[3])
+      return await entry.sidecar.request(...built)
     } catch (error) {
       return refused(503, error instanceof Error ? error.message : TEXT.localHostUnreachable)
     }
