@@ -41,7 +41,7 @@ export function createServerWindow(origin: string, beside?: BrowserWindow): Brow
       event.preventDefault()
   }
   rememberPlace(window, 'server')
-  openLinksInBrowser(window, { askFirst: true })
+  openLinksInBrowser(window)
   contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))
   contents.on('will-redirect', (event) => {
     const navigation = event as unknown as NavigationEvent

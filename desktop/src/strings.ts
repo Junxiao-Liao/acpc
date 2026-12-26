@@ -1,9 +1,4 @@
 export const STRINGS = {
-  outsideLinks: {
-    question: 'Open this address in your browser?',
-    open: 'Open',
-    cancel: 'Cancel',
-  },
   launcher: {
     openFolder: 'Open Folder',
     folderGone: 'This folder was not found.',
