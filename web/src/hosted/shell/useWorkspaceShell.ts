@@ -109,6 +109,7 @@ export function useWorkspaceShell(route: Route) {
   })
   const { entries, groups } = useWorkspaceEntries({
     chats,
+    listedChats: catalog.listedChats,
     projects,
     works,
     secrets,

@@ -1,0 +1,78 @@
+import { expect, type Page, type Route, test } from '@playwright/test'
+
+import { mockApi } from '../support/api'
+
+type Item = { id: string; title: string; created_at_ms: number }
+
+const itemsOf = (kind: string, count: number, startedAt: number): Item[] =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `70000000-0000-4000-8000-${String(startedAt - index).padStart(12, '0')}`,
+    title: `${kind} ${count - index}`,
+    created_at_ms: startedAt - index,
+  }))
+
+function pageOf(items: readonly Item[], url: URL): Item[] {
+  const before = url.searchParams.get('before')?.split(':')[0]
+  const older = items.filter((item) => before === undefined || item.created_at_ms < Number(before))
+  return older.slice(0, Number(url.searchParams.get('limit')))
+}
+
+async function openCatalog(page: Page, chats: Item[], projects: Item[] = []) {
+  const catalog = { chats, asked: [] as string[], failNext: 0, announce: () => {} }
+  const answerChange = async (route: Route) => {
+    await new Promise<void>((resolve) => {
+      catalog.announce = resolve
+    })
+    const body = 'retry: 50\nevent: catalog_changed\ndata: {}\n\n'
+    return route.fulfill({ contentType: 'text/event-stream', body })
+  }
+  await mockApi(page, (url, route) => {
+    if (url.pathname === '/api/cloud/catalog/changes') return answerChange(route)
+    if (url.pathname === '/api/cloud/projects')
+      return route.fulfill({
+        json: pageOf(projects, url).map((item) => ({ ...item, instructions: '' })),
+      })
+    if (url.pathname !== '/api/cloud/chats') return undefined
+    const before = url.searchParams.get('before')
+    if (before !== null) catalog.asked.push(before.split(':')[0])
+    if (before !== null && catalog.failNext > 0) {
+      catalog.failNext -= 1
+      return route.fulfill({ status: 503, body: 'busy' })
+    }
+    return route.fulfill({
+      json: pageOf(catalog.chats, url).map((item) => ({ ...item, project_id: null })),
+    })
+  })
+  await page.goto('/')
+  return catalog
+}
+
+const sidebar = (page: Page) => page.getByRole('navigation', { name: 'Conversations' })
+
+const titles = async (page: Page) =>
+  (await sidebar(page).getByRole('link').allTextContents()).filter((title) => title !== '')
+
+const older = (page: Page) => sidebar(page).getByRole('button', { name: 'Older conversations' })
+
+test('a change keeps the loaded part of the list and leaves no hole', async ({ page }) => {
+  const catalog = await openCatalog(page, itemsOf('Chat', 120, 1000))
+  await expect(older(page)).toBeVisible()
+  await older(page).click()
+  await expect.poll(async () => (await titles(page)).length).toBe(100)
+  catalog.chats = [...itemsOf('New', 1, 1001), ...catalog.chats]
+  catalog.announce()
+  await expect(sidebar(page).getByRole('link', { name: 'New 1' })).toBeVisible()
+  await older(page).click()
+  await expect.poll(async () => (await titles(page)).length).toBe(121)
+  expect(catalog.asked).toEqual(['951', '901'])
+  await expect(older(page)).toHaveCount(0)
+
+  catalog.chats = [...itemsOf('Later', 70, 1100), ...catalog.chats]
+  catalog.announce()
+  await expect(sidebar(page).getByRole('link', { name: 'Later 70' })).toBeVisible()
+  await expect.poll(async () => (await titles(page)).length).toBe(150)
+  await older(page).click()
+  await expect
+    .poll(() => titles(page))
+    .toEqual(catalog.chats.map(({ title }) => expect.stringContaining(title)))
+})

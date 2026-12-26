@@ -73,8 +73,8 @@ function unlistedEntries(
   }))
 }
 
-export function useWorkspaceEntries(sources: EntrySources) {
-  const { chats, projects, works, secrets, attention } = sources
+export function useWorkspaceEntries(sources: EntrySources & { listedChats: number }) {
+  const { chats, listedChats, projects, works, secrets, attention } = sources
   const working = useActivity((state) => state.working)
   const unread = useActivity((state) => state.unread)
   const entries = useMemo(() => {
@@ -93,14 +93,18 @@ export function useWorkspaceEntries(sources: EntrySources) {
   const groups = useMemo<EntryGroup[] | null>(() => {
     if (chats === null && works === null) return null
     const waiting = entries.filter(({ state }) => state === 'waiting')
+    const listedBackTo = chats?.[listedChats - 1]?.created_at_ms ?? 0
     return [
       ...(waiting.length === 0 ? [] : [{ label: STRINGS.frame.groups.waiting, entries: waiting }]),
       ...groupByTime(
-        entries.filter(({ state }) => state !== 'waiting'),
+        entries.filter(
+          ({ kind, state, changedAt }) =>
+            state !== 'waiting' && (kind !== 'chat' || changedAt >= listedBackTo),
+        ),
         Date.now(),
       ),
     ]
-  }, [chats, works, entries])
+  }, [chats, listedChats, works, entries])
 
   return { entries, groups }
 }

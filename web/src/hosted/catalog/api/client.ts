@@ -1,5 +1,6 @@
 import { STRINGS } from '../../../strings'
-import type { AttentionItem, Identity, Metadata } from '../../types'
+import type { AttentionItem, Identity, ListItem } from '../../types'
+import { PAGE_LENGTH } from '../listPages'
 
 export class HostedError extends Error {
   constructor(
@@ -76,23 +77,22 @@ export function logout(signal?: AbortSignal): Promise<unknown> {
   return request('/api/auth/logout', { method: 'POST', signal })
 }
 
-export function catalogPage<T extends Metadata>(
+export function catalogPage<T extends ListItem>(
   path: '/api/cloud/projects' | '/api/cloud/chats',
   options: {
     before?: string | null
     projectId?: string
-    limit?: number
     signal?: AbortSignal
   } = {},
 ): Promise<T[]> {
   const params = new URLSearchParams()
-  params.set('limit', String(options.limit ?? 50))
+  params.set('limit', String(PAGE_LENGTH))
   if (options.before !== undefined && options.before !== null) params.set('before', options.before)
   if (options.projectId !== undefined) params.set('project_id', options.projectId)
   return request<T[]>(`${path}?${params.toString()}`, { signal: options.signal })
 }
 
-export function catalogCursor(item: Metadata): string {
+export function catalogCursor(item: ListItem): string {
   return `${item.created_at_ms}:${item.id}`
 }
 

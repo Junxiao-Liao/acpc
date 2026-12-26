@@ -3,8 +3,9 @@ import type { HistoryPage, SessionEvent } from '../features/conversation/types'
 export type { HistoryPage, SessionEvent }
 
 export type Identity = { email: string }
-export type Metadata = { id: string; title: string; created_at_ms: number }
-export type Project = Metadata & {
+export type ListItem = { id: string; created_at_ms: number }
+export type Project = ListItem & {
+  title: string
   instructions: string
   default_harness?: string | null
   default_model?: string | null
@@ -16,7 +17,7 @@ export type ProjectFileEntry = {
   created_at_ms: number
 }
 export type ProjectFile = ProjectFileEntry & { content: string }
-export type Chat = Metadata & { project_id: string | null }
+export type Chat = ListItem & { title: string; project_id: string | null }
 export type SessionModel = { id: string; name: string; description?: string }
 export type SessionCommand = { name: string; description?: string; input_hint?: string }
 export type SessionConfigChoice = {
