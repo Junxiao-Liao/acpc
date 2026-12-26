@@ -83,10 +83,10 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/theme [name]` | Switch the terminal color theme |
 | `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |
 | `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
-| `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, unable to connect, refused or closed by the host |
-| `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
-| `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
-| `/export [path]` | Write the session transcript as a Markdown file in the workspace |
+| `/bridge` | Control the session from the web: host and token are saved, and the bridge connects with every session. The status bar names its state: connecting, connected, reconnecting, cannot connect, token refused or closed by host |
+| `/copy [last\|code\|all]` | Copy the last answer, its last code block or the whole conversation |
+| `/fork` | Continue in a new session that starts with a copy of this conversation |
+| `/export [path]` | Save the conversation as a Markdown file in the workspace |
 | `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Show commands and keybindings |
 

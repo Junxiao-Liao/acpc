@@ -148,7 +148,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     settle(800).await;
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Remote-Control Bridge", 8).await?;
+    wait_screen(&pty, "Bridge · ", 8).await?;
     pty.write_str(&origin)?;
     settle(200).await;
     pty.write(DOWN)?;
@@ -213,7 +213,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     settle(300).await;
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Remote-Control Bridge", 8).await?;
+    wait_screen(&pty, "Bridge · ", 8).await?;
     pty.write(UP)?;
     settle(200).await;
     pty.write(ENTER)?;

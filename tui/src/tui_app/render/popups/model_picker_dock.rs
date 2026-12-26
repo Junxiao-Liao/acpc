@@ -20,12 +20,10 @@ use crate::tui_app::theme::{
     warn_style,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, full_row, render_dock_chrome, render_scrollbar,
-    scroll_to_selection,
+    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, full_row, render_dock_chrome,
+    render_scrollbar, scroll_to_selection, search_input_width,
 };
 
-const SEARCH_LABEL_WIDTH: u16 = 9;
-const SEARCH_RESERVED_WIDTH: u16 = 18;
 const GUTTER_WIDTH: usize = 2;
 const COLUMN_GAP: usize = 2;
 
@@ -99,7 +97,7 @@ fn render_search_row(
     result: &ModelSearchResult,
 ) {
     let row_style = Style::default().bg(row_focus_bg());
-    let query_width = area.width.saturating_sub(SEARCH_RESERVED_WIDTH) as usize;
+    let query_width = search_input_width(area.width);
     let mut spans = vec![Span::styled(
         t!(tiers::PICKER_SEARCH_LABEL),
         accent_style()

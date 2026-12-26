@@ -5,7 +5,7 @@ use acpc_e2e::resolve_acpc_bin;
 use acpc_e2e::tui_support::{ENTER, wait_screen};
 use anyhow::Context;
 
-pub const BRIDGE_SCREEN: &str = "Remote-Control Bridge";
+pub const BRIDGE_SCREEN: &str = "Bridge · ";
 
 pub fn seeded_world() -> AcpcWorld {
     let world = AcpcWorld::new();

@@ -1,6 +1,7 @@
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::input_overlays::submit_bridge;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render_docks_misc::{BRIDGE_VALUE_OFFSET, bridge_input_width};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 
@@ -26,8 +27,8 @@ pub(super) fn click_bridge_field(
         &mut ov.token
     };
     input.move_cursor_to_visual_col(
-        rect.width.saturating_sub(20) as usize,
-        col.saturating_sub(rect.x + 16) as usize,
+        bridge_input_width(rect.width),
+        usize::from(col.saturating_sub(rect.x + BRIDGE_VALUE_OFFSET)),
     );
 }
 

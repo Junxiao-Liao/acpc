@@ -95,7 +95,7 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
     for key in [DOWN, DOWN, RIGHT, ENTER] {
         pty.write(key)?;
     }
-    wait_screen(&pty, "Saved bridge credentials cleared", 5).await?;
+    wait_screen(&pty, "Host and token forgotten", 5).await?;
     work.confirm_registration().await?;
     work.wait_unregistered().await?;
     exit_tui(&pty).await?;
@@ -127,9 +127,9 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
         "a closed bridge connected again"
     );
     open_bridge_screen(&pty).await?;
-    wait_screen(&pty, "Status: closed by host", 5).await?;
+    wait_screen(&pty, "Bridge · closed by host", 5).await?;
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Status: "], 5).await?;
+    wait_screen_clear(&pty, &["Bridge · "], 5).await?;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(8).await?.status.success());
     Ok(())

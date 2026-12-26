@@ -179,7 +179,7 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
     match opened {
         Ok(opened) => *ctx.bridge = Some(opened),
         Err(error) => ctx.state.set_toast(
-            t!(bridge::ATTACH_FAILED, error = error).into_owned(),
+            t!(bridge::CONNECT_FAILED, error = error).into_owned(),
             ToastKind::Error,
         ),
     }

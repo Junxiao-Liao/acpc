@@ -373,6 +373,13 @@ pub(crate) fn full_row(
     Line::from(spans)
 }
 
+pub(crate) const SEARCH_LABEL_WIDTH: u16 = 9;
+const SEARCH_RESERVED_WIDTH: u16 = 18;
+
+pub(crate) fn search_input_width(row_width: u16) -> usize {
+    usize::from(row_width.saturating_sub(SEARCH_RESERVED_WIDTH))
+}
+
 pub(crate) fn toast_color(kind: ToastKind) -> Color {
     match kind {
         ToastKind::Info => tool_color(),

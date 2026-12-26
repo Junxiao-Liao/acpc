@@ -138,7 +138,7 @@ pub async fn run_mid_turn_steering(variant: SteerTransport) -> anyhow::Result<()
         wait_screen(&pty, &format!("echo(model-alpha): {prompt}"), 3).await?;
     }
     pty.write_str("/resume\r")?;
-    wait_screen(&pty, "Enter resume", 5).await?;
+    wait_screen(&pty, "Enter open", 5).await?;
     settle(300).await;
     pty.write(DOWN)?;
     settle(200).await;

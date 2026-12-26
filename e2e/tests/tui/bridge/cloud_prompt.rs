@@ -63,7 +63,7 @@ async fn a_failed_command_keeps_the_open_chat() -> anyhow::Result<()> {
         ("/open abc".to_owned(), "Error: invalid".to_owned()),
         (
             "too much".to_owned(),
-            "Error: remote request failed (429".to_owned(),
+            "Error: the host answered with an error (429".to_owned(),
         ),
         ("hello".to_owned(), format!("answer for {CHAT}")),
     ] {

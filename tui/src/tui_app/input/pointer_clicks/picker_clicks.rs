@@ -5,7 +5,7 @@ use crate::tui_app::model_picker_input::{
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, matching_sessions, session_at_row};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tree_overlay::choose_turn;
-use crate::tui_app::ui_chrome::HitTarget;
+use crate::tui_app::ui_chrome::{HitTarget, SEARCH_LABEL_WIDTH, search_input_width};
 
 pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool) -> UiAction {
     match state.overlay.overlay.take() {
@@ -119,15 +119,13 @@ pub(super) fn click_picker_search_input(state: &mut TuiState, metrics: &RenderMe
     else {
         return;
     };
-    match state.overlay.overlay.as_mut() {
-        Some(Overlay::ModelPicker(picker)) => picker.query.move_cursor_to_visual_col(
-            rect.width.saturating_sub(18) as usize,
-            col.saturating_sub(rect.x + 9) as usize,
-        ),
-        Some(Overlay::Sessions { query, .. }) => query.move_cursor_to_visual_col(
-            rect.width.saturating_sub(14) as usize,
-            col.saturating_sub(rect.x + 10) as usize,
-        ),
-        _ => {}
-    }
+    let query = match state.overlay.overlay.as_mut() {
+        Some(Overlay::ModelPicker(picker)) => &mut picker.query,
+        Some(Overlay::Sessions { query, .. }) => query,
+        _ => return,
+    };
+    query.move_cursor_to_visual_col(
+        search_input_width(rect.width),
+        usize::from(col.saturating_sub(rect.x + SEARCH_LABEL_WIDTH)),
+    );
 }

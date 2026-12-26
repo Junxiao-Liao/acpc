@@ -12,8 +12,8 @@ use self::composer_dock::{
     place_composer_cursor, render_completion_popup, render_composer, render_composer_rule,
 };
 use self::header::render_header;
+pub(crate) use self::status_bar::pending_op_status;
 use self::status_bar::render_status_bar;
-pub(crate) use self::status_bar::{bridge_status_color, pending_op_status};
 use super::core::render_hairline;
 use crate::strings::app;
 use crate::tui_app::form_state::FormState;

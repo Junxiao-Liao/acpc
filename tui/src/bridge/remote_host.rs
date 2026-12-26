@@ -198,11 +198,7 @@ impl CloudHost {
         let events: Vec<Value> = self.get(&path).await?;
         let mut chat = OpenChat { id, last_seq: 0 };
         show_cloud_events(&mut chat, &events)?;
-        write_stdout_line(&t!(
-            bridge::CLOUD_CHAT_OPENED,
-            id = chat.id,
-            seq = chat.last_seq
-        ))?;
+        write_stdout_line(&t!(bridge::CLOUD_CHAT_OPENED, id = chat.id))?;
         Ok(chat)
     }
 

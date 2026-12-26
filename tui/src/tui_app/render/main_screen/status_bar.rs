@@ -158,7 +158,7 @@ fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
     Some(StatusBadge::new(text, bridge_status_color(status), None))
 }
 
-pub(crate) fn bridge_status_color(status: &BridgeStatus) -> Color {
+fn bridge_status_color(status: &BridgeStatus) -> Color {
     match status {
         BridgeStatus::Connected => ok_color(),
         BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => {
