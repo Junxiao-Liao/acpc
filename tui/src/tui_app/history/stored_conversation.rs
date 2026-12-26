@@ -46,7 +46,6 @@ pub(crate) async fn stored_conversation(
 }
 
 fn conversation_markdown(shown: &TuiState) -> String {
-    let names_speakers = shown.delegates_work();
     let mut speaker = None;
     let mut blocks = Vec::new();
     for item in &shown.streaming.transcript {
@@ -55,7 +54,7 @@ fn conversation_markdown(shown: &TuiState) -> String {
         };
         match item {
             TranscriptItem::Assistant { actor, .. } | TranscriptItem::Tool { actor, .. } => {
-                if names_speakers && speaker != actor.as_ref() {
+                if speaker != actor.as_ref() {
                     speaker = actor.as_ref();
                     blocks.extend(speaker.map(|name| format!("### {name}")));
                 }

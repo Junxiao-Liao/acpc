@@ -104,8 +104,8 @@ async fn copying_everything_starts_at_the_first_turn() -> anyhow::Result<()> {
     wait_screen(&pty, "Copied conversation · 30 turns", 5).await?;
     let copied = pty.wait_for_clipboard(0).await?;
     for turn in 0..30 {
-        assert!(copied.contains(&format!("question-{turn}\n")), "{copied}");
-        assert!(copied.contains(&format!("answer-{turn}")), "{copied}");
+        let exchange = format!("## User\n\nquestion-{turn}\n\n### main\n\nanswer-{turn}");
+        assert!(copied.contains(&exchange), "{copied}");
     }
     close(pty).await
 }
