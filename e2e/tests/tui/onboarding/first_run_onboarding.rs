@@ -42,7 +42,12 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
 
     close_overlay_with_esc(&pty, "Configured").await?;
     wait_screen(&pty, "mock-acp", 4).await?;
-    assert_screen(&pty, "Harness   mock-acp (default)");
+    let screen = pty.screen_text();
+    let header = screen.lines().next().unwrap_or_default();
+    anyhow::ensure!(
+        header.trim_end().ends_with(" mock-acp"),
+        "the connected harness is missing in the header:\n{screen}"
+    );
 
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;

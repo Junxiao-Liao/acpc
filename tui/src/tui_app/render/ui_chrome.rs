@@ -29,21 +29,7 @@ pub(crate) fn render_scrollbar(
     offset: usize,
     dragging: bool,
 ) -> Option<ScrollbarMetrics> {
-    if total_items <= viewport_items {
-        return None;
-    }
-    render_scrollbar_always(frame, area, total_items, viewport_items, offset, dragging)
-}
-
-pub(crate) fn render_scrollbar_always(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    total_items: usize,
-    viewport_items: usize,
-    offset: usize,
-    dragging: bool,
-) -> Option<ScrollbarMetrics> {
-    if area.width == 0 || area.height == 0 {
+    if total_items <= viewport_items || area.width == 0 || area.height == 0 {
         return None;
     }
     let x = area.x + area.width - 1;
