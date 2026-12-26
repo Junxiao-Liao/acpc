@@ -30,33 +30,51 @@ export function pushCapable(): boolean {
   )
 }
 
+const madeWith = (subscription: PushSubscription, publicKey: string): boolean => {
+  const key = subscription.options.applicationServerKey
+  return key !== null && encodeBase64Url(key) === encodeBase64Url(decodeBase64Url(publicKey).buffer)
+}
+
+async function subscriptionFor(
+  registration: ServiceWorkerRegistration,
+  publicKey: string,
+): Promise<PushSubscription> {
+  const existing = await registration.pushManager.getSubscription()
+  if (existing !== null && madeWith(existing, publicKey)) return existing
+  await existing?.unsubscribe()
+  return await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: decodeBase64Url(publicKey),
+  })
+}
+
+async function subscribeWith(
+  registration: ServiceWorkerRegistration,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const { public_key } = await fetchVapidKey(signal)
+  const subscription = await subscriptionFor(registration, public_key)
+  const p256dh = subscription.getKey('p256dh')
+  const auth = subscription.getKey('auth')
+  if (p256dh === null || auth === null) return false
+  const keys = { p256dh: encodeBase64Url(p256dh), auth: encodeBase64Url(auth) }
+  await registerPushSubscription({ endpoint: subscription.endpoint, keys }, signal)
+  return true
+}
+
 export async function subscribePush(signal?: AbortSignal): Promise<boolean> {
   if (!pushCapable()) return false
-  const permission = await Notification.requestPermission()
-  if (permission !== 'granted') return false
-  const { public_key } = await fetchVapidKey(signal)
+  if ((await Notification.requestPermission()) !== 'granted') return false
   const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' })
-  const existing = await registration.pushManager.getSubscription()
-  const sub =
-    existing ??
-    (await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: decodeBase64Url(public_key),
-    }))
-  const p256dh = sub.getKey('p256dh')
-  const auth = sub.getKey('auth')
-  if (p256dh === null || auth === null) return false
-  await registerPushSubscription(
-    {
-      endpoint: sub.endpoint,
-      keys: {
-        p256dh: encodeBase64Url(p256dh),
-        auth: encodeBase64Url(auth),
-      },
-    },
-    signal,
-  )
-  return true
+  return await subscribeWith(registration, signal)
+}
+
+export async function resumePush(signal: AbortSignal): Promise<boolean> {
+  if (!pushCapable() || Notification.permission !== 'granted') return false
+  const registration = await navigator.serviceWorker.getRegistration('/')
+  if (registration === undefined) return false
+  const chosen = (await registration.pushManager.getSubscription()) !== null
+  return chosen && (await subscribeWith(registration, signal))
 }
 
 export async function unsubscribePush(signal?: AbortSignal): Promise<void> {

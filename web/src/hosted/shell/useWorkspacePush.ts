@@ -1,21 +1,24 @@
-import type { Dispatch, RefObject, SetStateAction } from 'react'
+import type { RefObject } from 'react'
 import { useEffect, useState } from 'react'
+import type { ShowMessage } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
-import { pushCapable, subscribePush, unsubscribePush } from '../auth/push'
+import { pushCapable, resumePush, subscribePush, unsubscribePush } from '../auth/push'
 import { fetchVapidKey } from '../catalog/api'
+
+const TEXT = STRINGS.works.hostedWorkspace
 
 type WorkspacePushOptions = {
   lifetime: RefObject<AbortController | null>
   beginPending: () => boolean
   endPending: () => void
-  setCatalogNotice: Dispatch<SetStateAction<string | null>>
+  toast: ShowMessage
 }
 
 export function useWorkspacePush({
   lifetime,
   beginPending,
   endPending,
-  setCatalogNotice,
+  toast,
 }: WorkspacePushOptions) {
   const [pushAvailable, setPushAvailable] = useState(false)
   const [pushEnabled, setPushEnabled] = useState(false)
@@ -23,11 +26,15 @@ export function useWorkspacePush({
   useEffect(() => {
     if (!pushCapable()) return
     const controller = new AbortController()
-    void fetchVapidKey(controller.signal)
-      .then(() => {
-        if (!controller.signal.aborted) setPushAvailable(true)
-      })
-      .catch(() => {})
+    const { signal } = controller
+    const resume = async () => {
+      await fetchVapidKey(signal)
+      if (signal.aborted) return
+      setPushAvailable(true)
+      const resumed = await resumePush(signal)
+      if (!signal.aborted && resumed) setPushEnabled(true)
+    }
+    void resume().catch(() => {})
     return () => controller.abort()
   }, [])
 
@@ -38,18 +45,15 @@ export function useWorkspacePush({
       if (pushEnabled) {
         await unsubscribePush(signal)
         setPushEnabled(false)
-        setCatalogNotice(STRINGS.works.hostedWorkspace.pushAlertsDisabled)
-      } else {
-        const subscribed = await subscribePush(signal)
-        setPushEnabled(subscribed)
-        setCatalogNotice(
-          subscribed
-            ? STRINGS.works.hostedWorkspace.pushAlertsEnabled
-            : STRINGS.works.hostedWorkspace.notificationPermissionDenied,
-        )
+        toast(TEXT.pushAlertsDisabled)
+        return
       }
+      const subscribed = await subscribePush(signal)
+      setPushEnabled(subscribed)
+      if (subscribed) toast(TEXT.pushAlertsEnabled)
+      else toast(TEXT.notificationPermissionDenied, 'error')
     } catch {
-      setCatalogNotice(STRINGS.errors.hosted.updatePushNotifications)
+      toast(STRINGS.errors.hosted.updatePushNotifications, 'error')
     } finally {
       endPending()
     }

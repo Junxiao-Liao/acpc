@@ -37,9 +37,9 @@ export async function request<T>(
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
-  if (!response.ok) throw new HostedError(response.status)
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
+  if (!response.ok) throw await refusal(response)
+  const answer = await response.text()
+  return (answer === '' ? undefined : JSON.parse(answer)) as T
 }
 
 export function session(signal?: AbortSignal): Promise<Identity> {
