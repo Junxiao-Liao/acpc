@@ -10,7 +10,7 @@ import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
 
-type ConversationView = Omit<TimelineSnapshot, 'floor'> & {
+type ConversationView = TimelineSnapshot & {
   ready: boolean
   notice: string | null
   missing: boolean

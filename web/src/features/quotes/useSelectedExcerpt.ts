@@ -78,9 +78,16 @@ export function useSelectedExcerpt(
         },
         options,
       )
+    const resized = new ResizeObserver(() =>
+      setExcerpt((shown) =>
+        shown === null || area.current === null ? null : excerptWithin(area.current),
+      ),
+    )
+    if (area.current?.firstElementChild) resized.observe(area.current.firstElementChild)
     return () => {
       window.clearTimeout(timer)
       watching.abort()
+      resized.disconnect()
     }
   }, [area, open])
   return [excerpt, () => setExcerpt(null)]

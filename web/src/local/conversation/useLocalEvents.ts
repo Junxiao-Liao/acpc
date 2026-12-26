@@ -6,7 +6,7 @@ import {
 import type { SessionEvent } from '../api'
 import { openLocalEventStream } from './localEventStream'
 
-type LocalEventsState = Omit<TimelineSnapshot, 'floor'> & {
+type LocalEventsState = TimelineSnapshot & {
   ready: boolean
   failed: boolean
   canLoadOlder: boolean

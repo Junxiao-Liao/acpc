@@ -1,6 +1,5 @@
 import { type ReactNode, useMemo } from 'react'
 
-import { Button } from '../../interface/actions/Button'
 import { STRINGS } from '../../strings'
 import { type ConversationActionsValue, ConversationContext } from './ConversationContext'
 import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
@@ -8,17 +7,12 @@ import { LoadingConversation } from './LoadingConversation'
 import { ReportOfRoute } from './research/report/ReportOfRoute'
 import type { Row } from './timeline/rows'
 import type { TurnState } from './timeline/turnState'
+import { type ConversationHistory, EarlierMessages } from './transcript/EarlierMessages'
 import { Transcript } from './transcript/Transcript'
 import { TurnStatus } from './transcript/TurnStatus'
 import type { ConversationScroll } from './useConversationScroll'
 import type { WorkerNode } from './workers'
 import { WorkersContext } from './workers/WorkersContext'
-
-type ConversationHistory = {
-  canLoadOlder: boolean
-  loadingOlder: boolean
-  loadOlder: () => void
-}
 
 type ConversationShellProps = Omit<
   ConversationFrameProps,
@@ -39,35 +33,6 @@ type ConversationShellProps = Omit<
 const stepsAreRunning = (rows: readonly Row[]): boolean => {
   const last = rows[rows.length - 1]?.kind
   return last === 'tool' || last === 'thought' || last === 'research'
-}
-
-function HistoryStart({
-  history,
-  scroll,
-  text,
-}: {
-  history: ConversationHistory
-  scroll: ConversationScroll
-  text?: string
-}) {
-  if (history.canLoadOlder)
-    return (
-      <div className="flex justify-center pb-4">
-        <Button
-          variant="ghost"
-          size="small"
-          working={history.loadingOlder}
-          onClick={() => {
-            scroll.keepPlace()
-            history.loadOlder()
-          }}
-        >
-          {STRINGS.chat.history.loadOlder}
-        </Button>
-      </div>
-    )
-  if (text === undefined) return null
-  return <p className="pb-4 text-center text-note text-text-tertiary">{text}</p>
 }
 
 export function ConversationShell({
@@ -100,7 +65,7 @@ export function ConversationShell({
               : undefined
           }
         >
-          <HistoryStart history={history} scroll={scroll} text={historyStart} />
+          <EarlierMessages history={history} area={scroll.areaRef} text={historyStart} />
           {loading ? (
             <LoadingConversation />
           ) : (

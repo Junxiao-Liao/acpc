@@ -185,15 +185,9 @@ test('earlier messages load page by page and leave nothing of an old state behin
 
   await page.goto('/')
   await page.getByRole('link', { name: 'Long saved chat' }).click()
-  await expect.poll(() => requestedPages).toEqual([null])
-  const earlier = page.getByRole('button', { name: 'Earlier messages' })
-  const expected: Array<string | null> = [null]
-  for (const before of ['97', '93', '89', '85', '81']) {
-    expected.push(before)
-    await earlier.click()
-    await expect.poll(() => requestedPages).toEqual(expected)
-  }
-  await expect(earlier).toBeEnabled()
+  await expect.poll(() => requestedPages.at(-1)).toBe('5')
+  expect(requestedPages.slice(0, 6)).toEqual([null, '97', '93', '89', '85', '81'])
+  await expect(page.getByRole('button', { name: 'Earlier messages' })).toHaveCount(0)
   await expect(page.getByText('The newest message')).toBeVisible()
   await expect(page.getByText('overlapping older prefix')).toHaveCount(0)
   await expect(page.getByText('Expired older approval')).toHaveCount(0)

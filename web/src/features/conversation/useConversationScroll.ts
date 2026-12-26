@@ -48,7 +48,8 @@ export function useConversationScroll(conversationKey: string, ready: boolean, r
   const following = useRef(true)
   const lastTop = useRef(0)
   const restored = useRef(false)
-  const kept = useRef<Place | null>(null)
+  const belowView = useRef(0)
+  const firstTurn = useRef<string | undefined>(undefined)
   const [away, setAway] = useState(false)
 
   const settle = useCallback(() => {
@@ -70,11 +71,16 @@ export function useConversationScroll(conversationKey: string, ready: boolean, r
 
   useLayoutEffect(() => {
     const area = areaRef.current
-    if (area === null || kept.current === null || rows === null) return
-    showPlace(area, kept.current)
-    kept.current = null
+    if (area === null || rows === null) return
+    const first = area.querySelector<HTMLElement>('[data-turn]')?.dataset.turn
+    const place = places.get(conversationKey)
+    const startsEarlier = firstTurn.current !== undefined && firstTurn.current !== first
+    firstTurn.current = first
+    if (!startsEarlier || following.current || place === undefined) return
+    if (!showPlace(area, place))
+      area.scrollTop = area.scrollHeight - area.clientHeight - belowView.current
     lastTop.current = area.scrollTop
-  }, [rows])
+  }, [conversationKey, rows])
 
   useLayoutEffect(() => {
     const observer = new ResizeObserver(settle)
@@ -89,6 +95,7 @@ export function useConversationScroll(conversationKey: string, ready: boolean, r
     if (distanceToEnd(area) <= NEAR_END) following.current = true
     else if (area.scrollTop < lastTop.current - 1) following.current = false
     lastTop.current = area.scrollTop
+    belowView.current = distanceToEnd(area)
     setAway(!following.current)
     const place = following.current ? null : placeOf(area)
     if (place === null) places.delete(conversationKey)
@@ -100,18 +107,12 @@ export function useConversationScroll(conversationKey: string, ready: boolean, r
     settle()
   }, [settle])
 
-  const keepPlace = useCallback(() => {
-    if (areaRef.current === null) return
-    following.current = false
-    kept.current = placeOf(areaRef.current)
-  }, [])
-
   const onClick = useCallback((event: MouseEvent) => {
     const opens = event.target instanceof Element && event.target.closest('[aria-expanded]')
     if (opens) following.current = false
   }, [])
 
-  return { areaRef, contentRef, away, onScroll, onClick, follow, keepPlace }
+  return { areaRef, contentRef, away, onScroll, onClick, follow }
 }
 
 export type ConversationScroll = ReturnType<typeof useConversationScroll>
