@@ -11,7 +11,9 @@ _version = 1
 "bridge.error_unknown_command" = "this acpc does not know the command; update it"
 
 "cloud.connected" = "Connected to %{origin}"
-"cloud.commands_hint" = "/projects  /chats  /new-project <title>  /new-chat <title>  /open <chat-id>  Ctrl+D ends"
+"cloud.commands_hint" = "/projects  /chats  /new-project <title>  /new-chat <title>  /open <chat-id>  %{end_key} ends"
+"cloud.end_key" = "Ctrl+D"
+"cloud.end_key_on_windows" = "Ctrl+Z"
 "cloud.project_line" = "project %{id}  %{title}"
 "cloud.chat_line" = "chat %{id}  %{title}%{project}"
 "cloud.project_suffix" = " project=%{id}"

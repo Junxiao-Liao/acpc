@@ -11,6 +11,8 @@ pub(crate) const ERROR_UNKNOWN_COMMAND: &str = "bridge.error_unknown_command";
 
 pub(crate) const CLOUD_CONNECTED: &str = "cloud.connected";
 pub(crate) const CLOUD_COMMANDS_HINT: &str = "cloud.commands_hint";
+pub(crate) const CLOUD_END_KEY: &str = "cloud.end_key";
+pub(crate) const CLOUD_END_KEY_ON_WINDOWS: &str = "cloud.end_key_on_windows";
 pub(crate) const CLOUD_PROJECT_LINE: &str = "cloud.project_line";
 pub(crate) const CLOUD_CHAT_LINE: &str = "cloud.chat_line";
 pub(crate) const CLOUD_PROJECT_SUFFIX: &str = "cloud.project_suffix";

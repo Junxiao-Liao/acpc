@@ -84,7 +84,12 @@ pub(crate) async fn run_remote_cloud(
         token,
     };
     write_stdout_line(&t!(bridge::CLOUD_CONNECTED, origin = host.origin))?;
-    write_stdout_line(&t!(bridge::CLOUD_COMMANDS_HINT))?;
+    let end_key = if cfg!(windows) {
+        t!(bridge::CLOUD_END_KEY_ON_WINDOWS)
+    } else {
+        t!(bridge::CLOUD_END_KEY)
+    };
+    write_stdout_line(&t!(bridge::CLOUD_COMMANDS_HINT, end_key = end_key))?;
     let mut active_chat = None;
     let stdin = io::stdin();
     let someone_is_typing = stdin.is_terminal();
