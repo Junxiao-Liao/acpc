@@ -13,7 +13,7 @@ use crate::orchestration::projection::{
     OrchestrationUpdate, ProjectionMessage, ProjectionSender, expand_message,
 };
 use crate::orchestration::root_turn::{PreparedRoot, run_root};
-use crate::orchestration::strings::{CONSUMER_SUBSCRIPTION_WARNING, PROJECTION_BOUND_NOTICE};
+use crate::orchestration::strings::CONSUMER_SUBSCRIPTION_WARNING;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::{PromptSteering, Session};
@@ -25,8 +25,6 @@ mod step;
 pub(crate) use delivery::{TurnUpdates, projection_channel};
 use dispatch::{follow_lead_updates, output_updates, usage_for, write_orchestration_events};
 pub(crate) use step::runtime_orchestration;
-
-pub const MAX_TURN_EVENTS: usize = 32768;
 
 #[derive(Clone, Copy)]
 pub struct OrchestrationConfig<'a> {

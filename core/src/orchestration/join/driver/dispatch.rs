@@ -1,57 +1,6 @@
 use acpc_protocol::events::Event;
 
-use super::delivery::ProjectionBudget;
-use super::{
-    LocalEventStore, OrchestrationUpdate, PROJECTION_BOUND_NOTICE, ProjectionMessage, UsageRollup,
-    expand_message, t,
-};
-
-pub(super) fn essential_update(update: &serde_json::Value) -> bool {
-    matches!(
-        update
-            .get("sessionUpdate")
-            .and_then(serde_json::Value::as_str),
-        Some(
-            "session_message"
-                | "subagent_update"
-                | "available_commands_update"
-                | "current_model_update"
-                | "current_mode_update"
-                | "config_option_update"
-                | acpc_protocol::orchestration::RESEARCH_UPDATE,
-        )
-    )
-}
-
-pub(super) fn capped_updates(
-    event: ProjectionMessage,
-    usage: &mut UsageRollup,
-    budget: &mut ProjectionBudget,
-) -> Vec<OrchestrationUpdate> {
-    let expanded = expand_message(event, usage);
-    let mut admitted = Vec::with_capacity(expanded.len());
-    let mut dropped = false;
-    for update in expanded {
-        if budget.admit(&update) {
-            admitted.push(update);
-        } else {
-            dropped = true;
-        }
-    }
-    if dropped && !budget.truncation_notice_sent {
-        budget.truncation_notice_sent = true;
-        if let Some(first) = admitted.first() {
-            admitted.push(OrchestrationUpdate {
-                session_id: first.session_id.clone(),
-                update: serde_json::json!({
-                    "sessionUpdate":"session_notice",
-                    "message": t!(PROJECTION_BOUND_NOTICE).to_string()
-                }),
-            });
-        }
-    }
-    admitted
-}
+use super::{LocalEventStore, OrchestrationUpdate, UsageRollup};
 
 pub(super) async fn follow_lead_updates(
     updates: Vec<OrchestrationUpdate>,
