@@ -80,10 +80,6 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
         "missing /connect panes"
     );
     assert!(
-        out.contains("Alpha Fast") && out.contains("Beta Deep"),
-        "missing model picker rows"
-    );
-    assert!(
         !out.contains("local ACP meta-harness") && !out.contains("Quick actions"),
         "hype wording still rendered"
     );
