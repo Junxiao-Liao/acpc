@@ -84,8 +84,7 @@ pub(super) const REQUESTED_HOSTED_TARGET_UNAVAILABLE: &str =
 pub(super) const REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET: &str =
     "cloud.requested_model_unavailable_for_target";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
-pub(super) const HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED: &str =
-    "cloud.hosted_target_launch_or_model_validation_failed";
+pub(super) const HOSTED_EFFORTS_NOT_READ: &str = "cloud.hosted_efforts_not_read";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_FILES_SHORTENED: &str = "cloud.hosted_files_shortened";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]

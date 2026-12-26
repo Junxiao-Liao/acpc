@@ -22,7 +22,7 @@ mod project_notes;
 mod prompt_run;
 mod stop;
 
-pub(crate) use execute::{capture_effort_options, configured_runtime, run_turn};
+pub(crate) use execute::{configured_runtime, run_turn};
 pub(crate) use prompt_run::run_prompt;
 pub(crate) use stop::{StopReason, TurnStop};
 

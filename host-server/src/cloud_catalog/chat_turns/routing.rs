@@ -197,26 +197,15 @@ pub(crate) async fn commit_switch(
     chat: Uuid,
     harness: &str,
     model: &str,
-    native_session_id: &str,
 ) -> Result<(), ApiError> {
     let _guard = catalog.writer.lock().await;
     let mut db = catalog.db();
-    let mut transaction = crate::cloud_catalog::store::immediate_transaction(&mut db).await?;
     orm::ChatSettingRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat.to_string())
         .active_harness(harness.to_owned())
         .active_model(Some(model.to_owned()))
-        .exec(&mut transaction)
+        .exec(&mut db)
         .await
         .map_err(|_| unavailable())?;
-    orm::ChatSwitchBindingRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat.to_string())
-        .harness(harness.to_owned())
-        .model(model.to_owned())
-        .native_session_id(native_session_id.to_owned())
-        .updated_at_ms(crate::cloud_catalog::store::now_ms())
-        .exec(&mut transaction)
-        .await
-        .map_err(|_| unavailable())?;
-    transaction.commit().await.map_err(|_| unavailable())?;
     catalog.notify_owner(owner);
     Ok(())
 }

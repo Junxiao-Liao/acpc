@@ -5,6 +5,7 @@ pub(crate) mod budget;
 pub(crate) mod compaction;
 pub(crate) mod context;
 pub(crate) mod derived;
+pub(crate) mod effort_options;
 pub(crate) mod history;
 pub(crate) mod index;
 pub(crate) mod live_turns;

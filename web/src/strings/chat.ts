@@ -203,7 +203,6 @@ export const CHAT_STRINGS = {
     noMatchingModels: 'No matching models',
     matchingModels: 'Models',
     typedModel: (model: string) => `Use “${model}”`,
-    waitForTurn: 'You can switch when the reply is finished.',
     model: 'Model',
   },
   history: {

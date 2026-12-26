@@ -77,6 +77,24 @@ async fn assert_target_catalog_and_foreign_scope(
     Ok(())
 }
 
+async fn targets_with_efforts(
+    host: &CloudHost,
+    targets_path: &str,
+    token: &str,
+) -> anyhow::Result<Value> {
+    let mut changes = host.open_sse("/api/cloud/catalog/changes", token).await?;
+    loop {
+        expect_sse_data(&mut changes, "catalog_changed", SSE_WINDOW).await?;
+        let (status, targets) = host
+            .api_json(Method::GET, targets_path, token, None)
+            .await?;
+        ensure!(status == StatusCode::OK, "{status} {targets}");
+        if targets["effort_options"] != json!([]) {
+            return Ok(targets);
+        }
+    }
+}
+
 async fn exercise_switch_and_effort(
     host: &CloudHost,
     chat: &str,
@@ -112,15 +130,12 @@ async fn exercise_switch_and_effort(
         )
         .await?;
     ensure!(status == StatusCode::OK, "{status} {response}");
-    let (status, targets_after) = host
-        .api_json(Method::GET, targets_path, token, None)
-        .await?;
+    let targets_after = targets_with_efforts(host, targets_path, token).await?;
     ensure!(
-        status == StatusCode::OK
-            && targets_after.get("harness") == Some(&json!("alpha"))
+        targets_after.get("harness") == Some(&json!("alpha"))
             && targets_after.get("model") == Some(&json!("alpha-fast"))
             && targets_after.get("source") == Some(&json!("chat")),
-        "{status} {targets_after}"
+        "{targets_after}"
     );
     let effort_items = targets_after
         .get("effort_options")

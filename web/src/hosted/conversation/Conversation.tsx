@@ -100,12 +100,11 @@ export default function Conversation({
     view.rows.length === 0 &&
     !view.canLoadOlder &&
     nothingAsked(turns)
-  const chatTargets = useChatTargets(isCloud ? selection.id : undefined, working)
+  const chatTargets = useChatTargets(isCloud ? selection.id : undefined)
   const harness = hosted.slashState.harness ?? selection.harness ?? chatTargets.targets?.harness
   const control = isCloud ? (
     <CloudModelMenu
       chatTargets={chatTargets}
-      idle={!working}
       openSignal={modelSignal}
       onSwitch={view.switchCloudTarget}
     />

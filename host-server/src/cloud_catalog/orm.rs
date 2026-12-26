@@ -106,18 +106,6 @@ pub(crate) struct ChatTurnBindingRow {
     pub(crate) native_session_id: String,
 }
 
-#[derive(Debug, Model)]
-#[table = "chat_switch_bindings"]
-#[key(owner, chat_id)]
-pub(crate) struct ChatSwitchBindingRow {
-    pub(crate) owner: String,
-    pub(crate) chat_id: String,
-    pub(crate) harness: String,
-    pub(crate) model: String,
-    pub(crate) native_session_id: String,
-    pub(crate) updated_at_ms: i64,
-}
-
 pub(crate) const SUMMARY_VERSION: i64 = 3;
 
 #[derive(Debug, Model)]
@@ -203,7 +191,6 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     ChatTurnIndexRow::register(set);
     ChatTurnIndexStateRow::register(set);
     ChatTurnBindingRow::register(set);
-    ChatSwitchBindingRow::register(set);
     ChatContextSummaryRow::register(set);
     ChatPromptAttemptRow::register(set);
     ChatCreationRequestRow::register(set);

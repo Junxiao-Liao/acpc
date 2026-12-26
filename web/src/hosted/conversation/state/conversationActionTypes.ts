@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { AttemptPreview, Conversation } from '../../types'
+import type { Conversation } from '../../types'
 import type { SentMessage } from './cloudMessages'
 
 export type Ref<T> = { current: T }
@@ -9,7 +9,6 @@ export type ConversationActionContext = {
   id: string
   closed: boolean
   canResearch: boolean
-  previewStatus: AttemptPreview['status'] | null
   lifetimeRef: Ref<AbortController | null>
   readyRef: Ref<boolean>
   sendingRef: Ref<boolean>

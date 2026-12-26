@@ -28,7 +28,6 @@ const CHAT_CHILD_DELETE_STATEMENTS: &[&str] = &[
     "DELETE FROM chat_control_preferences WHERE owner = ?1 AND chat_id = ?2",
     "DELETE FROM chat_prompt_attempts WHERE owner = ?1 AND chat_id = ?2",
     "DELETE FROM chat_context_summaries WHERE owner = ?1 AND chat_id = ?2",
-    "DELETE FROM chat_switch_bindings WHERE owner = ?1 AND chat_id = ?2",
     "DELETE FROM chat_turn_bindings WHERE owner = ?1 AND chat_id = ?2",
     "DELETE FROM chat_turn_index_state WHERE owner = ?1 AND chat_id = ?2",
     "DELETE FROM chat_turn_index WHERE owner = ?1 AND chat_id = ?2",
@@ -45,6 +44,8 @@ pub(super) struct CloudCatalog {
     pub(super) live_turns: LiveTurns,
     #[cfg(target_os = "linux")]
     pub(super) turn_admission: TurnAdmission,
+    #[cfg(target_os = "linux")]
+    pub(super) learning_efforts: Arc<Mutex<()>>,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
@@ -60,6 +61,8 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
         live_turns: LiveTurns::default(),
         #[cfg(target_os = "linux")]
         turn_admission: TurnAdmission::default(),
+        #[cfg(target_os = "linux")]
+        learning_efforts: Arc::default(),
     })
 }
 

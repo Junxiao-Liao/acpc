@@ -1,6 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { STRINGS } from '../../strings'
+import { useHosted } from '../auth/store'
 import type { Chat, Identity, Project } from '../types'
 import { catalogCursor, catalogPage, HostedError, session } from './api'
 
@@ -97,6 +98,7 @@ function useCatalogSync(options: CatalogSyncOptions) {
     const invalidate = (): Promise<void> => {
       if (signal.aborted) return Promise.resolve()
       dirty = true
+      useHosted.getState().catalogChanged()
       if (inFlight === null) {
         inFlight = Promise.resolve()
           .then(load)

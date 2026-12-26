@@ -57,7 +57,6 @@ export function useConversation(
     id,
     closed: state.closed,
     canResearch: canResearch(selection),
-    previewStatus: state.preview?.status ?? null,
     lifetimeRef: state.lifetimeRef,
     readyRef: state.readyRef,
     sendingRef: state.sendingRef,

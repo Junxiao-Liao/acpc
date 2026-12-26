@@ -1,4 +1,3 @@
-use acpc_core::Session;
 use acpc_core::diagnostics::{LogFields, log_error, redact_secrets};
 use acpc_core::turn_queue::TurnOutcome;
 use acpc_protocol::events::Event;
@@ -11,8 +10,9 @@ use super::prompt_run::{Reply, run_prompt};
 use super::{TurnEnd, TurnRequest};
 use crate::cloud_catalog::chat_turns::attempt_store::mark_failed;
 use crate::cloud_catalog::chat_turns::context;
+use crate::cloud_catalog::chat_turns::effort_options::capture_effort_options;
 use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
-use crate::cloud_catalog::store::{CloudCatalog, SummaryCommit, TurnBinding, TurnCommitMeta};
+use crate::cloud_catalog::store::{SummaryCommit, TurnBinding, TurnCommitMeta};
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_ANSWER_EMPTY, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_RUNTIME_UNAVAILABLE,
     HOSTED_CHAT_TURN_FAILED, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
@@ -199,7 +199,7 @@ async fn answer(request: &TurnRequest, live: &LiveTurn) -> Result<Answered, Deta
     if let Some(effort) = &choice.effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
-    capture_effort_options(&session, catalog, &choice.harness).await;
+    capture_effort_options(&session, catalog, &choice.harness, &choice.model).await;
     let binding = TurnBinding {
         harness: choice.harness.clone(),
         model: choice.model.clone(),
@@ -265,35 +265,4 @@ fn resolve_target(
             REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
         ))?;
     Ok((target, model_budget))
-}
-
-pub(crate) async fn capture_effort_options(
-    session: &Session,
-    catalog: &CloudCatalog,
-    harness: &str,
-) {
-    let Some(model) = session.controls().current_model.clone() else {
-        return;
-    };
-    let Some(option) = session.controls().thought_level_option() else {
-        return;
-    };
-    let Some(options) = option.select_options() else {
-        return;
-    };
-    if options.is_empty() {
-        return;
-    }
-    let current = option.current_value_str().map(str::to_owned);
-    let Ok(encoded) = serde_json::to_string(
-        &options
-            .iter()
-            .map(|choice| json!({"value": choice.value, "name": choice.name}))
-            .collect::<Vec<_>>(),
-    ) else {
-        return;
-    };
-    let _ = catalog
-        .save_effort_options(harness, &model, &encoded, current.as_deref())
-        .await;
 }

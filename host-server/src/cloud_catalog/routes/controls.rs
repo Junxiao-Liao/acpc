@@ -6,6 +6,10 @@ use axum::http::{HeaderMap, StatusCode};
 use uuid::Uuid;
 
 use crate::ApiError;
+#[cfg(target_os = "linux")]
+use crate::cloud_catalog::chat_turns::effort_options::{ModelToLearn, learn_in_background};
+#[cfg(target_os = "linux")]
+use crate::cloud_catalog::chat_turns::routing::commit_switch;
 use crate::cloud_catalog::records::{
     ChatEffortInput, ChatSwitchInput, valid_name, valid_optional_identifier, valid_title,
 };
@@ -13,9 +17,8 @@ use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_RUNTIME_UNAVAILABLE;
 #[cfg(target_os = "linux")]
 use crate::cloud_catalog::strings::{
-    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED, INVALID_HARNESS, INVALID_MODEL,
-    PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
-    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+    INVALID_HARNESS, INVALID_MODEL, PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
+    REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
@@ -125,25 +128,18 @@ pub(super) async fn switch_chat(
         None => target.default_model.clone(),
     };
     catalog.chat_exists(&owner, id).await?;
-    let target = target.clone();
     commit(async move {
-        let _slot = catalog.turn_admission.slot(&owner).await;
-        let probe = runtime
-            .start_target(&target, &model, None, false)
-            .await
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::BAD_GATEWAY,
-                    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED,
-                )
-            })?;
-        crate::cloud_catalog::turn::capture_effort_options(&probe, &catalog, &harness).await;
-        let native_id = probe.native_id.clone();
-        probe.shutdown().await;
-        crate::cloud_catalog::chat_turns::routing::commit_switch(
-            &catalog, &owner, id, &harness, &model, &native_id,
-        )
-        .await
+        commit_switch(&catalog, &owner, id, &harness, &model).await?;
+        learn_in_background(
+            runtime,
+            catalog,
+            ModelToLearn {
+                owner,
+                harness,
+                model,
+            },
+        );
+        Ok::<_, ApiError>(())
     })
     .await?;
     Ok(Json(Vec::new()))

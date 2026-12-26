@@ -7,6 +7,17 @@ use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+const OLD_SWITCH_TABLE: &str = "CREATE TABLE chat_switch_bindings (
+    owner TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    model TEXT NOT NULL,
+    native_session_id TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL,
+    PRIMARY KEY (owner, chat_id),
+    FOREIGN KEY (owner, chat_id) REFERENCES chats (owner, id) ON DELETE CASCADE
+)";
+
 async fn session_status(host: &HostedHost, token: &str) -> anyhow::Result<StatusCode> {
     let (status, _) = host
         .api_json(Method::GET, "/api/auth/session", token, None)
@@ -68,6 +79,13 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
     {
         let database = connect_cloud_database(&root.path().join("cloud.sqlite3")).await?;
         database.execute("DROP TABLE ended_sign_ins", ()).await?;
+        database.execute(OLD_SWITCH_TABLE, ()).await?;
+        database
+            .execute(
+                "INSERT INTO chat_switch_bindings SELECT owner, id, 'a', 'b', 'c', 1 FROM chats",
+                (),
+            )
+            .await?;
         database.execute("PRAGMA user_version = 2", ()).await?;
     }
     let host = fixture.start().await?;
@@ -78,6 +96,16 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
     let other = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
     sign_out(&host, &token).await?;
     host.stop().await?;
+    {
+        let database = connect_cloud_database(&root.path().join("cloud.sqlite3")).await?;
+        let mut left = database
+            .query(
+                "SELECT name FROM sqlite_schema WHERE name = 'chat_switch_bindings'",
+                (),
+            )
+            .await?;
+        assert!(left.next().await?.is_none());
+    }
     let host = fixture.start().await?;
     assert_eq!(
         session_status(&host, &token).await?,
