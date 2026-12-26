@@ -194,7 +194,9 @@ impl AppEventLoop {
             return;
         };
         if let Some(old) = self.active.take() {
+            let logical_session_id = old.logical_session_id;
             old.shutdown().await;
+            self.apply_remaining_history(logical_session_id).await;
         }
         let state = &mut self.state;
         if let Some(old_bridge) = self.bridge.take() {
@@ -212,6 +214,17 @@ impl AppEventLoop {
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;
+    }
+
+    async fn apply_remaining_history(&mut self, logical_session_id: Uuid) {
+        while let Ok(events) = self
+            .store
+            .replay(logical_session_id, self.state.session.last_seq)
+            .await
+            && !events.is_empty()
+        {
+            self.apply_history_batch(Ok(events.into())).await;
+        }
     }
 
     async fn release_held_prompts(&mut self) {
