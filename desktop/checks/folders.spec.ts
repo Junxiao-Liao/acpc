@@ -51,3 +51,23 @@ test('several folders stay open and work beside each other', async () => {
     },
   )
 })
+
+test('a folder that does not open says why', async () => {
+  await withLocalApp(
+    () => ECHO,
+    async ({ app, launcher, local, root }) => {
+      const broken = path.join(root, 'broken')
+      fs.mkdirSync(path.join(broken, 'acpc.db'), { recursive: true })
+      await local.close()
+      await mockDirectoryChooser(app, [broken])
+      await launcher.getByRole('button', { name: 'Data in data' }).click()
+      await launcher.getByRole('menuitem', { name: 'Choose a data folder' }).click()
+      await expect(launcher.getByRole('button', { name: 'Data in broken' })).toBeVisible()
+      await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
+      const problem = launcher.getByRole('listitem').getByRole('alert')
+      await expect(problem).toContainText('This folder did not open.')
+      await expect(problem).toContainText('failed to create local acpc database')
+      expect(await visibleWindows(app)).toBe(1)
+    },
+  )
+})

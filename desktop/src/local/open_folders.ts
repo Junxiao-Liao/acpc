@@ -45,6 +45,11 @@ const withoutHash = (address: string): string => address.split('#', 1)[0]
 
 const isOpen = ({ window }: LocalEntry): boolean => !window.isDestroyed()
 
+function openProblem(error: unknown): OpenProblem {
+  const detail = error instanceof Error ? error.message : ''
+  return { text: STRINGS.localMode.openFailed, ...(detail === '' ? {} : { detail }) }
+}
+
 function createPageSession(): () => Session {
   let pages: Session | null = null
   return () => {
@@ -101,10 +106,10 @@ export function createOpenFolders({ bridgesOf, onClosed }: OpenFoldersOptions) {
       folder.shown = true
       window.show()
       return 'opened'
-    } catch {
+    } catch (error) {
       if (folder.entry !== null && isOpen(folder.entry)) folder.entry.window.destroy()
       await folder.stopped
-      return signal.aborted ? 'cancelled' : { text: STRINGS.localMode.openFailed }
+      return signal.aborted ? 'cancelled' : openProblem(error)
     }
   }
 

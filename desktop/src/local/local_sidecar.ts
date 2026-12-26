@@ -36,7 +36,15 @@ export type SidecarPaths = {
   data: string | null
 }
 
-const lastLineOf = (output: string): string => output.trimEnd().split('\n').at(-1)?.trim() ?? ''
+const ERROR_START = 'Error: '
+
+function reasonIn(output: string): string {
+  const lines = output.split('\n').flatMap((line) => line.trim() || [])
+  const start = lines.map((line) => line.startsWith(ERROR_START)).lastIndexOf(true)
+  return start === -1
+    ? (lines.at(-1) ?? '')
+    : lines.slice(start).join(' ').slice(ERROR_START.length)
+}
 
 function parseReadinessLine(line: string): string | null {
   const match = /^Listening: http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})\r?\n$/.exec(line)
@@ -141,7 +149,7 @@ export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): P
   child.stderr.on('error', () => {})
   const exited = new Promise<string>((resolve) => {
     child.once('error', ({ message }) => resolve(message))
-    child.once('close', () => resolve(lastLineOf(stderrTail)))
+    child.once('close', () => resolve(reasonIn(stderrTail)))
   })
   child.stdin.on('error', () => {})
 
