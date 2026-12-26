@@ -9,11 +9,17 @@ import { STRINGS } from '../strings'
 import { changeTheme } from '../windows/window_frame'
 import { localRequest } from './local_requests'
 import { installLocalStreams } from './local_streams'
-import { createOpenFolders, type LocalEntry } from './open_folders'
+import { createOpenFolders, type LocalEntry, type OpenProblem, problemText } from './open_folders'
 
 const TEXT = STRINGS.localMode
 
 export type LocalCommand = 'new-session' | 'search' | 'settings' | 'sidebar'
+
+type OpenFolder = (
+  folder: string,
+  data: string | null,
+  sessionId: string,
+) => Promise<OpenProblem | null>
 
 const refused = (status: number, error: string) => ({ status, data: null, error })
 
@@ -60,11 +66,20 @@ function installWindowRequests(
   })
 }
 
+async function folderOf({ sidecar }: LocalEntry, sessionId: unknown): Promise<string | null> {
+  const { data } = await sidecar.request('GET', '/api/sessions')
+  const sessions = Array.isArray(data) ? (data as Array<{ id: unknown; cwd: unknown }>) : []
+  const cwd = sessions.find(({ id }) => id === sessionId)?.cwd
+  return typeof cwd === 'string' ? cwd : null
+}
+
 export function installLocalMode({
   chooseFolder,
+  openFolder,
   onClosed,
 }: {
   chooseFolder: (owner: BaseWindow) => void
+  openFolder: OpenFolder
   onClosed: () => void
 }) {
   const account = createRemoteAccount()
@@ -91,6 +106,19 @@ export function installLocalMode({
       return await entry.sidecar.request(...built)
     } catch (error) {
       return refused(503, error instanceof Error ? error.message : TEXT.localHostUnreachable)
+    }
+  })
+
+  ipcMain.handle('local-acpc-open-session-folder', async (event, sessionId: unknown) => {
+    const entry = entryFor(event)
+    if (entry === null || typeof sessionId !== 'string') return TEXT.forbidden
+    try {
+      const folder = await folderOf(entry, sessionId)
+      if (folder === null) return STRINGS.launcher.folderGone
+      const problem = await openFolder(folder, entry.paths.data, sessionId)
+      return problem === null ? null : problemText(problem)
+    } catch {
+      return TEXT.openFailed
     }
   })
 

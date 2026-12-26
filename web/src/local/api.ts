@@ -17,6 +17,8 @@ import type {
 import { STRINGS } from '../strings'
 
 export type Reply<T> = { status: number; data: T | null; error?: string | null }
+export type Continued = 'here' | 'in-its-folder' | 'failed'
+
 export type Summary = {
   id: string
   cwd: string
@@ -207,6 +209,7 @@ export type LocalApi = {
   notify: (title: string, body: string) => Promise<boolean>
   workspaceFolder?: () => Promise<string | null>
   openOtherFolder?: () => Promise<void>
+  openSessionFolder?: (id: string) => Promise<string | null>
   hasOwnMenu?: () => boolean
   openMenu?: (x: number, y: number) => Promise<void>
   showTheme?: (theme: string) => Promise<boolean>

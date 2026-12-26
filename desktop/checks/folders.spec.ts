@@ -52,6 +52,46 @@ test('several folders stay open and work beside each other', async () => {
   )
 })
 
+test('a session of another folder continues in the window of its folder', async () => {
+  await withLocalApp(
+    () => ECHO,
+    async ({ app, local, root }) => {
+      const other = path.join(root, 'other')
+      fs.mkdirSync(other)
+      await startSession(local)
+      const address = local.url()
+      await local.getByRole('link', { name: 'New session' }).click()
+
+      await mockDirectoryChooser(app, [other])
+      const opened = app.waitForEvent('window', { timeout: 30_000 })
+      await openAnotherFolder(local, 'workspace')
+      const second = await opened
+      const continueFromSecond = async () => {
+        await second.getByRole('heading', { level: 1 }).getByRole('button').click()
+        await second.getByRole('menuitem', { name: 'Continue session' }).click()
+      }
+      await second.getByRole('link', { name: 'warm up' }).click()
+      await expect(transcript(second)).toContainText('echo: warm up', { timeout: 15_000 })
+      await continueFromSecond()
+      await expect(local).toHaveURL(address)
+      await expect(transcript(local)).toContainText('echo: warm up', { timeout: 15_000 })
+
+      await local.close()
+      const reopened = app.waitForEvent('window', { timeout: 30_000 })
+      await continueFromSecond()
+      const again = await reopened
+      await expect(again).toHaveURL(address, { timeout: 15_000 })
+      await expect(transcript(again)).toContainText('echo: warm up', { timeout: 15_000 })
+      await expect(second.getByText('Could not continue')).toHaveCount(0)
+
+      await again.close()
+      fs.renameSync(path.join(root, 'workspace'), path.join(root, 'moved'))
+      await continueFromSecond()
+      await expect(second.getByText('This folder was not found.')).toBeVisible()
+    },
+  )
+})
+
 test('a folder that does not open says why', async () => {
   await withLocalApp(
     () => ECHO,

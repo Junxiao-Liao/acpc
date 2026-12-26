@@ -12,8 +12,8 @@ use crate::local_routes::sessions::SESSION_LIMIT;
 use crate::local_routes::workspace::stored_workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
-    INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED,
-    SESSION_NOT_RESUMABLE, SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR,
+    REGISTRY_UNAVAILABLE, SESSION_ACTIVE, SESSION_LOOKUP_FAILED, SESSION_NOT_RESUMABLE,
+    SESSION_OF_ANOTHER_FOLDER, SESSION_RESUME_FAILED, SESSION_RESUME_FAILED_WITH_ERROR,
     SETTINGS_UNAVAILABLE, UNKNOWN_SESSION,
 };
 use crate::{DetailedError, HostState};
@@ -45,17 +45,22 @@ async fn resume_session_inner(
             UNKNOWN_SESSION,
         ));
     }
-    let lease = state
-        .store
-        .try_claim(id)
-        .await
-        .map_err(|_| {
-            DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_RESUME_FAILED)
-        })?
-        .ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE))?;
+    let lease = state.store.try_claim(id).await.map_err(|_| {
+        DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_RESUME_FAILED)
+    })?;
     let binding = state.store.latest_binding(id).await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
     })?;
+    let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
+        .await
+        .ok_or_else(|| {
+            DetailedError::message(
+                StatusCode::MISDIRECTED_REQUEST,
+                t!(SESSION_OF_ANOTHER_FOLDER, folder = binding.cwd).into_owned(),
+            )
+        })?;
+    let lease =
+        lease.ok_or_else(|| DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE))?;
     let registry = state.store.load_registry().await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE)
     })?;
@@ -66,9 +71,6 @@ async fn resume_session_inner(
     let harness = registry
         .harness(&binding.harness_id)
         .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
-    let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
-        .await
-        .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
     let mut session = Box::pin(reopen_saved_session(SavedSession {
         store: &state.store,
         registry: &registry,

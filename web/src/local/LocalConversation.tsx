@@ -13,7 +13,7 @@ import { Greeting } from '../features/home/Greeting'
 import { harnessName, modelName } from '../features/models/agentNames'
 import { routeAddress } from '../features/navigation/routes'
 import { STRINGS } from '../strings'
-import type { Harness, Summary } from './api'
+import type { Continued, Harness, Summary } from './api'
 import { LocalControlMenus } from './conversation/LocalControlMenus'
 import { LocalConversationMenu } from './conversation/LocalConversationMenu'
 import { LocalFooter } from './conversation/LocalFooter'
@@ -29,7 +29,7 @@ type Props = {
   active: boolean
   busy: boolean
   harnesses: Harness[]
-  onResume: () => Promise<boolean>
+  onResume: () => Promise<Continued>
   onRelease: () => void
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void

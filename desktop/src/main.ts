@@ -6,7 +6,7 @@ import { type MenuActions, showMenu } from './application_menu'
 import { sweepCloudCacheTempFiles } from './cloud_cache_store'
 import { registerLocalScheme } from './local/local_assets'
 import { installLocalMode } from './local/local_mode'
-import type { OpenProblem } from './local/open_folders'
+import { type OpenProblem, problemText } from './local/open_folders'
 import { firstOf, remember, remembered, without } from './remembered'
 import { STRINGS } from './strings'
 import { createLauncher } from './windows/launcher_window'
@@ -42,6 +42,7 @@ const returnToLauncher = () => {
 const servers = createServerWindows(returnToLauncher)
 const localMode = installLocalMode({
   chooseFolder: (owner) => tell(chooseWorkspace(owner)),
+  openFolder: (folder, data, sessionId) => openWorkspace(folder, data, sessionId),
   onClosed: returnToLauncher,
 })
 
@@ -78,10 +79,14 @@ async function whileOpening<T>(work: () => Promise<T | null>): Promise<T | null>
   }
 }
 
-const openWorkspace = (workspace: string): Promise<OpenProblem | null> =>
+const openWorkspace = (
+  workspace: string,
+  data = remembered().dataFolder,
+  sessionId?: string,
+): Promise<OpenProblem | null> =>
   whileOpening(async () => {
     if (!existsSync(workspace)) return { text: TEXT.folderGone }
-    const outcome = await localMode.open({ data: remembered().dataFolder, workspace })
+    const outcome = await localMode.open({ data, workspace }, sessionId)
     if (outcome === 'opened') remember({ folders: firstOf(workspace, remembered().folders) })
     return typeof outcome === 'string' ? null : outcome
   })
@@ -98,8 +103,7 @@ const tell = (work: Promise<OpenProblem | null>) => {
   void work
     .catch((): OpenProblem => ({ text: STRINGS.localMode.openFailed }))
     .then((problem) => {
-      if (problem !== null)
-        dialog.showErrorBox(app.name, [problem.text, problem.detail ?? ''].join('\n').trim())
+      if (problem !== null) dialog.showErrorBox(app.name, problemText(problem))
     })
 }
 

@@ -105,6 +105,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'notify',
       'openMenu',
       'openOtherFolder',
+      'openSessionFolder',
       'pollLogin',
       'probeHarness',
       'prompt',

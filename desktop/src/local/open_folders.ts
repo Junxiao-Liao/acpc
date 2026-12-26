@@ -12,6 +12,9 @@ import { createLocalWindow } from './local_window'
 
 export type OpenProblem = { text: string; detail?: string }
 
+export const problemText = ({ text, detail }: OpenProblem): string =>
+  detail === undefined ? text : `${text}\n${detail}`
+
 export type OpenOutcome = 'opened' | 'cancelled' | OpenProblem
 
 export type LocalEntry = {
@@ -42,6 +45,15 @@ const newFolder = (): Folder => ({
 })
 
 const withoutHash = (address: string): string => address.split('#', 1)[0]
+
+const pageOf = (sessionId: string | undefined): string =>
+  sessionId === undefined ? LOCAL_PAGE : `${LOCAL_PAGE}#/session/${sessionId}`
+
+async function showAt({ window }: LocalEntry, sessionId: string | undefined): Promise<void> {
+  const page = pageOf(sessionId)
+  if (sessionId !== undefined && window.webContents.getURL() !== page) await window.loadURL(page)
+  window.show()
+}
 
 const isOpen = ({ window }: LocalEntry): boolean => !window.isDestroyed()
 
@@ -96,12 +108,16 @@ export function createOpenFolders({ bridgesOf, onClosed }: OpenFoldersOptions) {
     return window
   }
 
-  const launch = async (folder: Folder, paths: SidecarPaths): Promise<OpenOutcome> => {
+  const launch = async (
+    folder: Folder,
+    paths: SidecarPaths,
+    sessionId: string | undefined,
+  ): Promise<OpenOutcome> => {
     const { signal } = folder.starting
     try {
       const sidecar = await launchSidecar(paths, signal)
       const window = addWindow(folder, paths, sidecar)
-      await window.loadURL(LOCAL_PAGE)
+      await window.loadURL(pageOf(sessionId))
       signal.throwIfAborted()
       folder.shown = true
       window.show()
@@ -113,18 +129,24 @@ export function createOpenFolders({ bridgesOf, onClosed }: OpenFoldersOptions) {
     }
   }
 
-  const open = async ({ workspace, data }: SidecarPaths): Promise<OpenOutcome> => {
+  const open = async (
+    { workspace, data }: SidecarPaths,
+    sessionId?: string,
+  ): Promise<OpenOutcome> => {
     if (closing) return 'cancelled'
     const paths = { workspace: realpathSync(workspace), data }
     const key = JSON.stringify([paths.workspace, data])
     const known = folders.get(key)
     if (known !== undefined && known.folder.stopped === null) {
       const outcome = await known.opened
-      if (outcome === 'opened') known.folder.entry?.window.show()
+      const { entry } = known.folder
+      if (outcome === 'opened' && entry !== null && isOpen(entry)) await showAt(entry, sessionId)
       return outcome
     }
     const folder = newFolder()
-    const opened = Promise.resolve(known?.folder.stopped).then(() => launch(folder, paths))
+    const opened = Promise.resolve(known?.folder.stopped).then(() =>
+      launch(folder, paths, sessionId),
+    )
     folders.delete(key)
     folders.set(key, { folder, opened })
     const outcome = await opened

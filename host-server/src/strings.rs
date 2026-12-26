@@ -34,6 +34,7 @@ pub(crate) const SESSION_ACTIVE_ELSEWHERE: &str = "api.session_active_elsewhere"
 pub(crate) const SESSION_RECORDING_FAILED: &str = "api.session_recording_failed";
 pub(crate) const SESSION_DELETION_FAILED: &str = "api.session_deletion_failed";
 pub(crate) const SESSION_ACTIVE: &str = "api.session_active";
+pub(crate) const SESSION_OF_ANOTHER_FOLDER: &str = "api.session_of_another_folder";
 pub(crate) const SESSION_RESUME_FAILED: &str = "api.session_resume_failed";
 pub(crate) const SESSION_RESUME_FAILED_WITH_ERROR: &str = "api.session_resume_failed_with_error";
 pub(crate) const SESSION_NOT_RESUMABLE: &str = "api.session_not_resumable";

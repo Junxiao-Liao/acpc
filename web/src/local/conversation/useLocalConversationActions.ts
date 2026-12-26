@@ -3,7 +3,7 @@ import type { ResearchRequest } from '../../features/conversation/research/resea
 import { getDraft } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../strings'
-import { replyError } from '../api'
+import { type Continued, replyError } from '../api'
 
 type LocalConversationActionsOptions = {
   id: string
@@ -13,19 +13,19 @@ type LocalConversationActionsOptions = {
   draftId: string
   setDraft: (value: string) => void
   setNotice: (value: string) => void
-  onResume: () => Promise<boolean>
+  onResume: () => Promise<Continued>
   refreshControls: () => Promise<void>
 }
 
 async function ensureSessionActive(
   active: boolean,
-  onResume: () => Promise<boolean>,
+  onResume: () => Promise<Continued>,
   setNotice: (value: string) => void,
 ): Promise<boolean> {
   if (active) return true
-  const resumed = await onResume()
-  if (!resumed) setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
-  return resumed
+  const continued = await onResume()
+  if (continued === 'failed') setNotice(STRINGS.errors.local.resumeSavedSessionDraftPreserved)
+  return continued === 'here'
 }
 
 function canSendLocalMessage(

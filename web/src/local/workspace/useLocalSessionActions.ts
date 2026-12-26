@@ -1,8 +1,21 @@
 import { useCallback, useState } from 'react'
 
 import { STRINGS } from '../../strings'
-import type { LocalApi } from '../api'
+import type { Continued, LocalApi } from '../api'
 import { errorMessage, requireSuccess } from '../api'
+
+const OF_ANOTHER_FOLDER = 421
+
+async function continueSession(api: LocalApi, id: string): Promise<Continued> {
+  const reply = await api.resume(id)
+  if (reply.status !== OF_ANOTHER_FOLDER || api.openSessionFolder === undefined) {
+    requireSuccess(reply)
+    return 'here'
+  }
+  const problem = await api.openSessionFolder(id)
+  if (problem !== null) throw new Error(problem)
+  return 'in-its-folder'
+}
 
 export function useLocalSessionActions({
   api,
@@ -18,16 +31,16 @@ export function useLocalSessionActions({
   const [busy, setBusy] = useState(false)
 
   const resume = useCallback(
-    async (id: string): Promise<boolean> => {
-      if (api === undefined || busy) return false
+    async (id: string): Promise<Continued> => {
+      if (api === undefined || busy) return 'failed'
       setBusy(true)
       try {
-        requireSuccess(await api.resume(id))
-        markActive(id, true)
-        return true
+        const continued = await continueSession(api, id)
+        if (continued === 'here') markActive(id, true)
+        return continued
       } catch (error) {
         report(errorMessage(error, STRINGS.errors.local.resumeSession))
-        return false
+        return 'failed'
       } finally {
         setBusy(false)
       }

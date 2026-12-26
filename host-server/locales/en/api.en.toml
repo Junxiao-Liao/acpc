@@ -35,6 +35,7 @@ _version = 1
 "api.session_recording_failed" = "session recording failed"
 "api.session_deletion_failed" = "session deletion failed"
 "api.session_active" = "session is active"
+"api.session_of_another_folder" = "this session belongs to the folder %{folder}"
 "api.session_resume_failed" = "session resume failed"
 "api.session_resume_failed_with_error" = "session resume failed: %{error}"
 "api.session_not_resumable" = "session is not resumable"

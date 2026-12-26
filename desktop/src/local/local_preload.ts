@@ -134,6 +134,7 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
   workspaceFolder: () => ipcRenderer.invoke('local-acpc-folder'),
   openOtherFolder: () => ipcRenderer.invoke('local-acpc-open-folder'),
+  openSessionFolder: (id: string) => ipcRenderer.invoke('local-acpc-open-session-folder', id),
   hasOwnMenu: () => process.platform === 'darwin',
   openMenu: (x: number, y: number) => ipcRenderer.invoke('local-acpc-menu', x, y),
   showTheme: (theme: string) => ipcRenderer.invoke('local-acpc-theme', theme),

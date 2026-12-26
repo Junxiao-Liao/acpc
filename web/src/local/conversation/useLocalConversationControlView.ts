@@ -8,7 +8,7 @@ import {
   modeControl,
   thoughtLevelControl,
 } from '../../hosted/controls/modelEffort'
-import type { SessionEvent } from '../api'
+import type { Continued, SessionEvent } from '../api'
 import type { useLocalSessionControls } from './useLocalSessionControls'
 
 type LocalConversationControlViewOptions = {
@@ -19,7 +19,7 @@ type LocalConversationControlViewOptions = {
   controlsState: ReturnType<typeof useLocalSessionControls>
   setModelControlSignal: Dispatch<SetStateAction<number>>
   openBridge: () => void
-  onResume: () => Promise<boolean>
+  onResume: () => Promise<Continued>
 }
 
 export function useLocalConversationControlView({
