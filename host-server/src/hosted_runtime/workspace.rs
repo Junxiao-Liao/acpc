@@ -5,28 +5,34 @@ use std::path::{Path, PathBuf};
 
 use anyhow::ensure;
 use axum::http::StatusCode;
-use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::config_file::invalid;
 use crate::hosted_runtime::strings::{
     INVALID_WORKSPACE_ROOT, WORKSPACE_BUSY, WORKSPACE_UNAVAILABLE,
 };
 
 pub(super) async fn validate_root(root: &Path) -> anyhow::Result<()> {
-    let metadata = tokio::fs::symlink_metadata(root).await?;
-    let canonical = tokio::fs::canonicalize(root).await?;
     ensure!(
-        root.is_absolute()
-            && canonical.as_os_str() == root.as_os_str()
-            && metadata.is_dir()
-            && metadata.permissions().mode() & 0o7777 == 0o700
-            && root.to_str().is_some_and(|text| !text
-                .chars()
-                .any(|c| c == ',' || c == ':' || c == '\\' || c.is_control())),
-        t!(INVALID_WORKSPACE_ROOT).to_string()
+        is_private_folder(root).await.unwrap_or(false),
+        invalid("workspace_root", INVALID_WORKSPACE_ROOT)
     );
     Ok(())
+}
+
+async fn is_private_folder(root: &Path) -> std::io::Result<bool> {
+    let metadata = tokio::fs::symlink_metadata(root).await?;
+    let canonical = tokio::fs::canonicalize(root).await?;
+    Ok(root.is_absolute()
+        && canonical.as_os_str() == root.as_os_str()
+        && metadata.is_dir()
+        && metadata.permissions().mode() & 0o7777 == 0o700
+        && root.to_str().is_some_and(|text| {
+            !text
+                .chars()
+                .any(|c| c == ',' || c == ':' || c == '\\' || c.is_control())
+        }))
 }
 
 pub(crate) struct WorkspaceLease {

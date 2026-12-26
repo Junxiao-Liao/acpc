@@ -1,9 +1,9 @@
-use super::support::*;
+use super::super::support::*;
 
-const INTERRUPTED: &str = "Hosted chat attempt interrupted by host restart";
+const INTERRUPTED: &str = "the server restarted before this reply was finished";
 
 #[tokio::test]
-async fn cloud_crash_attempt_fails_after_restart() -> anyhow::Result<()> {
+async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
@@ -38,6 +38,17 @@ async fn cloud_crash_attempt_fails_after_restart() -> anyhow::Result<()> {
             && attempt.get("error") == Some(&json!(INTERRUPTED)),
         "{status} {attempt}"
     );
+    ensure!(
+        attempt.get("prompt") == Some(&json!("slow answer"))
+            && attempt.get("head") == Some(&json!(0)),
+        "{attempt}"
+    );
+    let mut view = host
+        .open_sse(&format!("/api/cloud/chats/{chat}/preview"), &token)
+        .await?;
+    let shown = expect_sse_data(&mut view, "preview", SSE_WINDOW).await?;
+    ensure!(shown == attempt, "{shown}");
+    drop(view);
     let (status, retry) = post_turn(
         &host,
         TurnRequest {
@@ -50,7 +61,10 @@ async fn cloud_crash_attempt_fails_after_restart() -> anyhow::Result<()> {
         },
     )
     .await?;
-    ensure!(status == StatusCode::CONFLICT, "{status} {retry}");
+    ensure!(
+        status == StatusCode::BAD_GATEWAY && retry == attempt,
+        "{status} {retry}"
+    );
     ensure!(
         events(&host, &chat, &token, 0).await?.is_empty(),
         "crashed attempt committed events"

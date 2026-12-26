@@ -2,7 +2,6 @@ import { Combobox } from '@base-ui/react/combobox'
 import { Check, Search } from 'lucide-react'
 import { type CSSProperties, useMemo, useRef, useState } from 'react'
 
-import { Button } from '../../interface/actions/Button'
 import { Spinner } from '../../interface/feedback/Spinner'
 import { SegmentedControl } from '../../interface/fields/SegmentedControl'
 import { useFocusOnMount } from '../../interface/focus'
@@ -14,7 +13,7 @@ import {
   POPUP_SEARCH_INPUT,
 } from '../../interface/overlays/popupStyles'
 import { STRINGS } from '../../strings'
-import { agentInHarness, effortName, harnessName } from './agentNames'
+import { effortName, harnessName } from './agentNames'
 import {
   type EffortControl,
   type ModelChoice,
@@ -29,7 +28,6 @@ type ModelMenuContentProps = {
   source: ModelSource
   current: { harness?: string | null; model?: string | null }
   effort?: EffortControl
-  confirmText?: string
   problem?: string
   typedHarness?: string
   onChoose: (choice: ModelChoice) => Promise<boolean>
@@ -67,39 +65,6 @@ function sharedNames(groups: readonly ModelGroup[]): ReadonlySet<string> {
   const seen = new Set<string>()
   const places = groups.flatMap(({ items }) => items).map(placeOf)
   return new Set(places.filter((place) => seen.size === seen.add(place).size))
-}
-
-const switchedTo = ({ harness, id, name }: ModelChoice, current?: string | null): string =>
-  harness === current ? name : (agentInHarness({ harness, model: id, givenName: name }) ?? name)
-
-function ConfirmChoice({
-  title,
-  text,
-  working,
-  onCancel,
-  onConfirm,
-}: {
-  title: string
-  text: string
-  working: boolean
-  onCancel: () => void
-  onConfirm: () => void
-}) {
-  const confirm = useFocusOnMount<HTMLButtonElement>()
-  return (
-    <div className="p-4">
-      <p className="font-medium wrap-anywhere">{title}</p>
-      <p className="mt-1 text-text-secondary">{text}</p>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button size="small" onClick={onCancel}>
-          {STRINGS.common.actions.cancel}
-        </Button>
-        <Button ref={confirm} size="small" variant="primary" working={working} onClick={onConfirm}>
-          {STRINGS.chat.modelSearch.confirmSwitch}
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 function SearchModels({ working }: { working: boolean }) {
@@ -158,14 +123,12 @@ export function ModelMenuContent({
   source,
   current,
   effort,
-  confirmText,
   problem,
   typedHarness,
   onChoose,
   onClose,
 }: ModelMenuContentProps) {
   const { query, search, results, height } = useSearch()
-  const [pending, setPending] = useState<ModelChoice | null>(null)
   const [working, setWorking] = useState(false)
   const { groups, guidance, working: searching } = useModelGroups(source, query)
   const shown = useMemo(
@@ -179,25 +142,12 @@ export function ModelMenuContent({
     setWorking(true)
     const accepted = await onChoose(choice)
     setWorking(false)
-    setPending(null)
     if (accepted) onClose()
   }
   const choose = (choice: ModelChoice) => {
     if (sameModel(current, choice)) onClose()
-    else if (confirmText === undefined) void apply(choice)
-    else setPending(choice)
+    else void apply(choice)
   }
-
-  if (pending !== null && confirmText !== undefined)
-    return (
-      <ConfirmChoice
-        title={STRINGS.chat.modelSearch.switchTo(switchedTo(pending, current.harness))}
-        text={confirmText}
-        working={working}
-        onCancel={() => setPending(null)}
-        onConfirm={() => void apply(pending)}
-      />
-    )
 
   return (
     <Combobox.Root

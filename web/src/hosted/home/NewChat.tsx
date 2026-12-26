@@ -32,7 +32,7 @@ export function NewChat({
     project,
     onCreated,
   })
-  const { draft, setDraft, sentText, notice, firstPreview, send } = chat
+  const { draft, setDraft, sentText, notice, send } = chat
   const waiting = sentText !== null
   return (
     <ConversationFrame
@@ -75,9 +75,7 @@ export function NewChat({
         />
       }
     >
-      <Suspense>
-        {sentText !== null && <FirstTurn text={sentText} preview={firstPreview} />}
-      </Suspense>
+      <Suspense>{sentText !== null && <FirstTurn text={sentText} />}</Suspense>
     </ConversationFrame>
   )
 }

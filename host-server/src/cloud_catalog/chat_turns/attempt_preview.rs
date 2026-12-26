@@ -2,18 +2,20 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::{Extension, Path, Query, State};
+use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream;
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::cloud_catalog::chat_turns::attempt_state::{
-    Preview, active, chat_channel, idle, localized_preview,
+use crate::cloud_catalog::chat_turns::attempt_store::{latest_attempt, load_attempt};
+use crate::cloud_catalog::chat_turns::live_turns::LiveTurns;
+use crate::cloud_catalog::chat_turns::preview::{
+    AttemptState, Preview, PreviewEvent, PreviewReader,
 };
-use crate::cloud_catalog::chat_turns::attempt_store::load_attempt;
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_CHAT_ATTEMPT_NOT_FOUND;
 use crate::extract::{path_value, query_value};
@@ -31,39 +33,42 @@ pub(crate) async fn get_attempt(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<AttemptQuery>, QueryRejection>,
-) -> Result<axum::Json<Preview>, ApiError> {
+) -> Result<Json<AttemptState>, ApiError> {
     let owner = crate::hosted_auth::authenticated_email(&auth, &headers).await?;
     let chat = path_value(id)?;
-    let query = query_value(query)?;
-    if let Some(preview) = active_preview(&owner, chat, query.request_id) {
-        return Ok(axum::Json(localized_preview(preview)));
+    let AttemptQuery { request_id } = query_value(query)?;
+    if let Some(running) = catalog.live_turns.state(&owner, chat, request_id) {
+        return Ok(Json(running));
     }
-    let row = load_attempt(&catalog, &owner, chat, query.request_id)
+    let known = load_attempt(&catalog, &owner, chat, request_id)
         .await?
         .ok_or(ApiError(
             StatusCode::NOT_FOUND,
             HOSTED_CHAT_ATTEMPT_NOT_FOUND,
         ))?;
-    Ok(axum::Json(localized_preview(Preview {
-        status: match row.status.as_str() {
-            "saved" => "saved",
-            "failed" => "failed",
-            _ => "unknown",
-        },
-        request_id: Some(query.request_id),
-        turn_id: row.turn_id,
-        text: row.text,
-        head: row.head,
-        error: row.error,
-    })))
+    Ok(Json(known.into()))
 }
 
-fn active_preview(owner: &str, chat: Uuid, request_id: Uuid) -> Option<Preview> {
-    active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&(owner.to_owned(), chat, request_id))
-        .map(|attempt| attempt.updates.borrow().clone())
+struct PreviewSubscription {
+    turns: LiveTurns,
+    owner: String,
+    chat: Uuid,
+    changes: Option<watch::Receiver<Preview>>,
+}
+
+impl PreviewSubscription {
+    async fn changed(&mut self) -> Option<&mut watch::Receiver<Preview>> {
+        let changes = self.changes.as_mut()?;
+        changes.changed().await.ok()?;
+        Some(changes)
+    }
+}
+
+impl Drop for PreviewSubscription {
+    fn drop(&mut self) {
+        drop(self.changes.take());
+        self.turns.unsubscribed(&self.owner, self.chat);
+    }
 }
 
 pub(crate) async fn preview(
@@ -75,29 +80,38 @@ pub(crate) async fn preview(
     let access = StreamAccess::open(auth, &headers).await?;
     let owner = access.owner().to_owned();
     let chat = path_value(id)?;
-    let head = latest_head(&catalog, &owner, chat).await?;
-    catalog.validate_turn_admission(&owner, chat, head).await?;
-    let receiver = chat_channel(&owner, chat).subscribe();
-    let initial = latest_preview(&catalog, &owner, chat).await?;
+    catalog.chat_exists(&owner, chat).await?;
+    let (mut changes, is_running) = catalog.live_turns.subscribe(&owner, chat);
+    let mut reader = PreviewReader::default();
+    let first = if is_running {
+        reader.read(&changes.borrow_and_update())
+    } else {
+        latest_attempt(&catalog, &owner, chat)
+            .await?
+            .map_or_else(AttemptState::idle, AttemptState::from)
+            .into()
+    };
+    let subscription = PreviewSubscription {
+        turns: catalog.live_turns,
+        owner,
+        chat,
+        changes: Some(changes),
+    };
     let stream = stream::unfold(
-        (access, receiver, Some(initial)),
-        |(mut access, mut receiver, initial)| async move {
-            if let Some(preview) = initial {
-                return Some((
-                    Ok::<SseEvent, Infallible>(sse_event(preview)),
-                    (access, receiver, None),
-                ));
-            }
-            tokio::select! {
-                changed = receiver.changed() => {
-                    if changed.is_err() || !access.valid().await {
-                        return None;
-                    }
-                    let preview = receiver.borrow().clone();
-                    Some((Ok(sse_event(preview)), (access, receiver, None)))
+        (access, subscription, reader, Some(first)),
+        |(mut access, mut subscription, mut reader, first)| async move {
+            let event = if let Some(first) = first {
+                first
+            } else {
+                tokio::select! {
+                    changes = subscription.changed() => reader.read(&changes?.borrow_and_update()),
+                    () = access.ended() => return None,
                 }
-                () = access.ended() => None,
-            }
+            };
+            access.valid().await.then(|| {
+                let sent = Ok::<SseEvent, Infallible>(sse_event(&event));
+                (sent, (access, subscription, reader, None))
+            })
         },
     );
     Ok(Sse::new(stream)
@@ -109,83 +123,8 @@ pub(crate) async fn preview(
         .into_response())
 }
 
-fn sse_event(preview: Preview) -> SseEvent {
-    let preview = localized_preview(preview);
+fn sse_event(event: &PreviewEvent) -> SseEvent {
     SseEvent::default()
         .event("preview")
-        .data(serde_json::to_string(&preview).unwrap_or_else(|_| "{}".to_owned()))
-}
-
-async fn latest_head(catalog: &CloudCatalog, owner: &str, chat: Uuid) -> Result<i64, ApiError> {
-    let mut db = catalog.db();
-    let rows = toasty::sql::query(
-        "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
-    )
-    .bind(owner.to_owned())
-    .bind(chat.to_string())
-    .exec(&mut db)
-    .await
-    .map_err(|_| unavailable())?;
-    rows.first()
-        .map(|row| crate::cloud_catalog::store::int_field(row, 0))
-        .transpose()?
-        .ok_or_else(unavailable)
-}
-
-async fn latest_preview(
-    catalog: &CloudCatalog,
-    owner: &str,
-    chat: Uuid,
-) -> Result<Preview, ApiError> {
-    let active_preview = active()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .iter()
-        .find(|((active_owner, active_chat, _), _)| active_owner == owner && *active_chat == chat)
-        .map(|(_, attempt)| attempt.updates.borrow().clone());
-    if let Some(preview) = active_preview {
-        return Ok(preview);
-    }
-    let mut db = catalog.db();
-    let row = crate::cloud_catalog::orm::ChatPromptAttemptRow::filter(
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .owner()
-            .eq(owner.to_owned())
-            .and(
-                crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-                    .chat_id()
-                    .eq(chat.to_string()),
-            ),
-    )
-    .order_by((
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .updated_at_ms()
-            .desc(),
-        crate::cloud_catalog::orm::ChatPromptAttemptRow::fields()
-            .request_id()
-            .desc(),
-    ))
-    .first()
-    .exec(&mut db)
-    .await
-    .map_err(|_| unavailable())?;
-    let Some(row) = row else {
-        return Ok(idle());
-    };
-    Ok(Preview {
-        status: match row.status.as_str() {
-            "saved" => "saved",
-            "failed" => "failed",
-            _ => "unknown",
-        },
-        request_id: Uuid::parse_str(&row.request_id).ok(),
-        turn_id: row.turn_id.and_then(|value| Uuid::parse_str(&value).ok()),
-        text: row.text,
-        head: row.head,
-        error: row.error,
-    })
-}
-
-fn unavailable() -> ApiError {
-    crate::cloud_catalog::store::unavailable()
+        .data(serde_json::to_string(event).unwrap_or_else(|_| "{}".to_owned()))
 }

@@ -8,6 +8,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::time::sleep;
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -33,6 +34,9 @@ struct ChatItem {
     title: String,
 }
 
+const ACTIVE: &[&str] = &["starting", "compacting", "generating", "saving"];
+const TIME_BETWEEN_LOOKS: Duration = Duration::from_millis(500);
+
 enum CloudCommand<'a> {
     ListProjects,
     ListChats,
@@ -40,6 +44,15 @@ enum CloudCommand<'a> {
     CreateChat { title: &'a str },
     OpenChat { chat_id: &'a str },
     SendPrompt { text: &'a str },
+}
+
+#[derive(Deserialize)]
+struct Attempt {
+    request_id: Uuid,
+    status: String,
+    #[serde(default)]
+    head: i64,
+    error: Option<String>,
 }
 
 struct OpenChat {
@@ -194,10 +207,8 @@ impl CloudHost {
 
     async fn open_chat(&self, chat_id: &str) -> anyhow::Result<OpenChat> {
         let id = Uuid::parse_str(chat_id)?;
-        let path = format!("/api/cloud/chats/{id}/events?after_seq=0");
-        let events: Vec<Value> = self.get(&path).await?;
         let mut chat = OpenChat { id, last_seq: 0 };
-        show_cloud_events(&mut chat, &events)?;
+        self.show_new_events(&mut chat).await?;
         write_stdout_line(&t!(bridge::CLOUD_CHAT_OPENED, id = chat.id))?;
         Ok(chat)
     }
@@ -205,9 +216,42 @@ impl CloudHost {
     async fn send_prompt(&self, chat: &mut OpenChat, text: &str) -> anyhow::Result<()> {
         let path = format!("/api/cloud/chats/{}/prompts", chat.id);
         let body = json!({"text":text,"after_seq":chat.last_seq});
-        let events: Vec<Value> = self.post(&path, &body).await?;
-        show_cloud_events(chat, &events)?;
-        Ok(())
+        let accepted: Attempt = self.post(&path, &body).await?;
+        let ended = self.follow(chat.id, accepted).await?;
+        if ended.head > chat.last_seq {
+            return self.show_new_events(chat).await;
+        }
+        Err(anyhow!(ended.error.unwrap_or(ended.status)))
+    }
+
+    async fn show_new_events(&self, chat: &mut OpenChat) -> anyhow::Result<()> {
+        loop {
+            let path = format!(
+                "/api/cloud/chats/{}/events?after_seq={}",
+                chat.id, chat.last_seq
+            );
+            let events: Vec<Value> = self.get(&path).await?;
+            if events.is_empty() {
+                return Ok(());
+            }
+            show_cloud_events(chat, &events)?;
+        }
+    }
+
+    async fn follow(&self, chat: Uuid, mut attempt: Attempt) -> anyhow::Result<Attempt> {
+        let path = format!(
+            "/api/cloud/chats/{chat}/attempt?request_id={}",
+            attempt.request_id
+        );
+        while ACTIVE.contains(&attempt.status.as_str()) {
+            sleep(TIME_BETWEEN_LOOKS).await;
+            match self.get(&path).await {
+                Ok(now) => attempt = now,
+                Err(error) if is_connection_lost(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(attempt)
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
@@ -219,6 +263,12 @@ impl CloudHost {
         let url = format!("{}{path}", self.origin);
         read_cloud_response(self.client.post(url).bearer_auth(&self.token).json(body)).await
     }
+}
+
+fn is_connection_lost(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<reqwest::Error>()
+        .is_some_and(|error| !error.is_decode())
 }
 
 async fn read_cloud_response<T: DeserializeOwned>(request: RequestBuilder) -> anyhow::Result<T> {
@@ -312,6 +362,15 @@ fn print_cloud_event(event: &Value) -> io::Result<()> {
             Some(text) => write_stdout_line(text),
             None => Ok(()),
         },
+        Some("prompt_failed") => {
+            let reason = event.get("reason").and_then(Value::as_str);
+            write_stderr_line(&t!(
+                bridge::CLOUD_COMMAND_FAILED,
+                error = reason.unwrap_or_default()
+            ));
+            Ok(())
+        }
+        Some("prompt_cancelled") => write_stdout_line(&t!(bridge::CLOUD_REPLY_STOPPED)),
         _ => Ok(()),
     }
 }

@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { createTimeline } from '../../../features/conversation/timeline/timeline'
 import type { AttemptPreview, SessionControls, SessionEvent } from '../../types'
+import type { SentMessage } from './cloudMessages'
 
 export function useConversationState(id: string) {
   const timeline = useMemo(() => createTimeline(id), [id])
@@ -24,9 +25,9 @@ export function useConversationState(id: string) {
   const previewStreamRef = useRef<EventSource | null>(null)
   const promptRequestRef = useRef<{ text: string; id: string } | null>(null)
   const probeRef = useRef({ at: 0, active: false })
-  const previewReconcileRef = useRef(new Set<string>())
   const lifetimeRef = useRef<AbortController | null>(null)
   const publishRef = useRef<(urgent?: boolean) => void>(() => {})
+  const messageSentRef = useRef<(message: SentMessage) => void>(() => {})
   const syncTimeline = useCallback(() => {
     const current = timeline.snapshot()
     eventsRef.current = current.liveEvents
@@ -45,9 +46,9 @@ export function useConversationState(id: string) {
       previewStreamRef,
       promptRequestRef,
       probeRef,
-      previewReconcileRef,
       lifetimeRef,
       publishRef,
+      messageSentRef,
       timeline,
       syncTimeline,
       setSnapshot,
@@ -85,9 +86,9 @@ export function useConversationState(id: string) {
     previewStreamRef,
     promptRequestRef,
     probeRef,
-    previewReconcileRef,
     lifetimeRef,
     publishRef,
+    messageSentRef,
     timeline,
     syncTimeline,
     setSnapshot,

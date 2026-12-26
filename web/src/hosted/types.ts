@@ -3,20 +3,21 @@ import type { HistoryPage, SessionEvent } from '../features/conversation/types'
 export type { HistoryPage, SessionEvent }
 
 export type Identity = { email: string }
-export type Metadata = { id: string; title: string; created_at_ms: number }
-export type Project = Metadata & {
+export type ListItem = { id: string; created_at_ms: number }
+export type Project = ListItem & {
+  title: string
   instructions: string
   default_harness?: string | null
   default_model?: string | null
 }
-export type ProjectFile = {
+export type ProjectFileEntry = {
   id: string
   project_id: string
   name: string
-  content: string
   created_at_ms: number
 }
-export type Chat = Metadata & { project_id: string | null }
+export type ProjectFile = ProjectFileEntry & { content: string }
+export type Chat = ListItem & { title: string; project_id: string | null }
 export type SessionModel = { id: string; name: string; description?: string }
 export type SessionCommand = { name: string; description?: string; input_hint?: string }
 export type SessionConfigChoice = {
@@ -67,8 +68,8 @@ export type RemoteWorkSummary = {
   last_activity_ms?: number
   controls?: SessionControls
   bridge_capabilities?: string[]
-  expires_at_ms?: number
 }
+export type SecretSummary = { id: string; title: string | null }
 export type Conversation = {
   kind: 'cloud' | 'secret' | 'work'
   id: string
@@ -79,7 +80,6 @@ export type Conversation = {
   cwd?: string
   controls?: SessionControls
   bridge_capabilities?: string[]
-  expires_at_ms?: number
   offline?: boolean
 }
 
@@ -92,9 +92,12 @@ export type AttemptPreview = {
     | 'saving'
     | 'saved'
     | 'failed'
+    | 'cancelled'
     | 'unknown'
   request_id?: string | null
   turn_id?: string | null
+  prompt?: string | null
+  start?: number
   text?: string | null
   head?: number | null
   error?: string | null
@@ -122,5 +125,4 @@ export type AttentionItem = {
   decision_id: string
   type: string
   origin?: string | null
-  expires_at_ms?: number | null
 }

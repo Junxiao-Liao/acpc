@@ -1,15 +1,10 @@
-import type { Dispatch, SetStateAction } from 'react'
 import { useEffect } from 'react'
-
-import type { AttemptPreview } from '../types'
 
 type NewChatCreationLifetimeOptions = {
   createdRef: { current: { id: string; requestId: string; text: string; title: string } | null }
   createIdRef: { current: string | null }
   creatingRef: { current: boolean }
   lifetimeRef: { current: AbortController | null }
-  previewStreamRef: { current: EventSource | null }
-  setFirstPreview: Dispatch<SetStateAction<AttemptPreview | null>>
 }
 
 export function useNewChatCreationLifetime({
@@ -17,8 +12,6 @@ export function useNewChatCreationLifetime({
   createIdRef,
   creatingRef,
   lifetimeRef,
-  previewStreamRef,
-  setFirstPreview,
 }: NewChatCreationLifetimeOptions) {
   useEffect(() => {
     const controller = new AbortController()
@@ -26,14 +19,11 @@ export function useNewChatCreationLifetime({
     createdRef.current = null
     createIdRef.current = null
     creatingRef.current = false
-    setFirstPreview(null)
     return () => {
       controller.abort()
       lifetimeRef.current = null
       createdRef.current = null
       creatingRef.current = false
-      previewStreamRef.current?.close()
-      previewStreamRef.current = null
     }
-  }, [createdRef, createIdRef, creatingRef, lifetimeRef, previewStreamRef, setFirstPreview])
+  }, [createdRef, createIdRef, creatingRef, lifetimeRef])
 }

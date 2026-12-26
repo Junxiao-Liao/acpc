@@ -13,6 +13,7 @@
             header_up -X-Acpc-Origin-Secret
             header_up -Forwarded
             header_up -X-Real-IP
+            header_up -CF-Connecting-IP
         }
     }
     handle {

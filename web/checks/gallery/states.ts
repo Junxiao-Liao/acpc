@@ -8,6 +8,7 @@ import {
   addOwnCommand,
   askForRemoteCode,
   choose,
+  chooseLargeFile,
   connectToServer,
   enterEmail,
   enterWrongCode,
@@ -37,7 +38,7 @@ import {
   writeAnswer,
 } from './pageSteps'
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
-import { temporaryConversation } from './samples/conversations'
+import { LOST_ATTEMPT, RUNNING_ATTEMPT, temporaryConversation } from './samples/conversations'
 import { RESEARCH_SESSION, SESSION_IDS } from './samples/desktop'
 import { type ResearchEnding, reportAddress } from './samples/research'
 
@@ -110,6 +111,7 @@ const HOSTED: GalleryState[] = [
   hosted('project-file', `#/project/${PROJECTS[0].id}`, openFile(/\.md$/)),
   hosted('project-table', `#/project/${PROJECTS[0].id}`, openFile('station-codes.csv')),
   hosted('project-file-loading', `#/project/${PROJECTS[0].id}`, openFileSlowly),
+  hosted('project-file-large', `#/project/${PROJECTS[0].id}`, chooseLargeFile),
   hosted('project-models', `#/project/${PROJECTS[0].id}`, openProjectModels),
   hosted('sessions', '#/sessions'),
   hosted('sessions-empty', '#/sessions', nothing, { empty: true }),
@@ -125,6 +127,8 @@ const HOSTED: GalleryState[] = [
   hosted('chat-menu', chat(CHAT_IDS.repair), openTitleMenu),
   hosted('chat-delete', chat(CHAT_IDS.repair), inTurn(openTitleMenu, choose('Delete chat'))),
   hosted('chat-failed', chat(CHAT_IDS.failed)),
+  hosted('chat-reply', chat(CHAT_IDS.repair), nothing, { attempt: RUNNING_ATTEMPT }),
+  hosted('chat-message-lost', chat(CHAT_IDS.repair), nothing, { attempt: LOST_ATTEMPT }),
   hosted('chat-details', chat(CHAT_IDS.repair), async (page) => {
     await openDetails(page)
   }),

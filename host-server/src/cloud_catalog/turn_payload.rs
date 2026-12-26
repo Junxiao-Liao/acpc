@@ -16,15 +16,7 @@ pub(super) fn build(
     exchanges: &[Exchange],
     text: &str,
 ) -> Result<String, ApiError> {
-    let history: Vec<_> = exchanges
-        .iter()
-        .flat_map(|exchange| {
-            [
-                json!({"role":"user","text":exchange.user}),
-                json!({"role":"assistant","text":exchange.answer}),
-            ]
-        })
-        .collect();
+    let history: Vec<_> = exchanges.iter().flat_map(Exchange::as_history).collect();
     let reference_files: Vec<_> = notes
         .iter()
         .map(|(name, content)| json!({"name": name, "content": content}))

@@ -74,6 +74,7 @@ async fn otp_request_normalizes_email_and_hides_unknown_recipients() -> anyhow::
     assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
     assert_eq!(delivery.authenticated.as_deref(), Some(SMTP_USER));
     extract_otp(&delivery.data)?;
+    assert!(delivery.data.contains("15 minutes"), "{}", delivery.data);
     fixture
         .smtp
         .expect_no_delivery(Duration::from_secs(1))
@@ -82,13 +83,24 @@ async fn otp_request_normalizes_email_and_hides_unknown_recipients() -> anyhow::
 }
 
 #[tokio::test]
-async fn otp_resend_is_throttled() -> anyhow::Result<()> {
+async fn four_quick_requests_use_one_mail_and_tell_every_address_the_same_wait()
+-> anyhow::Result<()> {
     let root = TempDir::new()?;
     let (mut fixture, host) = boot(&root).await?;
-    otp_request(&host, EMAIL, BROWSER).await?;
-    let delivery = fixture.smtp.next_delivery().await?;
-    assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
-    otp_request(&host, EMAIL, BROWSER).await?;
+    for email in [EMAIL, "unknown@example.test"] {
+        assert_eq!(otp_request(&host, email, BROWSER).await?, 60, "{email}");
+        for _ in 0..3 {
+            let wait = otp_request(&host, email, BROWSER).await?;
+            assert!((50..=60).contains(&wait), "{email}: {wait}");
+        }
+    }
+    for mail in 1..=3 {
+        let code = extract_otp(&fixture.smtp.next_delivery().await?.data)?;
+        let verified = otp_verify(&host, EMAIL, &code, BROWSER).await?;
+        assert_eq!(verified.status, StatusCode::OK, "mail {mail}");
+        let wait = otp_request(&host, EMAIL, BROWSER).await?;
+        assert_eq!(wait > 60, mail >= 2, "mail {mail}: {wait}");
+    }
     fixture
         .smtp
         .expect_no_delivery(Duration::from_secs(1))

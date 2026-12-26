@@ -59,30 +59,21 @@ pub(crate) fn otp_matches(
     bool::from(candidate.as_slice().ct_eq(expected.as_slice()))
 }
 
-pub(crate) fn sign_session(
-    signing_key: &[u8; 32],
-    email: &str,
-) -> anyhow::Result<(String, SessionRecord)> {
+pub(crate) fn sign_session(signing_key: &[u8; 32], email: &str) -> anyhow::Result<String> {
     let now = jsonwebtoken::get_current_timestamp();
-    let record = SessionRecord {
-        subject: email.to_owned(),
-        jti: Uuid::new_v4(),
-        expires_at: now + SESSION_LIFETIME_SECONDS,
-    };
     let claims = Claims {
-        sub: record.subject.clone(),
-        jti: record.jti,
+        sub: email.to_owned(),
+        jti: Uuid::new_v4(),
         iat: now,
-        exp: record.expires_at,
+        exp: now + SESSION_LIFETIME_SECONDS,
         iss: "acpc-host".to_owned(),
         aud: "acpc-clients".to_owned(),
     };
-    let token = jsonwebtoken::encode(
+    Ok(jsonwebtoken::encode(
         &Header::new(Algorithm::HS256),
         &claims,
         &EncodingKey::from_secret(signing_key),
-    )?;
-    Ok((token, record))
+    )?)
 }
 
 pub(crate) fn decode_session(signing_key: &[u8; 32], token: &str) -> anyhow::Result<SessionRecord> {

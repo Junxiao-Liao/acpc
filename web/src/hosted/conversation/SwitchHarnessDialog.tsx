@@ -41,7 +41,6 @@ export function SwitchHarnessDialog({
         <TextField
           label={STRINGS.chat.conversation.targetHarness}
           value={harness}
-          maxLength={120}
           required
           placeholder={STRINGS.chat.conversation.targetHarnessPlaceholder}
           onChange={(event) => setHarness(event.currentTarget.value)}

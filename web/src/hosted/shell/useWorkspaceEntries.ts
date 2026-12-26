@@ -5,32 +5,28 @@ import type { ConversationEntry, EntryGroup } from '../../features/frame/convers
 import { groupByTime } from '../../features/frame/conversationEntry'
 import { shortFolders } from '../../features/navigation/folderNames'
 import { STRINGS } from '../../strings'
-import type { AttentionItem, Chat, Conversation, Project, RemoteWorkSummary } from '../types'
-import { conversationRoute } from './conversationRoutes'
+import type { AttentionItem, Chat, Project, RemoteWorkSummary, SecretSummary } from '../types'
+import { conversationRoute, secretConversation } from './conversationRoutes'
 
 type EntrySources = {
   chats: Chat[] | null
   projects: Project[] | null
   works: RemoteWorkSummary[] | null
-  secret: Conversation | null
+  secrets: SecretSummary[] | null
   attention: readonly AttentionItem[]
 }
 
-function plainEntries({ chats, projects, works, secret }: EntrySources): ConversationEntry[] {
+function plainEntries({ chats, projects, works, secrets }: EntrySources): ConversationEntry[] {
   const shortFolder = shortFolders((works ?? []).map(({ cwd }) => cwd))
   const projectTitles = new Map((projects ?? []).map(({ id, title }) => [id, title]))
   return [
-    ...(secret === null
-      ? []
-      : [
-          {
-            id: secret.id,
-            kind: 'temporary' as const,
-            title: secret.title,
-            changedAt: Date.now(),
-            route: conversationRoute(secret),
-          },
-        ]),
+    ...(secrets ?? []).map(secretConversation).map((secret) => ({
+      id: secret.id,
+      kind: 'temporary' as const,
+      title: secret.title,
+      changedAt: Date.now(),
+      route: conversationRoute(secret),
+    })),
     ...(works ?? []).map((work) => ({
       id: work.id,
       kind: 'session' as const,
@@ -77,8 +73,8 @@ function unlistedEntries(
   }))
 }
 
-export function useWorkspaceEntries(sources: EntrySources) {
-  const { chats, projects, works, secret, attention } = sources
+export function useWorkspaceEntries(sources: EntrySources & { listedChats: number }) {
+  const { chats, listedChats, projects, works, secrets, attention } = sources
   const working = useActivity((state) => state.working)
   const unread = useActivity((state) => state.unread)
   const entries = useMemo(() => {
@@ -87,24 +83,28 @@ export function useWorkspaceEntries(sources: EntrySources) {
       ...working,
       ...(works ?? []).filter((work) => work.active && work.working === true).map(({ id }) => id),
     ])
-    const listed = plainEntries({ chats, projects, works, secret, attention })
+    const listed = plainEntries({ chats, projects, works, secrets, attention })
     return [...unlistedEntries(attention, listed), ...listed].map((entry) => ({
       ...entry,
       state: entryState({ working: busy, unread }, entry.id, waiting.has(entry.id)),
     }))
-  }, [chats, projects, works, secret, attention, working, unread])
+  }, [chats, projects, works, secrets, attention, working, unread])
 
   const groups = useMemo<EntryGroup[] | null>(() => {
     if (chats === null && works === null) return null
     const waiting = entries.filter(({ state }) => state === 'waiting')
+    const listedBackTo = chats?.[listedChats - 1]?.created_at_ms ?? 0
     return [
       ...(waiting.length === 0 ? [] : [{ label: STRINGS.frame.groups.waiting, entries: waiting }]),
       ...groupByTime(
-        entries.filter(({ state }) => state !== 'waiting'),
+        entries.filter(
+          ({ kind, state, changedAt }) =>
+            state !== 'waiting' && (kind !== 'chat' || changedAt >= listedBackTo),
+        ),
         Date.now(),
       ),
     ]
-  }, [chats, works, entries])
+  }, [chats, listedChats, works, entries])
 
   return { entries, groups }
 }

@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
-use std::path::Path;
 #[cfg(feature = "cloud-catalog")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -12,16 +11,23 @@ use tokio::process::Command;
 use uuid::Uuid;
 
 use crate::hosted_runtime::config::RuntimeConfig;
-use crate::hosted_runtime::strings::ROOTLESS_PODMAN_UNAVAILABLE;
+use crate::hosted_runtime::owner::{self, OWNER_LABEL};
+use crate::hosted_runtime::strings::{OUT_OF_MEMORY, ROOTLESS_PODMAN_UNAVAILABLE};
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
+const NAME_PREFIXES: [&str; 3] = ["acpc-hosted-", "acpc-ws-", "acpc-workspace-"];
+const MEMORY_GIGABYTES: u32 = 2;
+const TIME_FOR_CAUSE_OF_LOSS: Duration = Duration::from_secs(5);
+
 #[cfg(feature = "cloud-catalog")]
+#[derive(Clone)]
 struct WorkspaceMount {
     mount: PathBuf,
     cidfile: PathBuf,
 }
 
+#[derive(Clone)]
 pub(super) struct ContainerCommands {
     runtime: RuntimeConfig,
     name: String,
@@ -103,13 +109,13 @@ impl ContainerCommands {
                 .arg("--cidfile")
                 .arg(&workspace.cidfile);
         } else {
-            process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+            process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=1g");
         }
     }
 
     #[cfg(not(feature = "cloud-catalog"))]
     fn apply_workspace_args(&self, process: &mut Command) {
-        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=64m");
+        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=1g");
     }
 
     pub(super) fn prepared_launch(&self) -> PreparedLaunch {
@@ -125,7 +131,6 @@ impl ContainerCommands {
         let mut process = self.podman();
         process.args([
             "run",
-            "--rm",
             "--interactive",
             "--name",
             self.name.as_str(),
@@ -141,16 +146,15 @@ impl ContainerCommands {
             "--read-only",
             "--read-only-tmpfs=false",
             "--image-volume=ignore",
-            "--pids-limit=64",
-            "--memory=512m",
-            "--cpus=1",
-            "--timeout=120",
-            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,mode=1777,size=64m",
+            "--pids-limit=1024",
+            "--cpus=2",
+            "--tmpfs=/tmp:rw,nosuid,nodev,noexec,mode=1777,size=1g",
         ]);
         self.apply_workspace_args(&mut process);
         process
+            .arg(format!("--memory={MEMORY_GIGABYTES}g"))
             .arg("--label")
-            .arg(format!("io.acpc.owner_pid={}", std::process::id()))
+            .arg(format!("{OWNER_LABEL}={}", owner::this_process()))
             .args(
                 prepared
                     .env
@@ -168,77 +172,85 @@ impl ContainerCommands {
         process
     }
 
-    pub(super) async fn sweep_orphans(&self, workspace_root: Option<&Path>) {
-        let mut cli = self.podman();
-        cli.args([
-            "ps",
-            "--all",
-            "--filter",
-            "label=io.acpc.role=hosted",
-            "--format",
-            "{{.ID}} {{.Names}}",
-        ])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-        let output = tokio::time::timeout(Duration::from_secs(10), cli.output()).await;
-        let Ok(Ok(output)) = output else { return };
-        if !output.status.success() {
-            return;
-        }
-        let Ok(listing) = String::from_utf8(output.stdout) else {
-            return;
-        };
+    pub(super) async fn remove_orphans(&self) {
+        let listing = self
+            .answer([
+                "ps",
+                "--all",
+                "--filter",
+                "label=io.acpc.role=hosted",
+                "--format",
+                "{{.ID}} {{.Names}}",
+            ])
+            .await
+            .unwrap_or_default();
         for line in listing.lines() {
             let mut fields = line.split_whitespace();
             let (Some(id), Some(name)) = (fields.next(), fields.next()) else {
                 continue;
             };
-            if !name.starts_with("acpc-hosted-")
-                && !name.starts_with("acpc-ws-")
-                && !name.starts_with("acpc-workspace-")
-            {
-                continue;
-            }
-            if self.container_orphaned(id).await {
+            let hosted = NAME_PREFIXES.iter().any(|prefix| name.starts_with(prefix));
+            if hosted && self.container_orphaned(id).await {
                 self.remove_exact(id).await;
             }
-        }
-        if let Some(root) = workspace_root {
-            sweep_cidfiles(root).await;
         }
     }
 
     async fn container_orphaned(&self, id: &str) -> bool {
-        let mut cli = self.podman();
-        cli.args([
-            "inspect",
-            "--format",
-            "{{json .Config.Labels}}|{{.State.Running}}",
-            id,
-        ])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-        let output = tokio::time::timeout(Duration::from_secs(10), cli.output()).await;
-        let Ok(Ok(output)) = output else { return false };
-        if !output.status.success() {
-            return false;
-        }
-        let Ok(inspected) = String::from_utf8(output.stdout) else {
+        let inspected = self
+            .answer([
+                "inspect",
+                "--format",
+                "{{json .Config.Labels}}|{{.State.Status}}",
+                id,
+            ])
+            .await;
+        let Some((labels, status)) = inspected
+            .as_deref()
+            .and_then(|inspected| inspected.trim().split_once('|'))
+        else {
             return false;
         };
-        let Some((labels, running)) = inspected.trim().split_once('|') else {
-            return false;
-        };
-        let running = running == "true";
         let labels = serde_json::from_str::<serde_json::Value>(labels).unwrap_or_default();
-        let owner = labels
-            .get("io.acpc.owner_pid")
-            .and_then(serde_json::Value::as_str)
-            .and_then(|pid| pid.parse::<u32>().ok());
-        match owner {
-            Some(pid) => !owner_alive(pid),
-            None => !running,
+        match labels.get(OWNER_LABEL).and_then(serde_json::Value::as_str) {
+            Some(owner) => !owner::is_alive(owner),
+            None => status != "running",
         }
+    }
+
+    pub(super) fn cause_of_loss(&self) -> impl Future<Output = Option<String>> + Send + 'static {
+        let commands = self.clone();
+        let cause = async move {
+            commands.answer(["wait", &commands.name]).await;
+            let killed = commands
+                .answer([
+                    "inspect",
+                    "--format",
+                    "{{.State.OOMKilled}}",
+                    &commands.name,
+                ])
+                .await?;
+            (killed.trim() == "true")
+                .then(|| t!(OUT_OF_MEMORY, gigabytes = MEMORY_GIGABYTES).into_owned())
+        };
+        async {
+            tokio::time::timeout(TIME_FOR_CAUSE_OF_LOSS, cause)
+                .await
+                .ok()?
+        }
+    }
+
+    async fn answer<const ARGS: usize>(&self, args: [&str; ARGS]) -> Option<String> {
+        let mut cli = self.podman();
+        cli.args(args).stdin(Stdio::null()).stderr(Stdio::null());
+        let output = tokio::time::timeout(Duration::from_secs(10), cli.output())
+            .await
+            .ok()?
+            .ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8(output.stdout).ok())?
     }
 
     #[cfg(feature = "cloud-catalog")]
@@ -262,14 +274,14 @@ impl ContainerCommands {
         let path = &workspace.cidfile;
         let stored = tokio::fs::read_to_string(path).await;
         let _ = tokio::fs::remove_file(path).await;
-        let Ok(id) = stored else { return true };
+        let Ok(id) = stored else { return false };
         let id = id.trim();
         if id.len() != 64
             || !id
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         {
-            return true;
+            return false;
         }
         self.remove_exact(id).await;
         true
@@ -285,11 +297,8 @@ impl ContainerCommands {
     }
 }
 
-fn owner_alive(pid: u32) -> bool {
-    pid == std::process::id() || Path::new("/proc").join(pid.to_string()).is_dir()
-}
-
-async fn sweep_cidfiles(root: &Path) {
+#[cfg(feature = "cloud-catalog")]
+pub(super) async fn remove_cidfiles(root: &Path) {
     let Ok(mut entries) = tokio::fs::read_dir(root).await else {
         return;
     };

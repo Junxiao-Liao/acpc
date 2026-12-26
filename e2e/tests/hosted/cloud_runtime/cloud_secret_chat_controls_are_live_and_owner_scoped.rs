@@ -49,22 +49,14 @@ async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Resul
     let (status, secret) = host
         .api_json(Method::POST, "/api/secret-chats", &token, None)
         .await?;
-    ensure!(
-        status == StatusCode::CREATED
-            && secret
-                .get("expires_at_ms")
-                .and_then(Value::as_i64)
-                .is_some(),
-        "{status} {secret}"
-    );
+    ensure!(status == StatusCode::CREATED, "{status} {secret}");
     let secret_id = id_text(&secret)?;
     let base = format!("/api/secret-chats/{secret_id}");
     let (status, secret_status) = host
         .api_json(Method::GET, &format!("{base}/status"), &token, None)
         .await?;
     ensure!(
-        status == StatusCode::OK
-            && secret_status.get("expires_at_ms") == secret.get("expires_at_ms"),
+        status == StatusCode::OK && secret_status == secret,
         "{status} {secret_status}"
     );
     let (status, controls) = host
@@ -72,6 +64,18 @@ async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Resul
         .await?;
     ensure!(status == StatusCode::OK, "{status} {controls}");
     assert_initial_controls(&controls)?;
+    for (person, expected) in [
+        (&token, json!([{"id":secret_id,"title":null}])),
+        (&foreign, json!([])),
+    ] {
+        let (status, listed) = host
+            .api_json(Method::GET, "/api/secret-chats", person, None)
+            .await?;
+        ensure!(
+            status == StatusCode::OK && listed == expected,
+            "{status} {listed}"
+        );
+    }
     let (status, response) = host
         .api_json(Method::GET, &format!("{base}/controls"), &foreign, None)
         .await?;

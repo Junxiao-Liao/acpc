@@ -1,5 +1,9 @@
+use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use super::strings::{FILE_IS_EMPTY, FILE_TOO_LONG, INSTRUCTIONS_TOO_LONG, NOT_A_TEXT};
+use crate::ApiError;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -70,6 +74,14 @@ pub(super) struct ProjectFileRecord {
 }
 
 #[derive(Serialize)]
+pub(super) struct ProjectFileEntry {
+    pub(super) id: Uuid,
+    pub(super) project_id: Uuid,
+    pub(super) name: String,
+    pub(super) created_at_ms: i64,
+}
+
+#[derive(Serialize)]
 pub(super) struct ChatRecord {
     pub(super) id: Uuid,
     pub(super) project_id: Option<Uuid>,
@@ -77,40 +89,61 @@ pub(super) struct ChatRecord {
     pub(super) created_at_ms: i64,
 }
 
+const LONGEST_TITLE_CHARACTERS: usize = 1000;
+const LONGEST_NAME_BYTES: usize = 1024;
+const LONGEST_INSTRUCTIONS_BYTES: usize = 256 * 1024;
+const LONGEST_FILE_BYTES: usize = 1024 * 1024;
+
 pub(super) fn valid_title(input: &str) -> Option<String> {
     let title = input.trim();
-    if title.is_empty() || title.chars().count() > 200 || title.chars().any(char::is_control) {
-        return None;
+    let is_valid = !title.is_empty()
+        && title.chars().count() <= LONGEST_TITLE_CHARACTERS
+        && !title.chars().any(char::is_control);
+    is_valid.then(|| title.to_owned())
+}
+
+pub(super) fn valid_name(input: &str) -> Option<String> {
+    let name = input.trim();
+    let is_valid =
+        !name.is_empty() && name.len() <= LONGEST_NAME_BYTES && !name.chars().any(char::is_control);
+    is_valid.then(|| name.to_owned())
+}
+
+pub(super) fn valid_instructions(instructions: String) -> Result<String, ApiError> {
+    if instructions.len() > LONGEST_INSTRUCTIONS_BYTES {
+        return Err(ApiError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            INSTRUCTIONS_TOO_LONG,
+        ));
     }
-    Some(title.to_owned())
+    without_zero_bytes(instructions)
+}
+
+pub(super) fn valid_file_content(content: String) -> Result<String, ApiError> {
+    if content.trim().is_empty() {
+        return Err(ApiError(StatusCode::BAD_REQUEST, FILE_IS_EMPTY));
+    }
+    if content.len() > LONGEST_FILE_BYTES {
+        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, FILE_TOO_LONG));
+    }
+    without_zero_bytes(content)
+}
+
+fn without_zero_bytes(text: String) -> Result<String, ApiError> {
+    if text.contains('\0') {
+        return Err(ApiError(StatusCode::BAD_REQUEST, NOT_A_TEXT));
+    }
+    Ok(text)
 }
 
 pub(super) fn valid_optional_identifier(input: Option<String>) -> Option<Option<String>> {
     match input {
         None => Some(None),
         Some(raw) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() {
+            if raw.trim().is_empty() {
                 return Some(None);
             }
-            if trimmed.len() > 120 || trimmed.chars().any(char::is_control) {
-                return None;
-            }
-            Some(Some(trimmed.to_owned()))
+            valid_name(&raw).map(Some)
         }
     }
-}
-
-pub(super) fn valid_file_name(input: &str) -> Option<String> {
-    let trimmed = input.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 120
-        || trimmed.contains('/')
-        || trimmed.contains('\\')
-        || trimmed.contains("..")
-        || trimmed.chars().any(char::is_control)
-    {
-        return None;
-    }
-    Some(trimmed.to_owned())
 }

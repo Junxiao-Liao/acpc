@@ -36,7 +36,6 @@ export function ModelMenu({
   source,
   current,
   effort,
-  confirmText,
   problem,
   typedHarness,
   disabled = false,
@@ -49,7 +48,6 @@ export function ModelMenu({
   source: ModelSource
   current: Agent
   effort?: EffortControl
-  confirmText?: string
   problem?: string
   typedHarness?: string
   disabled?: boolean
@@ -113,7 +111,6 @@ export function ModelMenu({
         source={source}
         current={current}
         effort={effort}
-        confirmText={confirmText}
         problem={problem}
         typedHarness={typedHarness}
         onChoose={onChoose}

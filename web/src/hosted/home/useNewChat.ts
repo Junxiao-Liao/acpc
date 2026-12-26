@@ -3,10 +3,14 @@ import { useRef, useState } from 'react'
 import { draftKey, useDraft } from '../../features/conversation/useDraft'
 import type { ModelChoice } from '../../features/models/modelChoices'
 import { useHosted } from '../auth/store'
-import { submitCloud, switchCloudChat } from '../catalog/api'
-import type { AttemptPreview, Conversation } from '../types'
-import { type CreatedChat, ensureCreatedChat, handleNewChatSendError } from './newChatCreation'
-import { finishNewChatCreation, watchNewChatFirstPreview } from './newChatFirstSend'
+import { failureStatus, switchCloudChat } from '../catalog/api'
+import {
+  keepFirstMessage,
+  sendCloudMessage,
+  sendFailure,
+} from '../conversation/state/cloudMessages'
+import type { Conversation } from '../types'
+import { type CreatedChat, ensureCreatedChat, moveLaterDraft } from './newChatCreation'
 import { useNewChatCreationLifetime } from './useNewChatCreationLifetime'
 
 export function useNewChat({
@@ -26,28 +30,40 @@ export function useNewChat({
   const [draft, setDraft] = useDraft(draftId)
   const [sentText, setSentText] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
-  const [firstPreview, setFirstPreview] = useState<AttemptPreview | null>(null)
   const createdRef = useRef<CreatedChat | null>(null)
   const createIdRef = useRef<string | null>(null)
   const creatingRef = useRef(false)
   const lifetimeRef = useRef<AbortController | null>(null)
-  const previewStreamRef = useRef<EventSource | null>(null)
   const appliedTargetRef = useRef<ModelChoice | null>(null)
   const setIdentity = useHosted((state) => state.setIdentity)
 
-  useNewChatCreationLifetime({
-    createdRef,
-    createIdRef,
-    creatingRef,
-    lifetimeRef,
-    previewStreamRef,
-    setFirstPreview,
-  })
+  useNewChatCreationLifetime({ createdRef, createIdRef, creatingRef, lifetimeRef })
 
   const applyTarget = async (chatId: string, signal: AbortSignal) => {
     if (target === null || appliedTargetRef.current === target) return
     await switchCloudChat(chatId, target.harness, target.id, signal)
     appliedTargetRef.current = target
+  }
+
+  const startChat = async (original: string, text: string, signal: AbortSignal) => {
+    const created = await ensureCreatedChat({
+      createdRef,
+      createIdRef,
+      creatingRef,
+      text,
+      projectId,
+      signal,
+    })
+    if (created === null) return false
+    await applyTarget(created.id, signal)
+    const message = { text, afterSeq: 0, requestId: created.requestId }
+    const attempt = await sendCloudMessage(created.id, message, signal)
+    if (signal.aborted) return false
+    keepFirstMessage(created.id, { attempt, text })
+    moveLaterDraft(identity, draftId, created.id, original)
+    setDraft('')
+    onCreated({ kind: 'cloud', id: created.id, title: created.title })
+    return true
   }
 
   const send = async (textOverride?: string): Promise<boolean> => {
@@ -58,52 +74,16 @@ export function useNewChat({
     setSentText(text)
     setNotice('')
     try {
-      const created = await ensureCreatedChat({
-        createdRef,
-        createIdRef,
-        creatingRef,
-        text,
-        projectId,
-        signal,
-      })
-      if (created === null) return false
-      await applyTarget(created.id, signal)
-      watchNewChatFirstPreview(
-        previewStreamRef,
-        setFirstPreview,
-        created.id,
-        created.requestId,
-        signal,
-      )
-      await submitCloud(created.id, text, 0, created.requestId, signal)
-      if (signal.aborted) return false
-      finishNewChatCreation(
-        identity,
-        draftId,
-        created.id,
-        original,
-        created.title,
-        setDraft,
-        onCreated,
-      )
-      return true
+      return await startChat(original, text, signal)
     } catch (error) {
-      return await handleNewChatSendError({
-        error,
-        createdRef,
-        identity,
-        draftId,
-        original,
-        signal,
-        setDraft,
-        onCreated,
-        setNotice,
-        setIdentity,
-      })
+      if (signal.aborted) return false
+      if (failureStatus(error) === 401) setIdentity(null)
+      else setNotice(sendFailure(error))
+      return false
     } finally {
       if (!signal.aborted) setSentText(null)
     }
   }
 
-  return { draft, setDraft, sentText, notice, firstPreview, send }
+  return { draft, setDraft, sentText, notice, send }
 }

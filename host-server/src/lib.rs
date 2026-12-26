@@ -3,6 +3,8 @@ rust_i18n::i18n!("locales");
 mod auth;
 #[cfg(feature = "hosted")]
 pub(crate) mod cloud_catalog;
+#[cfg(feature = "hosted")]
+mod config_file;
 mod event_cursor;
 mod extract;
 #[cfg(feature = "hosted")]
@@ -19,6 +21,8 @@ mod mutation;
 mod remote_works;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
+#[cfg(feature = "hosted")]
+mod server_log;
 mod strings;
 #[cfg(feature = "hosted")]
 mod web_push;

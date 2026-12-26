@@ -78,6 +78,20 @@ fn only_the_place_of(event: &SessionEvent) -> SessionEvent {
     }
 }
 
+pub fn with_shorter_texts(value: &Value, longest_text: usize) -> Value {
+    let longest = Longest {
+        text: longest_text,
+        list: usize::MAX,
+    };
+    shortened(value, longest, "", false)
+}
+
+pub fn add_unless_shortened(text: &mut String, addition: &str) {
+    if !text.ends_with(t!(REST_LEFT_OUT).as_ref()) {
+        text.push_str(addition);
+    }
+}
+
 fn encode_within(
     most_bytes: usize,
     message: &impl Serialize,

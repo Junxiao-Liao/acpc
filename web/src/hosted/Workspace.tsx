@@ -45,9 +45,7 @@ export function Workspace() {
         onOpenChange={setSearching}
         label={STRINGS.frame.searchDialog.placeholder}
         groups={() => searchGroups(entries, catalog.projects ?? [], STRINGS.frame.newChat)}
-        loadMore={
-          catalog.hasMoreChats && !catalog.loadingChats ? () => catalog.loadMoreChats() : undefined
-        }
+        loadMore={catalog.hasOlderItems ? catalog.loadOlderItems : undefined}
       />
     </>
   )

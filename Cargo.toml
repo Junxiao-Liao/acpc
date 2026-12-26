@@ -14,6 +14,7 @@ clap = { version = "4", features = ["derive", "string"] }
 futures-util = { version = "0.3", features = ["sink"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_path_to_error = "0.1"
 reqwest = { version = "0.13", default-features = false, features = ["cookies", "http2", "json", "rustls"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "io-std", "process", "sync", "time", "fs", "net", "signal"] }
 tokio-util = { version = "0.7", features = ["codec", "rt"] }

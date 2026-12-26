@@ -2,28 +2,26 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ShowMessage } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import type { useAttention } from '../conversation/useAttention'
-import type { AttentionItem, Chat, Conversation, RemoteWorkSummary } from '../types'
-import { workConversation } from './conversationRoutes'
+import type { AttentionItem, Chat, Conversation, RemoteWorkSummary, SecretSummary } from '../types'
+import { secretConversation, workConversation } from './conversationRoutes'
 
 type WorkspaceAttentionOptions = {
   lifetime: { current: AbortController | null }
   attentionApi: ReturnType<typeof useAttention>
   chats: Chat[] | null
   works: RemoteWorkSummary[] | null
+  secrets: SecretSummary[] | null
   refreshWorks: () => Promise<RemoteWorkSummary[]>
   openConversation: (conversation: Conversation) => void
-  setSecret: (secret: Conversation) => void
   toast: ShowMessage
   setCatalogNotice: (problem: string | null) => void
 }
 
 async function resolveAttentionConversation(
   item: AttentionItem,
-  works: RemoteWorkSummary[] | null,
-  chats: Chat[] | null,
+  { works, secrets, chats }: Pick<WorkspaceAttentionOptions, 'works' | 'secrets' | 'chats'>,
   signal: AbortSignal | undefined,
   refreshWorks: () => Promise<RemoteWorkSummary[]>,
-  setSecret: (secret: Conversation) => void,
 ): Promise<Conversation | null> {
   if (item.kind === 'work') {
     const known = works?.find((entry) => entry.id === item.id)
@@ -31,13 +29,8 @@ async function resolveAttentionConversation(
     return signal?.aborted || work === undefined ? null : workConversation(work)
   }
   if (item.kind === 'secret') {
-    const conversation: Conversation = {
-      kind: 'secret',
-      id: item.id,
-      title: STRINGS.frame.temporary,
-    }
-    setSecret(conversation)
-    return conversation
+    const known = secrets?.find((entry) => entry.id === item.id)
+    return secretConversation(known ?? { id: item.id, title: null })
   }
   const chat = chats?.find((entry) => entry.id === item.id)
   return {
@@ -52,9 +45,9 @@ export function useWorkspaceAttention({
   attentionApi,
   chats,
   works,
+  secrets,
   refreshWorks,
   openConversation,
-  setSecret,
   toast,
   setCatalogNotice,
 }: WorkspaceAttentionOptions) {
@@ -74,17 +67,11 @@ export function useWorkspaceAttention({
         toast(STRINGS.works.hostedWorkspace.requestNoLongerPending)
         return
       }
-      if (typeof item.expires_at_ms === 'number' && item.expires_at_ms <= Date.now()) {
-        toast(STRINGS.works.hostedWorkspace.secretRequestExpired)
-        return
-      }
       const conversation = await resolveAttentionConversation(
         item,
-        works,
-        chats,
+        { works, secrets, chats },
         signal,
         refreshWorks,
-        setSecret,
       )
       if (signal?.aborted) return
       if (conversation === null) {
@@ -100,9 +87,9 @@ export function useWorkspaceAttention({
       lifetime,
       openConversation,
       refreshWorks,
+      secrets,
       toast,
       setCatalogNotice,
-      setSecret,
       works,
     ],
   )

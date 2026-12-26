@@ -20,6 +20,12 @@ function Problem({ text }: { text: string | null }) {
   )
 }
 
+function tooManyTries(failure: unknown): string | null {
+  return failure instanceof HostedError && failure.retryAfterSeconds !== null
+    ? TEXT.errors.tryAgainIn(failure.retryAfterSeconds)
+    : null
+}
+
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
   const [email, setEmail] = useState('')
@@ -46,11 +52,11 @@ export function SignIn() {
   const sendCode = () =>
     attempt(
       async () => {
-        await requestCode(email)
+        const { resend_after_seconds } = await requestCode(email)
         setStage('code')
-        startWait()
+        startWait(resend_after_seconds)
       },
-      () => TEXT.errors.sendCode,
+      (failure) => tooManyTries(failure) ?? TEXT.errors.sendCode,
     )
 
   const verify = (typed: string) =>
@@ -59,7 +65,7 @@ export function SignIn() {
       (failure) =>
         failure instanceof HostedError && failure.status === 401
           ? TEXT.errors.invalidOrExpiredCode
-          : TEXT.errors.verifyCode,
+          : (tooManyTries(failure) ?? TEXT.errors.verifyCode),
     )
 
   if (stage === 'code')

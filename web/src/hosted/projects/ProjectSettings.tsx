@@ -6,8 +6,8 @@ import { TextArea } from '../../interface/fields/TextArea'
 import { useToast } from '../../interface/overlays/Toast'
 import { useProblem } from '../../interface/overlays/useProblem'
 import { STRINGS } from '../../strings'
-import { updateProject } from '../catalog/api'
-import type { Project, ProjectFile } from '../types'
+import { failureWithReason, updateProject } from '../catalog/api'
+import type { Project, ProjectFileEntry } from '../types'
 import { DefaultModel } from './DefaultModel'
 import { ProjectFiles } from './ProjectFiles'
 
@@ -20,7 +20,7 @@ export function ProjectSettings({
 }: {
   project: Project
   onChanged: () => void
-  onOpenFile: (file: ProjectFile) => void
+  onOpenFile: (file: ProjectFileEntry) => void
 }) {
   const tell = useProblem(useToast())
   const [instructions, setInstructions] = useState(project.instructions)
@@ -34,9 +34,9 @@ export function ProjectSettings({
       await updateProject(project.id, patch)
       setSaved({ part, state: 'saved' })
       onChanged()
-    } catch {
+    } catch (error) {
       setSaved(null)
-      tell(STRINGS.errors.project.updateDefaults)
+      tell(failureWithReason(STRINGS.errors.project.updateDefaults, error))
     }
   }
   const mark = (part: string) => (
@@ -48,7 +48,6 @@ export function ProjectSettings({
         <TextArea
           label={STRINGS.projects.instructions}
           hideLabel
-          maxLength={3000}
           value={instructions}
           placeholder={STRINGS.projects.instructionsPlaceholder}
           onChange={(event) => {

@@ -64,7 +64,7 @@ export function HostedFooter({
         onSend: send,
         sending: view.sending,
         disabled: view.closed,
-        canSend: view.ready && !hostOffline,
+        canSend: view.ready && !hostOffline && (interactive || turn === undefined),
         control,
         problem: view.notice ?? undefined,
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',

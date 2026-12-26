@@ -1,13 +1,12 @@
 use super::support::*;
 
-const CHAT_TABLES: [(&str, &str); 11] = [
+const CHAT_TABLES: [(&str, &str); 10] = [
     ("chats", "id"),
     ("chat_events", "chat_id"),
     ("chat_settings", "chat_id"),
     ("chat_turn_index", "chat_id"),
     ("chat_turn_index_state", "chat_id"),
     ("chat_turn_bindings", "chat_id"),
-    ("chat_switch_bindings", "chat_id"),
     ("chat_context_summaries", "chat_id"),
     ("chat_prompt_attempts", "chat_id"),
     ("chat_creation_requests", "chat_id"),
@@ -151,9 +150,6 @@ async fn seed_probe_rows(
             "INSERT INTO chat_turn_bindings (owner, chat_id, seq, harness, model, ",
             "native_session_id) VALUES ('{owner}', '{chat}', 1, 'probe-harness', ",
             "'probe-model', 'probe-native');",
-            "INSERT INTO chat_switch_bindings (owner, chat_id, harness, model, ",
-            "native_session_id, updated_at_ms) VALUES ('{owner}', '{chat}', 'probe-harness', ",
-            "'probe-model', 'probe-native', 1);",
             "INSERT INTO chat_context_summaries (owner, chat_id, covered_seq, harness, model, ",
             "revision_hash, content_revision_hash, budget_profile_hash, budget_context_tokens, ",
             "budget_reserve_tokens, summary_version, summary, updated_at_ms) VALUES ('{owner}', ",

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { STRINGS } from '../../strings'
+import { useHosted } from '../auth/store'
 import { fetchChatTargets, HostedError, setCloudEffort } from '../catalog/api'
 import type { TargetsResponse } from '../types'
 
 const TEXT = STRINGS.errors.hosted
 
-export function useChatTargets(chatId: string | undefined, sending: boolean) {
+export function useChatTargets(chatId: string | undefined) {
   const [targets, setTargets] = useState<TargetsResponse | null>(null)
   const [problem, setProblem] = useState<string | undefined>(undefined)
 
@@ -28,11 +29,21 @@ export function useChatTargets(chatId: string | undefined, sending: boolean) {
   )
 
   useEffect(() => {
-    if (sending) return
-    const controller = new AbortController()
-    void load(controller.signal)
-    return () => controller.abort()
-  }, [load, sending])
+    let controller = new AbortController()
+    const loadAgain = () => {
+      controller.abort()
+      controller = new AbortController()
+      void load(controller.signal)
+    }
+    loadAgain()
+    const stopListening = useHosted.subscribe((now, before) => {
+      if (now.catalogChanges !== before.catalogChanges) loadAgain()
+    })
+    return () => {
+      stopListening()
+      controller.abort()
+    }
+  }, [load])
 
   const changeEffort = async (thoughtLevel: string) => {
     if (targets === null || chatId === undefined) return

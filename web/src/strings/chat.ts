@@ -209,11 +209,6 @@ export const CHAT_STRINGS = {
     noMatchingModels: 'No matching models',
     matchingModels: 'Models',
     typedModel: (model: string) => `Use “${model}”`,
-    switchTo: (agent: string) => `Switch to ${agent}?`,
-    confirmSwitch: 'Switch',
-    switchKeepsTranscript:
-      'The new model gets the conversation so far, but not what the old one kept to itself.',
-    waitForTurn: 'You can switch when the reply is finished.',
     model: 'Model',
   },
   history: {
@@ -235,10 +230,7 @@ export const CHAT_STRINGS = {
     deleteChatTitle: (title: string) => `Delete ${quoted(title)}?`,
     deleteChatText: 'This cannot be undone.',
     deleteChatFailed: 'Could not delete the chat.',
-    temporaryUntil: (time: string | undefined) =>
-      time === undefined ? 'Not saved' : `Not saved, ends ${time}`,
-    temporaryUntilShort: (time: string | undefined) =>
-      time === undefined ? 'Not saved' : `Ends ${time}`,
+    notSaved: 'Not saved',
     modeLabel: (name: string) => `Approval mode: ${name}`,
     targetHarness: 'Harness',
     targetHarnessPlaceholder: 'codex',
@@ -254,7 +246,7 @@ export const CHAT_STRINGS = {
             : status === 'failed'
               ? 'This reply failed'
               : status === 'unknown'
-                ? 'It is not known whether this reply was saved'
+                ? 'This reply may not be saved'
                 : 'Writing',
     switchedHarness: (harness: string) => `Now with ${harness}`,
     secretChatClosed: 'This temporary chat has ended.',

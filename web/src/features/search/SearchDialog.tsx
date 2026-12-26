@@ -1,9 +1,10 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Dialog } from '@base-ui/react/dialog'
 import { Search } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 
 import { classNames } from '../../interface/classNames'
+import { Spinner } from '../../interface/feedback/Spinner'
 import { useFocusOnMount } from '../../interface/focus'
 import { Icon } from '../../interface/Icon'
 import {
@@ -17,22 +18,8 @@ import { goTo } from '../navigation/useRoute'
 import { matchesEveryWord } from './matchesEveryWord'
 import type { SearchGroup, SearchItem } from './searchItems'
 import { SEARCH_INPUT, SEARCH_LINE, SEARCH_SURFACE } from './searchStyles'
-
-const SHOWN_RESULTS = 80
-const PAGES_LOADED_WHILE_OPEN = 20
-
-function useAllPages(load: (() => Promise<void>) | undefined) {
-  const loaded = useRef(0)
-  const running = useRef(false)
-  useEffect(() => {
-    if (load === undefined || running.current || loaded.current >= PAGES_LOADED_WHILE_OPEN) return
-    running.current = true
-    loaded.current += 1
-    void load().finally(() => {
-      running.current = false
-    })
-  })
-}
+import { type LoadMore, useAllPages } from './useAllPages'
+import { useShownResults } from './useShownResults'
 
 function ResultRow({ item, onChoose }: { item: SearchItem; onChoose: () => void }) {
   return (
@@ -51,7 +38,7 @@ function ResultRow({ item, onChoose }: { item: SearchItem; onChoose: () => void 
   )
 }
 
-function SearchInput({ label }: { label: string }) {
+function SearchInput({ label, loading }: { label: string; loading: boolean }) {
   return (
     <div className={SEARCH_LINE}>
       <Icon icon={Search} size="medium" className="text-text-tertiary" />
@@ -61,14 +48,29 @@ function SearchInput({ label }: { label: string }) {
         placeholder={label}
         className={SEARCH_INPUT}
       />
+      {loading && <Spinner />}
     </div>
   )
 }
 
+const joinedText = ({ title, detail, folder }: SearchItem): string =>
+  joinParts([title, folder ?? detail], ' ')
+
+const matchingGroups = (groups: readonly SearchGroup[], query: string): readonly SearchGroup[] =>
+  groups
+    .map(({ label, items }) => ({
+      label,
+      items: items.filter((item) => matchesEveryWord(joinedText(item), query)),
+    }))
+    .filter(({ items }) => items.length > 0)
+
+const countOf = (groups: readonly SearchGroup[]): number =>
+  groups.reduce((count, { items }) => count + items.length, 0)
+
 export type SearchProps = {
   label: string
   groups: () => readonly SearchGroup[]
-  loadMore?: () => Promise<void>
+  loadMore?: LoadMore
   onClose: () => void
 }
 
@@ -84,7 +86,10 @@ export function SearchDialog({ label, groups, loadMore, onClose }: SearchProps) 
     onClose()
     goTo(route)
   }
-  useAllPages(loadMore)
+  const [query, setQuery] = useState('')
+  const loading = useAllPages(loadMore, query)
+  const found = matchingGroups(groups(), query)
+  const { shown, end } = useShownResults(query)
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -97,19 +102,23 @@ export function SearchDialog({ label, groups, loadMore, onClose }: SearchProps) 
           <Autocomplete.Root
             inline
             open
-            items={groups()}
-            limit={SHOWN_RESULTS}
+            items={found}
+            limit={shown}
+            filter={null}
+            value={query}
+            onValueChange={setQuery}
             autoHighlight="always"
             itemToStringValue={joinedText}
-            filter={(item: SearchItem, query) => matchesEveryWord(joinedText(item), query)}
           >
-            <SearchInput label={label} />
+            <SearchInput label={label} loading={loading} />
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-              <Autocomplete.Empty>
-                <p className="px-2.5 py-8 text-center text-text-tertiary">
-                  {STRINGS.frame.searchDialog.nothing}
-                </p>
-              </Autocomplete.Empty>
+              {!loading && (
+                <Autocomplete.Empty>
+                  <p className="px-2.5 py-8 text-center text-text-tertiary">
+                    {STRINGS.frame.searchDialog.nothing}
+                  </p>
+                </Autocomplete.Empty>
+              )}
               <Autocomplete.List aria-label={STRINGS.frame.searchDialog.results}>
                 {(group: SearchGroup) => (
                   <Autocomplete.Group key={group.label} items={group.items} className="pb-1">
@@ -124,6 +133,7 @@ export function SearchDialog({ label, groups, loadMore, onClose }: SearchProps) 
                   </Autocomplete.Group>
                 )}
               </Autocomplete.List>
+              {countOf(found) > shown && <div ref={end} />}
             </div>
           </Autocomplete.Root>
         </Dialog.Popup>
@@ -131,6 +141,3 @@ export function SearchDialog({ label, groups, loadMore, onClose }: SearchProps) 
     </Dialog.Root>
   )
 }
-
-const joinedText = ({ title, detail, folder }: SearchItem): string =>
-  joinParts([title, folder ?? detail], ' ')

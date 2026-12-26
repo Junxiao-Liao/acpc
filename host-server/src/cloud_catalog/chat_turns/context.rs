@@ -1,4 +1,5 @@
 use axum::http::StatusCode;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -17,6 +18,34 @@ pub(crate) struct Exchange {
     pub end_seq: i64,
     pub user: String,
     pub answer: String,
+    pub is_complete: bool,
+}
+
+impl Exchange {
+    pub(crate) fn as_history(&self) -> [Value; 2] {
+        [
+            json!({"role":"user","text":self.user}),
+            self.marked(json!({"role":"assistant","text":self.answer})),
+        ]
+    }
+
+    pub(crate) fn as_quotation(&self) -> Value {
+        self.marked(json!({
+            "user":self.user,
+            "assistant":self.answer,
+            "start_seq":self.start_seq,
+            "end_seq":self.end_seq,
+        }))
+    }
+
+    fn marked(&self, mut quoted: Value) -> Value {
+        if !self.is_complete
+            && let Some(fields) = quoted.as_object_mut()
+        {
+            fields.insert("incomplete".to_owned(), Value::Bool(true));
+        }
+        quoted
+    }
 }
 
 #[derive(Clone)]

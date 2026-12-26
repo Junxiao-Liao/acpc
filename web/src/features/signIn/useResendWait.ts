@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 
-const WAIT_SECONDS = 60
-
-export function useResendWait(): [number, () => void] {
-  const [seconds, setSeconds] = useState(0)
+export function useResendWait(): [number, (seconds: number) => void] {
+  const [endsAt, setEndsAt] = useState(0)
+  const [now, setNow] = useState(0)
+  const seconds = Math.max(0, Math.ceil((endsAt - now) / 1000))
   useEffect(() => {
-    if (seconds === 0) return
-    const timer = window.setTimeout(() => setSeconds(seconds - 1), 1000)
+    if (now >= endsAt) return
+    const timer = window.setTimeout(() => setNow(Date.now()), 1000)
     return () => window.clearTimeout(timer)
-  }, [seconds])
-  return [seconds, useCallback(() => setSeconds(WAIT_SECONDS), [])]
+  }, [now, endsAt])
+  const start = useCallback((wait: number) => {
+    const started = Date.now()
+    setNow(started)
+    setEndsAt(started + wait * 1000)
+  }, [])
+  return [seconds, start]
 }

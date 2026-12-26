@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use super::orm;
 use super::page::CatalogPage;
-use super::records::{ProjectFileRecord, ProjectRecord};
+use super::records::{ProjectFileEntry, ProjectFileRecord, ProjectRecord};
 use super::store::{
     CloudCatalog, delete_chat_rows, ensure_project_exists, immediate_transaction, int_field,
     now_ms, optional_text, text_field, unavailable,
@@ -274,35 +274,56 @@ impl CloudCatalog {
         &self,
         owner: String,
         project_id: Uuid,
-    ) -> Result<Vec<ProjectFileRecord>, ApiError> {
+    ) -> Result<Vec<ProjectFileEntry>, ApiError> {
         let mut db = self.db();
         let project_key = project_id.to_string();
         ensure_project_exists(&mut db, &owner, &project_key).await?;
-        let rows = orm::ProjectFileRow::filter(
-            orm::ProjectFileRow::fields()
-                .owner()
-                .eq(owner)
-                .and(orm::ProjectFileRow::fields().project_id().eq(project_key)),
+        let rows = toasty::sql::query(
+            "SELECT id, name, created_at_ms FROM project_files WHERE owner = ?1 AND project_id = ?2 ORDER BY created_at_ms DESC, id DESC",
         )
-        .order_by((
-            orm::ProjectFileRow::fields().created_at_ms().desc(),
-            orm::ProjectFileRow::fields().id().desc(),
-        ))
-        .limit(32)
+        .bind(owner)
+        .bind(project_key)
         .exec(&mut db)
         .await
         .map_err(|_| unavailable())?;
-        let mut files = Vec::new();
-        for row in rows {
-            files.push(ProjectFileRecord {
-                id: Uuid::parse_str(&row.id).map_err(|_| unavailable())?,
-                project_id,
-                name: row.name,
-                content: row.content,
-                created_at_ms: row.created_at_ms,
-            });
-        }
-        Ok(files)
+        rows.iter()
+            .map(|row| {
+                Ok(ProjectFileEntry {
+                    id: Uuid::parse_str(&text_field(row, 0)?).map_err(|_| unavailable())?,
+                    project_id,
+                    name: text_field(row, 1)?,
+                    created_at_ms: int_field(row, 2)?,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) async fn project_file(
+        &self,
+        owner: String,
+        project_id: Uuid,
+        file_id: Uuid,
+    ) -> Result<ProjectFileRecord, ApiError> {
+        let fields = orm::ProjectFileRow::fields();
+        let row = orm::ProjectFileRow::filter(
+            fields
+                .owner()
+                .eq(owner)
+                .and(fields.project_id().eq(project_id.to_string()))
+                .and(fields.id().eq(file_id.to_string())),
+        )
+        .first()
+        .exec(&mut self.db())
+        .await
+        .map_err(|_| unavailable())?
+        .ok_or(ApiError(StatusCode::NOT_FOUND, PROJECT_FILE_NOT_FOUND))?;
+        Ok(ProjectFileRecord {
+            id: file_id,
+            project_id,
+            name: row.name,
+            content: row.content,
+            created_at_ms: row.created_at_ms,
+        })
     }
 
     pub(super) async fn delete_project_file(

@@ -1,5 +1,5 @@
 import { STRINGS } from '../../strings'
-import { HostedError } from '../catalog/api'
+import { failureWithReason, HostedError } from '../catalog/api'
 import type { Identity } from '../types'
 
 export function workspaceActionFailure(
@@ -16,5 +16,5 @@ export function workspaceActionFailure(
   }
   if (error instanceof HostedError && error.status === 404)
     setCatalogNotice(STRINGS.works.hostedWorkspace.featureUnavailable)
-  else setCatalogNotice(fallback)
+  else setCatalogNotice(failureWithReason(fallback, error))
 }

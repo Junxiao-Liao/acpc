@@ -1,13 +1,16 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use acpc_core::approvals::BrokerCard;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
 use rust_i18n::t;
-use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, oneshot, watch};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, watch};
+use tokio::time::Instant;
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use super::strings::{
@@ -16,12 +19,15 @@ use super::strings::{
 };
 use crate::hosted_runtime::HostedRuntime;
 use crate::local_routes::live_changes::LiveChanges;
-use crate::strings::PUSH_REVIEW_BODY;
+use crate::server_log::write_failure;
+use crate::strings::{PROMPT_NOT_ACCEPTED, PUSH_REVIEW_BODY};
 use crate::web_push::WebPushService;
 use crate::{ApiError, DetailedError};
 
-const SECRET_CHAT_LIMIT: usize = 8;
-const SECRET_CHAT_LIFETIME: Duration = Duration::from_secs(90);
+const CHATS_PER_OWNER: usize = 32;
+const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+const TIME_BETWEEN_SWEEPS: Duration = Duration::from_secs(10 * 60);
+const LONGEST_TITLE: usize = 80;
 
 #[derive(Clone)]
 pub(crate) struct SecretChats {
@@ -31,23 +37,27 @@ pub(crate) struct SecretChats {
 struct Inner {
     runtime: HostedRuntime,
     web_push: Option<WebPushService>,
-    slots: Arc<Semaphore>,
+    places: Mutex<HashMap<String, Arc<Semaphore>>>,
     sessions: Mutex<BTreeMap<Uuid, Chat>>,
     live: LiveChanges,
-    lifetime: Duration,
 }
 
 struct Chat {
     owner: String,
+    title: Option<String>,
     session: LiveSession,
     store: LocalEventStore,
-    _slot: OwnedSemaphorePermit,
-    _expiry: oneshot::Sender<()>,
     closed: watch::Sender<bool>,
-    expires_at_ms: i64,
+    last_used: Instant,
+    _place: OwnedSemaphorePermit,
+    _push_watcher: AbortOnDropHandle<()>,
 }
 
 impl Chat {
+    async fn is_in_use(&self) -> bool {
+        self.closed.receiver_count() > 0 || !self.session.is_idle().await
+    }
+
     async fn stop(self) {
         self.closed.send_replace(true);
         self.session.stop().await;
@@ -64,44 +74,41 @@ impl SecretChats {
     }
 
     pub(crate) fn new(runtime: HostedRuntime, web_push: Option<WebPushService>) -> Self {
-        let lifetime = std::env::var("ACPC_SECRET_CHAT_LIFETIME_MS")
-            .ok()
-            .and_then(|value| value.parse::<u64>().ok())
-            .filter(|milliseconds| *milliseconds > 0)
-            .map_or(SECRET_CHAT_LIFETIME, Duration::from_millis);
-        Self {
-            inner: Arc::new(Inner {
-                runtime,
-                web_push,
-                slots: Arc::new(Semaphore::new(SECRET_CHAT_LIMIT)),
-                sessions: Mutex::new(BTreeMap::new()),
-                live: LiveChanges::default(),
-                lifetime,
-            }),
-        }
+        let inner = Arc::new(Inner {
+            runtime,
+            web_push,
+            places: Mutex::default(),
+            sessions: Mutex::default(),
+            live: LiveChanges::default(),
+        });
+        tokio::spawn(end_abandoned_chats(Arc::downgrade(&inner)));
+        Self { inner }
     }
 
     pub(super) async fn create(&self, owner: String) -> Result<Uuid, DetailedError> {
-        let slot = Arc::clone(&self.inner.slots)
-            .try_acquire_owned()
-            .map_err(|_| ApiError(StatusCode::CONFLICT, SECRET_CHAT_LIMIT_REACHED))?;
+        let place = self.place_for(&owner).await?;
         let id = Uuid::new_v4();
-        let store = LocalEventStore::open_ephemeral().await.map_err(|_| {
+        let recording_failed = || {
             ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 SECRET_CHAT_RECORDING_FAILED,
             )
-        })?;
+        };
+        let store = LocalEventStore::open_ephemeral()
+            .await
+            .map_err(|_| recording_failed())?;
         let session = self
             .inner
             .runtime
             .start_secret_chat()
             .await
             .map_err(|error| {
+                let reason = format!("{error:#}");
+                write_failure(&t!(SECRET_CHAT_LAUNCH_FAILED), &reason);
                 DetailedError::because(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     SECRET_CHAT_LAUNCH_FAILED,
-                    error,
+                    reason,
                 )
             })?;
         let binding = Event::HarnessBound {
@@ -118,63 +125,104 @@ impl SecretChats {
         .await;
         if recorded.is_err() {
             session.shutdown().await;
-            return Err(ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                SECRET_CHAT_RECORDING_FAILED,
-            )
-            .into());
+            return Err(recording_failed().into());
         }
-        let session = LiveSession::start_ephemeral(session, store.clone(), id);
-        let (expiry, expiry_closed) = oneshot::channel();
-        let (closed, closed_rx) = watch::channel(false);
-        spawn_push_watcher(
+        let push_watcher = tokio::spawn(watch_decisions(
             store.clone(),
             id,
             self.inner.web_push.clone(),
             owner.clone(),
             self.inner.live.clone(),
-            closed_rx,
-        );
-        let owner_key = owner.clone();
-        let lifetime = self.inner.lifetime;
+        ));
         let chat = Chat {
-            owner,
-            session,
+            owner: owner.clone(),
+            title: None,
+            session: LiveSession::start_ephemeral(session, store.clone(), id),
             store,
-            _slot: slot,
-            _expiry: expiry,
-            closed,
-            expires_at_ms: now_ms() + lifetime.as_millis() as i64,
+            closed: watch::Sender::new(false),
+            last_used: Instant::now(),
+            _place: place,
+            _push_watcher: AbortOnDropHandle::new(push_watcher),
         };
         self.inner.sessions.lock().await.insert(id, chat);
-        self.notify_live(&owner_key);
-        let inner = Arc::downgrade(&self.inner);
-        tokio::spawn(async move {
-            tokio::select! {
-                _ = expiry_closed => return,
-                _ = tokio::time::sleep(lifetime) => {}
-            }
-            let Some(inner) = Weak::upgrade(&inner) else {
-                return;
-            };
-            let entry = inner.sessions.lock().await.remove(&id);
-            if let Some(entry) = entry {
-                let owner = entry.owner.clone();
-                entry.stop().await;
-                inner.live.notify(&owner);
-            }
-        });
+        self.notify_live(&owner);
         Ok(id)
+    }
+
+    async fn place_for(&self, owner: &str) -> Result<OwnedSemaphorePermit, ApiError> {
+        let places = Arc::clone(
+            self.inner
+                .places
+                .lock()
+                .await
+                .entry(owner.to_owned())
+                .or_insert_with(|| Arc::new(Semaphore::new(CHATS_PER_OWNER))),
+        );
+        loop {
+            if let Ok(place) = Arc::clone(&places).try_acquire_owned() {
+                return Ok(place);
+            }
+            let unused = self
+                .longest_unused(owner)
+                .await
+                .ok_or(ApiError(StatusCode::CONFLICT, SECRET_CHAT_LIMIT_REACHED))?;
+            unused.stop().await;
+        }
+    }
+
+    async fn longest_unused(&self, owner: &str) -> Option<Chat> {
+        let mut sessions = self.inner.sessions.lock().await;
+        let mut unused = None;
+        for (id, chat) in sessions.iter().filter(|(_, chat)| chat.owner == owner) {
+            let older = unused.is_none_or(|(_, last_used)| chat.last_used < last_used);
+            if older && !chat.is_in_use().await {
+                unused = Some((*id, chat.last_used));
+            }
+        }
+        unused.and_then(|(id, _)| sessions.remove(&id))
     }
 
     pub(crate) async fn stop_all(&self) {
         let sessions = std::mem::take(&mut *self.inner.sessions.lock().await);
-        futures_util::future::join_all(
-            sessions
-                .into_values()
-                .map(|session| async move { session.stop().await }),
-        )
-        .await;
+        stop_chats(sessions.into_values()).await;
+    }
+
+    pub(crate) async fn end_all_of(&self, owner: &str) {
+        let ended: Vec<_> = self
+            .inner
+            .sessions
+            .lock()
+            .await
+            .extract_if(.., |_, chat| chat.owner == owner)
+            .map(|(_, chat)| chat)
+            .collect();
+        stop_chats(ended).await;
+    }
+
+    pub(super) async fn list(&self, owner: &str) -> Vec<Value> {
+        self.inner
+            .sessions
+            .lock()
+            .await
+            .iter()
+            .filter(|(_, chat)| chat.owner == owner)
+            .map(|(id, chat)| json!({"id": id, "title": chat.title}))
+            .collect()
+    }
+
+    async fn using<T>(
+        &self,
+        id: Uuid,
+        owner: &str,
+        use_chat: impl FnOnce(&mut Chat) -> T,
+    ) -> Result<T, ApiError> {
+        let mut sessions = self.inner.sessions.lock().await;
+        let chat = sessions
+            .get_mut(&id)
+            .filter(|chat| chat.owner == owner)
+            .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND))?;
+        chat.last_used = Instant::now();
+        Ok(use_chat(chat))
     }
 
     pub(super) async fn find(
@@ -182,14 +230,32 @@ impl SecretChats {
         id: Uuid,
         owner: &str,
     ) -> Result<(LiveSession, LocalEventStore), ApiError> {
-        let sessions = self.inner.sessions.lock().await;
-        let Some(chat) = sessions
-            .get(&id)
-            .filter(|chat| chat.owner.as_str() == owner)
-        else {
-            return Err(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND));
-        };
-        Ok((chat.session.clone(), chat.store.clone()))
+        self.using(id, owner, |chat| (chat.session.clone(), chat.store.clone()))
+            .await
+    }
+
+    pub(super) async fn submit(
+        &self,
+        id: Uuid,
+        owner: &str,
+        text: String,
+    ) -> Result<Uuid, DetailedError> {
+        let (session, _) = self.find(id, owner).await?;
+        let title = title_of(&text);
+        let turn = session.submit(text).await.map_err(|error| {
+            DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
+        })?;
+        let named = self
+            .using(id, owner, |chat| {
+                let unnamed = chat.title.is_none();
+                chat.title = chat.title.take().or(title);
+                unnamed && chat.title.is_some()
+            })
+            .await;
+        if named.is_ok_and(|named| named) {
+            self.notify_live(owner);
+        }
+        Ok(turn)
     }
 
     pub(super) async fn stream_store(
@@ -197,54 +263,39 @@ impl SecretChats {
         id: Uuid,
         owner: &str,
     ) -> Result<(LocalEventStore, watch::Receiver<bool>), ApiError> {
-        let sessions = self.inner.sessions.lock().await;
-        let Some(chat) = sessions
-            .get(&id)
-            .filter(|chat| chat.owner.as_str() == owner)
-        else {
-            return Err(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND));
-        };
-        Ok((chat.store.clone(), chat.closed.subscribe()))
+        self.using(id, owner, |chat| {
+            (chat.store.clone(), chat.closed.subscribe())
+        })
+        .await
     }
 
-    pub(crate) async fn expires_at(&self, id: Uuid, owner: &str) -> Result<i64, ApiError> {
-        let sessions = self.inner.sessions.lock().await;
-        sessions
-            .get(&id)
-            .filter(|chat| chat.owner.as_str() == owner)
-            .map(|chat| chat.expires_at_ms)
-            .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHAT_NOT_FOUND))
-    }
-
-    pub(crate) async fn attention(&self, owner: &str) -> Vec<serde_json::Value> {
+    pub(crate) async fn attention(&self, owner: &str) -> Vec<Value> {
         let entries = {
             let sessions = self.inner.sessions.lock().await;
             sessions
                 .iter()
-                .filter(|(_, chat)| chat.owner.as_str() == owner)
-                .map(|(id, chat)| (*id, chat.session.clone(), chat.expires_at_ms))
+                .filter(|(_, chat)| chat.owner == owner)
+                .map(|(id, chat)| (*id, chat.session.clone()))
                 .collect::<Vec<_>>()
         };
         let mut output = Vec::new();
-        for (id, session, expires_at_ms) in entries {
+        for (id, session) in entries {
             for card in session.broker().cards().await {
-                let mut item = match card {
-                    BrokerCard::Permission(card) => serde_json::json!({
+                output.push(match card {
+                    BrokerCard::Permission(card) => json!({
+                        "kind": "secret",
+                        "id": id,
                         "decision_id": card.decision_id,
                         "type": "permission",
                         "origin": card.origin,
                     }),
-                    BrokerCard::Form(view) => serde_json::json!({
+                    BrokerCard::Form(view) => json!({
+                        "kind": "secret",
+                        "id": id,
                         "decision_id": view.card.decision_id,
                         "type": "form",
                     }),
-                };
-                if let Some(map) = item.as_object_mut() {
-                    map.insert("kind".to_owned(), serde_json::json!("secret"));
-                    map.insert("id".to_owned(), serde_json::json!(id));
-                    map.insert("expires_at_ms".to_owned(), serde_json::json!(expires_at_ms));
-                }
-                output.push(item);
+                });
             }
         }
         output
@@ -253,10 +304,7 @@ impl SecretChats {
     pub(super) async fn close(&self, id: Uuid, owner: &str) -> Result<(), ApiError> {
         let entry = {
             let mut sessions = self.inner.sessions.lock().await;
-            if sessions
-                .get(&id)
-                .is_some_and(|chat| chat.owner.as_str() == owner)
-            {
+            if sessions.get(&id).is_some_and(|chat| chat.owner == owner) {
                 sessions.remove(&id)
             } else {
                 None
@@ -271,65 +319,87 @@ impl SecretChats {
     }
 }
 
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis() as i64)
+fn title_of(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let clean: String = line.chars().filter(|ch| !ch.is_control()).collect();
+    if clean.chars().count() <= LONGEST_TITLE {
+        return Some(clean);
+    }
+    let start: String = clean.chars().take(LONGEST_TITLE - 1).collect();
+    Some(format!("{}…", start.trim_end()))
 }
 
-fn spawn_push_watcher(
+async fn stop_chats(chats: impl IntoIterator<Item = Chat>) {
+    futures_util::future::join_all(chats.into_iter().map(Chat::stop)).await;
+}
+
+async fn end_abandoned_chats(inner: Weak<Inner>) {
+    loop {
+        tokio::time::sleep(TIME_BETWEEN_SWEEPS).await;
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        let abandoned = take_abandoned(&mut *inner.sessions.lock().await, Instant::now()).await;
+        for chat in abandoned {
+            let owner = chat.owner.clone();
+            chat.stop().await;
+            inner.live.notify(&owner);
+        }
+    }
+}
+
+async fn take_abandoned(sessions: &mut BTreeMap<Uuid, Chat>, now: Instant) -> Vec<Chat> {
+    let mut abandoned = Vec::new();
+    for (id, chat) in sessions.iter_mut() {
+        if chat.is_in_use().await {
+            chat.last_used = now;
+        } else if now.duration_since(chat.last_used) >= ABANDONED_AFTER {
+            abandoned.push(*id);
+        }
+    }
+    abandoned
+        .iter()
+        .filter_map(|id| sessions.remove(id))
+        .collect()
+}
+
+async fn watch_decisions(
     store: LocalEventStore,
     id: Uuid,
     push: Option<WebPushService>,
     owner: String,
     live: LiveChanges,
-    closed: watch::Receiver<bool>,
 ) {
-    tokio::spawn(async move {
-        let Ok(mut subscription) = store.subscribe(id, 0).await else {
-            return;
-        };
-        let mut closed_watch = closed;
-        loop {
-            tokio::select! {
-                batch = subscription.next_batch() => {
-                    let Ok(batch) = batch else {
-                        break;
-                    };
-                    for item in batch.iter() {
-                        if matches!(item.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {
-                            live.notify(&owner);
-                        }
-                        let Some(push) = &push else {
-                            continue;
-                        };
-                        match &item.event {
-                            Event::PermissionRequested { card } => {
-                                push.notify_owner(
-                                    &owner,
-                                    t!(SECRET_PUSH_APPROVAL_TITLE).into_owned(),
-                                    t!(PUSH_REVIEW_BODY).into_owned(),
-                                    card.decision_id,
-                                );
-                            }
-                            Event::ElicitationRequested { card } => {
-                                push.notify_owner(
-                                    &owner,
-                                    t!(SECRET_PUSH_INPUT_TITLE).into_owned(),
-                                    t!(PUSH_REVIEW_BODY).into_owned(),
-                                    card.decision_id,
-                                );
-                            }
-                            _ => {}
-                        }
-                    }
+    let Ok(mut subscription) = store.subscribe(id, 0).await else {
+        return;
+    };
+    while let Ok(batch) = subscription.next_batch().await {
+        for item in batch.iter() {
+            if matches!(
+                item.event,
+                Event::PermissionRequested { .. }
+                    | Event::ElicitationRequested { .. }
+                    | Event::PermissionResolved { .. }
+                    | Event::PermissionWithdrawn { .. }
+                    | Event::ElicitationResolved { .. }
+            ) {
+                live.notify(&owner);
+            }
+            let (title, decision_id) = match &item.event {
+                Event::PermissionRequested { card } => {
+                    (SECRET_PUSH_APPROVAL_TITLE, card.decision_id)
                 }
-                _ = closed_watch.changed() => {
-                    if *closed_watch.borrow() {
-                        break;
-                    }
-                }
+                Event::ElicitationRequested { card } => (SECRET_PUSH_INPUT_TITLE, card.decision_id),
+                _ => continue,
+            };
+            if let Some(push) = &push {
+                push.notify_owner(
+                    &owner,
+                    t!(title).into_owned(),
+                    t!(PUSH_REVIEW_BODY).into_owned(),
+                    decision_id,
+                );
             }
         }
-    });
+    }
 }

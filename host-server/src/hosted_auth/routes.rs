@@ -3,12 +3,15 @@ use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, Json, State};
-use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::header::{
+    AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, ORIGIN, RETRY_AFTER, SET_COOKIE,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, body::Body, extract::Request};
 use futures_util::StreamExt;
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
@@ -16,9 +19,12 @@ use tokio::time::{Instant, timeout};
 use super::HostedAuth;
 use super::config::normalize_email;
 use super::delivery::OtpDelivery;
-use super::state::ChallengeInspection;
-use super::strings::RESPONSE_ENCODING_FAILED;
+use super::mail_allowance::TIME_BETWEEN_MAILS;
+use super::sign_ins::LeftSignIns;
+use super::state::AuthState;
+use super::strings::{RESPONSE_ENCODING_FAILED, TOO_MANY_TRIES};
 use super::token;
+use super::visitor::visitor_address;
 use crate::extract::json_body;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
 use crate::{ApiError, MESSAGE_BODY_BYTES};
@@ -38,6 +44,35 @@ pub(super) struct OtpRequestBody {
 pub(super) struct OtpVerifyBody {
     email: String,
     code: String,
+}
+
+enum SignInRefusal {
+    Api(ApiError),
+    TryAgainIn(Duration),
+}
+
+impl From<ApiError> for SignInRefusal {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl IntoResponse for SignInRefusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::TryAgainIn(wait) => {
+                let seconds = whole_seconds(wait);
+                let text = t!(TOO_MANY_TRIES, seconds = seconds).into_owned();
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(RETRY_AFTER, seconds.to_string())],
+                    text,
+                )
+                    .into_response()
+            }
+        }
+    }
 }
 
 const SIGN_IN_BODY_BYTES: usize = 64 * 1024;
@@ -134,69 +169,69 @@ pub(super) async fn authorize_hosted(
 
 async fn request_otp(
     State(auth): State<HostedAuth>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: Result<Json<OtpRequestBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), SignInRefusal> {
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    state.cleanup_challenges(now);
-    if !state.allow_code_request_from(address.ip(), now) {
-        return Ok(accepted());
-    }
+    state
+        .admit_code_request(visitor_address(peer, &headers), now)
+        .map_err(SignInRefusal::TryAgainIn)?;
     let Some(email) = normalize_email(&body.email) else {
-        return Ok(accepted());
+        return Ok(accepted(TIME_BETWEEN_MAILS));
     };
-    if !auth.allowlist.contains(&email) || !state.allow_code_request_for(&email, now) {
-        return Ok(accepted());
+    let mail = state.take_mail(&email, now);
+    if mail.granted && auth.allowlist.contains(&email) {
+        send_code(&auth, &mut state, email, now);
     }
+    Ok(accepted(mail.next_in))
+}
+
+fn send_code(auth: &HostedAuth, state: &mut AuthState, email: String, now: Instant) {
     let Some(code) = generate_otp() else {
-        return Ok(accepted());
+        return;
     };
     let Ok(digest) = token::otp_digest(&auth.otp_key, &email, &code) else {
-        return Ok(accepted());
+        return;
     };
     let delivery = OtpDelivery {
         email: email.clone(),
         code,
+        handed_over_at: now,
     };
-    if auth.queue.try_send(delivery).is_ok() {
-        state.insert_challenge(email, digest, now);
+    match auth.mails.add(delivery) {
+        Ok(()) => state.add_code(email, digest, now),
+        Err(unsent) => state.give_mail_back(&unsent.email, unsent.handed_over_at),
     }
-    Ok(accepted())
 }
 
 async fn verify_otp(
     State(auth): State<HostedAuth>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Result<Json<OtpVerifyBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
+) -> Result<Response, SignInRefusal> {
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    if !state.allow_verification_from(address.ip(), now) {
-        return Err(unauthorized());
-    }
+    state
+        .admit_verification(visitor_address(peer, &headers), now)
+        .map_err(SignInRefusal::TryAgainIn)?;
     let Some(email) = normalize_email(&body.email) else {
-        return Err(unauthorized());
+        return Err(unauthorized().into());
     };
-    let inspection = state.inspect_challenge(&email, now);
-    let ChallengeInspection::Open { digest } = inspection else {
-        return Err(unauthorized());
-    };
-    let valid_syntax = body.code.len() == 6 && body.code.bytes().all(|byte| byte.is_ascii_digit());
-    if !valid_syntax || !token::otp_matches(&auth.otp_key, &email, &body.code, &digest) {
-        return Err(unauthorized());
+    let redeemed = state.redeem_code(&email, now, |digest| {
+        token::otp_matches(&auth.otp_key, &email, &body.code, digest)
+    });
+    if !redeemed {
+        return Err(unauthorized().into());
     }
-    let (session_token, record) =
+    let session_token =
         token::sign_session(&auth.signing_key, &email).map_err(|_| unauthorized())?;
     let cookie = session_cookie(&session_token)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, RESPONSE_ENCODING_FAILED))?;
-    if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
-        return Err(unauthorized());
-    }
-    state.complete_challenge(&email);
     let native = headers
         .get("x-acpc-client")
         .and_then(|value| value.to_str().ok())
@@ -220,16 +255,23 @@ async fn session(
     Ok(Json(json!({"email":identity.subject})))
 }
 
-async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Response {
+async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Result<Response, ApiError> {
     if let Ok(identity) = authenticate_session(&auth, &headers).await {
-        auth.state.lock().await.revoke_session(identity.jti);
+        let now = jsonwebtoken::get_current_timestamp();
+        auth.catalog
+            .remember_ended_sign_in(identity.jti, identity.expires_at, now)
+            .await?;
+        let left = auth.state.lock().await.end_session(&identity);
+        if left == LeftSignIns::None {
+            auth.end_secret_chats_of(identity.subject);
+        }
     }
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::NO_CONTENT;
     response
         .headers_mut()
         .insert(SET_COOKIE, HeaderValue::from_static(CLEAR_COOKIE));
-    response
+    Ok(response)
 }
 
 pub(crate) async fn authenticate_session(
@@ -239,9 +281,7 @@ pub(crate) async fn authenticate_session(
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
-    let now = jsonwebtoken::get_current_timestamp();
-    let valid = auth.state.lock().await.validate_session(&record, now);
-    if !valid {
+    if !auth.allowlist.contains(&record.subject) || !auth.state.lock().await.recognise(&record) {
         return Err(unauthorized());
     }
     Ok(record)
@@ -319,8 +359,16 @@ fn validate_transport_boundary(auth: &HostedAuth, headers: &HeaderMap) -> Result
     Ok(())
 }
 
-fn accepted() -> (StatusCode, Json<Value>) {
-    (StatusCode::ACCEPTED, Json(json!({"status":"accepted"})))
+fn accepted(next_mail_in: Duration) -> (StatusCode, Json<Value>) {
+    let body = json!({
+        "status":"accepted",
+        "resend_after_seconds":whole_seconds(next_mail_in),
+    });
+    (StatusCode::ACCEPTED, Json(body))
+}
+
+fn whole_seconds(duration: Duration) -> u64 {
+    duration.as_millis().div_ceil(1000) as u64
 }
 
 fn unauthorized() -> ApiError {

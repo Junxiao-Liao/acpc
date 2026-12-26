@@ -1,7 +1,4 @@
 #[cfg(target_os = "linux")]
-use std::sync::Arc;
-
-#[cfg(target_os = "linux")]
 use acpc_protocol::events::Event;
 use acpc_protocol::events::SessionEvent;
 #[cfg(target_os = "linux")]
@@ -9,7 +6,7 @@ use axum::http::StatusCode;
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
-use super::{TurnCommitMeta, immediate_transaction, stale_cursor};
+use super::{SummaryCommit, TurnCommitMeta, immediate_transaction, stale_cursor};
 use super::{chat_instructions, int_field, text_field, unavailable};
 use crate::ApiError;
 #[cfg(target_os = "linux")]
@@ -80,40 +77,37 @@ impl CloudCatalog {
 
     #[cfg(target_os = "linux")]
     pub(crate) async fn commit_turn(
-        self,
-        owner: String,
+        &self,
+        owner: &str,
         chat: Uuid,
         expected_seq: i64,
         events: Vec<Event>,
         meta: TurnCommitMeta,
-    ) -> Result<Vec<SessionEvent>, ApiError> {
-        let _guard = Arc::clone(&self.writer).lock_owned().await;
-        let changes = self.changes.clone();
-        let owner_changes = owner.clone();
+    ) -> Result<i64, ApiError> {
+        let _guard = self.writer.lock().await;
         let mut db = self.db();
-        let committed = commit_events(&mut db, owner, chat, expected_seq, events, meta).await?;
-        changes.send_replace(());
-        self.catalog_changes.notify(&owner_changes);
-        Ok(committed)
+        let head = commit_events(&mut db, owner, chat, expected_seq, events, meta).await?;
+        self.notify_owner(owner);
+        Ok(head)
     }
 }
 
 #[cfg(target_os = "linux")]
 async fn commit_events(
     db: &mut toasty::Db,
-    owner: String,
+    owner: &str,
     chat: Uuid,
     expected_seq: i64,
     events: Vec<Event>,
     meta: TurnCommitMeta,
-) -> Result<Vec<SessionEvent>, ApiError> {
+) -> Result<i64, ApiError> {
     let mut transaction = immediate_transaction(db).await?;
     let chat_key = chat.to_string();
-    chat_instructions(&mut transaction, owner.clone(), chat_key.clone()).await?;
+    chat_instructions(&mut transaction, owner.to_owned(), chat_key.clone()).await?;
     let rows = toasty::sql::query(
         "SELECT COALESCE(MAX(seq), 0) FROM chat_events WHERE owner = ?1 AND chat_id = ?2",
     )
-    .bind(owner.clone())
+    .bind(owner.to_owned())
     .bind(chat_key.clone())
     .exec(&mut transaction)
     .await
@@ -128,7 +122,7 @@ async fn commit_events(
     }
     let committed = write_turn_events(
         &mut transaction,
-        &owner,
+        owner,
         &chat_key,
         chat,
         current_seq,
@@ -138,25 +132,17 @@ async fn commit_events(
     let end_seq = committed.last().map_or(current_seq, |event| event.seq);
     write_turn_index(
         &mut transaction,
-        &owner,
+        owner,
         &chat_key,
         &meta,
         current_seq,
         &committed,
     )
     .await?;
-    write_context_summary(&mut transaction, &owner, &chat_key, &meta).await?;
-    finalize_prompt_attempt(
-        &mut transaction,
-        &owner,
-        &chat_key,
-        &meta,
-        &committed,
-        end_seq,
-    )
-    .await?;
+    write_context_summary(&mut transaction, owner, &chat_key, meta.summary.as_ref()).await?;
+    finalize_prompt_attempt(&mut transaction, owner, &chat_key, &meta, end_seq).await?;
     transaction.commit().await.map_err(|_| unavailable())?;
-    Ok(committed)
+    Ok(end_seq)
 }
 
 #[cfg(target_os = "linux")]
@@ -223,13 +209,17 @@ async fn write_turn_index(
         None if current_seq == 0 => String::new(),
         None => return Err(unavailable()),
     };
+    let binding = meta.binding.as_ref();
+    let harness = binding.map(|binding| binding.harness.clone());
+    let model = binding.map(|binding| binding.model.clone());
+    let native_session_id = binding.map(|binding| binding.native_session_id.clone());
     let index_hash = crate::cloud_catalog::chat_turns::derived::index_row_hash(
         &previous_hash,
         &meta.turn_id.to_string(),
         (start_seq, end_seq, answer_seq),
-        Some(&meta.harness),
-        Some(&meta.model),
-        Some(&meta.native_session_id),
+        harness.as_deref(),
+        model.as_deref(),
+        native_session_id.as_deref(),
     );
     orm::ChatTurnIndexRow::create()
         .owner(owner.to_owned())
@@ -238,9 +228,9 @@ async fn write_turn_index(
         .start_seq(start_seq)
         .end_seq(end_seq)
         .answer_seq(answer_seq)
-        .harness(Some(meta.harness.clone()))
-        .model(Some(meta.model.clone()))
-        .native_session_id(Some(meta.native_session_id.clone()))
+        .harness(harness)
+        .model(model)
+        .native_session_id(native_session_id)
         .index_version(2)
         .exec(&mut *transaction)
         .await
@@ -252,16 +242,18 @@ async fn write_turn_index(
         .exec(&mut *transaction)
         .await
         .map_err(|_| unavailable())?;
-    orm::ChatTurnBindingRow::create()
-        .owner(owner.to_owned())
-        .chat_id(chat_key.to_owned())
-        .seq(start_seq)
-        .harness(meta.harness.clone())
-        .model(meta.model.clone())
-        .native_session_id(meta.native_session_id.clone())
-        .exec(&mut *transaction)
-        .await
-        .map_err(|_| unavailable())?;
+    if let Some(binding) = binding {
+        orm::ChatTurnBindingRow::create()
+            .owner(owner.to_owned())
+            .chat_id(chat_key.to_owned())
+            .seq(start_seq)
+            .harness(binding.harness.clone())
+            .model(binding.model.clone())
+            .native_session_id(binding.native_session_id.clone())
+            .exec(&mut *transaction)
+            .await
+            .map_err(|_| unavailable())?;
+    }
     Ok(())
 }
 
@@ -270,16 +262,16 @@ async fn write_context_summary(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,
     chat_key: &str,
-    meta: &TurnCommitMeta,
+    summary: Option<&SummaryCommit>,
 ) -> Result<(), ApiError> {
-    if let Some(summary) = &meta.summary {
+    if let Some(summary) = summary {
         orm::ChatContextSummaryRow::upsert_by_owner_and_chat_id(
             owner.to_owned(),
             chat_key.to_owned(),
         )
         .covered_seq(summary.covered_seq)
-        .harness(meta.harness.clone())
-        .model(meta.model.clone())
+        .harness(summary.harness.clone())
+        .model(summary.model.clone())
         .revision_hash(format!(
             "{}:{}",
             summary.content_revision_hash, summary.budget_profile_hash
@@ -304,49 +296,31 @@ async fn finalize_prompt_attempt(
     owner: &str,
     chat_key: &str,
     meta: &TurnCommitMeta,
-    committed: &[SessionEvent],
     end_seq: i64,
 ) -> Result<(), ApiError> {
-    if let Some(request_id) = meta.request_id {
-        let answer_text = committed.iter().rev().find_map(|event| match &event.event {
-            Event::AgentUpdate { update }
-                if matches!(
-                    update
-                        .get("sessionUpdate")
-                        .and_then(serde_json::Value::as_str),
-                    Some("agent_message" | "agent_message_chunk")
-                ) =>
-            {
-                update
-                    .pointer("/content/text")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            }
-            _ => None,
-        });
-        let update = toasty::sql::statement(
-            "UPDATE chat_prompt_attempts SET status = 'saved', turn_id = ?4, head = ?6, text = ?7, error = NULL, updated_at_ms = ?5 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status = 'starting'",
-        )
-        .bind(owner.to_owned())
-        .bind(chat_key.to_owned())
-        .bind(request_id.to_string())
-        .bind(meta.turn_id.to_string())
-        .bind(now_ms())
-        .bind(end_seq);
-        let update = match answer_text {
-            Some(text) => update.bind(text),
-            None => update.bind_typed(
-                toasty::stmt::Value::Null,
-                toasty_core::schema::db::Type::Text,
-            ),
-        };
-        let updated = update
-            .exec(&mut *transaction)
-            .await
-            .map_err(|_| unavailable())?;
-        if updated != 1 {
-            return Err(unavailable());
-        }
-    }
+    let fields = orm::ChatPromptAttemptRow::fields();
+    let attempt = orm::ChatPromptAttemptRow::filter(
+        fields
+            .owner()
+            .eq(owner.to_owned())
+            .and(fields.chat_id().eq(chat_key.to_owned()))
+            .and(fields.request_id().eq(meta.request_id.to_string()))
+            .and(fields.status().eq("starting".to_owned())),
+    )
+    .first()
+    .exec(&mut *transaction)
+    .await
+    .map_err(|_| unavailable())?;
+    attempt
+        .ok_or_else(unavailable)?
+        .update()
+        .status(meta.status.to_owned())
+        .head(Some(end_seq))
+        .text(None::<String>)
+        .error(meta.error.clone())
+        .updated_at_ms(now_ms())
+        .exec(&mut *transaction)
+        .await
+        .map_err(|_| unavailable())?;
     Ok(())
 }

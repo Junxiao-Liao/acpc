@@ -1,12 +1,10 @@
 import { Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
-import { ARTIFACT_PARTS, ArtifactPane } from '../../features/artifacts/ArtifactPane'
-import { fileArtifact } from '../../features/artifacts/artifacts'
+import { ARTIFACT_PARTS } from '../../features/artifacts/ArtifactPane'
 import { Composer } from '../../features/conversation/composer/Composer'
 import { type ConversationEntry, shownTime } from '../../features/frame/conversationEntry'
 import { Page } from '../../features/frame/Page'
-import { SidePanel } from '../../features/frame/SidePanel'
 import { useLoadAhead } from '../../features/navigation/loadAhead'
 import { routeAddress } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
@@ -20,7 +18,8 @@ import { STRINGS } from '../../strings'
 import { deleteProject } from '../catalog/api'
 import FirstTurn from '../home/FirstTurn'
 import { useNewChatComposer } from '../home/useNewChatComposer'
-import type { Conversation, Project, ProjectFile } from '../types'
+import type { Conversation, Project, ProjectFileEntry } from '../types'
+import { ProjectFilePanel } from './ProjectFilePanel'
 import { ProjectSettings } from './ProjectSettings'
 
 function ProjectChats({
@@ -113,11 +112,8 @@ export default function ProjectPage({
   onCreated: (chat: Conversation) => void
 }) {
   const [deleting, setDeleting] = useState(false)
-  const [shownFile, setShownFile] = useState<ProjectFile | null>(null)
-  const shownArtifact = useMemo(
-    () => shownFile && fileArtifact(shownFile.name, shownFile.content),
-    [shownFile],
-  )
+  const [shownFile, setShownFile] = useState<ProjectFileEntry | null>(null)
+  const closeFile = useCallback(() => setShownFile(null), [])
   const { chat, modelMenu } = useNewChatComposer({
     identity,
     draftName: `new-${project.id}`,
@@ -143,7 +139,7 @@ export default function ProjectPage({
           <div className="min-w-0">
             {chat.sentText !== null && (
               <div className="mb-6">
-                <FirstTurn text={chat.sentText} preview={chat.firstPreview} />
+                <FirstTurn text={chat.sentText} />
               </div>
             )}
             <Composer
@@ -165,10 +161,8 @@ export default function ProjectPage({
           />
         </div>
       </Page>
-      {shownArtifact !== null && (
-        <SidePanel label={shownArtifact.label} onClose={() => setShownFile(null)}>
-          <ArtifactPane artifact={shownArtifact} onClose={() => setShownFile(null)} />
-        </SidePanel>
+      {shownFile !== null && (
+        <ProjectFilePanel key={shownFile.id} file={shownFile} onClose={closeFile} />
       )}
       {deleting && (
         <DeleteProjectDialog

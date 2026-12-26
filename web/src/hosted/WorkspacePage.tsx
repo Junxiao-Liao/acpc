@@ -98,9 +98,7 @@ function RoutedProject({ id, workspace }: { id: string; workspace: WorkspaceShel
       project={project}
       entries={entries.filter((entry) => members.has(entry.id))}
       more={
-        catalog.projectChatMore[id] === true
-          ? () => void catalog.loadProjectChats(id, false)
-          : undefined
+        catalog.hasMoreProjectChats(id) ? () => void catalog.loadProjectChats(id, false) : undefined
       }
       loadChats={catalog.loadProjectChats}
       onChanged={() => void catalog.reload()}

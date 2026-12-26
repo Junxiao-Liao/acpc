@@ -3,8 +3,8 @@ import type { PermissionDecision } from '../../../../features/decisions/approval
 import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
 import {
+  failureWithReason,
   HostedError,
-  reasonOf,
   resolveSecretPermission,
   resolveWorkPermission,
   searchSecretModels,
@@ -38,7 +38,7 @@ function handlePermissionError(
     onClosed(id)
     return
   }
-  setNotice(reasonOf(error, STRINGS.errors.hosted.sendApprovalDecision))
+  setNotice(failureWithReason(STRINGS.errors.hosted.sendApprovalDecision, error))
 }
 
 function isResolvableKind(kind: ConversationActionContext['kind']): kind is 'work' | 'secret' {
@@ -104,7 +104,8 @@ export function useConversationDecisionActions({
         setNotice(null)
         return true
       } catch (error) {
-        if (!signal.aborted) setNotice(reasonOf(error, STRINGS.errors.hosted.changeModelNow))
+        if (!signal.aborted)
+          setNotice(failureWithReason(STRINGS.errors.hosted.changeModelNow, error))
         return false
       }
     },
@@ -122,7 +123,8 @@ export function useConversationDecisionActions({
         setNotice(null)
         return true
       } catch (error) {
-        if (!signal.aborted) setNotice(reasonOf(error, STRINGS.errors.hosted.changeEffortNow))
+        if (!signal.aborted)
+          setNotice(failureWithReason(STRINGS.errors.hosted.changeEffortNow, error))
         return false
       }
     },
@@ -145,7 +147,7 @@ export function useConversationDecisionActions({
         return true
       } catch (error) {
         if (!signal.aborted)
-          setNotice(reasonOf(error, STRINGS.errors.hosted.changeExecutionModeNow))
+          setNotice(failureWithReason(STRINGS.errors.hosted.changeExecutionModeNow, error))
         return false
       }
     },

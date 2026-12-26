@@ -22,15 +22,18 @@ export async function onRequest({ request, env, next }) {
   }
   target.pathname = incoming.pathname
   target.search = incoming.search
+  const visitorAddress = request.headers.get('cf-connecting-ip')
   const headers = new Headers(request.headers)
   headers.delete('host')
   headers.delete('forwarded')
+  headers.delete('x-acpc-visitor-address')
   for (const name of [...headers.keys()]) {
     if (name.startsWith('x-forwarded-') || name.startsWith('cf-') || name === 'x-real-ip') {
       headers.delete(name)
     }
   }
   headers.set('x-acpc-origin-secret', env.ACPC_ORIGIN_SECRET)
+  if (visitorAddress !== null) headers.set('x-acpc-visitor-address', visitorAddress)
   try {
     const response = await fetch(
       new Request(target, {

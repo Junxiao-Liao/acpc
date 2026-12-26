@@ -30,6 +30,7 @@ _version = 1
 "cloud.signed_in" = "Signed in as %{email}"
 "cloud.no_native_jwt" = "the host sent no login token for the terminal"
 "cloud.command_failed" = "Error: %{error}"
+"cloud.reply_stopped" = "Stopped"
 "cloud.request_failed" = "the host answered with an error (%{status})"
 "bridge.dock_title" = "Bridge · %{state}"
 "bridge.dock_hint" = "↑↓ move · Enter select · Esc close"

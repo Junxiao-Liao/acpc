@@ -1,7 +1,10 @@
-import { conversationPath } from '../../../catalog/api'
+import { readEvents } from '../../../../features/conversation/timeline/historyPages'
+import { conversationPath, fetchEvents } from '../../../catalog/api'
 import type { Conversation } from '../../../types'
+import { takeFirstMessage } from '../cloudMessages'
 import type { ConversationState } from '../useConversationState'
 import { createConversationAttach } from './conversationAttach'
+import { createConversationAttemptFollower } from './conversationAttemptFollower'
 import {
   openConversationEventStream,
   openConversationPreviewStream,
@@ -26,8 +29,16 @@ export function startConversationStreamRuntime({
   setIdentity,
   controller,
 }: ConversationStreamRuntimeOptions): () => void {
-  const { cursorRef, readyRef, streamRef, previewStreamRef, lifetimeRef, publishRef, setNotice } =
-    state
+  const {
+    cursorRef,
+    readyRef,
+    streamRef,
+    previewStreamRef,
+    lifetimeRef,
+    publishRef,
+    messageSentRef,
+    setNotice,
+  } = state
   resetConversationStreamState(state, controller)
   let retryTimer: number | null = null
   let reattachTimer: number | null = null
@@ -36,20 +47,46 @@ export function startConversationStreamRuntime({
   const alive = () => !controller.signal.aborted
   const { publish, clearFrame } = createConversationStreamPublisher({ alive, state })
   publishRef.current = publish
-  const { acceptPreview, applyBatch, apply } = createConversationStreamProjection({
-    kind,
+  const endpoint = conversationPath({ kind, id })
+  const loadEvents = async () => {
+    if (!readyRef.current) return
+    const batch = await fetchEvents({ kind, id }, cursorRef.current, controller.signal).catch(
+      () => null,
+    )
+    if (alive() && batch !== null) applyBatch(readEvents(id, cursorRef.current, batch))
+  }
+  const openPreviewStream = () =>
+    openConversationPreviewStream({
+      endpoint,
+      enabled: kind === 'cloud',
+      streamRef: previewStreamRef,
+      readyRef,
+      alive,
+      acceptPreview: follower.accept,
+    })
+  const follower = createConversationAttemptFollower({
     id,
     signal: controller.signal,
-    alive,
+    state,
+    loadEvents,
+    openPreviewStream,
+    setIdentity,
+  })
+  const { applyBatch, apply } = createConversationStreamProjection({
     state,
     publish,
     catchingUp: () => catchingUp.current,
+    eventsArrived: follower.eventsArrived,
   })
+  messageSentRef.current = follower.sent
+  const firstMessage = takeFirstMessage(id)
+  if (firstMessage !== undefined) follower.sent(firstMessage)
   const clearTimers = () => {
     if (retryTimer !== null) window.clearTimeout(retryTimer)
     if (reattachTimer !== null) window.clearTimeout(reattachTimer)
     retryTimer = null
     reattachTimer = null
+    follower.stop()
     clearFrame()
   }
   const { markClosed, probe } = createConversationStreamRecovery({
@@ -75,7 +112,6 @@ export function startConversationStreamRuntime({
       if (alive()) void attach()
     }, 2000)
   }
-  const endpoint = conversationPath({ kind, id })
   const openStream = () =>
     openConversationEventStream({
       id,
@@ -89,15 +125,6 @@ export function startConversationStreamRuntime({
       reattach: () => void attach(),
       scheduleReattach,
     })
-  const openPreviewStream = () =>
-    openConversationPreviewStream({
-      endpoint,
-      enabled: kind === 'cloud',
-      streamRef: previewStreamRef,
-      readyRef,
-      alive,
-      acceptPreview,
-    })
   const attachImpl = createConversationAttach({
     kind,
     id,
@@ -108,6 +135,7 @@ export function startConversationStreamRuntime({
     setIdentity,
     markClosed,
     applyBatch,
+    eventsArrived: follower.eventsArrived,
     openStream,
     openPreviewStream,
     publish,
@@ -126,6 +154,7 @@ export function startConversationStreamRuntime({
   return () => {
     lifetimeRef.current = null
     publishRef.current = () => {}
+    messageSentRef.current = () => {}
     controller.abort()
     clearTimers()
     streamRef.current?.close()

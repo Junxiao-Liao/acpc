@@ -9,10 +9,9 @@ import type {
   AttemptPreview,
   ModelSearchResult,
   SessionControls,
-  SessionEvent,
   WorkspaceFilesResult,
 } from '../../types'
-import { request } from './client'
+import { HostedError, request } from './client'
 
 export function submitCloud(
   id: string,
@@ -20,8 +19,8 @@ export function submitCloud(
   afterSeq: number,
   requestId: string,
   signal?: AbortSignal,
-): Promise<SessionEvent[]> {
-  return request<SessionEvent[]>(`/api/cloud/chats/${encodeURIComponent(id)}/prompts`, {
+): Promise<AttemptPreview> {
+  return request<AttemptPreview>(`/api/cloud/chats/${encodeURIComponent(id)}/prompts`, {
     method: 'POST',
     body: { text, after_seq: afterSeq, request_id: requestId },
     signal,
@@ -37,6 +36,22 @@ export function fetchAttempt(
     `/api/cloud/chats/${encodeURIComponent(id)}/attempt?request_id=${encodeURIComponent(requestId)}`,
     { signal },
   )
+}
+
+export async function cancelCloudAttempt(
+  id: string,
+  attempt: string,
+  signal?: AbortSignal,
+): Promise<{ requested: boolean }> {
+  try {
+    await request<void>(
+      `/api/cloud/chats/${encodeURIComponent(id)}/attempts/${encodeURIComponent(attempt)}/cancel`,
+      { method: 'POST', signal },
+    )
+  } catch (error) {
+    if (!(error instanceof HostedError) || error.status !== 404) throw error
+  }
+  return { requested: true }
 }
 
 export function setCloudEffort(

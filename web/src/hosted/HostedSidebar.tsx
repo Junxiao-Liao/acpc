@@ -100,7 +100,7 @@ export function HostedSidebar({
         }}
         older={
           catalog.hasMoreChats
-            ? { loading: catalog.loadingChats, load: () => void catalog.loadMoreChats() }
+            ? { loading: catalog.loadingChats, load: () => void catalog.listMoreChats() }
             : undefined
         }
         account={

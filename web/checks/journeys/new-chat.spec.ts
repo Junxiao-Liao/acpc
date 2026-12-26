@@ -30,7 +30,15 @@ test('a new chat keeps its text and is created once, however often sending is re
     prompts.push(request.postDataJSON())
     return prompts.length === 1
       ? route.fulfill({ status: 500, body: 'fixture failure' })
-      : route.fulfill({ json: batch })
+      : route.fulfill({
+          status: 202,
+          json: {
+            status: 'saved',
+            request_id: prompts[1].request_id,
+            turn_id: 'turn-1',
+            head: 3,
+          },
+        })
   }
   await mockApi(page, (url, route, request) => {
     if (request.method() === 'POST' && url.pathname === '/api/cloud/chats')

@@ -2,7 +2,9 @@ import type {
   HistoryPage,
   Project,
   ProjectFile,
+  ProjectFileEntry,
   RemoteWorkSummary,
+  SecretSummary,
   SessionEvent,
   TargetsResponse,
 } from '../../types'
@@ -91,8 +93,21 @@ export function updateProject(
   })
 }
 
-export function listProjectFiles(id: string, signal?: AbortSignal): Promise<ProjectFile[]> {
-  return request<ProjectFile[]>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, { signal })
+export function listProjectFiles(id: string, signal?: AbortSignal): Promise<ProjectFileEntry[]> {
+  return request<ProjectFileEntry[]>(`/api/cloud/projects/${encodeURIComponent(id)}/files`, {
+    signal,
+  })
+}
+
+const projectFilePath = (projectId: string, fileId: string): string =>
+  `/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`
+
+export function fetchProjectFile(
+  projectId: string,
+  fileId: string,
+  signal?: AbortSignal,
+): Promise<ProjectFile> {
+  return request<ProjectFile>(projectFilePath(projectId, fileId), { signal })
 }
 
 export function addProjectFile(
@@ -113,13 +128,7 @@ export function deleteProjectFile(
   fileId: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  return request<void>(
-    `/api/cloud/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(fileId)}`,
-    {
-      method: 'DELETE',
-      signal,
-    },
-  )
+  return request<void>(projectFilePath(projectId, fileId), { method: 'DELETE', signal })
 }
 
 export function createChat(
@@ -146,21 +155,12 @@ export function deleteProject(id: string, signal?: AbortSignal): Promise<void> {
   })
 }
 
-export function createSecret(signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', {
-    method: 'POST',
-    signal,
-  })
+export function createSecret(signal?: AbortSignal): Promise<{ id: string }> {
+  return request<{ id: string }>('/api/secret-chats', { method: 'POST', signal })
 }
 
-export function fetchSecretStatus(
-  id: string,
-  signal?: AbortSignal,
-): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>(
-    `/api/secret-chats/${encodeURIComponent(id)}/status`,
-    { signal },
-  )
+export function listSecrets(signal?: AbortSignal): Promise<SecretSummary[]> {
+  return request<SecretSummary[]>('/api/secret-chats', { signal })
 }
 
 export function listWorks(signal?: AbortSignal): Promise<RemoteWorkSummary[]> {

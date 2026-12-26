@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -53,7 +54,7 @@ pub(crate) fn connect_stdio(
         process.env(name, value);
     }
     let private_files = launch.private_files;
-    let transport = connect_process(process, async move { drop(private_files) })?;
+    let transport = connect_process(process, async { None }, async move { drop(private_files) })?;
     Ok(WireTransport {
         native_delegation: launch.native_delegation,
         ..transport
@@ -62,6 +63,7 @@ pub(crate) fn connect_stdio(
 
 pub fn connect_process(
     mut process: Command,
+    cause_of_loss: impl Future<Output = Option<String>> + Send + 'static,
     on_shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> anyhow::Result<WireTransport> {
     process
@@ -100,6 +102,7 @@ pub fn connect_process(
             stderr_capture: capture,
             command_label,
             drain,
+            cause_of_loss: Box::pin(cause_of_loss),
         })
         .await;
         on_shutdown.await;
@@ -149,6 +152,7 @@ struct Supervision {
     stderr_capture: StderrCapture,
     command_label: String,
     drain: tokio::task::JoinHandle<()>,
+    cause_of_loss: Pin<Box<dyn Future<Output = Option<String>> + Send>>,
 }
 
 enum SupervisionEnd {
@@ -187,6 +191,7 @@ async fn supervise_process(parts: Supervision) {
         stderr_capture,
         command_label,
         mut drain,
+        cause_of_loss,
     } = parts;
     let end = {
         let reader = read_frames(&mut stdout, &incoming, &stderr_capture);
@@ -229,7 +234,11 @@ async fn supervise_process(parts: Supervision) {
     };
     let process_lost = output_closed || process_exited_before_kill;
     let terminal = if process_lost {
-        let message = lost_process_message(&exit_message(exit_code), &stderr_tail);
+        let exit = exit_message(exit_code);
+        let message = cause_of_loss.await.map_or_else(
+            || lost_process_message(&exit, &stderr_tail),
+            |reason| t!(PROCESS_LOST_BECAUSE, reason = reason, exit = exit).into_owned(),
+        );
         Some(if process_exited_before_kill {
             DriverError::harness_crashed(message)
         } else {

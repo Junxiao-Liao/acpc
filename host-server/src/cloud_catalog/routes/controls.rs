@@ -7,19 +7,18 @@ use uuid::Uuid;
 
 use crate::ApiError;
 #[cfg(target_os = "linux")]
-use crate::DetailedError;
+use crate::cloud_catalog::chat_turns::effort_options::{ModelToLearn, learn_in_background};
+#[cfg(target_os = "linux")]
+use crate::cloud_catalog::chat_turns::routing::commit_switch;
 use crate::cloud_catalog::records::{
-    ChatEffortInput, ChatSwitchInput, valid_optional_identifier, valid_title,
+    ChatEffortInput, ChatSwitchInput, valid_name, valid_optional_identifier, valid_title,
 };
 use crate::cloud_catalog::store::CloudCatalog;
-use crate::cloud_catalog::strings::{
-    HOSTED_RUNTIME_UNAVAILABLE, INVALID_FILE_CONTENT, INVALID_INSTRUCTIONS,
-};
+use crate::cloud_catalog::strings::HOSTED_RUNTIME_UNAVAILABLE;
 #[cfg(target_os = "linux")]
 use crate::cloud_catalog::strings::{
-    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED, INVALID_HARNESS, INVALID_MODEL,
-    PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
-    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+    INVALID_HARNESS, INVALID_MODEL, PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
+    REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
@@ -100,11 +99,10 @@ pub(super) async fn chat_targets() -> Result<Json<serde_json::Value>, ApiError> 
 pub(super) async fn switch_chat(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
-    Extension(admission): Extension<crate::cloud_catalog::turn_admission::TurnAdmission>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
-) -> Result<Json<Vec<SessionEvent>>, DetailedError> {
+) -> Result<Json<Vec<SessionEvent>>, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
@@ -122,38 +120,26 @@ pub(super) async fn switch_chat(
     let model = match model {
         Some(model) if target.models.contains_key(&model) => model,
         Some(_) => {
-            return Err(
-                ApiError(StatusCode::CONFLICT, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET).into(),
-            );
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+            ));
         }
         None => target.default_model.clone(),
     };
     catalog.chat_exists(&owner, id).await?;
-    let target = target.clone();
     commit(async move {
-        let _permit = admission.try_acquire(&owner, id)?;
-        let probe = runtime
-            .start_target(&target, &model, None, false)
-            .await
-            .map_err(|error| {
-                DetailedError::because(
-                    StatusCode::BAD_GATEWAY,
-                    HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED,
-                    error,
-                )
-            })?;
-        crate::cloud_catalog::turn::capture_effort_options(
-            &probe,
-            Some((&catalog, harness.as_str())),
-        )
-        .await;
-        let native_id = probe.native_id.clone();
-        probe.shutdown().await;
-        crate::cloud_catalog::chat_turns::routing::commit_switch(
-            &catalog, &owner, id, &harness, &model, &native_id,
-        )
-        .await
-        .map_err(DetailedError::from)
+        commit_switch(&catalog, &owner, id, &harness, &model).await?;
+        learn_in_background(
+            runtime,
+            catalog,
+            ModelToLearn {
+                owner,
+                harness,
+                model,
+            },
+        );
+        Ok::<_, ApiError>(())
     })
     .await?;
     Ok(Json(Vec::new()))
@@ -181,10 +167,8 @@ pub(super) async fn set_chat_effort(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
-    let effort = body.thought_level.trim().to_owned();
-    if effort.is_empty() || effort.len() > 120 {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
-    }
+    let effort = valid_name(&body.thought_level)
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL))?;
     if auth.runtime.is_none() {
         return Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE));
     }
@@ -244,27 +228,4 @@ pub(super) fn validate_project_defaults(
     _model: Option<&str>,
 ) -> Result<(), ApiError> {
     Ok(())
-}
-
-pub(super) fn validate_instructions(instructions: String) -> Result<String, ApiError> {
-    if instructions.len() > 3000
-        || instructions
-            .chars()
-            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t')
-    {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_INSTRUCTIONS));
-    }
-    Ok(instructions)
-}
-
-pub(super) fn validate_note_content(content: String) -> Result<String, ApiError> {
-    if content.trim().is_empty()
-        || content.len() > 32 * 1024
-        || content
-            .chars()
-            .any(|ch| ch.is_control() && ch != '\n' && ch != '\t' && ch != '\r')
-    {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_CONTENT));
-    }
-    Ok(content)
 }

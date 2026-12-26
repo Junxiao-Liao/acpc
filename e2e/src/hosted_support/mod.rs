@@ -1,3 +1,4 @@
+pub mod agent_turns;
 pub mod bridge;
 pub mod cloud_runtime;
 mod feed;
@@ -21,7 +22,7 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -95,7 +96,15 @@ impl HostedFixture {
     }
 
     pub async fn start(&self) -> anyhow::Result<HostedHost> {
-        let command = host_command(&self.config, &self.signing_key, &[], &[]);
+        self.start_with(&[]).await
+    }
+
+    pub async fn start_with_secret_chats(&self, runtime: &Path) -> anyhow::Result<HostedHost> {
+        self.start_with(&secret_chat_args(runtime)).await
+    }
+
+    async fn start_with(&self, extra_args: &[String]) -> anyhow::Result<HostedHost> {
+        let command = host_command(&self.config, &self.signing_key, extra_args, &[]);
         let (process, address) = spawn_host(command).await?;
         HostedHost::new(process, address)
     }
@@ -111,11 +120,7 @@ impl HostedHost {
         runtime_config: &Path,
         extra_env: &[(String, String)],
     ) -> anyhow::Result<(Self, String)> {
-        let args = vec![
-            "--secret-chat-runtime".to_owned(),
-            runtime_config.display().to_string(),
-        ];
-        Self::launch(root, &args, extra_env).await
+        Self::launch(root, &secret_chat_args(runtime_config), extra_env).await
     }
 
     fn new(process: CliSession, address: SocketAddr) -> anyhow::Result<Self> {
@@ -280,6 +285,13 @@ impl HostedHost {
     }
 }
 
+fn secret_chat_args(runtime: &Path) -> [String; 2] {
+    [
+        "--secret-chat-runtime".to_owned(),
+        runtime.display().to_string(),
+    ]
+}
+
 const OTP_REQUEST_PATH: &str = "/api/auth/otp/request";
 
 pub async fn raw_request_at(
@@ -296,41 +308,37 @@ pub async fn otp_request(
     host: &HostedHost,
     email: &str,
     headers: &[(&str, &str)],
-) -> anyhow::Result<()> {
-    let body = json!({"email":email});
-    let response = host
-        .raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
-        .await?;
-    ensure_accepted(&response)
-}
-
-pub async fn otp_request_from(
-    source: IpAddr,
-    host: &HostedHost,
-    email: &str,
-    headers: &[(&str, &str)],
-) -> anyhow::Result<()> {
-    let body = json!({"email":email});
-    let request = raw::roundtrip_from(
-        source,
-        host.address,
-        "POST",
-        OTP_REQUEST_PATH,
-        headers,
-        Some(&body),
-    );
-    ensure_accepted(&request.await?)
-}
-
-fn ensure_accepted(response: &RawResponse) -> anyhow::Result<()> {
+) -> anyhow::Result<u64> {
+    let response = post_otp_request(host, email, headers).await?;
     ensure!(
-        response.status == StatusCode::ACCEPTED
-            && response.body == Some(json!({"status":"accepted"})),
-        "unexpected OTP request response: {} {:?}",
+        response.status == StatusCode::ACCEPTED,
+        "unexpected OTP request status: {} {:?}",
         response.status,
         response.body
     );
-    Ok(())
+    accepted_wait(response.body.as_ref())
+}
+
+pub async fn post_otp_request(
+    host: &HostedHost,
+    email: &str,
+    headers: &[(&str, &str)],
+) -> anyhow::Result<RawResponse> {
+    let body = json!({"email":email});
+    host.raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
+        .await
+}
+
+fn accepted_wait(body: Option<&Value>) -> anyhow::Result<u64> {
+    let body = body.context("OTP request without an answer")?;
+    let seconds = body["resend_after_seconds"]
+        .as_u64()
+        .context("OTP request answer without its wait")?;
+    ensure!(
+        *body == json!({"status":"accepted","resend_after_seconds":seconds}),
+        "unexpected OTP request answer: {body}"
+    );
+    Ok(seconds)
 }
 
 pub async fn otp_verify(

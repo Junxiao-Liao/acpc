@@ -1,0 +1,137 @@
+use std::io::{BufRead, Write};
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+pub const HELD_TURN: &str = "held turn ";
+pub const WRITE_UNTIL_STOPPED: &str = "write until stopped";
+pub const BREAK_IN_THE_MIDDLE: &str = "break in the middle";
+pub const HUNDRED_TOOL_CALLS: &str = "hundred tool calls";
+pub const LONG_ANSWER: &str = "long answer";
+pub const HALF_AN_ANSWER: &str = "half an answer";
+
+const LONGEST_HOLD: Duration = Duration::from_secs(50);
+
+pub struct Turn<'a> {
+    pub session: &'a Value,
+    pub message: &'a str,
+    pub fixture: &'a Path,
+}
+
+impl Turn<'_> {
+    pub fn play(&self, input: &mut impl BufRead) -> Option<&'static str> {
+        if let Some(name) = self.message.strip_prefix(HELD_TURN) {
+            wait_for_file(&self.fixture.join(name));
+            self.say("held answer");
+            return Some("end_turn");
+        }
+        match self.message {
+            WRITE_UNTIL_STOPPED => {
+                self.start_half_an_answer();
+                wait_for_cancellation(input);
+                Some("cancelled")
+            }
+            BREAK_IN_THE_MIDDLE => {
+                self.start_half_an_answer();
+                None
+            }
+            HUNDRED_TOOL_CALLS => {
+                (0..100).for_each(|call| self.call_tool(call));
+                self.say("hundred done");
+                Some("end_turn")
+            }
+            LONG_ANSWER => {
+                for line in 0..1500 {
+                    self.say(&format!("line {line} {}\n", "x".repeat(90)));
+                }
+                Some("end_turn")
+            }
+            _ => None,
+        }
+    }
+
+    fn say(&self, text: &str) {
+        self.update(&json!({
+            "sessionUpdate":"agent_message_chunk",
+            "messageId":"long-turn",
+            "content":{"type":"text","text":text}
+        }));
+    }
+
+    fn start_half_an_answer(&self) {
+        self.update(&json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":"open-call",
+            "title":"look around",
+            "status":"in_progress"
+        }));
+        self.say(HALF_AN_ANSWER);
+    }
+
+    fn call_tool(&self, call: usize) {
+        let id = format!("call-{call}");
+        self.update(&json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":id,
+            "title":format!("edit file {call}"),
+            "status":"pending",
+            "content":[{"type":"diff","path":"notes.txt","oldText":"a","newText":"b"}]
+        }));
+        for step in 0..5 {
+            self.update(&json!({
+                "sessionUpdate":"tool_call_content_chunk",
+                "toolCallId":id,
+                "content":{"type":"text","text":format!("step {step};")}
+            }));
+        }
+        self.update(&json!({
+            "sessionUpdate":"tool_call_update",
+            "toolCallId":id,
+            "title":null,
+            "status":"completed",
+            "content":[{"type":"content","content":{"type":"text","text":format!("result {call}")}}]
+        }));
+        self.update(&json!({"sessionUpdate":"usage_update","used":call,"size":1000}));
+    }
+
+    fn update(&self, update: &Value) {
+        notify(self.session, update);
+    }
+}
+
+fn wait_for_file(path: &Path) {
+    let started = std::time::Instant::now();
+    while !path.exists() && started.elapsed() < LONGEST_HOLD {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn wait_for_cancellation(input: &mut impl BufRead) {
+    let mut line = String::new();
+    while !line.contains("session/cancel") {
+        line.clear();
+        if !matches!(input.read_line(&mut line), Ok(read) if read > 0) {
+            return;
+        }
+    }
+}
+
+pub fn notify(session: &Value, update: &Value) {
+    write(&json!({
+        "jsonrpc":"2.0",
+        "method":"session/update",
+        "params":{"sessionId":session,"update":update}
+    }));
+}
+
+pub fn write(message: &Value) {
+    let Ok(encoded) = serde_json::to_string(message) else {
+        return;
+    };
+    let stdout = std::io::stdout();
+    let mut output = stdout.lock();
+    let _ = output.write_all(encoded.as_bytes());
+    let _ = output.write_all(b"\n");
+    let _ = output.flush();
+}

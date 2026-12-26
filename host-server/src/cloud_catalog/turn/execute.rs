@@ -1,150 +1,257 @@
-use std::future::Future;
-use std::sync::{Arc, Mutex};
-
-use acpc_core::orchestration::AnswerCollector;
+use acpc_core::diagnostics::{LogFields, log_error, redact_secrets};
+use acpc_core::turn_queue::TurnOutcome;
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
 use rust_i18n::t;
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use super::prepare::{PreparePromptRequest, prepare_prompt};
-use super::{server_shutdown_error, turn_failed};
+use super::prompt_run::{Reply, run_prompt};
+use super::{TurnEnd, TurnRequest};
+use crate::cloud_catalog::chat_turns::attempt_store::mark_failed;
 use crate::cloud_catalog::chat_turns::context;
-use crate::cloud_catalog::store::{CloudCatalog, TurnCommitMeta};
+use crate::cloud_catalog::chat_turns::effort_options::capture_effort_options;
+use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
+use crate::cloud_catalog::store::{SummaryCommit, TurnBinding, TurnCommitMeta};
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_ANSWER_EMPTY, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_RUNTIME_UNAVAILABLE,
-    REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
+    HOSTED_CHAT_TURN_FAILED, REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+    REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
-use crate::cloud_catalog::turn::{DurableTurn, TurnIdentity, TurnProgress};
-use crate::cloud_catalog::turn_admission::{TurnAdmission, TurnPermit};
 use crate::hosted_auth::HostedAuth;
-use crate::hosted_runtime::{HostedRuntime, WorkspaceLease};
-use crate::mutation::commit;
+use crate::hosted_runtime::{HostedRuntime, ModelBudget, Target};
 use crate::{ApiError, DetailedError};
 
-const MAX_CAPTURED_ACTIVITY_UPDATES: usize = 64;
-
-pub(crate) struct DurableTurnRequest {
-    pub auth: HostedAuth,
-    pub catalog: CloudCatalog,
-    pub admission: TurnAdmission,
-    pub owner: String,
-    pub id: Uuid,
-    pub user_text: String,
-    pub after_seq: i64,
-    pub identity: TurnIdentity,
-    pub permit: TurnPermit,
-    pub progress: Option<TurnProgress>,
-    pub shutdown: CancellationToken,
+struct Answered {
+    text: String,
+    activities: Vec<Value>,
+    end: TurnEnd,
+    binding: Option<TurnBinding>,
+    summary: Option<SummaryCommit>,
 }
 
-pub(crate) async fn execute_durable_turn(
-    request: DurableTurnRequest,
-) -> Result<DurableTurn, DetailedError> {
-    let DurableTurnRequest {
+impl Answered {
+    fn without_reply(end: TurnEnd) -> Self {
+        Self {
+            text: String::new(),
+            activities: Vec::new(),
+            end,
+            binding: None,
+            summary: None,
+        }
+    }
+}
+
+pub(crate) async fn run_turn(request: TurnRequest, live: LiveTurn) {
+    let ended = match Box::pin(answer(&request, &live)).await {
+        Ok(answered) => save(&request, &live, answered).await,
+        Err(refusal) => Err(refusal),
+    };
+    match ended {
+        Ok((status, head, error)) => live.finish(status, head, error),
+        Err(DetailedError(_, reason)) => {
+            let _ = mark_failed(&request, &reason).await;
+            live.finish("failed", request.after_seq, Some(reason));
+        }
+    }
+}
+
+async fn save(
+    request: &TurnRequest,
+    live: &LiveTurn,
+    answered: Answered,
+) -> Result<(&'static str, i64, Option<String>), DetailedError> {
+    live.show_text(&answered.text);
+    live.status("saving");
+    let (status, last_event, error) = end_of_turn(request, answered.end);
+    let head = request
+        .catalog
+        .commit_turn(
+            &request.owner,
+            request.chat,
+            request.after_seq,
+            turn_events(request, &answered.text, answered.activities, last_event),
+            TurnCommitMeta {
+                turn_id: request.turn_id,
+                request_id: request.request_id,
+                status,
+                error: error.clone(),
+                binding: answered.binding,
+                summary: answered.summary,
+            },
+        )
+        .await?;
+    Ok((status, head, error))
+}
+
+fn end_of_turn(request: &TurnRequest, end: TurnEnd) -> (&'static str, Event, Option<String>) {
+    let turn_id = Some(request.turn_id);
+    match end {
+        TurnEnd::Finished => ("saved", Event::PromptFinished { turn_id }, None),
+        TurnEnd::Cancelled => {
+            let turn_id = request.turn_id;
+            ("cancelled", Event::PromptCancelled { turn_id }, None)
+        }
+        TurnEnd::Failed(reason) => {
+            let reason = Some(reason);
+            let event = Event::PromptFailed {
+                turn_id,
+                reason: reason.clone(),
+            };
+            ("failed", event, reason)
+        }
+    }
+}
+
+fn turn_events(
+    request: &TurnRequest,
+    answer: &str,
+    activities: Vec<Value>,
+    last_event: Event,
+) -> Vec<Event> {
+    let prompt = Event::PromptSubmitted {
+        text: request.text.clone(),
+        turn_id: Some(request.turn_id),
+        source_turn_id: None,
+        steered: false,
+        research: None,
+    };
+    let answer = (!answer.trim().is_empty()).then(|| {
+        json!({
+            "sessionUpdate": "agent_message_chunk",
+            "messageId": request.turn_id,
+            "content": {"type": "text", "text": answer},
+        })
+    });
+    std::iter::once(prompt)
+        .chain(
+            activities
+                .into_iter()
+                .chain(answer)
+                .map(|update| Event::AgentUpdate { update }),
+        )
+        .chain(std::iter::once(last_event))
+        .collect()
+}
+
+pub(crate) fn configured_runtime(auth: &HostedAuth) -> Result<&HostedRuntime, ApiError> {
+    let runtime = auth.runtime.as_ref().ok_or(ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        HOSTED_CHAT_RUNTIME_UNAVAILABLE,
+    ))?;
+    if !runtime.has_targets() {
+        return Err(ApiError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
+        ));
+    }
+    Ok(runtime)
+}
+
+async fn answer(request: &TurnRequest, live: &LiveTurn) -> Result<Answered, DetailedError> {
+    let TurnRequest {
         auth,
         catalog,
-        admission: _admission,
         owner,
-        id,
-        user_text,
-        after_seq,
-        identity,
-        permit,
-        progress,
-        shutdown,
+        chat,
+        ..
     } = request;
-    Box::pin(commit(async move {
-        let _permit = permit;
-        if shutdown.is_cancelled() {
-            return Err(server_shutdown_error().into());
-        }
-        let runtime = auth
-            .runtime
-            .as_ref()
-            .ok_or(ApiError(
-                StatusCode::SERVICE_UNAVAILABLE,
-                HOSTED_CHAT_RUNTIME_UNAVAILABLE,
-            ))?
-            .clone();
-        if !runtime.has_targets() {
-            return Err(ApiError(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
-            )
-            .into());
-        }
-        let lease = runtime.acquire_workspace(id).await?;
-        let snapshot = context::turn_snapshot(&catalog, &runtime, &owner, id, after_seq).await?;
-        let (target, model_budget) = resolve_target(&runtime, &snapshot)?;
-        let plan = Box::pin(prepare_prompt(PreparePromptRequest {
-            runtime: &runtime,
-            target: &target,
-            model_budget: &model_budget,
-            snapshot: &snapshot,
-            user_text: &user_text,
-            progress: progress.as_ref(),
-            shutdown: &shutdown,
-        }))
-        .await?;
-        if let Some(progress) = &progress {
-            progress("starting", None);
-        }
-        let (text, activities, native_id) = run_prompt(PromptRun {
-            runtime,
-            target: &target,
-            model: &snapshot.choice.model,
-            prompt: plan.prompt,
-            lease: lease.as_ref(),
-            progress: progress.clone(),
-            shutdown: shutdown.clone(),
-            controls: TurnControls {
-                effort: snapshot.choice.effort.as_deref(),
-                discovery: Some((&catalog, &snapshot.choice.harness)),
-            },
-        })
-        .await?;
-        if text.trim().is_empty() {
-            return Err(turn_failed(t!(HOSTED_CHAT_ANSWER_EMPTY)));
-        }
-        if let Some(progress) = &progress {
-            progress("saving", Some(&text));
-        }
-        let turn_id = identity.turn_id;
-        let events = build_turn_events(user_text, turn_id, &text, activities);
-        let events = catalog
-            .commit_turn(
-                owner,
-                id,
-                after_seq,
-                events,
-                TurnCommitMeta {
-                    turn_id,
-                    harness: snapshot.choice.harness,
-                    model: snapshot.choice.model,
-                    native_session_id: native_id,
-                    request_id: identity.request_id,
-                    summary: plan.summary,
-                },
-            )
-            .await?;
-        Ok(DurableTurn { events })
+    let slot = live.stop.or_done(catalog.turn_admission.slot(owner)).await;
+    let _slot = match slot {
+        Ok(slot) => slot,
+        Err(end) => return Ok(Answered::without_reply(end)),
+    };
+    let runtime = configured_runtime(auth)?;
+    let lease = runtime.acquire_workspace(*chat).await?;
+    let snapshot =
+        context::turn_snapshot(catalog, runtime, owner, *chat, request.after_seq).await?;
+    let (target, model_budget) = resolve_target(runtime, &snapshot)?;
+    let prepared = Box::pin(prepare_prompt(PreparePromptRequest {
+        runtime,
+        target: &target,
+        model_budget: &model_budget,
+        snapshot: &snapshot,
+        user_text: &request.text,
+        live,
     }))
-    .await
+    .await;
+    let plan = match (prepared, live.stop.end()) {
+        (_, Some(end)) => return Ok(Answered::without_reply(end)),
+        (Ok(plan), None) => plan,
+        (Err(DetailedError(StatusCode::BAD_GATEWAY, reason)), None) => {
+            return Ok(Answered::without_reply(TurnEnd::Failed(reason)));
+        }
+        (Err(refusal), None) => return Err(refusal),
+    };
+    live.status("starting");
+    let choice = &snapshot.choice;
+    let start = runtime.start_target(&target, &choice.model, lease.as_ref(), false);
+    let mut session = match live.stop.or_done(Box::pin(start)).await {
+        Ok(Ok(session)) => session,
+        Ok(Err(error)) => {
+            return Ok(Answered {
+                summary: plan.summary,
+                ..Answered::without_reply(TurnEnd::Failed(reason_of(&error)))
+            });
+        }
+        Err(end) => return Ok(Answered::without_reply(end)),
+    };
+    if let Some(effort) = &choice.effort {
+        acpc_core::apply_thought_level_if_available(&mut session, effort).await;
+    }
+    capture_effort_options(&session, catalog, &choice.harness, &choice.model).await;
+    let binding = TurnBinding {
+        harness: choice.harness.clone(),
+        model: choice.model.clone(),
+        native_session_id: session.native_id.clone(),
+    };
+    live.status("generating");
+    let reply = Box::pin(run_prompt(&mut session, &plan.prompt, &live.stop, |text| {
+        live.show_text(text);
+    }))
+    .await;
+    session.shutdown().await;
+    let end = live.stop.end().unwrap_or_else(|| end_of_reply(&reply));
+    let notice = plan
+        .notice
+        .map(|text| json!({"sessionUpdate": "notice", "message": text}));
+    Ok(Answered {
+        text: reply.text,
+        activities: notice.into_iter().chain(reply.activities).collect(),
+        end,
+        binding: Some(binding),
+        summary: plan.summary,
+    })
+}
+
+fn end_of_reply(reply: &Reply) -> TurnEnd {
+    match &reply.outcome {
+        Ok(TurnOutcome::Finished) if reply.text.trim().is_empty() => {
+            TurnEnd::Failed(t!(HOSTED_CHAT_ANSWER_EMPTY).into_owned())
+        }
+        Ok(TurnOutcome::Finished) => TurnEnd::Finished,
+        Ok(TurnOutcome::Cancelled) => TurnEnd::Cancelled,
+        Ok(TurnOutcome::Failed) => TurnEnd::Failed(
+            reply
+                .notices
+                .as_deref()
+                .map_or_else(|| t!(HOSTED_CHAT_TURN_FAILED).into_owned(), redact_secrets),
+        ),
+        Err(error) => TurnEnd::Failed(reason_of(error)),
+    }
+}
+
+fn reason_of(error: &anyhow::Error) -> String {
+    let reason = format!("{error:#}");
+    let failure = t!(HOSTED_CHAT_TURN_FAILED);
+    log_error("host", &failure, &reason, &LogFields::new());
+    redact_secrets(reason.trim())
 }
 
 fn resolve_target(
     runtime: &HostedRuntime,
     snapshot: &context::TurnSnapshot,
-) -> Result<
-    (
-        crate::hosted_runtime::Target,
-        crate::hosted_runtime::ModelBudget,
-    ),
-    ApiError,
-> {
+) -> Result<(Target, ModelBudget), ApiError> {
     let (_, target) = runtime
         .target(Some(&snapshot.choice.harness))
         .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
@@ -158,159 +265,4 @@ fn resolve_target(
             REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
         ))?;
     Ok((target, model_budget))
-}
-
-fn build_turn_events(
-    user_text: String,
-    turn_id: Uuid,
-    text: &str,
-    activities: Vec<Value>,
-) -> Vec<Event> {
-    let mut events = Vec::with_capacity(3 + activities.len());
-    events.push(Event::PromptSubmitted {
-        text: user_text,
-        turn_id: Some(turn_id),
-        source_turn_id: None,
-        steered: false,
-        research: None,
-    });
-    for update in activities {
-        events.push(Event::AgentUpdate { update });
-    }
-    events.push(Event::AgentUpdate {
-        update: json!({"sessionUpdate":"agent_message_chunk","messageId":turn_id,"content":{"type":"text","text":text}}),
-    });
-    events.push(Event::PromptFinished {
-        turn_id: Some(turn_id),
-    });
-    events
-}
-
-pub(crate) async fn capture_effort_options(
-    session: &acpc_core::Session,
-    discovery: Option<(&CloudCatalog, &str)>,
-) {
-    let Some((catalog, harness)) = discovery else {
-        return;
-    };
-    let Some(model) = session.controls().current_model.clone() else {
-        return;
-    };
-    let Some(option) = session.controls().thought_level_option() else {
-        return;
-    };
-    let Some(options) = option.select_options() else {
-        return;
-    };
-    if options.is_empty() {
-        return;
-    }
-    let current = option.current_value_str().map(str::to_owned);
-    let Ok(encoded) = serde_json::to_string(
-        &options
-            .iter()
-            .map(|choice| json!({"value": choice.value, "name": choice.name}))
-            .collect::<Vec<_>>(),
-    ) else {
-        return;
-    };
-    let _ = catalog
-        .save_effort_options(harness, &model, &encoded, current.as_deref())
-        .await;
-}
-
-struct TurnControls<'a> {
-    effort: Option<&'a str>,
-    discovery: Option<(&'a CloudCatalog, &'a str)>,
-}
-struct PromptRun<'a> {
-    runtime: HostedRuntime,
-    target: &'a crate::hosted_runtime::Target,
-    model: &'a str,
-    prompt: String,
-    lease: Option<&'a WorkspaceLease>,
-    progress: Option<TurnProgress>,
-    shutdown: CancellationToken,
-    controls: TurnControls<'a>,
-}
-
-async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), DetailedError> {
-    let PromptRun {
-        runtime,
-        target,
-        model,
-        prompt,
-        lease,
-        progress,
-        shutdown,
-        controls,
-    } = run;
-    let mut session = runtime
-        .start_target(target, model, lease, false)
-        .await
-        .map_err(|error| turn_failed(format!("{error:#}")))?;
-    if let Some(effort) = controls.effort {
-        acpc_core::apply_thought_level_if_available(&mut session, effort).await;
-    }
-    capture_effort_options(&session, controls.discovery).await;
-    let native_id = session.native_id.clone();
-    if let Some(progress) = &progress {
-        progress("generating", None);
-    }
-    let answer = Arc::new(Mutex::new(AnswerCollector::default()));
-    let activities = Arc::new(Mutex::new(Vec::<Value>::new()));
-    let collector = Arc::clone(&answer);
-    let activity_sink = Arc::clone(&activities);
-    let collect = async move |update: Value| {
-        let kind = update
-            .get("sessionUpdate")
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        if matches!(
-            kind,
-            "tool_call" | "tool_call_update" | "subagent_update" | "usage_update"
-        ) {
-            let mut list = activity_sink
-                .lock()
-                .map_err(|_| anyhow::anyhow!("activity collector unavailable"))?;
-            if list.len() < MAX_CAPTURED_ACTIVITY_UPDATES {
-                list.push(update.clone());
-            }
-        }
-        let mut collector = collector
-            .lock()
-            .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?;
-        collector.push(&update)?;
-        if matches!(kind, "agent_message_chunk" | "agent_message")
-            && let Some(progress) = &progress
-        {
-            collector.with_text(|text| {
-                let preview = crate::cloud_catalog::store_helpers::truncate_utf8_preview(text);
-                progress("generating", Some(&preview));
-            });
-        }
-        Ok(())
-    };
-    let response: std::pin::Pin<
-        Box<dyn Future<Output = anyhow::Result<acpc_core::turn_queue::TurnOutcome>> + Send + '_>,
-    > = Box::pin(session.prompt_controlled(&prompt, None, shutdown.clone(), collect));
-    let result = response.await;
-    let cancelled = shutdown.is_cancelled();
-    session.shutdown().await;
-    if cancelled {
-        return Err(server_shutdown_error().into());
-    }
-    let outcome = result.map_err(|error| turn_failed(format!("{error:#}")))?;
-    if outcome != acpc_core::turn_queue::TurnOutcome::Finished {
-        return Err(turn_failed(""));
-    }
-    let answer = Arc::into_inner(answer)
-        .ok_or_else(|| turn_failed(""))?
-        .into_inner()
-        .map_err(turn_failed)?;
-    let captured = Arc::into_inner(activities)
-        .ok_or_else(|| turn_failed(""))?
-        .into_inner()
-        .map_err(turn_failed)?;
-    Ok((answer.into_text(), captured, native_id))
 }

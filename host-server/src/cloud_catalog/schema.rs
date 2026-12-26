@@ -2,7 +2,7 @@
 
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -110,17 +110,6 @@ const CREATE_CHAT_TURN_BINDINGS: &str = "CREATE TABLE IF NOT EXISTS chat_turn_bi
     FOREIGN KEY (owner, chat_id) REFERENCES chats (owner, id) ON DELETE CASCADE
 )";
 
-const CREATE_CHAT_SWITCH_BINDINGS: &str = "CREATE TABLE IF NOT EXISTS chat_switch_bindings (
-    owner TEXT NOT NULL,
-    chat_id TEXT NOT NULL,
-    harness TEXT NOT NULL,
-    model TEXT NOT NULL,
-    native_session_id TEXT NOT NULL,
-    updated_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (owner, chat_id),
-    FOREIGN KEY (owner, chat_id) REFERENCES chats (owner, id) ON DELETE CASCADE
-)";
-
 const CREATE_CHAT_CONTEXT_SUMMARIES: &str = "CREATE TABLE IF NOT EXISTS chat_context_summaries (
     owner TEXT NOT NULL,
     chat_id TEXT NOT NULL,
@@ -181,6 +170,11 @@ const CREATE_HOSTED_EFFORT_OPTIONS: &str = "CREATE TABLE IF NOT EXISTS hosted_ef
     PRIMARY KEY (harness, model)
 )";
 
+const CREATE_ENDED_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS ended_sign_ins (
+    id TEXT NOT NULL PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -195,7 +189,6 @@ const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_TURN_INDEX_INDEX,
     CREATE_CHAT_TURN_INDEX_STATE,
     CREATE_CHAT_TURN_BINDINGS,
-    CREATE_CHAT_SWITCH_BINDINGS,
     CREATE_CHAT_CONTEXT_SUMMARIES,
     CREATE_CHAT_PROMPT_ATTEMPTS,
     CREATE_CHAT_CREATION_REQUESTS,
@@ -253,8 +246,17 @@ const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const DROP_CHAT_SWITCH_BINDINGS: &str = "DROP TABLE IF EXISTS chat_switch_bindings";
+
+const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
+    from_version: 2,
+    ddl: &[CREATE_ENDED_SIGN_INS, DROP_CHAT_SWITCH_BINDINGS],
+    legacy_columns: &[],
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
-    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2],
+    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2, MIGRATE_V2_TO_V3],
 };

@@ -1,11 +1,11 @@
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::{TcpSocket, TcpStream};
+use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 use super::HOSTNAME;
@@ -37,24 +37,6 @@ pub(super) async fn roundtrip(
 ) -> anyhow::Result<RawResponse> {
     timeout(RAW_TIMEOUT, async {
         let stream = TcpStream::connect(address).await?;
-        exchange(stream, method, path, headers, body).await
-    })
-    .await
-    .context("raw request timed out")?
-}
-
-pub(super) async fn roundtrip_from(
-    source: IpAddr,
-    address: SocketAddr,
-    method: &str,
-    path: &str,
-    headers: &[(&str, &str)],
-    body: Option<&Value>,
-) -> anyhow::Result<RawResponse> {
-    timeout(RAW_TIMEOUT, async {
-        let socket = TcpSocket::new_v4()?;
-        socket.bind(SocketAddr::new(source, 0))?;
-        let stream = socket.connect(address).await?;
         exchange(stream, method, path, headers, body).await
     })
     .await

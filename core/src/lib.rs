@@ -40,7 +40,8 @@ pub use acp_registry::{
     commands_on_this_computer, sync_official_registry,
 };
 pub use bridge_messages::{
-    EncodedRegistration, encode_bridge_event, encode_bridge_message, encode_bridge_registration,
+    EncodedRegistration, add_unless_shortened, encode_bridge_event, encode_bridge_message,
+    encode_bridge_registration, with_shorter_texts,
 };
 pub use driver_error::login_required;
 pub use harness_probe::{

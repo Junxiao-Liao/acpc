@@ -1,18 +1,16 @@
 use std::collections::BTreeSet;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, ensure};
+use anyhow::Context;
 use lettre::Address;
 use lettre::message::Mailbox;
-use rust_i18n::t;
 use serde::Deserialize;
 
 use super::delivery::{self, Delivery};
 use super::strings::{
-    INVALID_ALLOWLIST, INVALID_CONFIGURATION, INVALID_PUBLIC_ORIGIN, INVALID_SENDER,
-    INVALID_SIGNING_KEY,
+    NOT_A_PUBLIC_ORIGIN, NOT_AN_EMAIL_ADDRESS, SIGNING_KEY_FORMAT, VARIABLE_NOT_SET,
 };
+use crate::config_file::{self, invalid};
 use crate::web_push::{VapidConfig, WebPushService};
 
 #[derive(Deserialize)]
@@ -58,39 +56,27 @@ pub(crate) struct AuthSettings {
 }
 
 pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
-    let file = std::fs::File::open(path)?;
-    let mut encoded = Vec::new();
-    file.take(64 * 1024 + 1).read_to_end(&mut encoded)?;
-    ensure!(
-        encoded.len() <= 64 * 1024,
-        t!(INVALID_CONFIGURATION).to_string()
-    );
-    let config: AuthConfigFile = serde_json::from_slice(&encoded)
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
+    let config: AuthConfigFile = config_file::read(path).await?;
     let (public_origin, authority) = normalize_origin(&config.public_origin)?;
-    let mut allowlist = BTreeSet::new();
-    ensure!(
-        config.allowlist.len() <= 256,
-        t!(INVALID_ALLOWLIST).to_string()
-    );
-    for email in &config.allowlist {
-        let Some(normalized) = normalize_email(email) else {
-            bail!(t!(INVALID_ALLOWLIST).to_string());
-        };
-        ensure!(
-            allowlist.insert(normalized),
-            t!(INVALID_ALLOWLIST).to_string()
-        );
-    }
-    let signing_key = read_signing_key(&config.signing_key_env)?;
+    let allowlist = config
+        .allowlist
+        .iter()
+        .enumerate()
+        .map(|(index, email)| {
+            normalize_email(email)
+                .ok_or_else(|| invalid(&format!("allowlist[{index}]"), NOT_AN_EMAIL_ADDRESS))
+        })
+        .collect::<anyhow::Result<BTreeSet<_>>>()?;
     let sender = parse_sender(&config.sender)?;
+    let signing_key = read_signing_key(&config.signing_key_env)?;
     let config_dir = path.parent().unwrap_or(Path::new("."));
     let delivery = delivery::build(&config.delivery, config_dir).await?;
     let web_push = config
         .vapid
         .as_ref()
         .map(WebPushService::from_config)
-        .transpose()?;
+        .transpose()
+        .context("vapid")?;
     Ok(AuthSettings {
         public_origin,
         authority,
@@ -126,43 +112,48 @@ pub(crate) fn normalize_email(input: &str) -> Option<String> {
 }
 
 fn normalize_origin(input: &str) -> anyhow::Result<(String, String)> {
-    let url =
-        reqwest::Url::parse(input).map_err(|_| anyhow!(t!(INVALID_PUBLIC_ORIGIN).to_string()))?;
-    ensure!(
-        url.scheme() == "https"
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none()
-            && url.path() == "/",
-        t!(INVALID_PUBLIC_ORIGIN).to_string()
-    );
-    let Some(domain) = url.domain() else {
-        bail!(t!(INVALID_PUBLIC_ORIGIN).to_string());
-    };
-    ensure!(domain != "localhost", t!(INVALID_PUBLIC_ORIGIN).to_string());
-    let origin = url.origin().ascii_serialization();
-    let Some(authority) = origin.strip_prefix("https://") else {
-        bail!(t!(INVALID_PUBLIC_ORIGIN).to_string());
-    };
-    let authority = authority.to_owned();
-    Ok((origin, authority))
+    reqwest::Url::parse(input)
+        .ok()
+        .filter(is_public_origin)
+        .and_then(|url| {
+            let origin = url.origin().ascii_serialization();
+            let authority = origin.strip_prefix("https://")?.to_owned();
+            Some((origin, authority))
+        })
+        .ok_or_else(|| invalid("public_origin", NOT_A_PUBLIC_ORIGIN))
+}
+
+fn is_public_origin(url: &reqwest::Url) -> bool {
+    url.scheme() == "https"
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.path() == "/"
+        && url.domain().is_some_and(|domain| domain != "localhost")
 }
 
 fn parse_sender(input: &str) -> anyhow::Result<String> {
-    let mailbox: Mailbox = input
+    input
         .trim()
-        .parse()
-        .map_err(|_| anyhow!(t!(INVALID_SENDER).to_string()))?;
-    ensure!(mailbox.name.is_none(), t!(INVALID_SENDER).to_string());
-    Ok(mailbox.email.to_string())
+        .parse::<Mailbox>()
+        .ok()
+        .filter(|mailbox| mailbox.name.is_none())
+        .map(|mailbox| mailbox.email.to_string())
+        .ok_or_else(|| invalid("sender", NOT_AN_EMAIL_ADDRESS))
 }
 
 fn read_signing_key(environment_name: &str) -> anyhow::Result<[u8; 32]> {
-    let encoded = std::env::var(environment_name)
-        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
-    let decoded = hex::decode(encoded).map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
-    decoded
-        .try_into()
-        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))
+    let encoded = read_variable("signing_key_env", environment_name)?;
+    hex::decode(encoded)
+        .ok()
+        .and_then(|key| key.try_into().ok())
+        .ok_or_else(|| invalid("signing_key_env", SIGNING_KEY_FORMAT))
+}
+
+pub(super) fn read_variable(field: &str, environment_name: &str) -> anyhow::Result<String> {
+    std::env::var(environment_name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| invalid(field, VARIABLE_NOT_SET))
 }

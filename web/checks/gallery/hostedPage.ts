@@ -31,6 +31,7 @@ export type HostedState = {
   empty?: boolean
   catalogFails?: boolean
   secret?: SampleEvent[]
+  attempt?: Record<string, unknown>
 }
 
 const CONVERSATIONS: Record<string, SampleEvent[]> = {
@@ -76,10 +77,10 @@ function conversationAnswer(url: URL, state: HostedState): Answer {
     }),
     stream: QUIET_STREAM,
     preview: QUIET_STREAM,
+    attempt: json(state.attempt),
     targets: json(TARGETS),
     controls: json(controls),
     models: json({ matches: controls.models, total_available: controls.models.length }),
-    status: json({ id, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
     forms: json(questionForm(QUESTION_ID)),
     files: json({
       files: [{ path: 'import/stations.rs' }, { path: 'import/compare.rs' }],
@@ -110,27 +111,32 @@ const ROUTES: Record<string, Handler> = {
   '/api/cloud/targets': () => json(TARGETS),
   '/api/cloud/catalog/changes': () => QUIET_STREAM,
   '/api/live/changes': () => QUIET_STREAM,
-  '/api/secret-chats': () => json({ id: SECRET_ID, expires_at_ms: SAMPLE_NOW + 42 * 60_000 }),
-  '/api/auth/otp/request': () => ({ status: 202, json: { status: 'accepted' } }),
+  '/api/secret-chats': list([{ id: SECRET_ID, title: null }]),
+  '/api/auth/otp/request': () => ({
+    status: 202,
+    json: { status: 'accepted', resend_after_seconds: 60 },
+  }),
   '/api/auth/otp/verify': () => ({ status: 401, json: { error: 'invalid code' } }),
   '/api/auth/logout': () => ({ status: 204 }),
 }
 
 export async function openHostedPage(page: Page, state: HostedState = {}, address = '/') {
   await page.clock.setFixedTime(SAMPLE_NOW)
-  await page.addInitScript(() => {
+  await page.addInitScript((attempt) => {
     window.EventSource = class extends EventTarget {
       onopen: (() => void) | null = null
-      constructor() {
+      constructor(source: string) {
         super()
         setTimeout(() => {
           this.dispatchEvent(new Event('open'))
           this.onopen?.()
+          if (attempt === undefined || !source.endsWith('/preview')) return
+          this.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(attempt) }))
         })
       }
       close() {}
     } as unknown as typeof EventSource
-  })
+  }, state.attempt)
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url())
     const method = route.request().method()
@@ -138,8 +144,15 @@ export async function openHostedPage(page: Page, state: HostedState = {}, addres
       return route.fulfill(
         state.signedIn === false ? { status: 401 } : { json: { email: SAMPLE_EMAIL } },
       )
-    if (/^\/api\/cloud\/projects\/[^/]+\/files$/.test(url.pathname))
-      return route.fulfill(json(PROJECT_FILES))
+    const projectFile = /^\/api\/cloud\/projects\/[^/]+\/files\/?(.*)$/.exec(url.pathname)
+    if (projectFile !== null)
+      return route.fulfill(
+        json(
+          projectFile[1] === ''
+            ? PROJECT_FILES
+            : PROJECT_FILES.find((file) => file.id === projectFile[1]),
+        ),
+      )
     const handler = ROUTES[url.pathname]
     return route.fulfill(
       handler === undefined ? conversationAnswer(url, state) : handler(url, state, method),

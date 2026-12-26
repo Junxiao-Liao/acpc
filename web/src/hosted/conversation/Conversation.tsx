@@ -7,8 +7,7 @@ import { ConversationPanel } from '../../features/conversation/panel/Conversatio
 import type { Fact } from '../../features/conversation/panel/Facts'
 import { openReport } from '../../features/conversation/research/report/openReport'
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
-import type { Row } from '../../features/conversation/timeline/rows'
-import { nothingAsked } from '../../features/conversation/timeline/turnState'
+import { type ActiveTurn, nothingAsked } from '../../features/conversation/timeline/turnState'
 import { useStopTurn } from '../../features/conversation/useStopTurn'
 import { useReportedActivity } from '../../features/frame/useReportedActivity'
 import { Greeting } from '../../features/home/Greeting'
@@ -17,24 +16,15 @@ import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
 import { CloudModelMenu } from '../controls/CloudModelMenu'
 import { useChatTargets } from '../controls/useChatTargets'
-import type { Conversation as Selection } from '../types'
+import type { AttemptPreview, Conversation as Selection } from '../types'
 import { ConversationMenu, LeaveDialog } from './ConversationMenu'
 import { HostedFooter } from './HostedFooter'
 import { PreviewedReply } from './PreviewedReply'
 import { SessionControlMenus } from './SessionControlMenus'
 import { SessionPlace } from './SessionPlace'
 import { SwitchHarnessDialog } from './SwitchHarnessDialog'
+import { isRunning } from './state/stream/attemptPreview'
 import { type HostedConversation, useHostedConversationView } from './useHostedConversationView'
-
-const SETTLED_PREVIEWS = new Set(['idle', 'saved', 'failed', 'unknown'])
-
-const shownEnd = (time: number | null): string | undefined =>
-  time === null
-    ? undefined
-    : new Date(time).toLocaleTimeString(STRINGS.common.locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
 
 function conversationFacts(selection: Selection, { harness, model, givenName }: Agent): Fact[] {
   return [
@@ -50,49 +40,31 @@ const placeOf = (selection: Selection): ReactNode =>
     <SessionPlace selection={selection} folder={selection.cwd} />
   ) : undefined
 
-const lastAsked = (rows: readonly Row[]): string | undefined => {
-  const prompt = rows.findLast((row) => row.kind === 'prompt')
-  return prompt?.kind === 'prompt' ? prompt.text : undefined
+const runningReply = (attempt: AttemptPreview | null): ActiveTurn | null => {
+  const id = attempt?.turn_id ?? attempt?.request_id
+  return id && isRunning(attempt) ? { id, stopping: false } : null
 }
 
-function HeaderDetail({
-  selection,
-  starting,
-  expiresAt,
-}: {
-  selection: Selection
-  starting: boolean
-  expiresAt: number | null
-}) {
+function HeaderDetail({ selection, starting }: { selection: Selection; starting: boolean }) {
   if (selection.kind !== 'secret' || starting) return null
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
       <Icon icon={GhostIcon} />
-      <span className="max-md:hidden">
-        {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
-      </span>
-      <span className="md:hidden">
-        {STRINGS.chat.conversation.temporaryUntilShort(shownEnd(expiresAt))}
-      </span>
+      {STRINGS.chat.conversation.notSaved}
     </span>
   )
 }
 
-function StartGreeting({ temporary, expiresAt }: { temporary: boolean; expiresAt: number | null }) {
+function StartGreeting({ temporary }: { temporary: boolean }) {
   return temporary ? (
-    <Greeting
-      title={STRINGS.home.temporaryGreeting}
-      note={STRINGS.home.temporaryNote(shownEnd(expiresAt))}
-    />
+    <Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.chat.conversation.notSaved} />
   ) : (
     <Greeting title={STRINGS.home.greeting} />
   )
 }
 
-function isWorking({ view, interactive, turns }: HostedConversation) {
-  if (interactive) return turns.active !== null
-  return view.sending || (view.preview !== null && !SETTLED_PREVIEWS.has(view.preview.status))
-}
+const activeTurn = ({ view, interactive, turns }: HostedConversation): ActiveTurn | null =>
+  interactive ? turns.active : runningReply(view.preview)
 
 export default function Conversation({
   selection,
@@ -113,7 +85,9 @@ export default function Conversation({
   const { view, panel, turns } = hosted
   const [asking, setAsking] = useState<'leave' | 'switch' | null>(null)
   const [modelSignal, setModelSignal] = useState(0)
-  const working = isWorking(hosted)
+  const isCloud = selection.kind === 'cloud'
+  const active = activeTurn(hosted)
+  const working = active !== null || (isCloud && view.sending)
   useReportedActivity(selection.id, working)
   useEffect(() => {
     if (view.missing) onMissing(selection.id)
@@ -126,24 +100,19 @@ export default function Conversation({
     view.rows.length === 0 &&
     !view.canLoadOlder &&
     nothingAsked(turns)
-  const chatTargets = useChatTargets(
-    selection.kind === 'cloud' ? selection.id : undefined,
-    view.sending,
-  )
+  const chatTargets = useChatTargets(isCloud ? selection.id : undefined)
   const harness = hosted.slashState.harness ?? selection.harness ?? chatTargets.targets?.harness
-  const control =
-    selection.kind === 'cloud' ? (
-      <CloudModelMenu
-        chatTargets={chatTargets}
-        idle={!working}
-        openSignal={modelSignal}
-        onSwitch={view.switchCloudTarget}
-      />
-    ) : (
-      <SessionControlMenus hosted={hosted} offline={selection.offline === true} harness={harness} />
-    )
+  const control = isCloud ? (
+    <CloudModelMenu
+      chatTargets={chatTargets}
+      openSignal={modelSignal}
+      onSwitch={view.switchCloudTarget}
+    />
+  ) : (
+    <SessionControlMenus hosted={hosted} offline={selection.offline === true} harness={harness} />
+  )
 
-  const turn = useStopTurn(hosted.interactive ? turns.active : null, view.stopTurn)
+  const turn = useStopTurn(active, view.stopTurn)
   const context = useMemo(
     () => ({
       folder: selection.cwd,
@@ -152,16 +121,18 @@ export default function Conversation({
       openReport,
       turn,
       preview: panel.openArtifact,
-      sendAgain: view.closed
-        ? undefined
-        : (text: string, research?: ResearchRequest) => void view.send(text, research),
-      changeModel:
-        selection.kind === 'cloud'
-          ? () => setModelSignal((current) => current + 1)
-          : hosted.openModelControl,
+      sendAgain:
+        view.closed || (isCloud && working)
+          ? undefined
+          : (text: string, research?: ResearchRequest) => void view.send(text, research),
+      changeModel: isCloud
+        ? () => setModelSignal((current) => current + 1)
+        : hosted.openModelControl,
     }),
     [
-      selection,
+      selection.cwd,
+      isCloud,
+      working,
       panel.openWorker,
       panel.openResearch,
       panel.openArtifact,
@@ -176,9 +147,7 @@ export default function Conversation({
     <>
       <ConversationShell
         title={selection.title}
-        detail={
-          <HeaderDetail selection={selection} starting={starting} expiresAt={hosted.expiresAt} />
-        }
+        detail={<HeaderDetail selection={selection} starting={starting} />}
         place={placeOf(selection)}
         menu={
           <ConversationMenu
@@ -196,11 +165,7 @@ export default function Conversation({
             changes={hosted.changes}
           />
         }
-        intro={
-          starting ? (
-            <StartGreeting temporary={selection.kind === 'secret'} expiresAt={hosted.expiresAt} />
-          ) : undefined
-        }
+        intro={starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
         context={context}
         scroll={hosted.scroll}
         history={view}
@@ -233,7 +198,9 @@ export default function Conversation({
             onDecisionFocusConsumed={onDecisionFocusConsumed}
           />
         }
-        loading={!view.ready && view.rows.length === 0 && view.notice === null}
+        loading={
+          !view.ready && view.rows.length === 0 && view.notice === null && view.preview === null
+        }
         historyStart={
           view.earlierHistoryUnavailable
             ? STRINGS.chat.conversation.earlierHistoryUnavailable
@@ -241,13 +208,9 @@ export default function Conversation({
         }
         asking={hosted.approvals.length + hosted.forms.length > 0}
         rows={view.rows}
-        turns={selection.kind === 'cloud' ? undefined : turns}
+        turns={isCloud ? undefined : turns}
         workers={hosted.workers}
-        afterTranscript={
-          selection.kind === 'cloud' && (
-            <PreviewedReply preview={view.preview} asked={lastAsked(view.rows)} />
-          )
-        }
+        afterTranscript={isCloud && <PreviewedReply preview={view.preview} />}
       />
       {asking === 'switch' && (
         <SwitchHarnessDialog onSwitch={view.switchHarness} onClose={() => setAsking(null)} />

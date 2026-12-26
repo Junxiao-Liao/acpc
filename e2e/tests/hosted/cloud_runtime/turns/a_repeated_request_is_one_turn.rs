@@ -1,4 +1,4 @@
-use super::support::*;
+use super::super::support::*;
 
 async fn assert_both_previews_follow_attempt(
     host: &CloudHost,
@@ -33,7 +33,7 @@ async fn assert_both_previews_follow_attempt(
 }
 
 #[tokio::test]
-async fn cloud_keyed_attempt_preview_retry_and_conflict() -> anyhow::Result<()> {
+async fn a_repeated_request_is_one_turn() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }

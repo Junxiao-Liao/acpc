@@ -19,6 +19,7 @@ type ConversationAttachOptions = {
   applyBatch: (batch: SessionEvent[]) => 'applied' | 'stale' | 'gap'
   openStream: () => void
   openPreviewStream: () => void
+  eventsArrived: () => void
   publish: (urgent?: boolean) => void
   scheduleRetry: () => void
 }
@@ -86,7 +87,7 @@ function handleFailure(error: unknown, options: ConversationAttachOptions) {
 }
 
 export function createConversationAttach(options: ConversationAttachOptions): () => Promise<void> {
-  const { alive, state, catchingUp, publish, openStream, openPreviewStream } = options
+  const { alive, state, catchingUp, eventsArrived, publish } = options
   return async () => {
     catchingUp.current = true
     try {
@@ -98,11 +99,12 @@ export function createConversationAttach(options: ConversationAttachOptions): ()
       catchingUp.current = false
     }
     if (!alive() || state.closedRef.current) return
+    eventsArrived()
     publish(true)
     state.readyRef.current = true
     state.setReady(true)
     hideReconnecting(state.setNotice)
-    openStream()
-    openPreviewStream()
+    options.openStream()
+    options.openPreviewStream()
   }
 }

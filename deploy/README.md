@@ -42,7 +42,7 @@ ACPC_SIGNING_KEY=<64 lowercase hex digits>
 ACPC_RESEND_API_KEY=<resend api key>
 ```
 
-In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
+In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. People stay signed in when the server restarts; taking an address off the allowlist ends its sign-ins with the next start, and a new signing key ends all of them. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
 ### Tunnel route
 
@@ -60,7 +60,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 ### Caveats
 
 - No agent sandbox is present in the host container: there is no runtime socket, so `--secret-chat-runtime` must not be configured here.
-- Forwarded client IPs are intentionally ignored by the host today. OTP per-IP rate-limit buckets are therefore shared across the tunnel; do not disable the built-in OTP limits.
+- The host counts sign-in requests per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
 - There is no live public reference deployment.
 
 ## Zero-domain Cloudflare Pages ingress
@@ -106,7 +106,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Zero-domain caveats
 
-- The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
+- The middleware strips client-supplied forwarding headers, hands the visitor's address to the host as `X-Acpc-Visitor-Address` so that sign-in limits count per visitor, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
 - The pages follow a conversation as server-sent events. A computer that shares a session keeps one WebSocket open, at `/api/remote-works/connect` or `/ws`. Both pass through without buffering.
 - The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
@@ -122,7 +122,7 @@ Copy `runtime.example.json` privately, replace the image digest, command, model 
 acpc-host --check-hosted-runtime /path/to/runtime.json
 ```
 
-The top-level `image`, `command`, and `args` remain required compatibility launch fields and must use the same digest-pinned image and absolute in-container entrypoint shape even when all durable turns use named targets. Each target declares its exact digest-pinned image, entrypoint, default model, and per-model `tokenizer`, `context_tokens`, and `reserve_tokens`. Supported tokenizers are `cl100k_base` and `o200k_base`; `reserve_tokens` must leave room for the response. `default_target` must name a configured target. `workspace_root` is optional, but when present hosted durable turns mount one per-chat workspace. Runtime containers are launched with no network, a read-only root, all capabilities dropped, a 64 MiB tmpfs workspace unless a lease is mounted, one CPU, 512 MiB memory, and a 64-process limit.
+The top-level `image`, `command`, and `args` remain required compatibility launch fields and must use the same digest-pinned image and absolute in-container entrypoint shape even when all durable turns use named targets. Each target declares its exact digest-pinned image, entrypoint, default model, and per-model `tokenizer`, `context_tokens`, and `reserve_tokens`. Supported tokenizers are `cl100k_base` and `o200k_base`; `reserve_tokens` must leave room for the response. `default_target` must name a configured target. `workspace_root` is optional, but when present hosted durable turns mount one per-chat workspace. Runtime containers are launched with no network, a read-only root, all capabilities dropped, a 1 GB tmpfs workspace unless a lease is mounted, 1 GB of temporary files, two CPUs, 2 GB memory (the temporary files count toward it), and a 1024-process limit; plan 2 GB for every chat that answers at the same time. A container runs until its answer is ready, its chat is closed or the host ends; the host removes what an earlier host left behind when it starts and every ten minutes.
 
 Rootless Podman must be available to the host-server process as the same user that runs it. The provided read-only Compose image does not bundle or mount a working rootless Podman environment; run the host binary natively for hosted turns or deliberately extend the deployment image and user namespace setup. Do not expose a rootful Docker or Podman socket as a substitute.
 

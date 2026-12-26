@@ -54,7 +54,7 @@ export function RemoteSignInForm({
       () => api?.sendRemoteCode(address, email),
       () => {
         setWay('code')
-        startWait()
+        startWait(60)
         return null
       },
     )

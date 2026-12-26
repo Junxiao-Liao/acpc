@@ -192,3 +192,16 @@ export const quoteOfAnswer: Prepare = async (page) => {
   await selectText(answer, 'A renamed station is written as a change of its row')
   await page.getByRole('button', { name: 'Reply', exact: true }).waitFor()
 }
+
+export const chooseLargeFile: Prepare = async (page) => {
+  await page.getByRole('button', { name: 'Add file' }).click()
+  await page
+    .getByRole('dialog')
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'all-stops.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('x'.repeat(3.4 * 1024 * 1024)),
+    })
+  await page.getByText(/^Larger than/).waitFor()
+}

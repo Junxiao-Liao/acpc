@@ -17,8 +17,9 @@ struct CollectedMessage {
     text: String,
 }
 
-#[derive(Default)]
 pub struct AnswerCollector {
+    longest_answer: usize,
+    most_messages: usize,
     messages: VecDeque<CollectedMessage>,
     omitted: bool,
     message_without_id_ended: bool,
@@ -39,7 +40,24 @@ fn replace_text(target: &mut String, text: &str) {
     target.push_str(text);
 }
 
+impl Default for AnswerCollector {
+    fn default() -> Self {
+        Self::with_room_for(ANSWER_LIMIT_BYTES, MAX_COLLECTED_MESSAGES)
+    }
+}
+
 impl AnswerCollector {
+    pub fn with_room_for(longest_answer: usize, most_messages: usize) -> Self {
+        Self {
+            longest_answer,
+            most_messages,
+            messages: VecDeque::new(),
+            omitted: false,
+            message_without_id_ended: false,
+            notices: Vec::new(),
+        }
+    }
+
     pub fn into_text(self) -> String {
         self.with_text(str::to_owned)
     }
@@ -56,7 +74,7 @@ impl AnswerCollector {
             [only] => Cow::Borrowed(*only),
             _ => Cow::Owned(texts.join("\n")),
         };
-        read(&end_of_text(&text, ANSWER_LIMIT_BYTES))
+        read(&end_of_text(&text, self.longest_answer))
     }
 
     pub fn push(&mut self, update: &Value) -> anyhow::Result<()> {
@@ -135,21 +153,22 @@ impl AnswerCollector {
     }
 
     fn omit_oldest_text(&mut self) {
+        let (longest_answer, most_messages) = (self.longest_answer, self.most_messages);
         let mut count = self.messages.len();
         let mut bytes: usize = self.messages.iter().map(|message| message.text.len()).sum();
         while let Some(oldest) = self.messages.pop_front_if(|oldest| {
-            count > MAX_COLLECTED_MESSAGES || bytes - oldest.text.len() >= ANSWER_LIMIT_BYTES
+            count > most_messages || bytes - oldest.text.len() >= longest_answer
         }) {
             count -= 1;
             bytes -= oldest.text.len();
             self.omitted |= !oldest.text.is_empty();
         }
         if let Some(oldest) = self.messages.front_mut()
-            && oldest.text.len() > 2 * ANSWER_LIMIT_BYTES
+            && oldest.text.len() > 2 * longest_answer
         {
             let start = oldest
                 .text
-                .ceil_char_boundary(oldest.text.len() - ANSWER_LIMIT_BYTES);
+                .ceil_char_boundary(oldest.text.len() - longest_answer);
             oldest.text.drain(..start);
             self.omitted = true;
         }

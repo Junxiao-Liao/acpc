@@ -44,10 +44,6 @@ export const HOME_STRINGS = {
   greeting: 'What should we work on?',
   greetingInFolder: (folder: string) => `What should we do in ${folder}?`,
   temporaryGreeting: 'Temporary chat',
-  temporaryNote: (end: string | undefined) =>
-    end === undefined
-      ? 'Not saved. It ends after a while or when you close it.'
-      : `Not saved. It ends at ${end} or when you close it.`,
   placeholder: 'Ask anything',
   project: 'Project',
   noProject: 'No project',
@@ -91,6 +87,7 @@ export const PROJECT_STRINGS = {
   chooseFile: 'Choose a file',
   fileNamePlaceholder: 'architecture.md',
   fileText: 'Text',
+  fileTooLarge: (megabytes: string) => `Larger than 1 MB: ${megabytes} MB`,
   removeFile: (name: string) => `Delete ${name}`,
   removeFileButton: 'Delete file',
   missing: 'This project does not exist any more',
