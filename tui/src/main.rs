@@ -249,9 +249,7 @@ async fn parse_resume_arg(
     match resume {
         None => Ok((None, false)),
         Some("pick") => Ok((None, true)),
-        Some(value) => Uuid::parse_str(value)
-            .map(|id| (Some(id), false))
-            .map_err(|_| anyhow!(t!(cli_strings::UNKNOWN_LOGICAL_SESSION, id = value).to_string())),
+        Some(value) => Ok((Some(arguments::parse_session_id(value)?), false)),
     }
 }
 

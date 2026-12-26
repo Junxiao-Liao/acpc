@@ -62,6 +62,13 @@ async fn an_unknown_session_is_named_in_the_error() {
 
     assert!(!refused.success());
     assert_eq!(refused.stderr, "Error: there is no session last-week\n");
+
+    for id in ["last-week", "11111111-2222-4333-8444-555555555555"] {
+        let refused = world.run(&["--replay", id], 15).await;
+        assert!(!refused.success());
+        let reason = format!("there is no session {id}\n");
+        assert!(refused.stderr.contains(&reason), "{}", refused.stderr);
+    }
 }
 
 #[tokio::test]
