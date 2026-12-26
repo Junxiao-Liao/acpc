@@ -11,6 +11,9 @@ export class HostedError extends Error {
   }
 }
 
+export const failureStatus = (error: unknown): number | null =>
+  error instanceof HostedError ? error.status : null
+
 function secondsUntilRetry(response: Response): number | null {
   const seconds = Number(response.headers.get('Retry-After'))
   return seconds > 0 ? seconds : null

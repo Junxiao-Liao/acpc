@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use tokio::time::{Instant, timeout};
 use uuid::Uuid;
 
-pub use super::turns::{TurnRequest, post_turn, spawn_post_turn};
+pub use super::turns::{TurnRequest, is_attempt_finished, post_turn, spawn_post_turn};
 
 use crate::hosted_support::{
     CAPPED_EMAIL, HOSTNAME, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_PASSWORD, SMTP_USER, SmtpServer,
@@ -67,7 +67,10 @@ impl CloudFixture {
             .env("ACPC_E2E_SMTP_USER", SMTP_USER)
             .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
         let process = CliSession::spawn_command(command)?;
-        process.wait_stdout("\n", 1, 10).await?;
+        process
+            .wait_stdout("\n", 1, 10)
+            .await
+            .with_context(|| format!("stderr: {}", process.stderr_so_far()))?;
         let stdout = process.stdout_so_far();
         let address: SocketAddr = stdout
             .lines()
@@ -163,6 +166,14 @@ impl CloudHost {
             response,
             buffer: Vec::new(),
         })
+    }
+
+    pub async fn interrupt(mut self) -> anyhow::Result<()> {
+        let process = self.process.take().context("host already stopped")?;
+        process.interrupt();
+        let outcome = process.wait_exit(30).await?;
+        ensure!(outcome.success(), "host stop: {}", outcome.stderr);
+        Ok(())
     }
 
     pub async fn stop(mut self) -> anyhow::Result<()> {
@@ -470,10 +481,7 @@ pub async fn wait_attempt_finished(
             status == StatusCode::OK,
             "attempt rejected: {status} {body}"
         );
-        if matches!(
-            body.get("status").and_then(Value::as_str),
-            Some("saved" | "failed")
-        ) {
+        if is_attempt_finished(&body) {
             return Ok(body);
         }
         ensure!(Instant::now() < deadline, "attempt did not finish");

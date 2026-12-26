@@ -31,6 +31,7 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
     event(2, answer('A note from yesterday.')),
     event(3, { kind: 'prompt_finished' }),
   ]
+  let attempt = {}
   let requested = false
   const requests: string[] = []
   const errors: string[] = []
@@ -80,13 +81,16 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
       expect(body).toMatchObject({ text: 'Add the next note.', after_seq: 3 })
       expect(body.request_id).toMatch(/^[0-9a-f-]{36}$/)
       const batch = [
-        event(4, { kind: 'prompt_submitted', text: 'Add the next note.' }),
-        event(5, answer('<b>Saved as text.</b>')),
-        event(6, { kind: 'prompt_finished' }),
+        event(4, { kind: 'prompt_submitted', text: 'Add the next note.', turn_id: 'turn-2' }),
+        event(5, { ...answer('<b>Saved as text.</b>'), turn_id: 'turn-2' }),
+        event(6, { kind: 'prompt_finished', turn_id: 'turn-2' }),
       ]
       events = [...events, ...batch]
-      return route.fulfill({ json: batch })
+      attempt = { request_id: body.request_id, turn_id: 'turn-2' }
+      return route.fulfill({ status: 202, json: { ...attempt, status: 'starting', head: 3 } })
     }
+    if (url.pathname === `${selected}/attempt`)
+      return route.fulfill({ json: { ...attempt, status: 'saved', head: 6 } })
     return route.fulfill({ status: 404, body: 'not found' })
   }
   const handleAuthorizedRoute = (

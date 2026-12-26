@@ -20,7 +20,7 @@ async fn post_turns_until_capacity(
             },
         )
         .await?;
-        if status == StatusCode::PAYLOAD_TOO_LARGE {
+        if turn["head"] == head {
             break;
         }
         ensure!(status == StatusCode::OK, "{status} {turn}");
@@ -165,7 +165,9 @@ async fn assert_oversized_rejected(
     )
     .await?;
     ensure!(
-        status == StatusCode::PAYLOAD_TOO_LARGE,
+        status == StatusCode::BAD_GATEWAY
+            && oversized["error"] == "this message is too long for the model"
+            && oversized["prompt"] == oversized_text,
         "{status} {oversized}"
     );
     ensure!(
@@ -224,7 +226,7 @@ async fn assert_failed_compaction_atomic(host: &CloudHost, token: &str) -> anyho
     )
     .await?;
     ensure!(
-        status == StatusCode::PAYLOAD_TOO_LARGE,
+        status == StatusCode::BAD_GATEWAY && compact_failure["head"] == large_head,
         "{status} {compact_failure}"
     );
     ensure!(

@@ -12,7 +12,6 @@ export const ERROR_STRINGS = {
     hostedTargetsLoadFailed: 'Could not load the models.',
     targetCatalogUnavailable: 'Could not load the models.',
     runtimeUnavailable: 'The server has no model set up for chats.',
-    createOrSendSavedChat: 'Could not send. Your message is still here; sending again is safe.',
     signOut: 'Could not sign out. Try again.',
     createProject: 'Could not create the project.',
     createSecretChat: 'Could not start a temporary chat.',
@@ -39,15 +38,10 @@ export const ERROR_STRINGS = {
     changeExecutionModeNow: 'Could not change the approval mode right now.',
     modeOnlyForSession:
       'The approval mode is changed for this session only. It could not be saved.',
-    verifySavedReply: 'The reply is saved but could not be loaded. Reload before you send again.',
-    turnFailedBeforeSaved: 'The reply failed. Your message is still here.',
-    sendOutcomeUnknown:
-      'It is not known whether your message arrived. Reload and look before you send it again.',
-    sendOutcomeUncertain:
-      'It is not certain that your message arrived. Reload and look before you send it again.',
     turnRunningOrChanged: 'A reply is still running. Send again when it is done.',
     messageExceedsCapacity: 'This conversation is too long for the model. Shorten the message.',
     sendFailedDraftPreserved: 'Could not send. Your message is still here.',
+    messageNotSent: 'Could not send',
     closeFailed: 'Could not close it. Try again.',
     cloudHarnessSwitchingUnavailable: 'This server cannot change the model.',
   },

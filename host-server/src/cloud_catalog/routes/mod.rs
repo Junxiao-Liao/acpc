@@ -83,9 +83,10 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
             "/api/cloud/chats/{id}/prompts",
             routing::post(crate::cloud_catalog::turn::submit),
         )
-        .layer(Extension(
-            crate::cloud_catalog::turn_admission::TurnAdmission::default(),
-        ))
+        .route(
+            "/api/cloud/chats/{id}/attempts/{attempt}/cancel",
+            routing::post(crate::cloud_catalog::turn::cancel),
+        )
 }
 
 #[cfg(not(target_os = "linux"))]

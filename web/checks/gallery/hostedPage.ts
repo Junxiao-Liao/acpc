@@ -31,6 +31,7 @@ export type HostedState = {
   empty?: boolean
   catalogFails?: boolean
   secret?: SampleEvent[]
+  attempt?: Record<string, unknown>
 }
 
 const CONVERSATIONS: Record<string, SampleEvent[]> = {
@@ -76,6 +77,7 @@ function conversationAnswer(url: URL, state: HostedState): Answer {
     }),
     stream: QUIET_STREAM,
     preview: QUIET_STREAM,
+    attempt: json(state.attempt),
     targets: json(TARGETS),
     controls: json(controls),
     models: json({ matches: controls.models, total_available: controls.models.length }),
@@ -120,19 +122,21 @@ const ROUTES: Record<string, Handler> = {
 
 export async function openHostedPage(page: Page, state: HostedState = {}, address = '/') {
   await page.clock.setFixedTime(SAMPLE_NOW)
-  await page.addInitScript(() => {
+  await page.addInitScript((attempt) => {
     window.EventSource = class extends EventTarget {
       onopen: (() => void) | null = null
-      constructor() {
+      constructor(source: string) {
         super()
         setTimeout(() => {
           this.dispatchEvent(new Event('open'))
           this.onopen?.()
+          if (attempt === undefined || !source.endsWith('/preview')) return
+          this.dispatchEvent(new MessageEvent('preview', { data: JSON.stringify(attempt) }))
         })
       }
       close() {}
     } as unknown as typeof EventSource
-  })
+  }, state.attempt)
   await page.route('**/api/**', (route) => {
     const url = new URL(route.request().url())
     const method = route.request().method()

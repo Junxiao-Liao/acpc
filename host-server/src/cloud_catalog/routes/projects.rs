@@ -109,7 +109,7 @@ pub(super) async fn delete_project(
     let id = path_value(id)?;
     commit(async move {
         let chats = catalog.project_chat_ids(&owner, id).await?;
-        let removal = prepare_workspace_removal(&auth, &owner, &chats).await?;
+        let removal = prepare_workspace_removal(&auth, &catalog, &owner, &chats).await?;
         let deleted = catalog.delete_project(owner, id).await;
         let cleanup = finish_workspace_removal(removal).await;
         deleted?;

@@ -91,9 +91,12 @@ export type AttemptPreview = {
     | 'saving'
     | 'saved'
     | 'failed'
+    | 'cancelled'
     | 'unknown'
   request_id?: string | null
   turn_id?: string | null
+  prompt?: string | null
+  start?: number
   text?: string | null
   head?: number | null
   error?: string | null

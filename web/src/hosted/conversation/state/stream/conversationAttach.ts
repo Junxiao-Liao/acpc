@@ -28,6 +28,7 @@ type ConversationAttachOptions = {
   applyBatch: (batch: SessionEvent[]) => 'applied' | 'stale' | 'gap'
   openStream: () => void
   openPreviewStream: () => void
+  eventsArrived: () => void
   publish: (urgent?: boolean) => void
   scheduleRetry: () => void
 }
@@ -129,6 +130,7 @@ async function catchUpEvents(options: ConversationAttachOptions): Promise<boolea
 export function createConversationAttach(options: ConversationAttachOptions): () => Promise<void> {
   const finish = () => {
     options.catchingUp.current = false
+    options.eventsArrived()
     options.publish(true)
     options.readyRef.current = true
     options.setReady(true)

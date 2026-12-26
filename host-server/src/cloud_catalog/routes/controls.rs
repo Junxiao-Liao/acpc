@@ -98,7 +98,6 @@ pub(super) async fn chat_targets() -> Result<Json<serde_json::Value>, ApiError> 
 pub(super) async fn switch_chat(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
-    Extension(admission): Extension<crate::cloud_catalog::turn_admission::TurnAdmission>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
@@ -130,7 +129,7 @@ pub(super) async fn switch_chat(
     catalog.chat_exists(&owner, id).await?;
     let target = target.clone();
     commit(async move {
-        let _permit = admission.try_acquire(&owner, id)?;
+        let _slot = catalog.turn_admission.slot(&owner).await;
         let probe = runtime
             .start_target(&target, &model, None, false)
             .await
@@ -140,11 +139,7 @@ pub(super) async fn switch_chat(
                     HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED,
                 )
             })?;
-        crate::cloud_catalog::turn::capture_effort_options(
-            &probe,
-            Some((&catalog, harness.as_str())),
-        )
-        .await;
+        crate::cloud_catalog::turn::capture_effort_options(&probe, &catalog, &harness).await;
         let native_id = probe.native_id.clone();
         probe.shutdown().await;
         crate::cloud_catalog::chat_turns::routing::commit_switch(

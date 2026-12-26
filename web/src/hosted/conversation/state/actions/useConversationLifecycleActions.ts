@@ -1,8 +1,15 @@
 import { useCallback } from 'react'
 import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
-import { cancelSecretTurn, cancelWorkTurn, HostedError } from '../../../catalog/api'
+import {
+  cancelCloudAttempt,
+  cancelSecretTurn,
+  cancelWorkTurn,
+  HostedError,
+} from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
+
+const CANCEL = { cloud: cancelCloudAttempt, secret: cancelSecretTurn, work: cancelWorkTurn }
 
 function notifyClosedIfActive(id: string, onClosed: (id: string) => void) {
   if (useHosted.getState().active?.id === id) onClosed(id)
@@ -33,16 +40,9 @@ export function useConversationLifecycleActions(context: ConversationActionConte
   const stopTurn = useCallback(
     async (turnId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
-      if (
-        signal === undefined ||
-        signal.aborted ||
-        closed ||
-        (kind !== 'secret' && kind !== 'work')
-      )
-        return false
+      if (signal === undefined || signal.aborted || closed) return false
       try {
-        const cancel = kind === 'work' ? cancelWorkTurn : cancelSecretTurn
-        const { requested } = await cancel(id, turnId, signal)
+        const { requested } = await CANCEL[kind](id, turnId, signal)
         if (signal.aborted) return false
         if (requested === true) return true
         setNotice(STRINGS.errors.hosted.noStopRecorded)
@@ -66,8 +66,7 @@ export function useConversationLifecycleActions(context: ConversationActionConte
     async (turnId: string): Promise<boolean> => {
       const signal = lifetimeRef.current?.signal
       if (signal === undefined || kind === 'cloud') return false
-      const cancel = kind === 'work' ? cancelWorkTurn : cancelSecretTurn
-      return await cancel(id, turnId, signal).then(
+      return await CANCEL[kind](id, turnId, signal).then(
         ({ requested }) => requested === true,
         () => false,
       )

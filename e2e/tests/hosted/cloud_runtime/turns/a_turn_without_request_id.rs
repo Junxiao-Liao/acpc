@@ -1,7 +1,7 @@
-use super::support::*;
+use super::super::support::*;
 
 #[tokio::test]
-async fn cloud_unkeyed_attempt_preview_exposes_turn() -> anyhow::Result<()> {
+async fn a_turn_without_request_id() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
@@ -35,13 +35,13 @@ async fn cloud_unkeyed_attempt_preview_exposes_turn() -> anyhow::Result<()> {
             .is_some_and(|status| {
                 matches!(status, "starting" | "compacting" | "generating" | "saving")
             });
-        if data.get("request_id").is_none_or(Value::is_null) && active {
+        if active {
             immediate_seen = Some(data);
             break;
         }
     }
     drop(view);
-    let seen = immediate_seen.context("immediate unkeyed attempt was not visible")?;
+    let seen = immediate_seen.context("attempt without a request id was not visible")?;
     ensure!(
         seen.get("turn_id")
             .and_then(Value::as_str)

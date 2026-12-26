@@ -1,23 +1,11 @@
+import { draftKey, getDraft, moveDraft } from '../../features/conversation/useDraft'
 import { STRINGS } from '../../strings'
-import { createChat, HostedError } from '../catalog/api'
-import { finishNewChatCreation, reconcileNewChatFirstSend } from './newChatFirstSend'
+import { createChat } from '../catalog/api'
 
 export type CreatedChat = { id: string; requestId: string; text: string; title: string }
 
 function suggestedChatTitle(text: string): string {
   return text.split(/\s+/).filter(Boolean).slice(0, 7).join(' ').slice(0, 80)
-}
-
-function createErrorNotice(error: unknown, setIdentity: (identity: null) => void): string | null {
-  if (!(error instanceof HostedError)) return STRINGS.works.newChat.creationOutcomeUncertain
-  if (error.status === 401) {
-    setIdentity(null)
-    return null
-  }
-  if (error.status === 413) return STRINGS.works.newChat.firstMessageTooLarge
-  if (error.status === 503) return STRINGS.errors.hosted.runtimeUnavailable
-  if (error.status === 409) return STRINGS.works.newChat.firstReplySaving
-  return STRINGS.errors.hosted.createOrSendSavedChat
 }
 
 export async function ensureCreatedChat(params: {
@@ -60,47 +48,14 @@ export async function ensureCreatedChat(params: {
   }
 }
 
-export async function handleNewChatSendError(params: {
-  error: unknown
-  createdRef: { current: CreatedChat | null }
-  identity: string
-  draftId: string
-  original: string
-  signal: AbortSignal
-  setDraft: (value: string) => void
-  onCreated: (chat: { kind: 'cloud'; id: string; title: string }) => void
-  setNotice: (message: string) => void
-  setIdentity: (identity: null) => void
-}): Promise<boolean> {
-  const created = params.createdRef.current
-  const uncertain =
-    created !== null &&
-    (!(params.error instanceof HostedError) ||
-      params.error.status >= 500 ||
-      params.error.status === 409)
-  if (uncertain) {
-    const outcome = await reconcileNewChatFirstSend(created.id, created.requestId, params.signal)
-    if (params.signal.aborted) return false
-    if (outcome === 'saved') {
-      finishNewChatCreation(
-        params.identity,
-        params.draftId,
-        created.id,
-        params.original,
-        created.title,
-        params.setDraft,
-        params.onCreated,
-      )
-      return true
-    }
-    if (outcome === 'failed') {
-      params.createdRef.current = { ...created, requestId: crypto.randomUUID() }
-      params.setNotice(STRINGS.works.newChat.firstTurnFailed)
-    } else if (outcome === 'unknown') params.setNotice(STRINGS.works.newChat.firstSendUnknown)
-    else params.setNotice(STRINGS.works.newChat.firstSendUncertain)
-    return false
-  }
-  const notice = createErrorNotice(params.error, params.setIdentity)
-  if (notice !== null) params.setNotice(notice)
-  return false
+export function moveLaterDraft(
+  identity: string,
+  draftId: string,
+  chatId: string,
+  sent: string,
+): void {
+  const targetKey = draftKey(identity, 'cloud', chatId)
+  const current = getDraft(draftId)
+  if (current !== sent && current.trim() !== '' && getDraft(targetKey) === '')
+    moveDraft(draftId, targetKey)
 }

@@ -1,10 +1,14 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::pty::PtySession;
 use acpc_e2e::resolve_acpc_bin;
 use acpc_e2e::tui_support::ENTER;
 use anyhow::Context;
-use axum::extract::Path;
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -14,26 +18,46 @@ use tokio::net::TcpListener;
 const CHAT: &str = "3f1f0f55-1d0c-4d0e-9d7e-5b8a7b1f0a01";
 const CTRL_D: &[u8] = b"\x04";
 
-async fn prompt(Path(chat): Path<String>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+async fn prompt(
+    Path(chat): Path<String>,
+    State(is_asked): State<Arc<AtomicBool>>,
+    Json(body): Json<Value>,
+) -> (StatusCode, Json<Value>) {
     if body["text"] == "too much" {
         return (StatusCode::TOO_MANY_REQUESTS, Json(json!({})));
     }
+    is_asked.store(true, Ordering::Relaxed);
+    let accepted = json!({"request_id":chat,"status":"starting","head":0});
+    (StatusCode::ACCEPTED, Json(accepted))
+}
+
+async fn attempt(Path(chat): Path<String>) -> Json<Value> {
+    Json(json!({"request_id":chat,"status":"failed","head":3,"error":"cut off"}))
+}
+
+async fn events(
+    Path(chat): Path<String>,
+    Query(query): Query<HashMap<String, i64>>,
+    State(is_asked): State<Arc<AtomicBool>>,
+) -> Json<Value> {
+    if !is_asked.load(Ordering::Relaxed) || query["after_seq"] == 3 {
+        return Json(json!([]));
+    }
     let answer = format!("answer for {chat}");
-    (
-        StatusCode::OK,
-        Json(json!([{"kind":"agent_update","seq":2,"update":{"content":{"text":answer}}}])),
-    )
+    Json(json!([
+        {"kind":"agent_update","seq":2,"update":{"content":{"text":answer}}},
+        {"kind":"prompt_failed","seq":3,"reason":"cut off"},
+    ]))
 }
 
 async fn start_cloud_host() -> anyhow::Result<String> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let origin = format!("http://{}", listener.local_addr()?);
     let routes = Router::new()
-        .route(
-            "/api/cloud/chats/{id}/events",
-            get(|| async { Json(json!([])) }),
-        )
-        .route("/api/cloud/chats/{id}/prompts", post(prompt));
+        .route("/api/cloud/chats/{id}/events", get(events))
+        .route("/api/cloud/chats/{id}/attempt", get(attempt))
+        .route("/api/cloud/chats/{id}/prompts", post(prompt))
+        .with_state(Arc::default());
     tokio::spawn(async move { axum::serve(listener, routes).await });
     Ok(origin)
 }
@@ -66,6 +90,7 @@ async fn a_failed_command_keeps_the_open_chat() -> anyhow::Result<()> {
             "Error: remote request failed (429".to_owned(),
         ),
         ("hello".to_owned(), format!("answer for {CHAT}")),
+        ("too much".to_owned(), "Error: cut off".to_owned()),
     ] {
         pty.write_str(&line)?;
         pty.write(ENTER)?;

@@ -1,7 +1,7 @@
-use super::support::*;
+use super::super::support::*;
 
 #[tokio::test]
-async fn cloud_disconnected_keyed_attempt_commits_atomically() -> anyhow::Result<()> {
+async fn a_lost_connection_does_not_end_a_turn() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }

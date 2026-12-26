@@ -118,15 +118,17 @@ pub(crate) async fn load_indexed_exchanges(
         let Event::PromptSubmitted { text: user, .. } = start else {
             return Err(unavailable());
         };
-        if !matches!(end, Event::PromptFinished { .. }) {
+        if !is_end_of_turn(&end) {
             return Err(unavailable());
         }
+        let is_complete = matches!(end, Event::PromptFinished { .. });
         let answer = match answer {
             Event::AgentUpdate { update } if is_agent_message(&update) => update
                 .pointer("/content/text")
                 .and_then(Value::as_str)
                 .ok_or_else(unavailable)?
                 .to_owned(),
+            _ if !is_complete => String::new(),
             _ => return Err(unavailable()),
         };
         exchanges.push(Exchange {
@@ -134,6 +136,7 @@ pub(crate) async fn load_indexed_exchanges(
             end_seq: row.end_seq,
             user,
             answer,
+            is_complete,
         });
     }
     Ok(exchanges)
@@ -158,6 +161,13 @@ async fn indexed_event(
     .map_err(|_| unavailable())?
     .ok_or_else(unavailable)?;
     serde_json::from_str(&row.payload).map_err(|_| unavailable())
+}
+
+fn is_end_of_turn(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::PromptFinished { .. } | Event::PromptFailed { .. } | Event::PromptCancelled { .. }
+    )
 }
 
 pub(crate) fn is_agent_message(update: &Value) -> bool {
@@ -275,7 +285,7 @@ async fn repair_index(
             Some(next) => next - 1,
             None => head,
         };
-        if !matches!(events.get(&end), Some(Event::PromptFinished { .. })) {
+        if !events.get(&end).is_some_and(is_end_of_turn) {
             return Err(unavailable());
         }
         let (turn_id, answer_seq) = repair_turn_identity(&events, start, end)?;
@@ -383,9 +393,12 @@ fn repair_turn_identity(
                 .rev()
                 .find(|seq| {
                     matches!(events.get(seq), Some(Event::AgentUpdate { update }) if is_agent_message(update))
-                })
-                .ok_or_else(unavailable)?;
-            Ok((turn_id, answer))
+                });
+            match (answer, events.get(&end)) {
+                (Some(answer), _) => Ok((turn_id, answer)),
+                (None, Some(Event::PromptFinished { .. })) => Err(unavailable()),
+                (None, _) => Ok((turn_id, end)),
+            }
         }
         _ => Err(unavailable()),
     }

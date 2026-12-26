@@ -128,7 +128,7 @@ impl CatalogRoutes {
     #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
     pub(crate) async fn shutdown(&self) {
         if let Some(catalog) = self.catalog.as_ref() {
-            chat_turns::attempt_state::shutdown_active_attempts().await;
+            catalog.live_turns.end_all().await;
             let _ = chat_turns::attempt_store::fail_starting_attempts(
                 catalog,
                 strings::HOSTED_CHAT_ATTEMPT_SERVER_SHUTDOWN,

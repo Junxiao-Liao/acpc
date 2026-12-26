@@ -1,0 +1,9 @@
+mod a_crash_gives_the_message_back;
+mod a_failed_turn_is_kept;
+mod a_lost_connection_does_not_end_a_turn;
+mod a_repeated_request_is_one_turn;
+mod a_stopped_turn_is_kept;
+mod a_turn_without_request_id;
+mod all_tool_calls_are_kept;
+mod previews_send_only_new_text;
+mod turns_wait_for_a_slot;

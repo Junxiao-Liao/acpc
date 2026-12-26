@@ -246,7 +246,7 @@ export const CHAT_STRINGS = {
             : status === 'failed'
               ? 'This reply failed'
               : status === 'unknown'
-                ? 'It is not known whether this reply was saved'
+                ? 'This reply may not be saved'
                 : 'Writing',
     switchedHarness: (harness: string) => `Now with ${harness}`,
     secretChatClosed: 'This temporary chat has ended.',

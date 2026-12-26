@@ -1,6 +1,8 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
+#[cfg(target_os = "linux")]
+use futures_util::future::join_all;
 use uuid::Uuid;
 
 use crate::ApiError;
@@ -13,7 +15,10 @@ use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 
 #[cfg(target_os = "linux")]
-type WorkspaceRemoval = Vec<crate::hosted_runtime::WorkspaceLease>;
+pub(super) struct WorkspaceRemoval {
+    leases: Vec<crate::hosted_runtime::WorkspaceLease>,
+    _closed: Vec<crate::cloud_catalog::chat_turns::live_turns::ClosedChat>,
+}
 #[cfg(not(target_os = "linux"))]
 type WorkspaceRemoval = ();
 
@@ -58,7 +63,7 @@ pub(super) async fn delete_chat(
     let id = path_value(id)?;
     commit(async move {
         catalog.chat_exists(&owner, id).await?;
-        let removal = prepare_workspace_removal(&auth, &owner, &[id]).await?;
+        let removal = prepare_workspace_removal(&auth, &catalog, &owner, &[id]).await?;
         let deleted = catalog.delete_chat(owner, id).await;
         let cleanup = finish_workspace_removal(removal).await;
         deleted?;
@@ -71,28 +76,33 @@ pub(super) async fn delete_chat(
 #[cfg(target_os = "linux")]
 pub(super) async fn prepare_workspace_removal(
     auth: &HostedAuth,
+    catalog: &CloudCatalog,
     owner: &str,
     chats: &[Uuid],
 ) -> Result<WorkspaceRemoval, ApiError> {
-    for chat in chats {
-        crate::cloud_catalog::chat_turns::attempt_state::cancel_active_chat_attempts(owner, *chat)
-            .await?;
-    }
-    let mut leases = Vec::new();
+    let closed = join_all(
+        chats
+            .iter()
+            .map(|chat| catalog.live_turns.close(owner, *chat)),
+    )
+    .await;
+    let mut removal = WorkspaceRemoval {
+        leases: Vec::new(),
+        _closed: closed,
+    };
     if let Some(runtime) = auth.runtime.as_ref() {
         for chat in chats {
             match runtime.acquire_workspace(*chat).await {
-                Ok(Some(lease)) => leases.push(lease),
-                Ok(None) => {}
+                Ok(lease) => removal.leases.extend(lease),
                 Err(error) => {
-                    let _ = finish_workspace_removal(leases).await;
+                    let _ = finish_workspace_removal(removal).await;
                     return Err(error);
                 }
             }
         }
     }
     let mut failure = None;
-    for lease in &leases {
+    for lease in &removal.leases {
         if let Err(error) = lease.clear_for_removal().await
             && failure.is_none()
         {
@@ -100,15 +110,16 @@ pub(super) async fn prepare_workspace_removal(
         }
     }
     if let Some(error) = failure {
-        let _ = finish_workspace_removal(leases).await;
+        let _ = finish_workspace_removal(removal).await;
         return Err(error);
     }
-    Ok(leases)
+    Ok(removal)
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(super) async fn prepare_workspace_removal(
     _auth: &HostedAuth,
+    _catalog: &CloudCatalog,
     _owner: &str,
     _chats: &[Uuid],
 ) -> Result<WorkspaceRemoval, ApiError> {
@@ -116,9 +127,9 @@ pub(super) async fn prepare_workspace_removal(
 }
 
 #[cfg(target_os = "linux")]
-pub(super) async fn finish_workspace_removal(leases: WorkspaceRemoval) -> Result<(), ApiError> {
+pub(super) async fn finish_workspace_removal(removal: WorkspaceRemoval) -> Result<(), ApiError> {
     let mut failure = None;
-    for lease in leases {
+    for lease in removal.leases {
         if let Err(error) = lease.finish_removal().await
             && failure.is_none()
         {

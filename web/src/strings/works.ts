@@ -13,15 +13,6 @@ export const WORK_STRINGS = {
   },
   newChat: {
     defaultTitle: 'New chat',
-    firstTurnFailed: 'The reply failed before it was saved. Your message is still here.',
-    firstSendUnknown:
-      'It is not known whether your message was saved. Look at the chat in the sidebar before you send it again.',
-    firstSendUncertain:
-      'It is not certain that your message was saved. Look at the chat in the sidebar before you send it again.',
-    firstMessageTooLarge: 'This message is too long for the model.',
-    firstReplySaving: 'The reply is being saved already. Look at the chat in the sidebar.',
-    creationOutcomeUncertain:
-      'The server did not answer. Look whether the chat is in the sidebar before you send again.',
   },
   localWorkspace: {
     unavailable: 'This page only works in the acpc app.',

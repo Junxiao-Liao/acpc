@@ -22,7 +22,7 @@ export function SendButton({
   sending: boolean
   turn?: StopTurn
 }) {
-  if (turn !== undefined && empty)
+  if (turn !== undefined && (empty || (disabled && !sending)))
     return (
       <Tooltip label={STRINGS.chat.composer.stop} side="top">
         <button

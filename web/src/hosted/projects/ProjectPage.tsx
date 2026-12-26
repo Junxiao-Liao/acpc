@@ -141,7 +141,7 @@ export default function ProjectPage({
           <div className="min-w-0">
             {chat.sentText !== null && (
               <div className="mb-6">
-                <FirstTurn text={chat.sentText} preview={chat.firstPreview} />
+                <FirstTurn text={chat.sentText} />
               </div>
             )}
             <Composer

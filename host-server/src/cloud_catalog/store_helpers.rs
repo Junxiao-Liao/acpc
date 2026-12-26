@@ -39,15 +39,3 @@ pub(crate) fn now_ms() -> i64 {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_millis() as i64)
 }
-
-pub(super) fn truncate_utf8_preview(text: &str) -> String {
-    const PREVIEW_LIMIT: usize = 64 * 1024;
-    if text.len() <= PREVIEW_LIMIT {
-        return text.to_owned();
-    }
-    let mut end = PREVIEW_LIMIT;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
-}

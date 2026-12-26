@@ -225,3 +225,22 @@ export function longCodeConversation(sessionId: string): SampleEvent[] {
     finished('turn-1'),
   ])
 }
+
+export const RUNNING_ATTEMPT = {
+  status: 'generating',
+  request_id: 'running-request',
+  turn_id: 'running-turn',
+  head: 1,
+  prompt: 'Which of the two lists should the import use from now on?',
+  start: 0,
+  text: 'The **printed list** is older, but it is the one the ticket offices use. The import should',
+}
+
+export const LOST_ATTEMPT = {
+  status: 'failed',
+  request_id: 'lost-request',
+  turn_id: 'lost-turn',
+  head: 1,
+  prompt: 'Which of the two lists should the import use from now on?',
+  error: 'the server restarted before this reply was finished',
+}

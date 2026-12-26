@@ -1,15 +1,13 @@
 use axum::http::StatusCode;
-use serde_json::json;
-use tokio_util::sync::CancellationToken;
 
+use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
 use crate::cloud_catalog::chat_turns::{budget, compaction, context, derived};
 use crate::cloud_catalog::store::SummaryCommit;
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY, HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
     HOSTED_COMPACTION_NO_PROGRESS,
 };
-use crate::cloud_catalog::turn::TurnProgress;
-use crate::cloud_catalog::turn::server_shutdown_error;
+use crate::cloud_catalog::turn::TurnStop;
 use crate::cloud_catalog::turn_payload;
 use crate::hosted_runtime::HostedRuntime;
 use crate::{ApiError, DetailedError};
@@ -26,7 +24,7 @@ struct CompactionContext<'a> {
     target: &'a crate::hosted_runtime::Target,
     model_budget: &'a crate::hosted_runtime::ModelBudget,
     snapshot: &'a context::TurnSnapshot,
-    shutdown: &'a CancellationToken,
+    stop: &'a TurnStop,
 }
 
 impl CompactionContext<'_> {
@@ -64,7 +62,7 @@ impl CompactionContext<'_> {
             prior,
             exchanges: self.snapshot.exchanges.get(start..end).unwrap_or(&[]),
             effort,
-            shutdown: self.shutdown,
+            stop: self.stop,
         }))
         .await
     }
@@ -76,8 +74,7 @@ pub(super) struct PreparePromptRequest<'a> {
     pub model_budget: &'a crate::hosted_runtime::ModelBudget,
     pub snapshot: &'a context::TurnSnapshot,
     pub user_text: &'a str,
-    pub progress: Option<&'a TurnProgress>,
-    pub shutdown: &'a CancellationToken,
+    pub live: &'a LiveTurn,
 }
 
 pub(super) async fn prepare_prompt(
@@ -89,12 +86,8 @@ pub(super) async fn prepare_prompt(
         model_budget,
         snapshot,
         user_text,
-        progress,
-        shutdown,
+        live,
     } = request;
-    if shutdown.is_cancelled() {
-        return Err(server_shutdown_error().into());
-    }
     let request_only = turn_payload::build(
         &snapshot.instructions,
         &snapshot.notes,
@@ -117,7 +110,7 @@ pub(super) async fn prepare_prompt(
         target,
         model_budget,
         snapshot,
-        shutdown,
+        stop: &live.stop,
     };
     let mut summary = snapshot
         .summary
@@ -137,9 +130,7 @@ pub(super) async fn prepare_prompt(
         )
         .into());
     }
-    if let Some(progress) = progress {
-        progress("compacting", None);
-    }
+    live.status("compacting");
     let (prompt, covered) = Box::pin(compaction_loop(&ctx, user_text, &mut summary)).await?;
     if covered == 0 {
         return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, HOSTED_COMPACTION_NO_PROGRESS).into());
@@ -161,6 +152,8 @@ pub(super) async fn prepare_prompt(
                 ))?
                 .end_seq;
             SummaryCommit {
+                harness: snapshot.choice.harness.clone(),
+                model: snapshot.choice.model.clone(),
                 covered_seq,
                 content_revision_hash: derived::content_revision_hash(
                     &snapshot.instructions,
@@ -186,9 +179,6 @@ async fn compaction_loop(
     let mut covered = 0;
     let mut batch = COMPACTION_BATCH;
     let prompt = loop {
-        if ctx.shutdown.is_cancelled() {
-            return Err(server_shutdown_error().into());
-        }
         if covered >= ctx.snapshot.exchanges.len() {
             return Err(ApiError(
                 StatusCode::PAYLOAD_TOO_LARGE,
@@ -261,7 +251,7 @@ fn compaction_end(
         let Some(exchange) = exchanges.get(end) else {
             break;
         };
-        let encoded = json!({"user":exchange.user,"assistant":exchange.answer,"start_seq":exchange.start_seq,"end_seq":exchange.end_seq}).to_string();
+        let encoded = exchange.as_quotation().to_string();
         let cost = budget::count_tokens(&budget.tokenizer, &encoded)?;
         if end != covered && tokens.saturating_add(cost) > available {
             break;

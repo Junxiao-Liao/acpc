@@ -9,7 +9,6 @@ type StreamResetState = Pick<
   | 'readyRef'
   | 'closedRef'
   | 'probeRef'
-  | 'previewReconcileRef'
   | 'promptRequestRef'
   | 'timeline'
   | 'setSnapshot'
@@ -30,7 +29,6 @@ export function resetConversationStreamState(state: StreamResetState, controller
   state.readyRef.current = false
   state.closedRef.current = false
   state.probeRef.current = { at: 0, active: false }
-  state.previewReconcileRef.current.clear()
   state.promptRequestRef.current = null
   state.timeline.clear()
   state.setSnapshot(state.timeline.snapshot())

@@ -66,7 +66,7 @@ export function HostedFooter({
         onSend: send,
         sending: view.sending,
         disabled: view.closed,
-        canSend: view.ready && !hostOffline,
+        canSend: view.ready && !hostOffline && (interactive || turn === undefined),
         maxBytes: selection.kind === 'secret' ? SECRET_MESSAGE_BYTES : undefined,
         control,
         problem: view.notice ?? undefined,

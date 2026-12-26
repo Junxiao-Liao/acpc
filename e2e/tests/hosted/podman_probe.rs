@@ -281,15 +281,20 @@ async fn cloud_admission_case(
         status == StatusCode::CONFLICT && stale == json!("cloud chat cursor changed"),
         "stale admission mismatch: {status} {stale}"
     );
-    let (status, failure) = probe_turn(host, &held, token, "cloud failing test", 3).await?;
-    ensure!(
-        status == StatusCode::BAD_GATEWAY,
-        "failure status: {status} {failure}"
-    );
-    ensure!(events(host, &held, token, 3).await?.is_empty());
     let (status, retry) = probe_turn(host, &held, token, "cloud retry test", 3).await?;
     ensure!(status == StatusCode::OK, "retry failed: {status} {retry}");
-    assert_cloud_turn(&retry, &held, 4, "cloud retry test", "cloud retry answer")
+    assert_cloud_turn(&retry, &held, 4, "cloud retry test", "cloud retry answer")?;
+    let (status, failure) = probe_turn(host, &held, token, "cloud failing test", 6).await?;
+    ensure!(
+        status == StatusCode::BAD_GATEWAY && failure["head"] == 8,
+        "failure status: {status} {failure}"
+    );
+    let kept = events(host, &held, token, 6).await?;
+    ensure!(
+        kept.len() == 2 && kept[1]["kind"] == "prompt_failed",
+        "failed turn: {kept:?}"
+    );
+    Ok(())
 }
 
 async fn assert_symlinked_workspace_is_refused_until_removed(
@@ -305,7 +310,8 @@ async fn assert_symlinked_workspace_is_refused_until_removed(
     std::os::unix::fs::symlink(&sibling, &symlink)?;
     let (status, rejected) = probe_turn(host, &second_chat, token, "cloud first test", 0).await?;
     ensure!(
-        status == StatusCode::SERVICE_UNAVAILABLE,
+        status == StatusCode::BAD_GATEWAY
+            && rejected["error"] == "hosted chat workspace unavailable",
         "symlinked workspace status: {status} {rejected}"
     );
     ensure!(events(host, &second_chat, token, 0).await?.is_empty());
@@ -337,14 +343,14 @@ async fn assert_locked_workspace_is_busy(
         .map_err(|error| anyhow::anyhow!("workspace lock fixture: {error}"))?;
     let (status, busy) = probe_turn(host, chat, token, "cloud follow-up test", 3).await?;
     ensure!(
-        status == StatusCode::CONFLICT && busy == json!("hosted chat workspace busy"),
+        status == StatusCode::BAD_GATEWAY && busy["error"] == "hosted chat workspace busy",
         "locked workspace mismatch: {status} {busy}"
     );
     drop(lock);
     Ok(())
 }
 
-async fn assert_stale_and_failing_turns_commit_nothing(
+async fn assert_stale_turn_commits_nothing(
     host: &CloudHost,
     chat: &str,
     token: &str,
@@ -353,11 +359,6 @@ async fn assert_stale_and_failing_turns_commit_nothing(
     ensure!(
         status == StatusCode::CONFLICT,
         "stale cursor: {status} {stale}"
-    );
-    let (status, failure) = probe_turn(host, chat, token, "cloud failing test", 3).await?;
-    ensure!(
-        status == StatusCode::BAD_GATEWAY,
-        "failure status: {status} {failure}"
     );
     ensure!(events(host, chat, token, 3).await?.is_empty());
     Ok(())
@@ -372,7 +373,7 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     let (status, first) = probe_turn(&host, &chat, &token, "cloud first test", 0).await?;
     ensure!(status == StatusCode::OK, "first turn: {status} {first}");
     assert_cloud_turn(&first, &chat, 1, "cloud first test", "cloud first answer")?;
-    assert_stale_and_failing_turns_commit_nothing(&host, &chat, &token).await?;
+    assert_stale_turn_commits_nothing(&host, &chat, &token).await?;
     host.stop().await?;
     let host = fixture.start(&real.runtime).await?;
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;

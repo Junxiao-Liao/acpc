@@ -46,8 +46,6 @@ pub(super) const PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET: &str =
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_RUNTIME_UNAVAILABLE: &str = "cloud.hosted_chat_runtime_unavailable";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
-pub(super) const HOSTED_CHAT_RUNTIME_BUSY: &str = "cloud.hosted_chat_runtime_busy";
-#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_CAPACITY_NOT_CONFIGURED: &str =
     "cloud.hosted_chat_capacity_not_configured";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
@@ -61,15 +59,14 @@ pub(super) const HOSTED_CHAT_ANSWER_EMPTY: &str = "cloud.hosted_chat_answer_empt
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_TURN_FAILED: &str = "cloud.hosted_chat_turn_failed";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_CHAT_TURN_SILENT: &str = "cloud.hosted_chat_turn_silent";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_CHAT_TOO_MANY_STEPS: &str = "cloud.hosted_chat_too_many_steps";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING: &str =
     "cloud.hosted_chat_attempt_already_running";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
-pub(super) const HOSTED_CHAT_ATTEMPT_FAILED: &str = "cloud.hosted_chat_attempt_failed";
-#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_ATTEMPT_NOT_FOUND: &str = "cloud.hosted_chat_attempt_not_found";
-#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
-pub(super) const HOSTED_CHAT_ATTEMPT_OUTCOME_UNKNOWN: &str =
-    "cloud.hosted_chat_attempt_outcome_unknown";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_CHAT_ATTEMPT_HOST_RESTART: &str = "interrupted_by_host_restart";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]

@@ -25,6 +25,7 @@ export {
   catalogCursor,
   catalogPage,
   conversationPath,
+  failureStatus,
   fetchAttention,
   fetchVapidKey,
   HostedError,
@@ -36,6 +37,7 @@ export {
   verifyCode,
 } from './client'
 export {
+  cancelCloudAttempt,
   cancelSecretTurn,
   cancelWorkTurn,
   fetchAttempt,

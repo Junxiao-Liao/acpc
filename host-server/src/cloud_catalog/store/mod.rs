@@ -13,7 +13,11 @@ mod events;
 mod sign_ins;
 
 use super::changes::CatalogChanges;
+#[cfg(target_os = "linux")]
+use super::chat_turns::live_turns::LiveTurns;
 use super::strings::PROJECT_NOT_FOUND;
+#[cfg(target_os = "linux")]
+use super::turn_admission::TurnAdmission;
 use crate::ApiError;
 
 pub(crate) use super::store_helpers::{now_ms, stale_cursor, unavailable};
@@ -37,6 +41,10 @@ pub(super) struct CloudCatalog {
     pub(super) writer: Arc<Mutex<()>>,
     changes: watch::Sender<()>,
     pub(super) catalog_changes: CatalogChanges,
+    #[cfg(target_os = "linux")]
+    pub(super) live_turns: LiveTurns,
+    #[cfg(target_os = "linux")]
+    pub(super) turn_admission: TurnAdmission,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
@@ -48,6 +56,10 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
         writer: Arc::new(Mutex::new(())),
         changes: watch::channel(()).0,
         catalog_changes: CatalogChanges::default(),
+        #[cfg(target_os = "linux")]
+        live_turns: LiveTurns::default(),
+        #[cfg(target_os = "linux")]
+        turn_admission: TurnAdmission::default(),
     })
 }
 
@@ -100,15 +112,25 @@ pub(super) async fn deferred_transaction<'db>(
 #[derive(Clone)]
 pub(super) struct TurnCommitMeta {
     pub turn_id: Uuid,
+    pub request_id: Uuid,
+    pub status: &'static str,
+    pub error: Option<String>,
+    pub binding: Option<TurnBinding>,
+    pub summary: Option<SummaryCommit>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone)]
+pub(super) struct TurnBinding {
     pub harness: String,
     pub model: String,
     pub native_session_id: String,
-    pub request_id: Option<Uuid>,
-    pub summary: Option<SummaryCommit>,
 }
 
 #[derive(Clone)]
 pub(super) struct SummaryCommit {
+    pub harness: String,
+    pub model: String,
     pub covered_seq: i64,
     pub content_revision_hash: String,
     pub budget_profile_hash: String,

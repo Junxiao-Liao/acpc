@@ -62,14 +62,11 @@ export function useConversation(
     readyRef: state.readyRef,
     sendingRef: state.sendingRef,
     cursorRef: state.cursorRef,
-    eventsRef: state.eventsRef,
     promptRequestRef: state.promptRequestRef,
-    publishRef: state.publishRef,
-    timeline: state.timeline,
+    messageSentRef: state.messageSentRef,
     setIdentity,
     setSending: state.setSending,
     setNotice: state.setNotice,
-    setPreview: state.setPreview,
     onClosed,
   })
 

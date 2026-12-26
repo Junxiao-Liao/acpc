@@ -3,6 +3,7 @@
     reason = "the fixture stands in for a hosted harness, and the exit code is how it reports a failed isolation check or a scripted crash"
 )]
 
+use acpc_e2e::hosted_support::agent_turns::{BREAK_IN_THE_MIDDLE, Turn, notify, write};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -175,6 +176,18 @@ impl<Input: BufRead> HostedAgent<Input> {
         );
         let payload = prompt_payload(text);
         append_json(&self.fixture.join("prompts.jsonl"), &payload);
+        let turn = Turn {
+            session,
+            message: payload.get("message").and_then(Value::as_str).unwrap_or(""),
+            fixture: &self.fixture,
+        };
+        if let Some(stop_reason) = turn.play(&mut self.input) {
+            notify(
+                session,
+                &json!({"sessionUpdate":"state_update","state":"idle","stopReason":stop_reason}),
+            );
+            return;
+        }
         let answer = self.answer(session, &payload);
         notify(
             session,
@@ -193,7 +206,7 @@ impl<Input: BufRead> HostedAgent<Input> {
     fn answer(&mut self, session: &Value, payload: &Value) -> String {
         let message = payload.get("message").and_then(Value::as_str).unwrap_or("");
         match message {
-            "fail now" | "cloud failing test" => std::process::exit(9),
+            "fail now" | "cloud failing test" | BREAK_IN_THE_MIDDLE => std::process::exit(9),
             "cloud held test" => answer_after_release().to_owned(),
             "cloud first test" => answer_first_turn(payload).to_owned(),
             "cloud follow-up test" => answer_follow_up_turn(payload).to_owned(),
@@ -444,17 +457,6 @@ fn require_unprivileged_read_only_root() {
 #[cfg(not(unix))]
 fn require_unprivileged_read_only_root() {}
 
-fn write(message: &Value) {
-    let Ok(encoded) = serde_json::to_string(message) else {
-        return;
-    };
-    let stdout = std::io::stdout();
-    let mut output = stdout.lock();
-    let _ = output.write_all(encoded.as_bytes());
-    let _ = output.write_all(b"\n");
-    let _ = output.flush();
-}
-
 fn append_text(path: &Path, text: &str) {
     let Ok(mut file) = std::fs::OpenOptions::new()
         .create(true)
@@ -471,14 +473,6 @@ fn append_json(path: &Path, value: &Value) {
         return;
     };
     append_text(path, &format!("{encoded}\n"));
-}
-
-fn notify(session: &Value, update: &Value) {
-    write(&json!({
-        "jsonrpc":"2.0",
-        "method":"session/update",
-        "params":{"sessionId":session,"update":update}
-    }));
 }
 
 fn prompt_payload(text: &str) -> Value {
