@@ -76,16 +76,15 @@ export function DiffLines({
   )
 }
 
-export const DiffView = memo(function DiffView({
-  change,
+export function DiffFigure({
+  diff,
   folder,
   whole = false,
 }: {
-  change: FileChange
+  diff: FileDiff
   folder?: string
   whole?: boolean
 }) {
-  const diff = useMemo(() => fileDiff(change), [change])
   const path = shortPath(diff.path, folder)
   return (
     <figure className={CODE_BLOCK}>
@@ -96,4 +95,15 @@ export const DiffView = memo(function DiffView({
       <DiffLines diff={diff} label={STRINGS.steps.changesOf(path)} whole={whole} />
     </figure>
   )
+}
+
+export const DiffView = memo(function DiffView({
+  change,
+  folder,
+}: {
+  change: FileChange
+  folder?: string
+}) {
+  const diff = useMemo(() => fileDiff(change), [change])
+  return <DiffFigure diff={diff} folder={folder} />
 })

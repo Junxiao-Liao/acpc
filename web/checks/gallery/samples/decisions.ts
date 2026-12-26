@@ -2,17 +2,27 @@ import { investigation } from './conversations'
 import {
   answered,
   asked,
+  askedArguments,
+  askedChange,
+  askedCommand,
   diffContent,
   eventLog,
+  explained,
   harnessBound,
   permissionRequested,
   permissionResolved,
   type SampleEvent,
   tool,
 } from './eventLog'
-import { LONG_COMMAND, NEW_PARSER, OLD_PARSER } from './texts'
+import { LONG_COMMAND, NEW_PARSER, OLD_PARSER, PARSER_CHANGE } from './texts'
 
 const CARD_TITLE_LENGTH = 200
+
+const EDITED = 'Edit /home/reader/import/src/stations.rs'
+
+const MESSAGE_TO_THE_TEAM = `channel: timetables
+text: The nightly import keeps renamed stations now. Please look at the numbers of 14 December.
+notify: true`
 
 export function approvalConversation(sessionId: string, decisionId: string): SampleEvent[] {
   return eventLog(sessionId, [
@@ -26,7 +36,10 @@ export function approvalConversation(sessionId: string, decisionId: string): Sam
       input: { command: 'cargo build --release --bin import' },
       output: { exit_code: 0 },
     }),
-    permissionRequested('allowed-before', 'cargo build --release --bin import'),
+    permissionRequested('allowed-before', 'cargo build --release --bin import', {
+      content: [askedCommand('cargo build --release --bin import')],
+      always_applies_to: 'cargo build …',
+    }),
     permissionResolved('allowed-before', 'approve'),
     answered('message-1', 'The checks pass. I will copy the release and switch the link.'),
     tool({
@@ -39,8 +52,12 @@ export function approvalConversation(sessionId: string, decisionId: string): Sam
         description: 'Copies the new release to the build server and starts it',
       },
     }),
-    permissionRequested(decisionId, LONG_COMMAND.slice(0, CARD_TITLE_LENGTH), {
+    permissionRequested(decisionId, `${LONG_COMMAND.slice(0, CARD_TITLE_LENGTH)}…`, {
       can_always_this_session: false,
+      content: [
+        askedCommand(LONG_COMMAND),
+        explained('Copies the new release to the build server and starts it'),
+      ],
     }),
   ])
 }
@@ -52,7 +69,7 @@ export function severalApprovals(sessionId: string): SampleEvent[] {
     answered('message-1', 'One line has to change. Then I write to the team.'),
     tool({
       id: 'edit-1',
-      title: 'Edit /home/reader/import/src/stations.rs',
+      title: EDITED,
       kind: 'edit',
       status: 'pending',
       path: '/home/reader/import/src/stations.rs',
@@ -77,11 +94,19 @@ export function severalApprovals(sessionId: string): SampleEvent[] {
       status: 'pending',
       input: { command: 'git push origin main' },
     }),
-    permissionRequested('edit-approval', 'Edit /home/reader/import/src/stations.rs'),
+    permissionRequested('edit-approval', EDITED, {
+      content: [askedChange('/home/reader/import/src/stations.rs', PARSER_CHANGE)],
+      always_applies_to: EDITED,
+    }),
     permissionRequested('send-approval', 'mcp__chat__send_message', {
       can_always_this_session: false,
+      content: [askedArguments(MESSAGE_TO_THE_TEAM, 'chat · send_message')],
     }),
-    permissionRequested('push-approval', 'git push origin main', { origin: 'worker count-check' }),
+    permissionRequested('push-approval', 'git push origin main', {
+      origin: 'worker count-check',
+      content: [askedCommand('git push origin main')],
+      always_applies_to: 'git push …',
+    }),
   ])
 }
 

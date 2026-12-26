@@ -2,6 +2,7 @@ import {
   agentUpdate,
   answered,
   asked,
+  askedArguments,
   eventLog,
   finished,
   harnessBound,
@@ -195,6 +196,7 @@ export const RESEARCH_ENDINGS = {
       },
     },
     permissionRequested(WEB_DECISION, `Fetch ${ASKED_PAGE}`, {
+      content: [askedArguments(`url: ${ASKED_PAGE}`)],
       origin: 'research',
       web_for_research: true,
     }),

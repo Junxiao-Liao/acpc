@@ -150,7 +150,7 @@ export const CHAT_STRINGS = {
     remembered: (request: string) => `“${request}”`,
     runCommand: 'Run a command',
     openPage: 'Open this page',
-    question: (request: string) => (/[.?!]$/.test(request) ? request : `${request}?`),
+    question: (request: string) => (/[.?!…]$/.test(request) ? request : `${request}?`),
     ask: {
       use: (what: string) => `Use ${what}`,
       read: (what: string) => `Read ${what}`,
@@ -159,6 +159,10 @@ export const CHAT_STRINGS = {
       delete: (what: string) => `Delete ${what}`,
       move: (what: string) => `Move ${what}`,
     },
+    inFolder: (folder: string) => `in ${folder}`,
+    omittedCharacters: (count: number) =>
+      `${count.toLocaleString('en-GB')} more ${pluralize(count, 'character')} not shown`,
+    moreItems: (count: number) => `${count} more not shown`,
     cancelRequest: 'Dismiss',
   },
   forms: {

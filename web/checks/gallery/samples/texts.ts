@@ -78,6 +78,20 @@ export const NEW_PARSER = `fn parse_station(line: &str) -> Result<Station, Parse
     })
 }`
 
+export const PARSER_CHANGE = `-fn parse_station(line: &str) -> Option<Station> {
+-    let (code, name) = line.split_once(';')?;
+-    Some(Station {
++fn parse_station(line: &str) -> Result<Station, ParseError> {
++    let (code, name) = line.split_once(';').ok_or(ParseError::MissingSeparator)?;
++    let code = code.trim();
++    if code.is_empty() {
++        return Err(ParseError::EmptyCode);
++    }
++    Ok(Station {
+         code: code.to_owned(),
+         name: name.trim().to_owned(),
+     })`
+
 export const LONG_COMMAND = `rsync --archive --compress --delete --itemize-changes --exclude 'target/' --exclude '.git/' ./import/ reports@build.example.test:/srv/import/releases/2026-12-16/ && ssh reports@build.example.test 'ln -sfn /srv/import/releases/2026-12-16 /srv/import/current && systemctl --user restart import-nightly.timer'`
 
 export const LONG_ANSWER = `This is the whole job. It stops at the first day that fails and writes one line per day.

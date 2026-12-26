@@ -22,7 +22,7 @@ const showsInput = (call: ToolCall): boolean =>
 export const hasStepDetail = (call: ToolCall): boolean =>
   isCommand(call) || call.changes.length > 0 || showsOutput(call) || showsInput(call)
 
-export function StepDetail({ call, whole = false }: { call: ToolCall; whole?: boolean }) {
+export function StepDetail({ call }: { call: ToolCall }) {
   const { folder } = useConversationContext()
   if (isCommand(call))
     return (
@@ -30,16 +30,15 @@ export function StepDetail({ call, whole = false }: { call: ToolCall; whole?: bo
         command={commandOf(call) ?? call.title}
         output={call.output}
         outputCut={call.outputCut}
-        whole={whole}
       />
     )
   return (
     <div className="flex flex-col gap-2">
       {call.changes.map((change) => (
-        <DiffView key={JSON.stringify(change)} change={change} folder={folder} whole={whole} />
+        <DiffView key={JSON.stringify(change)} change={change} folder={folder} />
       ))}
       {showsInput(call) && (
-        <OutputBlock label={STRINGS.steps.input} text={readableFields(call.input)} whole={whole} />
+        <OutputBlock label={STRINGS.steps.input} text={readableFields(call.input)} />
       )}
       {showsOutput(call) && <OutputBlock text={call.output} cut={call.outputCut} />}
     </div>

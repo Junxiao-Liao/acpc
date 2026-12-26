@@ -60,10 +60,35 @@ export const permissionRequested = (
   },
 })
 
+export const askedCommand = (command: string, cwd?: string) => ({
+  type: 'command',
+  command: { text: command },
+  cwd,
+})
+
+export const askedArguments = (fields: string, tool?: string) => ({
+  type: 'arguments',
+  tool,
+  arguments: { text: fields },
+})
+
+export const askedChange = (path: string, diff: string) => ({
+  type: 'change',
+  path,
+  diff: { text: diff },
+})
+
+export const explained = (words: string) => ({ type: 'text', text: { text: words } })
+
 export const permissionResolved = (decisionId: string, decision: string): SampleStep => ({
   kind: 'permission_resolved',
   decision_id: decisionId,
   decision,
+})
+
+export const permissionWithdrawn = (decisionId: string): SampleStep => ({
+  kind: 'permission_withdrawn',
+  decision_id: decisionId,
 })
 
 export const answered = (id: string, answer: string): SampleStep =>

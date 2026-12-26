@@ -1,8 +1,7 @@
-import type { ToolCall } from '../../conversation/timeline/toolCall'
 import { type Fields, firstText, identifier, record } from '../../conversation/timeline/values'
 import type { SessionEvent } from '../../conversation/types'
 import { askerName } from '../../conversation/workers/workerName'
-import { approvalCall } from './approvalCall'
+import { type ApprovalContent, approvalContent } from './approvalContent'
 
 export type PermissionDecision = 'approve' | 'deny' | 'always_this_session' | 'cancel'
 
@@ -14,9 +13,26 @@ export type PermissionCard = {
   canApprove: boolean
   canDeny: boolean
   canAlways: boolean
+  alwaysAppliesTo?: string
   allowsWebForResearch: boolean
   origin?: string
-  call: ToolCall
+  content: readonly ApprovalContent[]
+}
+
+function permissionCard(id: string, card: Fields): PermissionCard {
+  const origin = firstText(card.origin)
+  const allowsWebForResearch = card.web_for_research === true
+  return {
+    id,
+    title: String(card.title),
+    canApprove: card.can_approve === true,
+    canDeny: card.can_deny === true,
+    canAlways: card.can_always_this_session === true,
+    alwaysAppliesTo: firstText(card.always_applies_to),
+    allowsWebForResearch,
+    origin: allowsWebForResearch || origin === undefined ? undefined : askerName(origin),
+    content: approvalContent(card.content),
+  }
 }
 
 export function pendingPermissions(events: readonly SessionEvent[]): PermissionCard[] {
@@ -29,19 +45,5 @@ export function pendingPermissions(events: readonly SessionEvent[]): PermissionC
     } else if (event.kind === 'permission_resolved' || event.kind === 'permission_withdrawn')
       pending.delete(String(event.decision_id))
   }
-  return [...pending].map(([id, card]) => {
-    const title = String(card.title)
-    const origin = firstText(card.origin)
-    const allowsWebForResearch = card.web_for_research === true
-    return {
-      id,
-      title,
-      canApprove: card.can_approve === true,
-      canDeny: card.can_deny === true,
-      canAlways: card.can_always_this_session === true,
-      allowsWebForResearch,
-      origin: allowsWebForResearch || origin === undefined ? undefined : askerName(origin),
-      call: approvalCall(events, card, title),
-    }
-  })
+  return [...pending].map(([id, card]) => permissionCard(id, card))
 }
