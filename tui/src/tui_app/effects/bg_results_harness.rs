@@ -28,6 +28,9 @@ pub(super) fn apply_harness_saved(
         connect.pending_consent = None;
     }
     show_changed_setup(state, snapshot, message, ToastKind::Success);
+    if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
+        connect.select_configured(id);
+    }
 }
 
 fn show_save_failure(state: &mut TuiState, error: String, is_current: bool) {
@@ -61,6 +64,10 @@ pub(super) fn apply_harness_deleted(
             ToastKind::Error,
         );
         return;
+    }
+    if state.session.harness == id && state.session.logical_session_id.is_none() {
+        state.session.harness.clear();
+        state.session.controls.current_model = None;
     }
     let message = t!(app::REMOVED, id = id).into_owned();
     show_changed_setup(state, snapshot, message, ToastKind::Info);

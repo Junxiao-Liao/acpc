@@ -57,3 +57,27 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn the_first_harness_answers_the_next_message() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mock = world.workspace.join("mock-acp");
+    std::fs::copy(acpc_e2e::resolve_fake_acp_bin(), &mock)?;
+    let mut scenario = pty_mock_scenario(&world.fixture_log);
+    scenario.prompts = vec![PromptScript {
+        expect_text: Some("hello".into()),
+        ack: None,
+        steps: vec![text("hello from the new harness"), finish()],
+    }];
+    let pty = spawn_tui(&world, &[("ACPC_FAKE_SCENARIO".into(), scenario.to_json())])?;
+    wait_screen(&pty, "+ Add custom harness", 10).await?;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
+    add_harness_command(&pty, &mock.display().to_string(), "mock-acp").await?;
+    close_overlay_with_esc(&pty, "Configured").await?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    pty.write_str("hello\r")?;
+    wait_screen(&pty, "hello from the new harness", 10).await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}

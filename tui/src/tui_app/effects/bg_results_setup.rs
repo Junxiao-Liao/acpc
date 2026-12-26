@@ -21,13 +21,23 @@ pub(super) fn show_setup_status(state: &mut TuiState, message: String, kind: Toa
     }
 }
 
+fn remember_setup(state: &mut TuiState, snapshot: &SetupSnapshot) {
+    if state.session.harness.is_empty()
+        && let Some(lead) = snapshot.lead_harness()
+    {
+        state.session.harness = lead.to_owned();
+        state.session.controls.current_model = snapshot.lead_model(lead).map(str::to_owned);
+    }
+    state.session.cached_setup = Some(snapshot.clone());
+}
+
 pub(super) fn show_changed_setup(
     state: &mut TuiState,
     snapshot: SetupSnapshot,
     message: String,
     kind: ToastKind,
 ) {
-    state.session.cached_setup = Some(snapshot.clone());
+    remember_setup(state, &snapshot);
     let load_error = snapshot.load_error.clone();
     match state.overlay.overlay.as_mut() {
         Some(Overlay::Connect(connect)) => {
@@ -66,7 +76,7 @@ pub(super) fn apply_registry_synced(
 }
 
 pub(super) fn apply_setup_loaded(state: &mut TuiState, snapshot: SetupSnapshot) {
-    state.session.cached_setup = Some(snapshot.clone());
+    remember_setup(state, &snapshot);
     if snapshot.load_error.is_none() {
         state.follow_saved_tiers(&snapshot.settings);
     }

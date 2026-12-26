@@ -117,6 +117,12 @@ impl ConnectScreen {
         self.configured.iter().any(|(known, _)| known == id)
     }
 
+    pub(crate) fn select_configured(&mut self, id: &str) {
+        if let Some(index) = self.configured.iter().position(|(known, _)| known == id) {
+            self.left_selected = 2 + index;
+        }
+    }
+
     pub(crate) fn selected_configured(&self) -> Option<&(String, Harness)> {
         if self.active_pane != ConnectPane::Configured || self.left_selected < 2 {
             return None;

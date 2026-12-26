@@ -82,20 +82,12 @@ pub(super) async fn start_app(
 }
 
 fn initial_harness(launch: &AppLaunch, snapshot: &SetupSnapshot) -> String {
-    let configured_lead = || {
-        snapshot
-            .settings
-            .lead_harness
-            .clone()
-            .filter(|id| snapshot.harnesses.iter().any(|(known, _)| known == id))
-    };
-    let first_configured = || snapshot.harnesses.first().map(|(id, _)| id.clone());
     launch
         .harness_override
-        .clone()
-        .or_else(configured_lead)
-        .or_else(first_configured)
+        .as_deref()
+        .or_else(|| snapshot.lead_harness())
         .unwrap_or_default()
+        .to_owned()
 }
 
 async fn saved_bridge(
