@@ -217,7 +217,7 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
     assert_eq!(resumed.session_id().as_deref(), Some(id.as_str()));
     assert_logs_clean(&[lead_log, worker_log]);
     let lead = read_jsonl(&lead_records);
-    assert_native_attach(&lead, version, &world.workspace.canonicalize()?)?;
+    assert_native_attach(&lead, version, &dunce::canonicalize(&world.workspace)?)?;
     assert_prompts_kept_native_session(&lead);
     assert_delegations_joined(&lead)?;
     let worker = read_jsonl(&worker_records);

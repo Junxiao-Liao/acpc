@@ -30,7 +30,7 @@ fn worker_field(work: Uuid, seq: i64, field: &str, text: &str) -> Value {
 #[tokio::test]
 async fn a_worker_that_gets_ever_more_fields_does_not_fill_the_memory() -> anyhow::Result<()> {
     const FIELDS: i64 = 8;
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (bridge, work) = register_bridge(&host, &token).await?;
     let text = "x".repeat(4 * MEBIBYTE);
@@ -48,7 +48,7 @@ async fn a_worker_that_gets_ever_more_fields_does_not_fill_the_memory() -> anyho
 #[tokio::test]
 async fn a_computer_that_never_stops_asking_does_not_fill_the_memory() -> anyhow::Result<()> {
     const REQUESTS: i64 = 5200;
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (bridge, work) = register_bridge(&host, &token).await?;
     for seq in 1..REQUESTS {

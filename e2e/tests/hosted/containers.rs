@@ -18,7 +18,7 @@ struct Containers {
 
 impl Containers {
     fn new() -> anyhow::Result<Self> {
-        let root = TempDir::new()?;
+        let root = acpc_e2e::temporary_folder()?;
         std::fs::create_dir(root.path().join("mock-podman"))?;
         let runtime = write_runtime_fixture(&root.path().join("runtime"), false, false)?;
         Ok(Self { root, runtime })

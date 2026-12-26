@@ -48,7 +48,7 @@ async fn sessions_are_listed_with_their_last_use_harness_and_title() {
 
     let listed = world.run(&["sessions"], 15).await;
 
-    let folder = world.workspace.canonicalize().expect("workspace");
+    let folder = dunce::canonicalize(&world.workspace).expect("workspace");
     assert_eq!(
         listed.stdout,
         format!(

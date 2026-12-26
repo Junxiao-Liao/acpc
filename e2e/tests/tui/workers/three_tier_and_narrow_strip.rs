@@ -146,7 +146,9 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "128/1000 · 0.0020 USD", 5).await?;
-    wait_screen(&pty, &world.workspace.display().to_string(), 5).await?;
+    let shown: String = pty.screen_text().split_whitespace().collect();
+    let folder = world.workspace.display().to_string();
+    anyhow::ensure!(shown.contains(&folder), "{}", pty.screen_text());
     pty.write(ESC)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     exit_success(pty, "narrow worker header TUI").await?;

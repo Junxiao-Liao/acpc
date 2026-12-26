@@ -19,7 +19,7 @@ pub fn now_ms() -> i64 {
         .map_or(0, |elapsed| elapsed.as_millis() as i64)
 }
 pub fn canonical_workspace(world: &AcpcWorld) -> String {
-    std::fs::canonicalize(&world.workspace)
+    dunce::canonicalize(&world.workspace)
         .unwrap_or_else(|_| world.workspace.clone())
         .display()
         .to_string()
@@ -217,4 +217,10 @@ pub async fn page_until_visible(
         "paging never revealed {needle:?}; screen:\n{}",
         pty.screen_text()
     );
+}
+
+pub fn ends_before_opening(after_ms: u64, code: i32) -> Scenario {
+    let mut scenario = Scenario::v1();
+    scenario.startup = vec![Step::Delay { ms: after_ms }, Step::Exit { code }];
+    scenario
 }

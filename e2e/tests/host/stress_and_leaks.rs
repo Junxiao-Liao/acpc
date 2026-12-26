@@ -10,9 +10,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 fn workspace_path(world: &AcpcWorld) -> anyhow::Result<String> {
-    world
-        .workspace
-        .canonicalize()?
+    dunce::canonicalize(&world.workspace)?
         .into_os_string()
         .into_string()
         .map_err(|_| anyhow::anyhow!("workspace must be UTF-8"))

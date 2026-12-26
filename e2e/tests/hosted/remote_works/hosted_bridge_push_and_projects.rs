@@ -6,7 +6,7 @@ use super::support::*;
 use acpc_e2e::hosted_support::HostedHost;
 
 pub async fn verify_hosted_bridge_push_and_projects() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
     let mut fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;

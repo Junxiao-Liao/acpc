@@ -12,7 +12,7 @@ async fn messages_until_closed(bridge: &mut BridgeSocket) -> anyhow::Result<Vec<
 
 #[tokio::test]
 async fn only_a_removed_work_tells_its_bridge_to_stop() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (mut removed, removed_id) = register_bridge(&host, &token).await?;
     let (mut kept, _) = register_bridge(&host, &token).await?;
@@ -31,8 +31,7 @@ async fn only_a_removed_work_tells_its_bridge_to_stop() -> anyhow::Result<()> {
         [json!({"type":"close"})]
     );
 
-    let stopped = host.interrupt().await?;
-    assert!(stopped.success(), "{}", stopped.stderr);
+    host.stop_as_an_operator().await?;
     assert_eq!(
         messages_until_closed(&mut kept).await?,
         Vec::<Value>::new(),
@@ -43,7 +42,7 @@ async fn only_a_removed_work_tells_its_bridge_to_stop() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_refused_command_says_why() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (mut bridge, work) = register_bridge(&host, &token).await?;
     let path = format!("/api/works/{work}/model");
@@ -76,7 +75,6 @@ async fn a_refused_command_says_why() -> anyhow::Result<()> {
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body, shown);
     }
-    let stopped = host.interrupt().await?;
-    assert!(stopped.success(), "{}", stopped.stderr);
+    host.stop_as_an_operator().await?;
     Ok(())
 }

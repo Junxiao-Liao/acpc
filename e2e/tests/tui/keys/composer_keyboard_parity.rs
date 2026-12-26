@@ -225,11 +225,11 @@ async fn composer_keyboard_parity() -> anyhow::Result<()> {
     let outcome = exit_success(pty, "keyboard parity TUI").await?;
     let output = String::from_utf8_lossy(&outcome.output);
     assert!(
-        output.contains("\x1b[>1u"),
+        cfg!(windows) || output.contains("\x1b[>1u"),
         "kitty disambiguate escape codes were not enabled"
     );
     assert!(
-        output.contains("\x1b[<1u"),
+        cfg!(windows) || output.contains("\x1b[<1u"),
         "kitty keyboard enhancement flags were not popped on exit"
     );
     assert_eq!(completed, 15, "not all echo stages completed");

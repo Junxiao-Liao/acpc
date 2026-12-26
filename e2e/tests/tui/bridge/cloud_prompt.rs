@@ -6,7 +6,7 @@ use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::pty::PtySession;
 use acpc_e2e::resolve_acpc_bin;
-use acpc_e2e::tui_support::ENTER;
+use acpc_e2e::tui_support::{END_OF_INPUT, ENTER};
 use anyhow::Context;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -16,7 +16,6 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
 const CHAT: &str = "3f1f0f55-1d0c-4d0e-9d7e-5b8a7b1f0a01";
-const CTRL_D: &[u8] = b"\x04";
 
 async fn prompt(
     Path(chat): Path<String>,
@@ -96,7 +95,7 @@ async fn a_failed_command_keeps_the_open_chat() -> anyhow::Result<()> {
         pty.write(ENTER)?;
         pty.wait_for_text(&shown, 10).await?;
     }
-    pty.write(CTRL_D)?;
+    pty.write(END_OF_INPUT)?;
     let outcome = pty.wait_exit(10).await?;
     assert!(outcome.status.success(), "{:?}", outcome.status);
     Ok(())

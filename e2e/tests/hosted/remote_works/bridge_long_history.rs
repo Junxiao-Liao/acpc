@@ -51,7 +51,7 @@ pub fn workers_in(snapshot: &Value, kind: &str) -> Vec<String> {
 
 #[tokio::test]
 async fn a_bridge_keeps_working_after_hundreds_of_workers() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (bridge, id) = register_bridge(&host, &token).await?;
 

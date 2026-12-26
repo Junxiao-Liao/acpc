@@ -4,7 +4,7 @@ use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_capability_scenario, orchestration_scenario,
 };
 
-const APPROVED: [&str; 9] = [
+const APPROVED: [&str; 8] = [
     "acpc-worker delegate --task 'read the parser'",
     "acpc-worker delegate 'read the parser' --label parser",
     "acpc-worker delegate --task 'read the parser' --timeout-secs 300",
@@ -13,8 +13,10 @@ const APPROVED: [&str; 9] = [
     "acpc-worker delegate --stdin --label parser",
     "acpc-worker resolve-review ticket --stdin",
     "acpc-worker cancel abc",
-    "acpc-worker delegate --task 'it'\\''s issue #12:\n read a; b & c'",
 ];
+
+const APPROVED_IN_A_POSIX_SHELL: &str =
+    "acpc-worker delegate --task 'it'\\''s issue #12:\n read a; b & c'";
 
 const ASKED: [&str; 9] = [
     "acpc-worker delegate",
@@ -52,6 +54,7 @@ async fn only_well_formed_worker_commands_run_without_asking() {
         ack: None,
         steps: approved
             .chain(asked)
+            .chain([(APPROVED_IN_A_POSIX_SHELL, cfg!(unix))])
             .enumerate()
             .map(|(index, (command, approved))| permission(index, command, approved))
             .chain([text("checked"), finish()])

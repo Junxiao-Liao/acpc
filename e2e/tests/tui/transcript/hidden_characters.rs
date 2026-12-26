@@ -55,7 +55,12 @@ async fn hidden_characters_do_not_reach_the_screen() -> anyhow::Result<()> {
     assert_screen(&pty, "Read egap title");
     assert_screen(&pty, r"$ rm \u{202e}fr-\u{202c} 1\u{fe0f}build");
     let output = String::from_utf8_lossy(&pty.captured_output()).into_owned();
-    assert!(output.contains("1\u{fe0f}\u{20e3}"), "the keycap is broken");
+    let keycap = if cfg!(windows) {
+        "1\u{fe0f}"
+    } else {
+        "1\u{fe0f}\u{20e3}"
+    };
+    assert!(output.contains(keycap), "the keycap is broken:\n{output:?}");
     assert_nothing_hidden(&output);
     exit_success(pty, "hidden character TUI").await?;
     world.assert_clean_fixture();

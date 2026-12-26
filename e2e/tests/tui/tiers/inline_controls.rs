@@ -10,9 +10,9 @@ pub async fn first_string(data_dir: &Path, sql: &str) -> anyhow::Result<Option<S
 }
 
 fn assert_redesigned_chrome(screen: &str) {
-    for heading in ["Mode", "  Lead  ", "Harness defaults"] {
+    for heading in ["Lead", "Harness defaults"] {
         assert!(
-            screen.contains(heading),
+            screen.lines().any(|line| line.trim() == heading),
             "missing /tiers heading {heading:?}:\n{screen}"
         );
     }

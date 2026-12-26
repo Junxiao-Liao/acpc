@@ -6,6 +6,8 @@ use acpc_e2e::fake_acp_spec::{
 };
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process::{CliSession, wait_for_pid_exit};
+use acpc_e2e::pty::PtySession;
+use acpc_e2e::tui_support::{CTRL_C, END_OF_INPUT};
 use acpc_protocol::orchestration::Tier;
 use serde_json::json;
 
@@ -244,17 +246,26 @@ async fn an_interrupt_ends_a_plain_login_and_the_session_goes_on() -> anyhow::Re
     let login = world
         .seed_waiting_login("main", &recorded_scenario(&world, "main"))
         .await;
-    let mut session = plain_session(&world, &[])?;
-    session.send_line("/login").await?;
-    session.wait_stderr("ABCD-1234", 1, 10).await?;
+    let session = PtySession::spawn(
+        &acpc_e2e::resolve_acpc_bin().display().to_string(),
+        &[
+            "--plain".to_owned(),
+            "--data-dir".to_owned(),
+            world.data_dir.display().to_string(),
+        ],
+        &[],
+        &world.workspace,
+    )?;
+    session.write_str("/login\r")?;
+    session.wait_for_text("ABCD-1234", 10).await?;
     let process = login.take_process_id().await?;
-    session.interrupt();
-    session.wait_stderr("Login cancelled", 1, 10).await?;
+    session.write(CTRL_C)?;
+    session.wait_for_text("Login cancelled", 10).await?;
     assert!(wait_for_pid_exit(process, 5).await);
-    session.send_line("after the login").await?;
-    session.wait_stdout("fixture answer", 1, 10).await?;
-    let outcome = session.wait_exit(10).await?;
-    assert!(outcome.status.success(), "{}", outcome.stderr);
+    session.write_str("after the login\r")?;
+    session.wait_for_text("fixture answer", 10).await?;
+    session.write(END_OF_INPUT)?;
+    assert!(session.wait_exit(10).await?.status.success());
     Ok(())
 }
 
@@ -262,17 +273,17 @@ async fn an_interrupt_ends_a_plain_login_and_the_session_goes_on() -> anyhow::Re
 async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("fixture", &recorded_scenario(&world, "fixture"));
-    let full = std::fs::OpenOptions::new().write(true).open("/dev/full")?;
+    let (output, _kept_open) = acpc_e2e::unwritable_output::unwritable_output()?;
     let mut command = world.command();
     command
         .current_dir(&world.workspace)
         .args(["--prompt", "answer"])
         .stdin(std::process::Stdio::null())
-        .stdout(full)
+        .stdout(output)
         .stderr(std::process::Stdio::piped());
     let outcome = acpc_e2e::acpc_world::run_capture(&mut command, 15).await;
     assert!(
-        !outcome.success() && outcome.stderr.contains("No space left on device"),
+        !outcome.success() && outcome.stderr.contains("\nError: "),
         "a lost answer was reported as success: {}",
         outcome.stderr
     );

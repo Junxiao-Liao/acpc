@@ -4,14 +4,7 @@ use acpc_e2e::fake_acp_spec::RpcErrorSpec;
 const OPEN_ELSEWHERE: &str = "open in another acpc";
 
 async fn seed_session_of_stopped_harness(world: &AcpcWorld) -> anyhow::Result<()> {
-    acpc_e2e::seed_harness(
-        &world.data_dir,
-        "gone",
-        Path::new("/bin/sh"),
-        &["-c".to_owned(), "sleep 2; exit 7".to_owned()],
-        &[],
-        false,
-    )?;
+    world.seed_fake_harness_as("gone", &ends_before_opening(2_000, 7), false);
     let events = vec![
         json!({"kind": "session_created"}),
         json!({

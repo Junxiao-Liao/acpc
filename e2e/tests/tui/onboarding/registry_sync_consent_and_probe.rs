@@ -188,7 +188,7 @@ async fn an_agent_is_searched_and_added_without_leaving_the_search() -> anyhow::
     let pty = spawn_tui(&world, &[("PATH".into(), merged_path)])?;
     wait_screen(&pty, "ACP Registry (3)", 10).await?;
     pty.write_str("/")?;
-    wait_screen(&pty, "Search  name or description", 5).await?;
+    wait_screen(&pty, "Search   name or description", 5).await?;
     pty.write_str("mock")?;
     wait_screen(&pty, "Search  mock", 5).await?;
     wait_screen_clear(&pty, &["missing-agent"], 5).await?;
@@ -198,7 +198,8 @@ async fn an_agent_is_searched_and_added_without_leaving_the_search() -> anyhow::
     assert_screen(&pty, "Enter add · Esc clear search");
     pty.write(ENTER)?;
     wait_screen(&pty, "Saved local-agent", 10).await?;
-    wait_screen(&pty, "mock-local-acp acp", 5).await?;
+    let command = format!("mock-local-acp{} acp", std::env::consts::EXE_SUFFIX);
+    wait_screen(&pty, &command, 5).await?;
     exit_tui(&pty).await?;
     pty.wait_exit(10).await?;
     Ok(())

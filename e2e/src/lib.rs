@@ -27,6 +27,8 @@ pub mod process;
 pub mod process_control;
 pub mod pty;
 pub mod tui_support;
+pub mod unwritable_output;
+mod windows_terminal_keys;
 
 use std::path::{Path, PathBuf};
 
@@ -94,6 +96,14 @@ pub fn fake_acp_env(spec: &fake_acp_spec::Scenario) -> (String, String) {
     ("ACPC_FAKE_SCENARIO".into(), spec.to_json())
 }
 
+pub fn temporary_folder() -> std::io::Result<tempfile::TempDir> {
+    tempfile::tempdir_in(dunce::canonicalize(std::env::temp_dir())?)
+}
+
+pub fn temporary_folder_variables(folder: &Path) -> [(&'static str, String); 3] {
+    ["TMPDIR", "TEMP", "TMP"].map(|name| (name, folder.display().to_string()))
+}
+
 pub struct TestDir {
     inner: tempfile::TempDir,
 }
@@ -101,7 +111,7 @@ pub struct TestDir {
 impl TestDir {
     pub fn new() -> anyhow::Result<Self> {
         Ok(Self {
-            inner: tempfile::TempDir::new()?,
+            inner: temporary_folder()?,
         })
     }
 

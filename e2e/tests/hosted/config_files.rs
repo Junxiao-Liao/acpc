@@ -3,7 +3,6 @@ use std::path::Path;
 use acpc_e2e::hosted_support::HostedFixture;
 use acpc_e2e::resolve_acpc_host_bin;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 fn changed(valid: &Value, field: &str, value: Value) -> Value {
     let mut config = valid.clone();
@@ -33,7 +32,7 @@ async fn assert_refused(
 
 #[tokio::test]
 async fn a_wrong_sign_in_config_names_the_field_and_never_its_value() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let _fixture = HostedFixture::auth(root.path()).await?;
     let config = root.path().join("hosted-auth.json");
     let valid: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
@@ -79,7 +78,7 @@ async fn a_wrong_sign_in_config_names_the_field_and_never_its_value() -> anyhow:
 async fn a_wrong_runtime_config_names_the_field() -> anyhow::Result<()> {
     use acpc_e2e::hosted_support::cloud_runtime::write_runtime_fixture;
 
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let config = write_runtime_fixture(root.path(), true, false)?;
     let valid: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
     let mut without_model = valid["targets"].clone();

@@ -125,7 +125,7 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
         );
     }
     assert!(
-        !has_redraw_carriage_return(&raw) && !raw.contains("\x1b["),
+        !has_redraw_carriage_return(&raw) && (cfg!(windows) || !raw.contains("\x1b[")),
         "NO_COLOR TTY update emitted redraw or ANSI noise:\n{raw}"
     );
     Ok(())

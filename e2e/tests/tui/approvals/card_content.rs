@@ -86,9 +86,9 @@ async fn a_card_names_each_file_and_what_happens_to_it() -> anyhow::Result<()> {
     wait_screen(&pty, "Edit a.txt and b.txt", 8).await?;
     let screen = pty.screen_text();
     for (above, below) in [
-        (" a.txt ", "+first"),
-        ("+first", " b.txt "),
-        (" b.txt ", "+second"),
+        (" a.txt", "+first"),
+        ("+first", " b.txt"),
+        (" b.txt", "+second"),
     ] {
         let card = screen
             .split_once("Edit a.txt and b.txt")

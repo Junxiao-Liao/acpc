@@ -34,7 +34,7 @@ async fn works(host: &HostedHost, token: &str) -> anyhow::Result<Vec<Value>> {
 
 #[tokio::test]
 async fn any_number_of_sessions_can_be_shared() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     for _ in 0..SESSIONS {
         let (bridge, _) = register_bridge(&host, &token).await?;
@@ -46,7 +46,7 @@ async fn any_number_of_sessions_can_be_shared() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn long_names_end_with_a_mark() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let folder = format!("/{}", "deep/".repeat(200));
     let id = Uuid::new_v4();
@@ -61,7 +61,7 @@ async fn long_names_end_with_a_mark() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_refused_registration_says_why() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -82,7 +82,7 @@ async fn a_refused_registration_says_why() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_call_ends_when_its_computer_goes_away() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (mut bridge, work) = register_bridge(&host, &token).await?;
     let path = format!("/api/works/{work}/switch");
@@ -97,7 +97,7 @@ async fn a_call_ends_when_its_computer_goes_away() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn an_event_of_a_newer_app_does_not_end_the_session() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (bridge, work) = register_bridge(&host, &token).await?;
     let newer = work_event(
@@ -157,7 +157,7 @@ async fn only_requests_that_still_wait_are_pushed() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
     let mut fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;

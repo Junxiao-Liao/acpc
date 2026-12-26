@@ -238,6 +238,7 @@ async fn install_ps1_noninteractive_uses_clean_stage_lines() -> anyhow::Result<(
         .args(&args)
         .envs(powershell_install_env(&server))
         .env("ACPC_NON_INTERACTIVE", "1")
+        .env_remove("PSModulePath")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

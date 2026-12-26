@@ -91,7 +91,7 @@ async fn the_desktop_host_continues_in_another_harness_and_folder() -> anyhow::R
     let (world, session_id) = conversation_the_harness_cannot_load().await?;
     let project = world.workspace.join("project");
     std::fs::create_dir(&project)?;
-    let project = project.canonicalize()?.display().to_string();
+    let project = dunce::canonicalize(&project)?.display().to_string();
     let asked = ["--resume", &session_id, "--prompt", "second"];
     let moved = world
         .run(&[&asked[..], &["--cwd", &project]].concat(), 15)
@@ -106,7 +106,7 @@ async fn the_desktop_host_continues_in_another_harness_and_folder() -> anyhow::R
     assert_eq!(resumed.status, 201, "{resumed:?}");
     let events = client.events(&session_id, Some(0)).await?;
     let events = events.body.as_array().context("events")?.clone();
-    let folder = world.workspace.canonicalize()?.display().to_string();
+    let folder = dunce::canonicalize(&world.workspace)?.display().to_string();
     let notices = session_notices(&events);
     let expected =
         format!("Continues in {folder} from the saved history. It was in {project} before");
@@ -126,10 +126,10 @@ async fn last_binding(world: &AcpcWorld, session_id: &str) -> Value {
 #[tokio::test]
 async fn a_conversation_continues_in_the_moved_folder() -> anyhow::Result<()> {
     let (world, session_id) = conversation_the_harness_cannot_load().await?;
-    let previous = world.workspace.canonicalize()?.display().to_string();
+    let previous = dunce::canonicalize(&world.workspace)?.display().to_string();
     let moved = world.path("moved");
     std::fs::rename(&world.workspace, &moved)?;
-    let folder = moved.canonicalize()?.display().to_string();
+    let folder = dunce::canonicalize(&moved)?.display().to_string();
     let asked = ["--resume", &session_id, "--prompt", "second"];
     let refused = world.run_in(&asked, &moved, 15).await;
     assert!(!refused.success(), "{refused:?}");

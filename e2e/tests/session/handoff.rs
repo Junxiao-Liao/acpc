@@ -237,7 +237,7 @@ fn assert_target_received_handoff(
         )
     } else {
         assert!(new["system_prompt_mode"].is_null());
-        let expected = shared.canonicalize()?;
+        let expected = dunce::canonicalize(shared)?;
         assert_eq!(new["additional_directories"], json!([expected]));
         assert_eq!(new["mcp_servers_present"], true);
         assert_eq!(new["mcp_servers"], json!([]));
@@ -304,7 +304,7 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
     assert_eq!(without_summary, !use_system_prompt, "{events:?}");
     let unmounted = world.workspace.join("unmounted");
     let notice = if use_system_prompt {
-        let shared = shared.canonicalize()?;
+        let shared = dunce::canonicalize(&shared)?;
         format!(
             "This harness cannot use the additional folders: {}, {}",
             shared.display(),

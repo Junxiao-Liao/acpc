@@ -118,7 +118,7 @@ async fn uninstall_in_a_pipe_names_each_step_and_each_result_once() -> anyhow::R
     std::fs::create_dir_all(&home)?;
 
     let copied = copied_uninstall_binary(&install_dir)?;
-    let program = copied.canonicalize()?;
+    let program = dunce::canonicalize(&copied)?;
     let removed = uninstall_in_a_pipe(&copied, &data_dir, &home, &["--yes"]).await?;
     assert_eq!(removed.stderr, "[1/1] Delete the program\n");
     assert_eq!(

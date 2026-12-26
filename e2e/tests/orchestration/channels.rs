@@ -116,7 +116,7 @@ async fn stdio_batch_cancel_join(version: FakeVersion, null_capabilities: bool) 
     world.seed_fake_harness_as("worker", &worker, false);
     let shared = world.path("shared");
     std::fs::create_dir(&shared).expect("shared folder");
-    let shared = shared.canonicalize().expect("shared folder path");
+    let shared = dunce::canonicalize(&shared).expect("shared folder path");
     let added = world
         .run(&["config", "add-dir", &shared.display().to_string()], 10)
         .await;

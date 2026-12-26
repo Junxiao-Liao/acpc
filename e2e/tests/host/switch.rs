@@ -361,7 +361,7 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     let world = AcpcWorld::new();
     let project = world.workspace.join("project");
     fs::create_dir(&project)?;
-    let project = project.canonicalize()?;
+    let project = dunce::canonicalize(&project)?;
     let mut source = Scenario::v1();
     source.prompts = vec![
         script(

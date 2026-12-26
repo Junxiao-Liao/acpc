@@ -2,7 +2,6 @@ use acpc_e2e::hosted_support::HostedHost;
 use anyhow::{Context, ensure};
 use reqwest::{Response, StatusCode, header};
 use std::time::Duration;
-use tempfile::TempDir;
 use tokio::time::timeout;
 
 use super::remote_works::support::register_bridge;
@@ -68,7 +67,7 @@ async fn read_to_the_end(mut stream: Response) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn signing_out_ends_every_stream_of_the_sign_in() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     assert_eq!(
         open(&host, LIVE_CHANGES, None).await?.status(),
@@ -102,7 +101,6 @@ mod many_streams {
     use futures_util::future::join_all;
     use reqwest::Response;
     use std::time::Duration;
-    use tempfile::TempDir;
     use tokio::time::timeout;
 
     use super::{open_live, read_to_the_end};
@@ -119,7 +117,7 @@ mod many_streams {
 
     #[tokio::test]
     async fn a_person_with_very_many_streams_loses_only_the_oldest() -> anyhow::Result<()> {
-        let root = TempDir::new()?;
+        let root = acpc_e2e::temporary_folder()?;
         let mut fixture = HostedFixture::auth(root.path()).await?;
         let host = fixture.start().await?;
         let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;

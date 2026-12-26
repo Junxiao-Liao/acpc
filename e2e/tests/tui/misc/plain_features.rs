@@ -110,7 +110,7 @@ async fn plain_mode_lets_the_person_choose_a_saved_session() -> anyhow::Result<(
     pty.wait_for_text(&format!("Session: {id}"), 10).await?;
     pty.write_str("go on\r")?;
     pty.wait_for_text("echo(model-alpha): go on", 10).await?;
-    pty.write_str("\u{4}")?;
+    pty.write(acpc_e2e::tui_support::END_OF_INPUT)?;
     ensure!(pty.wait_exit(10).await?.status.success());
 
     let short = id.get(..8).context("short id")?;

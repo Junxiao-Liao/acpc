@@ -4,8 +4,14 @@ use super::support::*;
 
 const BACKSPACE: &str = "\x7f";
 
+fn slow_program(world: &AcpcWorld) -> std::path::PathBuf {
+    world
+        .workspace
+        .join(format!("slow-acp{}", std::env::consts::EXE_SUFFIX))
+}
+
 async fn save_a_slow_harness(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
-    let agent = world.workspace.join("slow-acp");
+    let agent = slow_program(world);
     std::fs::copy(acpc_e2e::resolve_fake_acp_bin(), &agent)?;
     let mut scenario = pty_mock_scenario(&world.fixture_log);
     scenario.open_delay_ms = 20_000;
@@ -28,7 +34,7 @@ async fn quitting_keeps_the_harness_that_is_being_saved() -> anyhow::Result<()> 
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(5).await?.status.success());
     let harnesses = open_store(&world.data_dir).await?.list_harnesses().await?;
-    let command = world.workspace.join("slow-acp").display().to_string();
+    let command = slow_program(&world).display().to_string();
     assert_eq!(harnesses["slow-acp"].command, command);
     Ok(())
 }
@@ -57,7 +63,7 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
 #[tokio::test]
 async fn a_cancelled_change_of_a_harness_can_be_discarded() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    let agent = world.workspace.join("slow-acp");
+    let agent = slow_program(&world);
     std::fs::copy(acpc_e2e::resolve_fake_acp_bin(), &agent)?;
     let mut scenario = pty_mock_scenario(&world.fixture_log);
     scenario.open_delay_ms = 20_000;

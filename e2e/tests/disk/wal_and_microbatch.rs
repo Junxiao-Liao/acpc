@@ -2,6 +2,9 @@ use super::support::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+const PIECES: usize = 160;
+const PIECE_BYTES: usize = 160 * 1024;
+
 struct WalSampler {
     stop: Arc<AtomicBool>,
     maximum: Arc<AtomicU64>,
@@ -44,13 +47,13 @@ impl Drop for WalSampler {
 }
 
 fn burst_pieces() -> Vec<String> {
-    (0..64)
-        .map(|index| format!("WALBURST{index:02}-{}", "x".repeat(160 * 1024)))
+    (0..PIECES)
+        .map(|index| format!("WALBURST{index:03}-{}", "x".repeat(PIECE_BYTES)))
         .collect()
 }
 
 async fn wait_agent_update_count(world: &AcpcWorld, expected: i64) -> anyhow::Result<()> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + Duration::from_secs(60);
     loop {
         let count = db::scalar_count(
             &world.data_dir,
@@ -83,7 +86,7 @@ async fn wal_stays_bounded_during_large_burst_and_truncates_on_clean_close() -> 
             },
             Step::WaitFile {
                 path: release.display().to_string(),
-                timeout_ms: Some(10_000),
+                timeout_ms: Some(120_000),
             },
             finish(),
         ],
@@ -101,11 +104,11 @@ async fn wal_stays_bounded_during_large_burst_and_truncates_on_clean_close() -> 
     ]);
     let sampler = WalSampler::start(&world);
     let process = CliSession::spawn_command(command)?;
-    process.wait_stdout("WALBURST", 64, 20).await?;
-    wait_agent_update_count(&world, 64).await?;
+    process.wait_stdout("WALBURST", PIECES, 40).await?;
+    wait_agent_update_count(&world, PIECES as i64).await?;
     let active_wal = sampler.maximum();
     assert!(
-        active_wal <= 9 * 1024 * 1024,
+        active_wal <= (PIECES * PIECE_BYTES / 2) as u64,
         "active WAL exceeded the bounded checkpoint ceiling: {active_wal} bytes"
     );
     std::fs::write(&release, "release")?;

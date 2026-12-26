@@ -56,7 +56,7 @@ async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
         settle(60).await;
     }
     pty.write(RIGHT)?;
-    wait_screen(&pty, "Consumer subscription", 5).await?;
+    wait_screen(&pty, "API key or local", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "Saved worker (the effort was not saved", 10).await?;
     exit_success(pty, "refused saves TUI").await?;

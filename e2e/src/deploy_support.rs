@@ -36,7 +36,7 @@ impl Drop for ComposeGuard {
 }
 
 pub fn stage_deploy_fixture() -> anyhow::Result<TempDir> {
-    let root = tempfile::tempdir()?;
+    let root = crate::temporary_folder()?;
     let deploy = root.path().join("deploy");
     let target = root.path().join("target/debug");
     std::fs::create_dir_all(&deploy)?;

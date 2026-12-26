@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -25,6 +26,7 @@ pub(crate) async fn run_mcp_call(shared: &Arc<Shared>, spec: &McpCallStep, conte
         return;
     };
     let arguments = expand_value_with_vars(shared, &spec.arguments, context);
+    tokio::time::sleep(Duration::from_millis(spec.thinking_ms)).await;
     let outcome = mcp_client::call_tool(&config, &spec.tool, arguments).await;
     match outcome {
         Ok(outcome) => {

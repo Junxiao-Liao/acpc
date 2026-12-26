@@ -67,9 +67,7 @@ async fn ask(world: &AcpcWorld) -> anyhow::Result<Completed> {
         .env("HOME", world.root.path())
         .env("USERPROFILE", world.root.path())
         .env("XDG_CONFIG_HOME", world.path("xdg"))
-        .env("TMPDIR", &temporary)
-        .env("TEMP", &temporary)
-        .env("TMP", &temporary);
+        .envs(acpc_e2e::temporary_folder_variables(&temporary));
     Ok(run_capture(&mut command, 15).await)
 }
 
@@ -329,7 +327,13 @@ async fn private_config_copy_keeps_user_settings_and_is_removed() -> anyhow::Res
     let mut scenario = scenario(&world);
     scenario.record_launch_env = Some(Vec::new());
     let program = harness_named(&world, "devin")?;
-    seed(&world, &program, &["acp"], &[], &scenario)?;
+    let home = world.root.path().display().to_string();
+    let env: &[(&str, &str)] = if cfg!(windows) {
+        &[("HOME", &home)]
+    } else {
+        &[]
+    };
+    seed(&world, &program, &["acp"], env, &scenario)?;
     let run = ask(&world).await?;
     assert!(run.success(), "{run:?}");
     let launch = records(&world, "launch").pop().context("launch")?;

@@ -73,14 +73,7 @@ async fn lazy_launch_and_failed_draft() -> anyhow::Result<()> {
 async fn failed_launch_returns_every_unsent_prompt_to_the_composer() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("main", &echo_scenario(&world));
-    acpc_e2e::seed_harness(
-        &world.data_dir,
-        "failing",
-        Path::new("/bin/sh"),
-        &["-c".to_owned(), "sleep 3; exit 1".to_owned()],
-        &[],
-        true,
-    )?;
+    world.seed_fake_harness_as("failing", &ends_before_opening(3_000, 1), true);
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("first request\r")?;

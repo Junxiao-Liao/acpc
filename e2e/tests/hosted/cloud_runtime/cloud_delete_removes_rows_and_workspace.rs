@@ -33,13 +33,13 @@ fn set_mode(path: &std::path::Path, mode: u32) {
 
 async fn boot_workspace_cloud()
 -> anyhow::Result<(TempDir, CloudFixture, CloudHost, String, PathBuf)> {
-    let directory = tempfile::tempdir()?;
+    let directory = acpc_e2e::temporary_folder()?;
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, false, false)?;
     let workspace_root = directory.path().join("workspaces");
     std::fs::create_dir_all(&workspace_root)?;
     set_mode(&workspace_root, 0o700);
-    let workspace_root = workspace_root.canonicalize()?;
+    let workspace_root = dunce::canonicalize(&workspace_root)?;
     let mut config: Value = serde_json::from_slice(&std::fs::read(&runtime)?)?;
     config["workspace_root"] = json!(workspace_root.display().to_string());
     std::fs::write(&runtime, serde_json::to_vec(&config)?)?;

@@ -50,7 +50,9 @@ async fn a_research_waits_for_the_answer_before_it() -> anyhow::Result<()> {
     let question = screen.find(QUESTION).expect("question");
     let later = screen.find(LATER).expect("waiting prompt");
     assert!(answer < question && question < later, "{screen}");
-    assert_eq!(screen.matches(QUESTION).count(), 1, "{screen}");
+    let asked = format!("› {QUESTION}");
+    assert_eq!(screen.matches(&asked).count(), 1, "{screen}");
+    assert!(!screen.contains(&format!("◌ {QUESTION}")), "{screen}");
 
     send(&pty, ADDED).await?;
     wait_screen(&pty, &format!("› {ADDED}"), 10).await?;

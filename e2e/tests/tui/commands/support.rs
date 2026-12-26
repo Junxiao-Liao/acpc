@@ -111,7 +111,7 @@ pub fn spawn_sized_tui(
             world.data_dir.display().to_string(),
         ],
         &[],
-        &world.workspace,
+        world.root.path(),
         cols,
         rows,
     )

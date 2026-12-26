@@ -115,6 +115,7 @@ pub async fn wait_screen_clear(
     loop {
         let screen = pty.screen_text();
         if markers.iter().all(|marker| !screen.contains(marker)) {
+            pty.finish_drawing().await;
             return Ok(());
         }
         if Instant::now() >= deadline {
@@ -126,6 +127,8 @@ pub async fn wait_screen_clear(
         settle(25).await;
     }
 }
+
+pub const END_OF_INPUT: &[u8] = if cfg!(windows) { b"\x1a" } else { b"\x04" };
 
 pub fn assert_screen(pty: &PtySessionHandle, needle: &str) {
     let screen = pty.screen_text();

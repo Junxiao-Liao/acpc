@@ -6,7 +6,11 @@ use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
+use crate::windows_terminal_keys::write_like_a_windows_terminal;
+
 const RAW_OUTPUT_TAIL_BYTES: usize = 2048;
+const PAUSE_THAT_ENDS_A_FRAME: Duration = Duration::from_millis(80);
+const PAUSES_BEFORE_A_SCREEN_COUNTS_AS_MOVING: usize = 4;
 
 struct CursorQueryScanner {
     matched: usize,
@@ -214,6 +218,10 @@ impl PtySessionHandle {
             .writer
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if cfg!(windows) {
+            write_like_a_windows_terminal(&mut *writer, &String::from_utf8_lossy(bytes))?;
+            return Ok(());
+        }
         writer.write_all(bytes)?;
         writer.flush()?;
         Ok(())
@@ -224,12 +232,34 @@ impl PtySessionHandle {
     }
 
     pub fn screen_text(&self) -> String {
+        screen_text(
+            self.inner
+                .parser
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .screen(),
+        )
+    }
+
+    pub async fn finish_drawing(&self) {
+        if !cfg!(windows) {
+            return;
+        }
+        for _ in 0..PAUSES_BEFORE_A_SCREEN_COUNTS_AS_MOVING {
+            let drawn = self.captured_length();
+            tokio::time::sleep(PAUSE_THAT_ENDS_A_FRAME).await;
+            if self.captured_length() == drawn {
+                return;
+            }
+        }
+    }
+
+    fn captured_length(&self) -> usize {
         self.inner
-            .parser
+            .capture
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .screen()
-            .contents()
+            .len()
     }
 
     fn child_status(&self) -> String {
@@ -253,14 +283,9 @@ impl PtySessionHandle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let terminal = parser.screen();
-            (terminal.contents(), terminal.cursor_position())
+            (screen_text(terminal), terminal.cursor_position())
         };
-        let capture_len = self
-            .inner
-            .capture
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .len();
+        let capture_len = self.captured_length();
         let tail = self
             .inner
             .tail
@@ -334,6 +359,7 @@ impl PtySessionHandle {
             tokio::pin!(notified);
             notified.as_mut().enable();
             if self.screen_text().contains(needle) {
+                self.finish_drawing().await;
                 return Ok(());
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -441,6 +467,15 @@ impl Drop for PtySessionHandle {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+fn screen_text(screen: &vt100::Screen) -> String {
+    if !screen.alternate_screen() {
+        return screen.contents();
+    }
+    let (_, columns) = screen.size();
+    let rows: Vec<String> = screen.rows(0, columns.get()).collect();
+    rows.join("\n").trim_end_matches('\n').to_owned()
 }
 
 fn nonzero(value: u16) -> std::num::NonZero<u16> {

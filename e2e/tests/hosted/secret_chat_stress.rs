@@ -35,7 +35,7 @@ fn option(value: &str) -> FakeOptionSpec {
 }
 
 fn write_fixture(prompts: Vec<PromptScript>) -> anyhow::Result<SecretFixture> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let scenario_path = root.path().join("secret-scenario.json");
     let mut scenario = Scenario::v2();
     scenario.session_id = "secret-fixture-session".into();

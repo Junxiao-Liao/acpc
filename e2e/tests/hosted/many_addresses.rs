@@ -7,7 +7,6 @@ use acpc_e2e::hosted_support::{
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
 use reqwest::StatusCode;
-use tempfile::TempDir;
 
 const TUNNEL: &str = "CF-Connecting-IP";
 const PROXY: &str = "X-Acpc-Visitor-Address";
@@ -40,7 +39,7 @@ fn assert_try_again_later(answer: &RawResponse) {
 #[tokio::test]
 async fn many_visitors_neither_lock_out_a_new_one_nor_free_a_limited_one() -> anyhow::Result<()> {
     const OTHER_VISITORS: u32 = 1_024;
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let started = Instant::now();
@@ -78,7 +77,7 @@ async fn many_visitors_neither_lock_out_a_new_one_nor_free_a_limited_one() -> an
 #[tokio::test]
 async fn a_limited_visitor_reads_how_long_to_wait_and_nobody_else_is_limited() -> anyhow::Result<()>
 {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let from = [("Origin", ORIGIN), (PROXY, LIMITED)];

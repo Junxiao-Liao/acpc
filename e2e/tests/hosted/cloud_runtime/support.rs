@@ -28,7 +28,7 @@ pub struct CloudBoot {
     pub token: String,
 }
 pub async fn boot_cloud(targets: bool, tiny: bool) -> anyhow::Result<CloudBoot> {
-    let directory = tempfile::tempdir()?;
+    let directory = acpc_e2e::temporary_folder()?;
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, targets, tiny)?;
     let mut fixture = CloudFixture::open(directory.path()).await?;

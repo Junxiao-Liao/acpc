@@ -172,7 +172,13 @@ pub fn passage(url: &str, excerpt: &str) -> Value {
 }
 
 pub fn save(url: &str, excerpt: &str) -> Step {
-    call("save_passage", passage(url, excerpt), "saved")
+    Step::McpCall(McpCallStep {
+        tool: "save_passage".into(),
+        arguments: passage(url, excerpt),
+        record_as: Some("saved".into()),
+        thinking_ms: 100,
+        ..McpCallStep::default()
+    })
 }
 
 fn report(body: &str) -> Value {

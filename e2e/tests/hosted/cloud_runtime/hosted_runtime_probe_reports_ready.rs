@@ -5,7 +5,7 @@ async fn hosted_runtime_probe_reports_ready() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = tempfile::tempdir()?;
+    let root = acpc_e2e::temporary_folder()?;
     let runtime = write_runtime_fixture(&root.path().join("runtime"), true, false)?;
     let output = timeout(
         Duration::from_secs(15),

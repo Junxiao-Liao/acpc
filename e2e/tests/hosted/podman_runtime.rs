@@ -104,7 +104,7 @@ async fn build_agent_image(root: &Path) -> anyhow::Result<(String, ImageGuard)> 
     podman_ok(
         vec![
             "build".into(),
-            "--pull-missing".into(),
+            "--pull=missing".into(),
             "--tag".into(),
             tag.clone(),
             context.display().to_string(),
@@ -171,13 +171,13 @@ pub fn write_runtime(
 pub async fn prepare_real_runtime() -> anyhow::Result<RealRuntime> {
     require_rootless_podman().await?;
     let podman = find_podman()?;
-    let root = tempfile::tempdir()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (image, guard) = build_agent_image(root.path()).await?;
     let workspace_root = root.path().join("workspaces");
     std::fs::create_dir(&workspace_root)?;
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&workspace_root, std::fs::Permissions::from_mode(0o700))?;
-    let workspace_root = workspace_root.canonicalize()?;
+    let workspace_root = dunce::canonicalize(&workspace_root)?;
     let runtime = root.path().join("runtime.json");
     write_runtime(
         &runtime,

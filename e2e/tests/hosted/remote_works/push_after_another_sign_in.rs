@@ -8,7 +8,7 @@ async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyho
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
     let mut fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;

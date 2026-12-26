@@ -66,7 +66,7 @@ fn prompt(id: Uuid, seq: i64, text: &str) -> Value {
 
 #[tokio::test]
 async fn a_shared_session_tells_its_computer_title_and_progress() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let id = Uuid::new_v4();
     let bridge = register(&host, &token, id, "").await?;
@@ -109,7 +109,7 @@ async fn a_shared_session_tells_its_computer_title_and_progress() -> anyhow::Res
 
 #[tokio::test]
 async fn a_title_given_by_the_computer_stays() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let id = Uuid::new_v4();
     let bridge = register(&host, &token, id, "Release notes").await?;

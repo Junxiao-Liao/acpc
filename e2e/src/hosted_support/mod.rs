@@ -11,10 +11,7 @@ pub use feed::EventFeed;
 pub use raw::RawResponse;
 pub use smtp::{SmtpDelivery, SmtpServer, extract_otp};
 
-use crate::{
-    process::{CliOutcome, CliSession},
-    resolve_acpc_host_bin,
-};
+use crate::{process::CliSession, resolve_acpc_host_bin};
 use anyhow::{Context, ensure};
 use reqwest::{
     Client, Response, StatusCode,
@@ -176,9 +173,13 @@ impl HostedHost {
         Ok((host, token))
     }
 
-    pub async fn interrupt(self) -> anyhow::Result<CliOutcome> {
-        self.process.interrupt();
-        self.process.wait_exit(20).await
+    pub async fn stop_as_an_operator(self) -> anyhow::Result<()> {
+        if cfg!(unix) {
+            self.process.interrupt();
+            let stopped = self.process.wait_exit(20).await?;
+            anyhow::ensure!(stopped.success(), "{}", stopped.stderr);
+        }
+        Ok(())
     }
 
     pub fn url(&self, path: &str) -> String {

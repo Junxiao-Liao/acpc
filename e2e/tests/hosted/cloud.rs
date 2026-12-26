@@ -131,7 +131,7 @@ async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let anonymous = host.raw_request("GET", PROJECTS, &[], None).await?;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
@@ -220,7 +220,7 @@ async fn cloud_catalog_pagination() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
     let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
@@ -297,7 +297,7 @@ async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
     let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
@@ -350,7 +350,7 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
     let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;

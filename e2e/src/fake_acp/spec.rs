@@ -231,6 +231,7 @@ pub struct McpCallStep {
     pub extract: Vec<VarExtraction>,
     pub record_as: Option<String>,
     pub expect_error: bool,
+    pub thinking_ms: u64,
 }
 
 impl Default for McpCallStep {
@@ -243,6 +244,7 @@ impl Default for McpCallStep {
             extract: Vec::new(),
             record_as: None,
             expect_error: false,
+            thinking_ms: 0,
         }
     }
 }

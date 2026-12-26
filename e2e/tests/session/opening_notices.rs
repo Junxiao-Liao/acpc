@@ -53,7 +53,9 @@ async fn every_session_of_the_lead_gets_the_additional_folders() -> anyhow::Resu
     add_folders(&world, &["shared", "unmounted"]).await;
     let notice = format!(
         "Additional folders not found: {}",
-        world.workspace.canonicalize()?.join("unmounted").display()
+        dunce::canonicalize(&world.workspace)?
+            .join("unmounted")
+            .display()
     );
     let first = world.prompt("main", "first").await;
     assert!(first.success(), "{first:?}");
@@ -63,7 +65,7 @@ async fn every_session_of_the_lead_gets_the_additional_folders() -> anyhow::Resu
         .run(&["--resume", &id, "--prompt", "second"], 15)
         .await;
     assert!(resumed.success(), "{resumed:?}");
-    let expected = json!([shared.canonicalize()?]);
+    let expected = json!([dunce::canonicalize(&shared)?]);
     assert_eq!(opened_folders(&world), [expected.clone(), expected]);
     let events = world.replay_events(&id, None).await;
     assert_eq!(session_notices(&events), [&notice, &notice]);
@@ -78,7 +80,7 @@ async fn a_harness_that_cannot_use_additional_folders_is_named() -> anyhow::Resu
     add_folders(&world, &["shared"]).await;
     let completed = world.prompt("main", "first").await;
     assert!(completed.success(), "{completed:?}");
-    let shared = world.workspace.join("shared").canonicalize()?;
+    let shared = dunce::canonicalize(world.workspace.join("shared"))?;
     let notice = format!(
         "This harness cannot use the additional folders: {}",
         shared.display()

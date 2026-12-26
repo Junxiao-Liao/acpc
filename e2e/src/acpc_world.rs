@@ -41,7 +41,7 @@ impl Default for AcpcWorld {
 
 impl AcpcWorld {
     pub fn new() -> Self {
-        let root = tempfile::tempdir().expect("tempdir");
+        let root = crate::temporary_folder().expect("tempdir");
         let workspace = root.path().join("workspace");
         std::fs::create_dir_all(&workspace).expect("workspace dir");
         let data_dir = root.path().join("data");

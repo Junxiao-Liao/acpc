@@ -203,7 +203,7 @@ async fn a_harness_with_only_a_shell_plans_saves_and_answers_with_the_report() {
                     passage.replace('\'', "'\\''")
                 )),
                 expect_outcome: Some("selected".into()),
-                expect_option_id: Some("once".into()),
+                expect_option_id: Some(if cfg!(windows) { "deny" } else { "once" }.into()),
                 ..PermissionStep::default()
             }),
             worker_command(&["save-passage", &passage], "saved"),

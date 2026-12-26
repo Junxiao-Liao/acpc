@@ -11,7 +11,7 @@ const MEBIBYTE: usize = 1024 * 1024;
 
 #[tokio::test]
 async fn a_pasted_log_reaches_the_computer_whole() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (mut bridge, work) = register_bridge(&host, &token).await?;
     let log = "\"line\"\n".repeat(MEBIBYTE / 7);
@@ -52,7 +52,7 @@ async fn wait_for_first_byte(computer: &HostedSocket) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_long_prompt_arrives_while_the_computer_sends_much() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let mut computer = open_bridge_socket(&host, &token).await?;
     let work = Uuid::new_v4();
@@ -90,7 +90,7 @@ async fn a_long_prompt_arrives_while_the_computer_sends_much() -> anyhow::Result
 
 #[tokio::test]
 async fn only_a_signed_in_person_may_send_much() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, _) = HostedHost::start_and_login(root.path()).await?;
     let much = json!({"email":"x".repeat(64 * 1024)});
     let refused = host
@@ -102,7 +102,7 @@ async fn only_a_signed_in_person_may_send_much() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_long_message_after_the_end_of_a_sign_in_still_gets_an_answer() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, _) = HostedHost::start_and_login(root.path()).await?;
     let message = json!({"text":"x".repeat(4 * MEBIBYTE)});
     let path = format!("/api/works/{}/prompts", Uuid::new_v4());
@@ -115,7 +115,7 @@ async fn a_long_message_after_the_end_of_a_sign_in_still_gets_an_answer() -> any
 async fn the_beginning_of_a_very_large_session_is_dropped_in_the_open() -> anyhow::Result<()> {
     const LARGE_EVENTS: i64 = 5;
     const NEWEST: i64 = LARGE_EVENTS + 1;
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let (mut bridge, work) = register_bridge(&host, &token).await?;
     let text = "x".repeat(15 * MEBIBYTE);

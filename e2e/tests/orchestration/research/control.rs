@@ -122,7 +122,7 @@ async fn start(
     let tmp_dir = world.path("tmpartifacts");
     std::fs::create_dir(&tmp_dir)?;
     let mut command = research_command(&world, COMMAND, &["--allow-web"]);
-    command.env("TMPDIR", &tmp_dir);
+    command.envs(acpc_e2e::temporary_folder_variables(&tmp_dir));
     let session = CliSession::spawn_command(command)?;
     Ok((world, tmp_dir, session))
 }
@@ -267,7 +267,7 @@ async fn a_killed_run_is_closed_when_its_session_is_opened_again() -> anyhow::Re
         command
             .args(["--resume", &session_id, "--prompt", NEXT_PROMPT])
             .current_dir(&world.workspace)
-            .env("TMPDIR", &running.tmp_dir);
+            .envs(acpc_e2e::temporary_folder_variables(&running.tmp_dir));
         let completed = Box::pin(run_capture(&mut command, 20)).await;
 
         assert!(completed.success(), "{}", completed.stderr);

@@ -9,7 +9,7 @@ async fn up_recalls_the_first_of_many_prompts() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = pty_mock_scenario(&world.fixture_log);
     seed_python_trio(&world, &scenario).await?;
-    let workspace = std::fs::canonicalize(&world.workspace)?
+    let workspace = dunce::canonicalize(&world.workspace)?
         .to_string_lossy()
         .into_owned();
     let store = open_store(&world.data_dir).await?;

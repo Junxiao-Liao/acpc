@@ -276,7 +276,7 @@ async fn prepare_trial(
     base_url: &str,
     path: &OsString,
 ) -> anyhow::Result<TrialFixture> {
-    let root = tempfile::tempdir()?;
+    let root = acpc_e2e::temporary_folder()?;
     let home = root.path().join("home");
     let workspace = root.path().join("workspace");
     let data = root.path().join("data");
@@ -557,7 +557,7 @@ async fn sample_released_harness_process_trees() -> anyhow::Result<()> {
             "trials": codex_trials,
         },
         "lh": {
-            "binary": "lh 0.6.0",
+            "binary": "lh 0.7.0",
             "acp_version": 2,
             "provider": "Chat Completions",
             "summary": {

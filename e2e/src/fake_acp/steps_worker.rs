@@ -16,7 +16,8 @@ pub(crate) async fn run_worker_command(
         .iter()
         .map(|arg| expand_with_vars(shared, arg, context))
         .collect::<Vec<_>>();
-    let mut command = tokio::process::Command::new("acpc-worker");
+    let program = which::which("acpc-worker").unwrap_or_else(|_| "acpc-worker".into());
+    let mut command = tokio::process::Command::new(program);
     command
         .args(&args)
         .stdout(std::process::Stdio::piped())

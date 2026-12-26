@@ -5,7 +5,6 @@ use acpc_e2e::hosted_support::{
 };
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 const OLD_SWITCH_TABLE: &str = "CREATE TABLE chat_switch_bindings (
     owner TEXT NOT NULL,
@@ -36,7 +35,7 @@ async fn sign_out(host: &HostedHost, token: &str) -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_sign_in_outlives_a_restart_until_its_address_is_taken_off_the_list() -> anyhow::Result<()>
 {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -62,7 +61,7 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
     if !cloud_enabled() {
         return Ok(());
     }
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::cloud(root.path()).await?;
     let host = fixture.start().await?;
     let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -117,7 +116,7 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
 
 #[tokio::test]
 async fn a_mail_that_was_refused_once_arrives_with_the_next_try() -> anyhow::Result<()> {
-    let root = TempDir::new()?;
+    let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     fixture.smtp.refuse_next_mail();

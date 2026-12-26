@@ -66,7 +66,7 @@ async fn plain_mode_names_each_worker_on_a_line_of_its_own() -> anyhow::Result<(
             .any(|line| line.starts_with("helper report: worker-done")),
         "the report does not name its worker:\n{screen}"
     );
-    pty.write(b"\x04")?;
+    pty.write(acpc_e2e::tui_support::END_OF_INPUT)?;
     pty.wait_exit(8).await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

@@ -66,7 +66,7 @@ fn seed(world: &AcpcWorld) -> anyhow::Result<PathBuf> {
     }];
     fixture.repeat_last_prompt = true;
     world.seed_fake_harness("fixture", &fixture);
-    Ok(project.canonicalize()?)
+    Ok(dunce::canonicalize(&project)?)
 }
 
 fn require(response: HostResponse, expected: u16) -> Value {
