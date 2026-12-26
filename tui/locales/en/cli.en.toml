@@ -224,6 +224,7 @@ Examples:
 "cli.plain.tier_effort_saved" = "%{tier}: %{harness} · %{model} · %{level}, from the next task on"
 "cli.plain.tier_default_effort_saved" = "%{tier}: %{harness} · %{level}, from the next task on"
 "cli.plain.login_awaiting" = "Login: %{url} %{code}"
+"cli.plain.login_cancelled" = "Login cancelled"
 "cli.plain.prompt_queued" = "Queued"
 "cli.plain.prompt_not_queued" = "Not queued: %{error}"
 "cli.plain.prompt_cancelled" = "prompt cancelled"

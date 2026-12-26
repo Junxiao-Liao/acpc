@@ -206,6 +206,7 @@ pub(crate) const PLAIN_EFFORT_USAGE: &str = "cli.plain.effort_usage";
 pub(crate) const PLAIN_TIER_EFFORT_SAVED: &str = "cli.plain.tier_effort_saved";
 pub(crate) const PLAIN_TIER_DEFAULT_EFFORT_SAVED: &str = "cli.plain.tier_default_effort_saved";
 pub(crate) const PLAIN_LOGIN_AWAITING: &str = "cli.plain.login_awaiting";
+pub(crate) const PLAIN_LOGIN_CANCELLED: &str = "cli.plain.login_cancelled";
 pub(crate) const PLAIN_PROMPT_QUEUED: &str = "cli.plain.prompt_queued";
 pub(crate) const PLAIN_PROMPT_NOT_QUEUED: &str = "cli.plain.prompt_not_queued";
 pub(crate) const PLAIN_PROMPT_CANCELLED: &str = "cli.plain.prompt_cancelled";
