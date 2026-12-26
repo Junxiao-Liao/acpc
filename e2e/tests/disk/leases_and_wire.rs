@@ -83,47 +83,74 @@ fn seed_wire_file(world: &AcpcWorld, name: &str, bytes: u64) -> anyhow::Result<(
     Ok(())
 }
 
-fn seed_wire_files(world: &AcpcWorld, bytes: u64) -> anyhow::Result<()> {
-    for index in 0..8 {
+fn seed_wire_files(world: &AcpcWorld, count: usize, bytes: u64) -> anyhow::Result<()> {
+    for index in 0..count {
         seed_wire_file(world, &format!("acp-wire-seeded-{index:02}.jsonl"), bytes)?;
     }
     Ok(())
 }
 
+fn was_seeded(path: &Path) -> bool {
+    path.display().to_string().contains("acp-wire-seeded-")
+}
+
 #[tokio::test]
-async fn wire_trace_count_cap_evicts_oldest_before_creating_a_new_trace() -> anyhow::Result<()> {
+async fn many_small_wire_traces_are_kept() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("wire-count", &simple_scenario("wire count"));
-    seed_wire_files(&world, 1024)?;
-    run_traced_prompt(&world, "wire-count", "wire count cap").await?;
-    let files = wire_files(&world)?;
-    assert!(
-        files.len() <= 8,
-        "wire trace file count exceeded cap: {} files: {files:?}",
-        files.len()
-    );
+    seed_wire_files(&world, 20, 1024)?;
+    run_traced_prompt(&world, "wire-count", "wire count").await?;
+    assert_eq!(wire_files(&world)?.len(), 21);
     assert_new_wire_frames(&world)?;
     Ok(())
 }
 
 #[tokio::test]
-async fn wire_trace_total_byte_cap_evicts_seeded_traces_before_creating_a_new_trace()
--> anyhow::Result<()> {
+async fn the_oldest_wire_traces_make_room_for_a_new_one() -> anyhow::Result<()> {
+    const PART_BYTES: u64 = 32 * 1024 * 1024;
     let world = AcpcWorld::new();
     world.seed_fake_harness("wire-bytes", &simple_scenario("wire bytes"));
-    seed_wire_files(&world, 8 * 1024 * 1024)?;
+    seed_wire_files(&world, 18, PART_BYTES)?;
     run_traced_prompt(&world, "wire-bytes", "wire byte cap").await?;
     let files = wire_files(&world)?;
     let total = wire_total_bytes(&files)?;
     assert!(
-        files.len() <= 8,
-        "wire byte test left too many files: {} files: {files:?}",
-        files.len()
-    );
-    assert!(
-        total <= 64 * 1024 * 1024,
+        total <= 16 * PART_BYTES,
         "wire traces exceeded total byte cap: {total} bytes across {files:?}"
     );
-    assert_new_wire_frames(&world)?;
+    let mut kept: Vec<_> = files
+        .iter()
+        .filter(|path| was_seeded(path))
+        .filter_map(|path| {
+            path.file_stem()?
+                .to_str()?
+                .rsplit('-')
+                .next()?
+                .parse::<u32>()
+                .ok()
+        })
+        .collect();
+    kept.sort_unstable();
+    assert_eq!(kept, (3..18).collect::<Vec<_>>());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_wire_trace_continues_in_a_second_file() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = simple_scenario("the end of a long session");
+    let large = Step::LargeUpdate { megabytes: 20 };
+    scenario.prompts[0]
+        .steps
+        .splice(0..0, [large.clone(), large]);
+    world.seed_fake_harness("wire-long", &scenario);
+    run_traced_prompt(&world, "wire-long", "wire parts").await?;
+    let mut files = wire_files(&world)?;
+    files.sort_by_key(|path| path.display().to_string().len());
+    assert_eq!(files.len(), 2, "{files:?}");
+    assert!(std::fs::read_to_string(&files[0])?.contains("session/prompt"));
+    let second = std::fs::read_to_string(&files[1])?;
+    assert!(second.contains("the end of a long session"));
+    assert!(second.contains("end_turn"));
     Ok(())
 }
