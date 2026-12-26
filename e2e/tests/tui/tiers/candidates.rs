@@ -272,3 +272,31 @@ async fn a_setting_that_tiers_does_not_show_is_kept() -> anyhow::Result<()> {
     exit_success(pty, "tier settings TUI").await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn changes_made_elsewhere_while_tiers_is_open_are_kept() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    save_workers(
+        &world,
+        vec![with_intelligence("worker", None, 5)],
+        Vec::new(),
+    )
+    .await?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    open_tiers(&pty).await?;
+    let elsewhere = vec![
+        with_intelligence("worker", None, 8),
+        with_intelligence("lead", None, 3),
+    ];
+    save_workers(&world, elsewhere.clone(), vec![limit("worker", None, 2)]).await?;
+    press(&pty, RIGHT, 1).await?;
+    wait_screen(&pty, "3-tier", 3).await?;
+    pty.write(ESC)?;
+    let setup = saved_setup(&world, |setup| setup.tier_mode == TierMode::ThreeTier).await?;
+    assert_eq!(setup.worker_candidates, elsewhere);
+    assert_eq!(setup.concurrency_limits, vec![limit("worker", None, 2)]);
+    exit_success(pty, "tiers changed elsewhere").await?;
+    Ok(())
+}

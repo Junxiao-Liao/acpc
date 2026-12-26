@@ -14,6 +14,7 @@ use crate::tui_app::ui_chrome::ScrollZone;
 #[derive(Clone)]
 pub(crate) struct FusionApply {
     pub setup: TierSetup,
+    pub opened_setup: Option<TierSetup>,
     pub harness_defaults: Vec<HarnessDefaults>,
     pub apply_to_session: bool,
 }

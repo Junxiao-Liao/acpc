@@ -41,6 +41,7 @@ fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApp
         .collect();
     FusionApply {
         setup: draft.setup(),
+        opened_setup: screen.saved_draft.as_ref().map(|opened| opened.setup()),
         harness_defaults,
         apply_to_session,
     }

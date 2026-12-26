@@ -123,6 +123,46 @@ pub struct TierSetup {
 }
 
 impl TierSetup {
+    pub fn with_untouched_parts_of(self, opened: &Self, stored: Self) -> Self {
+        fn edited_or_stored<T: PartialEq>(edited: T, opened: &T, stored: T) -> T {
+            if edited == *opened { stored } else { edited }
+        }
+        Self {
+            tier_mode: edited_or_stored(self.tier_mode, &opened.tier_mode, stored.tier_mode),
+            middle_candidates: edited_or_stored(
+                self.middle_candidates,
+                &opened.middle_candidates,
+                stored.middle_candidates,
+            ),
+            worker_candidates: edited_or_stored(
+                self.worker_candidates,
+                &opened.worker_candidates,
+                stored.worker_candidates,
+            ),
+            concurrency_limits: edited_or_stored(
+                self.concurrency_limits,
+                &opened.concurrency_limits,
+                stored.concurrency_limits,
+            ),
+            delegation_policy: edited_or_stored(
+                self.delegation_policy,
+                &opened.delegation_policy,
+                stored.delegation_policy,
+            ),
+            delegation_timeout_secs: edited_or_stored(
+                self.delegation_timeout_secs,
+                &opened.delegation_timeout_secs,
+                stored.delegation_timeout_secs,
+            ),
+            delegation_include_session_brief: edited_or_stored(
+                self.delegation_include_session_brief,
+                &opened.delegation_include_session_brief,
+                stored.delegation_include_session_brief,
+            ),
+            ..self
+        }
+    }
+
     pub fn active_orchestration(&self) -> Option<ActiveOrchestration> {
         if !self.allow_automated_workers || self.tier_mode == TierMode::Solo {
             return None;

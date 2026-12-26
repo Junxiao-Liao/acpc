@@ -47,9 +47,16 @@ pub(crate) fn spawn_apply_fusion(
 
 async fn save_and_apply(
     store: &LocalEventStore,
-    request: FusionApplyRequest,
+    mut request: FusionApplyRequest,
     cancel: &CancellationToken,
 ) -> Option<Result<Box<FusionOutcome>, String>> {
+    if let Some(opened) = request.apply.opened_setup.take() {
+        let stored = match store.load_tier_setup().await {
+            Ok(stored) => stored,
+            Err(error) => return Some(Err(error.to_string())),
+        };
+        request.apply.setup = request.apply.setup.with_untouched_parts_of(&opened, stored);
+    }
     let live_change = match &request.live {
         Some(live) => {
             let change = change_live_session(store, live, &request, cancel);
