@@ -47,6 +47,7 @@ _version = 1
 "app.usage_ctx_ratio" = "ctx %{used}/%{size}"
 "app.usage_ctx" = "ctx %{used}"
 "app.handoff_switched" = "Switched %{from} → %{to}, %{kind}"
+"app.handoff_same_harness" = "%{harness} no longer has this conversation and continues %{kind}"
 "app.handoff_kind_summarized" = "with a summary of the conversation"
 "app.handoff_kind_digest" = "with an excerpt of the conversation"
 "app.cancelling_turn" = "%{spin} cancelling %{elapsed}"

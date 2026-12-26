@@ -29,6 +29,7 @@ pub(crate) const USAGE_CTX_PERCENT: &str = "app.usage_ctx_percent";
 pub(crate) const USAGE_CTX_RATIO: &str = "app.usage_ctx_ratio";
 pub(crate) const USAGE_CTX: &str = "app.usage_ctx";
 pub(crate) const HANDOFF_SWITCHED: &str = "app.handoff_switched";
+pub(crate) const HANDOFF_SAME_HARNESS: &str = "app.handoff_same_harness";
 pub(crate) const HANDOFF_KIND_SUMMARIZED: &str = "app.handoff_kind_summarized";
 pub(crate) const HANDOFF_KIND_DIGEST: &str = "app.handoff_kind_digest";
 pub(crate) const CANCELLING_TURN: &str = "app.cancelling_turn";

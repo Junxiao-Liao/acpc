@@ -136,7 +136,12 @@ fn announce_handoff(state: &mut TuiState, from: &str, to: &str, summarized: bool
     } else {
         t!(app::HANDOFF_KIND_DIGEST)
     };
-    state.push_system(t!(app::HANDOFF_SWITCHED, from = from, to = to, kind = kind).into_owned());
+    let text = if from == to {
+        t!(app::HANDOFF_SAME_HARNESS, harness = to, kind = kind)
+    } else {
+        t!(app::HANDOFF_SWITCHED, from = from, to = to, kind = kind)
+    };
+    state.push_system(text.into_owned());
 }
 
 fn forget_waiting_prompt(state: &mut TuiState, turn_id: Uuid) {
