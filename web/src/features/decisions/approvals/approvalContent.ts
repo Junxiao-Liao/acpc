@@ -1,6 +1,6 @@
 import { type Fields, firstText, record } from '../../conversation/timeline/values'
 
-export type LimitedText = { text: string; omitted: number }
+export type LimitedText = { text: string; omitted: number; end: string }
 
 export type ApprovalContent =
   | { type: 'command'; command: LimitedText; folder?: string }
@@ -20,7 +20,11 @@ const plainText = (value: unknown): string => (typeof value === 'string' ? value
 function limitedText(value: unknown): LimitedText {
   const fields = record(value)
   const omitted = fields?.omitted_characters
-  return { text: plainText(fields?.text), omitted: typeof omitted === 'number' ? omitted : 0 }
+  return {
+    text: plainText(fields?.text),
+    omitted: typeof omitted === 'number' ? omitted : 0,
+    end: plainText(fields?.end),
+  }
 }
 
 function contentItem(item: Fields): ApprovalContent {

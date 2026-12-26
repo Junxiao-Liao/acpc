@@ -41,6 +41,8 @@ pub struct ApprovalText {
     pub text: String,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub omitted_characters: usize,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub end: String,
 }
 
 impl ApprovalContent {
@@ -78,7 +80,7 @@ impl ApprovalContent {
             Self::Change { path, diff } => {
                 let path = (!mentions_path(heading, path)).then(|| path.clone());
                 path.into_iter()
-                    .chain(changed_line_counts(&diff.text))
+                    .chain(changed_line_counts(diff))
                     .collect::<Vec<_>>()
                     .join(" ")
             }
@@ -190,9 +192,11 @@ fn first_line(text: &str) -> String {
     }
 }
 
-fn changed_line_counts(diff: &str) -> Option<String> {
+fn changed_line_counts(diff: &ApprovalText) -> Option<String> {
     let count = |mark: char, file_header: &str| {
-        diff.lines()
+        diff.text
+            .lines()
+            .chain(diff.end.lines())
             .filter(|line| line.starts_with(mark) && !line.starts_with(file_header))
             .count()
     };

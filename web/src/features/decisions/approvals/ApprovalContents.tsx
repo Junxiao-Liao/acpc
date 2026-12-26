@@ -11,45 +11,56 @@ const TEXT = STRINGS.chat.permission
 
 const NOTE = 'text-note text-text-secondary wrap-anywhere'
 
-function WithOmitted({ text, children }: { text: LimitedText; children: ReactNode }) {
+function StartAndEnd({
+  text,
+  children,
+}: {
+  text: LimitedText
+  children: (part: string, isEnd: boolean) => ReactNode
+}) {
   return (
     <div className="flex flex-col gap-1">
-      {children}
+      {text.text !== '' && children(text.text, false)}
       {text.omitted > 0 && <p className={NOTE}>{TEXT.omittedCharacters(text.omitted)}</p>}
+      {text.end !== '' && children(text.end, true)}
     </div>
   )
 }
 
 function Command({ command, folder }: { command: LimitedText; folder?: string }) {
   return (
-    <WithOmitted text={command}>
-      <CommandBlock command={command.text} whole />
+    <>
+      <StartAndEnd text={command}>
+        {(part, isEnd) =>
+          isEnd ? (
+            <OutputBlock label={STRINGS.steps.command} text={part} whole />
+          ) : (
+            <CommandBlock command={part} whole />
+          )
+        }
+      </StartAndEnd>
       {folder !== undefined && <p className={NOTE}>{TEXT.inFolder(folder)}</p>}
-    </WithOmitted>
+    </>
   )
 }
 
 function Change({ item, folder }: { item: ContentOf<'change'>; folder?: string }) {
   const diff = useMemo(() => changeDiff(item), [item])
-  return (
-    <WithOmitted text={item.diff}>
-      <DiffFigure diff={diff} folder={folder} whole />
-    </WithOmitted>
-  )
+  return <DiffFigure diff={diff} folder={folder} whole />
 }
 
 function Arguments({ fields }: { fields: LimitedText }) {
   return (
-    <WithOmitted text={fields}>
-      {fields.text !== '' && <OutputBlock label={STRINGS.steps.input} text={fields.text} whole />}
-    </WithOmitted>
+    <StartAndEnd text={fields}>
+      {(part) => <OutputBlock label={STRINGS.steps.input} text={part} whole />}
+    </StartAndEnd>
   )
 }
 
 const LongText = ({ text }: { text: LimitedText }) => (
-  <WithOmitted text={text}>
-    <p className="whitespace-pre-wrap wrap-anywhere">{text.text}</p>
-  </WithOmitted>
+  <StartAndEnd text={text}>
+    {(part) => <p className="whitespace-pre-wrap wrap-anywhere">{part}</p>}
+  </StartAndEnd>
 )
 
 const Place = ({ path, action }: ContentOf<'path'>) => (

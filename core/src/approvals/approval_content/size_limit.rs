@@ -2,10 +2,10 @@ use acpc_protocol::approval_content::{ApprovalContent, ApprovalText};
 
 use super::visible_line;
 
-const TEXT_CHARACTERS: usize = 16_384;
-const ALL_CHARACTERS: usize = 32_768;
-const LINE_CHARACTERS: usize = 1_000;
-const ITEMS: usize = 24;
+const TEXT_CHARACTERS: usize = 131_072;
+const ALL_CHARACTERS: usize = 262_144;
+const LINE_CHARACTERS: usize = 16_384;
+const ITEMS: usize = 200;
 
 pub(super) fn limited_line(text: &str) -> String {
     let line = visible_line(text);
@@ -30,7 +30,8 @@ pub(super) fn limited_content(content: Vec<ApprovalContent>) -> Vec<ApprovalCont
 fn limited_item(item: ApprovalContent, remaining: &mut usize) -> ApprovalContent {
     let mut limit = |text: ApprovalText| {
         let limited = limited_text(text.text, TEXT_CHARACTERS.min(*remaining));
-        *remaining = remaining.saturating_sub(limited.text.chars().count());
+        let kept = limited.text.chars().count() + limited.end.chars().count();
+        *remaining = remaining.saturating_sub(kept);
         limited
     };
     match item {
@@ -56,16 +57,23 @@ fn limited_text(text: String, limit: usize) -> ApprovalText {
     if characters <= limit {
         return ApprovalText {
             text,
-            omitted_characters: 0,
+            ..ApprovalText::default()
         };
     }
-    let start = text.chars().take(limit).collect::<String>();
-    let whole_lines = start
+    let half = limit / 2;
+    let start = text.chars().take(half).collect::<String>();
+    let end = text.chars().skip(characters - half).collect::<String>();
+    let start = start
         .rfind('\n')
-        .filter(|end| *end > start.len() / 2)
-        .map_or(start.as_str(), |end| &start[..end]);
+        .filter(|line_end| *line_end > start.len() / 2)
+        .map_or(start.as_str(), |line_end| &start[..line_end]);
+    let end = end
+        .find('\n')
+        .filter(|line_end| *line_end < end.len() / 2)
+        .map_or(end.as_str(), |line_end| &end[line_end + 1..]);
     ApprovalText {
-        omitted_characters: characters - whole_lines.chars().count(),
-        text: whole_lines.to_owned(),
+        text: start.to_owned(),
+        omitted_characters: characters - start.chars().count() - end.chars().count(),
+        end: end.to_owned(),
     }
 }

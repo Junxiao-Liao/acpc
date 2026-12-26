@@ -349,18 +349,20 @@ async fn the_always_answer_repeats_a_harness_only_where_it_covers_more() {
 }
 
 #[tokio::test]
-async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
-    let line = "0123456789\n";
-    let script = line.repeat(10_000);
-    let paths = (0..40)
+async fn a_huge_request_shows_its_start_and_its_end() {
+    let long = "0123456789\n".repeat(11_000);
+    let huge = format!("first\n{}last", "0123456789\n".repeat(100_000));
+    let paths = (0..240)
         .map(|index| json!({"path": format!("file-{index}")}))
         .collect::<Vec<_>>();
+    let script = |id: &str, command: &str| PermissionStep {
+        id: id.into(),
+        tool_call: Some(execute(&json!({"command": command}))),
+        ..PermissionStep::default()
+    };
     let (cards, _) = asked_cards(vec![
-        PermissionStep {
-            id: "script".into(),
-            tool_call: Some(execute(&json!({"command": script}))),
-            ..PermissionStep::default()
-        },
+        script("long", &long),
+        script("huge", &huge),
         PermissionStep {
             id: "paths".into(),
             tool_call: Some(json!({
@@ -370,19 +372,29 @@ async fn a_huge_request_is_cut_with_the_number_of_missing_characters() {
         },
     ])
     .await;
-    let command = &cards[0]["content"][0]["command"];
-    let shown = command["text"].as_str().expect("command text").len();
+    assert_eq!(
+        cards[0]["content"][0]["command"],
+        json!({"text": long.trim_end()}),
+        "a long script is shown whole"
+    );
+    let command = &cards[1]["content"][0]["command"];
+    let part = |name: &str| command[name].as_str().unwrap_or_default();
     let omitted = command["omitted_characters"].as_u64().expect("omitted") as usize;
-    assert!(shown > 10_000 && shown < 20_000, "{shown} characters shown");
-    assert_eq!(shown + omitted, script.trim_end().len());
-    let deleted = cards[1]["content"].as_array().expect("deleted files");
+    assert!(part("text").starts_with("first\n0123456789\n"));
+    assert!(part("end").ends_with("\n0123456789\nlast"));
+    assert!(part("text").len() > 60_000 && part("end").len() > 60_000);
+    assert_eq!(part("text").len() + omitted + part("end").len(), huge.len());
+    let deleted = cards[2]["content"].as_array().expect("deleted files");
     assert_eq!(
         deleted.last(),
-        Some(&json!({"type": "more", "items": 41 - deleted.len()}))
+        Some(&json!({"type": "more", "items": 241 - deleted.len()}))
     );
 }
 
-async fn ask_in_plain_mode(world: &AcpcWorld, steps: Vec<PermissionStep>) -> InteractiveRun {
+pub(crate) async fn ask_in_plain_mode(
+    world: &AcpcWorld,
+    steps: Vec<PermissionStep>,
+) -> InteractiveRun {
     world.seed_fake_harness("asker", &asking_scenario(world, steps));
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();

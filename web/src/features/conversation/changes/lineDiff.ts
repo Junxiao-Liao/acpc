@@ -4,7 +4,7 @@ import { patchLines } from './patchLines'
 
 export type DiffLine =
   | { kind: 'same' | 'added' | 'removed'; text: string; before?: number; after?: number }
-  | { kind: 'gap'; hidden?: number }
+  | { kind: 'gap'; hidden?: number; note?: string }
 
 export type FileDiff = {
   path: string

@@ -113,7 +113,7 @@ fn content_lines(content: &ApprovalContent, session_cwd: &Path) -> Vec<ApprovalL
 
 fn text_lines<'a>(
     text: &'a ApprovalText,
-    line: impl FnMut(&'a str) -> ApprovalLine + 'a,
+    mut line: impl FnMut(&'a str) -> ApprovalLine + 'a,
 ) -> impl Iterator<Item = ApprovalLine> + 'a {
     let left_out = (text.omitted_characters > 0).then(|| {
         ApprovalLine::new(
@@ -121,7 +121,10 @@ fn text_lines<'a>(
             t!(approvals::MORE_CHARACTERS, count = text.omitted_characters),
         )
     });
-    text.text.split('\n').map(line).chain(left_out)
+    let end = (!text.end.is_empty()).then(|| text.end.split('\n'));
+    let start = text.text.split('\n').map(&mut line).collect::<Vec<_>>();
+    let end = end.into_iter().flatten().map(line).collect::<Vec<_>>();
+    start.into_iter().chain(left_out).chain(end)
 }
 
 fn changed_lines(diff: &ApprovalText) -> Vec<ApprovalLine> {

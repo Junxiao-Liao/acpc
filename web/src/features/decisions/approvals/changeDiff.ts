@@ -1,5 +1,6 @@
 import type { DiffLine, FileDiff } from '../../conversation/changes/lineDiff'
-import type { ContentOf } from './approvalContent'
+import { STRINGS } from '../../../strings'
+import type { ContentOf, LimitedText } from './approvalContent'
 
 const LEFT_OUT = '⋮'
 
@@ -14,8 +15,21 @@ function changedLine(text: string, index: number): DiffLine {
   return { kind: 'same', text: text.startsWith(' ') ? text.slice(1) : text, ...position }
 }
 
+function changedLines({ text, omitted, end }: LimitedText): DiffLine[] {
+  const start = text.split('\n')
+  const firstOfEnd = start.length + 1
+  const note = STRINGS.chat.permission.omittedCharacters(omitted)
+  return [
+    ...start.map(changedLine),
+    ...(omitted > 0 ? [{ kind: 'gap', note } as const] : []),
+    ...(end === '' ? [] : end.split('\n')).map((line, index) =>
+      changedLine(line, firstOfEnd + index),
+    ),
+  ]
+}
+
 export function changeDiff({ path, diff }: ContentOf<'change'>): FileDiff {
-  const lines = diff.text.split('\n').map(changedLine)
+  const lines = changedLines(diff)
   return {
     path,
     created: false,
