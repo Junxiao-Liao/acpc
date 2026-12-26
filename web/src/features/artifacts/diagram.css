@@ -1,6 +1,7 @@
 .diagram svg {
   font:
-    0.875rem system-ui,
+    0.875rem "Inter Variable",
+    system-ui,
     "Segoe UI",
     sans-serif;
 

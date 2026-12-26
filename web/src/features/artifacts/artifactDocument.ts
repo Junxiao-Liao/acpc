@@ -194,5 +194,5 @@ export async function artifactDocument(artifact: Artifact): Promise<string> {
   const styles = new URL(artifactPageStyles, document.baseURI).href
   const theme = document.documentElement.dataset.theme ?? 'auto'
   const body = await artifactBody(artifact).catch(() => STRINGS.chat.artifacts.unavailableHtml)
-  return `<!doctype html><html lang="en" data-kind="${artifact.kind}" data-theme="${theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${styles}; base-uri 'none'; form-action 'none'"><title>${escapeHtml(artifact.label)}</title><link rel="stylesheet" href="${styles}"></head><body>${body}</body></html>`
+  return `<!doctype html><html lang="en" data-kind="${artifact.kind}" data-theme="${theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${styles}; font-src data:; base-uri 'none'; form-action 'none'"><title>${escapeHtml(artifact.label)}</title><link rel="stylesheet" href="${styles}"></head><body>${body}</body></html>`
 }
