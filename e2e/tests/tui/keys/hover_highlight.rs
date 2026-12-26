@@ -68,14 +68,11 @@ async fn hover_highlight() -> anyhow::Result<()> {
     );
     let first = visible[0];
     let last = visible[visible.len() - 1];
-    let expected = vt100::Color::Idx(238);
     let mut missing = Vec::new();
     for col in first..=last {
-        let bg = screen
-            .cell(row_zero as u16, col as u16)
-            .map(|cell| cell.bgcolor());
-        if bg != Some(expected) {
-            missing.push((col, bg));
+        let cell = screen.cell(row_zero as u16, col as u16);
+        if cell.is_none_or(|cell| !cell.underline() || cell.bgcolor() != vt100::Color::Default) {
+            missing.push(col);
         }
     }
     assert!(
@@ -84,12 +81,11 @@ async fn hover_highlight() -> anyhow::Result<()> {
         missing.iter().take(12).collect::<Vec<_>>()
     );
     for col in (last + 1)..content_width {
-        let bg = screen
+        let underlined = screen
             .cell(row_zero as u16, col as u16)
-            .map(|cell| cell.bgcolor());
-        assert_ne!(
-            bg,
-            Some(expected),
+            .is_some_and(vt100::Cell::underline);
+        assert!(
+            !underlined,
             "hover highlight spilled past the end of the content span at column {last}: {line:?}"
         );
     }

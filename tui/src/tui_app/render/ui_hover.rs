@@ -1,7 +1,6 @@
 use ratatui::buffer::Buffer;
-use ratatui::style::Modifier;
 
-use crate::tui_app::theme::hover_bg;
+use crate::tui_app::theme::hover_style;
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
 pub(crate) fn apply_hover_highlight(
@@ -52,13 +51,7 @@ pub(crate) fn apply_hover_highlight(
         };
         for col in first_col..=last_col {
             if let Some(cell) = buffer.cell_mut((col, row)) {
-                if crate::tui_app::theme::active_theme()
-                    == crate::tui_app::theme::ThemeId::HighContrast
-                {
-                    cell.modifier.insert(Modifier::REVERSED);
-                } else {
-                    cell.set_bg(hover_bg());
-                }
+                cell.set_style(hover_style());
             }
         }
     }

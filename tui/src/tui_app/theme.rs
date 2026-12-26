@@ -257,12 +257,13 @@ pub(super) fn code_color() -> Color {
     palette().code
 }
 
-pub(super) fn hover_bg() -> Color {
+pub(super) fn hover_style() -> ratatui::style::Style {
+    let plain = ratatui::style::Style::default();
     match active_theme() {
-        ThemeId::Light => Color::Rgb(226, 216, 190),
-        ThemeId::Dark => Color::Rgb(33, 45, 41),
-        ThemeId::Auto => Color::Indexed(238),
-        _ => Color::DarkGray,
+        ThemeId::Light => plain.bg(Color::Rgb(226, 216, 190)),
+        ThemeId::Dark => plain.bg(Color::Rgb(33, 45, 41)),
+        ThemeId::Auto | ThemeId::Color16 => plain.add_modifier(Modifier::UNDERLINED),
+        ThemeId::HighContrast => plain.add_modifier(Modifier::REVERSED),
     }
 }
 
