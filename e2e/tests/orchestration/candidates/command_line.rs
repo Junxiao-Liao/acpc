@@ -89,7 +89,7 @@ worker:            other · intelligence 5/10
 limit:             worker · 4 at once
 limit:             worker/large[effort=high,context=200k] · 1 at once
 delegation:        required
-task timeout:      600s
+task timeout:      no limit
 workers allowed:   no
 session brief:     yes
 ";

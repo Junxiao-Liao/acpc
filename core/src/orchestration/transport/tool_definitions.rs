@@ -62,7 +62,7 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
         ("task", json!({"type":"string","minLength":1,"maxLength":16384,"description":task})),
         ("candidate", json!({"type":"string","enum":names,"description":candidate})),
         ("resume_handle", json!({"type":"string","minLength":1,"maxLength":128,"description":resume_handle})),
-        ("timeout_secs", json!({"type":"integer","minimum":1,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
+        ("timeout_secs", json!({"type":"integer","minimum":0,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
         ("native_resume", json!({"type":"boolean","description":native_resume})),
     ]
     .into_iter()

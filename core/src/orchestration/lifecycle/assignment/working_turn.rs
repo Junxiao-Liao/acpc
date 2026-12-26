@@ -3,8 +3,10 @@ use std::sync::atomic::AtomicUsize;
 use acpc_protocol::orchestration::AssignmentLifecycle;
 use tokio_util::sync::CancellationToken;
 
-use super::{ActiveContext, Arc, ControlShared, OpeningProjection, Ordering, publish_state};
-use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
+use super::{
+    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, publish_state,
+};
+use crate::orchestration::concurrency::{QueuedTurn, SignsOfLife, SlotTicket, WorkClock};
 use crate::orchestration::projection::queued_state;
 
 pub(crate) struct WorkingTurn {
@@ -15,6 +17,7 @@ pub(crate) struct WorkingTurn {
     pub cancellation: CancellationToken,
     pub clock: WorkClock,
     pub open_decisions: AtomicUsize,
+    pub signs_of_life: SignsOfLife,
 }
 
 impl WorkingTurn {
@@ -52,6 +55,14 @@ impl WorkingTurn {
         }
     }
 
+    pub(crate) async fn no_sign_of_life_for(&self, limit: Duration) {
+        let waits_for_others =
+            || self.open_decisions.load(Ordering::SeqCst) > 0 || self.clock.is_paused();
+        self.signs_of_life
+            .missing_for(limit, waits_for_others)
+            .await;
+    }
+
     pub(crate) fn finish(&self) {
         self.ticket.leave();
     }
@@ -63,6 +74,7 @@ impl WorkingTurn {
             _ = queued.ready() => {}
         }
         self.clock.set_paused(false);
+        self.signs_of_life.show();
     }
 
     async fn set_state(&self, state: AssignmentLifecycle) {
@@ -89,5 +101,6 @@ impl DecisionWait {
 impl Drop for DecisionWait {
     fn drop(&mut self) {
         self.turn.open_decisions.fetch_sub(1, Ordering::SeqCst);
+        self.turn.signs_of_life.show();
     }
 }

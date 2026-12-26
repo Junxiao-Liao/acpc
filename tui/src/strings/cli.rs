@@ -135,7 +135,7 @@ pub(crate) const CONFIG_DIRS_CLEARED: &str = "cli.config.dirs_cleared";
 pub(crate) const CONFIG_STORAGE_MAX_SESSIONS: &str = "cli.config.storage_max_sessions";
 pub(crate) const CONFIG_STORAGE_MAX_AGE_DAYS: &str = "cli.config.storage_max_age_days";
 pub(crate) const CONFIG_STORAGE_MAX_DB_MIB: &str = "cli.config.storage_max_db_mib";
-pub(crate) const CONFIG_STORAGE_NO_LIMIT: &str = "cli.config.storage_no_limit";
+pub(crate) const NO_LIMIT: &str = "cli.no_limit";
 pub(crate) const SESSIONS_NONE: &str = "cli.sessions.none";
 
 pub(crate) const UPDATE_NO_PREBUILT_ASSET: &str = "cli.update.no_prebuilt_asset";

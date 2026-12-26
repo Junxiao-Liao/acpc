@@ -271,10 +271,13 @@ fn render_delegation_row(rows: &mut TiersRows<'_>) {
 }
 
 fn render_delegation_timeout_row(rows: &mut TiersRows<'_>) {
-    let seconds = rows.screen.draft.delegation_timeout_secs;
+    let value = match rows.screen.draft.delegation_timeout_secs {
+        0 => t!(tiers::NO_LIMIT),
+        seconds => t!(tiers::TIMEOUT_VALUE, seconds = seconds),
+    };
     rows.push_text_field(
         TiersRow::DelegationTimeout,
         t!(tiers::FIELD_TIMEOUT).as_ref(),
-        &FieldValue::Set(t!(tiers::TIMEOUT_VALUE, seconds = seconds).into_owned()),
+        &FieldValue::Set(value.into_owned()),
     );
 }

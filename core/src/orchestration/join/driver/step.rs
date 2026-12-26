@@ -12,11 +12,8 @@ pub(crate) async fn runtime_orchestration(
         .store
         .load_settings()
         .await
-        .map_or_else(
-            |_| crate::registry::default_delegation_timeout_secs(),
-            |settings| settings.delegation_timeout_secs,
-        )
-        .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
+        .map_or_default(|settings| settings.delegation_timeout_secs)
+        .min(acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
     RuntimeOrchestration {
         registry: config.registry.clone(),
         store: config.store.clone(),

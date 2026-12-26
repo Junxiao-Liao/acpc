@@ -184,9 +184,16 @@ async fn prepare_assignment(
     let timeout_secs = item
         .timeout_secs
         .unwrap_or(active.config.delegation_timeout_secs)
-        .clamp(1, acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
+        .min(acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS);
     let timeout_secs = match active.led_research() {
-        Some(research) => timeout_secs.min(time_for_new_research(research)?),
+        Some(research) => {
+            let left = time_for_new_research(research)?;
+            if timeout_secs == 0 {
+                left
+            } else {
+                timeout_secs.min(left)
+            }
+        }
         None => timeout_secs,
     };
     let resume_record = match item.resume_handle.as_deref() {

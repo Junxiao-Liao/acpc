@@ -282,10 +282,10 @@ fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
         return Err("native_resume is only valid with resume_handle".to_owned());
     }
     if let Some(timeout) = item.timeout_secs
-        && (timeout == 0 || timeout > DELEGATION_MAX_TIMEOUT_SECS)
+        && timeout > DELEGATION_MAX_TIMEOUT_SECS
     {
         return Err(format!(
-            "timeout_secs must be between 1 and {DELEGATION_MAX_TIMEOUT_SECS}"
+            "timeout_secs must be at most {DELEGATION_MAX_TIMEOUT_SECS}; 0 means no limit"
         ));
     }
     Ok(())

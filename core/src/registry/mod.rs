@@ -20,10 +20,7 @@ pub use candidates::{
     ConcurrencyLimit, DEFAULT_INTELLIGENCE, HarnessDefaults, MAX_INTELLIGENCE, TierCandidate,
     TierSetup, validate_concurrency_limits, validate_tier_candidates,
 };
-pub use settings::{
-    LocalSettings, StorageSettings, default_delegation_include_session_brief,
-    default_delegation_timeout_secs,
-};
+pub use settings::{LocalSettings, StorageSettings, default_delegation_include_session_brief};
 pub use tiers::{ActiveOrchestration, DelegationPolicy, FusionProfile, TierMode};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

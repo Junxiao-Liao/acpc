@@ -104,6 +104,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         scoped_broker.as_ref(),
         sender.cancellation.clone(),
         async move |update| -> anyhow::Result<()> {
+            sender_owned.signs_of_life.show();
             let redacted = redact_update(&update, &collector_secrets);
             if let Some((research, worker)) = &research {
                 research.tool_event(worker.as_deref(), &redacted).await;

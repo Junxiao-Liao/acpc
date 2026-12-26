@@ -21,7 +21,7 @@ description = "Agent that runs the assignment. Required for a new one; your dele
 description = "Handle of a terminal failed, cancelled, or orphaned assignment to resume; task then becomes optional additional guidance."
 
 [params.timeout_secs]
-description = "Optional runtime timeout in seconds for this assignment."
+description = "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
 
 [params.native_resume]
 description = "When true with resume_handle, prefer the harness-native session resume when it is supported and safe, falling back to semantic handoff on any failure."

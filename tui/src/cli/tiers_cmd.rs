@@ -103,10 +103,10 @@ fn write_delegation(settings: &LocalSettings) -> std::io::Result<()> {
     } else {
         t!(cli::TIERS_SESSION_BRIEF_DISABLED)
     };
-    let timeout = t!(
-        cli::TIERS_TASK_TIMEOUT,
-        seconds = settings.delegation_timeout_secs
-    );
+    let timeout = match settings.delegation_timeout_secs {
+        0 => t!(cli::NO_LIMIT),
+        seconds => t!(cli::TIERS_TASK_TIMEOUT, seconds = seconds),
+    };
     write_field(
         cli::TIERS_FIELD_DELEGATION,
         settings.delegation_policy.label(),

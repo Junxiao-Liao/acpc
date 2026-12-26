@@ -118,7 +118,7 @@ async fn run_history_limits(
 
 fn history_limit(value: u64) -> String {
     if value == 0 {
-        t!(cli::CONFIG_STORAGE_NO_LIMIT).into_owned()
+        t!(cli::NO_LIMIT).into_owned()
     } else {
         value.to_string()
     }
