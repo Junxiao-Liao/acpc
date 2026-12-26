@@ -42,7 +42,6 @@ _version = 1
 
 "turn_queue.queued_prompt_whitespace" = "the message is empty"
 "turn_queue.queued_prompt_size_limit" = "the message is too long"
-"turn_queue.queued_prompt_limit" = "too many messages are waiting"
 "turn_queue.turn_became_active" = "another turn became active"
 "turn_queue.queued_prompt_disappeared" = "queued prompt disappeared"
 "turn_queue.queued_prompt_changed" = "queued prompt changed during submission"
