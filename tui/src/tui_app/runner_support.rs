@@ -62,6 +62,9 @@ pub(super) async fn auto_open_pending_form(active: Option<&ActiveSession>, state
         && !state.overlay.form_minimized
     {
         crate::tui_app::session_ops::open_pending_form(active, state).await;
+        if let Some(Overlay::Form(form)) = &mut state.overlay.overlay {
+            form.note_opened_by_itself();
+        }
     }
 }
 

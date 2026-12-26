@@ -40,6 +40,7 @@ impl DecisionBroker {
                     Event::PermissionResolved {
                         decision_id,
                         decision: PermissionDecision::Deny,
+                        answered_by_user: false,
                     },
                 ],
             )

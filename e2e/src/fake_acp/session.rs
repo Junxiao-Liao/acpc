@@ -266,7 +266,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
             ));
         }
     }
-    keep_offered_servers(shared, servers);
+    keep_mcp_servers(shared, servers.as_ref());
     if shared.scenario.record_session_params {
         shared.record("session_new", &session_params_record(params));
     }
@@ -312,6 +312,14 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
         shared.notify(
             &session_id,
             &json!({"sessionUpdate": "state_update", "state": "idle"}),
+        );
+    }
+    if let Some(delay) = shared.scenario.controls.announce_commands_after_ms {
+        tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+        let commands = &shared.scenario.controls.available_commands;
+        shared.notify(
+            &session_id,
+            &json!({"sessionUpdate": "available_commands_update", "availableCommands": commands}),
         );
     }
 }
@@ -385,15 +393,6 @@ async fn handle_session_list(shared: &Arc<Shared>, id: Option<Value>, params: &V
     }
 }
 
-fn keep_offered_servers(shared: &Shared, servers: Option<Value>) {
-    if let Some(Value::Array(configs)) = servers {
-        *shared
-            .mcp_servers
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = configs;
-    }
-}
-
 fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method: &str) {
     let Some(script) = shared.scenario.attach.clone() else {
         shared.violation("native attach reached a normal fixture");
@@ -444,6 +443,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
         shared.record("session_attach", &record);
     }
     let servers = params.get("mcpServers").cloned();
+    keep_mcp_servers(shared, servers.as_ref());
     if shared.scenario.expect_plain_mcp_boundary {
         let valid = match shared.scenario.version {
             FakeVersion::V1 => servers == Some(Value::Array(Vec::new())),
@@ -455,7 +455,6 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
             ));
         }
     }
-    keep_offered_servers(shared, servers);
     if let Some(session) = params.get("sessionId").and_then(Value::as_str) {
         *shared
             .active_session
@@ -485,4 +484,14 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
         AttachOutcome::Respond(id),
         0,
     ));
+}
+
+fn keep_mcp_servers(shared: &Shared, servers: Option<&Value>) {
+    if let Some(Value::Array(configs)) = servers {
+        shared
+            .mcp_servers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone_from(configs);
+    }
 }

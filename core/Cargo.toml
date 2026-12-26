@@ -26,6 +26,7 @@ rust-i18n.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+similar.workspace = true
 strip-ansi-escapes.workspace = true
 subtle.workspace = true
 sysinfo.workspace = true

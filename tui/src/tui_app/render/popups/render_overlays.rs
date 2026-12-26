@@ -5,14 +5,16 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 
 use super::model_picker_dock::render_model_picker_dock;
 use crate::strings::{app, help};
+use crate::tui_app::commands::SLASH_COMMANDS;
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks::render_mode_picker_dock;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
-use crate::tui_app::render_form_dock::render_form_dock;
 use crate::tui_app::render_research_view::render_research_view;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::state::TuiState;
@@ -50,7 +52,6 @@ pub(crate) fn render_overlay(
         }
         Overlay::ModePicker {
             modes,
-            native,
             selected,
             scroll,
         } => render_mode_picker_dock(
@@ -59,7 +60,6 @@ pub(crate) fn render_overlay(
             state,
             modes,
             crate::tui_app::render_docks::ModePickerView {
-                native: *native,
                 selected: *selected,
                 scroll: *scroll,
             },
@@ -91,13 +91,7 @@ pub(crate) fn render_overlay(
                 hit_map,
             );
         }
-        Overlay::Form(form) => render_form_dock(
-            frame,
-            area,
-            form,
-            state.viewport.active_scrollbar_drag == Some(ScrollZone::Form),
-            hit_map,
-        ),
+        Overlay::Form(_) => {}
         Overlay::WorkerInspector { worker, scroll } => {
             render_worker_inspector(frame, area, state, worker, *scroll, hit_map);
         }
@@ -108,37 +102,60 @@ pub(crate) fn render_overlay(
     }
 }
 
-pub(crate) fn help_lines() -> Vec<Line<'static>> {
-    let keys: Vec<String> = crate::tui_app::commands::SLASH_COMMANDS
+fn help_lines(width: usize) -> Vec<Line<'static>> {
+    let commands = SLASH_COMMANDS.iter().map(|command| {
+        let description = t!(command.description_key);
+        let meaning = if command.aliases.is_empty() {
+            description.into_owned()
+        } else {
+            format!("{description} ({})", command.aliases.join(", "))
+        };
+        (command.name, meaning)
+    });
+    let shortcuts = [
+        ("/", help::KEY_COMMANDS),
+        ("@", help::KEY_FILES),
+        ("Alt+Enter", help::KEY_NEWLINE),
+        ("↑ ↓", help::KEY_HISTORY),
+        ("Shift+Tab", help::KEY_CYCLE_APPROVAL),
+        ("Ctrl+F", help::KEY_QUESTIONS),
+        ("Ctrl+O", help::KEY_TOGGLE_TRANSCRIPT),
+        ("PgUp PgDn", help::KEY_SCROLL),
+        ("Enter", help::KEY_OPEN_RESEARCH),
+        ("Alt+W", help::KEY_FOCUS_WORKERS),
+        ("Esc", help::KEY_CANCEL_CLOSE),
+        ("Ctrl+C", help::KEY_CTRL_C),
+    ]
+    .map(|(key, meaning)| (key, t!(meaning).into_owned()));
+    std::iter::once(section_line(&t!(help::SECTION_COMMANDS)))
+        .chain(commands.flat_map(|(name, meaning)| help_entry(name, &meaning, width)))
+        .chain([Line::raw(""), section_line(&t!(help::SECTION_KEYS))])
+        .chain(
+            shortcuts
+                .iter()
+                .flat_map(|(key, meaning)| help_entry(key, meaning, width)),
+        )
+        .collect()
+}
+
+fn help_entry(name: &str, meaning: &str, width: usize) -> Vec<Line<'static>> {
+    let name_width = SLASH_COMMANDS
         .iter()
-        .map(|cmd| {
-            if cmd.aliases.is_empty() {
-                cmd.name.to_owned()
-            } else {
-                format!("{} ({})", cmd.name, cmd.aliases.join(", "))
-            }
+        .map(|command| command.name.width())
+        .max()
+        .unwrap_or(0)
+        + 2;
+    wrap_words(meaning, width.saturating_sub(name_width + 2).max(1))
+        .into_iter()
+        .enumerate()
+        .map(|(row, text)| {
+            let name = if row == 0 { name } else { "" };
+            Line::from(vec![
+                Span::styled(format!("  {name:<name_width$}"), text_strong_style()),
+                Span::styled(text.text, text_muted_style()),
+            ])
         })
-        .collect();
-    let width = keys.iter().map(|key| key.len()).max().unwrap_or(0) + 2;
-    let mut lines = vec![section_line(t!(help::SECTION_COMMANDS).as_ref())];
-    for (cmd, key) in crate::tui_app::commands::SLASH_COMMANDS.iter().zip(keys) {
-        lines.push(Line::from(vec![
-            Span::styled(format!("  {key:<width$}"), text_strong_style()),
-            Span::styled(t!(cmd.description_key), text_muted_style()),
-        ]));
-    }
-    lines.extend([
-        Line::raw(""),
-        section_line(t!(help::SECTION_KEYS).as_ref()),
-        kv("Shift+Tab", t!(help::KEY_CYCLE_APPROVAL).as_ref()),
-        kv("Ctrl+O", t!(help::KEY_TOGGLE_TRANSCRIPT).as_ref()),
-        kv("Esc", t!(help::KEY_CANCEL_CLOSE).as_ref()),
-        kv("Ctrl+C", t!(help::KEY_CTRL_C).as_ref()),
-        kv("PageUp / PageDown", t!(help::KEY_SCROLL).as_ref()),
-        kv("Enter", t!(help::KEY_OPEN_RESEARCH).as_ref()),
-        kv("Alt+W", t!(help::KEY_FOCUS_WORKERS).as_ref()),
-    ]);
-    lines
+        .collect()
 }
 
 fn render_help_screen(
@@ -158,7 +175,7 @@ fn render_help_screen(
             Style::default().fg(toast_color(toast.kind)),
         )]
     } else {
-        vec![Span::styled(t!(help::ESC_CLOSE), text_muted_style())]
+        Vec::new()
     };
     let crumb = t!(help::BREADCRUMB);
     let body = render_screen_chrome(
@@ -170,7 +187,7 @@ fn render_help_screen(
         hit_map,
     );
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
-    let lines = help_lines();
+    let lines = help_lines(usize::from(body.width.saturating_sub(1)));
     let total = lines.len();
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
@@ -197,11 +214,4 @@ fn section_line(title: &str) -> Line<'static> {
         format!("  {title}"),
         accent_style().add_modifier(Modifier::BOLD),
     ))
-}
-
-fn kv(key: &str, desc: &str) -> Line<'static> {
-    Line::from(vec![
-        Span::styled(format!("  {key:<28}"), text_strong_style()),
-        Span::styled(desc.to_owned(), text_muted_style()),
-    ])
 }

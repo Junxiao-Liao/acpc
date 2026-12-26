@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
+use acpc_core::local_events::lineage::ForkPoint;
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
@@ -17,7 +19,8 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
-use crate::tui_app::submitted_prompt::SubmittedPrompt;
+
+const COMMANDS_ARRIVE_WITHIN: Duration = Duration::from_secs(1);
 
 pub(crate) struct ActiveSession {
     pub live: LiveSession,
@@ -36,223 +39,164 @@ pub(crate) struct StartedOutcome {
     pub history: Result<HistoryPage, String>,
 }
 
+pub(crate) struct LaunchFailure {
+    pub message: String,
+    pub login_required: bool,
+}
+
+impl From<anyhow::Error> for LaunchFailure {
+    fn from(error: anyhow::Error) -> Self {
+        Self {
+            message: format!("{error:#}"),
+            login_required: acpc_core::login_required(&error),
+        }
+    }
+}
+
+pub(crate) enum LaunchEnd {
+    Started(Box<StartedOutcome>, String),
+    Failed(LaunchFailure),
+    Cancelled,
+}
+
 pub(crate) enum SessionBgResult {
-    Started {
+    Launch {
         op_id: u64,
-        outcome: Result<Box<StartedOutcome>, String>,
-        notice: String,
-        initial_prompt: Option<SubmittedPrompt>,
+        end: LaunchEnd,
     },
     Switched {
         op_id: u64,
         target: String,
+        becomes_default: bool,
         outcome: Result<(), String>,
     },
 }
 
-pub(crate) struct StartSessionRequest {
+pub(crate) struct LaunchOp {
     pub op_id: u64,
-    pub local_cwd: PathBuf,
-    pub harness_id: Option<String>,
-    pub model_id: Option<String>,
-    pub orchestration: Option<ActiveOrchestration>,
-    pub notice: String,
-    pub initial_prompt: Option<SubmittedPrompt>,
+    pub cancel: CancellationToken,
+    pub store: LocalEventStore,
+    pub named_tiers: Option<ActiveOrchestration>,
+    pub results: mpsc::UnboundedSender<SessionBgResult>,
 }
 
-async fn started_outcome(
-    store: LocalEventStore,
-    launched: anyhow::Result<launch_session::LaunchedSession>,
-) -> Result<Box<StartedOutcome>, String> {
-    let launched = launched.map_err(|error| error.to_string())?;
-    let history = store
-        .history_page(launched.logical_session_id, None)
-        .await
-        .map_err(|error| error.to_string());
-    Ok(Box::new(StartedOutcome { launched, history }))
-}
+type Launched = (launch_session::LaunchedSession, String);
 
-pub(crate) fn spawn_start_session(
-    store: LocalEventStore,
-    req: StartSessionRequest,
-    cancel: CancellationToken,
-    tx: mpsc::UnboundedSender<SessionBgResult>,
-) {
-    let StartSessionRequest {
+fn spawn_launch<Launch>(
+    op: LaunchOp,
+    launch: impl FnOnce(LocalEventStore, Option<ActiveOrchestration>) -> Launch + Send + 'static,
+) where
+    Launch: Future<Output = anyhow::Result<Launched>> + Send + 'static,
+{
+    let LaunchOp {
         op_id,
-        local_cwd,
-        harness_id,
-        model_id,
-        orchestration,
-        notice,
-        initial_prompt,
-    } = req;
+        cancel,
+        store,
+        named_tiers,
+        results,
+    } = op;
     tokio::spawn(async move {
-        let outcome = if cancel.is_cancelled() {
-            Err(t!(app::CONNECTION_CANCELLED).into_owned())
-        } else {
-            Box::pin(started_outcome(
-                store.clone(),
-                start_new_session_raw(
-                    &store,
-                    &local_cwd,
-                    harness_id.as_deref(),
-                    model_id.as_deref(),
-                    orchestration,
-                )
-                .await,
-            ))
-            .await
+        let launch = async {
+            let orchestration = match named_tiers {
+                Some(named) => Some(named),
+                None => store.load_settings().await?.active_orchestration(),
+            };
+            launch(store.clone(), orchestration).await
         };
-        let _ = tx.send(SessionBgResult::Started {
-            op_id,
-            outcome,
-            notice,
-            initial_prompt,
-        });
+        let launched = Box::pin(cancel.run_until_cancelled(launch)).await;
+        let end = match launched {
+            Some(Ok((launched, notice))) => {
+                let history = store
+                    .history_page(launched.logical_session_id, None)
+                    .await
+                    .map_err(|error| error.to_string());
+                LaunchEnd::Started(Box::new(StartedOutcome { launched, history }), notice)
+            }
+            Some(Err(error)) => LaunchEnd::Failed(error.into()),
+            None => LaunchEnd::Cancelled,
+        };
+        let _ = results.send(SessionBgResult::Launch { op_id, end });
     });
 }
 
-pub(crate) struct ResumeSessionRequest {
-    pub op_id: u64,
-    pub store: LocalEventStore,
-    pub logical_session_id: Uuid,
-    pub model_override: Option<String>,
-    pub orchestration: Option<ActiveOrchestration>,
-    pub initial_prompt: Option<SubmittedPrompt>,
-}
-
-pub(crate) struct ForkSessionRequest {
-    pub op_id: u64,
-    pub store: LocalEventStore,
-    pub source_session_id: Uuid,
-    pub up_to_seq: Option<i64>,
-    pub local_cwd: PathBuf,
-    pub orchestration: Option<ActiveOrchestration>,
-    pub initial_prompt: Option<SubmittedPrompt>,
+pub(crate) fn spawn_start_session(
+    op: LaunchOp,
+    local_cwd: PathBuf,
+    harness_id: Option<String>,
+    model_id: Option<String>,
+    notice: String,
+) {
+    spawn_launch(op, async move |store, orchestration| {
+        let launched = start_new_session_raw(
+            &store,
+            &local_cwd,
+            harness_id.as_deref(),
+            model_id.as_deref(),
+            orchestration,
+        )
+        .await?;
+        Ok((launched, notice))
+    });
 }
 
 pub(crate) fn spawn_resume_session(
-    req: ResumeSessionRequest,
-    cancel: CancellationToken,
-    tx: mpsc::UnboundedSender<SessionBgResult>,
+    op: LaunchOp,
+    logical_session_id: Uuid,
+    model_override: Option<String>,
 ) {
-    let ResumeSessionRequest {
-        op_id,
-        store,
-        logical_session_id,
-        model_override,
-        orchestration,
-        initial_prompt,
-    } = req;
-    tokio::spawn(async move {
-        let short = logical_session_id.to_string()[..8].to_owned();
-        let outcome = if cancel.is_cancelled() {
-            Err(t!(app::RESUME_CANCELLED).into_owned())
-        } else {
-            Box::pin(started_outcome(
-                store.clone(),
-                resume_existing_raw(
-                    &store,
-                    logical_session_id,
-                    model_override.as_deref(),
-                    orchestration,
-                )
-                .await,
-            ))
-            .await
-        };
-        let _ = tx.send(SessionBgResult::Started {
-            op_id,
-            outcome,
-            notice: t!(app::RESUMED_NOTICE, short = short).into_owned(),
-            initial_prompt,
-        });
+    spawn_launch(op, async move |store, orchestration| {
+        let launched = resume_existing_raw(
+            &store,
+            logical_session_id,
+            model_override.as_deref(),
+            orchestration,
+        )
+        .await?;
+        let notice = t!(app::RESUMED_NOTICE, short = short_id(logical_session_id));
+        Ok((launched, notice.into_owned()))
     });
 }
 
 pub(crate) fn spawn_fork_session(
-    req: ForkSessionRequest,
-    cancel: CancellationToken,
-    tx: mpsc::UnboundedSender<SessionBgResult>,
+    op: LaunchOp,
+    source: Uuid,
+    up_to_seq: Option<i64>,
+    local_cwd: PathBuf,
 ) {
-    let ForkSessionRequest {
-        op_id,
-        store,
-        source_session_id,
-        up_to_seq,
-        local_cwd,
-        orchestration,
-        initial_prompt,
-    } = req;
-    tokio::spawn(async move {
-        let outcome: Result<(Box<StartedOutcome>, String), String> = if cancel.is_cancelled() {
-            Err(t!(app::FORK_CANCELLED).into_owned())
-        } else {
-            let result: anyhow::Result<(Uuid, launch_session::LaunchedSession)> = Box::pin(async {
-                let head = match up_to_seq {
-                    Some(seq) => seq,
-                    None => store.head(source_session_id).await?,
-                };
-                let cwd_text = local_cwd.to_string_lossy().to_string();
-                let fork_id = acpc_core::local_events::lineage::fork_session_events(
-                    &store,
-                    source_session_id,
-                    head,
-                    &cwd_text,
-                )
-                .await?;
-                let prefix = acpc_core::local_events::lineage::compile_verbatim_prefix(
-                    &store,
-                    source_session_id,
-                    head,
-                    acpc_core::local_events::lineage::DEFAULT_PREFIX_BUDGET_CHARS,
-                )
-                .await?;
-                let registry = store.load_registry().await?;
-                let source_harness = store
-                    .latest_binding(source_session_id)
-                    .await
-                    .map(|binding| binding.harness_id)
-                    .ok();
-                let launched = Box::pin(launch_session::fork_launch(
-                    launch_session::LaunchInput {
-                        registry: &registry,
-                        store: &store,
-                        cwd: Some(local_cwd.as_path()),
-                        harness_id: source_harness.as_deref(),
-                        model_id: None,
-                        resume: None,
-                        forms: true,
-                        orchestration: orchestration.as_ref(),
-                    },
-                    fork_id,
-                    Some(prefix),
-                ))
-                .await?;
-                anyhow::Ok((fork_id, launched))
-            })
-            .await;
-            match result {
-                Ok((fork_id, launched)) => {
-                    let short = fork_id.to_string()[..8].to_owned();
-                    let outcome = Box::pin(started_outcome(store.clone(), Ok(launched))).await;
-                    outcome.map(|boxed| (boxed, t!(app::FORKED_NOTICE, short = short).into_owned()))
-                }
-                Err(error) => Err(error.to_string()),
-            }
+    spawn_launch(op, async move |store, orchestration| {
+        let up_to_seq = match up_to_seq {
+            Some(seq) => seq,
+            None => store.head(source).await?,
         };
-        let (outcome, notice) = match outcome {
-            Ok((boxed, notice)) => (Ok(boxed), notice),
-            Err(error) => (Err(error), String::new()),
-        };
-        let _ = tx.send(SessionBgResult::Started {
-            op_id,
-            outcome,
-            notice,
-            initial_prompt,
-        });
+        let registry = store.load_registry().await?;
+        let binding = store.latest_binding(source).await?;
+        let launched = Box::pin(launch_session::fork_launch(
+            LaunchInput {
+                registry: &registry,
+                store: &store,
+                cwd: Some(local_cwd.as_path()),
+                harness_id: Some(&binding.harness_id),
+                model_id: None,
+                resume: None,
+                forms: true,
+                orchestration: orchestration.as_ref(),
+            },
+            ForkPoint {
+                session: source,
+                up_to_seq,
+            },
+        ))
+        .await?;
+        let notice = t!(
+            app::FORKED_NOTICE,
+            short = short_id(launched.logical_session_id)
+        );
+        Ok((launched, notice.into_owned()))
     });
+}
+
+fn short_id(id: Uuid) -> String {
+    id.to_string()[..8].to_owned()
 }
 
 pub(crate) struct SwitchHarnessRequest {
@@ -260,7 +204,12 @@ pub(crate) struct SwitchHarnessRequest {
     pub live: LiveSession,
     pub local_cwd: PathBuf,
     pub target: String,
-    pub bridge_reply: Option<(mpsc::Sender<BridgeClientMessage>, Uuid)>,
+    pub requested_by: SwitchRequester,
+}
+
+pub(crate) enum SwitchRequester {
+    Bridge(mpsc::Sender<BridgeClientMessage>, Uuid),
+    ConnectScreen,
 }
 
 pub(crate) async fn switch_live_harness(
@@ -289,13 +238,14 @@ pub(crate) fn spawn_switch_harness(
         live,
         local_cwd,
         target,
-        bridge_reply,
+        requested_by,
     } = req;
     tokio::spawn(async move {
         let outcome = switch_live_harness(&store, &live, local_cwd, &target, &cancel)
             .await
             .map_err(|error| error.to_string());
-        if let Some((reply, request_id)) = bridge_reply {
+        let becomes_default = matches!(requested_by, SwitchRequester::ConnectScreen);
+        if let SwitchRequester::Bridge(reply, request_id) = requested_by {
             if outcome.is_ok() {
                 let _ = reply
                     .send(BridgeClientMessage::Controls {
@@ -313,6 +263,7 @@ pub(crate) fn spawn_switch_harness(
             let _ = tx.send(SessionBgResult::Switched {
                 op_id,
                 target,
+                becomes_default,
                 outcome,
             });
         }
@@ -372,8 +323,12 @@ pub(crate) async fn finalize_active(
     state: &mut TuiState,
 ) -> ActiveSession {
     let StartedOutcome { launched, history } = started;
-    let orchestration = launched.orchestration.clone();
+    let named_on_command_line = launched
+        .orchestration
+        .clone()
+        .filter(|_| state.session.tiers_named_on_command_line);
     let logical_session_id = launched.logical_session_id;
+    state.session.orchestration = launched.orchestration;
     let controls = launched.session.controls().clone();
     state.session.local_cwd = launched.local_cwd.clone();
     state.reset_for_session(logical_session_id, launched.harness_id, controls);
@@ -384,21 +339,17 @@ pub(crate) async fn finalize_active(
         }
     }
     state.session.session_connected = true;
-    let live = LiveSession::start_local_with_launch_policy(
+    state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);
+    let live = LiveSession::start_local_with_policy(
         launched.session,
         store.clone(),
         logical_session_id,
         launched.session_lease,
-        launched.local_cwd.clone(),
-        orchestration.clone(),
+        launched.local_cwd,
+        named_on_command_line,
     );
-    live.set_orchestration_override(orchestration).await;
     if let Some(mode) = live.active_mode().await {
-        state.session.approval_mode = mode.clone();
-        live.initialize_mode(mode).await;
-    } else if !state.session.approval_mode.trim().is_empty() {
-        live.initialize_mode(state.session.approval_mode.clone())
-            .await;
+        state.session.enter_mode(mode);
     }
     let decision_events = live.broker().subscribe();
     ActiveSession {
@@ -409,18 +360,15 @@ pub(crate) async fn finalize_active(
 }
 
 pub(crate) async fn open_pending_form(active: Option<&ActiveSession>, state: &mut TuiState) {
-    let Some(card) = state.overlay.pending_forms.first().cloned() else {
+    let (Some(card), Some(active)) = (state.overlay.pending_forms.first(), active) else {
         return;
     };
+    let decision_id = card.decision_id;
     state.overlay.form_minimized = false;
-    if state.overlay.reveal_hidden_form(card.decision_id) {
+    if state.overlay.reveal_hidden_form(decision_id) {
         return;
     }
-    let form = match active {
-        Some(active) => form_from_broker(active.live.broker(), card.decision_id).await,
-        None => Some(FormState::from_card(&card)),
-    };
-    if let Some(form) = form {
+    if let Some(form) = form_from_broker(active.live.broker(), decision_id).await {
         state.overlay.overlay = Some(Overlay::Form(form));
     }
 }

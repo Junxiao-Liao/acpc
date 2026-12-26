@@ -124,6 +124,7 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
   }
 
   const onRequested = (event: SessionEvent) => {
+    state.unnamedMessage = null
     const card = record(event.card)
     const id = identifier(card?.decision_id)
     const subject = firstText(card?.title, card?.message)

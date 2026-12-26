@@ -85,7 +85,7 @@ pub(crate) async fn queued_prompt(
         Some(input.broker),
         prompt_cancellation,
         async |update| -> anyhow::Result<()> {
-            input.note_controls(&update);
+            input.follow_controls(&update).await;
             let recorded = record_update(
                 input.store,
                 input.logical_session_id,

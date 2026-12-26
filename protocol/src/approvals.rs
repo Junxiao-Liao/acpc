@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::approval_content::ApprovalContent;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PermissionDecision {
@@ -30,4 +32,8 @@ pub struct PermissionCard {
     pub web_for_research: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub content: Vec<ApprovalContent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub always_applies_to: Option<String>,
 }

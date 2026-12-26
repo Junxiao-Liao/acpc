@@ -19,6 +19,10 @@ pub(crate) async fn replace_with_disconnected_new(
         busy_toast(state);
         return false;
     }
+    if state.pending_op_blocks_launch() {
+        state.cancel_pending_op();
+    }
+    state.return_queued_prompts();
     shutdown_replacement(active, bridge).await;
     clear_to_disconnected_draft(state);
     state.set_toast(
@@ -101,10 +105,7 @@ pub(crate) fn busy_toast(state: &mut TuiState) {
     state.set_toast(t!(app::WAIT_FOR_TURNS).into_owned(), ToastKind::Info);
 }
 
-pub(crate) async fn shutdown_replacement(
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-) {
+async fn shutdown_replacement(active: &mut Option<ActiveSession>, bridge: &mut Option<LiveBridge>) {
     if let Some(old) = active.take() {
         old.shutdown().await;
     }

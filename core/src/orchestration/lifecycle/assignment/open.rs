@@ -79,6 +79,7 @@ pub(crate) async fn open_assignment(
             cancelled: cancelled_while_opening || assignment_token.is_cancelled(),
         });
     }
+    warn_about_looser_mode(&shared, &active, opening_projection, &child).await;
     publish_current_model(
         &active,
         opening_projection,
@@ -295,6 +296,37 @@ async fn apply_opening_mode(
         Some(native) => native.set_mode(policy.as_str()).await.map(|_| ()),
         None => Ok(()),
     }
+}
+
+async fn warn_about_looser_mode(
+    shared: &ControlShared,
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    child: &ChildSession,
+) {
+    let Some(notice) = child
+        .native
+        .as_ref()
+        .and_then(crate::session::Session::looser_mode_notice)
+    else {
+        return;
+    };
+    if !shared.first_warning_about(&opening.harness) {
+        return;
+    }
+    let _ = publish(
+        &active.sender,
+        scoped_with_meta(
+            &opening.projection_id,
+            &opening.meta,
+            serde_json::json!({
+                "sessionUpdate": "notice",
+                "severity": "warning",
+                "message": notice,
+            }),
+        ),
+    )
+    .await;
 }
 
 async fn publish_current_model(

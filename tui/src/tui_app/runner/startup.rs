@@ -11,10 +11,7 @@ use crate::tui_app::background::{
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::{
-    ResumeSessionRequest, SessionBgResult, StartSessionRequest, spawn_resume_session,
-    spawn_start_session,
-};
+use crate::tui_app::session_ops::{SessionBgResult, spawn_resume_session, spawn_start_session};
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
@@ -47,6 +44,7 @@ pub(super) async fn start_app(
         .orchestration_override
         .clone()
         .or_else(|| snapshot.settings.active_orchestration());
+    state.session.tiers_named_on_command_line = launch.orchestration_override.is_some();
     state.session.harness = initial_harness(launch, &snapshot);
     state.session.controls.current_model = initial_model(launch, &snapshot, &state.session.harness);
     if let Some(error) = startup_error {
@@ -130,12 +128,7 @@ async fn open_resume_picker(store: &LocalEventStore, state: &mut TuiState) {
     match store.recent_sessions().await {
         Ok(sessions) => {
             state.session.cached_sessions = sessions.clone();
-            state.overlay.overlay = Some(Overlay::Sessions {
-                sessions,
-                selected: 0,
-                scroll: 0,
-                query: Default::default(),
-            });
+            state.overlay.overlay = Some(Overlay::sessions(sessions, None));
         }
         Err(error) => {
             state.show_lasting_error(&t!(app::RECENT_SESSIONS_LOAD_FAILED, error = error));
@@ -150,22 +143,13 @@ fn resume_requested_session(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     state.session.logical_session_id = Some(id);
-    let (op_id, cancel) = state.start_pending_op(
+    let op = state.start_launch(
         PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING).into_owned(),
+        t!(app::OP_RESUMING),
+        &launch.store,
+        sess_tx,
     );
-    spawn_resume_session(
-        ResumeSessionRequest {
-            op_id,
-            store: launch.store.clone(),
-            logical_session_id: id,
-            model_override: launch.model_override.clone(),
-            orchestration: state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        sess_tx.clone(),
-    );
+    spawn_resume_session(op, id, launch.model_override.clone());
 }
 
 fn connect_initial_harness(
@@ -174,25 +158,17 @@ fn connect_initial_harness(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     let harness = state.session.harness.clone();
-    let (op_id, cancel) = state.start_pending_op(
+    let op = state.start_launch(
         PendingOpKind::ConnectingSession,
-        t!(connect::CONNECTING_TO, id = harness).into_owned(),
+        t!(connect::CONNECTING_TO, id = harness),
+        &launch.store,
+        sess_tx,
     );
-    spawn_start_session(
-        launch.store.clone(),
-        StartSessionRequest {
-            op_id,
-            local_cwd: launch.local_cwd.clone(),
-            notice: t!(connect::CONNECTED_NOTICE, id = harness).into_owned(),
-            harness_id: launch
-                .harness_override
-                .clone()
-                .or_else(|| (!harness.is_empty()).then_some(harness)),
-            model_id: state.session.controls.current_model.clone(),
-            orchestration: state.session.orchestration.clone(),
-            initial_prompt: None,
-        },
-        cancel,
-        sess_tx.clone(),
-    );
+    let notice = t!(connect::CONNECTED_NOTICE, id = harness).into_owned();
+    let harness_id = launch
+        .harness_override
+        .clone()
+        .or_else(|| (!harness.is_empty()).then_some(harness));
+    let model_id = state.session.controls.current_model.clone();
+    spawn_start_session(op, launch.local_cwd.clone(), harness_id, model_id, notice);
 }

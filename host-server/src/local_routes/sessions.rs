@@ -87,7 +87,6 @@ async fn create_session_inner(
             ));
         }
     };
-    let initial_mode = session.mode_in_effect().map(str::to_owned);
     let binding = Event::HarnessBound {
         harness_id: target.harness_id.clone(),
         native_session_id: session.native_id.clone(),
@@ -99,7 +98,10 @@ async fn create_session_inner(
             .store
             .create(logical_session_id, &target.wire_cwd)
             .await?;
-        state.store.append(logical_session_id, binding).await?;
+        let events = std::iter::once(binding)
+            .chain(session.looser_mode_event())
+            .collect();
+        state.store.append_batch(logical_session_id, events).await?;
         Ok::<(), anyhow::Error>(())
     }
     .await;
@@ -117,9 +119,6 @@ async fn create_session_inner(
         lease,
         workspace,
     );
-    if let Some(mode) = initial_mode {
-        live.initialize_mode(mode).await;
-    }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.len() >= SESSION_LIMIT {

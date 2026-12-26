@@ -386,7 +386,7 @@ impl Session {
         };
         (io.on_update)(update.clone()).await?;
         runtime.announced_tools.follow(&update);
-        self.controls.apply_session_update(&update);
+        self.follow_update(&update);
         if context.version != Version::V2 {
             return Ok(());
         }

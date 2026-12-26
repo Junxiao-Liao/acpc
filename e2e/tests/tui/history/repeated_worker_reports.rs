@@ -87,7 +87,8 @@ async fn screen_of_a_resumed_session(
 fn rows_of(screen: &str, text: &str) -> usize {
     screen
         .lines()
-        .filter(|line| line.trim().trim_end_matches('┃').trim() == text)
+        .filter_map(|line| line.split(['┃', '│']).next())
+        .filter(|row| row.trim() == text)
         .count()
 }
 

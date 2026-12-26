@@ -7,11 +7,13 @@ import { longCodeConversation, runningConversation } from '../gallery/samples/co
 import { SESSION_IDS } from '../gallery/samples/desktop'
 import {
   answered,
+  answeredWithoutId,
   asked,
   eventLog,
   permissionRequested,
   type SampleEvent,
   type SampleStep,
+  worksAgain,
 } from '../gallery/samples/eventLog'
 import { watchLocalHost } from '../support/localHost'
 
@@ -96,6 +98,27 @@ test('the conversation follows a running reply until the reader scrolls up', asy
   await jump.click()
   await expect.poll(() => distanceToEnd(page)).toBeLessThan(2)
   await expect(jump).toHaveCount(0)
+})
+
+test('text after a question or a report of a worker is a message of its own', async ({ page }) => {
+  const id = SESSION_IDS.running
+  const host = await openSession(page, id)
+  await host.send(
+    after(runningConversation(id), id, [
+      answeredWithoutId('I have to remove '),
+      answeredWithoutId('files.'),
+      permissionRequested(DECISION, 'Remove the build folder: rm -rf target'),
+      answeredWithoutId('The folder is gone.'),
+      worksAgain,
+      answeredWithoutId('The worker is done as well.'),
+    ]),
+  )
+  for (const said of [
+    'I have to remove files.',
+    'The folder is gone.',
+    'The worker is done as well.',
+  ])
+    await expect(transcript(page).getByText(said, { exact: true })).toBeVisible()
 })
 
 test('an approval never takes the keyboard and is answered with the arrow keys', async ({

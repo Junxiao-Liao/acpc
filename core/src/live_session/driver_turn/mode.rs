@@ -1,9 +1,10 @@
-use acpc_protocol::capabilities::{SessionConfigOption, SessionControls};
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{DriverInput, Event, MODE_CHANGE_FAILED, Session, t};
 use crate::approvals::DecisionBroker;
 use crate::live_session::admission::Shared;
+use crate::local_events::LocalEventStore;
 
 pub(in crate::live_session) async fn follow_lead_update(
     shared: &Shared,
@@ -39,15 +40,11 @@ pub(in crate::live_session) async fn follow_lead_update(
 
 async fn apply_lead_controls(shared: &Shared, update: &Value) -> Option<String> {
     let mut controls = shared.controls.write().await;
-    let before = native_mode(&controls);
+    let before = controls.current_mode().map(str::to_owned);
     controls.apply_session_update(update);
-    native_mode(&controls).filter(|mode| before.as_ref() != Some(mode))
-}
-
-fn native_mode(controls: &SessionControls) -> Option<String> {
     controls
-        .mode_option()
-        .and_then(SessionConfigOption::current_value_str)
+        .current_mode()
+        .filter(|mode| before.as_deref() != Some(mode))
         .map(str::to_owned)
 }
 
@@ -58,78 +55,63 @@ fn mode_update(mode: &str) -> Value {
     })
 }
 
-pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInput) {
-    let pending_mode = {
-        let mut pending = input.shared.desired_mode_pending.lock().await;
-        if *pending {
-            *pending = false;
-            input.shared.desired_mode.lock().await.clone()
-        } else {
-            None
-        }
-    };
-    if let Some(desired) = pending_mode {
-        match session.set_mode(&desired).await {
-            Ok(resolved) => {
-                *input.shared.desired_mode.lock().await = Some(resolved.clone());
-                input
-                    .broker
-                    .set_policy(session.controls().classify_mode(&resolved))
-                    .await;
-                let _ = input
-                    .store
-                    .append(
-                        input.logical_session_id,
-                        Event::AgentUpdate {
-                            update: mode_update(&resolved),
-                        },
-                    )
-                    .await;
-            }
-            Err(mode_error) => {
-                crate::diagnostics::log_error(
-                    "live_session",
-                    "mode_change_failed",
-                    format!("deferred mode change failed: {mode_error:#}"),
-                    &crate::diagnostics::LogFields::new()
-                        .session(input.logical_session_id.to_string()),
-                );
-                let actual = session.mode_in_effect().map(str::to_owned);
-                if let Some(actual) = actual {
-                    *input.shared.desired_mode.lock().await = Some(actual.clone());
-                    input
-                        .broker
-                        .set_policy(session.controls().classify_mode(&actual))
-                        .await;
-                    let _ = input
-                        .store
-                        .append(
-                            input.logical_session_id,
-                            Event::AgentUpdate {
-                                update: mode_update(&actual),
-                            },
-                        )
-                        .await;
-                } else {
-                    *input.shared.desired_mode.lock().await = None;
-                }
-                let _ = input
-                    .store
-                    .append(
-                        input.logical_session_id,
-                        Event::AgentUpdate {
-                            update: json!({
-                                "sessionUpdate": "session_notice",
-                                "message": t!(
-                                    MODE_CHANGE_FAILED,
-                                    error = mode_error
-                                )
-                                .to_string(),
-                            }),
-                        },
-                    )
-                    .await;
-            }
+pub(in crate::live_session) struct ModeOwner<'a> {
+    pub store: &'a LocalEventStore,
+    pub logical_session_id: Uuid,
+    pub shared: &'a Shared,
+    pub broker: &'a DecisionBroker,
+}
+
+impl ModeOwner<'_> {
+    pub(in crate::live_session) async fn adopt_changed_mode(&self, session: &Session) {
+        self.adopt_mode(session).await;
+        if let Some(notice) = session.looser_mode_event() {
+            self.record(notice).await;
         }
     }
+
+    async fn adopt_mode(&self, session: &Session) {
+        let mode = session.mode_in_effect().map(str::to_owned);
+        *self.shared.desired_mode.lock().await = mode.clone();
+        *self.shared.desired_mode_pending.lock().await = false;
+        self.broker
+            .set_native_auto(session.controls().supports_native_auto_mode());
+        self.broker.set_policy(session.decision_policy()).await;
+        if let Some(mode) = mode {
+            let update = mode_update(&mode);
+            self.record(Event::AgentUpdate { update }).await;
+        }
+    }
+
+    async fn record(&self, event: Event) {
+        let _ = self.store.append(self.logical_session_id, event).await;
+    }
+}
+
+pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInput) {
+    let desired = {
+        let pending = input.shared.desired_mode_pending.lock().await;
+        if !*pending {
+            return;
+        }
+        input.shared.desired_mode.lock().await.clone()
+    };
+    let Some(desired) = desired else {
+        return;
+    };
+    let owner = input.mode_owner();
+    let Err(error) = session.set_mode(&desired).await else {
+        owner.adopt_changed_mode(session).await;
+        return;
+    };
+    crate::diagnostics::log_error(
+        "live_session",
+        "mode_change_failed",
+        format!("deferred mode change failed: {error:#}"),
+        &crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
+    );
+    owner.adopt_mode(session).await;
+    let message = t!(MODE_CHANGE_FAILED, error = error).to_string();
+    let update = json!({"sessionUpdate": "session_notice", "message": message});
+    owner.record(Event::AgentUpdate { update }).await;
 }

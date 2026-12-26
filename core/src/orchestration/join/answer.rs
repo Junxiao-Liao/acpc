@@ -1,6 +1,6 @@
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::answer_text::{AnswerCollector, end_of_text};
@@ -86,6 +86,8 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         !sender.cancellation.is_cancelled(),
         "orchestration turn cancelled"
     );
+    let now_working = json!({"sessionUpdate":"state_update","state":"running"});
+    publish_active(sender, scoped_with_meta(scope, &meta, now_working)).await?;
     let leads_research = matches!(research, Some((_, None)));
     let origin = match meta.worker_name.as_deref() {
         Some(name) if leads_research => name.to_owned(),
@@ -119,14 +121,11 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
                         .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
                     filter.filter_update(&redacted)
                 } else {
-                    Some(redacted.clone())
+                    vec![redacted.clone()]
                 };
-                if let Some(filtered) = filtered {
-                    publish_active(
-                        &sender_owned,
-                        scoped_with_meta(&scope_owned, &meta, filtered),
-                    )
-                    .await?;
+                for shown in filtered {
+                    publish_active(&sender_owned, scoped_with_meta(&scope_owned, &meta, shown))
+                        .await?;
                 }
             }
             let mut collector = collector_ref
@@ -196,23 +195,8 @@ async fn finish_answer(request: AnswerFinish<'_>) -> anyhow::Result<Answer> {
                 .map_err(|_| anyhow::anyhow!("answer stream filter poisoned"))?;
             filter.flush()
         };
-        for (message_id, text) in flushed {
-            let message_id = (!message_id.is_empty())
-                .then(|| ("messageId".to_owned(), serde_json::json!(message_id)));
-            let update: serde_json::Map<_, _> = [
-                (
-                    "sessionUpdate".to_owned(),
-                    serde_json::json!("agent_message_chunk"),
-                ),
-                (
-                    "content".to_owned(),
-                    serde_json::json!({"type":"text","text":text}),
-                ),
-            ]
-            .into_iter()
-            .chain(message_id)
-            .collect();
-            publish_active(sender, scoped_with_meta(scope, flush_meta, update.into())).await?;
+        for update in flushed {
+            publish_active(sender, scoped_with_meta(scope, flush_meta, update)).await?;
         }
     }
     let mut guard = collector

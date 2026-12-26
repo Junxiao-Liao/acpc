@@ -41,6 +41,14 @@ pub struct DecisionBroker {
 
 impl DecisionBroker {
     pub fn new(store: LocalEventStore, session_id: Uuid) -> Self {
+        Self::with_policy(store, session_id, ApprovalPolicy::Manual)
+    }
+
+    pub(crate) fn with_policy(
+        store: LocalEventStore,
+        session_id: Uuid,
+        policy: ApprovalPolicy,
+    ) -> Self {
         let (notifications, _) = broadcast::channel(64);
         Self {
             store,
@@ -57,12 +65,12 @@ impl DecisionBroker {
                 rerouted: BTreeMap::new(),
                 opening_rpc: HashSet::new(),
                 grants: HashSet::new(),
-                policy: ApprovalPolicy::Manual,
-                chosen_policy: ApprovalPolicy::Manual,
+                policy,
+                chosen_policy: policy,
                 next_sequence: 0,
             })),
             notifications,
-            policy_watch: tokio::sync::watch::Sender::new(ApprovalPolicy::Manual),
+            policy_watch: tokio::sync::watch::Sender::new(policy),
             posture: None,
             native_auto: Arc::new(std::sync::Mutex::new(HashMap::new())),
         }
@@ -132,7 +140,7 @@ impl DecisionBroker {
         self.apply_policy(policy).await;
     }
 
-    pub(crate) async fn follow_harness_policy(&self, policy: ApprovalPolicy) {
+    pub async fn follow_harness_policy(&self, policy: ApprovalPolicy) {
         let chosen = self.state.lock().await.chosen_policy;
         self.apply_policy(policy.min(chosen)).await;
     }
@@ -155,7 +163,9 @@ impl DecisionBroker {
                 .collect()
         };
         for id in auto_ids {
-            let _ = self.resolve(id, PermissionDecision::Approve).await;
+            let _ = self
+                .resolve_without_user(id, PermissionDecision::Approve)
+                .await;
         }
         if policy == ApprovalPolicy::Auto {
             self.reroute_pending_to_parents().await;

@@ -2,7 +2,7 @@ use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{LocalEventStore, Session, TierCandidate};
-use acpc_protocol::approvals::PermissionDecision;
+use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::events::{Event, SessionEvent};
@@ -11,6 +11,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
+use std::path::Path;
 
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
@@ -21,6 +22,7 @@ use rust_i18n::t;
 
 use super::research::queue_research;
 use super::turn_bridge::TurnBridgeFrontEnd;
+use crate::approval_lines::approval_lines;
 use crate::bridge::controller::handle_bridge_command;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
@@ -43,9 +45,19 @@ pub(crate) struct TurnInput<'a> {
 }
 
 impl TurnInput<'_> {
-    pub(super) fn note_controls(&self, update: &Value) {
-        self.controls
-            .send_modify(|controls| controls.apply_session_update(update));
+    pub(super) async fn follow_controls(&self, update: &Value) {
+        let mut entered_policy = None;
+        self.controls.send_modify(|controls| {
+            let before = controls.current_mode().map(str::to_owned);
+            controls.apply_session_update(update);
+            entered_policy = controls
+                .current_mode()
+                .filter(|mode| before.as_deref() != Some(mode))
+                .map(|mode| controls.classify_mode(mode));
+        });
+        if let Some(policy) = entered_policy {
+            self.broker.follow_harness_policy(policy).await;
+        }
     }
 }
 
@@ -90,6 +102,7 @@ pub(crate) async fn drive_queued_turn(
     let TurnInput { queue, broker, .. } = input;
     let mut decisions = TurnDecisions {
         input,
+        session_cwd: &channels.context.local_cwd,
         input_locked: channels.input_locked,
         input_ended: false,
         current: None,
@@ -236,6 +249,7 @@ fn decisions_may_have_changed(event: Result<Event, RecvError>) -> bool {
 
 struct TurnDecisions<'a> {
     input: TurnInput<'a>,
+    session_cwd: &'a Path,
     input_locked: bool,
     input_ended: bool,
     current: Option<BrokerCard>,
@@ -341,7 +355,14 @@ impl TurnDecisions<'_> {
         let pending = self.input.broker.cards().await;
         if !self.accepts_input() {
             for card in pending {
-                cancel_card(self.input.broker, &card).await?;
+                write_stderr_line(t!(
+                    cli::PLAIN_REQUEST_CANCELLED,
+                    subject = card_subject(&card)
+                ));
+                self.input
+                    .broker
+                    .cancel_decision(card.decision_id())
+                    .await?;
             }
             self.current = None;
             self.displayed = None;
@@ -352,63 +373,70 @@ impl TurnDecisions<'_> {
         if let Some(card) = &self.current
             && self.displayed != decision_id
         {
-            show_card(card);
+            show_card(card, self.session_cwd);
         }
         self.displayed = decision_id;
         Ok(())
     }
 }
 
-fn show_card(card: &BrokerCard) {
+fn show_card(card: &BrokerCard, session_cwd: &Path) {
     match card {
-        BrokerCard::Permission(card) => {
-            let mut choices = Vec::new();
-            if card.can_approve {
-                choices.push("/approve");
-            }
-            choices.push("/deny");
-            if card.can_always_this_session {
-                choices.push(if card.web_for_research {
-                    ALLOW_WEB_COMMAND
-                } else {
-                    "/always-this-session"
-                });
-            }
-            choices.push("/cancel");
-            let line = t!(
-                cli::PLAIN_APPROVAL_LINE,
-                title = card.title,
-                choices = choices.join(", ")
-            );
-            write_stderr_line(match &card.origin {
-                Some(origin) => format!("{origin} · {line}"),
-                None => line.into_owned(),
-            });
-        }
+        BrokerCard::Permission(card) => show_approval(card, session_cwd),
         BrokerCard::Form(view) => render_form(view),
     }
 }
 
-async fn cancel_card(broker: &DecisionBroker, card: &BrokerCard) -> anyhow::Result<()> {
+fn show_approval(card: &PermissionCard, session_cwd: &Path) {
+    let mut lines = approval_lines(card, session_cwd)
+        .into_iter()
+        .map(|line| line.text);
+    let approval = t!(
+        cli::PLAIN_APPROVAL_LINE,
+        subject = lines.next().unwrap_or_default()
+    );
+    let always = match &card.always_applies_to {
+        _ if card.web_for_research => ALLOW_WEB_COMMAND.to_owned(),
+        Some(scope) => format!("/always-this-session ({scope})"),
+        None => "/always-this-session".to_owned(),
+    };
+    let answers = [
+        (card.can_approve, "/approve"),
+        (true, "/deny"),
+        (card.can_always_this_session, always.as_str()),
+        (true, "/cancel"),
+    ]
+    .into_iter()
+    .filter_map(|(available, answer)| available.then_some(answer))
+    .collect::<Vec<_>>()
+    .join(", ");
+    let first_line = card
+        .origin
+        .iter()
+        .cloned()
+        .chain(std::iter::once(approval.into_owned()))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    write_stderr_line(
+        std::iter::once(first_line)
+            .chain(lines.map(|line| format!("  {line}")))
+            .chain(std::iter::once(format!("  {answers}")))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+}
+
+fn card_subject(card: &BrokerCard) -> String {
     match card {
-        BrokerCard::Permission(card) => {
-            broker
-                .resolve(card.decision_id, PermissionDecision::Cancel)
-                .await?;
-        }
-        BrokerCard::Form(view) => {
-            broker
-                .resolve_form(view.card.decision_id, FormDecision::Cancel)
-                .await?;
-        }
+        BrokerCard::Permission(card) => card.summary(),
+        BrokerCard::Form(view) => view.card.message.clone(),
     }
-    Ok(())
 }
 
 async fn cancel_all(broker: &DecisionBroker) -> anyhow::Result<()> {
     let mut result = Ok(());
     for card in broker.cards().await {
-        if let Err(error) = cancel_card(broker, &card).await
+        if let Err(error) = broker.cancel_decision(card.decision_id()).await
             && result.is_ok()
         {
             result = Err(error);

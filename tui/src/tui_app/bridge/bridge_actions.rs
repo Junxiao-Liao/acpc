@@ -149,7 +149,7 @@ fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
         state,
         ..
     } = ctx;
-    if spawn_connect_current(store, local_cwd, state, sess_tx, None) {
+    if spawn_connect_current(store, local_cwd, state, sess_tx) {
         state.set_toast(
             t!(bridge::ENABLED_CONNECTING).into_owned(),
             ToastKind::Success,

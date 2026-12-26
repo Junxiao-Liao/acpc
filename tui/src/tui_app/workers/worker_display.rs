@@ -1,4 +1,5 @@
 use acpc_core::TierCandidate;
+use acpc_protocol::approvals::PermissionCard;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
@@ -230,6 +231,7 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
             first_nonempty_line(&node.task),
             worker_actor_label(node, state),
         ]),
+        None if node.status.terminal() => String::new(),
         None => Some(node.latest_activity_label())
             .filter(|activity| *activity != first_nonempty_line(&node.task))
             .unwrap_or_default(),
@@ -237,7 +239,7 @@ fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
 }
 
 fn worker_failure_reason(node: &WorkerNode) -> Option<String> {
-    if !matches!(node.status, WorkerStatus::Failed | WorkerStatus::Cancelled) {
+    if node.status != WorkerStatus::Failed {
         return None;
     }
     [worker_error_detail(node), node.report.clone()]
@@ -263,10 +265,19 @@ pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
 }
 
 pub(crate) fn worker_needs_approval(state: &TuiState, node: &WorkerNode) -> bool {
-    state.overlay.pending_permissions.iter().any(|card| {
-        card.origin
-            .as_deref()
-            .is_some_and(|origin| origin.contains(&node.name) || origin.contains(&node.session_id))
+    state
+        .overlay
+        .approvals
+        .cards
+        .iter()
+        .any(|card| is_asked_by(card, node))
+}
+
+pub(crate) fn is_asked_by(card: &PermissionCard, node: &WorkerNode) -> bool {
+    card.origin.as_deref().is_some_and(|origin| {
+        origin
+            .split(" · ")
+            .any(|part| part == node.name || part == node.session_id)
     })
 }
 
@@ -280,9 +291,15 @@ pub(crate) fn compact_label(text: &str, width: usize) -> String {
 }
 
 impl TuiState {
+    pub(crate) fn delegates_work(&self) -> bool {
+        let mut workers = self.streaming.workers.values();
+        self.session.orchestration.is_some()
+            || workers.any(|worker| !self.is_research_agent(&worker.session_id))
+    }
+
     pub(crate) fn workers_pane_visible(&self) -> bool {
-        let has_workers = self.session.orchestration.is_some() || self.research_is_active();
-        has_workers && !self.streaming.workers.is_empty()
+        let shows_workers = self.delegates_work() || self.research_is_active();
+        shows_workers && !self.streaming.workers.is_empty()
     }
 
     pub(crate) fn focus_workers_badge(&mut self) {

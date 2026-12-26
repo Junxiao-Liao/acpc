@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::strings::LEAD_ACTOR;
 pub(crate) use crate::approvals::broker_state::ApprovalOpening;
 use crate::approvals::broker_state::{
-    DecisionState, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc, next_sequence,
-    pending_count, policy_allows, push_resolved,
+    DecisionState, GRANT_LIMIT, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc,
+    next_sequence, pending_count, policy_allows, push_resolved,
 };
 use crate::approvals::elicitation_request::{
     cancel_reply, cancel_reply_with_reason, invalid_params, parse_form,
@@ -38,7 +38,7 @@ mod permission;
 mod posture;
 
 use form::{FormPreparation, prepare_form_open};
-use permission::{PermissionPreparation, prepare_permission_open};
+use permission::{PreparedPermission, prepare_permission_open};
 
 impl DecisionBroker {
     pub(crate) async fn open_request(
@@ -48,12 +48,11 @@ impl DecisionBroker {
         version: acpc_protocol::negotiation::Version,
     ) -> anyhow::Result<ApprovalOpening> {
         let mut state = self.state.lock().await;
-        let prepared = match prepare_permission_open(self, &mut state, &rpc_id, params, version) {
-            PermissionPreparation::Ready(prepared) => prepared,
-            PermissionPreparation::Opening(opening) => return Ok(opening),
-        };
-        let request = prepared.request;
-        let rpc_key = prepared.rpc_key;
+        let PreparedPermission { request, rpc_key } =
+            match prepare_permission_open(self, &mut state, &rpc_id, params, version) {
+                Ok(prepared) => prepared,
+                Err(opening) => return Ok(opening),
+            };
         if let Some(posture) = self.posture.clone() {
             let decision = posture.decide(
                 request.grant_key.as_ref(),

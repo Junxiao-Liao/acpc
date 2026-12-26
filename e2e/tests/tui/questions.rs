@@ -52,12 +52,12 @@ async fn question_tabs_do_not_take_focus_from_note_editor() -> anyhow::Result<()
     pty.write_str("\x1b[Z")?;
     pty.wait_for_text("Which storage engine?", 5).await?;
     pty.write_str("\x1b[Cn")?;
-    pty.wait_for_text("▸ Note:", 5).await?;
+    pty.wait_for_text("▸   Note:", 5).await?;
     assert!(pty.screen_text().contains("Which storage engine?"));
     pty.write_str("WAL\x1b[H\tprefer ")?;
-    pty.wait_for_text("▸ Note: prefer WAL", 5).await?;
+    pty.wait_for_text("▸   Note: prefer WAL", 5).await?;
     pty.write_str("\x1b[A")?;
-    pty.wait_for_text("1-9/Enter select", 5).await?;
+    pty.wait_for_text("Enter choose", 5).await?;
     pty.write_str("2")?;
     pty.wait_for_text("Which target platform?", 5).await?;
     pty.write_str("1")?;

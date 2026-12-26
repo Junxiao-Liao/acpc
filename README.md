@@ -80,23 +80,23 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 
 | Command | Description |
 |---|---|
-| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client persists the default lead and hands off a live session |
+| `/connect` (`/harnesses`, `/login`) | Connect, configure, authenticate, probe, and activate local ACP clients; activating a client hands off a live session and makes the client the default lead once the switch has worked |
 | `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose the mode, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave |
 | `/theme [name]` | Switch the terminal color theme |
-| `/resume` (`/sessions`) | Open the session picker and resume a previous session |
-| `/new` (`/clear`) | Start a new session |
+| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready |
+| `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
 | `/bridge` | Configure the persistent remote-control bridge (saved host/token, auto-attach & reconnect); the status bar shows whether it is connecting, connected, reconnecting, unable to connect, refused or closed by the host |
 | `/copy [last\|code\|all]` | Copy the last assistant message, last code block, or full transcript to the clipboard |
 | `/fork` | Fork the conversation into a new independent session seeded with the verbatim transcript prefix |
 | `/export [path]` | Write the session transcript as a Markdown file in the workspace |
-| `/tree` (`/rewind`) | Browse conversation turns and branches; rewind conversation-only to an earlier turn or fork from it |
+| `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Show commands and keybindings |
 
 The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
 
-The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels each with its source, and Web and Desktop list the commands of the harness below the built-in ones. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
+The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels those with the name of the harness and also offers the values of `/theme` and `/copy`; Web and Desktop list them below the built-in ones. An unknown command is not sent to the agent. Matching is fuzzy, so `/mod` finds `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
-In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts.
+In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts; `Down` comes back to the text you had begun.
 
 In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
 
@@ -104,7 +104,9 @@ In Web and Desktop, deep research starts from the `+` menu or with `/deep-resear
 
 `Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The first time you sign in to the server with an email code or an access token; after that one click is enough while the sign-in lasts. `Settings` lists the server and signs out. The desktop app remembers the address, and the sign-in only where the operating system can encrypt it. The hosted sessions page lists each session with its computer, folder, harness and state.
 
-The workers pane appears with the first worker. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, `Enter` and `Esc` do not answer a waiting approval; its letter keys still do.
+While an answer runs in the TUI, the input line says what `Enter` does. With harnesses that take a message into the running turn the message is added to it, with the others the answer is stopped and the message is sent next. Messages that still wait stand below the answer. What you write while a session starts is sent as one message when it is ready.
+
+The workers pane appears with the first worker and stays when the tiers or the harness change. Workers that need an approval come first, then running, queued and finished ones. `Down` from the last composer line moves to the Workers badge and then into the list, `Alt+W` jumps straight to the list, `Enter` opens the selected worker, and `Esc` returns to the composer. While the list has the focus, no key answers a waiting approval.
 
 ## CLI commands
 
@@ -120,7 +122,7 @@ The workers pane appears with the first worker. Workers that need an approval co
 | `acpc harness <sync\|catalog\|install\|add\|test\|list\|remove>` | Manage ACP Registry and custom local harnesses |
 | `acpc fusion <show\|set>` | Show or change the saved [tiers](#tiers), including `--limit`, `--delegation-timeout-secs` and `--include-session-brief` (whether workers receive a short read-only brief of the session) |
 | `acpc config <handoff\|add-dir\|clear-dirs\|storage>` | Configure mid-session handoff summarization, extra workspace directories, and [local history limits](#local-history-retention) |
-| `acpc sessions` | List recent local sessions |
+| `acpc sessions` | List recent local sessions, the last used first |
 | `acpc update [--version <tag>] [--check] [--force]` | Update `acpc` in place from GitHub Releases |
 | `acpc uninstall [--purge] [-y]` | Remove the installed `acpc` binary (`--purge` also deletes local data) |
 
@@ -128,7 +130,7 @@ Install, update, and uninstall operations render concise stage and byte-progress
 
 ## Tiers
 
-With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup; the options `--worker` and `--worker-candidate` choose the workers of a single session. Each lead harness keeps its own model when you change the lead.
+With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to workers, and with 3 tiers middle agents plan and review the work of the workers. `/tiers`, the desktop app and `acpc fusion set` change the same saved setup, and an open session follows it from its next message on; the options `--worker` and `--worker-candidate` choose the workers of a single session. Each lead harness keeps its own model when you change the lead.
 
 A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one, which it must do when that candidate was removed.
 
@@ -186,7 +188,11 @@ One-shot runs (`-p`/`--prompt` or a positional prompt) have no terminal for a hu
 
 Denials are printed to stderr as they happen. After 20 denials in one run the run aborts (non-zero exit) so agents cannot burn tokens retrying a boundary the operator did not grant. Forms and free-form questions still require a human and are always cancelled.
 
-Interactive sessions are unaffected: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one and shows the harness's own name for it; `-p/--prompt` runs always ask for Manual and print a warning when this happens. When the harness changes its mode by itself, the TUI and the desktop app show the new mode, and `acpc` approves no more than both that mode and your last choice allow. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+Interactive sessions are unaffected by the posture: the TUI and plain terminal keep the approval policy ladder (Manual, Allow Edits, Auto, Bypass; cycled with `Shift+Tab` or the status-bar mode badge) with per-session "always" grants. `Auto` is offered only when the active harness has a native auto approval mode; with other harnesses it is skipped, and a saved `Auto` falls back to Manual and is shown as Manual. When a harness has no mode that matches the chosen policy, `acpc` applies the policy itself to every request the harness sends, and moves the harness out of a planning or looser mode when it offers a better one. If every mode of the harness is looser than the chosen policy, `acpc` selects the strictest one that can do work, shows the harness's own name for it and says once in the conversation that the harness may act without asking; a worker in this position says it too, and `-p/--prompt` runs, which always ask for Manual, print it as a warning. Modes that change what the agent does, such as Plan or Ask, are never chosen in place of an approval mode; you can still pick them by name. A mode picked while a turn runs is shown as `mode:Manual → Plan` until the turn ends. When the harness changes its mode by itself, the TUI and the desktop app show the new mode, and `acpc` approves no more than both that mode and your last choice allow. Commands with shell operators never match an "always" grant in any mode, since the visible prefix no longer describes what runs.
+
+An approval shows what will run or change: the command, the changed lines, the arguments of the tool or the paths. `←`/`→` choose an answer, `Enter` gives it, and `↑`/`↓` scroll a long request. Letters always go to your message and never answer; while a message is being written, `Esc` returns to the approval and keeps the message. Your answers stay in the conversation as one line each.
+
+Questions of an agent open in the same place. `↑`/`↓` move, `Enter` chooses, a number marks its answer without sending it, `Tab` and `Shift+Tab` change the question, and `n` adds a note. `Ctrl+F` hides the questions and brings them back with everything entered so far. When a message is being written, they wait behind `Ctrl+F` instead of taking the keyboard.
 
 ## Local history retention
 

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use acpc_core::orchestration::{
     OrchestrationConfig, OrchestrationUpdate, TurnRequest, orchestrate_turn,
 };
@@ -11,9 +13,10 @@ use uuid::Uuid;
 use rust_i18n::t;
 
 use super::session_output::record_prompt_outcome;
-use crate::cli::terminal_output::{write_answer_text, write_stderr_line, write_stderr_text};
+use crate::cli::terminal_output::write_stderr_line;
+use crate::notice_text::notice_of_update;
 use crate::strings::cli;
-use crate::terminal_text::TerminalText;
+use crate::terminal_text::{TerminalText, visible_text};
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) async fn prompt(
@@ -45,6 +48,7 @@ pub(crate) async fn prompt(
     let cancellation = tokio_util::sync::CancellationToken::new();
     let _posture_supervisor = spawn_posture_supervisor(&broker, cancellation.clone());
     let mut terminal_text = TerminalText::default();
+    let mut workers = WorkerOutput::default();
     let result = Box::pin(orchestrate_turn(
         session,
         TurnRequest {
@@ -61,6 +65,7 @@ pub(crate) async fn prompt(
                 update,
                 &root_scope,
                 &mut terminal_text,
+                &mut workers,
             )
             .await
         },
@@ -80,34 +85,100 @@ async fn record_and_show(
     update: OrchestrationUpdate,
     root_scope: &str,
     terminal_text: &mut TerminalText,
+    workers: &mut WorkerOutput,
 ) -> anyhow::Result<()> {
-    let lead_scoped = is_lead_update(&update, root_scope);
-    let rendered = if lead_scoped {
-        Some(terminal_text.push(&update.update))
-    } else {
-        stream_text(&update.update)
-            .filter(|chunk| !chunk.is_empty())
-            .map(|chunk| worker_text_line(&update.session_id, &chunk))
-    };
-    let card = worker_line(&update.update);
     store
         .enqueue_update(
             logical_session_id,
             Event::OrchestrationUpdate {
-                session_id: update.session_id,
-                update: update.update,
+                session_id: update.session_id.clone(),
+                update: update.update.clone(),
             },
         )
         .await?;
-    if let Some(card) = card {
-        write_stderr_line(card);
-    }
-    match rendered {
-        Some(text) if lead_scoped => write_answer_text(&text)?,
-        Some(text) => write_stderr_text(text),
-        None => {}
+    let lead_scoped = is_lead_update(&update, root_scope);
+    workers.show(&update, lead_scoped, true);
+    if lead_scoped {
+        terminal_text.show(&update.update)?;
     }
     Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct WorkerOutput {
+    unfinished_lines: HashMap<String, UnfinishedLine>,
+}
+
+struct UnfinishedLine {
+    message: String,
+    text: String,
+}
+
+impl WorkerOutput {
+    pub(super) fn show(&mut self, event: &OrchestrationUpdate, lead_scoped: bool, full: bool) {
+        let update = &event.update;
+        let name = worker_name(update);
+        let text = stream_text(update).filter(|_| full && !lead_scoped);
+        if let Some(text) = text {
+            self.show_text(&event.session_id, name, &message_of(update), &text);
+            return;
+        }
+        let warning = || worker_warning_line(update).filter(|_| !lead_scoped);
+        let line = worker_line(update).or_else(warning);
+        if line.is_some() || is_tool_call(update) {
+            self.finish_line(worker_session(event), name);
+        }
+        if let Some(line) = line {
+            write_stderr_line(line);
+        }
+    }
+
+    fn show_text(&mut self, session_id: &str, name: &str, message: &str, text: &str) {
+        let begun = match self.unfinished_lines.remove(session_id) {
+            Some(line) if line.message == message => line.text,
+            Some(line) => line.text + "\n",
+            None => String::new(),
+        };
+        let written = begun + &visible_text(text);
+        let (lines, rest) = written.rsplit_once('\n').unwrap_or(("", &written));
+        write_worker_text(name, lines);
+        let unfinished = UnfinishedLine {
+            message: message.to_owned(),
+            text: rest.to_owned(),
+        };
+        self.unfinished_lines
+            .insert(session_id.to_owned(), unfinished);
+    }
+
+    fn finish_line(&mut self, session_id: &str, name: &str) {
+        if let Some(line) = self.unfinished_lines.remove(session_id) {
+            write_worker_text(name, &line.text);
+        }
+    }
+}
+
+fn write_worker_text(name: &str, text: &str) {
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        write_stderr_line(t!(cli::WORKER_TEXT_LINE, name = name, text = line));
+    }
+}
+
+fn worker_session(event: &OrchestrationUpdate) -> &str {
+    ["senderSessionId", "sessionId"]
+        .into_iter()
+        .find_map(|key| event.update.get(key).and_then(Value::as_str))
+        .unwrap_or(&event.session_id)
+}
+
+fn message_of(update: &Value) -> String {
+    let text_of = |field: &str| update.get(field).and_then(Value::as_str);
+    let kind = text_of("sessionUpdate").unwrap_or_default();
+    let id = text_of("messageId").unwrap_or_default();
+    format!("{}:{id}", kind.trim_end_matches("_chunk"))
+}
+
+fn is_tool_call(update: &Value) -> bool {
+    update.get("sessionUpdate").and_then(Value::as_str) == Some("tool_call")
 }
 
 pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> bool {
@@ -118,11 +189,6 @@ pub(super) fn is_lead_update(update: &OrchestrationUpdate, root_scope: &str) -> 
         .map_or(update.session_id == root_scope, |tier| tier == "lead")
 }
 
-pub(super) fn worker_text_line(session_id: &str, chunk: &str) -> String {
-    let short = session_id.get(..8).unwrap_or(session_id);
-    format!("[{short}] {chunk}")
-}
-
 pub(crate) fn worker_line(update: &Value) -> Option<String> {
     match update.get("sessionUpdate").and_then(Value::as_str)? {
         "session_message" => report_line(update),
@@ -131,9 +197,17 @@ pub(crate) fn worker_line(update: &Value) -> Option<String> {
     }
 }
 
+fn worker_warning_line(update: &Value) -> Option<String> {
+    let message = visible_text(&notice_of_update(update)?);
+    let name = worker_name(update);
+    Some(t!(cli::WORKER_WARNING_LINE, name = name, message = message).into_owned())
+}
+
 fn report_line(update: &Value) -> Option<String> {
-    let sender = update.get("senderSessionId").and_then(Value::as_str)?;
-    if update.get("parent_session_id").and_then(Value::as_str) == Some(sender) {
+    let text_of = |field: &str| update.get(field).and_then(Value::as_str);
+    let sender = text_of("senderSessionId")?;
+    let is_task = text_of("parent_session_id") == Some(sender);
+    if is_task || text_of("terminalStopReason") == Some("cancelled") {
         return None;
     }
     let text = update
@@ -214,9 +288,9 @@ pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) 
 }
 
 pub(crate) async fn enter_manual_mode(session: &mut Session) -> anyhow::Result<()> {
-    let mode = session.set_mode(ApprovalPolicy::Manual.as_str()).await?;
-    if session.controls().classify_mode(&mode) != ApprovalPolicy::Manual {
-        write_stderr_line(t!(cli::POSTURE_MODE_NOT_ENFORCED, mode = mode));
+    session.set_mode(ApprovalPolicy::Manual.as_str()).await?;
+    if let Some(notice) = session.looser_mode_notice() {
+        write_stderr_line(t!(cli::POSTURE_MODE_NOT_ENFORCED, notice = notice));
     }
     Ok(())
 }
@@ -254,7 +328,7 @@ pub(crate) fn spawn_posture_supervisor(
     let broker = broker.clone();
     let mut events = broker.subscribe();
     tokio::spawn(async move {
-        let mut titles = std::collections::HashMap::new();
+        let mut subjects = std::collections::HashMap::new();
         let mut denials = 0usize;
         loop {
             let event = match events.recv().await {
@@ -264,17 +338,18 @@ pub(crate) fn spawn_posture_supervisor(
             };
             match event.event {
                 Event::PermissionRequested { card } => {
-                    titles.insert(card.decision_id, card.title);
+                    subjects.insert(card.decision_id, card.summary());
                 }
                 Event::PermissionResolved {
                     decision_id,
                     decision,
+                    ..
                 } => {
                     if decision != acpc_protocol::approvals::PermissionDecision::Deny {
                         continue;
                     }
                     denials += 1;
-                    let title = titles.remove(&decision_id).unwrap_or_else(|| {
+                    let title = subjects.remove(&decision_id).unwrap_or_else(|| {
                         t!(cli::POSTURE_PERMISSION_REQUEST_FALLBACK).into_owned()
                     });
                     write_stderr_line(t!(cli::POSTURE_DENIED_LINE, title = title));

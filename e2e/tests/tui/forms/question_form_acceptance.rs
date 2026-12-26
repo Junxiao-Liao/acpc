@@ -1,5 +1,7 @@
 use super::support::*;
 
+const OPEN_FORM: &str = "Ctrl+F hide";
+
 pub fn flat_screen(pty: &PtySessionHandle) -> String {
     pty.screen_text()
         .split_whitespace()
@@ -33,10 +35,6 @@ async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> 
     wait_screen(pty, "Pick the only option?", 6).await?;
     let screen = pty.screen_text();
     assert!(
-        screen.contains("Single choice"),
-        "single-choice badge missing:\n{screen}"
-    );
-    assert!(
         screen.contains("○"),
         "single-choice radio glyphs missing:\n{screen}"
     );
@@ -53,19 +51,16 @@ async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> 
 async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("question test\r")?;
     wait_screen(pty, "Which storage engine?", 6).await?;
-    wait_screen(pty, "1-9/Enter select", 6).await?;
+    wait_screen(pty, "Enter choose", 6).await?;
     let screen = pty.screen_text();
-    assert!(
-        screen.contains("Single choice"),
-        "single-choice badge missing:\n{screen}"
-    );
     assert!(screen.contains("○"), "radio glyphs missing:\n{screen}");
     pty.write_str("n")?;
     pty.write_str("storage note")?;
+    wait_screen(pty, "Note: storage note", 5).await?;
     pty.write_str("\r")?;
-    settle(100).await;
+    wait_screen(pty, "Enter choose", 5).await?;
     pty.write_str("3")?;
-    wait_screen(pty, "type custom answer", 5).await?;
+    wait_screen(pty, "type your own answer", 5).await?;
     wait_screen(pty, "Esc back to options", 5).await?;
     let screen = pty.screen_text();
     assert!(
@@ -77,15 +72,16 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
         "Other footer missing:\n{screen}"
     );
     pty.write_str("custom storage")?;
+    wait_screen(pty, "Other: custom storage", 5).await?;
     pty.write(b"\x1b")?;
-    settle(120).await;
+    wait_screen_clear(pty, &["Esc back to options"], 5).await?;
     let screen = pty.screen_text();
     assert!(
-        !screen.contains("Cancel questions?"),
+        !screen.contains("Cancel without answering?"),
         "Esc inside Other opened cancel confirmation instead of leaving edit mode:\n{screen}"
     );
     pty.write_str("\r")?;
-    settle(80).await;
+    wait_screen(pty, "Esc back to options", 5).await?;
     pty.write_str("\r")?;
     wait_screen(pty, "Target platforms?", 5).await?;
     Ok(())
@@ -94,35 +90,27 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
 async fn answer_platform_question_with_note(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     assert!(
-        screen.contains("Multiple choice"),
-        "multi-choice badge missing:\n{screen}"
-    );
-    assert!(
         screen.contains("☐"),
         "multi-choice checkbox glyphs missing:\n{screen}"
     );
     assert!(
-        screen.contains("Space/1-9 toggle"),
+        screen.contains("Enter toggle"),
         "multi-choice footer missing:\n{screen}"
     );
     pty.write_str("1")?;
-    settle(60).await;
+    wait_screen(pty, "1 ☑", 5).await?;
     pty.write_str("2")?;
-    settle(60).await;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("☑"),
-        "checked multi-choice glyph missing:\n{screen}"
-    );
+    wait_screen(pty, "2 ☑", 5).await?;
     pty.write_str("n")?;
     pty.write_str("platform note")?;
+    wait_screen(pty, "Note: platform note", 5).await?;
     let screen = pty.screen_text();
     assert!(
         screen.contains("Target platforms?"),
         "question title scrolled away while editing a note:\n{screen}"
     );
     pty.write_str("\r")?;
-    settle(80).await;
+    wait_screen(pty, "Enter toggle", 5).await?;
     pty.write(TAB)?;
     Ok(())
 }
@@ -169,41 +157,30 @@ async fn complete_multi_question(pty: &PtySessionHandle) -> anyhow::Result<()> {
 
 async fn exercise_cancel_confirmation(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("question test\r")?;
-    wait_screen(pty, "Single choice", 6).await?;
+    wait_screen(pty, OPEN_FORM, 6).await?;
     pty.write(b"\x1b")?;
-    wait_screen(pty, "Cancel questions?", 5).await?;
+    wait_screen(pty, "Cancel without answering?", 5).await?;
     pty.write(b"\x1b")?;
-    settle(120).await;
+    wait_screen_clear(pty, &["Cancel without answering?"], 5).await?;
     let screen = pty.screen_text();
     assert!(
-        !screen.contains("Cancel questions?"),
-        "Esc did not dismiss cancel confirmation:\n{screen}"
-    );
-    assert!(
-        screen.contains("Single choice"),
+        screen.contains(OPEN_FORM),
         "form closed instead of resuming edit:\n{screen}"
     );
     pty.write(b"\x1b")?;
-    wait_screen(pty, "Cancel questions?", 5).await?;
+    wait_screen(pty, "Cancel without answering?", 5).await?;
     pty.write_str("n")?;
-    settle(120).await;
+    wait_screen_clear(pty, &["Cancel without answering?"], 5).await?;
     let screen = pty.screen_text();
-    assert!(
-        !screen.contains("Cancel questions?"),
-        "N did not dismiss cancel confirmation:\n{screen}"
-    );
-    assert!(
-        screen.contains("Single choice"),
-        "N closed the form:\n{screen}"
-    );
+    assert!(screen.contains(OPEN_FORM), "N closed the form:\n{screen}");
     pty.write(b"\x1b")?;
-    wait_screen(pty, "Cancel questions?", 5).await?;
+    wait_screen(pty, "Cancel without answering?", 5).await?;
     pty.write_str("\r")?;
     wait_screen(pty, "Form cancelled", 4).await?;
     settle(1000).await;
     let screen = pty.screen_text();
     assert!(
-        !screen.contains("Single choice"),
+        !screen.contains(OPEN_FORM),
         "cancelled form re-opened while resolution was in flight:\n{screen}"
     );
     Ok(())

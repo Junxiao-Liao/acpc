@@ -68,7 +68,6 @@ pub(crate) async fn run_oneshot_research(
             lead,
             delegation,
             broker: Some(broker),
-            approval_mode: None,
             cancellation,
             queue: None,
         },

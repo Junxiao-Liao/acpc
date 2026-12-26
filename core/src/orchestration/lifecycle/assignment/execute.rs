@@ -2,10 +2,9 @@ use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, AtomicBool,
     ChildSession, ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest,
     FutureExt, Instant, JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OpenedAssignment, Ordering,
-    ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, bounded_report,
-    child_meta, classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error,
-    error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
-    text_beside_operations,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, WorkingTurn, child_meta,
+    classify_driver_error, collect_answer, continuation_prompt, enrich_driver_error, error_prompt,
+    finalize_assignment, parse_fallback, redact_text, results_prompt, text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
@@ -67,31 +66,26 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         (
             AssignmentOutcomeStatus::Failed,
             Some(SubagentFailureClass::Timeout),
-            bounded_report(&format!(
-                "worker '{worker}' timed out after {} seconds",
-                spec.timeout_secs
-            )),
+            format!("timed out after {} seconds", spec.timeout_secs),
         )
     } else if cancelled {
         (
             AssignmentOutcomeStatus::Cancelled,
             Some(SubagentFailureClass::Cancelled),
-            bounded_report(&format!("worker '{worker}' cancelled")),
+            format!("worker '{worker}' cancelled"),
         )
     } else {
         match execution {
-            Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, bounded_report(&report)),
+            Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, report),
             Ok(Err(error)) => (
                 AssignmentOutcomeStatus::Failed,
                 Some(classify_subagent_error(&error)),
-                bounded_report(&format!("worker '{worker}' failed: {error:#}")),
+                format!("{error:#}"),
             ),
             Err(_) => (
                 AssignmentOutcomeStatus::Failed,
                 Some(SubagentFailureClass::TransientCrash),
-                bounded_report(&format!(
-                    "worker '{worker}' failed: assignment task panicked"
-                )),
+                "assignment task panicked".to_owned(),
             ),
         }
     };
@@ -142,7 +136,9 @@ pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureC
         Some(DriverError::ProtocolViolation(_)) | Some(DriverError::HistoryWriteFailed(_)) => {
             SubagentFailureClass::FatalError
         }
-        Some(DriverError::Transient(_)) | None => SubagentFailureClass::TransientCrash,
+        Some(DriverError::LoginRequired(_) | DriverError::Transient(_)) | None => {
+            SubagentFailureClass::TransientCrash
+        }
     }
 }
 

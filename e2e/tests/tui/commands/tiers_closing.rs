@@ -5,6 +5,8 @@ use acpc_e2e::fake_acp_spec::RpcErrorSpec;
 use acpc_e2e::interactive::wait_for_file;
 use acpc_e2e::tui_support::{CTRL_C, click_text};
 
+use anyhow::Context;
+
 use super::support::*;
 
 async fn wait_saved_tier_mode(data_dir: &Path, expected: TierMode) -> anyhow::Result<()> {
@@ -49,18 +51,38 @@ fn seed_refusing_harness(world: &AcpcWorld) -> anyhow::Result<()> {
 }
 
 async fn step_tier_mode(pty: &PtySessionHandle, expected_label: &str) -> anyhow::Result<()> {
-    type_line(pty, "/tiers").await?;
-    wait_screen(pty, TIERS_SCREEN, 5).await?;
-    wait_screen_clear(pty, &["Loading"], 6).await?;
+    open_tiers(pty).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, expected_label, 5).await?;
     wait_screen(pty, "● changed", 5).await
 }
 
-async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
+async fn open_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, TIERS_SCREEN, 5).await?;
-    wait_screen_clear(pty, &["Loading"], 6).await?;
+    wait_screen_clear(pty, &["Loading"], 6).await
+}
+
+async fn set_default_model(
+    pty: &PtySessionHandle,
+    harness: &str,
+    model: &str,
+) -> anyhow::Result<()> {
+    focus_row_down(pty, harness, 6).await?;
+    pty.write(ENTER)?;
+    settle(200).await;
+    pty.write(DOWN)?;
+    pty.write(ENTER)?;
+    settle(200).await;
+    pty.write_str(model)?;
+    wait_screen(pty, model, 5).await?;
+    pty.write(ENTER)?;
+    settle(200).await;
+    Ok(())
+}
+
+async fn change_lead_harness(pty: &PtySessionHandle, harness: &str) -> anyhow::Result<()> {
+    open_tiers(pty).await?;
     focus_row_down(pty, "Harness", 4).await?;
     pty.write(RIGHT)?;
     wait_screen(pty, harness, 5).await?;
@@ -99,7 +121,12 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     type_line(&pty, "hello before the switch").await?;
     wait_screen(&pty, "echo(model-alpha): hello before the switch", 10).await?;
 
-    change_lead_harness(&pty, "refusing").await?;
+    open_tiers(&pty).await?;
+    focus_row_down(&pty, "Harness", 4).await?;
+    pty.write(RIGHT)?;
+    wait_screen(&pty, "‹refusing›", 5).await?;
+    set_default_model(&pty, "main", "model-beta").await?;
+    pty.write(ESC)?;
     wait_screen(&pty, "Applying tier configuration", 5).await?;
     type_line(&pty, "/theme light").await?;
     type_line(&pty, "for the new harness").await?;
@@ -108,7 +135,15 @@ async fn tiers_that_could_not_be_applied_are_not_kept() -> anyhow::Result<()> {
     assert_screen(&pty, "▸ for the new harness");
     assert_screen_absent(&pty, "1 queued");
 
-    let settings = open_store(&world.data_dir).await?.load_settings().await?;
+    let store = open_store(&world.data_dir).await?;
+    let settings = store.load_settings().await?;
+    let harnesses = store.load_registry().await?;
+    let main = harnesses.harnesses.get("main").context("harness main")?;
+    assert_eq!(
+        main.default_model(),
+        None,
+        "the default model of a harness was kept although the change failed"
+    );
     assert_ne!(
         settings.lead_harness.as_deref(),
         Some("refusing"),

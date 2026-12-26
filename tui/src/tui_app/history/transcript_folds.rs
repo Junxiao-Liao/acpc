@@ -4,6 +4,7 @@ use ratatui::text::Span;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::render_transcript::end_compact_rows;
 use crate::tui_app::research_card::research_card;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
@@ -37,6 +38,7 @@ pub(crate) fn append_transcript_items(
                 append_worker_anchors(lines, state, group, wrap_width);
             }
             [TranscriptItem::Research(turn_id), ..] => {
+                end_compact_rows(lines);
                 let card = research_card(state, *turn_id, wrap_width);
                 append_block(lines, code_blocks, &card.lines, &card.code_blocks);
             }
@@ -52,7 +54,7 @@ pub(crate) fn append_transcript_items(
                     state.streaming.focused_transcript_item,
                     Some(FocusedTranscriptItem::Thought(row)) if range.contains(&row)
                 );
-                let show_actor = state.session.orchestration.is_some();
+                let show_actor = state.delegates_work();
                 let style = if focused {
                     accent_style().add_modifier(Modifier::BOLD)
                 } else {
@@ -69,6 +71,9 @@ pub(crate) fn append_transcript_items(
                 }
             }
             _ => {
+                if !matches!(group, [TranscriptItem::Tool { .. }, ..]) {
+                    end_compact_rows(lines);
+                }
                 for (block_lines, block_code) in blocks {
                     append_block(lines, code_blocks, block_lines, block_code);
                 }

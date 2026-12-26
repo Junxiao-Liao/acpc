@@ -79,7 +79,7 @@ fn key_hints(
     std::borrow::Cow<'static, str>,
     Option<HitTarget>,
 )> {
-    let back = if state.overlay.pending_permissions.is_empty() {
+    let back = if state.overlay.approvals.cards.is_empty() {
         t!(app::HINT_BACK)
     } else {
         t!(app::APPROVAL_REQUIRED)

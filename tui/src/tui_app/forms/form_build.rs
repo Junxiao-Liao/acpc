@@ -1,81 +1,40 @@
 use std::collections::HashSet;
 
 use acpc_core::approvals::FormFieldView;
+use acpc_protocol::elicitation::FormNote;
 use serde_json::{Map, Number, Value};
 
 use rust_i18n::t;
 
-use crate::strings::app;
-use crate::tui_app::form_state::{
-    FormField, FormFieldKind, QuestionFocus, QuestionForm, QuestionItem, QuestionKind,
-};
+use crate::strings::forms;
+use crate::tui_app::form_state::{FormField, FormFieldKind};
+use crate::tui_app::question_form::{QuestionForm, QuestionItem, QuestionKind};
 use crate::tui_app::text_input::TextInput;
 
-pub(crate) fn build_compact_kind(
-    field: &FormFieldView,
-    needs_raw_json: &mut bool,
-) -> FormFieldKind {
-    if field.kind == "string" && !field.choices.is_empty() {
-        let selected = field
-            .default
-            .as_ref()
-            .and_then(Value::as_str)
-            .and_then(|value| {
-                field
-                    .choices
-                    .iter()
-                    .position(|choice| choice.value == value)
-            })
-            .unwrap_or(0);
-        return FormFieldKind::Enum {
-            options: field.choices.clone(),
-            selected,
-        };
-    }
-    if field.kind == "array" && !field.choices.is_empty() {
-        let defaults: HashSet<&str> = field
-            .default
-            .as_ref()
-            .and_then(Value::as_array)
-            .map_or_default(|items| items.iter().filter_map(Value::as_str).collect());
-        let checked = field
-            .choices
-            .iter()
-            .map(|choice| defaults.contains(choice.value.as_str()))
-            .collect();
-        return FormFieldKind::MultiSelect {
-            options: field.choices.clone(),
-            checked,
-            cursor: 0,
-        };
-    }
+pub(crate) fn build_fields(fields: &[FormFieldView]) -> Vec<FormField> {
+    fields
+        .iter()
+        .map(|field| FormField {
+            key: field.name.clone(),
+            label: field.title.clone().unwrap_or_else(|| field.name.clone()),
+            required: field.required,
+            kind: build_field_kind(field),
+        })
+        .collect()
+}
+
+fn build_field_kind(field: &FormFieldView) -> FormFieldKind {
     match field.kind {
-        "boolean" => FormFieldKind::Boolean(
-            field
-                .default
-                .as_ref()
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        ),
-        "integer" => FormFieldKind::Number {
-            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
-            integer: true,
+        "boolean" => FormFieldKind::Boolean(default_answer(field).unwrap_or(false)),
+        "integer" | "number" => FormFieldKind::Number {
+            text: default_number(field),
+            integer: field.kind == "integer",
         },
-        "number" => FormFieldKind::Number {
-            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
-            integer: false,
+        _ if !field.choices.is_empty() => FormFieldKind::Enum {
+            options: field.choices.clone(),
+            selected: default_choice(field).unwrap_or(0),
         },
-        "string" => FormFieldKind::Text(TextInput::new(
-            field
-                .default
-                .as_ref()
-                .and_then(Value::as_str)
-                .unwrap_or_default(),
-        )),
-        _ => {
-            *needs_raw_json = true;
-            FormFieldKind::Text(TextInput::default())
-        }
+        _ => FormFieldKind::Text(TextInput::new(default_text(field))),
     }
 }
 
@@ -195,14 +154,30 @@ fn take_question_companions(
     companions
 }
 
+fn default_choice(field: &FormFieldView) -> Option<usize> {
+    let value = field.default.as_ref().and_then(Value::as_str)?;
+    field
+        .choices
+        .iter()
+        .position(|choice| choice.value == value)
+}
+
+fn default_answer(field: &FormFieldView) -> Option<bool> {
+    field.default.as_ref().and_then(Value::as_bool)
+}
+
+fn default_number(field: &FormFieldView) -> TextInput {
+    TextInput::new(field.default.as_ref().map_or_default(Value::to_string))
+}
+
 fn build_question_kind(field: &FormFieldView) -> QuestionKind {
     match field.kind {
-        "array" if !field.choices.is_empty() => {
+        "array" => {
             let defaults: HashSet<&str> = field
                 .default
                 .as_ref()
                 .and_then(Value::as_array)
-                .map_or_default(|vals| vals.iter().filter_map(Value::as_str).collect());
+                .map_or_default(|values| values.iter().filter_map(Value::as_str).collect());
             QuestionKind::MultiChoice {
                 options: field.choices.clone(),
                 checked: field
@@ -212,24 +187,14 @@ fn build_question_kind(field: &FormFieldView) -> QuestionKind {
                     .collect(),
             }
         }
-        "string" if !field.choices.is_empty() => QuestionKind::SingleChoice {
-            options: field.choices.clone(),
-            chosen: field
-                .default
-                .as_ref()
-                .and_then(Value::as_str)
-                .and_then(|val| field.choices.iter().position(|c| c.value == val)),
-        },
-        "boolean" => QuestionKind::Boolean(
-            field
-                .default
-                .as_ref()
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        ),
+        "boolean" => QuestionKind::Boolean(default_answer(field)),
         "integer" | "number" => QuestionKind::Number {
-            text: TextInput::new(field.default.as_ref().map_or_default(Value::to_string)),
+            text: default_number(field),
             integer: field.kind == "integer",
+        },
+        _ if !field.choices.is_empty() => QuestionKind::SingleChoice {
+            options: field.choices.clone(),
+            chosen: default_choice(field),
         },
         _ => QuestionKind::Text(TextInput::new(default_text(field))),
     }
@@ -242,6 +207,7 @@ fn build_question_item(field: &FormFieldView, companions: QuestionCompanions) ->
             chosen: Some(chosen),
             ..
         } => *chosen,
+        QuestionKind::Boolean(Some(false)) => 1,
         _ => 0,
     };
     let (other_key, other_default) = split_companion(companions.other);
@@ -275,17 +241,10 @@ pub(crate) fn build_question_form(fields: &[FormFieldView]) -> QuestionForm {
         let companions = take_question_companions(fields, idx, field, &mut consumed);
         items.push(build_question_item(field, companions));
     }
-    QuestionForm {
-        items,
-        current: 0,
-        focus: QuestionFocus::Options,
-        review_selected: 0,
-        scroll: 0,
-        follow_focus: true,
-    }
+    QuestionForm::new(items)
 }
 
-pub(crate) fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, Value>, String> {
+pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Value>, String> {
     let mut content = Map::new();
     for field in fields {
         match &field.kind {
@@ -295,7 +254,7 @@ pub(crate) fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, V
                     continue;
                 }
                 if value.is_empty() && field.required {
-                    return Err(t!(app::FIELD_REQUIRED, label = field.label).into_owned());
+                    return Err(t!(forms::FIELD_REQUIRED, label = field.label).into_owned());
                 }
                 content.insert(field.key.clone(), Value::String(value.to_owned()));
             }
@@ -304,10 +263,15 @@ pub(crate) fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, V
                 if trimmed.is_empty() && !field.required {
                     continue;
                 }
-                content.insert(
-                    field.key.clone(),
-                    parse_number(&field.label, trimmed, *integer)?,
-                );
+                let number = parse_number(trimmed, *integer).ok_or_else(|| {
+                    let message = if *integer {
+                        forms::FIELD_MUST_BE_INTEGER
+                    } else {
+                        forms::FIELD_MUST_BE_NUMBER
+                    };
+                    t!(message, label = field.label).into_owned()
+                })?;
+                content.insert(field.key.clone(), number);
             }
             FormFieldKind::Boolean(value) => {
                 content.insert(field.key.clone(), Value::Bool(*value));
@@ -317,133 +281,104 @@ pub(crate) fn build_compact_answer(fields: &[FormField]) -> Result<Map<String, V
                     content.insert(field.key.clone(), Value::String(choice.value.clone()));
                 }
             }
-            FormFieldKind::MultiSelect {
-                options, checked, ..
-            } => {
-                let selected: Vec<Value> = options
-                    .iter()
-                    .zip(checked)
-                    .filter(|&(_, &on)| on)
-                    .map(|(choice, _)| Value::String(choice.value.clone()))
-                    .collect();
-                if selected.is_empty() && field.required {
-                    return Err(t!(app::FIELD_REQUIRED, label = field.label).into_owned());
-                }
-                if !selected.is_empty() || field.required {
-                    content.insert(field.key.clone(), Value::Array(selected));
-                }
-            }
         }
     }
     Ok(content)
 }
 
+pub(crate) struct QuestionProblem {
+    pub question: usize,
+    pub message: String,
+}
+
 pub(crate) fn build_question_answer(
-    qform: &QuestionForm,
-) -> Result<
-    (
-        Map<String, Value>,
-        Vec<acpc_protocol::elicitation::FormNote>,
-    ),
-    String,
-> {
+    form: &QuestionForm,
+) -> Result<(Map<String, Value>, Vec<FormNote>), QuestionProblem> {
     let mut content = Map::new();
     let mut unattached_notes = Vec::new();
-    for item in &qform.items {
-        let other = item.trimmed_other();
-        match &item.kind {
-            QuestionKind::SingleChoice { options, chosen } => {
-                if let Some(idx) = *chosen
-                    && let Some(choice) = options.get(idx)
-                {
-                    content.insert(item.key.clone(), Value::String(choice.value.clone()));
-                } else if other.is_none() && item.required {
-                    return Err(t!(app::PLEASE_ANSWER, label = item.label).into_owned());
-                }
-                if let (Some(key), Some(text)) = (&item.other_key, other) {
-                    content.insert(key.clone(), Value::String(text));
-                }
-            }
-            QuestionKind::MultiChoice { options, checked } => {
-                let picked: Vec<Value> = options
-                    .iter()
-                    .zip(checked)
-                    .filter(|&(_, &on)| on)
-                    .map(|(choice, _)| Value::String(choice.value.clone()))
-                    .collect();
-                if !picked.is_empty() {
-                    content.insert(item.key.clone(), Value::Array(picked));
-                } else if other.is_none() && item.required {
-                    return Err(t!(app::PLEASE_SELECT_ONE, label = item.label).into_owned());
-                }
-                if let (Some(key), Some(text)) = (&item.other_key, other) {
-                    content.insert(key.clone(), Value::String(text));
-                }
-            }
-            QuestionKind::Text(input) => {
-                let text = input.value().trim();
-                if text.is_empty() && item.required {
-                    return Err(t!(app::FIELD_REQUIRED, label = item.label).into_owned());
-                }
-                if !text.is_empty() {
-                    content.insert(item.key.clone(), Value::String(text.to_owned()));
-                }
-            }
-            QuestionKind::Number { text, integer } => {
-                let trimmed = text.value().trim();
-                if !trimmed.is_empty() || item.required {
-                    content.insert(
-                        item.key.clone(),
-                        parse_number(&item.label, trimmed, *integer)?,
-                    );
-                }
-            }
-            QuestionKind::Boolean(val) => {
-                content.insert(item.key.clone(), Value::Bool(*val));
-            }
-        }
-        if let Some(note) = item.trimmed_note() {
-            let attached = if let Some(key) = &item.note_key {
-                content.insert(key.clone(), Value::String(note.clone()));
-                true
-            } else if let QuestionKind::Text(_) = item.kind {
-                let mut embedded = false;
-                if let Some(Value::String(answer)) = content.get_mut(&item.key) {
-                    answer.push_str(&t!(app::FORM_NOTE_EMBED, note = note));
-                    embedded = true;
-                }
-                embedded
-            } else if let Some(key) = &item.other_key
-                && let Some(Value::String(answer)) = content.get_mut(key)
-            {
-                answer.push_str(&t!(app::FORM_NOTE_EMBED, note = note));
-                true
-            } else {
-                false
-            };
-            if !attached {
-                unattached_notes.push(acpc_protocol::elicitation::FormNote {
-                    key: item.key.clone(),
-                    note,
-                });
-            }
+    for (question, item) in form.items.iter().enumerate() {
+        add_answer(item, &mut content).map_err(|message| QuestionProblem {
+            question,
+            message: t!(message).into_owned(),
+        })?;
+        let Some(note) = item.trimmed_note() else {
+            continue;
+        };
+        if !attach_note(item, &note, &mut content) {
+            unattached_notes.push(FormNote {
+                key: item.key.clone(),
+                note,
+            });
         }
     }
     Ok((content, unattached_notes))
 }
 
-fn parse_number(label: &str, trimmed: &str, integer: bool) -> Result<Value, String> {
-    if integer {
-        let parsed = trimmed
-            .parse::<i64>()
-            .map_err(|_| t!(app::FIELD_MUST_BE_INTEGER, label = label).into_owned())?;
-        Ok(Value::Number(Number::from(parsed)))
-    } else {
-        let parsed = trimmed
-            .parse::<f64>()
-            .ok()
-            .and_then(Number::from_f64)
-            .ok_or_else(|| t!(app::FIELD_MUST_BE_NUMBER, label = label).into_owned())?;
-        Ok(Value::Number(parsed))
+fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(), &'static str> {
+    if let (Some(key), Some(text)) = (&item.other_key, item.own_answer()) {
+        content.insert(key.clone(), Value::String(text));
     }
+    let answer = match &item.kind {
+        QuestionKind::SingleChoice { options, .. } => options
+            .iter()
+            .enumerate()
+            .find(|(index, _)| item.option_is_chosen(*index))
+            .map(|(_, choice)| Value::String(choice.value.clone())),
+        QuestionKind::MultiChoice { options, .. } => {
+            let picked = options
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| item.option_is_chosen(*index))
+                .map(|(_, choice)| Value::String(choice.value.clone()))
+                .collect::<Vec<_>>();
+            (!picked.is_empty()).then_some(Value::Array(picked))
+        }
+        QuestionKind::Text(input) => match input.value().trim() {
+            "" => None,
+            text => Some(Value::String(text.to_owned())),
+        },
+        QuestionKind::Number { text, integer } => match text.value().trim() {
+            "" if !item.required => None,
+            number => Some(parse_number(number, *integer).ok_or(if *integer {
+                forms::PLEASE_ENTER_INTEGER
+            } else {
+                forms::PLEASE_ENTER_NUMBER
+            })?),
+        },
+        QuestionKind::Boolean(answer) => answer.map(Value::Bool),
+    };
+    if let Some(answer) = answer {
+        content.insert(item.key.clone(), answer);
+    } else if item.required && !item.is_answered() {
+        return Err(match item.kind {
+            QuestionKind::MultiChoice { .. } => forms::PLEASE_SELECT_ONE,
+            _ => forms::PLEASE_ANSWER,
+        });
+    }
+    Ok(())
+}
+
+fn attach_note(item: &QuestionItem, note: &str, content: &mut Map<String, Value>) -> bool {
+    if let Some(key) = &item.note_key {
+        content.insert(key.clone(), Value::String(note.to_owned()));
+        return true;
+    }
+    let free_text_key = match item.kind {
+        QuestionKind::Text(_) => Some(&item.key),
+        _ => item.other_key.as_ref(),
+    };
+    let Some(Value::String(answer)) = free_text_key.and_then(|key| content.get_mut(key)) else {
+        return false;
+    };
+    answer.push_str(&t!(forms::NOTE_INSIDE_ANSWER, note = note));
+    true
+}
+
+fn parse_number(text: &str, integer: bool) -> Option<Value> {
+    let number = if integer {
+        text.parse::<i64>().ok().map(Number::from)
+    } else {
+        text.parse::<f64>().ok().and_then(Number::from_f64)
+    };
+    number.map(Value::Number)
 }

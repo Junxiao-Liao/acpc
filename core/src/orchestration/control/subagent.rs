@@ -1,5 +1,5 @@
 use super::{
-    ActiveContext, Arc, BTreeMap, ControlOwner, ControlShared, ControlState, IpcEndpoint,
+    ActiveContext, Arc, BTreeMap, BTreeSet, ControlOwner, ControlShared, ControlState, IpcEndpoint,
     JoinSnapshot, Mutex, Notify, OnceLock, PreparedShim, ProjectionSender, RuntimeOrchestration,
     StdMutex, SubagentControl, Tier, Uuid, Value, Version, fallback_command, json, prepare_shim,
     start_http, start_listener,
@@ -34,6 +34,7 @@ impl SubagentControl {
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
                     research: OnceLock::new(),
+                    warned_harnesses: StdMutex::new(BTreeSet::new()),
                 }),
                 tasks: StdMutex::new(Vec::new()),
                 shim: StdMutex::new(None),

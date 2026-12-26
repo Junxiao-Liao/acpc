@@ -26,7 +26,6 @@ pub(crate) enum HitTarget {
     Research(Uuid),
     ResearchPane(ResearchPane),
     ResearchSource(usize),
-    TreeRow(usize),
     ToastDismiss,
     ConnectAddCustom,
     ConnectSyncRegistry,

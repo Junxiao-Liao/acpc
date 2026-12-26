@@ -41,10 +41,11 @@ pub use acp_registry::{
     commands_on_this_computer, sync_official_registry,
 };
 pub use bridge_messages::{encode_bridge_event, encode_bridge_message};
+pub use driver_error::login_required;
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };
-pub use live_session::LiveSession;
+pub use live_session::{LiveSession, ModeChange};
 pub use local_events::{
     EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
     StaleTierSetup, TierPreferenceValues,

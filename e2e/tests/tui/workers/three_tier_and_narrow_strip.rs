@@ -79,7 +79,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     )?;
     type_prompt(&pty, "a5 nested").await?;
     wait_screen(&pty, "lead-final:", 9).await?;
-    wait_screen(&pty, COMPOSER, 20).await?;
+    wait_screen(&pty, "Type a message", 20).await?;
     let screen = pty.screen_text();
     assert_worker_nested_below_middle(&screen);
     wait_screen(&pty, "128/1000", 9).await?;
@@ -89,14 +89,14 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "middle/model-alpha/medium", 5).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, COMPOSER, 5).await?;
+    wait_screen(&pty, "Type a message", 5).await?;
     pty.write(DOWN)?;
     settle(150).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "worker/model-beta/medium", 5).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "nested check");
     pty.write(ESC)?;
-    wait_screen(&pty, COMPOSER, 5).await?;
+    wait_screen(&pty, "Type a message", 5).await?;
     exit_success(pty, "A5 narrow 3-tier TUI").await?;
     assert_logs_clean(&world, &["lead", "middle", "worker"]);
     Ok(())

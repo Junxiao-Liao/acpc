@@ -5,6 +5,7 @@ use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_mode
 use acpc_protocol::local_sessions::LocalSessionSummary;
 
 use rust_i18n::t;
+use uuid::Uuid;
 
 pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 
@@ -14,7 +15,9 @@ use crate::tui_app::research_view::ResearchView;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
-pub(crate) use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormSlot, RunnerConsent};
+pub(crate) use crate::tui_app::harness_form_state::{
+    HarnessForm, HarnessFormSlot, RunnerConsent, RunnerPackage,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ModelPickerTarget {
@@ -161,7 +164,7 @@ impl BridgeOverlay {
     }
 }
 
-pub(crate) fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
+fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
     let query = query.trim().to_ascii_lowercase();
     if query.is_empty() {
         return true;
@@ -182,6 +185,48 @@ pub(crate) fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
             .contains(&query)
 }
 
+pub(crate) fn matching_sessions<'a>(
+    sessions: &'a [LocalSessionSummary],
+    query: &'a str,
+) -> impl Iterator<Item = &'a LocalSessionSummary> {
+    sessions
+        .iter()
+        .filter(move |item| session_matches(item, query))
+}
+
+pub(crate) fn session_at_row(
+    sessions: &[LocalSessionSummary],
+    query: &str,
+    row: usize,
+) -> Option<Uuid> {
+    matching_sessions(sessions, query)
+        .nth(row.checked_sub(1)?)
+        .map(|item| item.id)
+}
+
+pub(crate) fn row_of_session(
+    sessions: &[LocalSessionSummary],
+    query: &str,
+    id: Uuid,
+) -> Option<usize> {
+    matching_sessions(sessions, query)
+        .position(|item| item.id == id)
+        .map(|index| index + 1)
+}
+
+pub(crate) fn suggested_session_row(
+    sessions: &[LocalSessionSummary],
+    query: &str,
+    open_session: Option<Uuid>,
+) -> usize {
+    matching_sessions(sessions, query)
+        .position(|item| Some(item.id) != open_session)
+        .map_or_else(
+            || matching_sessions(sessions, query).count().min(1),
+            |index| index + 1,
+        )
+}
+
 #[derive(Clone)]
 pub(crate) enum Overlay {
     Help {
@@ -192,7 +237,6 @@ pub(crate) enum Overlay {
     ModelPicker(Box<ModelPickerState>),
     ModePicker {
         modes: Vec<SessionConfigChoice>,
-        native: bool,
         selected: usize,
         scroll: usize,
     },
@@ -210,4 +254,15 @@ pub(crate) enum Overlay {
     },
     Research(Box<ResearchView>),
     Tree(Box<crate::tui_app::tree_overlay::TreeState>),
+}
+
+impl Overlay {
+    pub(crate) fn sessions(sessions: Vec<LocalSessionSummary>, open_session: Option<Uuid>) -> Self {
+        Self::Sessions {
+            selected: suggested_session_row(&sessions, "", open_session),
+            sessions,
+            scroll: 0,
+            query: TextInput::default(),
+        }
+    }
 }

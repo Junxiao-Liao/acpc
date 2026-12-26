@@ -129,8 +129,8 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
     pty.write_str("/")?;
     let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
     assert!(
-        models_row.contains("main") && models_row.contains("<query>"),
-        "harness models row lacks source badge or input hint: {models_row}"
+        models_row.contains("[main]"),
+        "harness models row lacks its source badge: {models_row}"
     );
     assert!(
         models_row.contains("Search the harness model catalog"),
@@ -250,11 +250,8 @@ async fn switching_lead_harness_replaces_stale_slash_commands() -> anyhow::Resul
 
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
-    settle(250).await;
-    pty.write(DOWN)?;
-    settle(100).await;
-    pty.write(DOWN)?;
-    settle(100).await;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    focus_row_down(&pty, "lead  model", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Switched to lead", 8).await?;
     close_overlay_with_esc(&pty, "Configured").await?;

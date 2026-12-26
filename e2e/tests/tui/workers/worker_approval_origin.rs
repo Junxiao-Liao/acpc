@@ -1,10 +1,10 @@
 use super::support::*;
 
 async fn look_at_the_worker_without_answering(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    acpc_e2e::tui_support::assert_screen(pty, "[Esc] Cancel");
+    acpc_e2e::tui_support::assert_screen(pty, "Esc Cancel");
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
-    acpc_e2e::tui_support::assert_screen_absent(pty, "[Esc] Cancel");
+    acpc_e2e::tui_support::assert_screen_absent(pty, "Esc Cancel");
     pty.write(ENTER)?;
     wait_screen(pty, "running · approval required", 5).await?;
     pty.write(ESC)?;
@@ -22,12 +22,13 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
         &world,
         lead_scripts_single("approval worker", "lead-final: results synthesis"),
     );
-    let mut steps = vec![Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
+    let ask = Step::Permission(acpc_e2e::fake_acp_spec::PermissionStep {
         id: "worker-permission".into(),
         title: "worker mutating tool".into(),
         expect_outcome: Some("selected".into()),
         ..acpc_e2e::fake_acp_spec::PermissionStep::default()
-    })];
+    });
+    let mut steps = vec![text("I have to ask first."), ask];
     steps.extend(worker_success_steps(0));
     let worker = worker_scenario(&world, steps);
     let main = main_scenario(&world);
@@ -57,9 +58,17 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     acpc_e2e::tui_support::assert_screen(&pty, "approval required");
     settle(350).await;
     look_at_the_worker_without_answering(&pty).await?;
-    pty.write_str("y")?;
+    settle(350).await;
+    pty.write(ENTER)?;
     wait_screen(&pty, "lead-final:", 8).await?;
     wait_screen(&pty, COMPOSER, 8).await?;
+    let screen = pty.screen_text();
+    ensure!(
+        screen
+            .lines()
+            .any(|line| char_prefix(line, 74).trim() == "I have to ask first."),
+        "the message goes on behind the question:\n{screen}"
+    );
     exit_success(pty, "A5 approval TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

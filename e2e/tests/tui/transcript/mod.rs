@@ -1,3 +1,4 @@
+pub mod conversation_rows;
 pub mod lead_notices;
 pub mod streaming_thinking;
 pub mod support;

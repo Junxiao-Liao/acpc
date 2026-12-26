@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use acpc_core::{LocalEventStore, LocalSettings};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::SessionEvent;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use rust_i18n::t;
@@ -13,6 +15,8 @@ use rust_i18n::t;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
+use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
@@ -52,7 +56,15 @@ pub(crate) enum TranscriptItem {
     },
     WorkerAnchor(String),
     Research(Uuid),
+    Plan(Vec<PlanStep>),
     System(String),
+    Error(String),
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PlanStep {
+    pub text: String,
+    pub status: String,
 }
 
 #[derive(Default)]
@@ -174,7 +186,7 @@ impl TuiState {
         self.viewport.follow_tail = true;
     }
 
-    pub(crate) fn transcript_unread_lines(&self, metrics: &RenderMetrics) -> usize {
+    pub(crate) fn transcript_lines_below(&self, metrics: &RenderMetrics) -> usize {
         if self.viewport.follow_tail {
             return 0;
         }
@@ -212,6 +224,39 @@ impl TuiState {
             cancel: cancel.clone(),
         });
         (id, cancel)
+    }
+
+    pub(crate) fn start_launch(
+        &mut self,
+        kind: PendingOpKind,
+        label: impl Into<String>,
+        store: &LocalEventStore,
+        results: &mpsc::UnboundedSender<SessionBgResult>,
+    ) -> LaunchOp {
+        let (op_id, cancel) = self.start_pending_op(kind, label);
+        LaunchOp {
+            op_id,
+            cancel,
+            store: store.clone(),
+            named_tiers: self
+                .session
+                .orchestration
+                .clone()
+                .filter(|_| self.session.tiers_named_on_command_line),
+            results: results.clone(),
+        }
+    }
+
+    pub(crate) fn follow_saved_tiers(&mut self, settings: &LocalSettings) {
+        if !self.session.tiers_named_on_command_line {
+            self.session.orchestration = settings.active_orchestration();
+        }
+    }
+
+    pub(crate) fn open_session_id(&self) -> Option<Uuid> {
+        self.session
+            .logical_session_id
+            .filter(|_| self.session.session_connected)
     }
 
     pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {
@@ -260,6 +305,13 @@ impl TuiState {
         false
     }
 
+    pub(crate) fn cancel_pending_op_of_overlay(
+        &mut self,
+        belongs_to_overlay: impl FnOnce(&PendingOpKind) -> bool,
+    ) -> bool {
+        self.pending_op_kind().is_some_and(belongs_to_overlay) && self.cancel_pending_op()
+    }
+
     pub(crate) fn cancel_pending_op(&mut self) -> bool {
         let Some(op) = self
             .notifications
@@ -278,19 +330,13 @@ impl TuiState {
         true
     }
 
-    pub(crate) fn approval_in_grace(&self) -> bool {
-        self.overlay.approval_shown_at.is_some_and(|shown| {
-            shown.elapsed()
-                < Duration::from_millis(crate::tui_app::frame_scheduler::APPROVAL_GRACE_MS)
-        })
-    }
-
     pub(crate) fn reset_for_session(
         &mut self,
         logical_session_id: Uuid,
         harness: String,
         controls: SessionControls,
     ) {
+        self.notifications.notice.clear();
         self.session.logical_session_id = Some(logical_session_id);
         self.session.harness = harness;
         self.session.controls = controls;
@@ -304,7 +350,7 @@ impl TuiState {
         self.streaming.streaming_thought.clear();
         self.streaming.streaming_actor = None;
         self.streaming.streaming_message_id = None;
-        self.overlay.form_cards.clear();
+        self.overlay.decision_subjects.clear();
         self.streaming.message_positions.clear();
         self.streaming.terminal_streams.clear();
         self.streaming.terminal_tool_calls.clear();
@@ -313,12 +359,9 @@ impl TuiState {
         self.notifications.usage_summary.clear();
         self.session.active_turn = None;
         self.session.turn_started_at = None;
-        self.session.queued_count = 0;
-        self.session.queued_prompt_rows.clear();
-        self.overlay.pending_permissions.clear();
-        self.overlay.approval_selected = 0;
-        self.overlay.approval_scroll = 0;
-        self.overlay.approval_shown_at = None;
+        self.session.cancelling_turn = false;
+        self.session.waiting_prompts.clear();
+        self.overlay.approvals = PendingApprovals::default();
         self.overlay.pending_forms.clear();
         self.overlay.form_minimized = false;
         self.viewport.follow_tail = true;
@@ -339,114 +382,12 @@ impl TuiState {
         self.bump_transcript();
     }
 
-    pub(crate) fn last_row_is_system(&self, text: &str) -> bool {
-        matches!(
-            self.streaming.transcript.last(),
-            Some(TranscriptItem::System(shown)) if shown == text
-        )
-    }
-
-    pub(crate) fn push_system(&mut self, text: impl Into<String>) {
-        self.flush_streaming();
-        self.streaming
-            .transcript
-            .push(TranscriptItem::System(text.into()));
-        self.bump_transcript();
-    }
-
     pub(crate) fn apply_event(&mut self, record: &SessionEvent) {
         crate::tui_app::state_events::apply_event_mode(self, record, true);
     }
 
     pub(crate) fn apply_historical_event(&mut self, record: &SessionEvent) {
         crate::tui_app::state_events::apply_event_mode(self, record, false);
-    }
-
-    pub(crate) fn remove_transcript_item(&mut self, index: usize) -> Option<TranscriptItem> {
-        if index >= self.streaming.transcript.len() {
-            return None;
-        }
-        let removed = self.streaming.transcript.remove(index);
-        let row_after_removal = |row: usize| if row > index { row - 1 } else { row };
-        self.streaming
-            .message_positions
-            .retain(|_, row| *row != index);
-        self.session
-            .queued_prompt_rows
-            .retain(|_, row| *row != index);
-        for row in self
-            .streaming
-            .message_positions
-            .values_mut()
-            .chain(self.session.queued_prompt_rows.values_mut())
-        {
-            *row = row_after_removal(*row);
-        }
-        self.streaming.expanded_transcript_folds =
-            std::mem::take(&mut self.streaming.expanded_transcript_folds)
-                .into_iter()
-                .filter(|row| *row != index)
-                .map(row_after_removal)
-                .collect();
-        self.streaming.binding_start_index = row_after_removal(self.streaming.binding_start_index);
-        self.streaming.focused_transcript_item = self
-            .streaming
-            .focused_transcript_item
-            .take()
-            .filter(|focused| *focused != FocusedTranscriptItem::Thought(index))
-            .map(|focused| match focused {
-                FocusedTranscriptItem::Thought(row) => {
-                    FocusedTranscriptItem::Thought(row_after_removal(row))
-                }
-                tool_card @ FocusedTranscriptItem::ToolCard(_) => tool_card,
-            });
-        self.bump_transcript();
-        Some(removed)
-    }
-
-    pub(crate) fn commit_streaming_thought(&mut self) -> bool {
-        if self.streaming.streaming_thought.is_empty() {
-            return false;
-        }
-        let expanded = self.streaming.expanded_streaming_thoughts.remove("");
-        let text = std::mem::take(&mut self.streaming.streaming_thought);
-        let actor = self
-            .streaming
-            .streaming_actor
-            .clone()
-            .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
-        let index = self.streaming.transcript.len();
-        self.streaming
-            .transcript
-            .push(TranscriptItem::Thought { text, actor });
-        if expanded {
-            self.streaming.expanded_transcript_folds.insert(index);
-        }
-        true
-    }
-
-    pub(crate) fn flush_streaming(&mut self) {
-        let mut changed = self.commit_streaming_thought();
-        let actor = self
-            .streaming
-            .streaming_actor
-            .clone()
-            .or_else(|| crate::tui_app::worker_display::active_actor_label(self));
-        if !self.streaming.streaming_assistant.is_empty() {
-            let text = std::mem::take(&mut self.streaming.streaming_assistant);
-            let index = self.streaming.transcript.len();
-            self.streaming
-                .transcript
-                .push(TranscriptItem::Assistant { text, actor });
-            if let Some(id) = self.streaming.streaming_message_id.take() {
-                self.streaming.message_positions.insert(id, index);
-            }
-            changed = true;
-        }
-        if changed {
-            self.streaming.streaming_actor = None;
-            self.bump_transcript();
-        }
     }
 
     pub(crate) fn update_usage_summary(&mut self, update: &serde_json::Value) {

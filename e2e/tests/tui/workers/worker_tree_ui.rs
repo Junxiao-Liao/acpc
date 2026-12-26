@@ -16,18 +16,14 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
             && line.contains("1 tool")),
         "inline worker anchor missing:\n{screen}"
     );
-    assert!(
-        left.iter()
-            .any(|line| line.contains('↳') && line.contains("worker-done")),
-        "inline worker activity detail missing:\n{screen}"
-    );
-    let standalone: Vec<&String> = left
+    let reports: Vec<&str> = left
         .iter()
-        .filter(|line| line.trim() == "worker-done(model-beta): ok")
+        .map(|line| line.trim())
+        .filter(|line| line.contains("worker-done"))
         .collect();
     assert_eq!(
-        standalone.len(),
-        1,
+        reports,
+        ["worker-done(model-beta): ok"],
         "worker report missing or duplicated in transcript:\n{screen}"
     );
     assert!(
@@ -76,8 +72,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         "Task",
         "Report",
         "worker inspects the task",
-        "worker tool",
-        "completed",
+        "✓ worker tool",
         "worker-done",
     ] {
         wait_screen(pty, marker, 5).await?;
@@ -92,7 +87,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
         );
     }
     pty.write(ESC)?;
-    wait_screen(pty, COMPOSER, 5).await?;
+    wait_screen(pty, "Type a message", 5).await?;
     Ok(())
 }
 
@@ -100,9 +95,7 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     let mut target: Option<(u16, u16)> = None;
     for (row, line) in screen.lines().enumerate() {
-        if let Some(col) = line.find('↳')
-            && line.contains("worker-done")
-        {
+        if let Some(col) = line.find("✓ Worker · helper") {
             target = Some((col as u16 + 1, row as u16 + 1));
             break;
         }
@@ -111,7 +104,7 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(&mouse_click(click_col, click_row))?;
     wait_screen(pty, "Live activity", 5).await?;
     pty.write(ESC)?;
-    wait_screen(pty, COMPOSER, 5).await?;
+    wait_screen(pty, "Type a message", 5).await?;
 
     let screen = pty.screen_text();
     let mut worker_row: Option<u16> = None;

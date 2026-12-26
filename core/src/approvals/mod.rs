@@ -1,3 +1,4 @@
+mod approval_content;
 pub(crate) mod broker;
 mod broker_open;
 mod broker_state;

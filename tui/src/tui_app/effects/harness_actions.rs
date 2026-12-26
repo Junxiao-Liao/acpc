@@ -1,5 +1,5 @@
-use acpc_core::Harness;
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_core::{Harness, LocalEventStore};
 use rust_i18n::t;
 
 use super::actions::IdleActionContext;
@@ -8,9 +8,10 @@ use crate::tui_app::background::{
     PendingOpKind, ProbeRequest, SaveHarnessRequest, spawn_delete_harness, spawn_probe_harness,
     spawn_save_harness, spawn_sync_registry,
 };
+use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::{SwitchHarnessRequest, spawn_switch_harness};
-use crate::tui_app::state::ToastKind;
+use crate::tui_app::session_ops::{SwitchHarnessRequest, SwitchRequester, spawn_switch_harness};
+use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(super) fn sync_registry(ctx: &mut IdleActionContext<'_>) {
     let (op_id, cancel) = ctx.state.start_pending_op(
@@ -68,15 +69,21 @@ pub(super) fn delete_harness(ctx: &mut IdleActionContext<'_>, id: String) {
 }
 
 pub(super) async fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: String) {
-    let default_model = save_lead_harness(ctx, &id).await;
-    let Some(active) = ctx.active.as_ref() else {
-        ctx.state.session.harness = id;
-        ctx.state.session.controls.current_model = default_model;
+    let Some(active) = ctx
+        .active
+        .as_ref()
+        .filter(|_| ctx.state.session.harness != id)
+    else {
+        let default_model = keep_as_default(ctx.store, ctx.state, &id).await;
+        if ctx.active.is_none() {
+            ctx.state.session.harness = id;
+            ctx.state.session.controls.current_model = default_model;
+            if ctx.state.pending_op_kind() == Some(&PendingOpKind::ConnectingSession) {
+                spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
+            }
+        }
         return;
     };
-    if ctx.state.session.harness == id {
-        return;
-    }
     let (op_id, cancel) = ctx.state.start_pending_op(
         PendingOpKind::SwitchingHarness,
         t!(app::OP_SWITCHING, id = id).into_owned(),
@@ -88,16 +95,20 @@ pub(super) async fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: 
             live: active.live.clone(),
             local_cwd: ctx.local_cwd.to_path_buf(),
             target: id,
-            bridge_reply: None,
+            requested_by: SwitchRequester::ConnectScreen,
         },
         cancel,
         ctx.sess_tx.clone(),
     );
 }
 
-async fn save_lead_harness(ctx: &mut IdleActionContext<'_>, id: &str) -> Option<String> {
-    let saved = ctx.store.choose_lead_harness(id).await;
-    let cached = ctx.state.session.cached_setup.as_mut();
+pub(super) async fn keep_as_default(
+    store: &LocalEventStore,
+    state: &mut TuiState,
+    id: &str,
+) -> Option<String> {
+    let saved = store.choose_lead_harness(id).await;
+    let cached = state.session.cached_setup.as_mut();
     let harness_default = cached
         .as_ref()
         .and_then(|cached| cached.harnesses.iter().find(|(known, _)| known == id))
@@ -111,7 +122,7 @@ async fn save_lead_harness(ctx: &mut IdleActionContext<'_>, id: &str) -> Option<
             lead_model.or(harness_default)
         }
         Err(error) => {
-            ctx.state.set_toast(
+            state.set_toast(
                 t!(app::DEFAULT_HARNESS_SAVE_FAILED, id = id, error = error).into_owned(),
                 ToastKind::Error,
             );

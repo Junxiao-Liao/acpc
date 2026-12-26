@@ -139,7 +139,6 @@ pub(crate) trait BridgeFrontEnd {
     async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls>;
     async fn set_thought_level(&mut self, thought_level: &str) -> anyhow::Result<SessionControls>;
     async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String>;
-    fn show_approval_mode(&mut self, _mode_id: &str, _controls: &SessionControls) {}
 }
 
 pub(crate) fn parse_bridge_request(message: BridgeServerMessage) -> Option<(Uuid, BridgeAction)> {
@@ -416,7 +415,6 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
                 .broker()
                 .set_policy(controls.classify_mode(&applied))
                 .await;
-            front_end.show_approval_mode(&applied, &controls);
             let saved = save_approval_mode(front_end.store(), &applied).await;
             BridgeResponse::accepted_with_controls(
                 json!({"mode_id": applied, "persisted": saved.is_ok()}),

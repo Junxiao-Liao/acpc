@@ -15,6 +15,7 @@ pub const UP: &[u8] = b"\x1b[A";
 pub const DOWN: &[u8] = b"\x1b[B";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
+const KEY_DRAWN_WITHIN: Duration = Duration::from_secs(1);
 const ENTER_FULL_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_FULL_SCREEN: &str = "\x1b[?1049l";
 
@@ -29,18 +30,41 @@ pub fn focused_row_text(screen: &str, label: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn marked_rows(screen: &str) -> Vec<String> {
+    screen
+        .lines()
+        .filter(|line| line.contains('▸'))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub async fn press_and_wait_for_marked_row(
+    pty: &PtySessionHandle,
+    key: &[u8],
+) -> anyhow::Result<()> {
+    let before = marked_rows(&pty.screen_text());
+    pty.write(key)?;
+    let drawn_by = Instant::now() + KEY_DRAWN_WITHIN;
+    while Instant::now() < drawn_by {
+        settle(20).await;
+        let now = marked_rows(&pty.screen_text());
+        if now != before && now.len() >= before.len() {
+            break;
+        }
+    }
+    Ok(())
+}
+
 pub async fn focus_row_down(
     pty: &PtySessionHandle,
     label: &str,
     max_steps: usize,
 ) -> anyhow::Result<String> {
     for _ in 0..max_steps {
-        let before = pty.screen_text();
-        if let Some(row) = focused_row_text(&before, label) {
+        if let Some(row) = focused_row_text(&pty.screen_text(), label) {
             return Ok(row);
         }
-        pty.write(DOWN)?;
-        wait_for_new_screen(pty, &before).await;
+        press_and_wait_for_marked_row(pty, DOWN).await?;
     }
     if let Some(row) = focused_row_text(&pty.screen_text(), label) {
         return Ok(row);
@@ -51,22 +75,33 @@ pub async fn focus_row_down(
     )
 }
 
-async fn wait_for_new_screen(pty: &PtySessionHandle, before: &str) {
-    for _ in 0..50 {
-        settle(20).await;
-        if pty.screen_text() != before {
-            settle(20).await;
-            return;
-        }
-    }
-}
-
 pub async fn wait_screen(
     pty: &PtySessionHandle,
     needle: &str,
     timeout_secs: u64,
 ) -> anyhow::Result<()> {
     pty.wait_for_text(needle, timeout_secs).await
+}
+
+pub async fn hold_key_until_seen_repeatedly(
+    pty: &PtySessionHandle,
+    key: &[u8],
+    needle: &str,
+) -> anyhow::Result<()> {
+    const REPEATS_WHILE_SEEN: usize = 12;
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut seen = 0;
+    while seen < REPEATS_WHILE_SEEN {
+        anyhow::ensure!(
+            Instant::now() < deadline,
+            "{needle:?} did not stay on the screen while a key was held\n{}",
+            pty.diagnostic_report()
+        );
+        pty.write(key)?;
+        settle(40).await;
+        seen += usize::from(pty.screen_text().contains(needle));
+    }
+    Ok(())
 }
 
 pub async fn wait_screen_clear(

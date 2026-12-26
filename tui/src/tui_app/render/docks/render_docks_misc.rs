@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::path::{Component, Path};
 
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
@@ -11,10 +12,11 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use super::super::chrome_bars::bridge_status_color;
+use super::super::{pad_width, truncate_width};
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{bridge, overlays};
 use crate::tui_app::markdown::wrap_words;
-use crate::tui_app::overlay_state::{BridgeOverlay, session_matches};
+use crate::tui_app::overlay_state::{BridgeOverlay, matching_sessions};
 use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
@@ -49,10 +51,7 @@ pub(crate) fn render_sessions_dock(
         scroll,
         query,
     } = view;
-    let filtered: Vec<_> = sessions
-        .iter()
-        .filter(|item| session_matches(item, query.value()))
-        .collect();
+    let filtered: Vec<_> = matching_sessions(sessions, query.value()).collect();
     let desired = ((filtered.len() + 1).clamp(3, 12) + 3) as u16;
     let inner = render_dock_chrome(
         frame,
@@ -82,7 +81,7 @@ pub(crate) fn render_sessions_dock(
         if row == 0 {
             lines.push(new_session_row(selected == 0, content_w));
         } else if let Some(item) = filtered.get(row - 1) {
-            lines.push(session_row(item, row == selected, content_w));
+            lines.push(session_row(state, item, row == selected, content_w));
         }
         hit_map.push_target(
             Rect::new(list_area.x, list_area.y + offset as u16, row_area_width, 1),
@@ -151,7 +150,12 @@ fn new_session_row(selected: bool, width: usize) -> Line<'static> {
     )
 }
 
-fn session_row(item: &LocalSessionSummary, selected: bool, width: usize) -> Line<'static> {
+fn session_row(
+    state: &TuiState,
+    item: &LocalSessionSummary,
+    selected: bool,
+    width: usize,
+) -> Line<'static> {
     let short = &item.id.to_string()[..8];
     let title = item
         .title
@@ -160,14 +164,61 @@ fn session_row(item: &LocalSessionSummary, selected: bool, width: usize) -> Line
         .map_or_else(|| format!("#{short}"), str::to_owned);
     let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
     let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
+    let last_used = if state.open_session_id() == Some(item.id) {
+        t!(overlays::SESSION_IS_OPEN).into_owned()
+    } else {
+        time_ago(item.last_activity_ms)
+    };
+    let folder = other_folder(&item.cwd, &state.session.local_cwd);
+    let detail = std::iter::once(harness.to_owned())
+        .chain(folder)
+        .chain(std::iter::once(last_used))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let title_width = width.saturating_sub(detail.width() + 4).max(width / 3);
     full_row(
         selected,
         width,
-        &title,
-        &format!("{harness} · {}", item.cwd),
+        &pad_width(&truncate_width(&title, title_width), title_width),
+        &detail,
         text_color(),
         text_muted_color(),
     )
+}
+
+fn other_folder(folder: &str, current: &Path) -> Option<String> {
+    let path = Path::new(folder);
+    let names: Vec<_> = path
+        .components()
+        .filter_map(|part| match part {
+            Component::Normal(name) => Some(name.to_string_lossy()),
+            _ => None,
+        })
+        .collect();
+    let above = names.len().saturating_sub(2);
+    let last_names = names.into_iter().skip(above).collect::<Vec<_>>().join("/");
+    let shown = if last_names.is_empty() {
+        folder.to_owned()
+    } else {
+        last_names
+    };
+    (path != current).then_some(shown)
+}
+
+fn time_ago(earlier_ms: i64) -> String {
+    let now = std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_millis();
+    let earlier = u128::try_from(earlier_ms).unwrap_or_default();
+    let minutes = now.saturating_sub(earlier) / 60_000;
+    match (minutes, minutes / 60, minutes / (24 * 60)) {
+        (0, _, _) => t!(overlays::JUST_NOW),
+        (minutes, 0, _) => t!(overlays::MINUTES_AGO, count = minutes),
+        (_, hours, 0) => t!(overlays::HOURS_AGO, count = hours),
+        (_, _, days) => t!(overlays::DAYS_AGO, count = days),
+    }
+    .into_owned()
 }
 
 pub(crate) fn render_bridge_dock(

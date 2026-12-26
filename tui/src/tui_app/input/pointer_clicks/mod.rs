@@ -12,21 +12,20 @@ use super::completion_popup::{
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::pointer_folds::toggle_transcript_item;
-use crate::tui_app::input_clipboard::hotkey_to_decision;
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_connect_clicks::{
     dispatch_connect_click, dispatch_connect_form_click, is_connect_target,
 };
 use crate::tui_app::pointer_tiers_clicks::{dispatch_tiers_click, is_tiers_target};
+use crate::tui_app::question_form::FormAction;
 use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::research_view::{open_research, show_research_pane, toggle_research_source};
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_submit};
 use form_clicks::{
-    click_form_field, click_form_note, click_form_option, click_form_submit, click_form_tab,
-    decline_form, dismiss_form,
+    click_form_action, click_form_field, click_form_note, click_form_option, click_form_tab,
 };
 use picker_clicks::{click_picker_action, click_picker_row, click_picker_search_input};
 use transcript_clicks::{copy_code_block, open_worker_inspector, toggle_streaming_thought};
@@ -109,9 +108,9 @@ pub(crate) fn dispatch_click(
             click_form_note(state);
             UiAction::None
         }
-        HitTarget::FormSubmit => click_form_submit(state),
-        HitTarget::FormDecline => decline_form(state),
-        HitTarget::FormCancel => dismiss_form(state),
+        HitTarget::FormSubmit => click_form_action(state, FormAction::Submit),
+        HitTarget::FormDecline => click_form_action(state, FormAction::Decline),
+        HitTarget::FormCancel => click_form_action(state, FormAction::Cancel),
         HitTarget::FormHide => {
             state.overlay.hide_open_form();
             UiAction::None
@@ -122,6 +121,7 @@ pub(crate) fn dispatch_click(
 
 fn place_composer_cursor(state: &mut TuiState, metrics: &RenderMetrics, col: u16, row: u16) {
     state.focus_composer();
+    state.overlay.approvals.focused_over_draft = false;
     let area = metrics.composer_area;
     state.composer.editor.move_to_visual_position(
         area.width as usize,
@@ -148,16 +148,16 @@ fn click_file_completion(state: &mut TuiState, idx: usize) {
 }
 
 fn click_approval_choice(state: &TuiState, idx: usize) -> UiAction {
-    if state.approval_in_grace() {
+    if state.overlay.approvals.answers_delayed() {
         return UiAction::None;
     }
-    let Some(card) = state.overlay.pending_permissions.first() else {
+    let Some(card) = state.overlay.approvals.current() else {
         return UiAction::None;
     };
     approval_choices(card)
         .get(idx)
-        .map_or(UiAction::None, |(hotkey, _)| {
-            UiAction::ResolvePermission(card.decision_id, hotkey_to_decision(hotkey))
+        .map_or(UiAction::None, |decision| {
+            UiAction::ResolvePermission(card.decision_id, *decision)
         })
 }
 

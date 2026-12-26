@@ -4,7 +4,7 @@ use ratatui::text::{Line, Span};
 use rust_i18n::t;
 
 use super::editor_wrap::{
-    byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_chars,
+    byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_typed_words,
 };
 use crate::strings::app;
 use crate::tui_app::selection::cell_width;
@@ -276,7 +276,7 @@ impl ComposerEditor {
         let rows: usize = self
             .text
             .split('\n')
-            .map(|line| wrap_chars(line, body_width).len())
+            .map(|line| wrap_typed_words(line, body_width).len())
             .sum();
         rows.clamp(1, max_height.max(1)) as u16
     }
@@ -314,7 +314,7 @@ impl ComposerEditor {
         let mut cursor_vcol = 2usize;
 
         for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_chars(line, body_width);
+            let chunks = wrap_typed_words(line, body_width);
             let mut char_start = 0usize;
             for (chunk_idx, chunk) in chunks.iter().enumerate() {
                 let chunk_len = chunk.len();
@@ -394,7 +394,7 @@ impl ComposerEditor {
         let mut visual_rows = Vec::new();
         let mut cursor_vrow = 0usize;
         for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_chars(line, body_width);
+            let chunks = wrap_typed_words(line, body_width);
             let mut char_start = 0usize;
             for chunk in chunks {
                 let chunk_len = chunk.len();

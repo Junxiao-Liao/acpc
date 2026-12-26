@@ -26,7 +26,9 @@ use super::control_commands::{
 use super::orchestrated_turn::OrchestratedTurn;
 use super::research::{QueuedResearch, queue_research};
 use crate::bridge::controller::handle_bridge_command;
-use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
+use crate::cli::terminal_output::{
+    end_answer_line, end_answer_line_on_terminal, write_stderr_line,
+};
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::cli;
 use crate::terminal_bridge_commands::{
@@ -125,7 +127,10 @@ impl<'a> InteractiveSession<'a> {
     }
 
     async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
-        match self.drive_turn(turn).await {
+        end_answer_line()?;
+        let driven = self.drive_turn(turn).await;
+        end_answer_line_on_terminal()?;
+        match driven {
             Ok(requests) => {
                 if requests.switch.is_some() {
                     self.deferred_switch = requests.switch;
@@ -156,9 +161,7 @@ impl<'a> InteractiveSession<'a> {
         let Some(mode) = self.session.mode_in_effect() else {
             return;
         };
-        self.broker
-            .set_policy(self.session.controls().classify_mode(mode))
-            .await;
+        self.broker.set_policy(self.session.decision_policy()).await;
         let update = json!({"sessionUpdate":"current_mode_update","currentModeId":mode});
         let _ = self
             .store
@@ -208,7 +211,7 @@ impl<'a> InteractiveSession<'a> {
                 turn,
                 channels,
                 input,
-                |update| write_answer_text(&text.push(&update)),
+                |update| text.show(&update),
             ))
             .await;
         };
@@ -219,7 +222,6 @@ impl<'a> InteractiveSession<'a> {
                 return Err(error);
             }
         };
-        let approval_mode = self.session.mode_in_effect().map(str::to_owned);
         let orchestrated = OrchestratedTurn {
             session: self.session,
             orch_session: &mut self.orch_session,
@@ -228,7 +230,6 @@ impl<'a> InteractiveSession<'a> {
                 store: self.store,
                 local_cwd: &self.context.local_cwd,
                 active,
-                approval_mode: approval_mode.as_deref(),
             },
             turn,
             input,
@@ -261,6 +262,9 @@ impl<'a> InteractiveSession<'a> {
                 );
             }
             IdleInput::HarnessIdle(Ok(Some(update))) => {
+                self.broker
+                    .follow_harness_policy(self.session.decision_policy())
+                    .await;
                 let _ = self
                     .store
                     .append(self.logical_session_id, Event::AgentUpdate { update })
@@ -287,8 +291,8 @@ impl<'a> InteractiveSession<'a> {
         .await?;
         if let Some(mode) = self.session.mode_in_effect() {
             match reopened.set_mode_or_manual_fallback(mode).await {
-                Ok(mode) => {
-                    let policy = reopened.controls().classify_mode(&mode);
+                Ok(_) => {
+                    let policy = reopened.decision_policy().min(self.broker.policy().await);
                     self.broker.set_policy(policy).await;
                 }
                 Err(error) => {

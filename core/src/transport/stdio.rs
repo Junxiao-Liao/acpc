@@ -21,14 +21,17 @@ use crate::driver_error::DriverError;
 use crate::native_delegation::{NativeDelegation, PreparedLaunch};
 use crate::strings::stdio::{
     INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
-    PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED, STDERR_CAPTURE_TIMED_OUT,
-    STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE, WRITE_INPUT_FAILED,
+    PROCESS_LOST_BECAUSE, PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED,
+    STDERR_CAPTURE_TIMED_OUT, STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE,
+    WRITE_INPUT_FAILED,
 };
 
 const CLOSED_INPUT_GRACE: Duration = Duration::from_millis(500);
 const UNREAD_OUTPUT_GRACE: Duration = Duration::from_secs(2);
 const REMAINING_STDERR_GRACE: Duration = Duration::from_millis(500);
 const TERMINATION_GRACE: Duration = Duration::from_millis(1500);
+
+const REASON_WORDS: &[&str] = &["error", "exception", "fatal", "failed", "panic", "refused"];
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
     "ACPC_BRIDGE_TOKEN",
@@ -226,17 +229,12 @@ async fn supervise_process(parts: Supervision) {
     };
     let process_lost = output_closed || process_exited_before_kill;
     let terminal = if process_lost {
-        let message = exit_message(&command_label, exit_code);
-        let error = if process_exited_before_kill {
+        let message = lost_process_message(&exit_message(exit_code), &stderr_tail);
+        Some(if process_exited_before_kill {
             DriverError::harness_crashed(message)
         } else {
             DriverError::harness_disconnected(message)
-        };
-        if stderr_tail.trim().is_empty() {
-            Some(error)
-        } else {
-            Some(error.context(stderr_tail))
-        }
+        })
     } else {
         end_error
     };
@@ -265,7 +263,7 @@ fn log_unexpected_exit(
     log_error(
         "harness",
         "unexpected_exit",
-        exit_message(command_label, exit_code),
+        exit_message(exit_code),
         &LogFields::new().details(serde_json::json!({
             "command": command_label,
             "exit_code": exit_code,
@@ -291,11 +289,40 @@ async fn wait_for_voluntary_exit(child: &mut dyn ChildWrapper, stdout: &mut Chil
     }
 }
 
-fn exit_message(command_label: &str, exit_code: Option<i32>) -> String {
+fn exit_message(exit_code: Option<i32>) -> String {
     exit_code.map_or_else(
-        || t!(PROCESS_OUTPUT_CLOSED, command_label = command_label).to_string(),
-        |code| t!(PROCESS_EXITED, command_label = command_label, code = code).to_string(),
+        || t!(PROCESS_OUTPUT_CLOSED).to_string(),
+        |code| t!(PROCESS_EXITED, code = code).to_string(),
     )
+}
+
+fn lost_process_message(exit: &str, stderr_tail: &str) -> String {
+    let lines: Vec<&str> = stderr_tail
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let names_an_error = |line: &&str| {
+        let line = line.to_ascii_lowercase();
+        REASON_WORDS.iter().any(|word| line.contains(word))
+    };
+    let Some(reason_index) = lines
+        .iter()
+        .rposition(names_an_error)
+        .or_else(|| lines.len().checked_sub(1))
+    else {
+        return exit.to_owned();
+    };
+    let reason = lines.get(reason_index).copied().unwrap_or_default().trim();
+    let first_line = t!(PROCESS_LOST_BECAUSE, reason = reason, exit = exit).to_string();
+    let others = lines
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index != reason_index)
+        .map(|(_, line)| (*line).to_owned());
+    std::iter::once(first_line)
+        .chain(others)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 async fn write_frames(

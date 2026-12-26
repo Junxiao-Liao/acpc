@@ -22,7 +22,7 @@ pub(super) fn handle_interrupt_key(state: &mut TuiState, metrics: &RenderMetrics
         arm_quit_confirmation(state, Instant::now());
         return action;
     }
-    if state.session.active_turn.is_some() {
+    if state.session.active_turn.is_some() && !state.session.cancelling_turn {
         state.notifications.last_ctrl_c = None;
         return UiAction::CancelTurn;
     }

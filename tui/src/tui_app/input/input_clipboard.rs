@@ -1,5 +1,3 @@
-use acpc_protocol::approvals::PermissionDecision;
-
 use rust_i18n::t;
 
 use crate::strings::app;
@@ -46,18 +44,11 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
         return;
     }
     state.focus_composer();
+    state.overlay.approvals.focused_over_draft = false;
+    state.overlay.approvals.delay_answers();
     state.composer.editor.insert_str(text);
     state.composer.slash_selected = 0;
     state.composer.file_popup_selected = 0;
-}
-
-pub(crate) fn hotkey_to_decision(hotkey: &str) -> PermissionDecision {
-    match hotkey {
-        "y" => PermissionDecision::Approve,
-        "a" => PermissionDecision::AlwaysThisSession,
-        "n" => PermissionDecision::Deny,
-        _ => PermissionDecision::Cancel,
-    }
 }
 
 pub(crate) fn copy_active_selection(state: &mut TuiState, metrics: &RenderMetrics) -> bool {

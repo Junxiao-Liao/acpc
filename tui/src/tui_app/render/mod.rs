@@ -1,6 +1,7 @@
 pub(crate) mod core;
 pub(crate) use core::*;
 mod chrome_bars;
+pub(crate) use chrome_bars::{pending_op_status, unscoped_pending_op};
 mod chrome_layout;
 pub(crate) mod docks;
 mod main_screen;
@@ -12,6 +13,7 @@ pub(crate) mod popups;
 pub(crate) mod render_transcript;
 pub(crate) mod render_welcome;
 pub(crate) mod screen_selection;
+mod tool_card;
 pub(crate) mod tool_detail;
 mod tool_detail_extract;
 mod transcript_blocks;

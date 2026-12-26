@@ -80,6 +80,8 @@ pub enum Event {
     PermissionResolved {
         decision_id: Uuid,
         decision: PermissionDecision,
+        #[serde(default, skip_serializing_if = "is_false")]
+        answered_by_user: bool,
     },
     PermissionWithdrawn {
         decision_id: Uuid,

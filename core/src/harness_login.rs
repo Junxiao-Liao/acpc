@@ -18,7 +18,7 @@ use crate::strings::harness_login::{
 };
 
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
-const MAX_LINE_BYTES: usize = 512;
+const MAX_LINE_BYTES: usize = 8 * 1024;
 
 #[derive(Clone)]
 pub struct HarnessLoginAttempt {
@@ -202,10 +202,7 @@ fn extract_https_url(line: &str) -> Option<String> {
     for token in line.split_whitespace() {
         let trimmed = token
             .trim_matches(|ch: char| matches!(ch, '"' | '\'' | '(' | ')' | '<' | '>' | ',' | '.'));
-        if trimmed.starts_with("https://")
-            && trimmed.len() > "https://".len()
-            && trimmed.len() <= 300
-        {
+        if trimmed.starts_with("https://") && trimmed.len() > "https://".len() {
             return Some(trimmed.to_owned());
         }
     }

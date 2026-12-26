@@ -9,6 +9,23 @@ impl DecisionBroker {
         id: Uuid,
         decision: PermissionDecision,
     ) -> anyhow::Result<DecisionAcknowledgment> {
+        self.resolve_permission(id, decision, true).await
+    }
+
+    pub(super) async fn resolve_without_user(
+        &self,
+        id: Uuid,
+        decision: PermissionDecision,
+    ) -> anyhow::Result<DecisionAcknowledgment> {
+        self.resolve_permission(id, decision, false).await
+    }
+
+    async fn resolve_permission(
+        &self,
+        id: Uuid,
+        decision: PermissionDecision,
+        answered_by_user: bool,
+    ) -> anyhow::Result<DecisionAcknowledgment> {
         let (option, grant) = {
             let mut state = self.state.lock().await;
             if state.resolved.contains(&id) || state.resolving.contains(&id) {
@@ -54,6 +71,7 @@ impl DecisionBroker {
                 Event::PermissionResolved {
                     decision_id: id,
                     decision,
+                    answered_by_user,
                 },
             )
             .await;

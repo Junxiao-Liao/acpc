@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
-use crate::tui_app::markdown::wrap_source_plain;
+use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::theme::{
     accent_style, border_focus_color, focus_modifier, row_focus_bg, surface_bg, text_faint_color,
     text_muted_style,
@@ -108,21 +108,13 @@ pub(super) fn popup_width(frame: &Frame<'_>, anchor: Rect, natural: usize) -> (u
     (x, width.max(1))
 }
 
-pub(super) fn pad_width(text: &str, width: usize) -> String {
-    let used = text.width();
-    if used >= width {
-        return text.to_owned();
-    }
-    format!("{}{}", text, " ".repeat(width - used))
-}
-
 pub(super) fn detail_lines(details: &[String], width: usize, maximum: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     if width == 0 {
         return lines;
     }
     for detail in details {
-        for row in wrap_source_plain(detail, width) {
+        for row in wrap_words(detail, width).into_iter().map(|row| row.text) {
             if lines.len() >= maximum {
                 return lines;
             }

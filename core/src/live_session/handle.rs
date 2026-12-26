@@ -26,6 +26,12 @@ use crate::registry::{ActiveOrchestration, Registry, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeChange {
+    InEffect,
+    AfterThisTurn,
+}
+
 struct Inner {
     queue: TurnQueue,
     broker: DecisionBroker,
@@ -89,24 +95,6 @@ impl LiveSession {
         )
     }
 
-    pub fn start_local_with_launch_policy(
-        session: Session,
-        store: LocalEventStore,
-        id: Uuid,
-        lease: SessionLease,
-        local_cwd: PathBuf,
-        orchestration_override: Option<ActiveOrchestration>,
-    ) -> Self {
-        Self::start_driver(
-            session,
-            store,
-            id,
-            Some(lease),
-            Some(local_cwd),
-            OrchestrationOverride::Override(orchestration_override),
-        )
-    }
-
     pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
         Self::start_driver(
             session,
@@ -127,7 +115,8 @@ impl LiveSession {
         orchestration_override: OrchestrationOverride,
     ) -> Self {
         let queue = TurnQueue::new(store.clone(), id);
-        let broker = DecisionBroker::new(store.clone(), id);
+        let broker = DecisionBroker::with_policy(store.clone(), id, session.decision_policy());
+        broker.set_native_auto(session.controls().supports_native_auto_mode());
         let orchestration_override = Arc::new(Mutex::new(orchestration_override));
         let shared = Shared {
             admission: Arc::new(Mutex::new(Admission {
@@ -307,32 +296,7 @@ impl LiveSession {
         .await
     }
 
-    pub async fn initialize_mode(&self, mode_id: String) {
-        let mode_id = mode_id.trim().to_owned();
-        if mode_id.is_empty() {
-            return;
-        }
-        let policy = self
-            .inner
-            .shared
-            .controls
-            .read()
-            .await
-            .classify_mode(&mode_id);
-        self.inner.broker.set_native_auto(
-            self.inner
-                .shared
-                .controls
-                .read()
-                .await
-                .supports_native_auto_mode(),
-        );
-        self.inner.broker.set_policy(policy).await;
-        *self.inner.shared.desired_mode.lock().await = Some(mode_id);
-        *self.inner.shared.desired_mode_pending.lock().await = false;
-    }
-
-    pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<()> {
+    pub async fn set_mode(&self, mode_id: String) -> anyhow::Result<ModeChange> {
         let mode_id = mode_id.trim().to_owned();
         anyhow::ensure!(!mode_id.is_empty(), t!(MODE_ID_EMPTY).to_string());
         if self.inner.queue.is_idle().await {
@@ -343,7 +307,7 @@ impl LiveSession {
                 )
                 .await
             {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(ModeChange::InEffect),
                 Err(error)
                     if error
                         .to_string()
@@ -351,52 +315,37 @@ impl LiveSession {
                 Err(error) => return Err(error),
             }
         }
-        let policy = self
-            .inner
-            .shared
-            .controls
-            .read()
-            .await
-            .classify_mode(&mode_id);
-        self.inner.broker.set_native_auto(
+        let shared = &self.inner.shared;
+        let (policy, harness_must_change) = {
+            let controls = shared.controls.read().await;
             self.inner
-                .shared
-                .controls
-                .read()
-                .await
-                .supports_native_auto_mode(),
-        );
+                .broker
+                .set_native_auto(controls.supports_native_auto_mode());
+            (
+                controls.classify_mode(&mode_id),
+                controls.changes_harness_mode(&mode_id),
+            )
+        };
         self.inner.broker.set_policy(policy).await;
-        let mut pending = self.inner.shared.desired_mode_pending.lock().await;
-        *self.inner.shared.desired_mode.lock().await = Some(mode_id);
+        let mut pending = shared.desired_mode_pending.lock().await;
+        *shared.desired_mode.lock().await = Some(mode_id);
         *pending = true;
-        Ok(())
+        Ok(if harness_must_change {
+            ModeChange::AfterThisTurn
+        } else {
+            ModeChange::InEffect
+        })
     }
 
     pub async fn active_mode(&self) -> Option<String> {
-        if !self.inner.queue.is_idle().await
-            && let Some(desired) = self.inner.shared.desired_mode.lock().await.clone()
-        {
-            return Some(desired);
+        let desired = self.inner.shared.desired_mode.lock().await.clone();
+        match desired {
+            Some(mode) => Some(mode),
+            None => {
+                let controls = self.inner.shared.controls.read().await;
+                controls.current_mode().map(str::to_owned)
+            }
         }
-        self.inner
-            .shared
-            .desired_mode
-            .lock()
-            .await
-            .clone()
-            .or_else(|| {
-                self.inner
-                    .shared
-                    .controls
-                    .try_read()
-                    .ok()
-                    .and_then(|controls| {
-                        controls
-                            .mode_option()
-                            .and_then(|option| option.current_value_str().map(str::to_owned))
-                    })
-            })
     }
 
     async fn send_model_request(
@@ -442,8 +391,12 @@ impl LiveSession {
         })?
     }
 
-    pub async fn clear_orchestration_override(&self) {
-        *self.inner.orchestration_override.lock().await = OrchestrationOverride::Inherit;
+    pub async fn clear_orchestration_override(&self) -> Option<ActiveOrchestration> {
+        let mut current = self.inner.orchestration_override.lock().await;
+        match std::mem::replace(&mut *current, OrchestrationOverride::Inherit) {
+            OrchestrationOverride::Override(previous) => previous,
+            OrchestrationOverride::Inherit => None,
+        }
     }
 
     pub async fn set_orchestration_override(&self, active: Option<ActiveOrchestration>) {

@@ -2,8 +2,7 @@ pub(crate) use super::tool_detail_extract::{
     append_bounded, replace_bounded, tool_status_is_active, tool_status_is_failure,
 };
 use super::tool_detail_extract::{
-    collect_diffs, collect_locations, dedupe_diffs, dedupe_strings, format_input,
-    primary_input_fields,
+    dedupe_diffs, dedupe_strings, format_input, primary_input_fields, tool_diffs, tool_locations,
 };
 use base64::Engine;
 use serde_json::Value;
@@ -84,19 +83,21 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         .or_else(|| update.get("exit_code"))
         .and_then(Value::as_i64)
         .map(|code| code as i32);
-    let mut locations = Vec::new();
-    collect_locations(update.get("locations"), &mut locations);
-    collect_locations(update.get("location"), &mut locations);
-    collect_locations(
-        update
-            .get("rawOutput")
-            .and_then(|output| output.get("locations")),
-        &mut locations,
-    );
-    let mut diffs = Vec::new();
-    collect_diffs(update.get("content"), &mut diffs);
-    collect_diffs(update.get("rawOutput"), &mut diffs);
-    collect_diffs(update.get("diff"), &mut diffs);
+    let output_locations = update
+        .get("rawOutput")
+        .and_then(|output| output.get("locations"));
+    let locations = [
+        update.get("locations"),
+        update.get("location"),
+        output_locations,
+    ]
+    .into_iter()
+    .flat_map(tool_locations)
+    .collect();
+    let diffs = ["content", "rawOutput", "diff"]
+        .into_iter()
+        .flat_map(|field| tool_diffs(update.get(field)))
+        .collect();
     let mut terminals = Vec::new();
     collect_terminal_ids(update.get("content"), &mut terminals);
     ToolDetailPatch {
@@ -149,8 +150,7 @@ pub(crate) fn patch_from_chunk(update: &Value) -> ToolDetailPatch {
     } else {
         (text.filter(|value| !value.is_empty()), None)
     };
-    let mut diffs = Vec::new();
-    collect_diffs(update.get("content"), &mut diffs);
+    let diffs = tool_diffs(update.get("content"));
     let mut terminals = Vec::new();
     collect_terminal_ids(update.get("content"), &mut terminals);
     ToolDetailPatch {

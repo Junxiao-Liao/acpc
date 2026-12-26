@@ -223,7 +223,7 @@ async fn candidates_can_be_given_for_one_session() -> anyhow::Result<()> {
         )
         .await;
     assert!(finished.success(), "{}", finished.stderr);
-    assert_eq!(finished.stdout, format!("waiting{FINAL}"));
+    assert_eq!(finished.stdout, format!("waiting\n{FINAL}"));
     assert_logs_clean(&[log]);
     assert_eq!(
         started_assignments(&world).await?,

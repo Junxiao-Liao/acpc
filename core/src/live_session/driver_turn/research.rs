@@ -24,7 +24,6 @@ pub(super) async fn execute_research_turn(
     let registry = input.store.load_registry().await?;
     let binding = input.store.latest_binding(input.logical_session_id).await?;
     let lead = research_lead(session, &binding.harness_id);
-    let approval_mode = input.shared.desired_mode.lock().await.clone();
     let prompt_cancellation = turn.cancellation.child_token();
     let store = input.store.clone();
     let logical_session_id = input.logical_session_id;
@@ -41,7 +40,6 @@ pub(super) async fn execute_research_turn(
                 delegation: research_delegation(&lead, tiers.as_ref()),
                 lead,
                 broker: Some(input.broker.clone()),
-                approval_mode: approval_mode.as_deref(),
                 cancellation: prompt_cancellation.clone(),
                 queue: Some(&input.queue),
             },

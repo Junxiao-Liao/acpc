@@ -230,9 +230,14 @@ pub(crate) enum HarnessFormSlot {
 pub(crate) struct RunnerConsent {
     pub id: String,
     pub name: String,
-    pub runner: String,
-    pub package: String,
+    pub package: Option<RunnerPackage>,
     pub command: String,
     pub args: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct RunnerPackage {
+    pub runner: String,
+    pub name: String,
     pub runner_available: bool,
 }

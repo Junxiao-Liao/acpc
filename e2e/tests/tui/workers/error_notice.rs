@@ -143,8 +143,14 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     );
     let banner: String = lines[..task_index].join("\n");
     assert!(
-        !banner.contains("retry after resetting"),
-        "worker inspector banner leaked past the concise first error line:\n{screen}"
+        banner.contains("retry after resetting"),
+        "worker inspector banner omitted a part of the reason:\n{screen}"
+    );
+    assert!(
+        !lines[task_index..]
+            .iter()
+            .any(|line| line.trim() == ERROR_LINE),
+        "worker inspector repeated the reason in the report:\n{screen}"
     );
     let subsecond = regex::Regex::new(r"(<1s|\b[0-9]+ms\b)").expect("regex");
     assert!(
@@ -179,15 +185,18 @@ async fn startup_worker_failure_surfaces_start_reason_not_timeout() -> anyhow::R
     type_prompt(&pty, "startup failure").await?;
     wait_screen(&pty, "fixture refused session startup", 9).await?;
     wait_screen(&pty, "lead-final: start failure synthesized", 9).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "worker model unavailable");
-    acpc_e2e::tui_support::assert_screen(&pty, "failed to start");
+    assert_reason_shown_once(&pty, "worker model unavailable");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "timed out");
 
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "fixture refused session startup", 5).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "worker model unavailable");
+    wait_screen(&pty, "Task", 5).await?;
+    let inspector = joined_rows(&pty.screen_text(), usize::from(COLS));
+    assert!(
+        inspector.contains("worker model unavailable"),
+        "{inspector}"
+    );
     acpc_e2e::tui_support::assert_screen_absent(&pty, "timed out");
     exit_success(pty, "worker startup failure TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
@@ -247,6 +256,15 @@ fn joined_rows(screen: &str, columns: usize) -> String {
         .join(" ")
 }
 
+fn assert_reason_shown_once(pty: &PtySessionHandle, reason: &str) {
+    let screen = pty.screen_text();
+    assert_eq!(
+        joined_rows(&screen, 76).matches(reason).count(),
+        1,
+        "the conversation should show the whole reason once:\n{screen}"
+    );
+}
+
 #[tokio::test]
 async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Result<()> {
     const REASON: &str = "the selected model is not available for this account and the session was refused because the monthly quota of the organization is used up";
@@ -266,13 +284,7 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
     type_prompt(&pty, "long failure").await?;
     wait_screen(&pty, "lead-final: failure synthesized", 9).await?;
     settle(300).await;
-    let transcript = joined_rows(&pty.screen_text(), 76);
-    assert_eq!(
-        transcript.matches(REASON).count(),
-        2,
-        "the worker row and the report should each show the whole reason once:\n{}",
-        pty.screen_text()
-    );
+    assert_reason_shown_once(&pty, REASON);
 
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
@@ -281,7 +293,7 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
         joined_rows(screen, usize::from(COLS))
             .matches(REASON)
             .count()
-            == 2
+            == 1
     })
     .await?;
     pty.write(ESC)?;

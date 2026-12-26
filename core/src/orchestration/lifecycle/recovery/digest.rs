@@ -9,12 +9,7 @@ pub(super) fn compact_trace_digest(events: &[Event], handle: &str) -> Option<Str
     if !trace.has_progress() {
         return None;
     }
-    let event_count = trace.event_count.to_string();
-    let mut lines = vec![recovery_line(
-        "delegation/recovery_compact_events.md",
-        prompts::RECOVERY_COMPACT_EVENTS,
-        &[("event_count", event_count.as_str())],
-    )?];
+    let mut lines = Vec::new();
     if !trace.tool_calls.is_empty() {
         let completed = trace
             .tool_calls

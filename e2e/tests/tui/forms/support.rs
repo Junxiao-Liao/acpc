@@ -6,8 +6,8 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::interactive::wait_for_file;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    CTRL_C, DOWN, ENTER, RIGHT, SHIFT_TAB, TAB, click_text, exit_tui, plain_text, settle,
-    wait_screen, wait_screen_clear,
+    CTRL_C, DOWN, ENTER, ESC, RIGHT, SHIFT_TAB, TAB, UP, click_text, exit_tui,
+    hold_key_until_seen_repeatedly, plain_text, settle, wait_screen, wait_screen_clear,
 };
 pub use serde_json::{Value, json};
 pub use std::collections::BTreeMap;
@@ -92,6 +92,14 @@ pub fn spawn_tui(
     extra_args: &[&str],
     rows: u16,
 ) -> anyhow::Result<PtySessionHandle> {
+    spawn_sized_tui(world, extra_args, COLS, rows)
+}
+pub fn spawn_sized_tui(
+    world: &AcpcWorld,
+    extra_args: &[&str],
+    cols: u16,
+    rows: u16,
+) -> anyhow::Result<PtySessionHandle> {
     let mut args = vec![
         "--cwd".to_owned(),
         world.workspace.display().to_string(),
@@ -104,7 +112,7 @@ pub fn spawn_tui(
         &args,
         &[],
         &world.workspace,
-        COLS,
+        cols,
         rows,
     )
 }

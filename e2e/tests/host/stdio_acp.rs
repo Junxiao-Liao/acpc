@@ -169,7 +169,7 @@ async fn v2_message_snapshots() {
         world.fixture_diagnostics()
     );
     assert_eq!(
-        completed.stdout, "standalone streamed",
+        completed.stdout, "standalone\n streamed",
         "snapshot stdout mismatch"
     );
     world.assert_clean_fixture();

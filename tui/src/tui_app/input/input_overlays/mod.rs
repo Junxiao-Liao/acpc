@@ -18,7 +18,7 @@ use bridge_keys::handle_bridge_key;
 pub(super) use bridge_keys::submit_bridge;
 use overlay_escape::handle_overlay_escape;
 use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
-use scroll_keys::{handle_help_key, handle_worker_inspector_key, page_question_form};
+use scroll_keys::{page_form, scroll_text_overlay};
 
 pub(crate) fn handle_overlay_key(
     state: &mut TuiState,
@@ -31,7 +31,7 @@ pub(crate) fn handle_overlay_key(
     if matches!(state.overlay.overlay, Some(Overlay::Connect(_))) {
         return handle_connect_key(state, key);
     }
-    if hide_form(state, key) || page_question_form(state, key.code, metrics) {
+    if hide_form(state, key) || page_form(state, key.code, metrics) {
         return UiAction::None;
     }
     if key.code == KeyCode::Esc {
@@ -67,7 +67,8 @@ fn handle_open_overlay_key(
 ) -> UiAction {
     match overlay {
         Overlay::Help { scroll } => {
-            handle_help_key(scroll, key.code, metrics, keep_overlay);
+            *keep_overlay = key.code != KeyCode::Enter;
+            scroll_text_overlay(scroll, key.code, metrics);
             UiAction::None
         }
         Overlay::ModelPicker(picker) => {
@@ -77,7 +78,6 @@ fn handle_open_overlay_key(
             modes,
             selected,
             scroll,
-            ..
         } => handle_mode_picker_key(modes, selected, scroll, key, keep_overlay),
         Overlay::Sessions {
             sessions,
@@ -91,11 +91,11 @@ fn handle_open_overlay_key(
                 scroll,
                 query,
             };
-            handle_sessions_key(&mut picker, key, keep_overlay)
+            handle_sessions_key(&mut picker, state.open_session_id(), key, keep_overlay)
         }
         Overlay::Tree(tree) => handle_tree_key(tree, key, keep_overlay),
-        Overlay::WorkerInspector { worker, scroll } => {
-            handle_worker_inspector_key(state, worker, scroll, key.code, metrics);
+        Overlay::WorkerInspector { scroll, .. } => {
+            scroll_text_overlay(scroll, key.code, metrics);
             UiAction::None
         }
         Overlay::Research(view) => {
@@ -103,7 +103,7 @@ fn handle_open_overlay_key(
             UiAction::None
         }
         Overlay::Bridge(bridge) => handle_bridge_key(bridge, key, keep_overlay),
-        Overlay::Form(form) => handle_form_key(form, state, key),
+        Overlay::Form(form) => handle_form_key(form, key),
         Overlay::Connect(_) | Overlay::Tiers(_) => UiAction::None,
     }
 }

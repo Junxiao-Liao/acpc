@@ -73,8 +73,6 @@ pub(crate) const RECOVERY_LOCATIONS_SECTION: &str =
     include_str!("../../prompts/delegation/recovery_locations_section.md");
 pub(crate) const RECOVERY_NOTICES_SECTION: &str =
     include_str!("../../prompts/delegation/recovery_notices_section.md");
-pub(crate) const RECOVERY_COMPACT_EVENTS: &str =
-    include_str!("../../prompts/delegation/recovery_compact_events.md");
 pub(crate) const RECOVERY_COMPACT_TOOLS: &str =
     include_str!("../../prompts/delegation/recovery_compact_tools.md");
 pub(crate) const RECOVERY_COMPACT_RECENT_TOOLS: &str =

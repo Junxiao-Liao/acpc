@@ -24,10 +24,11 @@ use super::runner_support::{
     BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
     next_decision_event, next_history_batch, poll_login,
 };
+use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
-use crate::tui_app::background::{BgResult, PendingOpKind};
+use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::clipboard::hand_over_os_clipboard;
@@ -39,6 +40,8 @@ use crate::tui_app::session_bg_results::{
     SessionBgContext, apply_session_bg_result, release_held_prompts,
 };
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
+use crate::tui_app::state::pending_approvals::PendingApprovals;
+use crate::tui_app::state::state_events::turn_failure_message;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
 use crate::tui_app::terminal_guard::{
@@ -199,13 +202,13 @@ impl AppEventLoop {
         }
         self.event_subscription = None;
         self.decision_subscription = None;
-        state.show_lasting_error(&t!(app::SESSION_DRIVER_STOPPED, error = error));
+        if !state.last_row_says(&turn_failure_message(Some(&error))) {
+            state.show_lasting_error(&t!(app::SESSION_STOPPED, error = error));
+        }
         state.session.active_turn = None;
         state.session.turn_started_at = None;
-        state.session.queued_count = 0;
-        state.overlay.pending_permissions.clear();
-        state.overlay.approval_selected = 0;
-        state.overlay.approval_scroll = 0;
+        state.session.waiting_prompts.clear();
+        state.overlay.approvals = PendingApprovals::default();
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;
@@ -279,6 +282,12 @@ impl AppEventLoop {
                 for event in batch.iter() {
                     self.state.session.session_history.remember_live(event);
                     self.state.apply_event(event);
+                }
+                if batch
+                    .iter()
+                    .any(|event| matches!(event.event, Event::PromptSubmitted { .. }))
+                {
+                    spawn_reload_setup(None, self.store.clone(), self.bg_tx.clone());
                 }
                 auto_open_pending_form(self.active.as_ref(), &mut self.state).await;
                 self.history_changed = true;
@@ -408,12 +417,14 @@ impl AppEventLoop {
         }
     }
 
-    async fn finish_saving_settings(&mut self) {
-        while self
-            .state
+    fn is_saving_settings(&self) -> bool {
+        self.state
             .pending_op_kind()
             .is_some_and(PendingOpKind::saves_settings)
-        {
+    }
+
+    async fn finish_saving_settings(&mut self) {
+        while self.is_saving_settings() {
             match self.bg_rx.recv().await {
                 Some(result) => apply_bg_result(result, &mut self.state),
                 None => return,
@@ -422,7 +433,13 @@ impl AppEventLoop {
     }
 
     async fn shut_down(mut self) {
-        let _ = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if self.is_saving_settings() {
+            write_stderr_line(t!(app::SAVING_BEFORE_EXIT));
+        }
+        let saved = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
+        if saved.is_err() {
+            write_stderr_line(t!(app::SAVING_TOOK_TOO_LONG));
+        }
         if let Some(op) = self
             .state
             .notifications

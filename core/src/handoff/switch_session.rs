@@ -1,6 +1,4 @@
-use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
 
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
@@ -122,50 +120,48 @@ pub(crate) async fn stage_switch(
     Ok((session, events))
 }
 
-async fn start_handoff_session(
+pub async fn start_handoff_session(
     connection: NativeConnection,
     delegation: Option<SessionDelegation>,
     wire_cwd: &str,
     handoff: &str,
     additional_directories: &[String],
 ) -> anyhow::Result<Session> {
-    let new_session = NewSession {
-        additional_directories,
-        delegation,
-        ..NewSession::in_directory(wire_cwd)
-    };
-    if connection.capabilities().system_prompt {
-        return connection
-            .new_session(NewSession {
-                context: Some(handoff),
-                ..new_session
-            })
-            .await;
+    let takes_context = connection.capabilities().system_prompt;
+    let mut session = connection
+        .new_session(NewSession {
+            context: takes_context.then_some(handoff),
+            additional_directories,
+            delegation,
+            ..NewSession::in_directory(wire_cwd)
+        })
+        .await?;
+    if takes_context {
+        return Ok(session);
     }
-    let mut session = connection.new_session(new_session).await?;
-    let handoff_prompt = match session
+    if let Err(error) = send_as_first_prompt(&mut session, handoff).await {
+        session.shutdown().await;
+        return Err(error);
+    }
+    Ok(session)
+}
+
+async fn send_as_first_prompt(session: &mut Session, handoff: &str) -> anyhow::Result<()> {
+    let awaits_instructions = session
         .delegation
         .as_ref()
-        .filter(|delegation| delegation.bootstrap_pending)
-    {
+        .filter(|delegation| delegation.bootstrap_pending);
+    let prompt = match awaits_instructions {
         Some(delegation) => {
             crate::orchestration::policy::first_prompt(&delegation.instructions, handoff)?
         }
         None => handoff.to_owned(),
     };
-    let result = {
-        let prompt: Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send + '_>> =
-            Box::pin(session.prompt(&handoff_prompt, async |_| -> anyhow::Result<()> { Ok(()) }));
-        prompt.await
-    };
-    if let Err(error) = result {
-        session.shutdown().await;
-        return Err(error);
-    }
+    Box::pin(session.prompt(&prompt, async |_| -> anyhow::Result<()> { Ok(()) })).await?;
     if let Some(delegation) = session.delegation.as_mut() {
         delegation.bootstrap_pending = false;
     }
-    Ok(session)
+    Ok(())
 }
 
 pub(crate) async fn record_switch(

@@ -87,11 +87,7 @@ async fn resume_session_inner(
             t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
         ));
     }
-    let initial_mode = session.mode_in_effect().map(str::to_owned);
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
-    if let Some(mode) = initial_mode {
-        live.initialize_mode(mode).await;
-    }
     let inserted = {
         let mut sessions = state.sessions.lock().await;
         if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {

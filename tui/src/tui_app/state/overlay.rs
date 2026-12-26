@@ -1,23 +1,24 @@
 use std::collections::HashMap;
-use std::time::Instant;
 
-use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::elicitation::ElicitationCard;
 use uuid::Uuid;
 
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::tiers_state::TiersScreen;
+
+pub(crate) struct DecisionSubject {
+    pub text: String,
+    pub web_for_research: bool,
+}
 
 #[derive(Default)]
 pub(crate) struct OverlayState {
     pub overlay: Option<Overlay>,
-    pub pending_permissions: Vec<PermissionCard>,
-    pub approval_selected: usize,
-    pub approval_scroll: usize,
-    pub approval_shown_at: Option<Instant>,
+    pub approvals: PendingApprovals,
     pub pending_forms: Vec<ElicitationCard>,
-    pub form_cards: HashMap<Uuid, String>,
+    pub decision_subjects: HashMap<Uuid, DecisionSubject>,
     pub form_minimized: bool,
     pub hidden_form: Option<FormState>,
     pub closed_tiers: Option<Box<TiersScreen>>,
@@ -35,6 +36,19 @@ impl OverlayState {
                     | Overlay::Tree(_)
             )
         });
+    }
+
+    pub(crate) fn close_form(&mut self, decision_id: Uuid) {
+        self.pending_forms
+            .retain(|card| card.decision_id != decision_id);
+        if self.pending_forms.is_empty() {
+            self.form_minimized = false;
+        }
+        self.hidden_form
+            .take_if(|form| form.decision_id == decision_id);
+        self.overlay.take_if(
+            |overlay| matches!(overlay, Overlay::Form(form) if form.decision_id == decision_id),
+        );
     }
 
     pub(crate) fn hide_open_form(&mut self) {
@@ -56,7 +70,7 @@ impl OverlayState {
         else {
             return false;
         };
-        form.opened_at = Instant::now();
+        form.note_opened_by_user();
         self.overlay = Some(Overlay::Form(form));
         true
     }

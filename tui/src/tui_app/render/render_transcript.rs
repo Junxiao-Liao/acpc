@@ -1,4 +1,6 @@
-pub(crate) use super::transcript_blocks::{complete_tool_lines, wrap_block};
+pub(crate) use super::tool_card::complete_tool_lines;
+use super::transcript_blocks::waiting_prompt_lines;
+pub(crate) use super::transcript_blocks::{end_compact_rows, plan_text, wrap_block};
 use super::transcript_live::append_streaming;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -153,7 +155,8 @@ fn render_transcript(
 
 fn transcript_is_empty(state: &TuiState) -> bool {
     let streaming = &state.streaming;
-    streaming.transcript.is_empty()
+    state.session.texts_waiting_for_a_turn().next().is_none()
+        && streaming.transcript.is_empty()
         && streaming.streaming_assistant.is_empty()
         && streaming.streaming_thought.is_empty()
         && streaming
@@ -220,7 +223,7 @@ fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tran
     } else if cache.version != state.streaming.transcript_version
         || cache.wrap_width != wrap_width
         || cache.full_detail != state.streaming.full_detail
-        || cache.shows_actors != state.session.orchestration.is_some()
+        || cache.shows_actors != state.delegates_work()
     {
         refresh_transcript_cache(state, wrap_width, cache);
     } else if cache.running_times != running_times(state) {
@@ -260,7 +263,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     let transcript = &state.streaming.transcript;
     let reusable = cache.wrap_width == wrap_width
         && cache.full_detail == state.streaming.full_detail
-        && cache.shows_actors == state.session.orchestration.is_some()
+        && cache.shows_actors == state.delegates_work()
         && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
         && cache.focused_transcript_item == state.streaming.focused_transcript_item;
     let (prefix, suffix) = if reusable {
@@ -284,7 +287,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     cache.version = state.streaming.transcript_version;
     cache.wrap_width = wrap_width;
     cache.full_detail = state.streaming.full_detail;
-    cache.shows_actors = state.session.orchestration.is_some();
+    cache.shows_actors = state.delegates_work();
     cache
         .expanded_tool_cards
         .clone_from(&state.streaming.expanded_tool_cards);
@@ -317,5 +320,14 @@ fn compose_transcript(
         wrap_width,
     );
     append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
+    if state.session.texts_waiting_for_a_turn().next().is_some() {
+        end_compact_rows(&mut lines);
+    }
+    lines.extend(
+        state
+            .session
+            .texts_waiting_for_a_turn()
+            .flat_map(|text| waiting_prompt_lines(text, wrap_width)),
+    );
     (lines, code_blocks)
 }

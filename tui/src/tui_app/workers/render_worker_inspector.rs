@@ -23,8 +23,7 @@ use crate::tui_app::worker_display::{
 };
 use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
-    WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerTextKind, first_nonempty_line,
-    worker_error_detail,
+    WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerTextKind, worker_error_detail,
 };
 
 pub(crate) fn render_worker_inspector(
@@ -84,22 +83,10 @@ pub(crate) fn render_worker_inspector(
     }
 }
 
-pub(crate) fn worker_inspector_line_count(
-    state: &TuiState,
-    worker_key: &WorkerKey,
-    width: usize,
-) -> usize {
-    state
-        .streaming
-        .workers
-        .get(worker_key)
-        .map_or(1, |node| inspector_lines(state, node, width).len())
-}
-
 fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> Vec<Line<'static>> {
     let width = screen_width.saturating_sub(1);
     let mut lines = inspector_header_lines(state, node, width);
-    let error = banner_error(node);
+    let error = worker_error_detail(node);
     if !error.is_empty() {
         push_notice(&mut lines, &error, width, "×", err_color());
     }
@@ -107,19 +94,10 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> 
         push_notice(&mut lines, &node.warning, width, "!", warn_color());
     }
     for message in &node.messages {
-        push_message(&mut lines, message, width);
+        push_message(&mut lines, message, &error, width);
     }
     push_live_activity(&mut lines, state, node, width);
     lines
-}
-
-fn banner_error(node: &WorkerNode) -> String {
-    let error = worker_error_detail(node);
-    if node.report.contains(&error) {
-        first_nonempty_line(&error)
-    } else {
-        error
-    }
 }
 
 fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
@@ -176,14 +154,23 @@ fn state_label(state: &TuiState, node: &WorkerNode) -> String {
     )
 }
 
-fn push_message(lines: &mut Vec<Line<'static>>, message: &WorkerMessage, width: usize) {
-    let title = if message.dispatched {
-        t!(app::SECTION_TASK)
-    } else {
-        t!(app::SECTION_REPORT)
-    };
-    push_section(lines, title.as_ref());
-    push_wrapped(lines, &message.text, width, "  ");
+fn push_message(
+    lines: &mut Vec<Line<'static>>,
+    message: &WorkerMessage,
+    shown_error: &str,
+    width: usize,
+) {
+    if message.dispatched {
+        push_section(lines, t!(app::SECTION_TASK).as_ref());
+        push_wrapped(lines, &message.text, width, "  ");
+        return;
+    }
+    let report = message.text.trim();
+    let report = report.strip_prefix(shown_error).unwrap_or(report).trim();
+    if !report.is_empty() {
+        push_section(lines, t!(app::SECTION_REPORT).as_ref());
+        push_wrapped(lines, report, width, "  ");
+    }
 }
 
 fn push_live_activity(

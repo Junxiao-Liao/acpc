@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
+use std::io;
 
 use rust_i18n::t;
 use serde_json::Value;
 
+use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
+use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 
 const MAX_MESSAGES: usize = 64;
@@ -12,28 +15,54 @@ const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 #[derive(Default)]
 pub(crate) struct TerminalText {
     messages: BTreeMap<String, String>,
+    last_message: Option<String>,
+    line_is_open: bool,
 }
 
 impl TerminalText {
-    pub(crate) fn push(&mut self, update: &Value) -> String {
-        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+    pub(crate) fn show(&mut self, update: &Value) -> io::Result<()> {
+        if let Some(message) = notice_of_update(update) {
+            write_stderr_line(t!(cli::WARNING_LINE, message = visible_text(&message)));
+        }
+        write_answer_text(&self.push(update))
+    }
+
+    fn push(&mut self, update: &Value) -> String {
+        let kind = update
+            .get("sessionUpdate")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if matches!(kind, "tool_call" | "tool_call_update" | "state_update") {
+            self.last_message.take_if(|id| id.is_empty());
+        }
+        let text = self.new_text(kind, update);
+        if text.is_empty() {
+            return text;
+        }
+        let id = message_id(update).unwrap_or_default();
+        let continues = self.last_message.as_deref() == Some(id);
+        let line_break = if self.line_is_open && !continues {
+            "\n"
+        } else {
+            ""
+        };
+        self.last_message = Some(id.to_owned());
+        self.line_is_open = !text.ends_with('\n');
+        format!("{line_break}{text}")
+    }
+
+    fn new_text(&mut self, kind: &str, update: &Value) -> String {
         let Some(content) = update.get("content") else {
             return String::new();
         };
-        let id = update
-            .get("messageId")
-            .and_then(Value::as_str)
-            .filter(|id| id.len() <= MAX_MESSAGE_ID_BYTES);
-        let Some(id) = id else {
+        let Some(id) = message_id(update) else {
             return match kind {
-                Some("agent_message_chunk" | "agent_message") => {
-                    visible_text(&content_text(content))
-                }
+                "agent_message_chunk" | "agent_message" => visible_text(&content_text(content)),
                 _ => String::new(),
             };
         };
         match kind {
-            Some("agent_message_chunk") => {
+            "agent_message_chunk" => {
                 let text = content_text(content);
                 if text.is_empty() {
                     return String::new();
@@ -44,7 +73,7 @@ impl TerminalText {
                 }
                 visible_text(&text)
             }
-            Some("agent_message") => {
+            "agent_message" => {
                 if content.is_null() {
                     let had_message = self.messages.remove(id).is_some();
                     return if had_message {
@@ -71,6 +100,13 @@ impl TerminalText {
             _ => String::new(),
         }
     }
+}
+
+fn message_id(update: &Value) -> Option<&str> {
+    update
+        .get("messageId")
+        .and_then(Value::as_str)
+        .filter(|id| id.len() <= MAX_MESSAGE_ID_BYTES)
 }
 
 fn append_bounded(message: &mut String, text: &str) {

@@ -261,11 +261,11 @@ pub(crate) fn end_research_turn(
 }
 
 fn run_of_turn(state: &mut TuiState, turn_id: Uuid) -> &mut ResearchRun {
-    let streaming = &mut state.streaming;
-    if !streaming.research_runs.contains_key(&turn_id) {
-        streaming.transcript.push(TranscriptItem::Research(turn_id));
+    if !state.streaming.research_runs.contains_key(&turn_id) {
+        state.push_row(TranscriptItem::Research(turn_id));
     }
-    streaming
+    state
+        .streaming
         .research_runs
         .entry(turn_id)
         .or_insert_with(|| ResearchRun::new(None))

@@ -7,9 +7,10 @@ use crate::strings::app;
 use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
-    patch_text_field, replace_bounded,
+    patch_text_field, replace_bounded, tool_status_is_active,
 };
 use crate::tui_app::worker_display::active_actor_label;
+use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 
 pub(super) fn find_tool_call_in_current_binding<'a>(
     state: &'a mut TuiState,
@@ -97,7 +98,7 @@ fn push_tool_call(
         replace_bounded(&mut output, text);
     }
     let actor = active_actor_label(state);
-    state.streaming.transcript.push(TranscriptItem::Tool {
+    state.push_row(TranscriptItem::Tool {
         call_id: call_id.to_owned(),
         title,
         status,
@@ -111,4 +112,19 @@ fn push_tool_call(
         locations: patch.locations,
         diffs: patch.diffs,
     });
+}
+
+pub(crate) fn stop_running_tools(state: &mut TuiState, worker: Option<&str>) {
+    let calls_there = worker.map_or_default(|session_id| scoped_stream_key(session_id, ""));
+    for row in &mut state.streaming.transcript {
+        if let TranscriptItem::Tool {
+            call_id, status, ..
+        } = row
+            && call_id.starts_with(&calls_there)
+            && tool_status_is_active(status)
+        {
+            "cancelled".clone_into(status);
+        }
+    }
+    state.bump_transcript();
 }

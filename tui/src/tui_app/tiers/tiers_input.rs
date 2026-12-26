@@ -3,6 +3,7 @@ use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, DelegationPolicy, HarnessDefaults, Tie
 use acpc_protocol::capabilities::SessionConfigChoice;
 use crossterm::event::{KeyCode, KeyEvent};
 
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::input::{FusionApply, UiAction};
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, non_empty};
 use crate::tui_app::state::TuiState;
@@ -59,7 +60,13 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
         return UiAction::None;
     };
     if key.code == KeyCode::Esc {
-        if !screen.loading && state.cancel_pending_op() {
+        let belongs_to_tiers = |op: &PendingOpKind| {
+            matches!(
+                op,
+                PendingOpKind::ProbingHarness(_) | PendingOpKind::ApplyingFusion
+            )
+        };
+        if !screen.loading && state.cancel_pending_op_of_overlay(belongs_to_tiers) {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }

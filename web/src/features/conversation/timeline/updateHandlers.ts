@@ -213,5 +213,6 @@ export function createUpdateHandlers(
     session_notice: onNotice,
     subagent_update: onWorker,
     research_update: onResearch,
+    state_update: beforeNewStep,
   }
 }

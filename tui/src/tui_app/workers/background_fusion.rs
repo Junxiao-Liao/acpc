@@ -48,35 +48,59 @@ async fn save_and_apply(
     request: FusionApplyRequest,
     cancel: &CancellationToken,
 ) -> Option<Result<Box<FusionOutcome>, String>> {
-    let (previous, saved_settings) = match save_setup(store, &request.apply).await {
-        Ok(saved) => saved,
-        Err(error) => return Some(Err(error.to_string())),
-    };
     let live_change = match &request.live {
-        Some(live) => apply_to_live_session(store, live, &request, cancel).await,
-        None => Ok(LiveSessionChange::default()),
+        Some(live) => match change_live_session(store, live, &request, cancel).await? {
+            Ok(change) => change,
+            Err(error) => return Some(Err(error)),
+        },
+        None => LiveSessionChange::default(),
     };
-    match live_change {
-        Ok(live_change) => Some(Ok(Box::new(FusionOutcome {
-            apply: request.apply,
-            saved_settings,
-            switched_to: live_change.switched_to,
-            controls: live_change.controls,
-            model_error: live_change.model_error,
-        }))),
-        Err(error) => restored(store, previous, &error, cancel).await.map(Err),
-    }
+    let FusionApply {
+        setup,
+        harness_defaults,
+        ..
+    } = request.apply.clone();
+    Some(
+        store
+            .save_tier_setup(setup, harness_defaults, None)
+            .await
+            .map(|saved_settings| {
+                Box::new(FusionOutcome {
+                    apply: request.apply,
+                    saved_settings,
+                    switched_to: live_change.switched_to,
+                    controls: live_change.controls,
+                    model_error: live_change.model_error,
+                })
+            })
+            .map_err(|error| error.to_string()),
+    )
 }
 
-async fn save_setup(
+async fn change_live_session(
     store: &LocalEventStore,
-    apply: &FusionApply,
-) -> anyhow::Result<(TierSetup, LocalSettings)> {
-    let previous = store.load_tier_setup().await?;
-    let settings = store
-        .save_tier_setup(apply.setup.clone(), apply.harness_defaults.clone(), None)
-        .await?;
-    Ok((previous, settings))
+    live: &LiveSession,
+    request: &FusionApplyRequest,
+    cancel: &CancellationToken,
+) -> Option<Result<LiveSessionChange, String>> {
+    let previous = match store.load_tier_setup().await {
+        Ok(previous) => previous,
+        Err(error) => return Some(Err(error.to_string())),
+    };
+    let setup = request.apply.setup.clone();
+    if let Err(error) = store.save_tier_setup(setup, Vec::new(), None).await {
+        return Some(Err(error.to_string()));
+    }
+    let previous_override = live.clear_orchestration_override().await;
+    match apply_to_live_session(store, live, request, cancel).await {
+        Ok(change) => Some(Ok(change)),
+        Err(error) => {
+            if previous_override.is_some() {
+                live.set_orchestration_override(previous_override).await;
+            }
+            restored(store, previous, &error, cancel).await.map(Err)
+        }
+    }
 }
 
 async fn restored(
@@ -113,7 +137,6 @@ async fn apply_to_live_session(
     cancel: &CancellationToken,
 ) -> anyhow::Result<LiveSessionChange> {
     let setup = &request.apply.setup;
-    live.clear_orchestration_override().await;
     let switching_to = setup
         .lead_harness
         .as_deref()
@@ -122,15 +145,28 @@ async fn apply_to_live_session(
         let cwd = request.local_cwd.clone();
         switch_live_harness(store, live, cwd, target, cancel).await?;
     }
+    let edited_default = request
+        .apply
+        .harness_defaults
+        .iter()
+        .find(|defaults| switching_to == Some(defaults.harness_id.as_str()));
+    let lead_model = setup
+        .lead_model
+        .as_deref()
+        .or_else(|| edited_default?.model_id.as_deref());
+    let lead_effort = setup
+        .lead_effort
+        .as_deref()
+        .or_else(|| edited_default?.effort.as_deref());
     let mut model_error = None;
-    if let Some(model_id) = setup.lead_model.as_deref()
+    if let Some(model_id) = lead_model
         && (switching_to.is_some() || request.current_model.as_deref() != Some(model_id))
         && let Err(error) = live.set_model(model_id.to_owned()).await
     {
         model_error = Some(error.to_string());
     }
     if model_error.is_none()
-        && let Some(effort) = setup.lead_effort.as_deref()
+        && let Some(effort) = lead_effort
         && let Err(error) = live.set_thought_level(effort.to_owned()).await
     {
         model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());

@@ -176,6 +176,7 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
                     {
                         let mut works = works.works.lock().await;
                         if let Some(entry) = works.get_mut(&id) {
+                            entry.summary.last_activity_ms = now_ms();
                             for event in batch.iter() {
                                 summary_changed |= entry.follow(id, event);
                             }

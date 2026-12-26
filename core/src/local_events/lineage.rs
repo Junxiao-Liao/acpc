@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use acpc_protocol::events::Event;
 use anyhow::ensure;
 use serde_json::Value;
@@ -38,7 +40,7 @@ pub async fn lineage_family(
     let root = Uuid::parse_str(&root_key).unwrap_or(logical_session_id);
     let mut family: Vec<LineageNode> = Vec::new();
     let mut stack = vec![root];
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     while let Some(current) = stack.pop() {
         if !seen.insert(current) {
             continue;
@@ -84,29 +86,42 @@ async fn lineage_rows(store: &LocalEventStore) -> anyhow::Result<Vec<LineageNode
     Ok(out)
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ForkPoint {
+    pub session: Uuid,
+    pub up_to_seq: i64,
+}
+
 pub async fn fork_session_events(
     store: &LocalEventStore,
-    source: Uuid,
-    up_to_seq: i64,
+    point: ForkPoint,
+    fork_id: Uuid,
     cwd: &str,
-) -> anyhow::Result<Uuid> {
-    let events = prefix_events(store, source, up_to_seq).await?;
-    let fork_id = Uuid::new_v4();
-    store.create(fork_id, cwd).await?;
-    link_parent(store, fork_id, source, up_to_seq).await?;
-    let copied: Vec<Event> = events
-        .into_iter()
-        .filter(|event| {
-            !matches!(
-                event,
-                Event::SessionCreated | Event::HarnessBound { .. } | Event::HandoffCompiled { .. }
-            )
+) -> anyhow::Result<()> {
+    let events = prefix_events(store, point.session, point.up_to_seq).await?;
+    let started: HashSet<Uuid> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::PromptSubmitted { turn_id, .. } => *turn_id,
+            _ => None,
         })
         .collect();
+    let copied: Vec<Event> = events
+        .into_iter()
+        .filter(|event| match event {
+            Event::SessionCreated | Event::HarnessBound { .. } | Event::HandoffCompiled { .. } => {
+                false
+            }
+            Event::PromptQueued { turn_id, .. } => started.contains(turn_id),
+            _ => true,
+        })
+        .collect();
+    store.create(fork_id, cwd).await?;
+    link_parent(store, fork_id, point.session, point.up_to_seq).await?;
     if !copied.is_empty() {
         store.append_batch(fork_id, copied).await?;
     }
-    Ok(fork_id)
+    Ok(())
 }
 
 async fn link_parent(
@@ -140,18 +155,16 @@ async fn prefix_events(
     .order_by(orm::SessionEventRow::fields().seq().asc())
     .exec(&mut db)
     .await?;
-    let mut events = Vec::new();
-    for row in rows {
-        if let Ok(event) = serde_json::from_str::<Event>(&row.payload) {
-            events.push(event);
-        }
-    }
-    Ok(events)
+    let events = rows
+        .iter()
+        .filter_map(|row| serde_json::from_str(&row.payload).ok());
+    Ok(events.collect())
 }
 
 #[derive(Debug, Clone)]
 pub struct TurnMark {
     pub seq: i64,
+    pub end_seq: i64,
     pub preview: String,
 }
 
@@ -159,6 +172,7 @@ pub async fn turn_index(
     store: &LocalEventStore,
     logical_session_id: Uuid,
 ) -> anyhow::Result<Vec<TurnMark>> {
+    let head = store.head(logical_session_id).await?;
     let mut db = store.db();
     let rows = orm::SessionEventRow::filter(
         orm::SessionEventRow::fields()
@@ -173,33 +187,36 @@ pub async fn turn_index(
     .order_by(orm::SessionEventRow::fields().seq().asc())
     .exec(&mut db)
     .await?;
-    let mut out = Vec::new();
-    for row in rows {
-        let preview = serde_json::from_str::<serde_json::Value>(&row.payload)
-            .ok()
-            .and_then(|value| {
-                value
-                    .get("text")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
-            .unwrap_or_default();
-        let preview = preview.lines().next().unwrap_or("").trim().to_owned();
-        out.push(TurnMark {
-            seq: row.seq,
-            preview: preview.chars().take(80).collect(),
-        });
-    }
-    Ok(out)
+    let first_line = |text: &str| text.trim().lines().next().unwrap_or("").to_owned();
+    let starts: Vec<(i64, String)> = rows
+        .into_iter()
+        .filter_map(|row| match serde_json::from_str(&row.payload) {
+            Ok(Event::PromptSubmitted {
+                text,
+                steered: false,
+                ..
+            }) => Some((row.seq, first_line(&text).chars().take(80).collect())),
+            _ => None,
+        })
+        .collect();
+    let next_starts = starts.iter().skip(1).map(|(seq, _)| *seq);
+    let ends: Vec<i64> = next_starts.map(|seq| seq - 1).chain([head]).collect();
+    let turns = starts.into_iter().zip(ends);
+    Ok(turns
+        .map(|((seq, preview), end_seq)| TurnMark {
+            seq,
+            end_seq,
+            preview,
+        })
+        .collect())
 }
 
 pub async fn compile_verbatim_prefix(
     store: &LocalEventStore,
-    logical_session_id: Uuid,
-    up_to_seq: i64,
+    point: ForkPoint,
     budget_chars: usize,
 ) -> anyhow::Result<String> {
-    let events = prefix_events(store, logical_session_id, up_to_seq).await?;
+    let events = prefix_events(store, point.session, point.up_to_seq).await?;
     Ok(render_verbatim(&events, budget_chars))
 }
 
@@ -240,6 +257,7 @@ fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
             Event::PermissionResolved {
                 decision_id,
                 decision,
+                ..
             } => {
                 if let Some(title) = pending_permissions.remove(decision_id) {
                     current.answers.push(format!(
@@ -326,9 +344,7 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
         }
         assembled = format!("{header}{}", sections.join("\n\n"));
     }
-    if assembled.len() > budget_chars * 2 {
-        assembled.truncate(budget_chars * 2);
-    }
+    assembled.truncate(assembled.floor_char_boundary(budget_chars * 2));
     assembled
 }
 

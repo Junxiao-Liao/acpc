@@ -1,12 +1,11 @@
-use acpc_protocol::elicitation::FormDecision;
-
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::form_input::handle_form_esc;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::state::TuiState;
 
 pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
-    if state.cancel_pending_op() {
+    if state.cancel_pending_op_of_overlay(|op| matches!(op, PendingOpKind::ProbingHarness(_))) {
         return UiAction::None;
     }
     match state.overlay.overlay.take() {
@@ -21,22 +20,19 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
         }) => {
             if !query.is_empty() {
                 query.clear();
-                state.overlay.overlay = Some(Overlay::Sessions {
-                    sessions,
-                    selected: 0,
-                    scroll: 0,
-                    query,
-                });
+                state.overlay.overlay = Some(Overlay::sessions(sessions, state.open_session_id()));
             }
             UiAction::None
         }
+        Some(Overlay::Tree(mut tree)) if tree.confirming => {
+            tree.confirming = false;
+            state.overlay.overlay = Some(Overlay::Tree(tree));
+            UiAction::None
+        }
         Some(Overlay::Form(mut form)) => {
-            if let Some(action) = handle_form_esc(&mut form) {
-                state.overlay.overlay = Some(Overlay::Form(form));
-                action
-            } else {
-                UiAction::ResolveForm(form.decision_id, FormDecision::Cancel)
-            }
+            handle_form_esc(&mut form);
+            state.overlay.overlay = Some(Overlay::Form(form));
+            UiAction::None
         }
         Some(Overlay::WorkerInspector { .. }) => {
             state.focus_workers_list();

@@ -4,12 +4,14 @@ use std::time::Instant;
 
 use rust_i18n::t;
 
+use crate::notice_text::notice_text;
 use crate::strings::app;
-use crate::tui_app::state::{TranscriptItem, TuiState};
-use crate::tui_app::state_updates::message_text;
+use crate::tui_app::render_transcript::plan_text;
+use crate::tui_app::state::{TranscriptItem, TuiState, plan_steps};
+use crate::tui_app::state_updates::{message_text, stop_running_tools};
+use crate::tui_app::worker_display::join_nonempty;
 use crate::tui_app::worker_transcript_rows::{
-    already_reported_since_dispatch, dispatch_prefix, flush_worker_streaming,
-    mirror_worker_stream_row,
+    already_shown_since_dispatch, dispatch_prefix, flush_worker_streaming, mirror_worker_stream_row,
 };
 use crate::tui_app::worker_tree::{
     WorkerKey, WorkerNode, WorkerTextKind, beginning_of_text, end_of_text, first_nonempty_line,
@@ -69,6 +71,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         node.current_tool.clear();
     }
     let node_terminal_transition = !was_finished && node.status.terminal();
+    let was_stopped = node.status != WorkerStatus::Done;
     if live {
         if node.status == WorkerStatus::Running && (node.started_at.is_none() || was_finished) {
             node.started_at = Some(Instant::now());
@@ -80,13 +83,13 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     }
     let in_transcript = !state.is_research_agent(child_id);
     if is_new && in_transcript {
-        state
-            .streaming
-            .transcript
-            .push(TranscriptItem::WorkerAnchor(child_id.to_owned()));
+        state.push_row(TranscriptItem::WorkerAnchor(child_id.to_owned()));
     }
     if node_terminal_transition {
         flush_worker_streaming(state, child_id);
+        if was_stopped {
+            stop_running_tools(state, Some(child_id));
+        }
         if in_transcript {
             push_worker_finished_row(state, &key, child_id);
         }
@@ -104,52 +107,29 @@ fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &st
         node.name.as_str()
     };
     let label = node.status.label();
-    let error = first_nonempty_line(&worker_error_detail(node));
-    let outcome = if error.is_empty() {
-        node.stop_reason
-            .clone()
-            .filter(|reason| node.status != WorkerStatus::Done && reason.as_str() != &*label)
-            .unwrap_or_default()
-    } else if node.report.contains(&error) {
-        String::new()
+    let outcome = node
+        .stop_reason
+        .clone()
+        .filter(|reason| {
+            node.status != WorkerStatus::Done
+                && reason.as_str() != &*label
+                && worker_error_detail(node).is_empty()
+        })
+        .unwrap_or_default();
+    let row = join_nonempty(vec![
+        format!("{actor} {label}"),
+        node.elapsed_label(),
+        outcome,
+    ]);
+    if node.status == WorkerStatus::Failed {
+        state.push_error(row);
     } else {
-        error
-    };
-    let row = [format!("{actor} {label}"), node.elapsed_label(), outcome]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    state.streaming.transcript.push(TranscriptItem::System(row));
-}
-
-pub(crate) fn important_notice_text(update: &Value) -> Option<String> {
-    let trimmed_text = |field: &str| {
-        update
-            .get(field)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-    };
-    if trimmed_text("severity") == Some("info") {
-        return None;
-    }
-    match (trimmed_text("title"), trimmed_text("description")) {
-        (Some(title), Some(description)) => Some(
-            t!(
-                app::NOTICE_WITH_DETAIL,
-                title = title,
-                description = description
-            )
-            .into_owned(),
-        ),
-        (Some(title), None) => Some(title.to_owned()),
-        (None, _) => trimmed_text("message").map(str::to_owned),
+        state.push_system(row);
     }
 }
 
 pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
-    let Some(text) = important_notice_text(update) else {
+    let Some(text) = notice_text(update) else {
         return;
     };
     let Some(key) = state.worker_key_for_session(session_id) else {
@@ -194,9 +174,13 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         .iter()
         .rev()
         .take(8)
-        .any(|item| matches!(item, TranscriptItem::System(existing) if existing == &row));
+        .any(|item| matches!(item, TranscriptItem::System(shown) | TranscriptItem::Error(shown) if *shown == row));
     if !duplicate && !state.is_research_agent(session_id) {
-        state.streaming.transcript.push(TranscriptItem::System(row));
+        if warning {
+            state.push_system(row);
+        } else {
+            state.push_error(row);
+        }
     }
     state.bump_transcript();
 }
@@ -247,17 +231,29 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     } else {
         end_of_text(&text)
     };
+    let first_task = !node.messages.iter().any(|message| message.dispatched);
+    let failed = terminal_stop_reason == Some("error");
+    let completed = matches!(terminal_stop_reason, None | Some("completed"));
     node.push_message(dispatched, shown.clone());
-    node.summary = first_nonempty_line(&text);
     if dispatched {
         node.task = shown.clone();
         node.report.clear();
         node.error.clear();
         node.warning.clear();
+        node.summary = first_nonempty_line(&text);
     } else {
         node.report = shown.clone();
-        if terminal_stop_reason == Some("error") && node.error.is_empty() {
-            node.error = beginning_of_text(&worker_failure_detail_from_report(&text, &node.name));
+        if failed && node.error.is_empty() {
+            node.error = update
+                .get("failureReason")
+                .and_then(Value::as_str)
+                .map_or_else(
+                    || beginning_of_text(&worker_failure_detail_from_report(&text, &node.name)),
+                    beginning_of_text,
+                );
+        }
+        if completed {
+            node.summary = first_nonempty_line(&text);
         }
     }
     let actor = node.name.clone();
@@ -271,20 +267,13 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         return;
     }
     if dispatched {
-        state
-            .streaming
-            .transcript
-            .push(TranscriptItem::System(format!(
-                "{}{shown}",
-                dispatch_prefix(&actor)
-            )));
+        if !first_task {
+            state.push_system(format!("{}{shown}", dispatch_prefix(&actor)));
+        }
     } else {
         flush_worker_streaming(state, worker_id);
-        if !already_reported_since_dispatch(state, &actor, &text) {
-            state.streaming.transcript.push(TranscriptItem::Assistant {
-                text: shown,
-                actor: Some(actor),
-            });
+        if completed && !already_shown_since_dispatch(state, worker_id, &actor, &text) {
+            state.push_message(String::new(), shown, Some(actor));
         }
     }
     state.bump_transcript();
@@ -359,30 +348,9 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                 }
             }
             "plan_update" => {
-                if let Some(plan) = update.get("plan") {
-                    let markdown = plan.get("content").and_then(Value::as_str);
-                    let entries = plan.get("entries").and_then(Value::as_array);
-                    let text = if let Some(markdown) = markdown {
-                        markdown.to_owned()
-                    } else if let Some(entries) = entries {
-                        entries
-                            .iter()
-                            .filter_map(|entry| {
-                                let content = entry.get("content").and_then(Value::as_str)?;
-                                let status = entry
-                                    .get("status")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("pending");
-                                Some(format!("{status}: {content}"))
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    } else {
-                        String::new()
-                    };
-                    if !text.is_empty() {
-                        node.push_text_activity(WorkerTextKind::Plan, "plan", &text, true);
-                    }
+                let plan = plan_text(&plan_steps(update));
+                if !plan.is_empty() {
+                    node.push_text_activity(WorkerTextKind::Plan, "plan", &plan, true);
                 }
             }
             _ => {}

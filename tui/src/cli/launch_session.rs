@@ -1,6 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use acpc_core::handoff::start_handoff_session;
 use acpc_core::local_events::LocalEventStore;
+use acpc_core::local_events::lineage::{
+    DEFAULT_PREFIX_BUDGET_CHARS, ForkPoint, compile_verbatim_prefix, fork_session_events,
+};
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
@@ -110,10 +114,11 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
 
 pub(crate) async fn fork_launch(
     input: LaunchInput<'_>,
-    forked_logical_session_id: Uuid,
-    verbatim_prefix: Option<String>,
+    point: ForkPoint,
 ) -> anyhow::Result<LaunchedSession> {
-    let target = NewSessionTarget::claim(&input, forked_logical_session_id).await?;
+    let target = NewSessionTarget::claim(&input, Uuid::new_v4()).await?;
+    let conversation =
+        compile_verbatim_prefix(input.store, point, DEFAULT_PREFIX_BUDGET_CHARS).await?;
     let (connection, delegation) = open_lead_connection(
         target.harness,
         &target.local_cwd,
@@ -121,16 +126,29 @@ pub(crate) async fn fork_launch(
         input.forms,
     )
     .await?;
-    let handoff = verbatim_prefix.filter(|prefix| !prefix.trim().is_empty());
-    let session = connection
-        .new_session(NewSession {
-            context: handoff.as_deref(),
-            delegation,
-            ..NewSession::in_directory(&target.wire_cwd)
-        })
-        .await?;
+    let session = if conversation.trim().is_empty() {
+        connection
+            .new_session(NewSession {
+                delegation,
+                ..NewSession::in_directory(&target.wire_cwd)
+            })
+            .await
+    } else {
+        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation, &[]).await
+    }?;
     let (session, requested_model) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
+    let copied = fork_session_events(
+        input.store,
+        point,
+        target.logical_session_id,
+        &target.wire_cwd,
+    )
+    .await;
+    if let Err(error) = copied {
+        session.shutdown().await;
+        return Err(error);
+    }
     target.bind(&input, session, requested_model).await
 }
 
@@ -179,12 +197,15 @@ impl<'a> NewSessionTarget<'a> {
         requested_model: Option<String>,
     ) -> anyhow::Result<LaunchedSession> {
         let active_model = session.controls().current_model.clone().or(requested_model);
-        let events = vec![Event::HarnessBound {
+        let binding = Event::HarnessBound {
             harness_id: self.harness_id.to_owned(),
             native_session_id: session.native_id.clone(),
             cwd: Some(self.wire_cwd),
             model_id: active_model,
-        }];
+        };
+        let events = std::iter::once(binding)
+            .chain(session.looser_mode_event())
+            .collect();
         if let Err(error) = input
             .store
             .append_batch(self.logical_session_id, events)

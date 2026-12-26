@@ -14,7 +14,8 @@ use crate::tui_app::connect_form_render::{
     render_connect_login_view, render_consent_view, render_harness_form_view,
 };
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
-use crate::tui_app::render::spinner_frame;
+use crate::tui_app::markdown::wrap_words;
+use crate::tui_app::render::{pending_op_status, spinner_frame, unscoped_pending_op};
 use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
@@ -43,9 +44,10 @@ pub(crate) fn render_connect_screen(
         return;
     }
 
+    let status_lines = connect_status_lines(state, connect, body);
     let [content_area, status_area] = Layout::vertical([
         Constraint::Min(3),
-        Constraint::Length(u16::from(!connect.status.is_empty())),
+        Constraint::Length(status_lines.len() as u16),
     ])
     .areas(body);
 
@@ -59,20 +61,30 @@ pub(crate) fn render_connect_screen(
         render_connect_panes(frame, content_area, state, connect, hit_map);
     }
 
-    if !connect.status.is_empty() && status_area.height > 0 {
-        let color = if connect.status_is_error {
-            err_color()
-        } else {
-            ok_color()
-        };
-        frame.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                format!("  {}", connect.status),
+    frame.render_widget(Paragraph::new(status_lines), status_area);
+}
+
+fn connect_status_lines(
+    state: &TuiState,
+    connect: &ConnectScreen,
+    body: Rect,
+) -> Vec<Line<'static>> {
+    let (status, color) = match unscoped_pending_op(state) {
+        Some(op) => (pending_op_status(state, op), accent_color()),
+        None if connect.status_is_error => (connect.status.clone(), err_color()),
+        None => (connect.status.clone(), ok_color()),
+    };
+    status
+        .lines()
+        .flat_map(|line| wrap_words(line, body.width.saturating_sub(4).max(1) as usize))
+        .take(usize::from(body.height / 2))
+        .map(|line| {
+            Line::from(Span::styled(
+                format!("  {}", line.text),
                 Style::default().fg(color),
-            ))),
-            status_area,
-        );
-    }
+            ))
+        })
+        .collect()
 }
 
 fn connect_header_status(state: &TuiState, connect: &ConnectScreen) -> Option<Span<'static>> {

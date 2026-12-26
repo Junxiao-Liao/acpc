@@ -113,20 +113,22 @@ async fn one_answer_allows_web_reading_for_the_whole_research() -> anyhow::Resul
     wait_screen(&pty, READY, 10).await?;
 
     send(&pty, COMMAND).await?;
-    wait_screen(&pty, "[a] Allow web reading for this research", 20).await?;
+    wait_screen(&pty, "Allow web reading for this research", 20).await?;
     for part in [
         "Approval needed",
         "! Deep research",
-        "[y] Allow once",
-        "[n] Deny",
-        "[Esc] Cancel",
+        "Allow once",
+        "Deny",
+        "Esc Cancel",
     ] {
         assert_screen(&pty, part);
     }
     assert_screen_absent(&pty, "Enter shows");
     assert_screen_absent(&pty, "Middle");
     settle(1_500).await;
-    pty.write(b"a")?;
+    pty.write(RIGHT)?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Web reading allowed for this research", 20).await?;
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
     close(&world, pty).await
 }

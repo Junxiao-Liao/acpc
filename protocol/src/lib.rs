@@ -1,3 +1,4 @@
+pub mod approval_content;
 pub mod approval_mode;
 pub mod approvals;
 pub mod capabilities;
@@ -13,3 +14,4 @@ pub mod orchestration;
 pub mod remote_work;
 pub mod rpc;
 pub mod session_path;
+pub mod tool_call;

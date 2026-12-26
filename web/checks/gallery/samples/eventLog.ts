@@ -69,6 +69,14 @@ export const permissionResolved = (decisionId: string, decision: string): Sample
 export const answered = (id: string, answer: string): SampleStep =>
   agentUpdate({ sessionUpdate: 'agent_message_chunk', messageId: id, content: text(answer) })
 
+export const answeredWithoutId = (answer: string): SampleStep =>
+  agentUpdate({ sessionUpdate: 'agent_message_chunk', content: text(answer) })
+
+export const worksAgain: SampleStep = agentUpdate({
+  sessionUpdate: 'state_update',
+  state: 'running',
+})
+
 export const thought = (id: string, reasoning: string): SampleStep =>
   agentUpdate({ sessionUpdate: 'agent_thought_chunk', messageId: id, content: text(reasoning) })
 

@@ -48,7 +48,7 @@ pub(crate) fn research_card(state: &TuiState, turn_id: Uuid, width: usize) -> Ca
             TranscriptItem::Research(turn_id) => Some(*turn_id),
             _ => None,
         });
-    let hints = latest == Some(turn_id) && state.overlay.pending_permissions.is_empty();
+    let hints = latest == Some(turn_id) && state.overlay.approvals.cards.is_empty();
     let mut card = match (&run.report, &run.end) {
         (Some(report), _) => finished_card(run, report, state.streaming.full_detail, width),
         (None, Some(end)) => ended_card(run, end, width),

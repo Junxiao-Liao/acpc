@@ -125,14 +125,18 @@ async fn conversation_commands() -> anyhow::Result<()> {
 
     type_line(&pty, "/tree").await?;
     wait_screen(&pty, "Conversation tree", 5).await?;
-    let screen = pty.screen_text();
-    assert!(
-        screen.contains("turn one") || screen.contains("turn 1") || screen.contains("#1"),
-        "tree overlay missing turn rows:\n{screen}"
-    );
+    for turn in ["1  turn one", "2  code sample", "3  turn three"] {
+        assert_screen(&pty, turn);
+    }
     std::fs::write(world.workspace.join("rewind-marker.txt"), "untouched")?;
     pty.write(b"\x1b[H")?;
     settle(200).await;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Continue from turn 1", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Enter continue from here", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Continue from turn 1", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Forked into session", 6).await?;
     settle(800).await;
@@ -162,6 +166,44 @@ async fn conversation_commands() -> anyhow::Result<()> {
     assert_export_is_complete(&world.workspace)?;
     let lineage = session_lineage(&world.data_dir).await?;
     assert_forks_descend_from_root(&lineage)?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fork_hands_the_conversation_to_a_harness_without_a_system_prompt() -> anyhow::Result<()>
+{
+    let world = AcpcWorld::new();
+    let records = world.path("prompts.jsonl");
+    let mut scenario = generic_echo_scenario(&world);
+    scenario.capabilities.system_prompt = false;
+    scenario.record_prompts = true;
+    scenario.records_file = Some(records.display().to_string());
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "turn one").await?;
+    wait_screen(&pty, "echo(model-alpha): turn one", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
+    type_line(&pty, "/fork").await?;
+    wait_screen(&pty, "Forked into session", 8).await?;
+    type_line(&pty, "turn two").await?;
+    wait_screen(&pty, "turn two", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
+    exit_success(pty, "fork without a system prompt TUI").await?;
+
+    let prompts: Vec<String> = acpc_e2e::orchestration_support::read_jsonl(&records)
+        .iter()
+        .filter_map(|row| row["text"].as_str().map(str::to_owned))
+        .collect();
+    let [first, handed_over, second] = prompts.as_slice() else {
+        anyhow::bail!("unexpected prompts: {prompts:?}");
+    };
+    assert_eq!((first.as_str(), second.as_str()), ("turn one", "turn two"));
+    anyhow::ensure!(
+        handed_over.contains("echo(model-alpha): turn one"),
+        "the fork does not know the conversation: {handed_over}"
+    );
     world.assert_clean_fixture();
     Ok(())
 }

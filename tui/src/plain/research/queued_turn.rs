@@ -80,7 +80,6 @@ impl QueuedResearch<'_> {
                 delegation: research_delegation(&lead, self.context.orchestration.as_ref()),
                 lead,
                 broker: Some(broker.clone()),
-                approval_mode: self.session.mode_in_effect(),
                 cancellation: self.turn.cancellation.clone(),
                 queue: Some(queue),
             },

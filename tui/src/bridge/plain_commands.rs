@@ -164,11 +164,7 @@ pub(crate) async fn session_broker(
     logical_session_id: Uuid,
 ) -> DecisionBroker {
     let broker = DecisionBroker::new(store.clone(), logical_session_id);
-    if let Some(mode) = session.mode_in_effect() {
-        broker
-            .set_policy(session.controls().classify_mode(mode))
-            .await;
-    }
+    broker.set_policy(session.decision_policy()).await;
     broker
 }
 

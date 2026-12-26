@@ -3,7 +3,7 @@ use std::time::Duration;
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
-    AttachScript, FakeVersion, PromptScript, Scenario, Step, finish, text,
+    AttachScript, FakeOptionSpec, FakeVersion, PromptScript, Scenario, Step, finish, text,
 };
 use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::orchestration_support::read_jsonl;
@@ -23,6 +23,15 @@ fn recovery_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     scenario.records_file = Some(world.path("recovery-records.jsonl").display().to_string());
     scenario.record_prompts = true;
     scenario.record_session_params = true;
+    scenario.controls.modes = ["ask", "acceptEdits"]
+        .map(|mode| FakeOptionSpec {
+            value: mode.into(),
+            name: mode.into(),
+            description: None,
+            group: None,
+        })
+        .into();
+    scenario.controls.current_mode = "ask".into();
     scenario.prompts = vec![PromptScript {
         expect_text: None,
         ack: None,
@@ -208,6 +217,8 @@ fn dangling_events(
                 can_always_this_session: true,
                 web_for_research: false,
                 origin: None,
+                content: Vec::new(),
+                always_applies_to: None,
             },
         },
         Event::ElicitationRequested {

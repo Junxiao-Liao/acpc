@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -17,7 +16,9 @@ pub(crate) struct SessionState {
     pub local_cwd: PathBuf,
     pub harness: String,
     pub approval_mode: String,
+    pub next_mode: Option<String>,
     pub orchestration: Option<ActiveOrchestration>,
+    pub tiers_named_on_command_line: bool,
     pub controls: SessionControls,
     pub active_turn: Option<Uuid>,
     pub turn_started_at: Option<Instant>,
@@ -26,7 +27,34 @@ pub(crate) struct SessionState {
     pub cached_sessions: Vec<LocalSessionSummary>,
     pub session_connected: bool,
     pub session_history: SessionHistoryView,
-    pub queued_count: usize,
-    pub queued_prompt_rows: HashMap<Uuid, usize>,
+    pub cancelling_turn: bool,
+    pub waiting_prompts: Vec<(Uuid, String)>,
     pub queued_launch_prompts: Vec<SubmittedPrompt>,
+    pub commands_expected_until: Option<Instant>,
+}
+
+impl SessionState {
+    pub(crate) fn enter_mode(&mut self, mode_id: String) {
+        self.approval_mode = mode_id;
+        self.next_mode = None;
+    }
+
+    pub(crate) fn awaits_commands_of_harness(&self) -> bool {
+        let is_unknown = |prompt: &SubmittedPrompt| prompt.is_unknown_to(&self.controls);
+        self.controls.commands.is_empty()
+            && self.queued_launch_prompts.iter().any(is_unknown)
+            && self
+                .commands_expected_until
+                .is_some_and(|until| Instant::now() < until)
+    }
+
+    pub(crate) fn texts_waiting_for_a_turn(&self) -> impl Iterator<Item = &str> {
+        let behind_the_running_turn = self
+            .active_turn
+            .map_or_default(|_| self.waiting_prompts.as_slice())
+            .iter()
+            .map(|(_, text)| text.as_str());
+        let for_the_session = self.queued_launch_prompts.iter().map(SubmittedPrompt::text);
+        behind_the_running_turn.chain(for_the_session)
+    }
 }

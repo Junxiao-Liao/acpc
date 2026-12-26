@@ -6,3 +6,4 @@ pub mod local_login_models_and_skills;
 pub mod research_in_remote_sessions;
 pub mod session_progress;
 pub mod support;
+pub mod work_order;

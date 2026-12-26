@@ -114,7 +114,10 @@ fn reset_popup_selections(state: &mut TuiState) {
 }
 
 fn cancel_running_work(state: &mut TuiState) -> UiAction {
-    if !state.cancel_pending_op() && state.session.active_turn.is_some() {
+    if state.focus_approval_over_draft() || state.cancel_pending_op() {
+        return UiAction::None;
+    }
+    if state.session.active_turn.is_some() {
         UiAction::CancelTurn
     } else {
         UiAction::None
@@ -170,6 +173,9 @@ fn move_up_or_recall_older_prompt(state: &mut TuiState) {
         .composer
         .history_index
         .map_or(last, |index| index.saturating_sub(1));
+    if state.composer.history_index.is_none() {
+        state.composer.draft_before_history = state.composer.editor.text().to_owned();
+    }
     state.composer.history_index = Some(older);
     if let Some(prompt) = state.composer.history.get(older) {
         state.composer.editor.set_text(prompt.clone());
@@ -192,7 +198,8 @@ fn move_down_or_recall_newer_prompt(state: &mut TuiState) {
         state.composer.editor.set_text(prompt.clone());
     } else {
         state.composer.history_index = None;
-        state.composer.editor.clear();
+        let draft = std::mem::take(&mut state.composer.draft_before_history);
+        state.composer.editor.set_text(draft);
     }
 }
 

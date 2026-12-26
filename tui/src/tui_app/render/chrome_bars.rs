@@ -11,13 +11,14 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 
 use super::core::{
     compact_endpoint, configured_lead_effort, configured_lead_model, harness_default_model,
-    spinner_frame, truncate_width,
+    keep_end, spinner_frame, truncate_width,
 };
 use crate::remote_bridge::BridgeStatus;
-use crate::strings::{app, bridge};
+use crate::strings::{app, bridge, forms};
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::preference_actions::effective_mode_badge;
 use crate::tui_app::state::{TuiState, WorkersFocus};
+use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
     text_muted_style, text_strong_style, tool_color, warn_color,
@@ -152,7 +153,7 @@ pub(super) fn render_header(
     let left_width = width
         .saturating_sub(right_render_w + 2)
         .max(min_left.min(width));
-    let workspace = truncate_width(
+    let workspace = keep_end(
         &state.session.local_cwd.display().to_string(),
         left_width.saturating_sub(8),
     );
@@ -197,7 +198,7 @@ impl StatusMessage {
     }
 }
 
-fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
+pub(crate) fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
     state
         .notifications
         .pending_op
@@ -205,18 +206,19 @@ fn unscoped_pending_op(state: &TuiState) -> Option<&PendingOp> {
         .filter(|op| !op.kind.uses_scoped_indicator())
 }
 
+pub(crate) fn pending_op_status(state: &TuiState, op: &PendingOp) -> String {
+    t!(
+        app::OP_STATUS,
+        spin = spinner_frame(state),
+        label = op.label,
+        secs = op.started_at.elapsed().as_secs()
+    )
+    .into_owned()
+}
+
 fn status_message(state: &TuiState) -> StatusMessage {
     if let Some(op) = unscoped_pending_op(state) {
-        let secs = op.started_at.elapsed().as_secs();
-        return StatusMessage::new(
-            t!(
-                app::OP_STATUS,
-                spin = spinner_frame(state),
-                label = op.label,
-                secs = secs
-            ),
-            accent_color(),
-        );
+        return StatusMessage::new(pending_op_status(state, op), accent_color());
     }
     if let Some(toast) = &state.notifications.toast {
         return StatusMessage {
@@ -227,7 +229,10 @@ fn status_message(state: &TuiState) -> StatusMessage {
     }
     if let Some(form) = state.overlay.pending_forms.first() {
         return StatusMessage::new(
-            t!(app::FORM_OPEN_HINT, message = form.message),
+            t!(
+                forms::OPEN_HINT,
+                message = sanitize_single_line(&form.message)
+            ),
             warn_color(),
         );
     }
@@ -239,10 +244,13 @@ fn status_message(state: &TuiState) -> StatusMessage {
             .session
             .turn_started_at
             .map_or_default(|start| format!("{}s", start.elapsed().as_secs()));
-        return StatusMessage::new(
-            t!(app::WORKING, spin = spinner_frame(state), elapsed = elapsed),
-            accent_color(),
-        );
+        let spin = spinner_frame(state);
+        let progress = if state.session.cancelling_turn {
+            t!(app::CANCELLING_TURN, spin = spin, elapsed = elapsed)
+        } else {
+            t!(app::WORKING, spin = spin, elapsed = elapsed)
+        };
+        return StatusMessage::new(progress, accent_color());
     }
     StatusMessage::new(String::new(), text_faint_color())
 }
@@ -284,7 +292,7 @@ fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
     let count = state.overlay.pending_forms.len();
     (count > 0 && !shown_as_message).then(|| {
         StatusBadge::new(
-            t!(app::FORM_BADGE, count = count),
+            t!(forms::BADGE, count = count),
             warn_color(),
             Some(HitTarget::StatusForm),
         )
@@ -313,7 +321,8 @@ pub(crate) fn bridge_status_color(status: &BridgeStatus) -> Color {
 fn status_badges(state: &TuiState) -> Vec<StatusBadge> {
     let topology = compact_topology_label(state)
         .map(|label| StatusBadge::new(label, accent_color(), Some(HitTarget::StatusFusion)));
-    let queued_prompts = state.session.queued_count + state.session.queued_launch_prompts.len();
+    let queued_prompts =
+        state.session.waiting_prompts.len() + state.session.queued_launch_prompts.len();
     let queued = (queued_prompts > 0).then(|| {
         StatusBadge::new(
             t!(app::QUEUED_BADGE, count = queued_prompts),

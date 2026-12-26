@@ -4,7 +4,7 @@ pub use acpc_e2e::fake_acp_spec::{
 };
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, SHIFT_TAB, UP, exit_tui, settle, wait_screen, wait_screen_clear,
+    DOWN, ENTER, RIGHT, SHIFT_TAB, UP, exit_tui, settle, wait_screen, wait_screen_clear,
 };
 pub use acpc_e2e::{resolve_acpc_bin, resolve_fake_acp_bin};
 pub use anyhow::{Context, ensure};
