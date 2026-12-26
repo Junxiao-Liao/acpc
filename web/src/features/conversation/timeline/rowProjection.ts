@@ -1,3 +1,4 @@
+import { STRINGS } from '../../../strings'
 import { endedResearch, researchKey, startedResearch } from '../research/researchState'
 import type { SessionEvent } from '../types'
 import { createRowList } from './rowList'
@@ -155,6 +156,12 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
       })
   }
 
+  const onUnreadable = (event: SessionEvent) => {
+    const text = STRINGS.chat.conversation.partNotShown
+    const last = list.last()
+    if (last?.kind !== 'notice' || last.text !== text) add(event, { kind: 'notice', text })
+  }
+
   const events: Record<string, (event: SessionEvent) => void> = {
     agent_update: onUpdate,
     orchestration_update: onUpdate,
@@ -172,6 +179,7 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
     permission_resolved: onPermission,
     elicitation_requested: onRequested,
     elicitation_resolved: onAnswered,
+    unreadable: onUnreadable,
   }
 
   return {

@@ -26,25 +26,11 @@ export function startConversationStreamRuntime({
   setIdentity,
   controller,
 }: ConversationStreamRuntimeOptions): () => void {
-  const {
-    cursorRef,
-    readyRef,
-    closedRef,
-    streamRef,
-    previewStreamRef,
-    lifetimeRef,
-    publishRef,
-    timeline,
-    syncTimeline,
-    setReady,
-    setNotice,
-    setEarlierHistoryUnavailable,
-    setCanLoadOlder,
-  } = state
+  const { cursorRef, readyRef, streamRef, previewStreamRef, lifetimeRef, publishRef, setNotice } =
+    state
   resetConversationStreamState(state, controller)
   let retryTimer: number | null = null
   let reattachTimer: number | null = null
-  const snapshotAttempted = { current: false }
   const catchingUp = { current: true }
   let attachActive = false
   const alive = () => !controller.signal.aborted
@@ -66,16 +52,13 @@ export function startConversationStreamRuntime({
     reattachTimer = null
     clearFrame()
   }
-  const { markClosed, failHistory, recoverSnapshot, probe } = createConversationStreamRecovery({
+  const { markClosed, probe } = createConversationStreamRecovery({
     kind,
     id,
     state,
     signal: controller.signal,
     alive,
     clearTimers,
-    publish,
-    snapshotAttempted,
-    catchingUp,
     setIdentity,
   })
   let attach: () => Promise<void> = async () => {}
@@ -95,13 +78,12 @@ export function startConversationStreamRuntime({
   const endpoint = conversationPath({ kind, id })
   const openStream = () =>
     openConversationEventStream({
+      id,
       endpoint,
       afterSeq: cursorRef.current,
       streamRef,
       alive,
       apply,
-      setReady,
-      readyRef,
       setNotice,
       probe,
       reattach: () => void attach(),
@@ -121,21 +103,10 @@ export function startConversationStreamRuntime({
     id,
     alive,
     signal: controller.signal,
-    closedRef,
-    cursorRef,
-    readyRef,
-    timeline,
-    syncTimeline,
-    snapshotAttempted,
+    state,
     catchingUp,
-    setEarlierHistoryUnavailable,
-    setCanLoadOlder,
-    setReady,
-    setNotice,
     setIdentity,
-    failHistory,
     markClosed,
-    recoverSnapshot,
     applyBatch,
     openStream,
     openPreviewStream,

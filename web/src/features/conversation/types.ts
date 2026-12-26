@@ -2,6 +2,7 @@ export type SessionEvent = {
   logical_session_id: string
   seq: number
   kind: string
+  follows?: number
   text?: unknown
   update?: unknown
   session_id?: unknown
@@ -23,6 +24,7 @@ export type HistoryPage = {
   version: number
   logical_session_id: string
   head: number
+  oldest?: number
   floor: number
   before: number | null
   state: SessionEvent[]

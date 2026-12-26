@@ -1,4 +1,4 @@
-import { urgentEvent, validEvent } from '../../../../features/conversation/timeline/historyPages'
+import { readEvents, urgentEvent } from '../../../../features/conversation/timeline/historyPages'
 import { fetchEvents } from '../../../catalog/api'
 import type { AttemptPreview, Conversation, SessionEvent } from '../../../types'
 import type { ConversationState } from '../useConversationState'
@@ -58,7 +58,6 @@ export function createConversationStreamProjection({
     eventsRef.current.some((event) => event.turn_id === turnId && isTerminalEvent(event))
 
   const applyBatch = (batch: SessionEvent[]): 'applied' | 'stale' | 'gap' => {
-    if (batch.some((event) => !validEvent(id, event))) return 'stale'
     if (batch.every((event) => event.seq <= cursorRef.current)) return 'stale'
     const before = cursorRef.current
     if (!timeline.apply(batch)) return 'gap'
@@ -83,7 +82,7 @@ export function createConversationStreamProjection({
     previewReconcileRef.current.add(key)
     void fetchEvents({ kind, id }, cursorRef.current, signal)
       .then((batch) => {
-        if (!signal.aborted && Array.isArray(batch)) applyBatch(batch)
+        if (!signal.aborted) applyBatch(readEvents(id, cursorRef.current, batch))
       })
       .catch(() => {})
       .finally(() => previewReconcileRef.current.delete(key))

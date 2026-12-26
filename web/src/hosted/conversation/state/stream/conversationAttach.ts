@@ -1,30 +1,21 @@
 import type { Dispatch, SetStateAction } from 'react'
-import type { Timeline } from '../../../../features/conversation/timeline/timeline'
+import { isUnreadable, readEvents } from '../../../../features/conversation/timeline/historyPages'
 import { STRINGS } from '../../../../strings'
-import { fetchCloudHistory, fetchEvents, HostedError } from '../../../catalog/api'
+import { fetchEvents, fetchNewestPage, HostedError } from '../../../catalog/api'
 import type { Conversation, SessionEvent } from '../../../types'
 import type { Ref } from '../conversationActionTypes'
+import type { ConversationState } from '../useConversationState'
+import { showEarlierHistory } from './earlierHistory'
 
 type ConversationAttachOptions = {
   kind: Conversation['kind']
   id: string
   alive: () => boolean
   signal: AbortSignal
-  closedRef: Ref<boolean>
-  cursorRef: Ref<number>
-  readyRef: Ref<boolean>
-  timeline: Timeline
-  syncTimeline: () => void
-  snapshotAttempted: Ref<boolean>
+  state: ConversationState['streamState']
   catchingUp: Ref<boolean>
-  setEarlierHistoryUnavailable: Dispatch<SetStateAction<boolean>>
-  setCanLoadOlder: Dispatch<SetStateAction<boolean>>
-  setReady: Dispatch<SetStateAction<boolean>>
-  setNotice: Dispatch<SetStateAction<string | null>>
   setIdentity: (identity: null) => void
-  failHistory: (message: string) => void
   markClosed: () => void
-  recoverSnapshot: () => Promise<boolean>
   applyBatch: (batch: SessionEvent[]) => 'applied' | 'stale' | 'gap'
   openStream: () => void
   openPreviewStream: () => void
@@ -32,122 +23,78 @@ type ConversationAttachOptions = {
   scheduleRetry: () => void
 }
 
-function setReconnectingNotice(setNotice: Dispatch<SetStateAction<string | null>>) {
-  setNotice((current) =>
-    current === null || current === STRINGS.chat.conversation.reconnecting
-      ? STRINGS.chat.conversation.reconnecting
-      : current,
-  )
+const isMissing = (error: unknown): boolean =>
+  error instanceof HostedError && (error.status === 404 || error.status === 410)
+
+export function showReconnecting(setNotice: Dispatch<SetStateAction<string | null>>) {
+  setNotice((current) => current ?? STRINGS.chat.conversation.reconnecting)
 }
 
-async function attachCloudHistory(
-  options: ConversationAttachOptions,
-): Promise<'opened' | 'fallback' | 'stop'> {
-  try {
-    const page = await fetchCloudHistory(options.id, undefined, options.signal)
-    if (!options.alive() || options.closedRef.current) return 'stop'
-    if (!options.timeline.open(page)) {
-      options.failHistory(STRINGS.errors.hosted.verifyConversationHistory)
-      return 'stop'
-    }
-    options.syncTimeline()
-    options.setEarlierHistoryUnavailable(false)
-    options.setCanLoadOlder(page.floor > 1)
-    return 'opened'
-  } catch (error) {
-    if (!options.alive()) return 'stop'
-    if (error instanceof HostedError && error.status === 404) return 'fallback'
-    if (error instanceof HostedError && error.status === 401) {
-      options.setIdentity(null)
-      return 'stop'
-    }
-    setReconnectingNotice(options.setNotice)
-    options.scheduleRetry()
-    return 'stop'
-  }
+export function hideReconnecting(setNotice: Dispatch<SetStateAction<string | null>>) {
+  setNotice((current) => (current === STRINGS.chat.conversation.reconnecting ? null : current))
 }
 
-function handleEventsFetchError(error: unknown, options: ConversationAttachOptions) {
-  if (error instanceof HostedError && error.status === 401) {
-    options.setIdentity(null)
-    return
-  }
-  if (error instanceof HostedError && (error.status === 404 || error.status === 410)) {
-    if (options.kind === 'secret' || options.kind === 'work') options.markClosed()
-    else options.setNotice(STRINGS.chat.conversation.conversationUnavailable)
-    return
-  }
-  setReconnectingNotice(options.setNotice)
-  options.scheduleRetry()
+async function openNewestPage(options: ConversationAttachOptions): Promise<boolean> {
+  const { kind, id, signal, alive, state } = options
+  if (kind === 'secret') return false
+  const page = await fetchNewestPage(kind, id, signal).catch((error: unknown) => {
+    if (isMissing(error)) return null
+    throw error
+  })
+  if (page === null || !alive() || state.closedRef.current) return false
+  if (page.head < state.cursorRef.current || !state.timeline.open(page))
+    throw new Error(STRINGS.errors.hosted.requestFailed)
+  state.syncTimeline()
+  showEarlierHistory(state, kind, page)
+  return true
 }
 
-async function fetchEventsPage(options: ConversationAttachOptions): Promise<SessionEvent[] | null> {
-  try {
-    return await fetchEvents(
-      { kind: options.kind, id: options.id },
-      options.cursorRef.current,
-      options.signal,
-    )
-  } catch (error) {
-    if (options.alive()) handleEventsFetchError(error, options)
-    return null
-  }
-}
-
-async function processEventsPage(
-  options: ConversationAttachOptions,
-  page: SessionEvent[],
-): Promise<'continue' | 'done' | 'stop'> {
-  if (!Array.isArray(page)) {
-    options.failHistory(STRINGS.errors.hosted.readConversation)
-    return 'stop'
-  }
-  const before = options.cursorRef.current
-  if (options.applyBatch(page) === 'gap') {
-    if (await options.recoverSnapshot()) return 'continue'
-    if (!options.closedRef.current)
-      options.failHistory(STRINGS.errors.hosted.verifyConversationHistory)
-    return 'stop'
-  }
-  if (page.length === 0) return 'done'
-  if (before === options.cursorRef.current) {
-    options.failHistory(STRINGS.chat.conversation.historyStoppedAdvancing)
-    return 'stop'
-  }
-  return 'continue'
-}
-
-async function catchUpEvents(options: ConversationAttachOptions): Promise<boolean> {
+async function catchUp(options: ConversationAttachOptions): Promise<void> {
+  const { kind, id, signal, alive, state, applyBatch } = options
+  const { cursorRef, closedRef } = state
   for (;;) {
-    const page = await fetchEventsPage(options)
-    if (page === null || !options.alive() || options.closedRef.current) return false
-    const outcome = await processEventsPage(options, page)
-    if (outcome !== 'continue') return outcome === 'done'
+    const values = await fetchEvents({ kind, id }, cursorRef.current, signal)
+    if (!alive() || closedRef.current) return
+    const before = cursorRef.current
+    const batch = readEvents(id, before, values)
+    if (batch.length === 0) return
+    const left = kind === 'work' && isUnreadable(batch[0])
+    if (left && (await openNewestPage(options)) && cursorRef.current > before) continue
+    if (!alive() || closedRef.current) return
+    if (applyBatch(batch) === 'gap') throw new Error(STRINGS.errors.hosted.requestFailed)
+    if (batch.every(isUnreadable)) return
+  }
+}
+
+function handleFailure(error: unknown, options: ConversationAttachOptions) {
+  const { kind, state, setIdentity, markClosed, scheduleRetry } = options
+  if (error instanceof HostedError && error.status === 401) setIdentity(null)
+  else if (isMissing(error) && kind !== 'cloud') markClosed()
+  else if (isMissing(error)) state.setNotice(STRINGS.chat.conversation.conversationUnavailable)
+  else {
+    showReconnecting(state.setNotice)
+    scheduleRetry()
   }
 }
 
 export function createConversationAttach(options: ConversationAttachOptions): () => Promise<void> {
-  const finish = () => {
-    options.catchingUp.current = false
-    options.publish(true)
-    options.readyRef.current = true
-    options.setReady(true)
-    options.setNotice(null)
-    options.openStream()
-    options.openPreviewStream()
-  }
-
+  const { alive, state, catchingUp, publish, openStream, openPreviewStream } = options
   return async () => {
-    options.snapshotAttempted.current = false
-    options.catchingUp.current = true
-    if (options.kind === 'cloud') {
-      const outcome = await attachCloudHistory(options)
-      if (outcome === 'stop') return
-      if (outcome === 'opened') {
-        finish()
-        return
-      }
+    catchingUp.current = true
+    try {
+      if (state.cursorRef.current > 0 || !(await openNewestPage(options))) await catchUp(options)
+    } catch (error) {
+      if (alive()) handleFailure(error, options)
+      return
+    } finally {
+      catchingUp.current = false
     }
-    if (await catchUpEvents(options)) finish()
+    if (!alive() || state.closedRef.current) return
+    publish(true)
+    state.readyRef.current = true
+    state.setReady(true)
+    hideReconnecting(state.setNotice)
+    openStream()
+    openPreviewStream()
   }
 }

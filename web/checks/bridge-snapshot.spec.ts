@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test'
 
-test('recovers an expired work cursor once from a verified bridge snapshot', async ({ page }) => {
+test('a long shared session opens at its newest page and goes back to the oldest one kept', async ({
+  page,
+}) => {
   const work = {
     id: '66666666-6666-4666-8666-666666666666',
     title: 'Long local work',
@@ -45,7 +47,17 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
     },
     { logical_session_id: work.id, seq: 4097, kind: 'prompt_finished' },
   ]
-  let snapshotRequests = 0
+  const earlier = Array.from({ length: 3 }, (_, index) => ({
+    logical_session_id: work.id,
+    seq: 4092 + index,
+    kind: 'agent_update',
+    update: {
+      sessionUpdate: 'agent_message',
+      messageId: `earlier-${index}`,
+      content: [{ type: 'text', text: `Earlier answer ${index}` }],
+    },
+  }))
+  const snapshotRequests: Array<string | null> = []
   const streamCursors: number[] = []
   const staticRoutes = new Map<string, unknown>([
     ['/api/auth/session', { email: 'ops@example.test' }],
@@ -58,16 +70,14 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
       return route.fulfill({ json: tail.filter((entry) => entry.seq > after) })
     }
     if (url.pathname === `/api/works/${work.id}/snapshot`) {
-      snapshotRequests += 1
+      const before = url.searchParams.get('before')
+      snapshotRequests.push(before)
+      const place = { version: 1, logical_session_id: work.id, oldest: 4092, before }
       return route.fulfill({
-        json: {
-          version: 1,
-          logical_session_id: work.id,
-          head: 4097,
-          floor: 4095,
-          state,
-          events: tail,
-        },
+        json:
+          before === null
+            ? { ...place, head: 4097, floor: 4095, state, events: tail }
+            : { ...place, head: 4094, floor: 4092, state: [], events: earlier },
       })
     }
     return undefined
@@ -95,9 +105,15 @@ test('recovers an expired work cursor once from a verified bridge snapshot', asy
 
   await page.goto('/')
   await page.getByRole('link', { name: /Long local work/ }).click()
-  await expect(page.getByText('Earlier messages are not available')).toBeVisible()
   await expect(page.getByText('Snapshot tail answer')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Approve the retained decision' })).toBeVisible()
-  await expect.poll(() => snapshotRequests).toBe(1)
-  await expect.poll(() => streamCursors.at(-1)).toBe(4097)
+  await expect.poll(() => streamCursors).toEqual([4097])
+  const gone = page.getByText('Earlier messages are not available')
+  await expect(gone).toHaveCount(0)
+  await page.getByRole('button', { name: 'Earlier messages' }).click()
+  await expect(page.getByText('Earlier answer 0')).toBeVisible()
+  await expect(gone).toBeVisible()
+  await expect(page.getByText('Snapshot tail answer')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Approve the retained decision' })).toBeVisible()
+  expect(snapshotRequests).toEqual([null, '4095'])
 })

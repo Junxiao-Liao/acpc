@@ -1,36 +1,72 @@
 import type { HistoryPage, SessionEvent } from '../types'
 
-export function validEvent(id: string, event: SessionEvent): boolean {
-  return (
-    typeof event === 'object' &&
-    event !== null &&
-    event.logical_session_id === id &&
-    Number.isSafeInteger(event.seq) &&
-    event.seq > 0
-  )
+const UNREADABLE = 'unreadable'
+
+export function validEvent(id: string, value: unknown): value is SessionEvent {
+  if (typeof value !== 'object' || value === null) return false
+  const event = value as SessionEvent
+  return event.logical_session_id === id && Number.isSafeInteger(event.seq) && event.seq > 0
 }
 
 export const urgentEvent = (event: SessionEvent): boolean =>
   event.kind === 'permission_requested' || event.kind === 'elicitation_requested'
 
-export function validPage(page: HistoryPage, id: string): boolean {
-  if (
-    page.version !== 1 ||
-    page.logical_session_id !== id ||
-    page.floor < 1 ||
-    page.head < page.floor - 1
-  )
-    return false
-  let previous = 0
-  for (const event of page.state) {
-    if (!validEvent(id, event) || event.seq <= previous || event.seq > page.floor) return false
-    previous = event.seq
+export const unreadableEvent = (id: string, seq: number, follows = seq - 1): SessionEvent => ({
+  logical_session_id: id,
+  seq,
+  kind: UNREADABLE,
+  follows,
+})
+
+export const isUnreadable = ({ kind }: SessionEvent): boolean => kind === UNREADABLE
+
+export function readEvents(
+  id: string,
+  after: number,
+  values: readonly unknown[],
+  head?: number,
+): SessionEvent[] {
+  const events: SessionEvent[] = []
+  let last = after
+  let unreadable = 0
+  const leaveOutUntil = (seq: number) => {
+    if (seq > last) events.push(unreadableEvent(id, seq, last))
   }
-  for (const [index, event] of page.events.entries()) {
-    if (!validEvent(id, event) || event.seq !== page.floor + index) return false
+  for (const value of values) {
+    if (!validEvent(id, value)) {
+      unreadable += 1
+      continue
+    }
+    if (value.seq <= last || (head !== undefined && value.seq > head)) continue
+    leaveOutUntil(value.seq - 1)
+    events.push(value)
+    last = value.seq
+    unreadable = 0
   }
-  if (page.events.length === 0) return page.head === page.floor - 1
-  return page.events[page.events.length - 1].seq === page.head
+  leaveOutUntil(head ?? last + unreadable)
+  return events
+}
+
+export function readPage(id: string, page: HistoryPage): HistoryPage | null {
+  if (typeof page !== 'object' || page === null) return null
+  const { version, logical_session_id, floor, head, state, events } = page
+  const known =
+    version === 1 &&
+    logical_session_id === id &&
+    Number.isSafeInteger(floor) &&
+    Number.isSafeInteger(head) &&
+    floor >= 1 &&
+    head >= floor - 1 &&
+    Array.isArray(state) &&
+    Array.isArray(events)
+  if (!known) return null
+  return {
+    ...page,
+    state: state
+      .filter((event) => validEvent(id, event) && event.seq <= floor)
+      .sort((left, right) => left.seq - right.seq),
+    events: readEvents(id, floor - 1, events, head),
+  }
 }
 
 export function mergedEvents(

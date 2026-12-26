@@ -1,5 +1,4 @@
 import type {
-  BridgeSnapshot,
   HistoryPage,
   Project,
   ProjectFile,
@@ -19,19 +18,28 @@ export function fetchEvents(
   })
 }
 
-export function fetchCloudHistory(
-  id: string,
-  before?: number,
-  signal?: AbortSignal,
-): Promise<HistoryPage> {
-  const suffix = before === undefined ? '' : `?before=${before}`
-  return request<HistoryPage>(`/api/cloud/chats/${encodeURIComponent(id)}/history${suffix}`, {
-    signal,
-  })
+type SavedKind = 'cloud' | 'work'
+
+function historyPath(kind: SavedKind, id: string): string {
+  const page = kind === 'cloud' ? 'history' : 'snapshot'
+  return `${conversationPath({ kind, id })}/${page}`
 }
 
-export function fetchWorkSnapshot(id: string, signal?: AbortSignal): Promise<BridgeSnapshot> {
-  return request<BridgeSnapshot>(`/api/works/${encodeURIComponent(id)}/snapshot`, { signal })
+export function fetchNewestPage(
+  kind: SavedKind,
+  id: string,
+  signal: AbortSignal,
+): Promise<HistoryPage> {
+  return request<HistoryPage>(historyPath(kind, id), { signal })
+}
+
+export function fetchOlderPage(
+  kind: SavedKind,
+  id: string,
+  before: number,
+  signal: AbortSignal,
+): Promise<HistoryPage> {
+  return request<HistoryPage>(`${historyPath(kind, id)}?before=${before}`, { signal })
 }
 
 export function fetchChatTargets(id: string, signal?: AbortSignal): Promise<TargetsResponse> {
