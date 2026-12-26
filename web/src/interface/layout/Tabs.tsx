@@ -15,7 +15,7 @@ export function Tabs({
           <BaseTabs.Tab
             key={tab.value}
             value={tab.value}
-            className="-mb-px h-10 border-b-2 border-transparent text-interface font-medium text-text-secondary transition-colors hover:text-text data-active:border-text data-active:text-text touch:h-11"
+            className="-mx-1.5 -mb-px h-10 px-1.5 outline-offset-[-2px] border-b-2 border-transparent text-interface font-medium text-text-secondary transition-colors hover:text-text data-active:border-text data-active:text-text touch:h-11"
           >
             {tab.label}
             {tab.count !== undefined && tab.count > 0 && (

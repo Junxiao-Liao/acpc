@@ -73,7 +73,12 @@ export function HarnessFields({
           />
         </>
       ) : (
-        <Button variant="ghost" size="small" className="self-start" onClick={() => setMore(true)}>
+        <Button
+          variant="ghost"
+          size="small"
+          className="-ml-2.5 self-start"
+          onClick={() => setMore(true)}
+        >
           {TEXT.more}
         </Button>
       )}
