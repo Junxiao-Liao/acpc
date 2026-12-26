@@ -44,7 +44,7 @@ pub use bridge_messages::{
     EncodedRegistration, add_unless_shortened, encode_bridge_event, encode_bridge_message,
     encode_bridge_registration, with_shorter_texts,
 };
-pub use driver_error::login_required;
+pub use driver_error::{harness_must_start_again, history_write_failed, login_required};
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };

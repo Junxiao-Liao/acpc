@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
@@ -5,10 +6,11 @@ use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::research::{parse_research_command, prompt_with_reports};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
-    LocalEventStore, SavedSession, Session, harness_was_lost, record_harness_loss,
-    reopen_saved_session,
+    LocalEventStore, SavedSession, Session, harness_must_start_again, harness_was_lost,
+    history_write_failed, login_required, record_harness_loss, reopen_saved_session,
 };
 use acpc_protocol::events::Event;
+use anyhow::ensure;
 use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -50,6 +52,7 @@ pub(super) struct InteractiveSession<'a> {
     queue: TurnQueue,
     orch_session: OrchestrationSession,
     harness_lost: bool,
+    message_failed: bool,
 }
 
 enum IdleInput {
@@ -86,6 +89,7 @@ impl<'a> InteractiveSession<'a> {
             queue: TurnQueue::new(store.clone(), logical_session_id),
             orch_session: OrchestrationSession::default(),
             harness_lost: false,
+            message_failed: false,
         })
     }
 
@@ -101,7 +105,12 @@ impl<'a> InteractiveSession<'a> {
             bridge.close().await;
         }
         self.orch_session.shutdown().await;
-        outcome
+        outcome?;
+        ensure!(
+            !self.message_failed || std::io::stdin().is_terminal(),
+            t!(cli::PLAIN_MESSAGE_FAILED).into_owned()
+        );
+        Ok(())
     }
 
     async fn advance(&mut self) -> anyhow::Result<ControlFlow<()>> {
@@ -109,6 +118,7 @@ impl<'a> InteractiveSession<'a> {
             if let Err(error) = Box::pin(self.reopen_if_lost()).await {
                 let reason = format!("{error:#}");
                 write_stderr_line(t!(cli::PLAIN_RECOVERY_FAILED, error = reason));
+                self.message_failed = true;
                 self.queue
                     .finish_with_reason(turn.id, TurnOutcome::Failed, Some(reason))
                     .await?;
@@ -127,8 +137,7 @@ impl<'a> InteractiveSession<'a> {
         let driven = self.drive_turn(turn, &mut requests).await;
         end_answer_line_on_terminal()?;
         if let Err(error) = driven {
-            let _ = self.queue.discard_waiting().await;
-            return Err(error);
+            self.go_on_after(error)?;
         }
         if let Some(mode) = requests.mode {
             self.apply_requested_mode(&mode).await;
@@ -145,6 +154,17 @@ impl<'a> InteractiveSession<'a> {
         if let Some(bridge) = &self.bridge {
             bridge.show_controls(self.session.controls().clone());
         }
+        Ok(())
+    }
+
+    fn go_on_after(&mut self, error: anyhow::Error) -> anyhow::Result<()> {
+        let nobody_can_log_in = login_required(&error) && !std::io::stdin().is_terminal();
+        if error.is::<std::io::Error>() || history_write_failed(&error) || nobody_can_log_in {
+            return Err(error);
+        }
+        write_stderr_line(t!(cli::ERROR_LINE, error = format!("{error:#}")));
+        self.harness_lost |= harness_must_start_again(&error);
+        self.message_failed = true;
         Ok(())
     }
 

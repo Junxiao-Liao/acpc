@@ -93,7 +93,7 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Commands and keys |
 
-The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login, which `Ctrl+C` ends. Changes typed while the agent works take effect when its turn ends, before the next waiting message.
+The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login, which `Ctrl+C` ends. Changes typed while the agent works take effect when its turn ends, before the next waiting message, and a failed turn leaves the session open.
 
 The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels those with the name of the harness and also offers the values of `/theme` and `/copy`; Web and Desktop list them below the built-in ones. An unknown command is not sent to the agent. Matching is fuzzy, so `/mod` finds `/mode`, and also `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 

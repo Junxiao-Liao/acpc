@@ -2,7 +2,7 @@ use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
     AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
-    Scenario, Step, finish, text,
+    RpcErrorSpec, Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process::{CliSession, wait_for_pid_exit};
@@ -285,6 +285,40 @@ fn prompts_sent(world: &AcpcWorld, id: &str) -> Vec<String> {
         .filter(|row| row["kind"] == "prompt")
         .filter_map(|row| row["text"].as_str().map(str::to_owned))
         .collect()
+}
+
+#[tokio::test]
+async fn a_plain_session_goes_on_after_failed_turns() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut refusing = recorded_scenario(&world, "refusing");
+    refusing.prompt_error = Some(RpcErrorSpec {
+        code: -32000,
+        message: "rate limit reached".into(),
+        data: None,
+    });
+    world.seed_fake_harness_as("refusing", &refusing, false);
+    let mut crashing = recorded_scenario(&world, "crashing");
+    crashing.attach = Some(quiet_attach());
+    crashing.prompts_by_task = [(
+        "first".to_owned(),
+        vec![answer_script(vec![Step::Exit { code: 7 }])],
+    )]
+    .into();
+    world.seed_fake_harness_as("crashing", &crashing, false);
+
+    let mut session = plain_session(&world, &["--harness", "refusing"])?;
+    session.send_line("first\nsecond").await?;
+    session.wait_stderr("rate limit reached", 2, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(!outcome.success(), "{}", outcome.stderr);
+
+    let mut session = plain_session(&world, &["--harness", "crashing"])?;
+    session.send_line("first\nsecond").await?;
+    session.wait_stdout("fixture answer", 1, 10).await?;
+    assert_eq!(session.stderr_so_far().matches("Error: ").count(), 1);
+    let outcome = session.wait_exit(10).await?;
+    assert!(!outcome.success(), "{}", outcome.stderr);
+    Ok(())
 }
 
 #[tokio::test]

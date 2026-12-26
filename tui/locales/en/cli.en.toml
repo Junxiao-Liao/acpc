@@ -229,6 +229,7 @@ Examples:
 "cli.plain.prompt_not_queued" = "Not queued: %{error}"
 "cli.plain.prompt_cancelled" = "prompt cancelled"
 "cli.plain.prompt_failed" = "prompt failed"
+"cli.plain.message_failed" = "not every message was answered"
 "cli.plain.turn_cancellation_requested" = "Cancelling the turn"
 "cli.plain.answer_json_hint" = "Not a JSON object: /answer {\"name\":\"value\"}"
 "cli.plain.decision_unavailable" = "This approval does not offer that"

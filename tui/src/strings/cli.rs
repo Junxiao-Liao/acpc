@@ -211,6 +211,7 @@ pub(crate) const PLAIN_PROMPT_QUEUED: &str = "cli.plain.prompt_queued";
 pub(crate) const PLAIN_PROMPT_NOT_QUEUED: &str = "cli.plain.prompt_not_queued";
 pub(crate) const PLAIN_PROMPT_CANCELLED: &str = "cli.plain.prompt_cancelled";
 pub(crate) const PLAIN_PROMPT_FAILED: &str = "cli.plain.prompt_failed";
+pub(crate) const PLAIN_MESSAGE_FAILED: &str = "cli.plain.message_failed";
 pub(crate) const PLAIN_TURN_CANCELLATION_REQUESTED: &str = "cli.plain.turn_cancellation_requested";
 pub(crate) const PLAIN_ANSWER_JSON_HINT: &str = "cli.plain.answer_json_hint";
 pub(crate) const PLAIN_DECISION_UNAVAILABLE: &str = "cli.plain.decision_unavailable";

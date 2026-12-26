@@ -107,7 +107,11 @@ pub(crate) async fn queued_prompt(
             Ok(())
         }
         Err(error) => {
-            let _ = input.queue.finish(turn.id, TurnOutcome::Failed).await;
+            let reason = Some(format!("{error:#}"));
+            let _ = input
+                .queue
+                .finish_with_reason(turn.id, TurnOutcome::Failed, reason)
+                .await;
             Err(error)
         }
     }

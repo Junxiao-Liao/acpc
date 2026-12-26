@@ -101,6 +101,17 @@ pub fn login_required(error: &anyhow::Error) -> bool {
     )
 }
 
+pub fn history_write_failed(error: &anyhow::Error) -> bool {
+    matches!(
+        classify_driver_error(error),
+        Some(DriverError::HistoryWriteFailed(_))
+    )
+}
+
+pub fn harness_must_start_again(error: &anyhow::Error) -> bool {
+    is_fatal_driver_error(error) && !history_write_failed(error)
+}
+
 pub(crate) fn is_fatal_driver_error(error: &anyhow::Error) -> bool {
     classify_driver_error(error).is_some_and(DriverError::fatal)
 }
