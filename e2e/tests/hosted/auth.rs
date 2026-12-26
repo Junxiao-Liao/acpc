@@ -14,6 +14,7 @@ use tokio::sync::Barrier;
 const BROWSER: &[(&str, &str)] = &[("Origin", ORIGIN)];
 const BROWSER_NATIVE: &[(&str, &str)] = &[("Origin", ORIGIN), ("X-ACPC-Client", "native")];
 const NATIVE: &[(&str, &str)] = &[("X-ACPC-Client", "native")];
+const THIRTY_DAYS_IN_SECONDS: u64 = 2_592_000;
 
 async fn boot(root: &TempDir) -> anyhow::Result<(HostedFixture, HostedHost)> {
     let fixture = HostedFixture::auth(root.path()).await?;
@@ -106,7 +107,7 @@ async fn wrong_code_rejected_then_correct_code_accepted_with_cookie() -> anyhow:
     assert_eq!(verified.status, StatusCode::OK);
     assert_eq!(verified.body, Some(json!({"email":EMAIL})));
     let cookie = verified.header("set-cookie").unwrap_or("");
-    assert_cookie_flags(cookie, 900);
+    assert_cookie_flags(cookie, THIRTY_DAYS_IN_SECONDS);
     Ok(())
 }
 
@@ -130,7 +131,7 @@ async fn cookie_session_conflict_and_logout_flow() -> anyhow::Result<()> {
     let verified = otp_verify(&host, EMAIL, &code, BROWSER_NATIVE).await?;
     assert_eq!(verified.status, StatusCode::OK);
     let cookie = verified.header("set-cookie").unwrap_or("").to_owned();
-    assert_cookie_flags(&cookie, 900);
+    assert_cookie_flags(&cookie, THIRTY_DAYS_IN_SECONDS);
     let value = cookie_value(&cookie).to_owned();
     let cookie_header = format!("__Host-acpc={value}");
     let session_headers: Vec<(&str, &str)> =
@@ -175,7 +176,10 @@ async fn native_verify_issues_bearer_token() -> anyhow::Result<()> {
         .filter(|token| !token.is_empty())
         .context("missing native session token")?
         .to_owned();
-    assert_cookie_flags(verified.header("set-cookie").unwrap_or(""), 900);
+    assert_cookie_flags(
+        verified.header("set-cookie").unwrap_or(""),
+        THIRTY_DAYS_IN_SECONDS,
+    );
     let bearer = format!("Bearer {token}");
     let session = host
         .raw_request(

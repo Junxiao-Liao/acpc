@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::strings::INVALID_SIGNING_KEY;
 use crate::hosted_auth::state::SessionRecord;
 
-pub(crate) const SESSION_LIFETIME_SECONDS: u64 = 900;
+pub(crate) const SESSION_LIFETIME_SECONDS: u64 = 30 * 24 * 60 * 60;
 
 type HmacSha256 = Hmac<Sha256>;
 
