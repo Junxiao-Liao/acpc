@@ -15,6 +15,17 @@ export function debugBinary(name: 'acpc' | 'fake_acp'): string {
   return path.resolve(__dirname, '..', '..', 'target', 'debug', `${name}${suffix}`)
 }
 
+export async function quit(electronApp: ElectronApp | undefined): Promise<void> {
+  if (electronApp === undefined) return
+  const quitOutsideTheDebugger = () =>
+    electronApp.evaluate(({ app }) => {
+      setImmediate(() => app.quit())
+    })
+  await Promise.all([electronApp.waitForEvent('close'), quitOutsideTheDebugger()]).catch(() =>
+    electronApp.close(),
+  )
+}
+
 type DialogOwner = {
   dialog: {
     showOpenDialog: unknown

@@ -9,6 +9,7 @@ import {
   type ElectronApp,
   mockDirectoryChooser,
   packagedExecutable,
+  quit,
 } from './desktop_helpers'
 
 export type LocalApp = {
@@ -76,7 +77,7 @@ export async function withLocalApp(
     await expect(local.getByRole('button', { name: /^Model: Fixture/ })).toBeVisible()
     await use({ app, launcher, local, root })
   } finally {
-    await app?.close().catch(() => {})
+    await quit(app)
     fs.rmSync(root, { recursive: true, force: true })
   }
 }

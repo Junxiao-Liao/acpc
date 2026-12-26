@@ -4,7 +4,7 @@ import path from 'node:path'
 
 import { _electron, expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
-import { packagedExecutable } from './desktop_helpers'
+import { packagedExecutable, quit } from './desktop_helpers'
 import { ALT_EMAIL, CODE, EMAIL, openFixture } from './https_fixture'
 import { trustFixture } from './remote_app'
 
@@ -167,7 +167,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
       (await reopened).getByRole('link', { name: 'Projects', exact: true }),
     ).toBeVisible()
   } finally {
-    if (electronApp !== undefined) await electronApp.close().catch(() => {})
+    await quit(electronApp)
     await fixture.close()
     fs.rmSync(userData, { recursive: true, force: true })
   }

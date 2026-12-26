@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { _electron, type Page } from '@playwright/test'
-import { type ElectronApp, packagedExecutable } from './desktop_helpers'
+import { type ElectronApp, packagedExecutable, quit } from './desktop_helpers'
 import { openFixture } from './https_fixture'
 
 export type Fixture = Awaited<ReturnType<typeof openFixture>>
@@ -57,12 +57,7 @@ export async function withRemoteApp(use: (opened: RemoteApp) => Promise<void>): 
     running.push(app)
     return { app, launcher: await app.firstWindow() }
   }
-  const stop = async () => {
-    await running
-      .pop()
-      ?.close()
-      .catch(() => {})
-  }
+  const stop = () => quit(running.pop())
   try {
     await use({
       ...(await start()),
