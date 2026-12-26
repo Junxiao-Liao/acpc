@@ -7,6 +7,7 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process::{CliSession, wait_for_pid_exit};
 use acpc_protocol::orchestration::Tier;
+use serde_json::json;
 
 fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
@@ -271,6 +272,38 @@ async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Resul
         "a lost answer was reported as success: {}",
         outcome.stderr
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_turn_is_printed_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let message = |kind: &str, id: &str, text: &str| Step::Update {
+        update: json!({
+            "sessionUpdate": kind,
+            "messageId": id,
+            "content": [{"type": "text", "text": text}],
+        }),
+    };
+    let long = "every word counts ".repeat(6_000);
+    let long_id = "long".repeat(100);
+    let mut steps = Vec::new();
+    for index in 0..100 {
+        let (id, text) = (format!("message-{index}"), format!("answer {index}"));
+        steps.push(message("agent_message_chunk", &id, &text));
+        steps.push(message("agent_message", &id, &text));
+    }
+    let (start, _) = long.split_at(70_000);
+    steps.push(message("agent_message_chunk", &long_id, start));
+    steps.push(message("agent_message", &long_id, &long));
+    steps.push(finish());
+    let mut scenario = recorded_scenario(&world, "main");
+    scenario.prompts = vec![answer_script(steps)];
+    world.seed_fake_harness("main", &scenario);
+    let completed = world.prompt("main", "hello").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let answers: String = (0..100).map(|index| format!("answer {index}\n")).collect();
+    assert_eq!(completed.stdout, format!("{answers}{long}"));
     Ok(())
 }
 
