@@ -1,7 +1,5 @@
 use crate::tui_app::input::UiAction;
-use crate::tui_app::model_picker_input::{
-    apply_model_picker_choice, resolve_picker_selection, sync_model_picker_row_change,
-};
+use crate::tui_app::model_picker_input::{apply_model_picker_choice, sync_model_picker_row_change};
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, matching_sessions, session_at_row};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tree_overlay::choose_turn;
@@ -34,14 +32,12 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             scroll,
             query,
         }) => {
-            if selected == idx || is_double {
-                if idx == 0 {
-                    return UiAction::NewSession;
-                }
-                if let Some(id) = session_at_row(&sessions, query.value(), idx) {
-                    return UiAction::ResumeSession(id);
-                }
-            }
+            let action = match session_at_row(&sessions, query.value(), idx) {
+                _ if selected != idx && !is_double => UiAction::None,
+                _ if idx == 0 => UiAction::NewSession,
+                Some(id) => UiAction::ResumeSession(id),
+                None => UiAction::None,
+            };
             let selected = idx.min(matching_sessions(&sessions, query.value()).count());
             state.overlay.overlay = Some(Overlay::Sessions {
                 sessions,
@@ -49,12 +45,11 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
                 scroll,
                 query,
             });
-            UiAction::None
+            action
         }
         Some(Overlay::Tree(mut tree)) => {
-            let mut keep_overlay = true;
             let action = if (tree.selected == idx || is_double) && !tree.confirming {
-                choose_turn(&mut tree, &mut keep_overlay)
+                choose_turn(&mut tree)
             } else {
                 UiAction::None
             };
@@ -78,7 +73,7 @@ fn click_model_row(
     let was_selected = picker.selected == idx;
     picker.selected = idx;
     if (was_selected || is_double)
-        && let Some(chosen) = resolve_picker_selection(&picker)
+        && let Some(chosen) = picker.highlighted_model_id()
     {
         let mut keep = true;
         let action = apply_model_picker_choice(&mut picker, chosen, &mut keep);

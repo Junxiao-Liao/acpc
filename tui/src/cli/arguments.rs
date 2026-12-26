@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use acpc_core::TierCandidate;
 use clap::{Args, Parser, Subcommand};
 use rust_i18n::t;
-use uuid::Uuid;
 
 use super::tier_arguments::{LimitChange, parse_candidate, parse_limit};
 use crate::strings::cli;
@@ -52,7 +51,7 @@ pub(crate) struct SessionArguments {
     #[arg(
         long,
         value_name = "HARNESS",
-        conflicts_with_all = ["replay", "resume", "continue_latest", "remote_host"],
+        conflicts_with_all = ["replay", "remote_host"],
         help = t!(cli::HELP_HARNESS).into_owned()
     )]
     pub harness: Option<String>,
@@ -97,12 +96,17 @@ pub(crate) struct PermissionArguments {
     #[arg(long, value_name = "PROGRAM", help = t!(cli::HELP_ALLOW_EXEC).into_owned())]
     pub allow_exec: Vec<String>,
 
-    #[arg(
-        long,
-        conflicts_with_all = ["allow_write", "allow_web", "allow_exec"],
-        help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned()
-    )]
+    #[arg(long, help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned())]
     pub dangerously_allow_all: bool,
+}
+
+impl PermissionArguments {
+    pub(crate) fn allow_something(&self) -> bool {
+        self.allow_write
+            || self.allow_web
+            || self.dangerously_allow_all
+            || !self.allow_exec.is_empty()
+    }
 }
 
 #[derive(Args)]
@@ -122,21 +126,15 @@ pub(crate) struct HostedArguments {
     pub bridge_token: Option<String>,
 }
 
-pub(crate) fn parse_session_id(text: &str) -> anyhow::Result<Uuid> {
-    Uuid::parse_str(text)
-        .map_err(|_| anyhow::anyhow!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = text).to_string()))
-}
-
 #[derive(Args)]
 pub(crate) struct DataArguments {
     #[arg(
         long,
         value_name = "SESSION",
-        value_parser = parse_session_id,
         conflicts_with = "remote_host",
         help = t!(cli::HELP_REPLAY).into_owned()
     )]
-    pub replay: Option<Uuid>,
+    pub replay: Option<String>,
 
     #[arg(
         long,

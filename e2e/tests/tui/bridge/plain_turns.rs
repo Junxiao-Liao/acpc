@@ -51,6 +51,8 @@ fn scenario(world: &AcpcWorld, prompts: Vec<PromptScript>) -> Scenario {
         })
         .into();
     scenario.controls.current_model = "alpha".into();
+    scenario.controls.effort_options = vec![mode("low"), mode("high")];
+    scenario.controls.current_effort = "low".into();
     scenario.controls.modes = vec![mode("ask"), mode("bypassPermissions")];
     scenario.controls.current_mode = "ask".into();
     scenario.prompts = prompts;
@@ -112,17 +114,12 @@ async fn the_web_can_answer_and_steer_a_running_plain_turn() -> anyhow::Result<(
         .request(json!({"type":"search_files","q":"notes","limit":5}))
         .await?;
     assert_eq!(files["ok"], true, "{files}");
-    for refused in [
+    for change in [
         json!({"type":"set_model","model_id":"beta"}),
         json!({"type":"set_thought_level","thought_level":"high"}),
-        json!({"type":"switch_harness","harness":"other"}),
     ] {
-        let reply = work.request(refused.clone()).await?;
-        assert_eq!(reply["ok"], false, "{refused}: {reply}");
-        assert_eq!(
-            reply["payload"]["error"], "wait until the current turn ends",
-            "{refused}"
-        );
+        let reply = work.request(change.clone()).await?;
+        assert_eq!(reply["ok"], true, "{change}: {reply}");
     }
     let queued = work
         .request(json!({"type":"submit_prompt","text":"and then"}))
@@ -161,12 +158,15 @@ async fn the_web_can_answer_and_steer_a_running_plain_turn() -> anyhow::Result<(
         "the mode chosen on the web did not reach the next turn: {}",
         run.stderr_text()
     );
-    let modes: Vec<_> = read_jsonl(&world.path("records.jsonl"))
+    let changes: Vec<_> = read_jsonl(&world.path("records.jsonl"))
         .into_iter()
-        .filter(|row| row["config"] == "mode")
+        .filter(|row| row["kind"] == "set_config")
         .map(|row| row["value"].clone())
         .collect();
-    assert_eq!(modes, [json!("bypassPermissions")]);
+    assert_eq!(
+        changes,
+        [json!("bypassPermissions"), json!("beta"), json!("high")]
+    );
     world.assert_clean_fixture();
     Ok(())
 }

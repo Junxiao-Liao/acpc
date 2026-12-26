@@ -1,5 +1,6 @@
 pub(crate) use super::tool_detail_extract::{
-    append_bounded, replace_bounded, tool_status_is_active, tool_status_is_failure,
+    append_shortened, append_shortened_bytes, shortened, tool_status_is_active,
+    tool_status_is_failure,
 };
 use super::tool_detail_extract::{
     dedupe_diffs, dedupe_strings, format_input, primary_input_fields, tool_diffs, tool_locations,
@@ -8,8 +9,6 @@ use base64::Engine;
 use serde_json::Value;
 
 use crate::tui_app::state::{ToolDiff, TranscriptItem};
-
-pub(crate) const TOOL_OUTPUT_CAP: usize = 64 * 1024;
 
 #[derive(Default)]
 pub(crate) struct ToolDetailPatch {
@@ -231,10 +230,10 @@ pub(crate) fn apply_patch(
         }
     }
     if let Some(text) = patch.output_replace {
-        replace_bounded(existing_output, &text);
+        *existing_output = shortened(text);
     }
     if let Some(text) = patch.output_append {
-        append_bounded(existing_output, &text);
+        append_shortened(existing_output, &text);
     }
     if patch.exit_code.is_some() {
         *existing_exit = patch.exit_code;

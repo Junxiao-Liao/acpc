@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use acpc_protocol::capabilities::{HarnessLoginConfig, HarnessLoginStatus};
 use anyhow::{anyhow, ensure};
@@ -8,20 +9,40 @@ use rust_i18n::t;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::RwLock;
+use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::diagnostics::mask_secret_values;
 use crate::strings::harness_login::{
     LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
-    LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_WAITING,
+    LOGIN_EXITED_WITH_LINE, LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED,
 };
 
+const OUTPUT_AFTER_EXIT: Duration = Duration::from_millis(200);
 const MAX_LINE_BYTES: usize = 8 * 1024;
 
 #[derive(Clone)]
 pub struct HarnessLoginAttempt {
     status: Arc<RwLock<HarnessLoginStatus>>,
     cancel: CancellationToken,
+}
+
+#[derive(Default)]
+struct SeenOutput {
+    url: Option<String>,
+    code: Option<String>,
+    last_line: Option<String>,
+}
+
+impl SeenOutput {
+    fn failure(self) -> HarnessLoginStatus {
+        HarnessLoginStatus::Failed {
+            message: match self.last_line {
+                Some(line) => t!(LOGIN_EXITED_WITH_LINE, line = line).into_owned(),
+                None => t!(LOGIN_EXITED_WITH_ERROR).into_owned(),
+            },
+        }
+    }
 }
 
 impl HarnessLoginAttempt {
@@ -55,9 +76,7 @@ impl HarnessLoginAttempt {
         tokio::spawn(async move {
             let mut stdout_reader = stdout.map(|pipe| BufReader::new(pipe).lines());
             let mut stderr_reader = stderr.map(|pipe| BufReader::new(pipe).lines());
-            let mut seen_url = None::<String>;
-            let mut seen_code = None::<String>;
-            let mut last_message = t!(LOGIN_WAITING).to_string();
+            let mut seen = SeenOutput::default();
             let final_status = loop {
                 tokio::select! {
                     _ = task_cancel.cancelled() => {
@@ -69,13 +88,7 @@ impl HarnessLoginAttempt {
                     line = next_line(&mut stdout_reader), if stdout_reader.is_some() => {
                         match line {
                             Some(text) => {
-                                observe_login_line(
-                                    &text,
-                                    &mut seen_url,
-                                    &mut seen_code,
-                                    &mut last_message,
-                                    &task_status,
-                                ).await;
+                                observe_login_line(&text, &mut seen, &task_status).await;
                             }
                             None => stdout_reader = None,
                         }
@@ -83,13 +96,7 @@ impl HarnessLoginAttempt {
                     line = next_line(&mut stderr_reader), if stderr_reader.is_some() => {
                         match line {
                             Some(text) => {
-                                observe_login_line(
-                                    &text,
-                                    &mut seen_url,
-                                    &mut seen_code,
-                                    &mut last_message,
-                                    &task_status,
-                                ).await;
+                                observe_login_line(&text, &mut seen, &task_status).await;
                             }
                             None => stderr_reader = None,
                         }
@@ -99,9 +106,15 @@ impl HarnessLoginAttempt {
                             Ok(code) if code.success() => HarnessLoginStatus::Succeeded {
                                 message: t!(LOGIN_COMPLETED).to_string(),
                             },
-                            Ok(_) => HarnessLoginStatus::Failed {
-                                message: t!(LOGIN_EXITED_WITH_ERROR).to_string(),
-                            },
+                            Ok(_) => {
+                                while let Some(text) = line_after_exit(&mut stdout_reader).await {
+                                    observe_login_line(&text, &mut seen, &task_status).await;
+                                }
+                                while let Some(text) = line_after_exit(&mut stderr_reader).await {
+                                    observe_login_line(&text, &mut seen, &task_status).await;
+                                }
+                                seen.failure()
+                            }
                             Err(_) => HarnessLoginStatus::Failed {
                                 message: t!(LOGIN_PROCESS_FAILED).to_string(),
                             },
@@ -133,11 +146,15 @@ async fn next_line<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
+async fn line_after_exit<R: tokio::io::AsyncRead + Unpin>(
+    reader: &mut Option<tokio::io::Lines<BufReader<R>>>,
+) -> Option<String> {
+    timeout(OUTPUT_AFTER_EXIT, next_line(reader)).await.ok()?
+}
+
 async fn observe_login_line(
     raw: &str,
-    seen_url: &mut Option<String>,
-    seen_code: &mut Option<String>,
-    last_message: &mut String,
+    seen: &mut SeenOutput,
     status: &Arc<RwLock<HarnessLoginStatus>>,
 ) {
     let clean = mask_secret_values(&sanitize_line(raw));
@@ -145,17 +162,17 @@ async fn observe_login_line(
         return;
     }
     if let Some(url) = extract_https_url(&clean) {
-        *seen_url = Some(url);
+        seen.url = Some(url);
     }
     if let Some(code) = extract_device_code(&clean) {
-        *seen_code = Some(code);
+        seen.code = Some(code);
     }
-    *last_message = clean;
-    if seen_url.is_some() || seen_code.is_some() {
+    seen.last_line = Some(clean.clone());
+    if seen.url.is_some() || seen.code.is_some() {
         *status.write().await = HarnessLoginStatus::AwaitingUser {
-            url: seen_url.clone(),
-            code: seen_code.clone(),
-            message: last_message.clone(),
+            url: seen.url.clone(),
+            code: seen.code.clone(),
+            message: clean,
         };
     }
 }

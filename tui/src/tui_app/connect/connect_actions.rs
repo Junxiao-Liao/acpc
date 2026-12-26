@@ -26,7 +26,7 @@ pub(crate) fn spawn_connect_current(
             sess_tx,
         );
         let folder = ResumeFolder::SavedOr(local_cwd.to_path_buf());
-        spawn_resume_session(op, id, None, folder);
+        spawn_resume_session(op, id, None, None, folder);
         return true;
     }
     if state.session.harness.is_empty() {

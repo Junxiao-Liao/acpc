@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -12,7 +14,10 @@ use super::completion_popup::{
     render_popup_lines, rule_line,
 };
 use crate::strings::commands;
-use crate::tui_app::file_completion::{at_token_at_cursor, match_files};
+use crate::tui_app::file_completion::{
+    MOST_FILE_MATCHES, at_token_at_cursor, matching_files, reading_file_names,
+    searches_only_some_files,
+};
 use crate::tui_app::render::pad_width;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_color, text_faint_color, text_strong_color};
@@ -20,12 +25,12 @@ use crate::tui_app::ui_chrome::{HitMap, HitTarget};
 
 const MAX_VISIBLE_FILES: usize = 8;
 
-struct FileCandidates {
-    loading: bool,
-    matches: Vec<WorkspaceFileMatch>,
+struct FileCandidates<'a> {
+    note: Option<Cow<'static, str>>,
+    matches: &'a [WorkspaceFileMatch],
 }
 
-fn file_candidates(state: &TuiState) -> Option<FileCandidates> {
+fn file_candidates(state: &TuiState) -> Option<FileCandidates<'_>> {
     let composer = &state.composer;
     let token = at_token_at_cursor(composer.editor.text(), composer.editor.cursor())?;
     if composer
@@ -35,12 +40,15 @@ fn file_candidates(state: &TuiState) -> Option<FileCandidates> {
     {
         return None;
     }
-    let loading = composer.file_index_loading && composer.file_index.is_none();
-    let matches = composer
-        .file_index
-        .as_ref()
-        .map_or_default(|index| match_files(&token.query, index, 8));
-    (loading || !matches.is_empty()).then_some(FileCandidates { loading, matches })
+    let note = if reading_file_names(composer) {
+        Some(t!(commands::FILES_SCANNING))
+    } else if searches_only_some_files(composer) {
+        Some(t!(commands::FILES_NOT_ALL_SEARCHED))
+    } else {
+        None
+    };
+    let matches = matching_files(composer, &token.query);
+    (note.is_some() || !matches.is_empty()).then_some(FileCandidates { note, matches })
 }
 
 pub(crate) fn render_file_popup(
@@ -49,7 +57,7 @@ pub(crate) fn render_file_popup(
     state: &TuiState,
     hit_map: &mut HitMap,
 ) {
-    let Some(FileCandidates { loading, matches }) = file_candidates(state) else {
+    let Some(FileCandidates { note, matches }) = file_candidates(state) else {
         return;
     };
     let natural = matches
@@ -57,7 +65,8 @@ pub(crate) fn render_file_popup(
         .map(|candidate| candidate.path.width() + 6)
         .max()
         .unwrap_or_default()
-        .max(t!(commands::FILES_POPUP_HINTS).width() + 2);
+        .max(t!(commands::FILES_POPUP_HINTS).width() + 2)
+        .max(note.as_ref().map_or(0, |note| note.width() + 2));
     let (x, width) = popup_width(frame, anchor, natural);
     let row_width = width.saturating_sub(2) as usize;
     let focused = state
@@ -72,14 +81,14 @@ pub(crate) fn render_file_popup(
             detail_capacity,
         )
     });
-    let loading_rows = usize::from(loading && !matches.is_empty());
+    let note_rows = usize::from(note.is_some() && !matches.is_empty());
     let window = popup_window(
         anchor.y,
         matches.len(),
         focused,
         detail_rows.len(),
         MAX_VISIBLE_FILES,
-        |_, _| loading_rows,
+        |_, _| note_rows,
     );
     if anchor.y < window.height {
         return;
@@ -105,14 +114,12 @@ pub(crate) fn render_file_popup(
         );
         lines.push(file_row(candidate, index == focused, row_width));
     }
-    if loading {
-        lines.push(muted_line(pad_width(
-            t!(commands::FILES_SCANNING).as_ref(),
-            row_width,
-        )));
+    let drawn = lines.len();
+    if let Some(note) = note {
+        lines.push(muted_line(pad_width(&note, row_width)));
     }
     let shown = PopupRows {
-        drawn: lines.len(),
+        drawn,
         start: window.start,
         visible: window.visible,
         total: matches.len(),
@@ -120,7 +127,12 @@ pub(crate) fn render_file_popup(
     lines.push(rule_line(row_width));
     lines.extend(detail_rows);
     lines.push(muted_line(t!(commands::FILES_POPUP_HINTS).into_owned()));
-    render_popup_lines(frame, popup, t!(commands::FILES_POPUP_TITLE), lines, &shown);
+    let title = if matches.len() < MOST_FILE_MATCHES {
+        t!(commands::FILES_POPUP_TITLE)
+    } else {
+        t!(commands::BEST_FILES_POPUP_TITLE, count = MOST_FILE_MATCHES)
+    };
+    render_popup_lines(frame, popup, title, lines, &shown);
 }
 
 fn file_row(candidate: &WorkspaceFileMatch, selected: bool, row_width: usize) -> Line<'static> {

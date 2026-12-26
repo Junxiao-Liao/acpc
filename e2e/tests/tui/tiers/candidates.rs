@@ -100,6 +100,8 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
     focus_row_down(&pty, "Limit", 4).await?;
     press(&pty, RIGHT, 2).await?;
     wait_screen(&pty, "2 at once", 3).await?;
+    press(&pty, RIGHT, 13).await?;
+    wait_screen(&pty, "64 at once", 3).await?;
     press(&pty, ESC, 1).await?;
     wait_screen(&pty, "Tiers updated", 5).await?;
 
@@ -118,7 +120,7 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
             harness_limit.model_id.as_deref(),
             harness_limit.max_concurrent
         ),
-        (None, 2)
+        (None, 64)
     );
     wait_screen(&pty, "worker +1", 5).await?;
 

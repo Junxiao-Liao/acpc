@@ -4,7 +4,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::tui_app::background::{BgResult, spawn_file_index_scan};
-use crate::tui_app::file_completion::at_token_at_cursor;
+use crate::tui_app::file_completion::{at_token_at_cursor, refresh_file_matches};
 use crate::tui_app::state::TuiState;
 
 fn cancel_file_index_scan(state: &mut TuiState) {
@@ -24,6 +24,7 @@ pub(super) fn maybe_scan_file_index(
     local_cwd: &Path,
     bg_tx: &mpsc::UnboundedSender<BgResult>,
 ) {
+    refresh_file_matches(&mut state.composer);
     let token = at_token_at_cursor(state.composer.editor.text(), state.composer.editor.cursor());
     if state.overlay.overlay.is_some() || token.is_none() {
         cancel_file_index_scan(state);

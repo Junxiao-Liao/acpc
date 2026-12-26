@@ -16,7 +16,7 @@ use crate::tui_app::render::{pad_width, truncate_width};
 use crate::tui_app::theme::{
     accent_color, surface_bg, text_faint_color, text_muted_style, text_strong_color,
 };
-use crate::tui_app::ui_chrome::{HitMap, HitTarget};
+use crate::tui_app::ui_chrome::{HitMap, HitTarget, current_choice_mark};
 
 const MAX_VISIBLE_COMMANDS: usize = 18;
 
@@ -143,11 +143,19 @@ pub(crate) fn render_slash_popup(
     selected: usize,
     hit_map: &mut HitMap,
 ) {
+    let marks_current = matches.iter().any(|item| item.is_current);
+    let mark = |item: &SlashMatch| {
+        if marks_current {
+            current_choice_mark(item.is_current)
+        } else {
+            ""
+        }
+    };
     let rows = matches
         .iter()
         .map(|item| SlashRow {
             item,
-            label: row_label(item),
+            label: format!("{}{}", mark(item), row_label(item)),
             source: slash_source(item),
         })
         .collect::<Vec<_>>();

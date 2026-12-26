@@ -6,6 +6,7 @@ use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
 
 use crate::strings::commands;
+use crate::tui_app::theme::active_theme;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SlashCommand {
@@ -22,6 +23,7 @@ pub(crate) struct SlashCommand {
 pub(crate) struct SlashMatch {
     pub unified: UnifiedSlashMatch,
     pub command: Option<&'static SlashCommand>,
+    pub is_current: bool,
 }
 
 impl SlashMatch {
@@ -212,7 +214,11 @@ pub(crate) fn match_slash_commands(
                 SlashCommandSource::BuiltIn { index } => SLASH_COMMANDS.get(*index),
                 SlashCommandSource::Harness { .. } => None,
             };
-            SlashMatch { unified, command }
+            SlashMatch {
+                unified,
+                command,
+                is_current: false,
+            }
         })
         .collect()
 }
@@ -264,12 +270,18 @@ fn command_choices(input: &str) -> Vec<SlashMatch> {
                     input_hint: None,
                 },
                 command: None,
+                is_current: name == "/theme" && *choice == active_theme().as_str(),
             }
         })
         .collect()
 }
 
 pub(crate) fn is_unknown_command(line: &str, controls: &SessionControls) -> bool {
+    let token = line.split_whitespace().next().unwrap_or_default();
+    harness_lacks_command(line, controls) && resolve_slash_command(token).is_none()
+}
+
+pub(crate) fn harness_lacks_command(line: &str, controls: &SessionControls) -> bool {
     let token = line.split_whitespace().next().unwrap_or_default();
     let Some(name) = token.strip_prefix('/') else {
         return false;
@@ -285,7 +297,7 @@ pub(crate) fn is_unknown_command(line: &str, controls: &SessionControls) -> bool
             .trim_start_matches('/')
             .eq_ignore_ascii_case(name)
     });
-    looks_like_a_command && !offered && resolve_slash_command(token).is_none()
+    looks_like_a_command && !offered
 }
 
 pub(crate) fn harness_qualified_submission(input: &str, harness: &str) -> Option<String> {

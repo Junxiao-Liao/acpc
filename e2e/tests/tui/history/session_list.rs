@@ -112,6 +112,24 @@ async fn sessions_stand_in_the_order_of_their_last_activity() -> anyhow::Result<
 }
 
 #[tokio::test]
+async fn a_pasted_title_finds_its_session() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &resume_scenario(&world));
+    seed_all(&world).await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("/resume\r")?;
+    wait_screen(&pty, "begun yesterday", 10).await?;
+    pty.write_str("\u{1b}[200~begun yesterday\n\u{1b}[201~")?;
+    wait_screen_clear(&pty, &["begun long ago", "other folder"], 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "answer to begun yesterday", 10).await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
 async fn continue_opens_the_session_that_was_used_last() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("main", &resume_scenario(&world));

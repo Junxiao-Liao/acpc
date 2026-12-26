@@ -232,6 +232,7 @@ async fn save_applied_mode(store: &LocalEventStore, state: &mut TuiState, applie
 }
 
 pub(crate) async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, theme: ThemeId) {
+    set_active_theme(theme);
     let saved = store
         .update_settings(move |settings| {
             theme.as_str().clone_into(&mut settings.theme);
@@ -240,7 +241,6 @@ pub(crate) async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiStat
         .await;
     match saved {
         Ok(settings) => {
-            set_active_theme(theme);
             if let Some(snapshot) = state.session.cached_setup.as_mut() {
                 snapshot.settings.theme = settings.theme;
             }

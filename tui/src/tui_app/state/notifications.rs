@@ -18,7 +18,7 @@ pub(crate) enum ToastKind {
 pub(crate) struct Toast {
     pub message: String,
     pub kind: ToastKind,
-    pub expires_at: Instant,
+    pub expires_at: Option<Instant>,
 }
 
 pub(crate) struct NotificationState {
@@ -49,6 +49,17 @@ impl Default for NotificationState {
 
 pub(crate) fn on_one_line(message: &str) -> String {
     message.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn shown_for(message: &str, kind: ToastKind) -> Option<Duration> {
+    let extra_characters = message.chars().count().saturating_sub(60) as u64;
+    match kind {
+        ToastKind::RefusedInput => None,
+        ToastKind::Error => Some(Duration::from_secs(4)),
+        ToastKind::Info | ToastKind::Success => {
+            Some(Duration::from_secs(4 + extra_characters.div_ceil(15)))
+        }
+    }
 }
 
 impl TuiState {
@@ -87,11 +98,18 @@ impl TuiState {
         if kind == ToastKind::Error {
             self.keep_error_in_transcript(&message);
         }
+        let message = on_one_line(&message);
         self.notifications.toast = Some(Toast {
-            message: on_one_line(&message),
+            expires_at: shown_for(&message, kind).map(|time| Instant::now() + time),
+            message,
             kind,
-            expires_at: Instant::now() + Duration::from_secs(4),
         });
+    }
+
+    pub(crate) fn close_refusal(&mut self) {
+        self.notifications
+            .toast
+            .take_if(|toast| toast.kind == ToastKind::RefusedInput);
     }
 
     pub(crate) fn toast_beside_transcript(&self) -> Option<&Toast> {
@@ -125,7 +143,8 @@ impl TuiState {
             .notifications
             .toast
             .as_ref()
-            .is_some_and(|toast| Instant::now() >= toast.expires_at)
+            .and_then(|toast| toast.expires_at)
+            .is_some_and(|expires_at| Instant::now() >= expires_at)
         {
             self.notifications.toast = None;
             return true;

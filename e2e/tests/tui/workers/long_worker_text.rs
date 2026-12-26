@@ -1,5 +1,6 @@
 use super::support::*;
 
+const HOME: &[u8] = b"\x1b[H";
 const END: &[u8] = b"\x1b[F";
 
 fn steps_of_a_talkative_worker() -> impl Iterator<Item = Step> {
@@ -7,7 +8,7 @@ fn steps_of_a_talkative_worker() -> impl Iterator<Item = Step> {
 }
 
 #[tokio::test]
-async fn the_newest_text_of_a_talkative_worker_is_shown_and_shown_once() -> anyhow::Result<()> {
+async fn the_whole_text_of_a_talkative_worker_is_shown_and_shown_once() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let release = world.path("release-worker");
     let lead = lead_scenario(&world, lead_scripts_single("read all files", "lead-final"));
@@ -47,7 +48,8 @@ async fn the_newest_text_of_a_talkative_worker_is_shown_and_shown_once() -> anyh
     settle(300).await;
     let screen = pty.screen_text();
     assert_eq!(screen.matches("THE-RESULT").count(), 1, "{screen}");
-    assert!(!screen.contains("[the rest is not shown]"), "{screen}");
+    pty.write(HOME)?;
+    wait_screen(&pty, "I read file 0.", 5).await?;
     exit_success(pty, "talkative worker").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

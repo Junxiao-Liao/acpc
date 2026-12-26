@@ -7,9 +7,9 @@ use crossterm::event::KeyCode;
 
 use super::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, insert_file_completion,
-    matching_files,
 };
 use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::file_completion::matching_files;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::input_overlays::handle_overlay_key;
@@ -146,8 +146,9 @@ fn click_file_completion(state: &mut TuiState, idx: usize) {
     let Some(token) = current_file_token(state) else {
         return;
     };
-    if let Some(candidate) = matching_files(state, &token.query).get(idx) {
-        insert_file_completion(state, &candidate.path);
+    let found = matching_files(&state.composer, &token.query).get(idx);
+    if let Some(path) = found.map(|candidate| candidate.path.clone()) {
+        insert_file_completion(state, &path);
     }
 }
 
@@ -180,9 +181,6 @@ fn click_status_item(state: &mut TuiState, target: &HitTarget) -> UiAction {
             UiAction::None
         }
         HitTarget::StatusScrollBottom => {
-            if state.session.session_history.truncated_newer {
-                return UiAction::JumpLatestHistory;
-            }
             state.scroll_transcript_bottom();
             UiAction::None
         }

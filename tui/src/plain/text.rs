@@ -3,20 +3,35 @@ use std::io;
 
 use rust_i18n::t;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::cli::terminal_output::{write_answer_text, write_stderr_line};
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 
-const MAX_MESSAGES: usize = 64;
-const MAX_MESSAGE_ID_BYTES: usize = 256;
-const MAX_MESSAGE_BYTES: usize = 64 * 1024;
-
 #[derive(Default)]
 pub(crate) struct TerminalText {
-    messages: BTreeMap<String, String>,
+    messages: BTreeMap<String, PrintedText>,
     last_message: Option<String>,
     line_is_open: bool,
+}
+
+#[derive(Default)]
+struct PrintedText {
+    length: usize,
+    digest: Sha256,
+}
+
+impl PrintedText {
+    fn add(&mut self, text: &str) {
+        self.length += text.len();
+        self.digest.update(text);
+    }
+
+    fn rest_of<'a>(&self, whole: &'a str) -> Option<&'a str> {
+        let (printed, rest) = whole.split_at_checked(self.length)?;
+        (Sha256::digest(printed) == self.digest.clone().finalize()).then_some(rest)
+    }
 }
 
 impl TerminalText {
@@ -67,10 +82,7 @@ impl TerminalText {
                 if text.is_empty() {
                     return String::new();
                 }
-                if self.messages.len() < MAX_MESSAGES || self.messages.contains_key(id) {
-                    let message = self.messages.entry(id.to_owned()).or_default();
-                    append_bounded(message, &text);
-                }
+                self.messages.entry(id.to_owned()).or_default().add(&text);
                 text
             }
             "agent_message" => {
@@ -82,20 +94,15 @@ impl TerminalText {
                         String::new()
                     };
                 }
-                let replacement = content_text(content);
-                let prior = self.messages.get(id).cloned().unwrap_or_default();
-                if self.messages.len() < MAX_MESSAGES || self.messages.contains_key(id) {
-                    self.messages.insert(id.to_owned(), replacement.clone());
+                let whole = content_text(content);
+                let printed = self.messages.entry(id.to_owned()).or_default();
+                if let Some(rest) = printed.rest_of(&whole) {
+                    printed.add(rest);
+                    return rest.to_owned();
                 }
-                if replacement == prior {
-                    String::new()
-                } else if prior.is_empty() {
-                    replacement
-                } else if let Some(suffix) = replacement.strip_prefix(&prior) {
-                    suffix.to_owned()
-                } else {
-                    t!(cli::PLAIN_MESSAGE_REPLACED, text = replacement).into_owned()
-                }
+                *printed = PrintedText::default();
+                printed.add(&whole);
+                t!(cli::PLAIN_MESSAGE_REPLACED, text = whole).into_owned()
             }
             _ => String::new(),
         }
@@ -103,22 +110,7 @@ impl TerminalText {
 }
 
 fn message_id(update: &Value) -> Option<&str> {
-    update
-        .get("messageId")
-        .and_then(Value::as_str)
-        .filter(|id| id.len() <= MAX_MESSAGE_ID_BYTES)
-}
-
-fn append_bounded(message: &mut String, text: &str) {
-    let remaining = MAX_MESSAGE_BYTES.saturating_sub(message.len());
-    if remaining == 0 {
-        return;
-    }
-    let mut end = remaining.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    message.push_str(&text[..end]);
+    update.get("messageId").and_then(Value::as_str)
 }
 
 fn content_text(content: &Value) -> String {

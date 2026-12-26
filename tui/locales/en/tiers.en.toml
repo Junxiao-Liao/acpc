@@ -44,6 +44,6 @@ _version = 1
 "tiers.picker_effort_not_supported" = "not adjustable"
 "tiers.picker_effort_label" = " Effort  "
 "tiers.picker_no_models" = "No models known; type a model ID"
-"tiers.picker_no_match" = "No match; Enter uses '%{query}'"
+"tiers.picker_as_typed" = "as typed"
 "tiers.picker_hint" = "Enter select · Esc close"
 "tiers.picker_hint_with_effort" = "Enter select · ←→ effort · Esc close"

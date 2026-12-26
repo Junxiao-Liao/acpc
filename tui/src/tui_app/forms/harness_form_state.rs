@@ -239,14 +239,9 @@ impl HarnessFormFields {
 pub(crate) struct RunnerConsent {
     pub id: String,
     pub name: String,
-    pub package: Option<RunnerPackage>,
+    pub runner: String,
+    pub package: String,
+    pub runner_available: bool,
     pub command: String,
     pub args: Vec<String>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct RunnerPackage {
-    pub runner: String,
-    pub name: String,
-    pub runner_available: bool,
 }

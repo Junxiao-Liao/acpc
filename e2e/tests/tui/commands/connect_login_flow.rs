@@ -58,6 +58,27 @@ async fn leaving_a_running_login_ends_it() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_login_goes_on_when_connect_is_closed_and_tells_how_it_ended() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let login = world
+        .seed_waiting_login("main", &generic_echo_scenario(&world))
+        .await;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    type_line(&pty, "/connect").await?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "● main", 4).await?;
+    pty.write_str("l")?;
+    wait_screen(&pty, "ABCD-1234", 5).await?;
+    pty.write(acpc_e2e::tui_support::CTRL_C)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    login.refuse("error: the account is locked")?;
+    wait_screen(&pty, "Login failed: error: the account is locked", 5).await?;
+    exit_success(pty, "login behind a closed screen").await?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn connect_login_flow() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let scenario = generic_echo_scenario(&world);

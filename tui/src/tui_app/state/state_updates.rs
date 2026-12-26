@@ -85,11 +85,8 @@ fn apply_message(state: &mut TuiState, kind: &str, update: &Value) {
     let content = update.get("content");
     if kind != "agent_message_chunk" {
         apply_full_message(state, message_id, content);
-    } else if let Some(text) = content
-        .and_then(|content| content.get("text"))
-        .and_then(Value::as_str)
-    {
-        append_message_chunk(state, message_id, text);
+    } else if let Some(text) = content.and_then(message_text) {
+        append_message_chunk(state, message_id, &text);
     }
 }
 

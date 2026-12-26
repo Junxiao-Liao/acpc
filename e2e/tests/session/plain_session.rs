@@ -2,11 +2,12 @@ use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
     AttachScript, FakeModelSpec, FakeOptionSpec, FakeVersion, PermissionStep, PromptScript,
-    Scenario, Step, finish, text,
+    RpcErrorSpec, Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::read_jsonl;
 use acpc_e2e::process::{CliSession, wait_for_pid_exit};
 use acpc_protocol::orchestration::Tier;
+use serde_json::json;
 
 fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
@@ -37,6 +38,19 @@ fn recorded_scenario(world: &AcpcWorld, id: &str) -> Scenario {
     scenario.repeat_last_prompt = true;
     scenario.prompts = vec![answer_script(vec![text("fixture answer"), finish()])];
     scenario
+}
+
+fn quiet_attach() -> AttachScript {
+    AttachScript {
+        steps: vec![
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            finish(),
+        ],
+        ..AttachScript::default()
+    }
 }
 
 fn selected_values(world: &AcpcWorld, id: &str, option: &str) -> Vec<String> {
@@ -70,16 +84,7 @@ async fn saved_lead_model_applies_only_to_the_lead_harness() -> anyhow::Result<(
             })
             .collect();
         scenario.controls.current_model = "shared-model".into();
-        scenario.attach = Some(AttachScript {
-            steps: vec![
-                Step::State {
-                    state: "idle".into(),
-                    stop_reason: None,
-                },
-                finish(),
-            ],
-            ..AttachScript::default()
-        });
+        scenario.attach = Some(quiet_attach());
         world.seed_fake_harness_as(id, &scenario, id == "alpha");
     }
     let saved = world
@@ -271,6 +276,180 @@ async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Resul
         "a lost answer was reported as success: {}",
         outcome.stderr
     );
+    Ok(())
+}
+
+fn prompts_sent(world: &AcpcWorld, id: &str) -> Vec<String> {
+    read_jsonl(&world.path(&format!("{id}.jsonl")))
+        .iter()
+        .filter(|row| row["kind"] == "prompt")
+        .filter_map(|row| row["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_plain_session_goes_on_after_failed_turns() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut refusing = recorded_scenario(&world, "refusing");
+    refusing.prompt_error = Some(RpcErrorSpec {
+        code: -32000,
+        message: "rate limit reached".into(),
+        data: None,
+    });
+    world.seed_fake_harness_as("refusing", &refusing, false);
+    let mut crashing = recorded_scenario(&world, "crashing");
+    crashing.attach = Some(quiet_attach());
+    crashing.prompts_by_task = [(
+        "first".to_owned(),
+        vec![answer_script(vec![Step::Exit { code: 7 }])],
+    )]
+    .into();
+    world.seed_fake_harness_as("crashing", &crashing, false);
+
+    let mut session = plain_session(&world, &["--harness", "refusing"])?;
+    session.send_line("first\nsecond").await?;
+    session.wait_stderr("rate limit reached", 2, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(!outcome.success(), "{}", outcome.stderr);
+
+    let mut session = plain_session(&world, &["--harness", "crashing"])?;
+    session.send_line("first\nsecond").await?;
+    session.wait_stdout("fixture answer", 1, 10).await?;
+    assert_eq!(session.stderr_so_far().matches("Error: ").count(), 1);
+    let outcome = session.wait_exit(10).await?;
+    assert!(!outcome.success(), "{}", outcome.stderr);
+    Ok(())
+}
+
+#[tokio::test]
+async fn commands_typed_during_a_plain_turn_are_not_lost() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut source = recorded_scenario(&world, "source");
+    source.prompts = vec![answer_script(vec![
+        Step::Permission(PermissionStep {
+            id: "permission".into(),
+            title: "Update notes".into(),
+            command: Some("update-notes write".into()),
+            expect_outcome: Some("selected".into()),
+            expect_option_id: Some("once".into()),
+            ..PermissionStep::default()
+        }),
+        text("source finished"),
+        finish(),
+    ])];
+    world.seed_fake_harness_as("source", &source, true);
+    let mut target = recorded_scenario(&world, "target");
+    target.record_prompts = true;
+    target.controls.models = ["target-model", "other-model"]
+        .map(|id| FakeModelSpec {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+        })
+        .into();
+    target.controls.current_model = "target-model".into();
+    world.seed_fake_harness_as("target", &target, false);
+
+    let mut session = plain_session(&world, &["--harness", "source"])?;
+    session.send_line("first").await?;
+    session.wait_stderr("/approve", 1, 10).await?;
+    let typed = "/switch missing\n/switch target\n/model other-model\nsecond\n/export during.md";
+    session.send_line(typed).await?;
+    session.wait_stderr("during.md", 1, 10).await?;
+    session.send_line("/approve").await?;
+    session.wait_stdout("source finished", 1, 10).await?;
+    session.wait_stdout("fixture answer", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert!(
+        !outcome.stderr.contains("Unknown harness"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(selected_values(&world, "target", "model"), ["other-model"]);
+    let sent = prompts_sent(&world, "target");
+    assert!(
+        sent.last().is_some_and(|text| text.contains("second")),
+        "{sent:?}"
+    );
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_mode_sends_the_commands_of_the_harness_and_paths() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = recorded_scenario(&world, "main");
+    scenario.record_prompts = true;
+    scenario.controls.available_commands =
+        vec![json!({"name": "compact", "description": "Compact the context"})];
+    world.seed_fake_harness("main", &scenario);
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    for (count, line) in ["/compact now", "/etc/hosts has a wrong line"]
+        .into_iter()
+        .enumerate()
+    {
+        session.send_line(line).await?;
+        session.wait_stdout("fixture answer", count + 1, 10).await?;
+    }
+    session.send_line("/modle other").await?;
+    session.wait_stderr("Commands: ", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        prompts_sent(&world, "main"),
+        ["/compact now", "/etc/hosts has a wrong line"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn plain_model_takes_an_id_that_the_harness_does_not_list() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &recorded_scenario(&world, "main"));
+    let mut session = plain_session(&world, &[])?;
+    session.wait_stderr("Session: ", 1, 10).await?;
+    session.send_line("/model brand-new-model").await?;
+    session.wait_stderr("Model: brand-new-model", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert_eq!(
+        selected_values(&world, "main", "model"),
+        ["brand-new-model"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_turn_is_printed_once() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let message = |kind: &str, id: &str, text: &str| Step::Update {
+        update: json!({
+            "sessionUpdate": kind,
+            "messageId": id,
+            "content": [{"type": "text", "text": text}],
+        }),
+    };
+    let long = "every word counts ".repeat(6_000);
+    let long_id = "long".repeat(100);
+    let mut steps = Vec::new();
+    for index in 0..100 {
+        let (id, text) = (format!("message-{index}"), format!("answer {index}"));
+        steps.push(message("agent_message_chunk", &id, &text));
+        steps.push(message("agent_message", &id, &text));
+    }
+    let (start, _) = long.split_at(70_000);
+    steps.push(message("agent_message_chunk", &long_id, start));
+    steps.push(message("agent_message", &long_id, &long));
+    steps.push(finish());
+    let mut scenario = recorded_scenario(&world, "main");
+    scenario.prompts = vec![answer_script(steps)];
+    world.seed_fake_harness("main", &scenario);
+    let completed = world.prompt("main", "hello").await;
+    assert!(completed.success(), "{}", completed.stderr);
+    let answers: String = (0..100).map(|index| format!("answer {index}\n")).collect();
+    assert_eq!(completed.stdout, format!("{answers}{long}"));
     Ok(())
 }
 

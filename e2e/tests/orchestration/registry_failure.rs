@@ -38,7 +38,8 @@ async fn plain_turn_is_recorded_as_failed_when_the_registry_cannot_be_read() -> 
     let id = session.wait_session_id(10).await?;
     rename_table(&world, "harness_args", "harness_args_unavailable").await?;
     session.send_line("hello").await?;
-    let outcome = session.wait_exit_keep_stdin(10).await?;
+    session.wait_stderr("Error: ", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
     rename_table(&world, "harness_args_unavailable", "harness_args").await?;
     assert!(
         !outcome.success(),

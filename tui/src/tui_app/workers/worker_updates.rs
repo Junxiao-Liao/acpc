@@ -14,7 +14,7 @@ use crate::tui_app::worker_transcript_rows::{
     already_shown_since_dispatch, dispatch_prefix, flush_worker_streaming, mirror_worker_stream_row,
 };
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerTextKind, beginning_of_text, end_of_text, first_nonempty_line,
+    WorkerKey, WorkerNode, WorkerTextKind, first_nonempty_line, without_control_characters,
     worker_error_detail, worker_failure_detail_from_report, worker_key,
 };
 use crate::worker_status::{WorkerStatus, awaited_slot};
@@ -138,7 +138,7 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
     let Some(node) = state.streaming.workers.get_mut(&key) else {
         return;
     };
-    let text = beginning_of_text(&text);
+    let text = without_control_characters(&text);
     let warning = update
         .get("severity")
         .and_then(Value::as_str)
@@ -226,11 +226,7 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         .entry(key)
         .or_insert_with(|| WorkerNode::new(parent, spawn_seq, worker_id));
     apply_worker_metadata(node, update);
-    let shown = if dispatched {
-        beginning_of_text(&text)
-    } else {
-        end_of_text(&text)
-    };
+    let shown = without_control_characters(&text);
     let first_task = !node.messages.iter().any(|message| message.dispatched);
     let failed = terminal_stop_reason == Some("error");
     let completed = matches!(terminal_stop_reason, None | Some("completed"));
@@ -248,8 +244,8 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
                 .get("failureReason")
                 .and_then(Value::as_str)
                 .map_or_else(
-                    || beginning_of_text(&worker_failure_detail_from_report(&text, &node.name)),
-                    beginning_of_text,
+                    || worker_failure_detail_from_report(&shown, &node.name),
+                    without_control_characters,
                 );
         }
         if completed {

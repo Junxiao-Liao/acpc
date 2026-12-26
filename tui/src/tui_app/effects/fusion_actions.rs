@@ -28,6 +28,7 @@ pub(super) fn apply_fusion(ctx: &mut IdleActionContext<'_>, apply: FusionApply) 
             current_harness: ctx.state.session.harness_of_next_turn().to_owned(),
             current_model: ctx.state.session.model_of_next_turn().map(str::to_owned),
             local_cwd: ctx.local_cwd.to_path_buf(),
+            quitting: ctx.quitting.clone(),
         },
         cancel,
         ctx.bg_tx.clone(),

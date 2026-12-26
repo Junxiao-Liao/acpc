@@ -7,7 +7,7 @@ use crate::strings::app;
 use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
-    patch_text_field, replace_bounded, tool_status_is_active,
+    patch_text_field, shortened, tool_status_is_active,
 };
 use crate::tui_app::worker_display::active_actor_label;
 use crate::tui_app::worker_transcript_rows::scoped_stream_key;
@@ -93,10 +93,7 @@ fn push_tool_call(
     status: String,
     patch: ToolDetailPatch,
 ) {
-    let mut output = String::new();
-    if let Some(text) = patch.output_replace.as_deref() {
-        replace_bounded(&mut output, text);
-    }
+    let output = patch.output_replace.map_or_default(shortened);
     let actor = active_actor_label(state);
     state.push_row(TranscriptItem::Tool {
         call_id: call_id.to_owned(),

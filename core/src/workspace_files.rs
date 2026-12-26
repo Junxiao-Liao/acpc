@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,7 @@ use std::rc::Rc;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use tokio_util::sync::CancellationToken;
 
-pub const MAX_WORKSPACE_SCAN_ENTRIES: usize = 40_000;
+const MAX_WORKSPACE_SCAN_ENTRIES: usize = 500_000;
 const LONGEST_QUERY: usize = 1024;
 
 const HEAVY_DIRECTORIES: &[&str] = &["target", "node_modules", "dist", "build", "__pycache__"];
@@ -34,7 +35,6 @@ pub struct WorkspaceScanEnd {
 pub struct WorkspaceFileMatch {
     pub path: String,
     pub deprioritized: bool,
-    pub score: i32,
 }
 
 struct IgnoreNode {
@@ -86,19 +86,6 @@ fn normalized_relative_path(root: &Path, path: &Path) -> Option<String> {
     (!value.is_empty()).then_some(value)
 }
 
-pub fn scan_workspace_files(
-    root: &Path,
-    cancellation: &CancellationToken,
-) -> std::io::Result<WorkspaceFileIndex> {
-    let mut entries = Vec::new();
-    let end = find_workspace_files(root, cancellation, |entry| entries.push(entry))?;
-    Ok(WorkspaceFileIndex {
-        entries,
-        truncated: end.truncated,
-        visited: end.visited,
-    })
-}
-
 pub fn find_workspace_files(
     root: &Path,
     cancellation: &CancellationToken,
@@ -120,8 +107,10 @@ pub fn find_workspace_files(
             break;
         }
         let ignores = load_ignore_file(&directory.path, directory.ignores.clone());
-        let Ok(read_dir) = fs::read_dir(&directory.path) else {
-            continue;
+        let read_dir = match fs::read_dir(&directory.path) {
+            Ok(read_dir) => read_dir,
+            Err(error) if directory.path == root => return Err(error),
+            Err(_) => continue,
         };
         let mut children = read_dir.flatten().collect::<Vec<_>>();
         children.sort_by_key(|child| child.file_name());
@@ -227,12 +216,23 @@ fn find_char(
     }
 }
 
-fn fuzzy_path_score(query: &str, path: &str) -> Option<i32> {
-    let query_lower = query.to_lowercase();
-    let query_chars: Vec<char> = query_lower.chars().collect();
+fn lacks_a_character(query_chars: &[char], path: &str) -> bool {
+    let mut characters = path
+        .bytes()
+        .map(|byte| char::from(byte.to_ascii_lowercase()));
+    path.is_ascii()
+        && !query_chars
+            .iter()
+            .all(|wanted| characters.any(|character| character == *wanted))
+}
+
+fn fuzzy_path_score(query_lower: &str, query_chars: &[char], path: &str) -> Option<i32> {
     if query_chars.is_empty() {
         let depth = path.matches('/').count() as i32;
         return Some(120 - path.chars().count() as i32 / 8 - depth * 3);
+    }
+    if lacks_a_character(query_chars, path) {
+        return None;
     }
     let key_lower: Vec<char> = path.to_lowercase().chars().collect();
     let key_chars: Vec<char> = path.chars().collect();
@@ -259,7 +259,7 @@ fn fuzzy_path_score(query: &str, path: &str) -> Option<i32> {
             }
         }
     }
-    let contiguous = path.to_lowercase().contains(&query_lower);
+    let contiguous = path.to_lowercase().contains(query_lower);
     let mut score = 180 + boundaries * 28 + consecutive * 18
         - positions.first().copied().unwrap_or(0) as i32 * 4
         - gaps * 3
@@ -293,9 +293,11 @@ pub fn search_workspace_files(
         .or_else(|| query.strip_prefix('/'))
         .unwrap_or(query);
     let probe = workspace_probe_seed(query);
+    let query_lower = query.to_lowercase();
+    let query_chars: Vec<char> = query_lower.chars().collect();
     let mut matches = Vec::new();
     for entry in &index.entries {
-        let Some(mut score) = fuzzy_path_score(query, &entry.path) else {
+        let Some(mut score) = fuzzy_path_score(&query_lower, &query_chars, &entry.path) else {
             continue;
         };
         if !probe.is_empty()
@@ -306,19 +308,28 @@ pub fn search_workspace_files(
         if entry.deprioritized {
             score -= 180;
         }
-        matches.push(WorkspaceFileMatch {
+        matches.push((score, entry));
+    }
+    if matches.len() > limit {
+        matches.select_nth_unstable_by(limit, better_first);
+        matches.truncate(limit);
+    }
+    matches.sort_unstable_by(better_first);
+    matches
+        .into_iter()
+        .map(|(_, entry)| WorkspaceFileMatch {
             path: entry.path.clone(),
             deprioritized: entry.deprioritized,
-            score,
-        });
-    }
-    matches.sort_by(|left, right| {
-        right
-            .score
-            .cmp(&left.score)
-            .then_with(|| left.path.len().cmp(&right.path.len()))
-            .then_with(|| left.path.cmp(&right.path))
-    });
-    matches.truncate(limit);
-    matches
+        })
+        .collect()
+}
+
+fn better_first(
+    (left_score, left): &(i32, &WorkspaceFileEntry),
+    (right_score, right): &(i32, &WorkspaceFileEntry),
+) -> Ordering {
+    right_score
+        .cmp(left_score)
+        .then_with(|| left.path.len().cmp(&right.path.len()))
+        .then_with(|| left.path.cmp(&right.path))
 }

@@ -65,6 +65,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
       return route.fulfill({
         json: {
           scanning: query === 'slow' && asked(query) < 2,
+          truncated: query === 'many',
           files: files(query).map((path) => ({
             path,
             deprioritized: path.startsWith('target/') || path.startsWith('ignored/'),
@@ -152,12 +153,14 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await expect(fileMenu.getByRole('option')).toHaveCount(60)
   for (let row = 1; row < 60; row += 1) await page.keyboard.press('ArrowDown')
   await expect(fileMenu.getByRole('option', { name: 'many/file-59.rs' })).toBeInViewport()
+  await expect(fileMenu).toContainText('Only the first 500,000 files are searched')
 
   await typeComposer('@long')
   const longPath =
     'deeply/nested/directories/for/file/completion/with/a/very/descriptive/long_file_name_target.rs'
   await expect(fileMenu.getByRole('option', { name: new RegExp(longPath) })).toBeVisible()
   await expect(fileMenu).not.toContainText('…')
+  await expect(fileMenu).not.toContainText('Only the first')
   await page.keyboard.press('Escape')
   await expect(fileMenu).toBeHidden()
   await expect(composer).toHaveValue('@long')

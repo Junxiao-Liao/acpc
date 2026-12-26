@@ -48,6 +48,7 @@ pub(crate) use forms::harness_form_state;
 pub(crate) use forms::question_form;
 pub(crate) use history::history_actions;
 pub(crate) use history::history_view;
+pub(crate) use history::stored_conversation;
 pub(crate) use history::transcript_copy;
 pub(crate) use history::transcript_folds;
 pub(crate) use history::tree_overlay;

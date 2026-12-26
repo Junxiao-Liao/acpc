@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::diagnostics::redact_secrets;
-use acpc_core::local_events::lineage::ForkPoint;
+use acpc_core::local_events::lineage::{ForkPoint, turn_index};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
@@ -150,6 +150,7 @@ pub(crate) fn spawn_resume_session(
     op: LaunchOp,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    harness_override: Option<String>,
     folder: ResumeFolder,
 ) {
     spawn_launch(op, async move |store, orchestration| {
@@ -157,6 +158,7 @@ pub(crate) fn spawn_resume_session(
             &store,
             logical_session_id,
             model_override.as_deref(),
+            harness_override.as_deref(),
             &folder,
             orchestration,
         )
@@ -170,13 +172,17 @@ pub(crate) fn spawn_fork_session(
     op: LaunchOp,
     source: Uuid,
     up_to_seq: Option<i64>,
+    turn_is_running: bool,
     local_cwd: PathBuf,
 ) {
     spawn_launch(op, async move |store, orchestration| {
-        let up_to_seq = match up_to_seq {
-            Some(seq) => seq,
-            None => store.head(source).await?,
+        let last_finished = if turn_is_running {
+            let turns = turn_index(&store, source).await?;
+            turns.last().map_or(0, |running| running.seq - 1)
+        } else {
+            store.head(source).await?
         };
+        let up_to_seq = up_to_seq.map_or(last_finished, |seq| seq.min(last_finished));
         let registry = store.load_registry().await?;
         let binding = store.latest_binding(source).await?;
         let launched = Box::pin(launch_session::fork_launch(
@@ -311,6 +317,7 @@ pub(crate) async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
+    harness_override: Option<&str>,
     folder: &ResumeFolder,
     orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
@@ -327,7 +334,7 @@ pub(crate) async fn resume_existing_raw(
             ResumeFolder::SavedOr(folder) => Some(folder),
             _ => None,
         },
-        harness_id: None,
+        harness_id: harness_override,
         model_id: model_override,
         resume: Some(logical_session_id),
         forms: true,

@@ -43,7 +43,6 @@ pub(super) fn handle_sessions_key(
     picker: &mut SessionPicker<'_>,
     open_session: Option<Uuid>,
     key: KeyEvent,
-    keep_overlay: &mut bool,
 ) -> UiAction {
     let visible = matching_sessions(picker.sessions, picker.query.value()).count() + 1;
     let moves_filter_cursor =
@@ -54,7 +53,7 @@ pub(super) fn handle_sessions_key(
         return UiAction::None;
     }
     if key.code == KeyCode::Enter {
-        return open_selected_session(picker, keep_overlay);
+        return open_selected_session(picker);
     }
     if picker.query.handle_key(key) {
         *picker.selected =
@@ -64,18 +63,12 @@ pub(super) fn handle_sessions_key(
     UiAction::None
 }
 
-fn open_selected_session(picker: &SessionPicker<'_>, keep_overlay: &mut bool) -> UiAction {
+fn open_selected_session(picker: &SessionPicker<'_>) -> UiAction {
     if *picker.selected == 0 {
-        *keep_overlay = false;
         return UiAction::NewSession;
     }
-    session_at_row(picker.sessions, picker.query.value(), *picker.selected).map_or(
-        UiAction::None,
-        |id| {
-            *keep_overlay = false;
-            UiAction::ResumeSession(id)
-        },
-    )
+    session_at_row(picker.sessions, picker.query.value(), *picker.selected)
+        .map_or(UiAction::None, UiAction::ResumeSession)
 }
 
 fn move_list_selection(

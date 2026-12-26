@@ -13,6 +13,7 @@ use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::composer_commands::unknown_command_message;
 use crate::tui_app::connect_state::ConnectScreen;
+use crate::tui_app::history_actions::{leave_session, with_stopped_task};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, SessionBgResult, StartedOutcome, finalize_active,
@@ -104,27 +105,15 @@ async fn adopt_launched_session(
     launched: StartedOutcome,
     notice: String,
 ) {
-    if let Some(old) = ctx.active.as_ref()
-        && !old.live.is_idle().await
-    {
-        discard_launched_session(ctx, launched).await;
-        ctx.state
-            .set_toast(t!(app::LAUNCH_DISCARDED).into_owned(), ToastKind::Error);
-        return;
-    }
-    if let Some(old_bridge) = ctx.bridge.take() {
-        old_bridge.cancel.cancel();
-    }
-    if let Some(old) = ctx.active.take() {
-        old.shutdown().await;
-    }
+    let stopped = leave_session(ctx.active, ctx.bridge, ctx.state).await;
     let started = finalize_active(launched, ctx.store, ctx.state).await;
     let has_prompt = !ctx.state.session.queued_launch_prompts.is_empty();
     submit_waiting_prompts(&started, ctx.store, ctx.state).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);
     ctx.state.overlay.close_screens_of_old_session();
-    if !has_prompt {
+    if !has_prompt || stopped.is_some() {
+        let notice = with_stopped_task(notice, stopped);
         ctx.state.set_toast(notice, ToastKind::Success);
     }
 }

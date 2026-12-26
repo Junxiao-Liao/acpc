@@ -8,7 +8,7 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{Event as TermEvent, KeyEventKind};
+use crossterm::event::{Event as TermEvent, KeyCode, KeyEventKind};
 use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -32,6 +32,7 @@ use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::clipboard::hand_over_os_clipboard;
+use crate::tui_app::file_completion::refresh_file_matches;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
@@ -50,7 +51,6 @@ use crate::tui_app::terminal_guard::{
 
 const HISTORY_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
-const SETTINGS_SAVE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -78,7 +78,7 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         scheduler: FrameScheduler::new(),
         pointer: PointerState::default(),
         metrics: RenderMetrics::default(),
-        quitting: false,
+        quitting: CancellationToken::new(),
         dirty: true,
         history_changed: false,
         last_drawn: Instant::now(),
@@ -119,7 +119,7 @@ struct AppEventLoop {
     scheduler: FrameScheduler,
     pointer: PointerState,
     metrics: RenderMetrics,
-    quitting: bool,
+    quitting: CancellationToken,
     dirty: bool,
     history_changed: bool,
     last_drawn: Instant,
@@ -132,7 +132,7 @@ impl AppEventLoop {
         terminal: &mut AppTerminal,
         terminal_events: &mut mpsc::Receiver<TermEvent>,
     ) -> anyhow::Result<()> {
-        while !self.quitting {
+        while !self.quitting.is_cancelled() {
             self.follow_active_session().await;
             if self.login_attempt.is_some()
                 && poll_login(&mut self.login_attempt, &mut self.state).await
@@ -213,7 +213,7 @@ impl AppEventLoop {
         }
         state.session.active_turn = None;
         state.session.turn_started_at = None;
-        state.session.waiting_prompts.clear();
+        state.return_waiting_prompts();
         state.overlay.approvals = PendingApprovals::default();
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
@@ -241,6 +241,7 @@ impl AppEventLoop {
 
     fn redraw_if_needed(&mut self, terminal: &mut AppTerminal) -> anyhow::Result<()> {
         if self.dirty || self.force_full_redraw {
+            refresh_file_matches(&mut self.state.composer);
             draw_synchronized(terminal, self.force_full_redraw, |frame| {
                 render::draw(frame, &self.state, &mut self.metrics);
             })?;
@@ -369,7 +370,7 @@ impl AppEventLoop {
                 continue;
             }
             self.apply_action(action).await;
-            if self.quitting {
+            if self.quitting.is_cancelled() {
                 break;
             }
         }
@@ -389,6 +390,10 @@ impl AppEventLoop {
                 handle_mouse(&mut self.state, mouse, &self.metrics, &mut self.pointer)
             }
             TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
+                self.state.close_refusal();
+                if key.code != KeyCode::Enter {
+                    self.state.session.asked_to_leave_for = None;
+                }
                 (handle_key(&mut self.state, key, &self.metrics), true)
             }
             _ => (UiAction::None, false),
@@ -409,7 +414,7 @@ impl AppEventLoop {
                 sess_tx: &self.sess_tx,
                 state: &mut self.state,
                 metrics: &self.metrics,
-                quitting: &mut self.quitting,
+                quitting: &self.quitting,
             },
         )
         .await;
@@ -439,10 +444,13 @@ impl AppEventLoop {
 
     async fn finish_saving_settings(&mut self) {
         while self.is_saving_settings() {
-            match self.bg_rx.recv().await {
-                Some(result) => apply_bg_result(result, &mut self.state),
-                None => return,
+            let Some(result) = self.bg_rx.recv().await else {
+                return;
+            };
+            if let Some(error) = result.save_error() {
+                write_stderr_line(t!(app::SAVE_FAILED, error = error));
             }
+            apply_bg_result(result, &mut self.state);
         }
     }
 
@@ -450,10 +458,8 @@ impl AppEventLoop {
         if self.is_saving_settings() {
             write_stderr_line(t!(app::SAVING_BEFORE_EXIT));
         }
-        let saved = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
-        if saved.is_err() {
-            write_stderr_line(t!(app::SAVING_TOOK_TOO_LONG));
-        }
+        self.quitting.cancel();
+        self.finish_saving_settings().await;
         if let Some(op) = self
             .state
             .notifications

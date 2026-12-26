@@ -19,6 +19,7 @@ pub(crate) struct FusionApplyRequest {
     pub current_harness: String,
     pub current_model: Option<String>,
     pub local_cwd: PathBuf,
+    pub quitting: CancellationToken,
 }
 
 pub(crate) struct FusionOutcome {
@@ -50,10 +51,16 @@ async fn save_and_apply(
     cancel: &CancellationToken,
 ) -> Option<Result<Box<FusionOutcome>, String>> {
     let live_change = match &request.live {
-        Some(live) => match change_live_session(store, live, &request, cancel).await? {
-            Ok(change) => change,
-            Err(error) => return Some(Err(error)),
-        },
+        Some(live) => {
+            let change = change_live_session(store, live, &request, cancel);
+            match Box::pin(request.quitting.run_until_cancelled(change)).await {
+                Some(change) => match change? {
+                    Ok(change) => change,
+                    Err(error) => return Some(Err(error)),
+                },
+                None => LiveSessionChange::default(),
+            }
+        }
         None => LiveSessionChange::default(),
     };
     let FusionApply {

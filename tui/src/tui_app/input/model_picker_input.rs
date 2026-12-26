@@ -1,4 +1,3 @@
-use acpc_protocol::capabilities::filter_models;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::input::UiAction;
@@ -88,7 +87,8 @@ fn probe_action_for_highlighted(picker: &mut ModelPickerState) -> UiAction {
     let Some(model_id) = picker.highlighted_model_id() else {
         return UiAction::None;
     };
-    if model_id.is_empty() {
+    let is_listed = picker.models.iter().any(|model| model.id == model_id);
+    if model_id.is_empty() || !is_listed {
         return UiAction::None;
     }
     if picker.model_effort_options.contains_key(&model_id)
@@ -122,11 +122,7 @@ pub(crate) fn handle_model_picker_key(
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
-    let result = filter_models(
-        &picker.models,
-        picker.current_model.as_deref(),
-        picker.query.value(),
-    );
+    let shown = picker.shown_models().len();
     match key.code {
         KeyCode::Up => {
             picker.selected = picker.selected.saturating_sub(1);
@@ -136,15 +132,15 @@ pub(crate) fn handle_model_picker_key(
             after_model_row_change(picker, true)
         }
         KeyCode::Down => {
-            move_picker_selection(picker, 1, result.matches.len());
+            move_picker_selection(picker, 1, shown);
             after_model_row_change(picker, true)
         }
         KeyCode::PageUp => {
-            move_picker_selection(picker, -8, result.matches.len());
+            move_picker_selection(picker, -8, shown);
             after_model_row_change(picker, true)
         }
         KeyCode::PageDown => {
-            move_picker_selection(picker, 8, result.matches.len());
+            move_picker_selection(picker, 8, shown);
             after_model_row_change(picker, true)
         }
         KeyCode::Home if picker.query.is_empty() => {
@@ -153,7 +149,7 @@ pub(crate) fn handle_model_picker_key(
             after_model_row_change(picker, true)
         }
         KeyCode::End if picker.query.is_empty() => {
-            picker.selected = result.matches.len().saturating_sub(1);
+            picker.selected = shown.saturating_sub(1);
             picker.scroll = picker.selected.saturating_sub(7);
             after_model_row_change(picker, true)
         }
@@ -178,7 +174,7 @@ pub(crate) fn handle_model_picker_key(
             UiAction::None
         }
         KeyCode::Enter => {
-            if let Some(chosen) = resolve_picker_selection(picker) {
+            if let Some(chosen) = picker.highlighted_model_id() {
                 return apply_model_picker_choice(picker, chosen, keep_overlay);
             }
             UiAction::None
@@ -192,17 +188,4 @@ pub(crate) fn handle_model_picker_key(
             UiAction::None
         }
     }
-}
-
-pub(crate) fn resolve_picker_selection(picker: &ModelPickerState) -> Option<String> {
-    let result = filter_models(
-        &picker.models,
-        picker.current_model.as_deref(),
-        picker.query.value(),
-    );
-    if let Some(chosen) = result.matches.get(picker.selected) {
-        return Some(chosen.id.clone());
-    }
-    let custom = picker.query.value().trim();
-    (!custom.is_empty()).then(|| custom.to_owned())
 }

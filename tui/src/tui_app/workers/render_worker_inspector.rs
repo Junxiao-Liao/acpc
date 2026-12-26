@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -10,14 +12,12 @@ use crate::strings::app;
 use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::render_transcript::complete_tool_lines;
 use crate::tui_app::selection::expand_line_tabs;
-use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
 use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    tool_color, warn_color,
+    ThemeId, accent_style, active_theme, err_color, ok_color, text_faint_color, text_muted_color,
+    text_muted_style, tool_color, warn_color,
 };
-use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
-};
+use crate::tui_app::ui_chrome::{HitTarget, ScrollZone, render_screen_chrome, render_scrollbar};
 use crate::tui_app::worker_display::{
     join_nonempty, tier_label, worker_configuration, worker_mark, worker_needs_approval,
 };
@@ -26,14 +26,28 @@ use crate::tui_app::worker_tree::{
     WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerTextKind, worker_error_detail,
 };
 
+#[derive(PartialEq, Eq)]
+struct InspectedVersion {
+    worker: WorkerKey,
+    transcript_version: u64,
+    width: usize,
+    theme: ThemeId,
+}
+
+pub(crate) struct InspectedWorker {
+    version: InspectedVersion,
+    lines: Vec<Line<'static>>,
+}
+
 pub(crate) fn render_worker_inspector(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
     worker_key: &WorkerKey,
     scroll: usize,
-    hit_map: &mut HitMap,
+    metrics: &mut RenderMetrics,
 ) {
+    let hit_map = &mut metrics.hit_map;
     let hints = [
         ("↑↓", t!(app::HINT_SCROLL), None),
         ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
@@ -46,23 +60,40 @@ pub(crate) fn render_worker_inspector(
     let body = render_screen_chrome(frame, area, &["acpc", &name], Vec::new(), &hints, hit_map);
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let width = body.width.max(24) as usize;
-    let lines = node.map_or_else(
+    let line_width = width.saturating_sub(1);
+    let header = node.map_or_else(
         || {
             vec![Line::from(Span::styled(
                 t!(app::WORKER_GONE),
                 text_muted_style(),
             ))]
         },
-        |node| inspector_lines(state, node, width),
+        |node| inspector_header_lines(state, node, line_width),
     );
-    let total = lines.len();
+    let version = InspectedVersion {
+        worker: worker_key.clone(),
+        transcript_version: state.streaming.transcript_version,
+        width: line_width,
+        theme: active_theme(),
+    };
+    let known = metrics.inspected_worker.take();
+    let known = known.filter(|known| known.version == version);
+    let work = metrics
+        .inspected_worker
+        .insert(known.unwrap_or_else(|| InspectedWorker {
+            version,
+            lines: node.map_or_default(|node| work_lines(state, node, line_width)),
+        }));
+    let total = header.len() + work.lines.len();
     let view_h = body.height as usize;
     let max_scroll = total.saturating_sub(view_h);
     let clamped = scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = lines
-        .into_iter()
+    let visible: Vec<Line<'static>> = header
+        .iter()
+        .chain(&work.lines)
         .skip(clamped)
         .take(view_h)
+        .cloned()
         .map(expand_line_tabs)
         .collect();
     frame.render_widget(
@@ -81,9 +112,8 @@ pub(crate) fn render_worker_inspector(
     }
 }
 
-fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> Vec<Line<'static>> {
-    let width = screen_width.saturating_sub(1);
-    let mut lines = inspector_header_lines(state, node, width);
+fn work_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
     let error = worker_error_detail(node);
     if !error.is_empty() {
         push_notice(&mut lines, &error, width, "×", err_color());
@@ -187,13 +217,18 @@ fn push_live_activity(
     if !activity.is_empty() {
         push_section(lines, t!(app::SECTION_ACTIVITY).as_ref());
     }
+    if node.earlier_activity > 0 {
+        let note = t!(app::EARLIER_NOT_SHOWN, count = node.earlier_activity);
+        push_wrapped(lines, &note, width, "  ");
+    }
+    let tool_rows = tool_rows_by_call(state);
     for item in activity {
         match item {
             WorkerActivity::Tool {
                 call_id,
                 title,
                 status,
-            } => match worker_tool_row(state, &node.session_id, call_id) {
+            } => match tool_rows.get(scoped_stream_key(&node.session_id, call_id).as_str()) {
                 Some(row) => lines.extend(
                     complete_tool_lines(row, width)
                         .into_iter()
@@ -225,18 +260,13 @@ fn is_shown_as_report(node: &WorkerNode, item: &WorkerActivity) -> bool {
     )
 }
 
-fn worker_tool_row<'a>(
-    state: &'a TuiState,
-    session_id: &str,
-    call_id: &str,
-) -> Option<&'a TranscriptItem> {
-    let scoped_id = scoped_stream_key(session_id, call_id);
-    state
-        .streaming
-        .transcript
-        .iter()
-        .rev()
-        .find(|item| matches!(item, TranscriptItem::Tool { call_id, .. } if *call_id == scoped_id))
+fn tool_rows_by_call(state: &TuiState) -> HashMap<&str, &TranscriptItem> {
+    let rows = state.streaming.transcript.iter();
+    rows.filter_map(|item| match item {
+        TranscriptItem::Tool { call_id, .. } => Some((call_id.as_str(), item)),
+        _ => None,
+    })
+    .collect()
 }
 
 fn tool_activity_line(title: &str, status: &str) -> Line<'static> {

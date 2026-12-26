@@ -260,3 +260,113 @@ async fn messages_that_waited_when_acpc_ended_are_typed_in_again() -> anyhow::Re
     wait_screen_clear(&pty, &["then clean up"], 5).await?;
     close(pty).await
 }
+
+fn working_scenario(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
+    let (mut scenario, resume_gate) = gated(world);
+    scenario.capabilities.mid_turn_prompts = false;
+    scenario.capabilities.mid_turn_steer = false;
+    let answer = |steps| PromptScript {
+        expect_text: None,
+        ack: None,
+        steps,
+    };
+    let working = vec![
+        text("half an answer"),
+        Step::WaitFile {
+            path: world.path("finish-the-turn").display().to_string(),
+            timeout_ms: Some(60_000),
+        },
+        text(" and the other half"),
+        finish(),
+    ];
+    scenario.prompts = vec![
+        answer(vec![text("the first answer"), finish()]),
+        answer(working),
+    ];
+    (scenario, resume_gate)
+}
+
+async fn keep_it_busy(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    wait_screen(pty, "Type a message", 10).await?;
+    pty.write_str("first question\r")?;
+    wait_screen(pty, "the first answer", 10).await?;
+    pty.write_str("long work\r")?;
+    wait_screen(pty, "half an answer", 10).await?;
+    pty.write_str("a waiting message\r")?;
+    wait_screen(pty, "1 queued", 5).await
+}
+
+fn draft_is_complete(pty: &PtySessionHandle) -> bool {
+    let screen = pty.screen_text();
+    let place = |text| screen.rfind(text);
+    place("a waiting message").is_some() && place("a waiting message") < place("a draft")
+}
+
+#[tokio::test]
+async fn a_session_that_works_is_left_on_the_second_enter() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (scenario, resume_gate) = working_scenario(&world);
+    world.seed_fake_harness("main", &scenario);
+    seed_turn_history(
+        &world.data_dir,
+        &canonical_workspace(&world),
+        1,
+        false,
+        false,
+    )
+    .await?;
+    let pty = spawn_tui(&world, &[])?;
+    keep_it_busy(&pty).await?;
+    resume_first(&pty, "question-0").await?;
+    wait_screen(&pty, "Still working: long work · Enter again stops it", 5).await?;
+    settle(300).await;
+    assert_screen_absent(&pty, "Opening the session");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Opening the session", 5).await?;
+    assert_screen(&pty, "half an answer");
+    pty.write_str("a draft")?;
+    std::fs::write(&resume_gate, "")?;
+    wait_screen(&pty, "answer-0", 10).await?;
+    wait_screen(&pty, "stopped: long work", 5).await?;
+    assert_screen_absent(&pty, "half an answer");
+    assert!(draft_is_complete(&pty), "{}", pty.screen_text());
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_new_session_keeps_its_command_until_it_is_confirmed() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (scenario, _) = working_scenario(&world);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    keep_it_busy(&pty).await?;
+    pty.write_str("/new\r")?;
+    wait_screen(&pty, "Enter again stops it", 5).await?;
+    pty.write_str("s")?;
+    wait_screen_clear(&pty, &["Enter again stops it"], 5).await?;
+    pty.write_str("\u{7f}\r")?;
+    wait_screen(&pty, "Enter again stops it", 5).await?;
+    assert_screen(&pty, "half an answer");
+    pty.write(ENTER)?;
+    wait_screen(&pty, "stopped: long work", 10).await?;
+    assert_screen_absent(&pty, "half an answer");
+    assert_screen(&pty, "a waiting message");
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_copy_made_during_a_turn_ends_before_that_turn() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (scenario, _) = working_scenario(&world);
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[])?;
+    keep_it_busy(&pty).await?;
+    pty.write_str("/fork\r")?;
+    wait_screen(&pty, "Enter again stops it", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "a copy of the previous one", 10).await?;
+    assert_screen(&pty, "stopped: long work");
+    assert_screen(&pty, "the first answer");
+    assert_screen_absent(&pty, "half an answer");
+    close(pty).await
+}

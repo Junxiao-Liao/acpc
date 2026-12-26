@@ -1,3 +1,6 @@
+use acpc_core::DEFAULT_MODEL_EFFORT_KEY;
+use acpc_e2e::db_fixtures::open_store;
+
 use super::support::*;
 
 const BACK_TAB: &[u8] = b"\x1b[Z";
@@ -6,20 +9,37 @@ const BACK_TAB: &[u8] = b"\x1b[Z";
 async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_python_trio(&world, &generic_echo_scenario(&world))?;
-    connect(&world.data_dir)
+    open_store(&world.data_dir)
         .await?
-        .execute(
-            "CREATE TRIGGER refuse_settings BEFORE UPDATE ON local_settings \
-             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END",
-            (),
-        )
+        .set_model_effort("worker", DEFAULT_MODEL_EFFORT_KEY, "high")
         .await?;
+    let connection = connect(&world.data_dir).await?;
+    for change in [
+        "UPDATE ON local_settings",
+        "INSERT ON harness_model_effort",
+        "UPDATE ON harness_model_effort",
+    ] {
+        let name = change.replace(' ', "_");
+        connection
+            .execute(
+                format!(
+                    "CREATE TRIGGER refuse_{name} BEFORE {change} \
+                     BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+                ),
+                (),
+            )
+            .await?;
+    }
+    drop(connection);
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
 
     pty.write(BACK_TAB)?;
     wait_screen(&pty, "The mode applies here but was not saved", 5).await?;
     assert_screen(&pty, "the disk is full");
+
+    type_line(&pty, "/theme light").await?;
+    wait_screen(&pty, "The theme applies here but was not saved", 5).await?;
 
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
@@ -28,6 +48,17 @@ async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "worker was not saved as the default", 5).await?;
     assert_screen(&pty, "the disk is full");
+
+    pty.write_str("e")?;
+    wait_screen(&pty, "Environment", 5).await?;
+    for _ in 0..5 {
+        pty.write(DOWN)?;
+        settle(60).await;
+    }
+    pty.write(RIGHT)?;
+    wait_screen(&pty, "Consumer subscription", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Saved worker (the effort was not saved", 10).await?;
     exit_success(pty, "refused saves TUI").await?;
     Ok(())
 }

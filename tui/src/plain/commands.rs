@@ -5,10 +5,13 @@ use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore, TierCandidate, TierPr
 use acpc_protocol::capabilities::HarnessLoginStatus;
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
+use tokio::time::timeout;
 
 use crate::cli::terminal_output::write_stderr_line;
 use crate::strings::{app, cli};
 use crate::terminal_session::TerminalSessionContext;
+
+const INTERRUPT_ARRIVES_WITHIN: Duration = Duration::from_millis(100);
 
 pub(super) fn split_tier_prefix(arg: &str) -> (Option<Tier>, &str) {
     let Some((first, rest)) = arg.split_once(char::is_whitespace) else {
@@ -198,7 +201,15 @@ pub(super) async fn handle_login_command(
                 return;
             }
             HarnessLoginStatus::Failed { message } => {
-                write_stderr_line(message);
+                let cancelled = interrupted
+                    || timeout(INTERRUPT_ARRIVES_WITHIN, &mut interrupt)
+                        .await
+                        .is_ok();
+                if cancelled {
+                    write_stderr_line(t!(cli::PLAIN_LOGIN_CANCELLED));
+                } else {
+                    write_stderr_line(message);
+                }
                 return;
             }
         }

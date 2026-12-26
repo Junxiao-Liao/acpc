@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
@@ -5,10 +6,12 @@ use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::research::{parse_research_command, prompt_with_reports};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
-    LocalEventStore, ReopenedSession, SavedSession, Session, harness_was_lost, record_harness_loss,
+    LocalEventStore, ReopenedSession, SavedSession, Session, harness_must_start_again,
+    harness_was_lost, history_write_failed, login_required, record_harness_loss,
     reopen_saved_session,
 };
 use acpc_protocol::events::Event;
+use anyhow::ensure;
 use rust_i18n::t;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -22,6 +25,7 @@ use super::commands::{
 };
 use super::control_commands::{
     handle_detail_command, handle_effort_command, handle_export_command, handle_model_command,
+    slash_command_argument,
 };
 use super::orchestrated_turn::OrchestratedTurn;
 use super::research::{QueuedResearch, queue_research};
@@ -38,6 +42,7 @@ use crate::terminal_bridge_commands::{
 use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 use crate::terminal_text::TerminalText;
+use crate::tui_app::commands::harness_lacks_command;
 
 pub(super) struct InteractiveSession<'a> {
     session: &'a mut Session,
@@ -49,8 +54,8 @@ pub(super) struct InteractiveSession<'a> {
     broker: DecisionBroker,
     queue: TurnQueue,
     orch_session: OrchestrationSession,
-    deferred_switch: Option<String>,
     harness_lost: bool,
+    message_failed: bool,
 }
 
 enum IdleInput {
@@ -86,8 +91,8 @@ impl<'a> InteractiveSession<'a> {
             broker,
             queue: TurnQueue::new(store.clone(), logical_session_id),
             orch_session: OrchestrationSession::default(),
-            deferred_switch: None,
             harness_lost: false,
+            message_failed: false,
         })
     }
 
@@ -103,7 +108,12 @@ impl<'a> InteractiveSession<'a> {
             bridge.close().await;
         }
         self.orch_session.shutdown().await;
-        outcome
+        outcome?;
+        ensure!(
+            !self.message_failed || std::io::stdin().is_terminal(),
+            t!(cli::PLAIN_MESSAGE_FAILED).into_owned()
+        );
+        Ok(())
     }
 
     async fn advance(&mut self) -> anyhow::Result<ControlFlow<()>> {
@@ -111,6 +121,7 @@ impl<'a> InteractiveSession<'a> {
             if let Err(error) = Box::pin(self.reopen_if_lost()).await {
                 let reason = format!("{error:#}");
                 write_stderr_line(t!(cli::PLAIN_RECOVERY_FAILED, error = reason));
+                self.message_failed = true;
                 self.queue
                     .finish_with_reason(turn.id, TurnOutcome::Failed, Some(reason))
                     .await?;
@@ -119,36 +130,45 @@ impl<'a> InteractiveSession<'a> {
             self.run_turn(&turn).await?;
             return Ok(ControlFlow::Continue(()));
         }
-        if let Some(command) = self.deferred_switch.take() {
-            self.switch_harness(&command).await;
-            return Ok(ControlFlow::Continue(()));
-        }
         let input = self.next_idle_input().await?;
         self.handle_idle_input(input).await
     }
 
     async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
         end_answer_line()?;
-        let driven = self.drive_turn(turn).await;
+        let mut requests = RequestsAfterTurn::default();
+        let driven = self.drive_turn(turn, &mut requests).await;
         end_answer_line_on_terminal()?;
-        match driven {
-            Ok(requests) => {
-                if requests.switch.is_some() {
-                    self.deferred_switch = requests.switch;
-                }
-                if let Some(mode) = requests.mode {
-                    self.apply_requested_mode(&mode).await;
-                }
-                for (tier, candidate) in requests.candidates {
-                    self.context.adopt_candidate(tier, candidate);
-                }
-                Ok(())
-            }
-            Err(error) => {
-                let _ = self.queue.discard_waiting().await;
-                Err(error)
-            }
+        if let Err(error) = driven {
+            self.go_on_after(error)?;
         }
+        if let Some(mode) = requests.mode {
+            self.apply_requested_mode(&mode).await;
+        }
+        for (tier, candidate) in requests.candidates {
+            self.context.adopt_candidate(tier, candidate);
+        }
+        if requests.commands.is_empty() {
+            return Ok(());
+        }
+        for command in requests.commands {
+            self.handle_line(command).await;
+        }
+        if let Some(bridge) = &self.bridge {
+            bridge.show_controls(self.session.controls().clone());
+        }
+        Ok(())
+    }
+
+    fn go_on_after(&mut self, error: anyhow::Error) -> anyhow::Result<()> {
+        let nobody_can_log_in = login_required(&error) && !std::io::stdin().is_terminal();
+        if error.is::<std::io::Error>() || history_write_failed(&error) || nobody_can_log_in {
+            return Err(error);
+        }
+        write_stderr_line(t!(cli::ERROR_LINE, error = format!("{error:#}")));
+        self.harness_lost |= harness_must_start_again(&error);
+        self.message_failed = true;
+        Ok(())
     }
 
     async fn apply_requested_mode(&mut self, requested: &str) {
@@ -166,13 +186,17 @@ impl<'a> InteractiveSession<'a> {
             .await;
     }
 
-    async fn drive_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<RequestsAfterTurn> {
+    async fn drive_turn(
+        &mut self,
+        turn: &QueuedTurn,
+        requests: &mut RequestsAfterTurn,
+    ) -> anyhow::Result<()> {
         let controls = watch::Sender::new(self.session.controls().clone());
         let channels = TurnChannels {
             lines: &mut self.lines,
-            input_locked: self.deferred_switch.is_some(),
             bridge: &mut self.bridge,
             context: &*self.context,
+            requests,
         };
         let input = TurnInput {
             store: self.store,
@@ -364,7 +388,7 @@ impl<'a> InteractiveSession<'a> {
         if line.trim().is_empty() {
             return;
         }
-        if line.starts_with("/switch ") {
+        if slash_command_argument(&line, "/switch").is_some() {
             self.switch_harness(&line).await;
         } else if let Some(argument) = slash_command_argument(&line, "/model") {
             self.change_model(argument).await;
@@ -373,12 +397,18 @@ impl<'a> InteractiveSession<'a> {
         } else if let Some(argument) = slash_command_argument(&line, "/detail") {
             handle_detail_command(self.context, argument);
         } else if let Some(argument) = slash_command_argument(&line, "/export") {
-            handle_export_command(self.store, self.logical_session_id, argument).await;
+            handle_export_command(
+                self.store,
+                self.logical_session_id,
+                &self.context.local_cwd,
+                argument,
+            )
+            .await;
         } else if line == "/login" {
             handle_login_command(self.store, self.context).await;
         } else if let Some(command) = parse_research_command(&line) {
             queue_research(self.store, self.logical_session_id, &self.queue, command).await;
-        } else if line.starts_with('/') {
+        } else if harness_lacks_command(&line, self.session.controls()) {
             write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         } else {
             submit_interactive(&self.queue, line).await;
@@ -409,9 +439,4 @@ impl<'a> InteractiveSession<'a> {
                 .await;
         }
     }
-}
-
-fn slash_command_argument<'a>(line: &'a str, command: &str) -> Option<&'a str> {
-    let rest = line.strip_prefix(command)?;
-    (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim())
 }

@@ -4,12 +4,10 @@ pub(crate) const PLAIN_STATUS: &str = "bridge.plain_status";
 pub(crate) const CONNECT_FAILED: &str = "bridge.connect_failed";
 pub(crate) const ERROR_TIER_NOT_ACTIVE: &str = "bridge.error_tier_not_active";
 pub(crate) const ERROR_UNKNOWN_TIER: &str = "bridge.error_unknown_tier";
-pub(crate) const ERROR_TURN_ACTIVE: &str = "bridge.error_turn_active";
 pub(crate) const ERROR_UNKNOWN_MODE: &str = "bridge.error_unknown_mode";
 pub(crate) const ERROR_FORM_UNAVAILABLE: &str = "bridge.error_form_unavailable";
 pub(crate) const ERROR_COMMAND_QUEUE_FULL: &str = "bridge.error_command_queue_full";
 pub(crate) const ERROR_UNKNOWN_COMMAND: &str = "bridge.error_unknown_command";
-pub(crate) const ERROR_FILE_SCAN_TIMEOUT: &str = "bridge.error_file_scan_timeout";
 
 pub(crate) const CLOUD_CONNECTED: &str = "cloud.connected";
 pub(crate) const CLOUD_COMMANDS_HINT: &str = "cloud.commands_hint";

@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use acpc_core::LocalEventStore;
@@ -6,6 +5,7 @@ use acpc_core::workspace_files::WorkspaceFileIndex;
 use tokio_util::sync::CancellationToken;
 
 use crate::tui_app::editor::ComposerEditor;
+use crate::tui_app::file_completion::FileMatches;
 
 #[derive(Default)]
 pub(crate) struct ComposerState {
@@ -16,7 +16,8 @@ pub(crate) struct ComposerState {
     pub history_index: Option<usize>,
     pub draft_before_history: String,
     pub history_store: Option<LocalEventStore>,
-    pub file_index: Option<Arc<WorkspaceFileIndex>>,
+    pub file_index: Option<WorkspaceFileIndex>,
+    pub file_matches: Option<FileMatches>,
     pub file_index_loading: bool,
     pub file_index_loaded_at: Option<Instant>,
     pub file_scan_cancel: Option<CancellationToken>,

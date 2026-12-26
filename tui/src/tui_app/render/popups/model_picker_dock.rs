@@ -36,7 +36,8 @@ pub(super) fn render_model_picker_dock(
         picker.current_model.as_deref(),
         picker.query.value(),
     );
-    let desired = (result.matches.len().clamp(3, 12) + 5) as u16;
+    let shown = picker.shown_models();
+    let desired = (shown.len().clamp(3, 12) + 5) as u16;
     let hint = if picker.effort_options.is_empty() {
         t!(tiers::PICKER_HINT)
     } else {
@@ -58,10 +59,10 @@ pub(super) fn render_model_picker_dock(
     let loading = loading_status(state);
     render_search_row(frame, search_area, picker, &result);
     render_effort_row(frame, effort_area, picker, loading.as_deref(), hit_map);
-    if !result.matches.is_empty() {
-        model_list(state, picker, &result.matches).render(frame, list_area, hit_map);
+    if !shown.is_empty() {
+        model_list(state, picker, &shown).render(frame, list_area, hit_map);
     } else if loading.is_none() {
-        let message = Span::styled(format!("  {}", empty_list_message(picker)), warn_style());
+        let message = Span::styled(format!("  {}", t!(tiers::PICKER_NO_MODELS)), warn_style());
         frame.render_widget(
             Paragraph::new(message).wrap(Wrap { trim: false }),
             list_area,
@@ -181,14 +182,6 @@ fn effort_choices(
         return all;
     }
     choices.skip(selected).take(1).collect()
-}
-
-fn empty_list_message(picker: &ModelPickerState) -> String {
-    if picker.query.is_empty() {
-        t!(tiers::PICKER_NO_MODELS).into_owned()
-    } else {
-        t!(tiers::PICKER_NO_MATCH, query = picker.query.value().trim()).into_owned()
-    }
 }
 
 fn model_list(state: &TuiState, picker: &ModelPickerState, models: &[SessionModel]) -> ChoiceList {

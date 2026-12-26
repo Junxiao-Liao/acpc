@@ -11,7 +11,7 @@ use crate::tui_app::form_input_connect::{
     handle_connect_form_key, leave_form, take_connect_form_model_picker,
 };
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent, RunnerPackage};
+use crate::tui_app::overlay_state::{HarnessForm, Overlay, RunnerConsent};
 use crate::tui_app::state::TuiState;
 
 pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
@@ -116,12 +116,16 @@ fn answer_runner_consent(connect: &mut ConnectScreen, code: KeyCode) -> UiAction
     let Some(consent) = connect.pending_consent.take().filter(|_| confirmed) else {
         return UiAction::None;
     };
+    save_registry_harness(consent.id, consent.command, consent.args)
+}
+
+fn save_registry_harness(id: String, command: String, args: Vec<String>) -> UiAction {
     UiAction::SaveHarness {
         original_id: None,
-        id: consent.id,
+        id,
         harness: Harness {
-            command: consent.command,
-            args: consent.args,
+            command,
+            args,
             env: BTreeMap::new(),
             login: None,
             consumer_subscription: false,
@@ -335,14 +339,7 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
     }
     match &agent.resolution {
         RegistryResolution::LocalBinary { command, args } => {
-            connect.pending_consent = Some(Box::new(RunnerConsent {
-                id: agent.id.clone(),
-                name: agent.name.clone(),
-                package: None,
-                command: command.clone(),
-                args: args.clone(),
-            }));
-            UiAction::None
+            save_registry_harness(agent.id.clone(), command.clone(), args.clone())
         }
         RegistryResolution::PackageRunner {
             runner,
@@ -354,11 +351,9 @@ pub(crate) fn activate_registry_row(connect: &mut ConnectScreen, index: usize) -
             connect.pending_consent = Some(Box::new(RunnerConsent {
                 id: agent.id.clone(),
                 name: agent.name.clone(),
-                package: Some(RunnerPackage {
-                    runner: runner.clone(),
-                    name: package.clone(),
-                    runner_available: *runner_available,
-                }),
+                runner: runner.clone(),
+                package: package.clone(),
+                runner_available: *runner_available,
                 command: command.clone(),
                 args: args.clone(),
             }));

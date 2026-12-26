@@ -14,9 +14,11 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
+use crate::tui_app::render_worker_inspector::InspectedWorker;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
+use crate::tui_app::state::session::WaitingPrompt;
 use crate::tui_app::state::{FocusedTranscriptItem, ToastKind, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
@@ -94,6 +96,7 @@ pub(crate) struct RenderMetrics {
     pub start_line: usize,
     pub total_lines: usize,
     pub transcript_cache: TranscriptCache,
+    pub inspected_worker: Option<InspectedWorker>,
     pub frame_buffer: Option<Buffer>,
 }
 
@@ -283,15 +286,21 @@ impl TuiState {
         self.return_prompts_to_composer(queued);
     }
 
+    pub(crate) fn return_waiting_prompts(&mut self) {
+        let waiting = std::mem::take(&mut self.session.waiting_prompts);
+        self.return_texts_to_composer(waiting.iter().map(WaitingPrompt::as_typed));
+        self.bump_transcript();
+    }
+
     pub(crate) fn return_prompts_to_composer(
         &mut self,
         prompts: impl IntoIterator<Item = SubmittedPrompt>,
     ) {
-        let unsent = prompts
-            .into_iter()
-            .map(SubmittedPrompt::into_text)
-            .collect::<Vec<_>>()
-            .join("\n\n");
+        self.return_texts_to_composer(prompts.into_iter().map(SubmittedPrompt::into_text));
+    }
+
+    fn return_texts_to_composer(&mut self, texts: impl Iterator<Item = String>) {
+        let unsent = texts.collect::<Vec<_>>().join("\n\n");
         if !unsent.is_empty() {
             self.composer.editor.insert_before_draft(&unsent);
         }
@@ -310,11 +319,11 @@ impl TuiState {
         false
     }
 
-    pub(crate) fn cancel_pending_op_of_overlay(
+    pub(crate) fn cancel_pending_op_if(
         &mut self,
-        belongs_to_overlay: impl FnOnce(&PendingOpKind) -> bool,
+        chosen: impl FnOnce(&PendingOpKind) -> bool,
     ) -> bool {
-        self.pending_op_kind().is_some_and(belongs_to_overlay) && self.cancel_pending_op()
+        self.pending_op_kind().is_some_and(chosen) && self.cancel_pending_op()
     }
 
     pub(crate) fn cancel_pending_op(&mut self) -> bool {

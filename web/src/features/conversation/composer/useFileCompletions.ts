@@ -25,6 +25,7 @@ export function useFileCompletions({
   )
   const [fileMatches, setFileMatches] = useState<readonly ComposerFileMatch[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
+  const [notAllSearched, setNotAllSearched] = useState(false)
   const atToken = useMemo(() => atTokenAtCursor(draft, cursor), [cursor, draft])
   const fileDismissedCurrent =
     atToken !== undefined &&
@@ -50,13 +51,15 @@ export function useFileCompletions({
     let cancelled = false
     setFileMatches([])
     setFilesLoading(true)
+    setNotAllSearched(false)
     let timer = 0
     const ask = () => {
       void searchFiles(atQuery)
-        .then(({ files, scanning = false }) => {
+        .then(({ files, scanning = false, truncated = false }) => {
           if (cancelled) return
           setFileMatches(files)
           setFilesLoading(scanning)
+          setNotAllSearched(truncated && !scanning)
           if (scanning) timer = window.setTimeout(ask, ASK_AGAIN_AFTER_MS)
         })
         .catch(() => {
@@ -84,6 +87,7 @@ export function useFileCompletions({
     atToken,
     fileMatches,
     filesLoading,
+    notAllSearched,
     fileQueryActive,
     acceptFile,
     dismissFile: () => {

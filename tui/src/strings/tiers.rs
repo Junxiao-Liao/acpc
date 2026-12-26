@@ -42,6 +42,6 @@ pub(crate) const PICKER_SHOWING: &str = "tiers.picker_showing";
 pub(crate) const PICKER_EFFORT_NOT_SUPPORTED: &str = "tiers.picker_effort_not_supported";
 pub(crate) const PICKER_EFFORT_LABEL: &str = "tiers.picker_effort_label";
 pub(crate) const PICKER_NO_MODELS: &str = "tiers.picker_no_models";
-pub(crate) const PICKER_NO_MATCH: &str = "tiers.picker_no_match";
+pub(crate) const PICKER_AS_TYPED: &str = "tiers.picker_as_typed";
 pub(crate) const PICKER_HINT: &str = "tiers.picker_hint";
 pub(crate) const PICKER_HINT_WITH_EFFORT: &str = "tiers.picker_hint_with_effort";

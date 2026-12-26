@@ -116,3 +116,65 @@ async fn large_history_paging_and_checkpoint() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+fn long_conversation(cwd: &str, turns: i64) -> Vec<Value> {
+    let opening = [
+        json!({"kind": "session_created"}),
+        json!({"kind": "harness_bound", "harness_id": "main", "native_session_id": "sess-single", "cwd": cwd}),
+    ];
+    let of_turn = |turn: i64| {
+        let turn_id = Uuid::new_v4().to_string();
+        let said = |update: &str, text: String| {
+            agent_update(
+                &json!({"sessionUpdate": update, "content": {"type": "text", "text": text}}),
+            )
+        };
+        [
+            json!({"kind": "prompt_submitted", "text": format!("question-{turn}."), "turn_id": turn_id}),
+            said("agent_thought_chunk", format!("thought-{turn}.")),
+            said("agent_message", format!("answer-{turn}.")),
+            json!({"kind": "prompt_finished", "turn_id": turn_id}),
+        ]
+    };
+    opening
+        .into_iter()
+        .chain((0..turns).flat_map(of_turn))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_conversation_read_from_its_beginning_has_no_gap() -> anyhow::Result<()> {
+    const TURNS: i64 = 70;
+    let world = AcpcWorld::new();
+    world.seed_fake_harness("main", &resume_scenario(&world));
+    let cwd = canonical_workspace(&world);
+    let id = Uuid::new_v4().to_string();
+    let events = long_conversation(&cwd, TURNS);
+    insert_seed(&world.data_dir, &id, &cwd, now_ms(), events).await?;
+    let pty = spawn_tui(&world, &["--continue"])?;
+    wait_screen(&pty, "answer-69.", 15).await?;
+    let screen = pty.screen_text();
+    let last_thought = screen
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| line.contains("Thought (1 line)"))
+        .last()
+        .ok_or_else(|| anyhow::anyhow!("no folded thought:\n{screen}"))?;
+    pty.write(&mouse_click(8, last_thought.0 as u16 + 1))?;
+    wait_screen(&pty, "thought-69.", 5).await?;
+
+    page_until_visible(&pty, "question-0.", 30, 40).await?;
+    let mut missing: Vec<i64> = (0..TURNS).collect();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !missing.is_empty() && Instant::now() < deadline {
+        let screen = pty.screen_text();
+        missing.retain(|turn| !screen.contains(&format!("answer-{turn}.")));
+        pty.write(PAGE_DOWN)?;
+        settle(60).await;
+    }
+    assert!(missing.is_empty(), "turns {missing:?} are gone");
+    wait_screen(&pty, "thought-69.", 5).await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(10).await?.status.success());
+    Ok(())
+}

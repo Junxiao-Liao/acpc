@@ -22,6 +22,5 @@ pub use database::LocalEventStore;
 pub(crate) use database::now_ms;
 pub(crate) use history::writer::WAIT_AT_THE_END;
 pub use history::{EventSubscription, SparseState, UnsavedHistory};
-pub use prompt_history_store::PROMPT_HISTORY_LIMIT;
 pub(crate) use research_history::PromptOfConversation;
 pub use session_lease::SessionLease;

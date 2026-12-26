@@ -71,7 +71,7 @@ fn next_deadline(state: &TuiState) -> Option<Instant> {
         .notifications
         .toast
         .as_ref()
-        .map(|toast| toast.expires_at)
+        .and_then(|toast| toast.expires_at)
         .filter(|at| *at > now);
     let earliest = toast_until?;
     let remaining = earliest.saturating_duration_since(now);

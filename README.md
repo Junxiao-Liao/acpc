@@ -84,20 +84,20 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/tiers` (`/tier`, `/fusion`, `/model`, `/effort`) | Choose 1, 2 or 3 tiers, how freely the lead delegates, the [agents of each tier](#tiers), and the default model, effort and limit of each harness; edits are saved and applied together when you leave. While the agent works, the header names the model of the next turn |
 | `/mode` | Choose what agents may do [without asking](#permissions); `Shift+Tab` takes the next mode |
 | `/theme [name]` | Change the colors |
-| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready. Messages that were still waiting when acpc crashed come back into the input line |
+| `/resume` (`/sessions`) | List the sessions by their last use, with harness, folder and age, and open one; the open session stays until the other one is ready. While a turn runs, `/resume`, `/new` and `/fork` ask for a second `Enter`, which stops the turn. Messages that were waiting then, or when acpc crashed, come back into the input line |
 | `/new` (`/clear`) | Start a new session; a session that is still starting is stopped and what you typed for it comes back into the input line |
 | `/bridge` | Control the session from the web: host and token are saved, and the bridge connects with every session. The status bar names its state: connecting, connected, reconnecting, cannot connect, token refused or closed by host |
 | `/copy [last\|code\|all]` | Copy the last answer, the last code block or the whole conversation |
 | `/fork` | Continue in a new session that starts with a copy of this conversation |
-| `/export [path]` | Save the conversation as a Markdown file in the workspace |
+| `/export [path]` | Save the whole conversation as a Markdown file, with the reports of the workers; a relative path starts at the folder of the session. A file that is not an earlier export of the same session stays, and the export gets the next free name |
 | `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Commands and keys |
 
-The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login, which `Ctrl+C` ends.
+The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login, which `Ctrl+C` ends. Changes typed while the agent works take effect when its turn ends, before the next waiting message, and a failed turn leaves the session open.
 
 The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels those with the name of the harness and also offers the values of `/theme` and `/copy`; Web and Desktop list them below the built-in ones. An unknown command is not sent to the agent. Matching is fuzzy, so `/mod` finds `/mode`, and also `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
-In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. In Desktop, the list of a large folder fills while the folder is still being read. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts; `Down` comes back to the text you had begun.
+In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. In Desktop, the list of a large folder fills while the folder is still being read. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the earlier prompts of the workspace across restarts; `Down` comes back to the text you had begun.
 
 In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
 
@@ -118,7 +118,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | Command | Purpose |
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
-| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by its ID or from a list. `acpc -r <session> -C <folder>` continues it in another folder. When its harness no longer has the conversation or was removed, or the folder is another one, it goes on from the history that acpc saved |
+| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by the start of its ID or from a list. `-C <folder>` continues it in another folder and `--harness <id>` with another harness. When its harness no longer has the conversation or was removed, or the folder is another one, it goes on from the history that acpc saved |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
 | `acpc --list-native` | Print the sessions the harness keeps itself, one JSON object per line |

@@ -2,14 +2,38 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::ActiveOrchestration;
+use acpc_core::research::research_command_line;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::NextTurnSettings;
 use acpc_protocol::local_sessions::LocalSessionSummary;
+use acpc_protocol::orchestration::ResearchRequest;
 use uuid::Uuid;
 
 use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NextSession {
+    New,
+    Saved(Uuid),
+    Fork(Option<i64>),
+}
+
+pub(crate) struct WaitingPrompt {
+    pub turn_id: Uuid,
+    pub text: String,
+    pub research: Option<ResearchRequest>,
+}
+
+impl WaitingPrompt {
+    pub(crate) fn as_typed(&self) -> String {
+        self.research.as_ref().map_or_else(
+            || self.text.clone(),
+            |request| research_command_line(request, &self.text),
+        )
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct SessionState {
@@ -30,9 +54,10 @@ pub(crate) struct SessionState {
     pub session_connected: bool,
     pub session_history: SessionHistoryView,
     pub cancelling_turn: bool,
-    pub waiting_prompts: Vec<(Uuid, String)>,
+    pub waiting_prompts: Vec<WaitingPrompt>,
     pub queued_launch_prompts: Vec<SubmittedPrompt>,
     pub commands_expected_until: Option<Instant>,
+    pub asked_to_leave_for: Option<NextSession>,
 }
 
 impl SessionState {
@@ -70,7 +95,7 @@ impl SessionState {
             .active_turn
             .map_or_default(|_| self.waiting_prompts.as_slice())
             .iter()
-            .map(|(_, text)| text.as_str());
+            .map(|prompt| prompt.text.as_str());
         let for_the_session = self.queued_launch_prompts.iter().map(SubmittedPrompt::text);
         behind_the_running_turn.chain(for_the_session)
     }

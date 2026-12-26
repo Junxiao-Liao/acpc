@@ -16,6 +16,7 @@ async fn a_resumed_session_still_shows_why_turns_failed() -> anyhow::Result<()> 
             "content": {"type": "text", "text": "partial answer"},
         })),
         json!({"kind": "prompt_failed", "turn_id": failed_turn, "reason": "provider is overloaded"}),
+        json!({"kind": "handoff_compiled", "from_harness": "main", "to_harness": "main", "summarized": false}),
         json!({"kind": "prompt_submitted", "text": "second question", "turn_id": interrupted_turn}),
     ];
     insert_seed(
@@ -32,6 +33,10 @@ async fn a_resumed_session_still_shows_why_turns_failed() -> anyhow::Result<()> 
     wait_screen(&pty, "Turn failed: provider is overloaded", 5).await?;
     wait_screen(&pty, "Turn interrupted: acpc stopped before it finished", 5).await?;
     assert_screen(&pty, "partial answer");
+    assert_screen(
+        &pty,
+        "main no longer has this conversation and continues with an excerpt of the conversation",
+    );
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
     Ok(())

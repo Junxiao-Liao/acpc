@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::display::{ResearchDisplay, shown_report};
 use crate::cli::terminal_output::write_stderr_line;
-use crate::plain::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
+use crate::plain::approvals::{TurnChannels, TurnInput, drive_queued_turn};
 use crate::strings::{cli, research as strings};
 use crate::terminal_session::TerminalSessionContext;
 
@@ -41,10 +41,7 @@ pub(in crate::plain) struct QueuedResearch<'a> {
 }
 
 impl QueuedResearch<'_> {
-    pub(in crate::plain) async fn run(
-        self,
-        channels: TurnChannels<'_>,
-    ) -> anyhow::Result<RequestsAfterTurn> {
+    pub(in crate::plain) async fn run(self, channels: TurnChannels<'_>) -> anyhow::Result<()> {
         let (turn, input) = (self.turn, self.input);
         let events = input.queue.subscribe();
         let research = async {

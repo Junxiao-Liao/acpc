@@ -7,7 +7,7 @@ use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_size
 
 const TOKEN: &str = "origin-check-token";
 const REJECTED: &str = "remote host must use https://";
-const END_OF_REJECTED: &str = "for local checks)";
+const END_OF_REJECTED: &str = "on this computer)";
 
 async fn open_remote_host(origin: &str) -> acpc_e2e::acpc_world::Completed {
     AcpcWorld::new()
@@ -26,6 +26,8 @@ async fn a_remote_host_that_hides_another_host_never_gets_the_token() {
         "https://acpc.example.invalid/path",
         "https://acpc.example.invalid?next=1",
         "http://acpc.example.invalid",
+        "http://localhost.example.invalid:8080",
+        "http://192.168.1.20:8080",
         "ftp://127.0.0.1:21",
         "127.0.0.1:80",
         "",
@@ -49,6 +51,8 @@ async fn https_and_loopback_remote_hosts_are_accepted() {
             "https://acpc.example.invalid:8443",
         ),
         (" http://127.0.0.1:4310/ ", "http://127.0.0.1:4310"),
+        ("http://localhost:4310", "http://localhost:4310"),
+        ("http://[::1]:4310", "http://[::1]:4310"),
     ] {
         let run = open_remote_host(origin).await;
         assert!(run.success(), "{origin:?}: {run:?}");

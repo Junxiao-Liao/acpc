@@ -24,24 +24,19 @@ pub(crate) fn render_consent_view(frame: &mut Frame<'_>, area: Rect, consent: &R
         format!("$ {}", spell_out_hidden_characters(&command)),
         Style::default().fg(user_color()),
     );
-    let texts = match &consent.package {
-        None => vec![command],
-        Some(package) => {
-            let notice = t!(
-                connect::CONSENT_PACKAGE_NOTICE,
-                runner = package.runner,
-                package = package.name
-            );
-            let missing_runner = (!package.runner_available).then(|| {
-                let warning = t!(connect::CONSENT_RUNNER_MISSING, runner = package.runner);
-                (warning.into_owned(), err_style())
-            });
-            [(notice.into_owned(), warn_style()), command]
-                .into_iter()
-                .chain(missing_runner)
-                .collect()
-        }
-    };
+    let notice = t!(
+        connect::CONSENT_PACKAGE_NOTICE,
+        runner = consent.runner,
+        package = consent.package
+    );
+    let missing_runner = (!consent.runner_available).then(|| {
+        let warning = t!(connect::CONSENT_RUNNER_MISSING, runner = consent.runner);
+        (warning.into_owned(), err_style())
+    });
+    let texts = [(notice.into_owned(), warn_style()), command]
+        .into_iter()
+        .chain(missing_runner)
+        .collect();
     render_message_panel(frame, area, texts);
 }
 

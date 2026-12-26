@@ -5,7 +5,7 @@ use crate::tui_app::state_updates::{
 };
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
-    patch_text_field, replace_bounded,
+    patch_text_field, shortened,
 };
 
 use acpc_core::orchestration::OMISSION_MARKER;
@@ -16,7 +16,7 @@ pub(crate) fn scoped_stream_key(session_id: &str, item_id: &str) -> String {
     format!("{session_id}\u{1f}{item_id}")
 }
 
-pub(super) fn dispatch_prefix(actor: &str) -> String {
+pub(crate) fn dispatch_prefix(actor: &str) -> String {
     format!("→ {actor} · ")
 }
 
@@ -265,10 +265,7 @@ fn new_tool_row(
     actor: Option<String>,
     patch: ToolDetailPatch,
 ) -> TranscriptItem {
-    let mut output = String::new();
-    if let Some(text) = patch.output_replace.as_deref() {
-        replace_bounded(&mut output, text);
-    }
+    let output = patch.output_replace.map_or_default(shortened);
     TranscriptItem::Tool {
         call_id,
         title,

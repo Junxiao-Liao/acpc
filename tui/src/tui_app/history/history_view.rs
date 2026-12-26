@@ -9,8 +9,6 @@ use crate::strings::app;
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::{TuiState, Usage};
 
-const DISPLAYED_PAGE_LIMIT: usize = 4;
-
 struct ShownError {
     after_seq: i64,
     message: String,
@@ -22,7 +20,6 @@ pub(crate) struct SessionHistoryView {
     live_events: BTreeMap<i64, SessionEvent>,
     errors: Vec<ShownError>,
     pub loading_older: bool,
-    pub truncated_newer: bool,
 }
 
 impl SessionHistoryView {
@@ -31,14 +28,12 @@ impl SessionHistoryView {
         self.live_events.clear();
         self.errors.clear();
         self.loading_older = false;
-        self.truncated_newer = false;
     }
 
     pub(crate) fn replace_latest(&mut self, page: HistoryPage) {
         self.pages.clear();
         self.live_events.clear();
         self.pages.push_back(page);
-        self.truncated_newer = false;
     }
 
     pub(crate) fn prepend_older(&mut self, page: HistoryPage) -> anyhow::Result<()> {
@@ -51,10 +46,6 @@ impl SessionHistoryView {
             "{}",
             t!(app::HISTORY_NOT_CONTIGUOUS)
         );
-        while self.pages.len() >= DISPLAYED_PAGE_LIMIT {
-            self.pages.pop_back();
-            self.truncated_newer = true;
-        }
         self.pages.push_front(page);
         Ok(())
     }
@@ -110,12 +101,14 @@ pub(crate) fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> any
 
 pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let live = state.session.session_connected;
+    let rows_before = state.streaming.transcript.len();
     let workers = state.streaming.workers.clone();
     let usage = state.notifications.usage.clone();
     let events = state.session.session_history.events();
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.session.local_cwd.clone());
     projection.session.harness = state.session.harness.clone();
+    projection.session.logical_session_id = state.session.logical_session_id;
     let mut errors = state.session.session_history.errors.iter().peekable();
     for event in events {
         while let Some(error) = errors.next_if(|error| error.after_seq < event.seq) {
@@ -139,8 +132,8 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     }
     state.streaming.research_runs = projection.streaming.research_runs;
     state.streaming.transcript = projection.streaming.transcript;
-    state.streaming.expanded_transcript_folds.clear();
-    state.streaming.focused_transcript_item = None;
+    let rows_added = state.streaming.transcript.len() as isize - rows_before as isize;
+    state.move_opened_rows(|row| row.checked_add_signed(rows_added));
     state.streaming.streaming_assistant = projection.streaming.streaming_assistant;
     state.streaming.streaming_thought = projection.streaming.streaming_thought;
     state.streaming.streaming_message_id = projection.streaming.streaming_message_id;

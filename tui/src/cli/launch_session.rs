@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use acpc_core::handoff::start_handoff_session;
+use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch, start_handoff_session};
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::local_events::lineage::{
     DEFAULT_PREFIX_BUDGET_CHARS, ForkPoint, compile_verbatim_prefix, fork_session_events,
@@ -59,15 +59,7 @@ async fn resume(
     let ReopenedSession {
         session,
         harness_id,
-    } = Box::pin(reopen_saved_session(SavedSession {
-        store: input.store,
-        registry: input.registry,
-        logical_session_id,
-        local_cwd: &local_cwd,
-        forms: input.forms,
-        orchestration: input.orchestration.cloned(),
-    }))
-    .await?;
+    } = Box::pin(reopen(&input, logical_session_id, &local_cwd)).await?;
     let choices = SavedLeadChoices {
         registry: input.registry,
         store: input.store,
@@ -87,6 +79,47 @@ async fn resume(
         harness_id,
         local_cwd,
         orchestration: input.orchestration.cloned(),
+    })
+}
+
+async fn reopen(
+    input: &LaunchInput<'_>,
+    logical_session_id: Uuid,
+    local_cwd: &Path,
+) -> anyhow::Result<ReopenedSession> {
+    let binding = input.store.latest_binding(logical_session_id).await?;
+    let other_harness = input
+        .harness_id
+        .filter(|harness_id| *harness_id != binding.harness_id);
+    let Some(harness_id) = other_harness else {
+        return Box::pin(reopen_saved_session(SavedSession {
+            store: input.store,
+            registry: input.registry,
+            logical_session_id,
+            local_cwd,
+            forms: input.forms,
+            orchestration: input.orchestration.cloned(),
+        }))
+        .await;
+    };
+    let session = Box::pin(prepare_switch(
+        SwitchContext {
+            store: input.store,
+            logical_session_id,
+            registry: input.registry,
+            local_cwd,
+        },
+        HandoffSource {
+            harness_id: &binding.harness_id,
+            is_local: true,
+        },
+        harness_id,
+        input.orchestration.cloned(),
+    ))
+    .await?;
+    Ok(ReopenedSession {
+        session,
+        harness_id: harness_id.to_owned(),
     })
 }
 

@@ -151,9 +151,6 @@ fn move_to_end(state: &mut TuiState) -> UiAction {
         state.composer.editor.move_line_end();
         return UiAction::None;
     }
-    if state.session.session_history.truncated_newer {
-        return UiAction::JumpLatestHistory;
-    }
     state.scroll_transcript_bottom();
     UiAction::None
 }

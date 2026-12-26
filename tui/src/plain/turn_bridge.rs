@@ -4,13 +4,11 @@ use acpc_core::approvals::DecisionBroker;
 use acpc_core::{LocalEventStore, TierCandidate};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::{ResearchRequest, Tier};
-use anyhow::anyhow;
-use rust_i18n::t;
+use serde_json::json;
 use uuid::Uuid;
 
 use super::approvals::{RequestsAfterTurn, TurnInput};
 use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, BridgeResponse};
-use crate::strings::bridge;
 use crate::terminal_session::TerminalSessionContext;
 
 pub(super) struct TurnBridgeFrontEnd<'a> {
@@ -59,26 +57,27 @@ impl BridgeFrontEnd for TurnBridgeFrontEnd<'_> {
         self.input.queue.cancel_active(turn_id).await
     }
 
-    async fn switch_harness(&mut self, _harness: String, reply: BridgeReplyChannel) {
-        reply
-            .send(BridgeResponse::rejected(&turn_active().to_string()))
-            .await;
+    async fn switch_harness(&mut self, harness: String, reply: BridgeReplyChannel) {
+        self.requests.add_command(format!("/switch {harness}"));
+        let controls = self.controls().await;
+        let accepted =
+            BridgeResponse::accepted_with_controls(json!({"harness": harness}), controls);
+        reply.send(accepted).await;
     }
 
-    async fn set_model(&mut self, _model_id: &str) -> anyhow::Result<SessionControls> {
-        Err(turn_active())
+    async fn set_model(&mut self, model_id: &str) -> anyhow::Result<SessionControls> {
+        self.requests.add_command(format!("/model {model_id}"));
+        Ok(self.controls().await)
     }
 
-    async fn set_thought_level(&mut self, _thought_level: &str) -> anyhow::Result<SessionControls> {
-        Err(turn_active())
+    async fn set_thought_level(&mut self, thought_level: &str) -> anyhow::Result<SessionControls> {
+        self.requests
+            .add_command(format!("/effort {thought_level}"));
+        Ok(self.controls().await)
     }
 
     async fn set_native_mode(&mut self, mode_id: &str) -> anyhow::Result<String> {
         self.requests.mode = Some(mode_id.to_owned());
         Ok(mode_id.to_owned())
     }
-}
-
-fn turn_active() -> anyhow::Error {
-    anyhow!(t!(bridge::ERROR_TURN_ACTIVE).to_string())
 }

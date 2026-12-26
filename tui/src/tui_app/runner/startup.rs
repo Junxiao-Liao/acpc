@@ -155,7 +155,11 @@ fn resume_requested_session(
     } else {
         ResumeFolder::Saved
     };
-    spawn_resume_session(op, id, launch.model_override.clone(), folder);
+    let (model, harness) = (
+        launch.model_override.clone(),
+        launch.harness_override.clone(),
+    );
+    spawn_resume_session(op, id, model, harness, folder);
 }
 
 fn connect_initial_harness(
