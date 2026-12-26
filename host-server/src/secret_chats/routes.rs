@@ -1,5 +1,4 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -70,10 +69,6 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route(
             "/api/secret-chats/{id}/stream",
             axum::routing::get(stream_events),
-        )
-        .route(
-            "/api/secret-chats/{id}/ws",
-            axum::routing::get(stream_websocket),
         )
 }
 
@@ -330,17 +325,6 @@ async fn stream_events(
 ) -> Result<Response, ApiError> {
     let feed = chat_feed(auth, headers, id, query).await?;
     Ok(hosted_stream::sse(feed))
-}
-
-async fn stream_websocket(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<EventsQuery>, QueryRejection>,
-    upgrade: WebSocketUpgrade,
-) -> Result<Response, ApiError> {
-    let feed = chat_feed(auth, headers, id, query).await?;
-    Ok(hosted_stream::websocket(upgrade, feed))
 }
 
 async fn chat_feed(

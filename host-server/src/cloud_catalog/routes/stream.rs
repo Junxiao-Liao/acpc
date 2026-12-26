@@ -1,6 +1,5 @@
 use acpc_protocol::events::SessionEvent;
 use axum::extract::rejection::{PathRejection, QueryRejection};
-use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -28,18 +27,6 @@ pub(super) async fn chat_stream(
 ) -> Result<Response, ApiError> {
     let feed = chat_feed(auth, catalog, headers, id, query).await?;
     Ok(hosted_stream::sse(feed))
-}
-
-pub(super) async fn chat_websocket(
-    State(auth): State<HostedAuth>,
-    Extension(catalog): Extension<CloudCatalog>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<EventsQuery>, QueryRejection>,
-    upgrade: WebSocketUpgrade,
-) -> Result<Response, ApiError> {
-    let feed = chat_feed(auth, catalog, headers, id, query).await?;
-    Ok(hosted_stream::websocket(upgrade, feed))
 }
 
 pub(super) async fn chat_feed(

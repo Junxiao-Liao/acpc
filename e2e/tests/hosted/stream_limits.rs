@@ -1,29 +1,21 @@
-use acpc_e2e::hosted_support::{HOSTNAME, HostedHost};
-use acpc_protocol::remote_work::{BridgeClientMessage, BridgeServerMessage};
+use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
 use anyhow::{Context, ensure};
-use futures_util::{SinkExt, StreamExt, future::join_all};
+use futures_util::future::join_all;
 use reqwest::{Response, StatusCode, header};
 use std::time::Duration;
 use tempfile::TempDir;
-use tokio::net::TcpStream;
-use tokio::time::{sleep, timeout};
-use tokio_tungstenite::{
-    MaybeTlsStream, WebSocketStream,
-    tungstenite::{
-        Error as WsError, Message, client::IntoClientRequest, protocol::frame::coding::CloseCode,
-    },
-};
-use uuid::Uuid;
+use tokio::time::timeout;
 
-const STREAM: &str = "/api/live/changes";
-const LIMIT: usize = 32;
-const RELEASED: usize = 10;
-const DEADLINE: Duration = Duration::from_secs(10);
+use super::remote_works::support::register_bridge;
 
-async fn open(host: &HostedHost, token: Option<&str>) -> anyhow::Result<Response> {
+const LIVE_CHANGES: &str = "/api/live/changes";
+const STREAMS_OF_ONE_PERSON: usize = 256;
+const DEADLINE: Duration = Duration::from_secs(20);
+
+async fn open(host: &HostedHost, path: &str, token: Option<&str>) -> anyhow::Result<Response> {
     let request = host
         .client
-        .get(host.url(STREAM))
+        .get(host.url(path))
         .header(header::ACCEPT, "text/event-stream");
     let request = match token {
         Some(token) => request.bearer_auth(token),
@@ -34,62 +26,8 @@ async fn open(host: &HostedHost, token: Option<&str>) -> anyhow::Result<Response
         .context("stream request exceeded deadline")??)
 }
 
-type HostedSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
-
-async fn open_ws(
-    host: &HostedHost,
-    path: &str,
-    token: &str,
-) -> anyhow::Result<Result<HostedSocket, StatusCode>> {
-    let mut request =
-        format!("{}{path}", host.base.replacen("http://", "ws://", 1)).into_client_request()?;
-    request
-        .headers_mut()
-        .insert(header::HOST, header::HeaderValue::from_static(HOSTNAME));
-    request
-        .headers_mut()
-        .insert(header::AUTHORIZATION, format!("Bearer {token}").parse()?);
-    match Box::pin(timeout(DEADLINE, tokio_tungstenite::connect_async(request)))
-        .await
-        .context("hosted websocket handshake timed out")?
-    {
-        Ok((socket, response)) => {
-            assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-            Ok(Ok(socket))
-        }
-        Err(WsError::Http(response)) => Ok(Err(response.status())),
-        Err(error) => Err(error.into()),
-    }
-}
-
-async fn register_work(host: &HostedHost, token: &str) -> anyhow::Result<(Uuid, HostedSocket)> {
-    let mut bridge = open_ws(host, "/api/remote-works/connect", token)
-        .await?
-        .map_err(|status| anyhow::anyhow!("bridge rejected with {status}"))?;
-    let id = Uuid::new_v4();
-    let request = BridgeClientMessage::Register {
-        id,
-        title: "stream-limit fixture".into(),
-        harness: "fixture".into(),
-        computer: None,
-        cwd: "/workspace".into(),
-        controls: Default::default(),
-        capabilities: Vec::new(),
-    };
-    timeout(
-        DEADLINE,
-        bridge.send(Message::Text(serde_json::to_string(&request)?.into())),
-    )
-    .await??;
-    let frame = timeout(DEADLINE, bridge.next())
-        .await?
-        .context("remote bridge closed before registration")??;
-    let ack: BridgeServerMessage = serde_json::from_str(frame.to_text()?)?;
-    assert!(matches!(ack,BridgeServerMessage::Registered{work_id,..} if work_id==id));
-    Ok((id, bridge))
-}
-
-async fn check_stream(mut response: Response) -> anyhow::Result<Response> {
+async fn open_live(host: &HostedHost, token: &str) -> anyhow::Result<Response> {
+    let mut response = open(host, LIVE_CHANGES, Some(token)).await?;
     assert_eq!(response.status(), StatusCode::OK);
     assert!(
         response
@@ -121,112 +59,63 @@ async fn check_stream(mut response: Response) -> anyhow::Result<Response> {
     Ok(response)
 }
 
-async fn assert_revoked_streams_close(
-    mut stream: Response,
-    mut socket: HostedSocket,
-) -> anyhow::Result<()> {
+async fn read_to_the_end(mut stream: Response) -> anyhow::Result<()> {
     timeout(DEADLINE, async {
-        tokio::try_join!(
-            async {
-                while stream.chunk().await?.is_some() {}
-                Ok::<_, anyhow::Error>(())
-            },
-            async {
-                loop {
-                    match socket
-                        .next()
-                        .await
-                        .context("websocket ended without normal close on logout")??
-                    {
-                        Message::Close(Some(frame)) => {
-                            assert_eq!(frame.code, CloseCode::Normal);
-                            break;
-                        }
-                        Message::Ping(_) => socket.flush().await?,
-                        _ => {}
-                    }
-                }
-                Ok::<_, anyhow::Error>(())
-            }
-        )?;
+        while stream.chunk().await?.is_some() {}
         Ok::<_, anyhow::Error>(())
     })
     .await
-    .context("revoked session streams stayed open")??;
+    .context("a stream stayed open")?
+}
+
+async fn is_open(stream: &mut Response) -> bool {
+    timeout(Duration::from_millis(100), async {
+        while let Ok(Some(_)) = stream.chunk().await {}
+    })
+    .await
+    .is_err()
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_person_with_very_many_streams_loses_only_the_oldest() -> anyhow::Result<()> {
+    let root = TempDir::new()?;
+    let mut fixture = HostedFixture::auth(root.path()).await?;
+    let host = fixture.start().await?;
+    let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
+    let other_token = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+
+    let mut of_the_other = open_live(&host, &other_token).await?;
+    let oldest = open_live(&host, &token).await?;
+    let mut second = open_live(&host, &token).await?;
+    let mut later = Vec::new();
+    for opened in join_all((2..STREAMS_OF_ONE_PERSON).map(|_| open_live(&host, &token))).await {
+        later.push(opened?);
+    }
+    later.push(open_live(&host, &token).await?);
+
+    read_to_the_end(oldest).await?;
+    assert!(is_open(&mut second).await);
+    assert!(is_open(&mut of_the_other).await);
+
+    drop(later);
+    let _again = open_live(&host, &token).await?;
+    assert!(is_open(&mut second).await);
     Ok(())
 }
 
 #[tokio::test]
-async fn hosted_stream_slots_recover_after_disconnected_clients() -> anyhow::Result<()> {
-    const WEBSOCKETS: usize = 10;
+async fn signing_out_ends_every_stream_of_the_sign_in() -> anyhow::Result<()> {
     let root = TempDir::new()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    assert_eq!(open(&host, None).await?.status(), StatusCode::UNAUTHORIZED);
-    let (id, _bridge) = register_work(&host, &token).await?;
-    let ws_path = format!("/api/works/{id}/ws");
-    let (sse, ws) = tokio::join!(
-        join_all((0..LIMIT - WEBSOCKETS).map(|_| open(&host, Some(&token)))),
-        join_all((0..WEBSOCKETS).map(|_| open_ws(&host, &ws_path, &token))),
-    );
-    let mut active_http = Vec::new();
-    for result in sse {
-        active_http.push(check_stream(result?).await?);
-    }
-    let mut active_ws = Vec::new();
-    for result in ws {
-        active_ws.push(
-            result?.map_err(|status| anyhow::anyhow!("reader websocket rejected with {status}"))?,
-        );
-    }
-    let excess = join_all((0..2).map(|_| open(&host, Some(&token)))).await;
-    for response in excess {
-        let response = response?;
-        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert!(
-            timeout(DEADLINE, response.text())
-                .await??
-                .contains("hosted stream limit reached")
-        );
-    }
-    assert!(matches!(
-        open_ws(&host, &ws_path, &token).await?,
-        Err(StatusCode::TOO_MANY_REQUESTS)
-    ));
-    active_http.truncate(active_http.len() - RELEASED / 2);
-    active_ws.truncate(active_ws.len() - RELEASED / 2);
-    timeout(DEADLINE, async {
-        for _ in 0..RELEASED / 2 {
-            loop {
-                let replacement = open(&host, Some(&token)).await?;
-                if replacement.status() == StatusCode::TOO_MANY_REQUESTS {
-                    sleep(Duration::from_millis(25)).await;
-                    continue;
-                }
-                active_http.push(check_stream(replacement).await?);
-                break;
-            }
-            loop {
-                match open_ws(&host, &ws_path, &token).await? {
-                    Ok(socket) => {
-                        active_ws.push(socket);
-                        break;
-                    }
-                    Err(StatusCode::TOO_MANY_REQUESTS) => sleep(Duration::from_millis(25)).await,
-                    Err(status) => {
-                        anyhow::bail!("unexpected replacement websocket status: {status}")
-                    }
-                }
-            }
-        }
-        Ok::<_, anyhow::Error>(())
-    })
-    .await
-    .context("ten abrupt disconnects did not release ten hosted stream slots")??;
-    assert_eq!(active_http.len() + active_ws.len(), LIMIT);
     assert_eq!(
-        open(&host, Some(&token)).await?.status(),
-        StatusCode::TOO_MANY_REQUESTS
+        open(&host, LIVE_CHANGES, None).await?.status(),
+        StatusCode::UNAUTHORIZED
     );
+    let (_bridge, work) = register_bridge(&host, &token).await?;
+    let live = open_live(&host, &token).await?;
+    let events = open(&host, &format!("/api/works/{work}/stream"), Some(&token)).await?;
+    assert_eq!(events.status(), StatusCode::OK);
     assert_eq!(
         host.client
             .post(host.url("/api/auth/logout"))
@@ -238,17 +127,9 @@ async fn hosted_stream_slots_recover_after_disconnected_clients() -> anyhow::Res
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        open(&host, Some(&token)).await?.status(),
+        open(&host, LIVE_CHANGES, Some(&token)).await?.status(),
         StatusCode::UNAUTHORIZED
     );
-    assert!(matches!(
-        open_ws(&host, &ws_path, &token).await?,
-        Err(StatusCode::UNAUTHORIZED)
-    ));
-    let stream = active_http
-        .pop()
-        .context("SSE stream missing after logout")?;
-    let socket = active_ws.pop().context("websocket missing after logout")?;
-    assert_revoked_streams_close(stream, socket).await?;
+    tokio::try_join!(read_to_the_end(live), read_to_the_end(events))?;
     Ok(())
 }

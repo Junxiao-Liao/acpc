@@ -5,7 +5,6 @@ use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::remote_work::BridgeServerMessage;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -72,7 +71,6 @@ pub(crate) fn router() -> Router<HostedAuth> {
         .route("/api/works/{id}/events", routing::get(work_events))
         .route("/api/works/{id}/snapshot", routing::get(work_snapshot))
         .route("/api/works/{id}/stream", routing::get(work_stream))
-        .route("/api/works/{id}/ws", routing::get(work_websocket))
         .route("/api/works/{id}/prompts", routing::post(submit_prompt))
         .route(
             "/api/works/{id}/turns/{turn_id}/cancel",
@@ -212,17 +210,6 @@ async fn work_stream(
 ) -> Result<Response, ApiError> {
     let feed = work_feed(auth, headers, id, query).await?;
     Ok(hosted_stream::sse(feed))
-}
-
-async fn work_websocket(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    query: Result<Query<EventsQuery>, QueryRejection>,
-    upgrade: WebSocketUpgrade,
-) -> Result<Response, ApiError> {
-    let feed = work_feed(auth, headers, id, query).await?;
-    Ok(hosted_stream::websocket(upgrade, feed))
 }
 
 async fn work_feed(

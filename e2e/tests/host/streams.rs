@@ -3,13 +3,12 @@ use std::{fs, sync::Arc, time::Duration};
 use acpc_e2e::{
     acpc_world::{AcpcWorld, parse_jsonl},
     fake_acp_spec::{PermissionStep, PromptScript, Scenario, Step, finish, text},
-    host_client::{HostClient, SseStream, WsStream, launch_host},
+    host_client::{HostClient, SseStream, launch_host},
 };
 use acpc_protocol::remote_work::MAX_BRIDGE_MESSAGE_BYTES;
 use anyhow::Context;
 use serde_json::{Value, json};
 use tokio::{sync::Barrier, time::timeout};
-use tokio_tungstenite::tungstenite::{Error, protocol::frame::coding::CloseCode};
 
 const LIVE_REPLY: &str = "caf\u{e9} \u{1f469}\u{1f3fd}\u{200d}\u{1f4bb}";
 
@@ -53,14 +52,6 @@ async fn sse_next(stream: &mut SseStream) -> anyhow::Result<Value> {
     Ok(value)
 }
 
-async fn ws_next(stream: &mut WsStream) -> anyhow::Result<Value> {
-    let frame = stream
-        .next_text(10)
-        .await?
-        .context("WebSocket closed before next event")?;
-    Ok(serde_json::from_str(&frame)?)
-}
-
 fn terminal(row: &Value, turn: &str) -> bool {
     row["kind"] == "prompt_finished" && row["turn_id"] == turn
 }
@@ -87,7 +78,7 @@ fn assert_contiguous(rows: &[Value], first: i64) {
 }
 
 #[tokio::test]
-async fn host_live_sse_and_websocket_match_persisted_history() -> anyhow::Result<()> {
+async fn host_live_streams_match_persisted_history() -> anyhow::Result<()> {
     Box::pin(timeout(Duration::from_secs(45), verify_streams())).await??;
     Ok(())
 }
@@ -152,31 +143,7 @@ async fn assert_sse_reconnect_replays_tail(
     Ok(())
 }
 
-async fn assert_websocket_replays_tail_and_rejects_input(
-    client: &HostClient,
-    token: &str,
-    id: &str,
-    saved: &[Value],
-) -> anyhow::Result<()> {
-    let path = format!("/api/sessions/{id}/ws?after_seq=2");
-    let Err(failure) = WsStream::connect(&client.base_url, &path, None).await else {
-        anyhow::bail!("unauthenticated WebSocket was accepted");
-    };
-    let Some(Error::Http(response)) = failure.downcast_ref::<Error>() else {
-        return Err(failure);
-    };
-    assert_eq!(response.status(), 401);
-    let mut websocket = WsStream::connect(&client.base_url, &path, Some(token)).await?;
-    for expected in &saved[2..] {
-        assert_eq!(&ws_next(&mut websocket).await?, expected);
-    }
-    websocket.send_text("test application input").await?;
-    assert_eq!(websocket.wait_close(10).await?, CloseCode::Policy);
-    assert_eq!(events(client, id, 0).await?, saved);
-    Ok(())
-}
-
-async fn assert_live_websocket_matches_history(
+async fn assert_live_stream_goes_on_after_a_cursor(
     client: &HostClient,
     token: &str,
     id: &str,
@@ -186,26 +153,22 @@ async fn assert_live_websocket_matches_history(
     let cursor = saved.last().context("empty event history")?["seq"]
         .as_i64()
         .context("missing event sequence")?;
-    let path = format!("/api/sessions/{id}/ws?after_seq={cursor}");
-    let mut live = WsStream::connect(&client.base_url, &path, Some(token)).await?;
+    let path = format!("/api/sessions/{id}/stream?after_seq={cursor}");
+    let Err(failure) = SseStream::connect(&client.base_url, &path, None).await else {
+        anyhow::bail!("a stream was opened without a token");
+    };
+    assert!(failure.to_string().contains("401"), "{failure}");
+    let mut live = SseStream::connect(&client.base_url, &path, Some(token)).await?;
     let other = submit(client, id, "resumed stream prompt").await?;
     assert_ne!(other, first_turn);
     let mut tail = Vec::new();
-    loop {
-        let next = ws_next(&mut live).await?;
-        let done = terminal(&next, &other);
-        tail.push(next);
-        if done {
-            break;
-        }
-    }
+    receive_until_finished(&mut live, &other, &mut tail).await?;
     assert_contiguous(&tail, cursor + 1);
     assert_eq!(events(client, id, cursor).await?, tail);
     assert!(
         tail.iter()
             .any(|row| row["update"]["content"]["text"] == LIVE_REPLY)
     );
-    drop(live);
     Ok(())
 }
 
@@ -275,9 +238,7 @@ async fn verify_streams() -> anyhow::Result<()> {
         1
     );
     assert_sse_reconnect_replays_tail(&client, id, &saved).await?;
-    assert_websocket_replays_tail_and_rejects_input(&client, &token, id, &saved).await?;
-
-    assert_live_websocket_matches_history(&client, &token, id, &saved, &first_turn).await?;
+    assert_live_stream_goes_on_after_a_cursor(&client, &token, id, &saved, &first_turn).await?;
     let closed = host.wait_exit(15).await?;
     assert!(closed.success(), "host did not stop: {}", closed.stderr);
     assert_only_two_prompts_reached_fixture(&world)?;

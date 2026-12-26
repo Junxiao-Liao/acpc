@@ -305,8 +305,4 @@ fn session_api() -> Router<HostState> {
             "/api/sessions/{id}/stream",
             axum::routing::get(local_routes::stream::stream_events),
         )
-        .route(
-            "/api/sessions/{id}/ws",
-            axum::routing::get(local_routes::websocket::stream_events),
-        )
 }

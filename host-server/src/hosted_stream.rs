@@ -5,35 +5,26 @@ use std::time::Duration;
 #[cfg(target_os = "linux")]
 use acpc_core::EventSubscription;
 use acpc_protocol::events::SessionEvent;
-use axum::extract::ws::WebSocketUpgrade;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::{Stream, StreamExt, stream};
-use tokio::sync::{OwnedSemaphorePermit, watch};
+use tokio::sync::watch;
 use tokio::time::timeout;
 
 use crate::ApiError;
-use crate::hosted_auth::{self, HostedAuth, SessionRecord};
+use crate::hosted_auth::{self, HostedAuth, OpenStream, SessionRecord};
 
 pub(crate) struct StreamAccess {
     auth: HostedAuth,
     record: SessionRecord,
     session: watch::Receiver<()>,
-    _slot: OwnedSemaphorePermit,
+    stream: OpenStream,
 }
 
 impl StreamAccess {
     pub(crate) async fn open(auth: HostedAuth, headers: &HeaderMap) -> Result<Self, ApiError> {
         let record = hosted_auth::authenticate_session(&auth, headers).await?;
-        let slot = std::sync::Arc::clone(&auth.stream_slots)
-            .try_acquire_owned()
-            .map_err(|_| {
-                ApiError(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    crate::strings::HOSTED_STREAM_LIMIT_REACHED,
-                )
-            })?;
         let session = auth
             .state
             .lock()
@@ -43,11 +34,12 @@ impl StreamAccess {
                 StatusCode::UNAUTHORIZED,
                 crate::strings::UNAUTHORIZED,
             ))?;
+        let stream = auth.open_streams.open(&record.subject);
         Ok(Self {
             auth,
             record,
             session,
-            _slot: slot,
+            stream,
         })
     }
 
@@ -56,11 +48,13 @@ impl StreamAccess {
     }
 
     pub(crate) async fn valid(&self) -> bool {
-        self.auth
-            .state
-            .lock()
-            .await
-            .validate_session(&self.record, jsonwebtoken::get_current_timestamp())
+        !self.stream.is_ended()
+            && self
+                .auth
+                .state
+                .lock()
+                .await
+                .validate_session(&self.record, jsonwebtoken::get_current_timestamp())
     }
 
     pub(crate) async fn ended(&mut self) {
@@ -68,22 +62,40 @@ impl StreamAccess {
             .record
             .expires_at
             .saturating_sub(jsonwebtoken::get_current_timestamp());
-        let _ = timeout(Duration::from_secs(remaining), self.session.changed()).await;
+        tokio::select! {
+            _ = timeout(Duration::from_secs(remaining), self.session.changed()) => {}
+            () = self.stream.ended() => {}
+        }
     }
 }
 
-pub(crate) type HostedFeed = Pin<Box<dyn Stream<Item = SessionEvent> + Send>>;
+pub(crate) trait StreamedEvent: Send + 'static {
+    fn seq(&self) -> i64;
+    fn encoded(&self) -> serde_json::Result<String>;
+}
 
-pub(crate) fn feed<F>(
+impl StreamedEvent for SessionEvent {
+    fn seq(&self) -> i64 {
+        self.seq
+    }
+
+    fn encoded(&self) -> serde_json::Result<String> {
+        serde_json::to_string(self)
+    }
+}
+
+pub(crate) type HostedFeed<T = SessionEvent> = Pin<Box<dyn Stream<Item = T> + Send>>;
+
+pub(crate) fn feed<T: StreamedEvent, F>(
     access: StreamAccess,
     after_seq: i64,
-    initial: Vec<SessionEvent>,
+    initial: Vec<T>,
     changes: watch::Receiver<()>,
     closed: Option<watch::Receiver<bool>>,
     load: impl FnMut(i64) -> F + Send + 'static,
-) -> HostedFeed
+) -> HostedFeed<T>
 where
-    F: std::future::Future<Output = Result<Vec<SessionEvent>, ApiError>> + Send + 'static,
+    F: std::future::Future<Output = Result<Vec<T>, ApiError>> + Send + 'static,
 {
     let state = (
         access,
@@ -107,7 +119,7 @@ where
                     return None;
                 }
                 if let Some(stored) = queue.pop_front() {
-                    cursor = stored.seq;
+                    cursor = stored.seq();
                     return Some((
                         stored,
                         (access, cursor, queue, changes, closed, load, load_next),
@@ -175,12 +187,12 @@ pub(crate) fn subscription_feed(
     Box::pin(stream)
 }
 
-pub(crate) fn sse(feed: HostedFeed) -> Response {
+pub(crate) fn sse<T: StreamedEvent>(feed: HostedFeed<T>) -> Response {
     let stream = feed.map(|stored| {
-        serde_json::to_string(&stored).map(|encoded| {
+        stored.encoded().map(|encoded| {
             SseEvent::default()
                 .event("session_event")
-                .id(stored.seq.to_string())
+                .id(stored.seq().to_string())
                 .data(encoded)
         })
     });
@@ -191,15 +203,6 @@ pub(crate) fn sse(feed: HostedFeed) -> Response {
                 .text("keepalive"),
         )
         .into_response()
-}
-
-pub(crate) fn websocket(upgrade: WebSocketUpgrade, feed: HostedFeed) -> Response {
-    upgrade
-        .max_message_size(4096)
-        .max_frame_size(4096)
-        .write_buffer_size(0)
-        .max_write_buffer_size(1024 * 1024)
-        .on_upgrade(move |socket| crate::local_routes::websocket::send_events(socket, feed))
 }
 
 async fn wait_closed(closed: &mut Option<watch::Receiver<bool>>) {

@@ -107,7 +107,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 ### Zero-domain caveats
 
 - The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
-- Hosted replay WebSockets use `/api/.../ws`. The bare `/ws` path is reserved; no remote control channel is provided. SSE and upgrade traffic pass through without buffering.
+- The pages follow a conversation as server-sent events. A computer that shares a session keeps one WebSocket open, at `/api/remote-works/connect` or `/ws`. Both pass through without buffering.
 - The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 

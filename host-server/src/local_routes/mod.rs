@@ -9,5 +9,4 @@ pub(crate) mod routes;
 pub(crate) mod sessions;
 pub(crate) mod stream;
 pub(crate) mod switch_session;
-pub(crate) mod websocket;
 pub(crate) mod workspace;

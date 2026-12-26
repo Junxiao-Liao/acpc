@@ -67,5 +67,3 @@ _version = 1
 "api.harness_login_not_configured" = "harness login is not configured"
 "api.login_launch_failed" = "login launch failed"
 "api.login_attempt_not_found" = "login attempt not found"
-"api.read_only_stream" = "read-only stream"
-"api.pong_timeout" = "pong timeout"

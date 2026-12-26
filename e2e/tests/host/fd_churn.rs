@@ -325,23 +325,23 @@ fn spawn_cancellations(
     cancel_tasks
 }
 
-fn spawn_websocket_reconnects(
+fn spawn_stream_reconnects(
     client: &HostClient,
     session: &str,
 ) -> Vec<JoinHandle<anyhow::Result<usize>>> {
-    let mut websocket_tasks = Vec::new();
+    let mut stream_tasks = Vec::new();
     for _ in 0..4 {
         let client = client.clone();
         let session = session.to_owned();
-        websocket_tasks.push(tokio::spawn(async move {
+        stream_tasks.push(tokio::spawn(async move {
             let mut reads = 0;
             for _ in 0..3 {
-                let mut stream = client.connect_ws(&session).await?;
+                let mut stream = client.stream_sse(&session).await?;
                 let frame = stream
-                    .next_text(3)
+                    .next_event(3)
                     .await?
-                    .context("WebSocket replay closed before the first event")?;
-                let row: Value = serde_json::from_str(&frame)?;
+                    .context("the replay ended before the first event")?;
+                let row: Value = serde_json::from_str(&frame.data)?;
                 assert_eq!(row["seq"], 1);
                 reads += 1;
                 drop(stream);
@@ -349,7 +349,7 @@ fn spawn_websocket_reconnects(
             Ok::<_, anyhow::Error>(reads)
         }));
     }
-    websocket_tasks
+    stream_tasks
 }
 
 fn accepted_distinct_turns(prompts: Vec<(u16, String)>) -> Vec<String> {
@@ -425,11 +425,11 @@ async fn verify_storm() -> anyhow::Result<()> {
 
     let prompt_tasks = spawn_extra_prompts(&client, &session);
     let cancel_tasks = spawn_cancellations(&client, &session, &active);
-    let websocket_tasks = spawn_websocket_reconnects(&client, &session);
+    let stream_tasks = spawn_stream_reconnects(&client, &session);
 
     let switch_session = session.clone();
     let switch_client = client.clone();
-    let (prompts, cancels, switch_status, websocket_reads) = tokio::try_join!(
+    let (prompts, cancels, switch_status, stream_reads) = tokio::try_join!(
         collect(prompt_tasks),
         collect(cancel_tasks),
         async move {
@@ -441,11 +441,11 @@ async fn verify_storm() -> anyhow::Result<()> {
                 .await?;
             Ok::<_, anyhow::Error>(response.status)
         },
-        collect(websocket_tasks),
+        collect(stream_tasks),
     )?;
 
     assert_eq!(switch_status, 409);
-    assert_eq!(websocket_reads.iter().sum::<usize>(), 12);
+    assert_eq!(stream_reads.iter().sum::<usize>(), 12);
     let extra_turns = accepted_distinct_turns(prompts);
     assert_first_cancellation_wins(&cancels);
 
