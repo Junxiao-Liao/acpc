@@ -305,12 +305,10 @@ test('the fields of a candidate stand in columns and fit a phone', async ({ page
   }
 
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect
-    .poll(async () => {
-      const intelligence = await boxOf(field('Worker 1 intelligence'))
-      return intelligence.y > (await boxOf(model(page, 'Worker 1'))).y
-    })
-    .toBe(true)
+  await expect(async () => {
+    const intelligence = await boxOf(field('Worker 1 intelligence'))
+    expect(intelligence.y).toBeGreaterThan((await boxOf(model(page, 'Worker 1'))).y)
+  }).toPass()
   expect((await boxOf(field('Worker 1 at once'))).right).toBeLessThanOrEqual(390)
   await expectNoSidewaysScroll(page)
 })
