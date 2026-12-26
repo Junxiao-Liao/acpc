@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::Duration;
 
 use acpc_protocol::capabilities::{HarnessLoginConfig, HarnessLoginStatus};
 use anyhow::{anyhow, ensure};
@@ -9,15 +8,13 @@ use rust_i18n::t;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::RwLock;
-use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
 use crate::strings::harness_login::{
     LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
-    LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_TIMED_OUT, LOGIN_WAITING,
+    LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_WAITING,
 };
 
-const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_LINE_BYTES: usize = 8 * 1024;
 
 #[derive(Clone)]
@@ -60,66 +57,54 @@ impl HarnessLoginAttempt {
             let mut seen_url = None::<String>;
             let mut seen_code = None::<String>;
             let mut last_message = t!(LOGIN_WAITING).to_string();
-            let outcome = timeout(LOGIN_TIMEOUT, async {
-                loop {
-                    tokio::select! {
-                        _ = task_cancel.cancelled() => {
-                            let _ = child.kill().await;
-                            return HarnessLoginStatus::Failed {
-                                message: t!(LOGIN_CANCELLED).to_string(),
-                            };
-                        }
-                        line = next_line(&mut stdout_reader), if stdout_reader.is_some() => {
-                            match line {
-                                Some(text) => {
-                                    observe_login_line(
-                                        &text,
-                                        &mut seen_url,
-                                        &mut seen_code,
-                                        &mut last_message,
-                                        &task_status,
-                                    ).await;
-                                }
-                                None => stdout_reader = None,
+            let final_status = loop {
+                tokio::select! {
+                    _ = task_cancel.cancelled() => {
+                        let _ = child.kill().await;
+                        break HarnessLoginStatus::Failed {
+                            message: t!(LOGIN_CANCELLED).to_string(),
+                        };
+                    }
+                    line = next_line(&mut stdout_reader), if stdout_reader.is_some() => {
+                        match line {
+                            Some(text) => {
+                                observe_login_line(
+                                    &text,
+                                    &mut seen_url,
+                                    &mut seen_code,
+                                    &mut last_message,
+                                    &task_status,
+                                ).await;
                             }
-                        }
-                        line = next_line(&mut stderr_reader), if stderr_reader.is_some() => {
-                            match line {
-                                Some(text) => {
-                                    observe_login_line(
-                                        &text,
-                                        &mut seen_url,
-                                        &mut seen_code,
-                                        &mut last_message,
-                                        &task_status,
-                                    ).await;
-                                }
-                                None => stderr_reader = None,
-                            }
-                        }
-                        exit = child.wait() => {
-                            return match exit {
-                                Ok(code) if code.success() => HarnessLoginStatus::Succeeded {
-                                    message: t!(LOGIN_COMPLETED).to_string(),
-                                },
-                                Ok(_) => HarnessLoginStatus::Failed {
-                                    message: t!(LOGIN_EXITED_WITH_ERROR).to_string(),
-                                },
-                                Err(_) => HarnessLoginStatus::Failed {
-                                    message: t!(LOGIN_PROCESS_FAILED).to_string(),
-                                },
-                            };
+                            None => stdout_reader = None,
                         }
                     }
-                }
-            })
-            .await;
-            let final_status = match outcome {
-                Ok(state) => state,
-                Err(_) => {
-                    let _ = child.kill().await;
-                    HarnessLoginStatus::Failed {
-                        message: t!(LOGIN_TIMED_OUT).to_string(),
+                    line = next_line(&mut stderr_reader), if stderr_reader.is_some() => {
+                        match line {
+                            Some(text) => {
+                                observe_login_line(
+                                    &text,
+                                    &mut seen_url,
+                                    &mut seen_code,
+                                    &mut last_message,
+                                    &task_status,
+                                ).await;
+                            }
+                            None => stderr_reader = None,
+                        }
+                    }
+                    exit = child.wait() => {
+                        break match exit {
+                            Ok(code) if code.success() => HarnessLoginStatus::Succeeded {
+                                message: t!(LOGIN_COMPLETED).to_string(),
+                            },
+                            Ok(_) => HarnessLoginStatus::Failed {
+                                message: t!(LOGIN_EXITED_WITH_ERROR).to_string(),
+                            },
+                            Err(_) => HarnessLoginStatus::Failed {
+                                message: t!(LOGIN_PROCESS_FAILED).to_string(),
+                            },
+                        };
                     }
                 }
             };

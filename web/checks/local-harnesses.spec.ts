@@ -11,6 +11,8 @@ type LocalWindow = {
   saved: Record<string, SavedHarness>
   probed: string[]
   signedIn?: boolean
+  loginAnswers: Array<'waiting' | 'lost' | 'succeeded'>
+  cancelled: string[][]
 }
 
 const harness = (id: string, installed = true) => ({
@@ -57,8 +59,13 @@ async function openHarnesses(page: Page, ids: string[], address = '#/settings/ha
     ({ stored, agents }) => {
       const ok = (data: unknown) => Promise.resolve({ status: 200, data })
       const local = window as unknown as LocalWindow
-      Object.assign(window, { saved: {}, probed: [] })
+      Object.assign(window, { saved: {}, probed: [], loginAnswers: [], cancelled: [] })
       const harnesses = [...stored] as Array<Record<string, unknown>>
+      const waiting = {
+        state: 'awaiting_user',
+        url: 'https://example.test/device',
+        message: 'Go',
+      }
       const known: Record<string, (...args: never[]) => unknown> = {
         harnesses: () => ok([...harnesses]),
         settings: () => ok({ tier_mode: 'solo', lead_harness: null, theme: 'light' }),
@@ -86,14 +93,18 @@ async function openHarnesses(page: Page, ids: string[], address = '#/settings/ha
           const signIn = input.command === 'beta' && local.signedIn !== true
           return ok({ ok: true, summary: '', models: [], sign_in_required: signIn })
         },
-        startLogin: () =>
-          ok({
-            attempt_id: 'one',
-            status: { state: 'awaiting_user', url: 'https://example.test/device', message: 'Go' },
-          }),
+        startLogin: () => ok({ attempt_id: 'one', status: waiting }),
         pollLogin: () => {
+          const answer = local.loginAnswers.shift() ?? 'succeeded'
+          if (answer === 'waiting') return ok({ attempt_id: 'one', status: waiting })
+          if (answer === 'lost')
+            return Promise.resolve({ status: 404, data: null, error: 'The sign-in is gone' })
           local.signedIn = true
           return ok({ attempt_id: 'one', status: { state: 'succeeded', message: 'Done' } })
+        },
+        cancelLogin: (...attempt: string[]) => {
+          local.cancelled.push(attempt)
+          return Promise.resolve({ status: 204, data: null })
         },
       }
       Object.assign(window, {
@@ -135,6 +146,41 @@ test('every harness says how it is and offers the next step', async ({ page }) =
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoSidewaysScroll(page)
+})
+
+async function signInToBeta(page: Page, answers: LocalWindow['loginAnswers']) {
+  await page.evaluate((next) => {
+    ;(window as unknown as LocalWindow).loginAnswers = next
+  }, answers)
+  await row(page, 'beta').getByRole('button', { name: 'Sign in' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sign in to beta' })
+  await expect(dialog).toContainText('Go')
+  return dialog
+}
+
+test('a sign-in is followed until it ends or the dialog is closed', async ({ page }) => {
+  await page.clock.install()
+  await openHarnesses(page, ['beta'])
+  const minutes = Array.from({ length: 200 }, (_, at) => (at % 3 === 0 ? 'waiting' : 'lost'))
+  const slow = await signInToBeta(page, minutes as LocalWindow['loginAnswers'])
+  await page.clock.runFor(199_000)
+  await expect(slow).toContainText('Go')
+  await page.clock.runFor(2_000)
+  await expect(slow).toHaveCount(0)
+  await expect(row(page, 'beta')).toContainText('Ready')
+
+  await page.reload()
+  const lost = await signInToBeta(page, ['waiting', 'lost', 'lost', 'lost'])
+  await page.clock.runFor(4_000)
+  await expect(lost).toContainText('The sign-in is gone')
+  await lost.getByRole('button', { name: 'Close' }).click()
+
+  const left = await signInToBeta(page, ['waiting', 'waiting'])
+  await page.keyboard.press('Escape')
+  await expect(left).toHaveCount(0)
+  const cancelled = () =>
+    page.evaluate(() => (window as unknown as LocalWindow).cancelled.map(String))
+  expect(await cancelled()).toEqual(['beta,one', 'beta,one'])
 })
 
 test('a harness is added from the registry and removed after a question', async ({ page }) => {

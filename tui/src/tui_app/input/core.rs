@@ -68,6 +68,7 @@ pub(crate) enum UiAction {
     ResumeSession(Uuid),
     NewSession,
     StartLogin(String),
+    CancelLogin,
     OpenFormOverlay,
     EnableBridge {
         origin: String,

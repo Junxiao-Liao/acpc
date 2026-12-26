@@ -67,7 +67,13 @@ export function HarnessesSetting({ workspace }: { workspace: LocalWorkspaceState
       ) : (
         <EmptyState icon={Bot} title={TEXT.empty} text={TEXT.emptyText} action={addButton} />
       )}
-      {login.attempt !== null && <HarnessLoginDialog {...login.attempt} onClose={login.close} />}
+      {login.attempt !== null && (
+        <HarnessLoginDialog
+          harness={login.attempt.harness}
+          status={login.attempt.status}
+          onClose={login.close}
+        />
+      )}
       {open?.kind === 'add' && (
         <AddHarnessDialog api={api} harnesses={harnesses} changes={changes} onClose={close} />
       )}

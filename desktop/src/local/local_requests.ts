@@ -96,6 +96,13 @@ const buildResolveForm: RequestBuilder = (args) => {
   return ['POST', `/api/sessions/${args[0]}/forms/${args[1]}`, args[2]]
 }
 
+const loginAttempt =
+  (method: 'GET' | 'DELETE'): RequestBuilder =>
+  (args) =>
+    args.length === 2 && isHarnessId(args[0]) && isUuid(args[1])
+      ? [method, `/api/harnesses/${encodeURIComponent(args[0])}/login/${args[1]}`]
+      : null
+
 const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
   harnesses: noArg(['GET', '/api/harnesses']),
   registryCatalog: noArg(['GET', '/api/harnesses/registry']),
@@ -157,10 +164,8 @@ const REQUEST_BUILDERS: Record<string, RequestBuilder> = {
     args.length === 1 && isHarnessId(args[0])
       ? ['POST', `/api/harnesses/${encodeURIComponent(args[0])}/login`]
       : null,
-  pollLogin: (args) =>
-    args.length === 2 && isHarnessId(args[0]) && isUuid(args[1])
-      ? ['GET', `/api/harnesses/${encodeURIComponent(args[0])}/login/${args[1]}`]
-      : null,
+  pollLogin: loginAttempt('GET'),
+  cancelLogin: loginAttempt('DELETE'),
 }
 
 export function localRequest(action: unknown, args: unknown): LocalRequest | null {

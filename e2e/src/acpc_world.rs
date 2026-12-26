@@ -108,6 +108,28 @@ impl AcpcWorld {
         .expect("seed fake harness");
     }
 
+    pub async fn seed_waiting_login(&self, id: &str, scenario: &Scenario) -> WaitingLogin {
+        let scenario_file = self.write_harness_scenario(id, scenario);
+        let process_id_file = self.path(&format!("{id}.login.pid"));
+        let mut command = self.command();
+        command
+            .args(["harness", "add", id])
+            .arg(crate::resolve_fake_acp_bin())
+            .arg("--env")
+            .arg(format!(
+                "ACPC_FAKE_SCENARIO_FILE={}",
+                scenario_file.display()
+            ))
+            .arg("--login-command")
+            .arg(crate::target_binary("mock_login"))
+            .arg("--login-arg")
+            .arg(&process_id_file)
+            .arg("--default");
+        let added = Box::pin(run_capture(&mut command, 10)).await;
+        assert!(added.success(), "add harness {id}: {}", added.stderr);
+        WaitingLogin { process_id_file }
+    }
+
     pub async fn run(&self, args: &[&str], timeout_secs: u64) -> Completed {
         let mut command = self.command();
         command.args(args);
@@ -216,4 +238,17 @@ pub fn standard_scenario(
     scenario.validate_prompt_shape = true;
     scenario.prompt_at_most_once = true;
     scenario
+}
+
+pub struct WaitingLogin {
+    process_id_file: PathBuf,
+}
+
+impl WaitingLogin {
+    pub async fn take_process_id(&self) -> anyhow::Result<u32> {
+        let written =
+            crate::interactive::wait_for_file_content(&self.process_id_file, "\n", 10).await?;
+        std::fs::remove_file(&self.process_id_file)?;
+        Ok(written.trim().parse()?)
+    }
 }

@@ -24,11 +24,36 @@ async fn a_small_terminal_keeps_the_login_code_beside_a_long_address() -> anyhow
     wait_screen(&pty, "ABCD-1234", 5).await?;
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "more rows need a taller window");
-    assert_screen(&pty, "Close (Esc)");
+    assert_screen(&pty, "Cancel (Esc)");
     wait_screen(&pty, "Harness login completed", 6).await?;
+    assert_screen(&pty, "Close (Esc)");
     close_overlay_with_esc(&pty, "Harness login completed").await?;
     close_overlay_with_esc(&pty, "Configured").await?;
     exit_success(pty, "small login TUI").await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn leaving_a_running_login_ends_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let login = world
+        .seed_waiting_login("main", &generic_echo_scenario(&world))
+        .await;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    type_line(&pty, "/connect").await?;
+    wait_screen(&pty, "1 client(s)", 5).await?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "main  model", 4).await?;
+    pty.write_str("l")?;
+    wait_screen(&pty, "Cancel (Esc)", 5).await?;
+    let process = login.take_process_id().await?;
+    close_overlay_with_esc(&pty, "Cancel (Esc)").await?;
+    anyhow::ensure!(
+        acpc_e2e::process::wait_for_pid_exit(process, 5).await,
+        "the login command still runs"
+    );
+    close_overlay_with_esc(&pty, "Configured").await?;
+    exit_success(pty, "cancelled login TUI").await?;
     Ok(())
 }
 

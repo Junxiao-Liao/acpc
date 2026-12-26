@@ -168,6 +168,9 @@ pub(super) async fn handle_login_command(
         }
     };
     let mut last_printed = String::new();
+    let interrupt = tokio::signal::ctrl_c();
+    tokio::pin!(interrupt);
+    let mut interrupted = false;
     loop {
         let status = attempt.status().await;
         match status {
@@ -193,6 +196,12 @@ pub(super) async fn handle_login_command(
                 return;
             }
         }
-        tokio::time::sleep(Duration::from_millis(30)).await;
+        tokio::select! {
+            _ = &mut interrupt, if !interrupted => {
+                interrupted = true;
+                attempt.cancel();
+            }
+            () = tokio::time::sleep(Duration::from_millis(30)) => {}
+        }
     }
 }

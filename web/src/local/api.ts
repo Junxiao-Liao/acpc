@@ -206,6 +206,7 @@ export type LocalApi = {
   setMode?: (id: string, modeId: string) => Promise<Reply<{ mode_id: string }>>
   startLogin: (harness: string) => Promise<Reply<LoginPoll>>
   pollLogin: (harness: string, attemptId: string) => Promise<Reply<LoginPoll>>
+  cancelLogin: (harness: string, attemptId: string) => Promise<Reply<null>>
   notify: (title: string, body: string) => Promise<boolean>
   workspaceFolder?: () => Promise<string | null>
   openOtherFolder?: () => Promise<void>

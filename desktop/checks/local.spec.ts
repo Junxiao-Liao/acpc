@@ -92,6 +92,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'bridgeConnect',
       'bridgeDisconnect',
       'bridgeStatus',
+      'cancelLogin',
       'cancelTurn',
       'controls',
       'create',

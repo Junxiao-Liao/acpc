@@ -131,6 +131,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
   setMode: (id: string, modeId: string) => request('setMode', [id, modeId]),
   startLogin: (harness: string) => request('startLogin', [harness]),
   pollLogin: (harness: string, attemptId: string) => request('pollLogin', [harness, attemptId]),
+  cancelLogin: (harness: string, attemptId: string) =>
+    request('cancelLogin', [harness, attemptId]),
   notify: (title: string, body: string) => ipcRenderer.invoke('local-acpc-notify', title, body),
   workspaceFolder: () => ipcRenderer.invoke('local-acpc-folder'),
   openOtherFolder: () => ipcRenderer.invoke('local-acpc-open-folder'),

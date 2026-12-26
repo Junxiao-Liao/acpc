@@ -118,15 +118,16 @@ type ConnectHint = (&'static str, Cow<'static, str>, Option<HitTarget>);
 fn build_connect_hints(connect: &ConnectScreen) -> Vec<ConnectHint> {
     if connect.pending_consent.is_some() {
         consent_hints()
-    } else if connect.login.is_some() {
-        vec![close_hint()]
+    } else if let Some((_, status)) = &connect.login {
+        vec![if status.finished() {
+            close_hint()
+        } else {
+            cancel_hint()
+        }]
     } else if connect.form.is_some() {
         harness_form_hints()
     } else if connect.filtering {
-        vec![
-            ("Enter", t!(app::HINT_APPLY_FILTER), None),
-            ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
-        ]
+        vec![("Enter", t!(app::HINT_APPLY_FILTER), None), cancel_hint()]
     } else {
         match connect.active_pane {
             ConnectPane::Configured => configured_pane_hints(),
@@ -137,6 +138,10 @@ fn build_connect_hints(connect: &ConnectScreen) -> Vec<ConnectHint> {
 
 fn close_hint() -> ConnectHint {
     ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay))
+}
+
+fn cancel_hint() -> ConnectHint {
+    ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay))
 }
 
 fn consent_hints() -> Vec<ConnectHint> {

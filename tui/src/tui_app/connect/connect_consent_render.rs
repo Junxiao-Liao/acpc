@@ -96,8 +96,13 @@ pub(crate) fn render_connect_login_view(
         HarnessLoginStatus::Succeeded { message } => vec![(format!("✓ {message}"), ok_style())],
         HarnessLoginStatus::Failed { message } => vec![(format!("× {message}"), err_style())],
     };
+    let leave = if status.finished() {
+        connect::LOGIN_CLOSE
+    } else {
+        connect::LOGIN_CANCEL
+    };
     let close = (
-        button_span(t!(connect::LOGIN_CLOSE).as_ref(), false, text_muted_color()),
+        button_span(t!(leave).as_ref(), false, text_muted_color()),
         HitTarget::CloseOverlay,
     );
     let title = t!(connect::LOGIN_TITLE, harness = harness);

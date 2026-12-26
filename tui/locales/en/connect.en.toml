@@ -75,4 +75,5 @@ _version = 1
 "connect.login_url_label" = "URL"
 "connect.login_code_label" = "Code"
 "connect.login_close" = "Close (Esc)"
+"connect.login_cancel" = "Cancel (Esc)"
 "connect.rows_need_a_taller_window" = "%{rows} more rows need a taller window"
