@@ -1,6 +1,7 @@
 use std::io::{self, BufWriter, Stdout};
 use std::panic;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::cursor::Show;
 use crossterm::event::{
@@ -25,6 +26,8 @@ pub(crate) type AppTerminal = Terminal<CrosstermBackend<BufWriter<Stdout>>>;
 static COLORS_UNWANTED: LazyLock<bool> =
     LazyLock::new(|| std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty()));
 
+static KEYBOARD_ENHANCED: AtomicBool = AtomicBool::new(false);
+
 pub(crate) struct TerminalGuard;
 
 impl TerminalGuard {
@@ -36,10 +39,15 @@ impl TerminalGuard {
             EnterAlternateScreen,
             EnableBracketedPaste,
             EnableMouseCapture,
-            EnableFocusChange,
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+            EnableFocusChange
         )?;
-        Ok(Self)
+        let guard = Self;
+        let enhanced = execute!(
+            io::stdout(),
+            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+        );
+        KEYBOARD_ENHANCED.store(enhanced.is_ok(), Ordering::Relaxed);
+        Ok(guard)
     }
 }
 
@@ -101,10 +109,12 @@ fn keep_only_text_attributes(buffer: &mut Buffer) {
 }
 
 fn restore_terminal() {
+    if KEYBOARD_ENHANCED.swap(false, Ordering::Relaxed) {
+        let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+    }
     let _ = execute!(
         io::stdout(),
         EndSynchronizedUpdate,
-        PopKeyboardEnhancementFlags,
         DisableFocusChange,
         DisableMouseCapture,
         DisableBracketedPaste,
