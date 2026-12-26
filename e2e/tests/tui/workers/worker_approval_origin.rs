@@ -28,7 +28,19 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
         expect_outcome: Some("selected".into()),
         ..acpc_e2e::fake_acp_spec::PermissionStep::default()
     });
-    let mut steps = vec![text("I have to ask first."), ask];
+    let mut steps = vec![
+        text("I have to ask first."),
+        Step::Update {
+            update: json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "worker-permission",
+                "title": "worker mutating tool",
+                "status": "pending",
+            }),
+        },
+        ask,
+        text("Allowed, so I go on."),
+    ];
     steps.extend(worker_success_steps(0));
     let worker = worker_scenario(&world, steps);
     let main = main_scenario(&world);
@@ -69,6 +81,22 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
             .any(|line| char_prefix(line, 74).trim() == "I have to ask first."),
         "the message goes on behind the question:\n{screen}"
     );
+    pty.write(ALT_WORKERS)?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "acpc › Worker · helper", 5).await?;
+    let screen = pty.screen_text();
+    for whole_row in [
+        "I have to ask first.",
+        "Allowed, so I go on.",
+        "worker-done(model-alpha): ok",
+    ] {
+        ensure!(
+            screen.lines().any(|line| line.trim() == whole_row),
+            "{whole_row:?} shares its row:\n{screen}"
+        );
+    }
+    acpc_e2e::tui_support::close_overlay_with_esc(&pty, "acpc › Worker · helper").await?;
     exit_success(pty, "A5 approval TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

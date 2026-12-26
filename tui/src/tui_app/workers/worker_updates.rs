@@ -295,7 +295,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                     let id = update
                         .get("messageId")
                         .and_then(Value::as_str)
-                        .unwrap_or("thought");
+                        .unwrap_or("");
                     node.push_text_activity(
                         WorkerTextKind::Thought,
                         id,
@@ -308,7 +308,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                 let id = update
                     .get("messageId")
                     .and_then(Value::as_str)
-                    .unwrap_or("message");
+                    .unwrap_or("");
                 if matches!(update.get("content"), Some(Value::Null)) {
                     node.remove_text_activity(WorkerTextKind::Output, id);
                 } else if let Some(text) = update.get("content").and_then(message_text) {

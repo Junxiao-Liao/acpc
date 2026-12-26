@@ -101,7 +101,7 @@ async fn assert_inspector_keeps_tool_details(pty: &PtySessionHandle) -> anyhow::
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(pty, "Live activity", 5).await?;
+    wait_screen(pty, "Activity", 5).await?;
     for marker in [
         "WORKER_STREAM_ALPHA",
         "worker-thought-end-a",

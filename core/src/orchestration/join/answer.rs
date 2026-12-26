@@ -159,6 +159,7 @@ pub struct AnswerCollector {
     order: Vec<String>,
     messages: std::collections::BTreeMap<String, String>,
     truncated: bool,
+    message_without_id_ended: bool,
     notices: Vec<String>,
 }
 
@@ -193,9 +194,16 @@ impl AnswerCollector {
             .unwrap_or("");
         match kind {
             "agent_message_chunk" => {
-                if let Some(text) = chunk_text(update) {
-                    self.append_message(message_id(update), &text)?;
+                if let Some(text) = chunk_text(update).filter(|text| !text.is_empty()) {
+                    let id = message_id(update);
+                    if id.is_empty() {
+                        self.start_new_line_after_ended_message()?;
+                    }
+                    self.append_message(id, &text)?;
                 }
+            }
+            "agent_thought_chunk" | "agent_thought" | "tool_call" => {
+                self.message_without_id_ended = true;
             }
             "agent_message" => {
                 let id = message_id(update);
@@ -287,6 +295,18 @@ impl AnswerCollector {
         let message = self.message_mut(id)?;
         append_bounded(message, part, &mut truncated, other_len);
         self.truncated = truncated;
+        Ok(())
+    }
+
+    fn start_new_line_after_ended_message(&mut self) -> anyhow::Result<()> {
+        let ended = std::mem::take(&mut self.message_without_id_ended);
+        let needs_new_line = self
+            .messages
+            .get("")
+            .is_some_and(|text| !text.is_empty() && !text.ends_with('\n'));
+        if ended && needs_new_line {
+            self.append_message("", "\n")?;
+        }
         Ok(())
     }
 

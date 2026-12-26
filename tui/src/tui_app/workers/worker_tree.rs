@@ -135,10 +135,13 @@ impl WorkerNode {
         if text.is_empty() && !replace {
             return;
         }
-        let index = self
-            .activity
-            .iter()
-            .rposition(|item| matches!(item, WorkerActivity::Text { kind: item_kind, message_id: id, .. } if *item_kind == kind && (message_id.is_empty() || id == message_id)));
+        let continues = |item: &WorkerActivity| matches!(item, WorkerActivity::Text { kind: item_kind, message_id: id, .. } if *item_kind == kind && id == message_id);
+        let index = if message_id.is_empty() {
+            let last = self.activity.len().checked_sub(1);
+            last.filter(|_| self.activity.back().is_some_and(continues))
+        } else {
+            self.activity.iter().rposition(continues)
+        };
         if let Some(index) = index {
             if let Some(WorkerActivity::Text { text: existing, .. }) = self.activity.get_mut(index)
             {

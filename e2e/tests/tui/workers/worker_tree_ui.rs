@@ -60,7 +60,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(pty, "Live activity", 5).await?;
+    wait_screen(pty, "Activity", 5).await?;
     for marker in [
         "Worker · helper",
         "worker/model-beta/medium",
@@ -98,7 +98,7 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     }
     let (click_col, click_row) = target.context("clickable inline worker anchor missing")?;
     pty.write(&mouse_click(click_col, click_row))?;
-    wait_screen(pty, "Live activity", 5).await?;
+    wait_screen(pty, "Activity", 5).await?;
     pty.write(ESC)?;
     wait_screen(pty, "Type a message", 5).await?;
 
