@@ -1,11 +1,12 @@
 use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::form_input::handle_form_paste;
-use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::overlay_state::{Overlay, suggested_session_row};
 use crate::tui_app::screen_selection::extract_screen_text;
 use crate::tui_app::selection::extract_markdown;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
+    let open_session = state.open_session_id();
     if let Some(overlay) = &mut state.overlay.overlay {
         match overlay {
             Overlay::Connect(connect) => {
@@ -14,13 +15,16 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                         input.insert_str(text);
                     }
                 } else if connect.filtering {
-                    connect.filter.insert_str(text);
+                    connect.filter.insert_str(text.trim());
+                    connect.right_selected = 0;
+                    connect.right_scroll = 0;
                 }
             }
             Overlay::ModelPicker(picker) => {
-                picker.query.insert_str(text);
+                picker.query.insert_str(text.trim());
                 picker.selected = 0;
                 picker.scroll = 0;
+                picker.sync_effort_to_highlighted();
             }
             Overlay::Bridge(ov) => match ov.focused {
                 0 => ov.origin.insert_str(text),
@@ -28,6 +32,16 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                 _ => {}
             },
             Overlay::Form(form) => handle_form_paste(form, text),
+            Overlay::Sessions {
+                sessions,
+                selected,
+                scroll,
+                query,
+            } => {
+                query.insert_str(text.trim().lines().next().unwrap_or_default());
+                *selected = suggested_session_row(sessions, query.value(), open_session);
+                *scroll = 0;
+            }
             _ => {}
         }
         return;
