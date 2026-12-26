@@ -3,9 +3,11 @@ import type { BrowserWindow } from 'electron'
 import { firstOf, remember, remembered } from '../remembered'
 import { remoteOrigin } from '../remote_origin'
 import { STRINGS } from '../strings'
-import { createServerWindow } from './server_window'
+import { createServerWindow, serverSession } from './server_window'
 
 const TEXT = STRINGS.serverWindow
+
+const forgetPages = (origin: string): Promise<void> => serverSession(origin).clearStorageData()
 
 type OpenServer = { window: BrowserWindow; opened: Promise<string | null>; shown: boolean }
 
@@ -30,6 +32,7 @@ export function createServerWindows(onClosed: () => void) {
     servers.set(origin, server)
     window.on('closed', () => {
       servers.delete(origin)
+      if (!remembered().servers.includes(origin)) void forgetPages(origin).catch(() => {})
       onClosed()
     })
     return server
@@ -46,6 +49,9 @@ export function createServerWindows(onClosed: () => void) {
         server.window.show()
       }
       return problem
+    },
+    forget: async (origin: string): Promise<void> => {
+      if (!servers.has(origin)) await forgetPages(origin)
     },
     cancel: () => {
       for (const { window, shown } of [...servers.values()]) if (!shown) window.destroy()

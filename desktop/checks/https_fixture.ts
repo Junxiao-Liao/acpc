@@ -125,7 +125,7 @@ async function handleAuthRoute(
       200,
       { email: body.email },
       {
-        'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+        'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600`,
       },
     )
     return true

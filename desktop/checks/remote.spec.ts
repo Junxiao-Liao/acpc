@@ -163,7 +163,9 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await expect(dialog).toHaveCount(0)
     const reopened = app.waitForEvent('window')
     await launcher.getByRole('button', { name: new URL(fixture.origin).host, exact: true }).click()
-    await expect((await reopened).getByLabel('Email address')).toBeVisible()
+    await expect(
+      (await reopened).getByRole('link', { name: 'Projects', exact: true }),
+    ).toBeVisible()
   } finally {
     if (electronApp !== undefined) await electronApp.close().catch(() => {})
     await fixture.close()

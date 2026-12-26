@@ -21,6 +21,32 @@ async function signIn(page: Page): Promise<void> {
 
 const projects = (page: Page) => page.getByRole('link', { name: 'Projects', exact: true })
 
+test('a server stays signed in until it is forgotten', async () => {
+  await withRemoteApp(async ({ app, launcher, fixture, startAgain }) => {
+    const host = new URL(fixture.origin).host
+    await trustFixture(app, fixture)
+    const first = await windowFrom(app, () =>
+      connectTo(launcher, `${fixture.origin}/#/chat/6cf13a75-b566-4af7-9e79-4ab6147fc6ca`),
+    )
+    await signIn(first)
+    await expect(projects(first)).toBeVisible()
+    await first.close()
+
+    const next = await startAgain()
+    await trustFixture(next.app, fixture)
+    const openRecent = () => next.launcher.getByRole('button', { name: host, exact: true }).click()
+    const second = await windowFrom(next.app, openRecent)
+    await expect(projects(second)).toBeVisible()
+    await second.close()
+
+    await next.launcher.getByRole('button', { name: host, exact: true }).hover()
+    await next.launcher.getByRole('button', { name: `Remove ${host} from this list` }).click()
+    await expect(next.launcher.getByRole('button', { name: host, exact: true })).toHaveCount(0)
+    const third = await windowFrom(next.app, () => connectTo(next.launcher, fixture.origin))
+    await expect(third.getByLabel('Email address')).toBeVisible()
+  })
+})
+
 test('a page opens an address outside only when the person acts', async () => {
   await withRemoteApp(async ({ app, launcher, fixture }) => {
     await trustFixture(app, fixture)

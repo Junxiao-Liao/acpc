@@ -70,7 +70,7 @@ Download an installer from [GitHub Releases](https://github.com/Junxiao-Liao/acp
 - **Windows (x64)**: `acpc-desktop-windows-x64-setup.exe`
 - **Linux (x64)**: `acpc-desktop-linux-x86_64.AppImage` or `acpc-desktop-linux-amd64.deb`
 
-The app starts with the choice between a folder of this computer and a server, below it the recent ones. Several folders and servers can be open at the same time, each in its own window. A new folder needs one harness: the app offers those it finds installed and helps with the sign-in. Sessions, harnesses and tiers are the same as in the terminal, unless you choose another data folder at the bottom of the start page.
+The app starts with the choice between a folder of this computer and a server, below it the recent ones. Several folders and servers can be open at the same time, each in its own window. A server stays signed in as in a browser, until you sign out or remove it from the list. A new folder needs one harness: the app offers those it finds installed and helps with the sign-in. Sessions, harnesses and tiers are the same as in the terminal, unless you choose another data folder at the bottom of the start page.
 
 ### Host server & Web PWA
 

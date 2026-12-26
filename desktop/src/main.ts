@@ -134,11 +134,12 @@ ipcMain.handle('launcher-connect', async (event, address: unknown) =>
   launcher.windowFor(event) === null ? STRINGS.localMode.forbidden : connect(address),
 )
 
-ipcMain.handle('launcher-forget', (event, item: unknown) => {
+ipcMain.handle('launcher-forget', async (event, item: unknown) => {
   if (launcher.windowFor(event) === null || typeof item !== 'string') return
   const { folders, servers: addresses } = remembered()
   remember({ folders: without(item, folders), servers: without(item, addresses) })
   showMenu(menuActions)
+  if (addresses.includes(item)) await servers.forget(item)
 })
 
 ipcMain.handle('launcher-choose-data-folder', async (event) => {
