@@ -44,6 +44,7 @@ use uuid::Uuid;
 use crate::auth::authorize;
 use crate::local_routes::login_routes::LoginAttempts;
 
+#[cfg(feature = "hosted")]
 pub(crate) const MESSAGE_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 type FileIndexCache = BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>;
