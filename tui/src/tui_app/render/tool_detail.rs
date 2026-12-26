@@ -8,7 +8,7 @@ use super::tool_detail_extract::{
 use base64::Engine;
 use serde_json::Value;
 
-use crate::tui_app::state::{ToolDiff, TranscriptItem};
+use crate::tui_app::state::{ToolCall, ToolDiff};
 
 #[derive(Default)]
 pub(crate) struct ToolDetailPatch {
@@ -184,76 +184,54 @@ pub(crate) fn chunk_call_id(update: &Value) -> Option<String> {
 }
 
 pub(crate) fn apply_patch(
-    item: &mut TranscriptItem,
+    call: &mut ToolCall,
     patch: ToolDetailPatch,
     title: Option<&str>,
     status: Option<&str>,
 ) {
-    let TranscriptItem::Tool {
-        title: existing_title,
-        status: existing_status,
-        kind: existing_kind,
-        input: existing_input,
-        output: existing_output,
-        exit_code: existing_exit,
-        command: existing_command,
-        target: existing_target,
-        locations: existing_locations,
-        diffs: existing_diffs,
-        ..
-    } = item
-    else {
-        return;
-    };
     if let Some(title) = title {
-        *existing_title = title.to_owned();
+        title.clone_into(&mut call.title);
     }
     if let Some(status) = status {
-        *existing_status = status.to_owned();
+        status.clone_into(&mut call.status);
     }
     if patch.kind.is_some() {
-        *existing_kind = patch.kind;
+        call.kind = patch.kind;
     }
-    if patch.replace_input {
-        *existing_input = patch.input;
-        *existing_command = patch.command;
-        *existing_target = patch.target;
-    } else {
-        if patch.input.is_some() {
-            *existing_input = patch.input;
-        }
-        if patch.command.is_some() {
-            *existing_command = patch.command;
-        }
-        if patch.target.is_some() {
-            *existing_target = patch.target;
-        }
+    if patch.replace_input || patch.input.is_some() {
+        call.input = patch.input;
+    }
+    if patch.replace_input || patch.command.is_some() {
+        call.command = patch.command;
+    }
+    if patch.replace_input || patch.target.is_some() {
+        call.target = patch.target;
     }
     if let Some(text) = patch.output_replace {
-        *existing_output = shortened(text);
+        call.output = shortened(text);
     }
     if let Some(text) = patch.output_append {
-        append_shortened(existing_output, &text);
+        append_shortened(&mut call.output, &text);
     }
     if patch.exit_code.is_some() {
-        *existing_exit = patch.exit_code;
+        call.exit_code = patch.exit_code;
     }
     if patch.replace_locations {
-        *existing_locations = patch.locations;
+        call.locations = patch.locations;
     } else {
-        for location in patch.locations {
-            if !existing_locations.contains(&location) {
-                existing_locations.push(location);
-            }
-        }
+        add_missing(&mut call.locations, patch.locations);
     }
     if patch.replace_diffs {
-        *existing_diffs = patch.diffs;
+        call.diffs = patch.diffs;
     } else {
-        for diff in patch.diffs {
-            if !existing_diffs.contains(&diff) {
-                existing_diffs.push(diff);
-            }
+        add_missing(&mut call.diffs, patch.diffs);
+    }
+}
+
+fn add_missing<T: PartialEq>(known: &mut Vec<T>, found: Vec<T>) {
+    for item in found {
+        if !known.contains(&item) {
+            known.push(item);
         }
     }
 }

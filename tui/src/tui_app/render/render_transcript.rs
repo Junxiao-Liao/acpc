@@ -153,18 +153,14 @@ fn transcript_is_empty(state: &TuiState) -> bool {
         && streaming.transcript.is_empty()
         && streaming.streaming_assistant.is_empty()
         && streaming.streaming_thought.is_empty()
-        && streaming
-            .worker_streaming
-            .values()
-            .all(|buffer| buffer.thought.is_empty() && buffer.assistant.is_empty())
 }
 
 fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_area: Rect) {
     if let Some(fold_key) = line.fold_key {
         hit_map.push_target(row_area, HitTarget::TranscriptFold(fold_key));
     }
-    if let Some(key) = &line.streaming_thought_key {
-        hit_map.push_target(row_area, HitTarget::StreamingThought(key.clone()));
+    if line.is_streaming_thought {
+        hit_map.push_target(row_area, HitTarget::StreamingThought);
     }
     if let Some(key) = &line.tool_card_key {
         hit_map.push_target(row_area, HitTarget::ToolCard(key.clone()));

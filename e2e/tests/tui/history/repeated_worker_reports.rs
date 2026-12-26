@@ -57,10 +57,15 @@ fn assignment(
         .collect()
 }
 
-async fn screen_of_a_resumed_session(
-    ready: &str,
+struct ShownSession {
+    conversation: String,
+    worker: String,
+}
+
+async fn resumed_session(
+    result: &str,
     assignments: impl FnOnce(&str) -> Vec<Value>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<ShownSession> {
     let world = AcpcWorld::new();
     world.seed_fake_harness("main", &resume_scenario(&world));
     let cwd = canonical_workspace(&world);
@@ -76,12 +81,24 @@ async fn screen_of_a_resumed_session(
     insert_seed(&world.data_dir, &session, &cwd, now_ms(), events).await?;
 
     let pty = spawn_tui(&world, &["--continue"])?;
-    wait_screen(&pty, ready, 10).await?;
+    wait_screen(&pty, "Worker · helper · done", 10).await?;
     settle(300).await;
-    let screen = pty.screen_text();
+    let conversation = pty.screen_text();
+    pty.write(ALT_WORKERS)?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "acpc › Worker · helper", 5).await?;
+    pty.write(END)?;
+    wait_screen(&pty, result, 5).await?;
+    let worker = pty.screen_text();
+    pty.write(ESC)?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
-    Ok(screen)
+    Ok(ShownSession {
+        conversation,
+        worker,
+    })
 }
 
 fn rows_of(screen: &str, text: &str) -> usize {
@@ -93,8 +110,8 @@ fn rows_of(screen: &str, text: &str) -> usize {
 }
 
 #[tokio::test]
-async fn the_same_report_from_a_second_assignment_is_shown_again() -> anyhow::Result<()> {
-    let screen = screen_of_a_resumed_session("second task", |session| {
+async fn reports_stay_out_of_the_conversation() -> anyhow::Result<()> {
+    let shown = resumed_session("REPORT-DONE", |session| {
         [
             assignment(session, "worker-one", 1, "first task", &[], "REPORT-DONE"),
             assignment(session, "worker-two", 2, "second task", &[], "REPORT-DONE"),
@@ -102,17 +119,22 @@ async fn the_same_report_from_a_second_assignment_is_shown_again() -> anyhow::Re
         .concat()
     })
     .await?;
+    let conversation = shown.conversation;
     assert_eq!(
-        rows_of(&screen, "REPORT-DONE"),
+        conversation.matches("✓ Worker · helper · done").count(),
         2,
-        "a worker report is missing:\n{screen}"
+        "{conversation}"
     );
+    for hidden in ["REPORT-DONE", "first task", "second task"] {
+        assert!(!conversation.contains(hidden), "{hidden}: {conversation}");
+    }
+    assert_eq!(rows_of(&shown.worker, "REPORT-DONE"), 1, "{}", shown.worker);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_report_of_messages_already_on_the_screen_is_not_repeated() -> anyhow::Result<()> {
-    let screen = screen_of_a_resumed_session("The parser works.", |session| {
+async fn a_report_of_messages_already_shown_is_not_repeated() -> anyhow::Result<()> {
+    let shown = resumed_session("The parser works.", |session| {
         assignment(
             session,
             "worker-one",
@@ -123,26 +145,31 @@ async fn a_report_of_messages_already_on_the_screen_is_not_repeated() -> anyhow:
         )
     })
     .await?;
-    assert_eq!(rows_of(&screen, "I read the files."), 1, "{screen}");
-    assert_eq!(rows_of(&screen, "The parser works."), 1, "{screen}");
+    for message in ["I read the files.", "The parser works."] {
+        assert!(!shown.conversation.contains(message), "{message}");
+        assert_eq!(rows_of(&shown.worker, message), 1, "{}", shown.worker);
+    }
     Ok(())
 }
 
 #[tokio::test]
 async fn a_long_report_keeps_its_end() -> anyhow::Result<()> {
     let report = format!("{}THE-RESULT", "One more finding. ".repeat(500));
-    let screen = screen_of_a_resumed_session("THE-RESULT", |session| {
+    let shown = resumed_session("THE-RESULT", |session| {
         assignment(session, "worker-one", 1, "find everything", &[], &report)
     })
     .await?;
-    assert!(!screen.contains("[the rest is not shown]"), "{screen}");
+    assert!(
+        !shown.worker.contains("[the rest is not shown]"),
+        "{}",
+        shown.worker
+    );
     Ok(())
 }
 
 #[tokio::test]
-async fn a_shortened_report_of_a_message_already_on_the_screen_is_not_repeated()
--> anyhow::Result<()> {
-    let screen = screen_of_a_resumed_session("THE-RESULT", |session| {
+async fn a_shortened_report_is_shown_whole_and_once() -> anyhow::Result<()> {
+    let shown = resumed_session("THE-RESULT", |session| {
         assignment(
             session,
             "worker-one",
@@ -154,7 +181,7 @@ async fn a_shortened_report_of_a_message_already_on_the_screen_is_not_repeated()
     })
     .await?;
     let message = "First finding. Second finding. THE-RESULT";
-    assert_eq!(rows_of(&screen, message), 1, "{screen}");
-    assert!(!screen.contains("[earlier text omitted]"), "{screen}");
+    assert_eq!(rows_of(&shown.worker, message), 1, "{}", shown.worker);
+    assert_eq!(shown.worker.matches("THE-RESULT").count(), 1);
     Ok(())
 }

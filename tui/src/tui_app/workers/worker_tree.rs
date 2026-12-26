@@ -1,10 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
+use acpc_core::orchestration::OMISSION_MARKER;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::state::Usage;
+use crate::tui_app::state::{ToolCall, Usage};
+use crate::tui_app::tool_detail::tool_status_is_active;
 use crate::worker_status::WorkerStatus;
 
 pub(crate) type WorkerKey = (String, u64, String);
@@ -34,11 +36,7 @@ pub(crate) enum WorkerTextKind {
 
 #[derive(Clone)]
 pub(crate) enum WorkerActivity {
-    Tool {
-        call_id: String,
-        title: String,
-        status: String,
-    },
+    Tool(Box<ToolCall>),
     Text {
         kind: WorkerTextKind,
         message_id: String,
@@ -71,8 +69,6 @@ pub(crate) struct WorkerNode {
     pub messages: Vec<WorkerMessage>,
     pub activity: VecDeque<WorkerActivity>,
     pub earlier_activity: usize,
-    pub current_tool: String,
-    pub tool_count: usize,
     pub usage: Usage,
     pub elapsed_ms: Option<u64>,
     pub started_at: Option<Instant>,
@@ -104,8 +100,6 @@ impl WorkerNode {
             messages: Vec::new(),
             activity: VecDeque::new(),
             earlier_activity: 0,
-            current_tool: String::new(),
-            tool_count: 0,
             usage: Usage::default(),
             elapsed_ms: None,
             started_at: None,
@@ -165,42 +159,24 @@ impl WorkerNode {
         });
     }
 
-    pub(crate) fn upsert_tool(&mut self, call_id: &str, title: &str, status: &str) {
-        let index = self
-            .activity
-            .iter()
-            .rposition(|item| matches!(item, WorkerActivity::Tool { call_id: id, .. } if !call_id.is_empty() && id == call_id));
-        if let Some(index) = index {
-            if let Some(WorkerActivity::Tool {
-                title: existing_title,
-                status: existing_status,
-                ..
-            }) = self.activity.get_mut(index)
-            {
-                if !title.is_empty() && title != "tool" {
-                    *existing_title = title.to_owned();
-                }
-                *existing_status = status.to_owned();
-            }
-        } else {
-            self.tool_count = self.tool_count.saturating_add(1);
-            self.push_activity(WorkerActivity::Tool {
-                call_id: call_id.to_owned(),
-                title: title.to_owned(),
-                status: status.to_owned(),
-            });
-        }
-        if matches!(status, "running" | "in_progress" | "pending") {
-            self.current_tool = title.to_owned();
-        } else if self.current_tool == title {
-            self.current_tool.clear();
-        }
+    pub(crate) fn tool_call_mut(&mut self, call_id: &str) -> Option<&mut ToolCall> {
+        self.activity.iter_mut().rev().find_map(|item| match item {
+            WorkerActivity::Tool(call) if call.call_id == call_id => Some(&mut **call),
+            _ => None,
+        })
     }
 
     pub(crate) fn remove_tool(&mut self, call_id: &str) {
-        self.activity.retain(|item| {
-            !matches!(item, WorkerActivity::Tool { call_id: id, .. } if !call_id.is_empty() && id == call_id)
-        });
+        self.activity
+            .retain(|item| !matches!(item, WorkerActivity::Tool(call) if call.call_id == call_id));
+    }
+
+    pub(crate) fn stop_running_tools(&mut self) {
+        for item in &mut self.activity {
+            if let WorkerActivity::Tool(call) = item {
+                call.stop_if_running();
+            }
+        }
     }
 
     pub(crate) fn push_activity(&mut self, item: WorkerActivity) {
@@ -212,16 +188,16 @@ impl WorkerNode {
     }
 
     pub(crate) fn latest_activity_label(&self) -> String {
-        if !self.current_tool.is_empty() {
-            return self.current_tool.clone();
+        let running_tool = self.activity.iter().rev().find_map(|item| match item {
+            WorkerActivity::Tool(call) if tool_status_is_active(&call.status) => Some(&call.title),
+            _ => None,
+        });
+        if let Some(title) = running_tool.filter(|_| !self.status.terminal()) {
+            return title.clone();
         }
         for item in self.activity.iter().rev() {
             match item {
-                WorkerActivity::Tool { title, status, .. } => {
-                    if matches!(status.as_str(), "running" | "in_progress" | "pending") {
-                        return title.clone();
-                    }
-                }
+                WorkerActivity::Tool(_) => {}
                 WorkerActivity::Text {
                     kind: WorkerTextKind::Thought,
                     ..
@@ -231,7 +207,7 @@ impl WorkerNode {
                     }
                 }
                 WorkerActivity::Text { text, .. } => {
-                    let label = first_nonempty_line(text);
+                    let label = last_nonempty_line(text);
                     if !label.is_empty() {
                         return label;
                     }
@@ -261,6 +237,24 @@ impl WorkerNode {
             }
             .into_owned()
         })
+    }
+
+    pub(crate) fn whole_report<'a>(&'a self, report: &'a str) -> &'a str {
+        let Some(end) = report.strip_prefix(OMISSION_MARKER).map(without_gaps) else {
+            return report;
+        };
+        let messages = self.activity.iter().rev().filter_map(|item| match item {
+            WorkerActivity::Text {
+                kind: WorkerTextKind::Output,
+                text,
+                ..
+            } => Some(text.as_str()),
+            _ => None,
+        });
+        messages
+            .into_iter()
+            .find(|message| without_gaps(message).ends_with(&end))
+            .unwrap_or(report)
     }
 
     pub(crate) fn elapsed_label(&self) -> String {
@@ -401,6 +395,19 @@ fn visit_worker_key(
 
 pub(crate) fn first_nonempty_line(text: &str) -> String {
     text.lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .to_owned()
+}
+
+fn without_gaps(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+fn last_nonempty_line(text: &str) -> String {
+    text.lines()
+        .rev()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or("")

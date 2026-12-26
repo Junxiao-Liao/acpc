@@ -2,20 +2,13 @@ use serde_json::Value;
 
 use std::time::Instant;
 
-use rust_i18n::t;
-
 use crate::notice_text::notice_text;
-use crate::strings::app;
 use crate::tui_app::render_transcript::plan_text;
 use crate::tui_app::state::{TranscriptItem, TuiState, Usage, plan_steps};
-use crate::tui_app::state_updates::{message_text, stop_running_tools};
-use crate::tui_app::worker_display::join_nonempty;
-use crate::tui_app::worker_transcript_rows::{
-    already_shown_since_dispatch, dispatch_prefix, flush_worker_streaming, mirror_worker_stream_row,
-};
+use crate::tui_app::state_updates::{apply_tool_call, apply_tool_output, message_text};
 use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, WorkerTextKind, first_nonempty_line, without_control_characters,
-    worker_error_detail, worker_failure_detail_from_report, worker_key,
+    WorkerNode, WorkerTextKind, first_nonempty_line, without_control_characters,
+    worker_failure_detail_from_report, worker_key,
 };
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
@@ -44,7 +37,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     let node = state
         .streaming
         .workers
-        .entry(key.clone())
+        .entry(key)
         .or_insert_with(|| WorkerNode::new(&parent, spawn_seq, child_id));
     node.parent_session_id = parent;
     node.spawn_seq = spawn_seq;
@@ -68,11 +61,9 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     if let Some(elapsed_ms) = update.get("elapsed_ms").and_then(Value::as_u64) {
         node.elapsed_ms = Some(elapsed_ms);
     }
-    if node.status.terminal() {
-        node.current_tool.clear();
+    if node.status.terminal() && node.status != WorkerStatus::Done {
+        node.stop_running_tools();
     }
-    let node_terminal_transition = !was_finished && node.status.terminal();
-    let was_stopped = node.status != WorkerStatus::Done;
     if live {
         if node.status == WorkerStatus::Running && (node.started_at.is_none() || was_finished) {
             node.started_at = Some(Instant::now());
@@ -85,61 +76,17 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
             node.finished_at = Some(Instant::now());
         }
     }
-    let in_transcript = !state.is_research_agent(child_id);
-    if is_new && in_transcript {
+    if is_new && !state.is_research_agent(child_id) {
         state.push_row(TranscriptItem::WorkerAnchor(child_id.to_owned()));
     }
-    if node_terminal_transition {
-        flush_worker_streaming(state, child_id);
-        if was_stopped {
-            stop_running_tools(state, Some(child_id));
-        }
-        if in_transcript {
-            push_worker_finished_row(state, &key, child_id);
-        }
-    }
     state.bump_transcript();
-}
-
-fn push_worker_finished_row(state: &mut TuiState, key: &WorkerKey, child_id: &str) {
-    let Some(node) = state.streaming.workers.get(key) else {
-        return;
-    };
-    let actor = if node.name.is_empty() {
-        child_id
-    } else {
-        node.name.as_str()
-    };
-    let label = node.status.label();
-    let outcome = node
-        .stop_reason
-        .clone()
-        .filter(|reason| {
-            node.status != WorkerStatus::Done
-                && reason.as_str() != &*label
-                && worker_error_detail(node).is_empty()
-        })
-        .unwrap_or_default();
-    let row = join_nonempty(vec![
-        format!("{actor} {label}"),
-        node.elapsed_label(),
-        outcome,
-    ]);
-    if node.status == WorkerStatus::Failed {
-        state.push_error(row);
-    } else {
-        state.push_system(row);
-    }
 }
 
 pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update: &Value) {
     let Some(text) = notice_text(update) else {
         return;
     };
-    let Some(key) = state.worker_key_for_session(session_id) else {
-        return;
-    };
-    let Some(node) = state.streaming.workers.get_mut(&key) else {
+    let Some(node) = state.worker_mut(session_id) else {
         return;
     };
     let text = without_control_characters(&text);
@@ -148,43 +95,9 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         .and_then(Value::as_str)
         .is_some_and(|severity| severity.eq_ignore_ascii_case("warning"));
     if warning {
-        node.warning = text.clone();
+        node.warning = text;
     } else {
-        node.error = text.clone();
-    }
-    let actor = if node.name.is_empty() {
-        session_id.to_owned()
-    } else {
-        node.name.clone()
-    };
-    let row = if warning {
-        t!(
-            app::WORKER_WARNING_NOTICE,
-            actor = actor.as_str(),
-            message = text.as_str()
-        )
-        .into_owned()
-    } else {
-        t!(
-            app::WORKER_ERROR_NOTICE,
-            actor = actor.as_str(),
-            message = text.as_str()
-        )
-        .into_owned()
-    };
-    let duplicate = state
-        .streaming
-        .transcript
-        .iter()
-        .rev()
-        .take(8)
-        .any(|item| matches!(item, TranscriptItem::System(shown) | TranscriptItem::Error(shown) if *shown == row));
-    if !duplicate && !state.is_research_agent(session_id) {
-        if warning {
-            state.push_system(row);
-        } else {
-            state.push_error(row);
-        }
+        node.error = text;
     }
     state.bump_transcript();
 }
@@ -231,12 +144,11 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
         .or_insert_with(|| WorkerNode::new(parent, spawn_seq, worker_id));
     apply_worker_metadata(node, update);
     let shown = without_control_characters(&text);
-    let first_task = !node.messages.iter().any(|message| message.dispatched);
     let failed = terminal_stop_reason == Some("error");
     let completed = matches!(terminal_stop_reason, None | Some("completed"));
     node.push_message(dispatched, shown.clone());
     if dispatched {
-        node.task = shown.clone();
+        node.task = shown;
         node.report.clear();
         node.error.clear();
         node.warning.clear();
@@ -256,110 +168,59 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
             node.summary = first_nonempty_line(&text);
         }
     }
-    let actor = node.name.clone();
-    let actor = if actor.is_empty() {
-        worker_id.to_owned()
-    } else {
-        actor
-    };
-    if state.is_research_agent(worker_id) {
-        state.bump_transcript();
-        return;
-    }
-    if dispatched {
-        if !first_task {
-            state.push_system(format!("{}{shown}", dispatch_prefix(&actor)));
-        }
-    } else {
-        flush_worker_streaming(state, worker_id);
-        if completed && !already_shown_since_dispatch(state, worker_id, &actor, &text) {
-            state.push_message(String::new(), shown, Some(actor));
-        }
-    }
     state.bump_transcript();
 }
 
 pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str, update: &Value) {
-    let Some(key) = state.worker_key_for_session(session_id) else {
+    let Some(node) = state.worker_mut(session_id) else {
         return;
     };
-    if !state.streaming.workers.contains_key(&key) {
-        return;
-    }
     let kind = update
         .get("sessionUpdate")
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    if let Some(node) = state.streaming.workers.get_mut(&key) {
-        apply_worker_metadata(node, update);
-        if !matches!(kind.as_str(), "state_update" | "notice" | "session_notice") {
-            node.last_progress_at = Some(Instant::now());
-        }
-        match kind.as_str() {
-            "agent_thought_chunk" | "agent_thought" => {
-                if let Some(text) = update.get("content").and_then(message_text) {
-                    let id = update
-                        .get("messageId")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    node.push_text_activity(
-                        WorkerTextKind::Thought,
-                        id,
-                        &text,
-                        kind == "agent_thought",
-                    );
-                }
-            }
-            "agent_message_chunk" | "agent_message" => {
+        .unwrap_or("");
+    apply_worker_metadata(node, update);
+    if !matches!(kind, "state_update" | "notice" | "session_notice") {
+        node.last_progress_at = Some(Instant::now());
+    }
+    match kind {
+        "agent_thought_chunk" | "agent_thought" => {
+            if let Some(text) = update.get("content").and_then(message_text) {
                 let id = update
                     .get("messageId")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                if matches!(update.get("content"), Some(Value::Null)) {
-                    node.remove_text_activity(WorkerTextKind::Output, id);
-                } else if let Some(text) = update.get("content").and_then(message_text) {
-                    node.push_text_activity(
-                        WorkerTextKind::Output,
-                        id,
-                        &text,
-                        kind == "agent_message",
-                    );
-                }
+                node.push_text_activity(
+                    WorkerTextKind::Thought,
+                    id,
+                    &text,
+                    kind == "agent_thought",
+                );
             }
-            "tool_call" | "tool_call_update" => {
-                let call_id = update
-                    .get("toolCallId")
-                    .or_else(|| update.get("id"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                let title = update
-                    .get("title")
-                    .or_else(|| update.get("name"))
-                    .and_then(Value::as_str)
-                    .map_or_else(|| t!(app::TOOL_FALLBACK).into_owned(), str::to_owned);
-                let status = update
-                    .get("status")
-                    .and_then(Value::as_str)
-                    .unwrap_or("running");
-                let removed = status == "deleted"
-                    || update.get("deleted").and_then(Value::as_bool) == Some(true);
-                if removed {
-                    node.remove_tool(call_id);
-                } else {
-                    node.upsert_tool(call_id, &title, status);
-                }
-            }
-            "plan_update" => {
-                let plan = plan_text(&plan_steps(update));
-                if !plan.is_empty() {
-                    node.push_text_activity(WorkerTextKind::Plan, "plan", &plan, true);
-                }
-            }
-            _ => {}
         }
+        "agent_message_chunk" | "agent_message" => {
+            let id = update
+                .get("messageId")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if matches!(update.get("content"), Some(Value::Null)) {
+                node.remove_text_activity(WorkerTextKind::Output, id);
+            } else if let Some(text) = update.get("content").and_then(message_text) {
+                node.push_text_activity(WorkerTextKind::Output, id, &text, kind == "agent_message");
+            }
+        }
+        "tool_call" | "tool_call_update" => apply_tool_call(state, session_id, update),
+        "tool_call_content_chunk" | "terminal_update" | "terminal_output_chunk" => {
+            apply_tool_output(state, session_id, update);
+        }
+        "plan_update" => {
+            let plan = plan_text(&plan_steps(update));
+            if !plan.is_empty() {
+                node.push_text_activity(WorkerTextKind::Plan, "plan", &plan, true);
+            }
+        }
+        _ => {}
     }
-    mirror_worker_stream_row(state, session_id, &kind, update);
     state.bump_transcript();
 }
 
@@ -403,10 +264,7 @@ pub(crate) fn apply_worker_metadata(node: &mut WorkerNode, update: &Value) {
 }
 
 pub(crate) fn apply_worker_controls(state: &mut TuiState, session_id: &str, update: &Value) {
-    let Some(key) = state.worker_key_for_session(session_id) else {
-        return;
-    };
-    let Some(node) = state.streaming.workers.get_mut(&key) else {
+    let Some(node) = state.worker_mut(session_id) else {
         return;
     };
     apply_worker_metadata(node, update);
@@ -436,10 +294,7 @@ pub(crate) fn apply_worker_controls(state: &mut TuiState, session_id: &str, upda
 }
 
 pub(crate) fn apply_worker_usage(state: &mut TuiState, session_id: &str, update: &Value) {
-    let Some(key) = state.worker_key_for_session(session_id) else {
-        return;
-    };
-    let Some(node) = state.streaming.workers.get_mut(&key) else {
+    let Some(node) = state.worker_mut(session_id) else {
         return;
     };
     apply_worker_metadata(node, update);

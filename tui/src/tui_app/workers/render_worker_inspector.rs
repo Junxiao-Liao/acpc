@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -12,16 +10,14 @@ use crate::strings::app;
 use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::render_transcript::complete_tool_lines;
 use crate::tui_app::selection::expand_line_tabs;
-use crate::tui_app::state::{RenderMetrics, TranscriptItem, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::{
-    ThemeId, accent_style, active_theme, err_color, ok_color, text_faint_color, text_muted_color,
-    text_muted_style, tool_color, warn_color,
+    ThemeId, accent_style, active_theme, err_color, text_faint_color, text_muted_style, warn_color,
 };
 use crate::tui_app::ui_chrome::{HitTarget, ScrollZone, render_screen_chrome, render_scrollbar};
 use crate::tui_app::worker_display::{
     join_nonempty, tier_label, worker_configuration, worker_mark, worker_needs_approval,
 };
-use crate::tui_app::worker_transcript_rows::scoped_stream_key;
 use crate::tui_app::worker_tree::{
     WorkerActivity, WorkerKey, WorkerMessage, WorkerNode, WorkerTextKind, worker_error_detail,
 };
@@ -82,7 +78,7 @@ pub(crate) fn render_worker_inspector(
         .inspected_worker
         .insert(known.unwrap_or_else(|| InspectedWorker {
             version,
-            lines: node.map_or_default(|node| work_lines(state, node, line_width)),
+            lines: node.map_or_default(|node| work_lines(node, line_width)),
         }));
     let total = header.len() + work.lines.len();
     let view_h = body.height as usize;
@@ -112,7 +108,7 @@ pub(crate) fn render_worker_inspector(
     }
 }
 
-fn work_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
+fn work_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     let mut lines = Vec::new();
     let error = worker_error_detail(node);
     if !error.is_empty() {
@@ -122,9 +118,9 @@ fn work_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'st
         push_notice(&mut lines, &node.warning, width, "!", warn_color());
     }
     for message in &node.messages {
-        push_message(&mut lines, message, &error, width);
+        push_message(&mut lines, node, message, &error, width);
     }
-    push_live_activity(&mut lines, state, node, width);
+    push_live_activity(&mut lines, node, width);
     lines
 }
 
@@ -187,6 +183,7 @@ fn state_label(state: &TuiState, node: &WorkerNode) -> String {
 
 fn push_message(
     lines: &mut Vec<Line<'static>>,
+    node: &WorkerNode,
     message: &WorkerMessage,
     shown_error: &str,
     width: usize,
@@ -196,7 +193,7 @@ fn push_message(
         push_wrapped(lines, &message.text, width, "  ");
         return;
     }
-    let report = message.text.trim();
+    let report = node.whole_report(&message.text).trim();
     let report = report.strip_prefix(shown_error).unwrap_or(report).trim();
     if !report.is_empty() {
         push_section(lines, t!(app::SECTION_REPORT).as_ref());
@@ -204,12 +201,7 @@ fn push_message(
     }
 }
 
-fn push_live_activity(
-    lines: &mut Vec<Line<'static>>,
-    state: &TuiState,
-    node: &WorkerNode,
-    width: usize,
-) {
+fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
     let activity: Vec<&WorkerActivity> = node
         .activity
         .iter()
@@ -222,21 +214,13 @@ fn push_live_activity(
         let note = t!(app::EARLIER_NOT_SHOWN, count = node.earlier_activity);
         push_wrapped(lines, &note, width, "  ");
     }
-    let tool_rows = tool_rows_by_call(state);
     for item in activity {
         match item {
-            WorkerActivity::Tool {
-                call_id,
-                title,
-                status,
-            } => match tool_rows.get(scoped_stream_key(&node.session_id, call_id).as_str()) {
-                Some(row) => lines.extend(
-                    complete_tool_lines(row, width)
-                        .into_iter()
-                        .map(|rendered| rendered.line),
-                ),
-                None => lines.push(tool_activity_line(title, status)),
-            },
+            WorkerActivity::Tool(call) => lines.extend(
+                complete_tool_lines(call, width)
+                    .into_iter()
+                    .map(|rendered| rendered.line),
+            ),
             WorkerActivity::Text { kind, text, .. } => {
                 let label = match kind {
                     WorkerTextKind::Thought => app::THINKING,
@@ -257,35 +241,8 @@ fn is_shown_as_report(node: &WorkerNode, item: &WorkerActivity) -> bool {
     matches!(
         item,
         WorkerActivity::Text { kind: WorkerTextKind::Output, text, .. }
-            if node.report.contains(text.trim())
+            if node.whole_report(&node.report).contains(text.trim())
     )
-}
-
-fn tool_rows_by_call(state: &TuiState) -> HashMap<&str, &TranscriptItem> {
-    let rows = state.streaming.transcript.iter();
-    rows.filter_map(|item| match item {
-        TranscriptItem::Tool { call_id, .. } => Some((call_id.as_str(), item)),
-        _ => None,
-    })
-    .collect()
-}
-
-fn tool_activity_line(title: &str, status: &str) -> Line<'static> {
-    let (glyph, color) = match status {
-        "completed" | "done" | "ok" => ("✓", ok_color()),
-        "failed" | "error" => ("×", err_color()),
-        "cancelled" => ("⊘", warn_color()),
-        "waiting" | "pending" | "queued" => ("◌", text_muted_color()),
-        _ => ("●", tool_color()),
-    };
-    Line::from(vec![
-        Span::styled(format!("  {glyph} "), Style::default().fg(color)),
-        Span::styled(title.to_owned(), text_muted_style()),
-        Span::styled(
-            format!("  {status}"),
-            Style::default().fg(text_faint_color()),
-        ),
-    ])
 }
 
 fn push_notice(

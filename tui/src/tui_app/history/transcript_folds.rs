@@ -71,7 +71,7 @@ pub(crate) fn append_transcript_items(
                 }
             }
             _ => {
-                if !matches!(group, [TranscriptItem::Tool { .. }, ..]) {
+                if !matches!(group, [TranscriptItem::Tool(_), ..]) {
                     end_compact_rows(lines);
                 }
                 for (block_lines, block_code) in blocks {

@@ -57,7 +57,10 @@ async fn the_answer_of_the_lead_stays_whole_while_a_worker_uses_tools() -> anyho
     type_prompt(&pty, "fix the parser").await?;
     wait_screen(&pty, "lead-final", 15).await?;
     let screen = pty.screen_text();
-    for shown in ["worker tool", "Everything is written in one piece here."] {
+    for shown in [
+        "Worker · helper · done",
+        "Everything is written in one piece here.",
+    ] {
         ensure!(screen.contains(shown), "{shown:?} is missing:\n{screen}");
     }
     exit_success(pty, "lead answer TUI").await?;

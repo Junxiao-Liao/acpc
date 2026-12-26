@@ -10,7 +10,7 @@ use super::transcript_live::{concise_detail_indices, diff_detail_lines};
 use crate::strings::app;
 use crate::tui_app::markdown::{WrappedRow, wrap_words};
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::{ToolDiff, TranscriptItem};
+use crate::tui_app::state::{ToolCall, ToolDiff};
 use crate::tui_app::text_sanitize::{sanitize_single_line, sanitize_terminal_text};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_muted_color, text_muted_style, tool_color, warn_color,
@@ -20,8 +20,7 @@ use crate::tui_app::transcript_folds::line_count_label;
 const SUFFIX_GAP: usize = 2;
 
 #[derive(Default)]
-pub(super) struct ToolDisplay<'a> {
-    pub(super) actor: Option<&'a str>,
+pub(super) struct ToolDisplay {
     pub(super) focused: bool,
     pub(super) expanded: bool,
     pub(super) collapsible: bool,
@@ -35,23 +34,23 @@ struct ToolCard<'a> {
     input: Option<&'a str>,
     output: &'a str,
     diffs: &'a [ToolDiff],
-    display: ToolDisplay<'a>,
+    display: ToolDisplay,
 }
 
-pub(crate) fn complete_tool_lines(item: &TranscriptItem, wrap_width: usize) -> Vec<RenderedLine> {
+pub(crate) fn complete_tool_lines(call: &ToolCall, wrap_width: usize) -> Vec<RenderedLine> {
     let display = ToolDisplay {
         expanded: true,
         ..ToolDisplay::default()
     };
-    tool_lines(item, display, wrap_width)
+    tool_lines(call, display, wrap_width)
 }
 
 pub(super) fn tool_lines(
-    item: &TranscriptItem,
-    display: ToolDisplay<'_>,
+    call: &ToolCall,
+    display: ToolDisplay,
     wrap_width: usize,
 ) -> Vec<RenderedLine> {
-    let TranscriptItem::Tool {
+    let ToolCall {
         call_id,
         title,
         status,
@@ -63,10 +62,7 @@ pub(super) fn tool_lines(
         locations,
         diffs,
         ..
-    } = item
-    else {
-        return Vec::new();
-    };
+    } = call;
     let heading = tool_heading(title, command.as_deref(), target.as_deref(), locations);
     let input = input
         .as_deref()
@@ -222,12 +218,7 @@ fn tool_header_lines(card: &ToolCard<'_>, wrap_width: usize) -> Vec<RenderedLine
         "waiting" | "pending" | "queued" | "paused" => ("◌", text_muted_color()),
         _ => ("●", tool_color()),
     };
-    let suffix = [Some(card.status_label.as_str()), card.display.actor]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let suffix = card.status_label.clone();
     let display_style = if card.display.focused {
         accent_style().add_modifier(Modifier::BOLD)
     } else {

@@ -91,7 +91,6 @@ pub(crate) use workers::background_fusion;
 pub(crate) use workers::render_worker_inspector;
 pub(crate) use workers::render_workers;
 pub(crate) use workers::worker_display;
-pub(crate) use workers::worker_transcript_rows;
 pub(crate) use workers::worker_tree;
 pub(crate) use workers::worker_updates;
 

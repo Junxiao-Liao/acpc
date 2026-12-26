@@ -21,7 +21,7 @@ pub(crate) enum HitTarget {
     WelcomeAction(&'static str),
     CopyCodeBlock(usize),
     TranscriptFold(usize),
-    StreamingThought(String),
+    StreamingThought,
     ToolCard(String),
     WorkerInspector(String),
     Research(Uuid),

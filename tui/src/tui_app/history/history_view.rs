@@ -102,7 +102,6 @@ pub(crate) fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> any
 pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let live = state.session.session_connected;
     let rows_before = state.streaming.transcript.len();
-    let workers = state.streaming.workers.clone();
     let usage = state.notifications.usage.clone();
     let events = state.session.session_history.events();
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
@@ -119,11 +118,15 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     for error in errors {
         projection.push_error(&error.message);
     }
-    for node in projection.streaming.workers.values_mut() {
-        if !node.status.terminal() {
+    for (key, node) in &mut projection.streaming.workers {
+        if live {
+            let shown = state.streaming.workers.get(key);
+            node.started_at = shown.and_then(|shown| shown.started_at);
+            node.finished_at = shown.and_then(|shown| shown.finished_at);
+        } else if !node.status.terminal() {
             node.status = crate::worker_status::WorkerStatus::Failed;
             node.stop_reason = Some("interrupted".to_owned());
-            node.current_tool.clear();
+            node.stop_running_tools();
         }
     }
     for (turn_id, run) in &mut projection.streaming.research_runs {
@@ -142,7 +145,6 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     state.streaming.workers = projection.streaming.workers;
     state.notifications.usage = projection.notifications.usage;
     if live {
-        state.streaming.workers = workers;
         state.notifications.usage = usage;
     }
     state.session.last_seq = state.session.last_seq.max(max_seq);

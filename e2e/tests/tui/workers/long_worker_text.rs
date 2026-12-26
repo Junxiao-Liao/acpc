@@ -1,7 +1,6 @@
 use super::support::*;
 
 const HOME: &[u8] = b"\x1b[H";
-const END: &[u8] = b"\x1b[F";
 
 fn steps_of_a_talkative_worker() -> impl Iterator<Item = Step> {
     (0..100).map(|index| text(format!("I read file {index}. {}\n", "x".repeat(60))))
@@ -34,7 +33,7 @@ async fn the_whole_text_of_a_talkative_worker_is_shown_and_shown_once() -> anyho
         COLS,
     )?;
     type_prompt(&pty, "go").await?;
-    wait_screen(&pty, "I look at the last file.", 15).await?;
+    wait_screen(&pty, "I look at the last", 15).await?;
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;

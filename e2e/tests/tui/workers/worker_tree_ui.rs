@@ -10,28 +10,16 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
     let left: Vec<String> = lines.iter().map(|line| char_prefix(line, 74)).collect();
     let right: Vec<String> = lines.iter().map(|line| char_suffix(line, 75)).collect();
     assert!(
-        left.iter().any(|line| line.contains('✓')
-            && line.contains("Worker · helper")
-            && line.contains("check pty")
-            && line.contains("1 tool")),
+        left.iter()
+            .any(|line| line.contains("✓ Worker · helper · done")),
         "inline worker anchor missing:\n{screen}"
     );
-    let reports: Vec<&str> = left
-        .iter()
-        .map(|line| line.trim())
-        .filter(|line| line.contains("worker-done"))
-        .collect();
-    assert_eq!(
-        reports,
-        ["worker-done(model-beta): ok"],
-        "worker report missing or duplicated in transcript:\n{screen}"
-    );
-    assert!(
-        !left
-            .iter()
-            .any(|line| line.contains("worker-done") && line.contains("lead/")),
-        "worker answer attributed to the lead:\n{screen}"
-    );
+    for progress in ["worker-done", "worker tool", "worker inspects"] {
+        assert!(
+            !left.iter().any(|line| line.contains(progress)),
+            "the conversation shows {progress:?} of the worker:\n{screen}"
+        );
+    }
     let row_pattern = regex::Regex::new(r"\d+m?s").expect("regex");
     assert!(
         right

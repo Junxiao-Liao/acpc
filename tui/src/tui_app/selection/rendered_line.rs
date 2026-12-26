@@ -14,7 +14,7 @@ pub(crate) struct RenderedLine {
     pub copy_block: Option<usize>,
     pub copyable: bool,
     pub fold_key: Option<usize>,
-    pub streaming_thought_key: Option<String>,
+    pub is_streaming_thought: bool,
     pub tool_card_key: Option<String>,
     pub worker_session: Option<String>,
     pub research: Option<Uuid>,
@@ -31,7 +31,7 @@ impl RenderedLine {
             copy_block: None,
             copyable: true,
             fold_key: None,
-            streaming_thought_key: None,
+            is_streaming_thought: false,
             tool_card_key: None,
             worker_session: None,
             research: None,
@@ -113,8 +113,8 @@ impl RenderedLine {
         self
     }
 
-    pub(crate) fn with_streaming_thought_key(mut self, key: &str) -> Self {
-        self.streaming_thought_key = Some(key.to_owned());
+    pub(crate) fn as_streaming_thought(mut self) -> Self {
+        self.is_streaming_thought = true;
         self
     }
 

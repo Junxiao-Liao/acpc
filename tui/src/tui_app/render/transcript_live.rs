@@ -121,14 +121,7 @@ pub(super) fn append_streaming(
         .clone()
         .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
     if !state.streaming.streaming_thought.is_empty() {
-        append_live_thought(
-            state,
-            lines,
-            wrap_width,
-            &state.streaming.streaming_thought,
-            stream_actor.as_deref(),
-            "",
-        );
+        append_live_thought(state, lines, wrap_width, stream_actor.as_deref());
     }
     if !state.streaming.streaming_assistant.is_empty() {
         append_live_assistant(
@@ -139,76 +132,26 @@ pub(super) fn append_streaming(
             stream_actor.as_deref(),
         );
     }
-    let mut ordered_sessions = Vec::new();
-    for key in state.workers_in_start_order() {
-        if let Some(node) = state.streaming.workers.get(&key)
-            && state
-                .streaming
-                .worker_streaming
-                .contains_key(&node.session_id)
-            && !ordered_sessions.contains(&node.session_id)
-        {
-            ordered_sessions.push(node.session_id.clone());
-        }
-    }
-    for session_id in state.streaming.worker_streaming.keys() {
-        if !ordered_sessions.contains(session_id) {
-            ordered_sessions.push(session_id.clone());
-        }
-    }
-    for session_id in ordered_sessions {
-        let Some(buffer) = state.streaming.worker_streaming.get(&session_id) else {
-            continue;
-        };
-        let actor = if buffer.actor.is_empty() {
-            crate::tui_app::worker_transcript_rows::worker_row_actor(state, &session_id)
-        } else {
-            buffer.actor.clone()
-        };
-        if !buffer.thought.is_empty() {
-            append_live_thought(
-                state,
-                lines,
-                wrap_width,
-                &buffer.thought,
-                Some(actor.as_str()),
-                &session_id,
-            );
-        }
-        if !buffer.assistant.is_empty() {
-            append_live_assistant(
-                lines,
-                code_blocks,
-                wrap_width,
-                &buffer.assistant,
-                Some(actor.as_str()),
-            );
-        }
-    }
 }
 
 fn append_live_thought(
     state: &TuiState,
     lines: &mut Vec<RenderedLine>,
     wrap_width: usize,
-    text: &str,
     actor: Option<&str>,
-    key: &str,
 ) {
-    let expanded =
-        state.streaming.full_detail || state.streaming.expanded_streaming_thoughts.contains(key);
-    let show_actor = state.delegates_work();
-    let actor = actor.filter(|actor| show_actor && !actor.is_empty());
-    let mut label = match actor {
-        Some(actor) => t!(app::THINKING_STREAMING_ACTOR, actor = actor).into_owned(),
-        None => t!(app::THINKING_STREAMING).into_owned(),
+    let text = &state.streaming.streaming_thought;
+    let expanded = state.streaming.full_detail || state.streaming.streaming_thought_expanded;
+    let label = match actor.filter(|actor| state.delegates_work() && !actor.is_empty()) {
+        Some(actor) => t!(app::THINKING_STREAMING_ACTOR, actor = actor),
+        None => t!(app::THINKING_STREAMING),
     };
-    if !expanded {
-        label.push_str(" (");
-        label.push_str(&line_count_label(text.lines().count().max(1)));
-        label.push(')');
-    }
-    let disclosure = if expanded { "▾" } else { "▸" };
+    let (disclosure, label) = if expanded {
+        ("▾", label.into_owned())
+    } else {
+        let size = line_count_label(text.lines().count().max(1));
+        ("▸", format!("{label} ({size})"))
+    };
     lines.push(
         RenderedLine::from_styled_spans(
             4,
@@ -226,12 +169,11 @@ fn append_live_thought(
             ],
             None,
         )
-        .with_streaming_thought_key(key),
+        .as_streaming_thought(),
     );
-    if !expanded {
-        return;
+    if expanded {
+        lines.extend(thought_body_lines(text, wrap_width));
     }
-    lines.extend(thought_body_lines(text, wrap_width));
 }
 
 fn append_live_assistant(

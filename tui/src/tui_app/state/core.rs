@@ -32,31 +32,28 @@ pub(crate) struct ToolDiff {
     pub patch: String,
 }
 
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct ToolCall {
+    pub call_id: String,
+    pub title: String,
+    pub status: String,
+    pub actor: Option<String>,
+    pub kind: Option<String>,
+    pub input: Option<String>,
+    pub output: String,
+    pub exit_code: Option<i32>,
+    pub command: Option<String>,
+    pub target: Option<String>,
+    pub locations: Vec<String>,
+    pub diffs: Vec<ToolDiff>,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum TranscriptItem {
     User(String),
-    Assistant {
-        text: String,
-        actor: Option<String>,
-    },
-    Thought {
-        text: String,
-        actor: Option<String>,
-    },
-    Tool {
-        call_id: String,
-        title: String,
-        status: String,
-        actor: Option<String>,
-        kind: Option<String>,
-        input: Option<String>,
-        output: String,
-        exit_code: Option<i32>,
-        command: Option<String>,
-        target: Option<String>,
-        locations: Vec<String>,
-        diffs: Vec<ToolDiff>,
-    },
+    Assistant { text: String, actor: Option<String> },
+    Thought { text: String, actor: Option<String> },
+    Tool(Box<ToolCall>),
     WorkerAnchor(String),
     Research(Uuid),
     Plan(Vec<PlanStep>),
@@ -117,14 +114,6 @@ pub(crate) struct TerminalStream {
     pub has_output: bool,
     pub exit_code: Option<i32>,
     pub exited: bool,
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct WorkerStreaming {
-    pub thought: String,
-    pub assistant: String,
-    pub message_id: Option<String>,
-    pub actor: String,
 }
 
 pub(crate) struct TuiState {
@@ -421,7 +410,7 @@ impl TuiState {
         self.streaming.transcript.clear();
         self.streaming.research_runs.clear();
         self.streaming.expanded_transcript_folds.clear();
-        self.streaming.expanded_streaming_thoughts.clear();
+        self.streaming.streaming_thought_expanded = false;
         self.streaming.expanded_tool_cards.clear();
         self.streaming.focused_transcript_item = None;
         self.streaming.streaming_assistant.clear();

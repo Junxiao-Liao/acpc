@@ -35,13 +35,9 @@ impl TuiState {
         }
     }
 
-    pub(crate) fn push_thought(&mut self, thought_key: &str, text: String, actor: Option<String>) {
+    fn push_thought(&mut self, text: String, actor: Option<String>) {
         let index = self.push_row(TranscriptItem::Thought { text, actor });
-        if self
-            .streaming
-            .expanded_streaming_thoughts
-            .remove(thought_key)
-        {
+        if std::mem::take(&mut self.streaming.streaming_thought_expanded) {
             self.streaming.expanded_transcript_folds.insert(index);
         }
     }
@@ -102,7 +98,7 @@ impl TuiState {
         }
         let text = std::mem::take(&mut self.streaming.streaming_thought);
         let actor = self.answering_actor();
-        self.push_thought("", text, actor);
+        self.push_thought(text, actor);
     }
 
     pub(crate) fn flush_streaming(&mut self) {

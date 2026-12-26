@@ -18,6 +18,7 @@ pub const COLS: u16 = 110;
 pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
+pub const END: &[u8] = b"\x1b[F";
 pub const ALT_WORKERS: &[u8] = b"\x1bw";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values
@@ -297,6 +298,14 @@ pub async fn wait_for(
 }
 pub fn char_prefix(line: &str, count: usize) -> String {
     line.chars().take(count).collect()
+}
+pub const CONVERSATION_COLS: usize = 74;
+pub fn conversation_part(screen: &str) -> String {
+    screen
+        .lines()
+        .map(|line| char_prefix(line, CONVERSATION_COLS))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 pub fn assert_logs_clean(world: &AcpcWorld, roles: &[&str]) {
     for role in roles {

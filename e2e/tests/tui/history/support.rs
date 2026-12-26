@@ -11,6 +11,7 @@ pub use serde_json::{Value, json};
 pub use std::path::Path;
 pub use std::time::{Duration, Instant};
 pub use uuid::Uuid;
+pub const ALT_WORKERS: &[u8] = b"\x1bw";
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
 pub const PAGE_DOWN: &[u8] = b"\x1b[6~";
 pub fn now_ms() -> i64 {

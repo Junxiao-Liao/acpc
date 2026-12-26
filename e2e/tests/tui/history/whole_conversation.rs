@@ -67,6 +67,14 @@ async fn a_session_with_workers_is_exported_and_copied_whole() -> anyhow::Result
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "rate limit reached", 10).await?;
     assert_screen(&pty, "ANSWER OF THE LEAD");
+    assert_screen(&pty, "Worker · helper");
+    let shown = pty.screen_text();
+    let in_conversation = |line: &str| {
+        line.split('│')
+            .next()
+            .is_some_and(|row| row.contains("REPORT OF THE HELPER"))
+    };
+    assert!(!shown.lines().any(in_conversation), "{shown}");
 
     pty.write_str("/export talk.md\r")?;
     wait_screen(&pty, "Exported to talk.md", 5).await?;
@@ -88,7 +96,9 @@ async fn a_session_with_workers_is_exported_and_copied_whole() -> anyhow::Result
         assert!(exported.contains(text), "{text}: {exported}");
     }
     assert_eq!(exported.matches("ANSWER OF").count(), 1, "{exported}");
-    assert_eq!(exported.matches("REPORT OF").count(), 1, "{exported}");
+    let worker =
+        "### helper\n\n> count the files\n\nREPORT OF THE HELPER\n\n### main\n\nANSWER OF THE LEAD";
+    assert_eq!(exported.matches(worker).count(), 1, "{exported}");
     close(pty).await
 }
 

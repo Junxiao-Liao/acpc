@@ -74,7 +74,7 @@ pub(crate) fn dispatch_click(
         | HitTarget::StatusForm
         | HitTarget::StatusScrollBottom => click_status_item(state, target),
         HitTarget::TranscriptFold(_)
-        | HitTarget::StreamingThought(_)
+        | HitTarget::StreamingThought
         | HitTarget::ToolCard(_)
         | HitTarget::WorkerInspector(_)
         | HitTarget::Research(_)
@@ -193,7 +193,7 @@ fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &Ren
         HitTarget::TranscriptFold(key) => {
             toggle_transcript_item(state, FocusedTranscriptItem::Thought(*key));
         }
-        HitTarget::StreamingThought(key) => toggle_streaming_thought(state, key),
+        HitTarget::StreamingThought => toggle_streaming_thought(state),
         HitTarget::ToolCard(key) => {
             toggle_transcript_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
         }

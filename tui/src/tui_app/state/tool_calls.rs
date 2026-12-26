@@ -2,79 +2,129 @@ use serde_json::Value;
 
 use rust_i18n::t;
 
-use super::terminal_output::link_terminal_calls;
+use super::terminal_output::{apply_terminal_event, link_terminal_calls};
 use crate::strings::app;
-use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, ToolCall, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
-    ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
-    patch_text_field, shortened, tool_status_is_active,
+    apply_patch, chunk_call_id, patch_from_chunk, patch_from_update, patch_text_field,
+    tool_status_is_active,
 };
 use crate::tui_app::worker_display::active_actor_label;
-use crate::tui_app::worker_transcript_rows::scoped_stream_key;
+use crate::tui_app::worker_tree::WorkerActivity;
 
-pub(super) fn find_tool_call_in_current_binding<'a>(
+impl ToolCall {
+    fn new(call_id: &str, actor: Option<String>) -> Self {
+        Self {
+            call_id: call_id.to_owned(),
+            title: t!(app::TOOL_FALLBACK).into_owned(),
+            status: "pending".to_owned(),
+            actor,
+            ..Self::default()
+        }
+    }
+
+    fn follow(&mut self, update: &Value) -> Vec<String> {
+        let title = patch_text_field(update, &["title", "name"], &t!(app::TOOL_FALLBACK));
+        let status = patch_text_field(update, &["status"], "pending");
+        let mut patch = patch_from_update(update);
+        let terminals = std::mem::take(&mut patch.terminals);
+        apply_patch(self, patch, title.as_deref(), status.as_deref());
+        terminals
+    }
+
+    pub(crate) fn stop_if_running(&mut self) {
+        if tool_status_is_active(&self.status) {
+            "cancelled".clone_into(&mut self.status);
+        }
+    }
+}
+
+pub(crate) fn scoped_call_id(worker: &str, call_id: &str) -> String {
+    if worker.is_empty() || call_id.is_empty() {
+        call_id.to_owned()
+    } else {
+        format!("{worker}\u{1f}{call_id}")
+    }
+}
+
+pub(super) fn tool_call_mut<'a>(
     state: &'a mut TuiState,
+    worker: &str,
     call_id: &str,
-) -> Option<&'a mut TranscriptItem> {
+) -> Option<&'a mut ToolCall> {
+    if call_id.is_empty() {
+        return None;
+    }
+    if !worker.is_empty() {
+        return state.worker_mut(worker)?.tool_call_mut(call_id);
+    }
     state
         .streaming
         .transcript
         .iter_mut()
         .skip(state.streaming.binding_start_index)
         .rev()
-        .find(|item| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id))
+        .find_map(|item| match item {
+            TranscriptItem::Tool(call) if call.call_id == call_id => Some(&mut **call),
+            _ => None,
+        })
 }
 
-pub(super) fn apply_tool_call(state: &mut TuiState, update: &Value) {
+pub(crate) fn apply_tool_call(state: &mut TuiState, worker: &str, update: &Value) {
     let call_id = update
         .get("toolCallId")
         .or_else(|| update.get("id"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    let fallback_title = t!(app::TOOL_FALLBACK).into_owned();
-    let title = patch_text_field(update, &["title", "name"], &fallback_title);
-    let status = patch_text_field(update, &["status"], "pending");
-    state.flush_streaming();
-    let deleted = status.as_deref() == Some("deleted")
+    let call_id = scoped_call_id(worker, call_id);
+    let removed = update.get("status").and_then(Value::as_str) == Some("deleted")
         || update.get("deleted").and_then(Value::as_bool) == Some(true);
-    if deleted && !call_id.is_empty() {
-        remove_tool_call(state, call_id);
+    if removed && !call_id.is_empty() {
+        remove_tool_call(state, worker, &call_id);
         return;
     }
-    let patch = patch_from_update(update);
-    let terminals = patch.terminals.clone();
-    if !call_id.is_empty()
-        && let Some(existing) = find_tool_call_in_current_binding(state, call_id)
-    {
-        apply_patch(existing, patch, title.as_deref(), status.as_deref());
+    let terminals = if let Some(known) = tool_call_mut(state, worker, &call_id) {
+        known.follow(update)
     } else {
-        push_tool_call(
-            state,
-            call_id,
-            title.unwrap_or(fallback_title),
-            status.unwrap_or_else(|| "pending".to_owned()),
-            patch,
-        );
-    }
-    link_terminal_calls(state, "", call_id, &terminals);
+        let mut call = ToolCall::new(&call_id, active_actor_label(state));
+        let terminals = call.follow(update);
+        add_tool_call(state, worker, call);
+        terminals
+    };
+    link_terminal_calls(state, worker, &call_id, &terminals);
     state.bump_transcript();
 }
 
-pub(super) fn apply_tool_call_content_chunk(state: &mut TuiState, update: &Value) {
-    let Some(call_id) = chunk_call_id(update) else {
+fn add_tool_call(state: &mut TuiState, worker: &str, call: ToolCall) {
+    let call = Box::new(call);
+    if worker.is_empty() {
+        state.push_row(TranscriptItem::Tool(call));
+    } else if let Some(node) = state.worker_mut(worker) {
+        node.push_activity(WorkerActivity::Tool(call));
+    }
+}
+
+pub(crate) fn apply_tool_output(state: &mut TuiState, worker: &str, update: &Value) {
+    if apply_terminal_event(state, worker, update) {
+        return;
+    }
+    let Some(call_id) = chunk_call_id(update).map(|id| scoped_call_id(worker, &id)) else {
         return;
     };
-    let patch = patch_from_chunk(update);
-    let terminals = patch.terminals.clone();
-    if let Some(existing) = find_tool_call_in_current_binding(state, &call_id) {
-        apply_patch(existing, patch, None, None);
-        link_terminal_calls(state, "", &call_id, &terminals);
+    let mut patch = patch_from_chunk(update);
+    let terminals = std::mem::take(&mut patch.terminals);
+    if let Some(known) = tool_call_mut(state, worker, &call_id) {
+        apply_patch(known, patch, None, None);
+        link_terminal_calls(state, worker, &call_id, &terminals);
         state.bump_transcript();
     }
 }
 
-pub(crate) fn remove_tool_call(state: &mut TuiState, call_id: &str) {
-    let is_removed_call = |item: &TranscriptItem| matches!(item, TranscriptItem::Tool { call_id: id, .. } if id == call_id);
+fn remove_tool_call(state: &mut TuiState, worker: &str, call_id: &str) {
+    let is_removed_call = |item: &TranscriptItem| matches!(item, TranscriptItem::Tool(call) if call.call_id == call_id);
+    if let Some(node) = state.worker_mut(worker) {
+        node.remove_tool(call_id);
+    }
     while let Some(index) = state.streaming.transcript.iter().rposition(is_removed_call) {
         state.remove_transcript_item(index);
     }
@@ -86,42 +136,14 @@ pub(crate) fn remove_tool_call(state: &mut TuiState, call_id: &str) {
     state.bump_transcript();
 }
 
-fn push_tool_call(
-    state: &mut TuiState,
-    call_id: &str,
-    title: String,
-    status: String,
-    patch: ToolDetailPatch,
-) {
-    let output = patch.output_replace.map_or_default(shortened);
-    let actor = active_actor_label(state);
-    state.push_row(TranscriptItem::Tool {
-        call_id: call_id.to_owned(),
-        title,
-        status,
-        actor,
-        kind: patch.kind,
-        input: patch.input,
-        output,
-        exit_code: patch.exit_code,
-        command: patch.command,
-        target: patch.target,
-        locations: patch.locations,
-        diffs: patch.diffs,
-    });
-}
-
-pub(crate) fn stop_running_tools(state: &mut TuiState, worker: Option<&str>) {
-    let calls_there = worker.map_or_default(|session_id| scoped_stream_key(session_id, ""));
+pub(crate) fn stop_running_tools(state: &mut TuiState) {
     for row in &mut state.streaming.transcript {
-        if let TranscriptItem::Tool {
-            call_id, status, ..
-        } = row
-            && call_id.starts_with(&calls_there)
-            && tool_status_is_active(status)
-        {
-            "cancelled".clone_into(status);
+        if let TranscriptItem::Tool(call) = row {
+            call.stop_if_running();
         }
+    }
+    for node in state.streaming.workers.values_mut() {
+        node.stop_running_tools();
     }
     state.bump_transcript();
 }

@@ -55,14 +55,6 @@ fn worker_tool_completed() -> Step {
     }
 }
 
-fn live_thinking_row(screen: &str) -> anyhow::Result<u16> {
-    screen
-        .lines()
-        .position(|line| line.contains("▸ Thinking") && line.contains('…'))
-        .map(|index| index as u16 + 1)
-        .ok_or_else(|| anyhow::anyhow!("missing live worker thinking header:\n{screen}"))
-}
-
 fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<Step> {
     vec![
         Step::Update {
@@ -91,38 +83,57 @@ fn streaming_worker_steps(release_thought: &Path, release_tool: &Path) -> Vec<St
         },
         worker_terminal_output_chunk(),
         worker_tool_completed(),
+        Step::Notice {
+            severity: "warning".into(),
+            title: "WORKER_WARNING the quota is almost used up".into(),
+            description: None,
+        },
         worker_usage(),
         text("worker-stream-done(model-beta): ok\nparser.rs\t42 lines"),
         finish(),
     ]
 }
 
-async fn assert_inspector_keeps_tool_details(pty: &PtySessionHandle) -> anyhow::Result<()> {
+const PROGRESS_OF_THE_WORKER: [&str; 6] = [
+    "Thinking",
+    "WORKER_STREAM_",
+    "WORKER_TOOL_",
+    "WORKER_WARNING",
+    "worker-stream-done",
+    "parser.rs",
+];
+
+fn assert_conversation_without_progress(pty: &PtySessionHandle, state: &str) {
+    let screen = pty.screen_text();
+    let conversation = conversation_part(&screen);
+    assert!(
+        conversation.contains(&format!("Worker · helper · {state}")),
+        "the conversation does not name the worker as {state}:\n{screen}"
+    );
+    for progress in PROGRESS_OF_THE_WORKER {
+        assert!(
+            !conversation.contains(progress),
+            "the conversation shows {progress:?} of the worker:\n{screen}"
+        );
+    }
+}
+
+async fn open_worker(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(pty, "Activity", 5).await?;
-    for marker in [
-        "WORKER_STREAM_ALPHA",
-        "worker-thought-end-a",
-        "$ cargo test WORKER_TOOL_COMMAND -- --exact",
-        "exit 0",
-        "worker-out-end-",
-        "parser.rs    42 lines",
-    ] {
-        wait_screen(pty, marker, 5).await?;
-    }
-    let screen = pty.screen_text();
-    assert!(
-        (1..=8).any(|index| screen.contains(format!("WORKER_TOOL_OUTPUT_{index:02}").as_str())),
-        "worker inspector omitted the tool output preview:\n{screen}"
-    );
-    Ok(())
+    wait_screen(pty, "Activity", 5).await
+}
+
+async fn close_worker(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    pty.write(ESC)?;
+    wait_screen(pty, "▸ Workers", 5).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(pty, &["▸ Workers"], 5).await
 }
 
 #[tokio::test]
-async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details() -> anyhow::Result<()>
-{
+async fn the_progress_of_a_worker_is_shown_in_its_own_screen_only() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let release_thought = world.path("release-worker-thought");
     let release_tool = world.path("release-worker-tool");
@@ -161,54 +172,49 @@ async fn worker_thinking_streams_incrementally_and_tools_keep_exact_details() ->
         COLS,
     )?;
     type_prompt(&pty, "stream worker").await?;
-    wait_screen(&pty, "▸ Thinking", 8).await?;
-    settle(200).await;
-    let screen = pty.screen_text();
-    let row = live_thinking_row(&screen)?;
-    let header = screen.lines().nth(row as usize - 1).unwrap_or_default();
-    assert!(
-        header.contains("(1 line)") && header.contains("helper"),
-        "live worker thought used the wrong summary or actor: {header:?}\n{screen}"
-    );
-    assert!(
-        !screen.contains("WORKER_STREAM_ALPHA"),
-        "collapsed live worker thought leaked its body:\n{screen}"
-    );
-    let click_col = header
-        .find("▸ Thinking")
-        .map(|index| header[..index].chars().count() as u16 + 1)
-        .context("live worker thinking glyph missing")?;
-    pty.write(&mouse_click(click_col, row))?;
+    wait_screen(&pty, "Worker · helper · running", 8).await?;
+    open_worker(&pty).await?;
     wait_screen(&pty, "WORKER_STREAM_ALPHA", 5).await?;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "lead-final:");
+    assert_screen_absent(&pty, "WORKER_STREAM_BETA");
+    close_worker(&pty).await?;
+    assert_conversation_without_progress(&pty, "running");
+
     std::fs::write(&release_thought, "release")?;
-    wait_screen(&pty, "WORKER_STREAM_BETA", 8).await?;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "lead-final:");
+    wait_screen(&pty, "run shell", 8).await?;
+    settle(300).await;
+    assert_conversation_without_progress(&pty, "running");
+    open_worker(&pty).await?;
+    for shown in [
+        "WORKER_STREAM_BETA",
+        "WORKER_TOOL_COMMAND",
+        "WORKER_TOOL_OUTPUT_04",
+    ] {
+        wait_screen(&pty, shown, 5).await?;
+    }
+    assert_screen_absent(&pty, "WORKER_TOOL_OUTPUT_05");
+    close_worker(&pty).await?;
 
-    wait_screen(&pty, "WORKER_TOOL_COMMAND", 8).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "running");
-    wait_screen(&pty, "WORKER_TOOL_OUTPUT_01", 8).await?;
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "WORKER_TOOL_OUTPUT_05");
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "lead-final:");
     std::fs::write(&release_tool, "release")?;
-    wait_screen(&pty, "WORKER_TOOL_OUTPUT_08", 8).await?;
     wait_screen(&pty, "lead-final: worker stream synthesized", 10).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "WORKER_STREAM_BETA");
-    let screen = pty.screen_text();
-    let thought_header = screen
-        .lines()
-        .find(|line| line.contains("▾ Thought"))
-        .unwrap_or_else(|| panic!("expanded worker thought header missing:\n{screen}"));
-    assert!(
-        thought_header.contains("helper"),
-        "multi-tier worker thought header omitted its actor: {thought_header:?}\n{screen}"
-    );
-    assert!(
-        (1..=8).any(|index| screen.contains(format!("WORKER_TOOL_OUTPUT_{index:02}").as_str())),
-        "worker tool output preview missing from transcript:\n{screen}"
-    );
-
-    assert_inspector_keeps_tool_details(&pty).await?;
+    assert_conversation_without_progress(&pty, "done");
+    open_worker(&pty).await?;
+    for shown in [
+        "WORKER_WARNING",
+        "WORKER_STREAM_ALPHA",
+        "worker-thought-end-a",
+    ] {
+        wait_screen(&pty, shown, 5).await?;
+    }
+    pty.write(END)?;
+    for shown in [
+        "$ cargo test WORKER_TOOL_COMMAND -- --exact",
+        "WORKER_TOOL_OUTPUT_08",
+        "parser.rs    42 lines",
+    ] {
+        wait_screen(&pty, shown, 5).await?;
+    }
+    pty.write(ESC)?;
+    wait_screen(&pty, "▸ Workers", 5).await?;
     exit_success(pty, "worker streaming tools TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

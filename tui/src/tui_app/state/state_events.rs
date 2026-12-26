@@ -16,7 +16,6 @@ use crate::tui_app::state_updates::{
     apply_agent_update, apply_orchestration_update, stop_running_tools,
 };
 use crate::tui_app::worker_display::is_asked_by;
-use crate::tui_app::worker_transcript_rows::flush_worker_streaming;
 
 const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
 const END_OF_SENTENCE: [char; 7] = ['?', '!', '.', ':', '？', '！', '。'];
@@ -179,7 +178,7 @@ fn clear_active_turn(state: &mut TuiState) {
 fn cancel_turn(state: &mut TuiState, turn_id: Uuid) {
     if ends_active_turn(state, Some(turn_id)) {
         clear_active_turn(state);
-        stop_running_tools(state, None);
+        stop_running_tools(state);
     }
     if !end_research_turn(state, Some(turn_id), ResearchEndReason::Stopped, None) {
         state.push_system(t!(app::TURN_CANCELLED).into_owned());
@@ -202,7 +201,7 @@ fn finish_turn(state: &mut TuiState, turn_id: Option<Uuid>) {
 fn fail_turn(state: &mut TuiState, turn_id: Option<Uuid>, reason: Option<&str>) {
     if ends_active_turn(state, turn_id) {
         clear_active_turn(state);
-        stop_running_tools(state, None);
+        stop_running_tools(state);
     }
     let message = turn_failure_message(reason);
     let failed = ResearchEndReason::Failed;
@@ -236,7 +235,7 @@ fn request_permission(state: &mut TuiState, card: &PermissionCard, live: bool) {
         text,
         web_for_research: card.web_for_research,
     };
-    end_message_of_asker(state, card);
+    end_message_of_lead(state, card);
     state
         .overlay
         .decision_subjects
@@ -247,19 +246,10 @@ fn request_permission(state: &mut TuiState, card: &PermissionCard, live: bool) {
     }
 }
 
-fn end_message_of_asker(state: &mut TuiState, card: &PermissionCard) {
-    let askers: Vec<String> = state
-        .streaming
-        .workers
-        .values()
-        .filter(|node| is_asked_by(card, node))
-        .map(|node| node.session_id.clone())
-        .collect();
-    if askers.is_empty() {
+fn end_message_of_lead(state: &mut TuiState, card: &PermissionCard) {
+    let mut workers = state.streaming.workers.values();
+    if !workers.any(|node| is_asked_by(card, node)) {
         state.flush_streaming();
-    }
-    for session_id in askers {
-        flush_worker_streaming(state, &session_id);
     }
 }
 

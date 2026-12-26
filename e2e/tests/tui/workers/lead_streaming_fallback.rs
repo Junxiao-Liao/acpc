@@ -137,7 +137,8 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
 
     std::fs::write(&release_finish, "release")?;
     wait_screen(&pty, "lead-final: fallback thought streamed", 12).await?;
-    acpc_e2e::tui_support::assert_screen(&pty, "worker-done(model-beta): ok");
+    acpc_e2e::tui_support::assert_screen(&pty, "✓ Worker · helper · done");
+    acpc_e2e::tui_support::assert_screen_absent(&pty, "worker-done(model-beta): ok");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "\"action\":\"delegate\"");
     let screen = pty.screen_text();
     let thought_header = screen

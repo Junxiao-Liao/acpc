@@ -94,41 +94,13 @@ async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
     type_prompt(&pty, "a5 batch").await?;
     wait_screen(&pty, "lead-final:", 10).await?;
     wait_screen(&pty, COMPOSER, 10).await?;
-    wait_for(&pty, "failed worker terminal rows", 6, |screen| {
-        let left: Vec<String> = screen.lines().map(|line| char_prefix(line, 76)).collect();
-        left.iter().any(|line| line.contains("× w5 failed"))
-            && left
-                .iter()
-                .any(|line| line.contains("the agent's answer was empty"))
+    wait_for(&pty, "the failed worker in the conversation", 6, |screen| {
+        let conversation = conversation_part(screen);
+        conversation.contains("× Worker · w5 · failed")
+            && !conversation.contains("the agent's answer was empty")
     })
     .await?;
-    let mut found_anchor = {
-        let screen = pty.screen_text();
-        screen
-            .lines()
-            .map(|line| char_prefix(line, 76))
-            .any(|line| line.contains("× Worker · w5"))
-    };
-    for _ in 0..10 {
-        if found_anchor {
-            break;
-        }
-        pty.write(PAGE_UP)?;
-        settle(120).await;
-        let screen = pty.screen_text();
-        if screen
-            .lines()
-            .map(|line| char_prefix(line, 76))
-            .any(|line| line.contains("× Worker · w5"))
-        {
-            found_anchor = true;
-        }
-    }
     let screen = pty.screen_text();
-    assert!(
-        found_anchor,
-        "failed worker anchor missing from transcript scrollback:\n{screen}"
-    );
     let pane_workers: usize = ["w1", "w2", "w3", "w4", "w5"]
         .iter()
         .filter(|name| {

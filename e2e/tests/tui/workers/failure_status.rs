@@ -116,13 +116,13 @@ async fn a_cancelled_worker_says_so_once() -> anyhow::Result<()> {
     type_prompt(&pty, "tidy up").await?;
     wait_screen(&pty, "half of the work", 9).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "helper cancelled", 9).await?;
+    wait_screen(&pty, "Worker · helper · cancelled", 9).await?;
     wait_screen(&pty, "Turn cancelled", 9).await?;
     let screen = pty.screen_text();
     for absent in ["worker 'helper' cancelled", "Done before it stopped"] {
         assert!(!screen.contains(absent), "{absent:?} is shown:\n{screen}");
     }
-    assert_eq!(screen.matches("half of the work").count(), 1, "{screen}");
+    assert!(!screen.contains("half of the work"), "{screen}");
     exit_success(pty, "cancelled worker TUI").await?;
     Ok(())
 }

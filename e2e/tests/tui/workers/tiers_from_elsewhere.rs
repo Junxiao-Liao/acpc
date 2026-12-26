@@ -58,9 +58,8 @@ async fn tiers_chosen_elsewhere_reach_the_open_session() -> anyhow::Result<()> {
     type_prompt(&pty, "third task").await?;
     wait_screen(&pty, "I am alone again.", 20).await?;
     settle(500).await;
-    assert_screen(&pty, "✓ worker tool  helper");
+    assert_screen(&pty, "✓ Worker · helper · done");
     assert_screen(&pty, "[Workers 1]");
-    assert_screen(&pty, "✓ Worker · helper · tidy the build");
     assert_screen_absent(&pty, "worker unavailable");
     exit_success(pty, "tiers from elsewhere TUI").await?;
 

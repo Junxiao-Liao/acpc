@@ -2,9 +2,7 @@ use acpc_protocol::orchestration::RESEARCH_UPDATE;
 use serde_json::Value;
 
 use super::plan::apply_plan;
-pub(crate) use super::terminal_output::{apply_terminal_event, link_terminal_calls};
-use super::tool_calls::{apply_tool_call, apply_tool_call_content_chunk};
-pub(crate) use super::tool_calls::{remove_tool_call, stop_running_tools};
+pub(crate) use super::tool_calls::{apply_tool_call, apply_tool_output, stop_running_tools};
 use crate::notice_text::notice_text;
 use crate::tui_app::research_runs::apply_research_update;
 use crate::tui_app::state::TuiState;
@@ -19,13 +17,13 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
     match kind {
         "agent_thought_chunk" | "agent_thought" => apply_thought(state, kind, update),
         "agent_message_chunk" | "agent_message" => apply_message(state, kind, update),
-        "tool_call" | "tool_call_update" => apply_tool_call(state, update),
-        "terminal_update" | "terminal_output_chunk" => {
-            if !apply_terminal_event(state, "", update) {
-                apply_tool_call_content_chunk(state, update);
-            }
+        "tool_call" | "tool_call_update" => {
+            state.flush_streaming();
+            apply_tool_call(state, "", update);
         }
-        "tool_call_content_chunk" => apply_tool_call_content_chunk(state, update),
+        "terminal_update" | "terminal_output_chunk" | "tool_call_content_chunk" => {
+            apply_tool_output(state, "", update);
+        }
         "plan_update" => apply_plan(state, update),
         "state_update" => state.flush_streaming(),
         "usage_update" => state.update_usage(update),

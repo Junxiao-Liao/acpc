@@ -110,11 +110,10 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
 
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
+    let conversation = conversation_part(&screen);
     assert!(
-        lines.iter().any(|line| {
-            line.contains('×') && line.contains("Worker") && line.contains(ERROR_LINE)
-        }),
-        "transcript worker failure row omitted the exact notice reason:\n{screen}"
+        conversation.contains("× Worker · helper · failed") && !conversation.contains(ERROR_LINE),
+        "the conversation should only mark the worker as failed:\n{screen}"
     );
     assert!(
         lines
@@ -183,9 +182,8 @@ async fn startup_worker_failure_surfaces_start_reason_not_timeout() -> anyhow::R
     )
     .await?;
     type_prompt(&pty, "startup failure").await?;
-    wait_screen(&pty, "fixture refused session startup", 9).await?;
     wait_screen(&pty, "lead-final: start failure synthesized", 9).await?;
-    assert_reason_shown_once(&pty, "worker model unavailable");
+    assert_only_marked_as_failed(&pty, "worker model unavailable");
     acpc_e2e::tui_support::assert_screen_absent(&pty, "timed out");
 
     pty.write(ALT_WORKERS)?;
@@ -256,12 +254,12 @@ fn joined_rows(screen: &str, columns: usize) -> String {
         .join(" ")
 }
 
-fn assert_reason_shown_once(pty: &PtySessionHandle, reason: &str) {
+fn assert_only_marked_as_failed(pty: &PtySessionHandle, reason: &str) {
     let screen = pty.screen_text();
-    assert_eq!(
-        joined_rows(&screen, 76).matches(reason).count(),
-        1,
-        "the conversation should show the whole reason once:\n{screen}"
+    let conversation = joined_rows(&screen, CONVERSATION_COLS);
+    assert!(
+        conversation.contains("× Worker · helper · failed") && !conversation.contains(reason),
+        "the conversation should only mark the worker as failed:\n{screen}"
     );
 }
 
@@ -284,7 +282,7 @@ async fn a_long_failure_reason_is_wrapped_without_losing_text() -> anyhow::Resul
     type_prompt(&pty, "long failure").await?;
     wait_screen(&pty, "lead-final: failure synthesized", 9).await?;
     settle(300).await;
-    assert_reason_shown_once(&pty, REASON);
+    assert_only_marked_as_failed(&pty, REASON);
 
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;

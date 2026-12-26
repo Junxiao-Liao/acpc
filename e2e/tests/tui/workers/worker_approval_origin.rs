@@ -70,7 +70,7 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     type_prompt(&pty, "a5 approval").await?;
     wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
-    acpc_e2e::tui_support::assert_screen(&pty, "approval needed");
+    acpc_e2e::tui_support::assert_screen(&pty, "! Worker · helper · approval needed");
     settle(350).await;
     look_at_the_worker_without_answering(&pty).await?;
     settle(350).await;
@@ -79,10 +79,8 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 8).await?;
     let screen = pty.screen_text();
     ensure!(
-        screen
-            .lines()
-            .any(|line| char_prefix(line, 74).trim() == "I have to ask first."),
-        "the message goes on behind the question:\n{screen}"
+        !conversation_part(&screen).contains("I have to ask first."),
+        "the conversation shows the text of the worker:\n{screen}"
     );
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;

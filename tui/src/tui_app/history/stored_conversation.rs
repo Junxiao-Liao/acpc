@@ -8,7 +8,8 @@ use crate::strings::app;
 use crate::tui_app::render_transcript::plan_text;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::transcript_copy::answer_text;
-use crate::tui_app::worker_transcript_rows::{dispatch_prefix, flush_worker_streaming};
+use crate::tui_app::worker_tree::{WorkerMessage, WorkerNode, worker_error_detail};
+use crate::worker_status::WorkerStatus;
 
 pub(crate) struct StoredConversation {
     pub markdown: String,
@@ -32,10 +33,6 @@ pub(crate) async fn stored_conversation(
             shown.apply_historical_event(event);
         }
     }
-    let writing: Vec<String> = shown.streaming.worker_streaming.keys().cloned().collect();
-    for worker in writing {
-        flush_worker_streaming(&mut shown, &worker);
-    }
     shown.flush_streaming();
     let rows = &shown.streaming.transcript;
     let is_prompt = |row: &&TranscriptItem| matches!(row, TranscriptItem::User(_));
@@ -53,17 +50,26 @@ fn conversation_markdown(shown: &TuiState) -> String {
             continue;
         };
         match item {
-            TranscriptItem::Assistant { actor, .. } | TranscriptItem::Tool { actor, .. } => {
-                if speaker != actor.as_ref() {
-                    speaker = actor.as_ref();
-                    blocks.extend(speaker.map(|name| format!("### {name}")));
-                }
+            TranscriptItem::Assistant { actor, .. } => {
+                name_speaker(&mut blocks, &mut speaker, actor);
             }
+            TranscriptItem::Tool(call) => name_speaker(&mut blocks, &mut speaker, &call.actor),
             _ => speaker = None,
         }
         blocks.push(block);
     }
     blocks.join("\n\n")
+}
+
+fn name_speaker<'a>(
+    blocks: &mut Vec<String>,
+    speaker: &mut Option<&'a String>,
+    actor: &'a Option<String>,
+) {
+    if *speaker != actor.as_ref() {
+        *speaker = actor.as_ref();
+        blocks.extend(actor.iter().map(|name| format!("### {name}")));
+    }
 }
 
 fn item_markdown(shown: &TuiState, item: &TranscriptItem) -> Option<String> {
@@ -74,11 +80,11 @@ fn item_markdown(shown: &TuiState, item: &TranscriptItem) -> Option<String> {
         TranscriptItem::User(text) => {
             Some(t!(app::EXPORT_USER_SECTION, text = text.trim()).into_owned())
         }
-        TranscriptItem::Tool { title, status, .. } => {
-            let title = title.lines().next().unwrap_or_default().trim();
-            Some(format!("- {title} [{status}]"))
+        TranscriptItem::Tool(call) => {
+            let title = call.title.lines().next().unwrap_or_default().trim();
+            Some(format!("- {title} [{}]", call.status))
         }
-        TranscriptItem::WorkerAnchor(worker) => first_task(shown, worker),
+        TranscriptItem::WorkerAnchor(worker) => worker_section(shown, worker),
         TranscriptItem::Plan(steps) => Some(plan_text(steps)),
         TranscriptItem::System(text) | TranscriptItem::Error(text) => {
             Some(format!("· {}", text.trim_end()))
@@ -89,9 +95,38 @@ fn item_markdown(shown: &TuiState, item: &TranscriptItem) -> Option<String> {
     }
 }
 
-fn first_task(shown: &TuiState, worker: &str) -> Option<String> {
+fn worker_section(shown: &TuiState, worker: &str) -> Option<String> {
     let key = shown.worker_key_for_session(worker)?;
     let node = shown.streaming.workers.get(&key)?;
-    let task = node.messages.iter().find(|message| message.dispatched)?;
-    Some(format!("· {}{}", dispatch_prefix(&node.name), task.text))
+    let messages = node
+        .messages
+        .iter()
+        .map(|message| message_markdown(node, message));
+    let section = std::iter::once(format!("### {}", node.name))
+        .chain(messages)
+        .chain(unreported_end(node))
+        .collect::<Vec<_>>();
+    Some(section.join("\n\n"))
+}
+
+fn message_markdown(node: &WorkerNode, message: &WorkerMessage) -> String {
+    let text = node.whole_report(&message.text).trim();
+    if message.dispatched {
+        let quoted = |line: &str| format!("> {line}").trim_end().to_owned();
+        text.lines().map(quoted).collect::<Vec<_>>().join("\n")
+    } else {
+        text.to_owned()
+    }
+}
+
+fn unreported_end(node: &WorkerNode) -> Option<String> {
+    let failure = worker_error_detail(node);
+    let is_reported = node.report.contains(failure.as_str());
+    match node.status {
+        WorkerStatus::Failed if !is_reported => Some(format!("· {failure}")),
+        WorkerStatus::Failed | WorkerStatus::Cancelled if node.report.is_empty() => {
+            Some(format!("· {}", node.status.label()))
+        }
+        _ => None,
+    }
 }

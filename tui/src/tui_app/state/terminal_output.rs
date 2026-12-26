@@ -1,7 +1,7 @@
 use serde_json::Value;
 
-use super::tool_calls::find_tool_call_in_current_binding;
-use crate::tui_app::state::{TerminalStream, TranscriptItem, TuiState};
+use super::tool_calls::tool_call_mut;
+use crate::tui_app::state::{TerminalStream, TuiState};
 use crate::tui_app::tool_detail::{
     TerminalEventPatch, ToolDetailPatch, append_shortened_bytes, apply_patch,
     patch_from_terminal_event, tool_status_is_active,
@@ -18,7 +18,7 @@ fn terminal_lookup_key(scope: &str, terminal_id: &str) -> String {
     format!("{scope}\u{1f}{terminal_id}")
 }
 
-pub(crate) fn link_terminal_calls(
+pub(super) fn link_terminal_calls(
     state: &mut TuiState,
     scope: &str,
     call_id: &str,
@@ -31,12 +31,12 @@ pub(crate) fn link_terminal_calls(
             .terminal_tool_calls
             .insert(key.clone(), call_id.to_owned());
         if let Some(snapshot) = terminal_snapshot(state, &key) {
-            apply_terminal_snapshot_to_tool(state, call_id, snapshot);
+            apply_terminal_snapshot_to_tool(state, scope, call_id, snapshot);
         }
     }
 }
 
-pub(crate) fn apply_terminal_event(state: &mut TuiState, scope: &str, update: &Value) -> bool {
+pub(super) fn apply_terminal_event(state: &mut TuiState, scope: &str, update: &Value) -> bool {
     let Some(patch) = patch_from_terminal_event(update) else {
         return false;
     };
@@ -63,7 +63,7 @@ pub(crate) fn apply_terminal_event(state: &mut TuiState, scope: &str, update: &V
         .get(&key)
         .cloned()
         .unwrap_or(fallback_call_id);
-    if apply_terminal_snapshot_to_tool(state, &call_id, snapshot) {
+    if apply_terminal_snapshot_to_tool(state, scope, &call_id, snapshot) {
         state.bump_transcript();
     }
     true
@@ -110,17 +110,14 @@ fn terminal_snapshot(state: &TuiState, key: &str) -> Option<TerminalSnapshot> {
 
 fn apply_terminal_snapshot_to_tool(
     state: &mut TuiState,
+    scope: &str,
     call_id: &str,
     snapshot: TerminalSnapshot,
 ) -> bool {
-    let Some(existing) = find_tool_call_in_current_binding(state, call_id) else {
+    let Some(existing) = tool_call_mut(state, scope, call_id) else {
         return false;
     };
-    let finishes_active_tool = snapshot.exited
-        && matches!(
-            &*existing,
-            TranscriptItem::Tool { status, .. } if tool_status_is_active(status)
-        );
+    let finishes_active_tool = snapshot.exited && tool_status_is_active(&existing.status);
     let status = finishes_active_tool.then_some(match snapshot.exit_code {
         Some(0) | None => "completed",
         Some(_) => "failed",

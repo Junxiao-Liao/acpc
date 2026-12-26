@@ -12,12 +12,9 @@ use crate::tui_app::render::truncate_width;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    tool_color, warn_color,
+    err_color, ok_color, text_muted_color, text_muted_style, tool_color, warn_color,
 };
-use crate::tui_app::worker_tree::{
-    WorkerKey, WorkerNode, first_nonempty_line, worker_error_detail, worker_tree_keys,
-};
+use crate::tui_app::worker_tree::{WorkerKey, WorkerNode, worker_tree_keys};
 use crate::worker_status::WorkerStatus;
 
 fn worker_status_color(status: WorkerStatus) -> Color {
@@ -150,8 +147,8 @@ pub(crate) fn worker_anchor_lines(
     let (glyph, color) = worker_mark(state, node);
     let glyph_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
     let summary_width = width.saturating_sub(4).max(8);
-    let summary = worker_anchor_summary(state, node, summary_width);
-    let mut lines: Vec<RenderedLine> = wrap_words(&summary, summary_width)
+    let summary = worker_anchor_summary(state, node);
+    wrap_words(&summary, summary_width)
         .into_iter()
         .enumerate()
         .map(|(index, row)| {
@@ -171,89 +168,20 @@ pub(crate) fn worker_anchor_lines(
             )
             .with_worker_session(session_id)
         })
-        .collect();
-    let activity = worker_anchor_activity(state, node);
-    if !activity.is_empty() && width >= 24 {
-        let detail = truncate_width(&activity, width.saturating_sub(7).max(8));
-        lines.push(
-            RenderedLine::plain(
-                Line::from(vec![
-                    Span::styled("    ↳ ", Style::default().fg(text_faint_color())),
-                    Span::styled(
-                        detail.clone(),
-                        if worker_needs_approval(state, node) {
-                            glyph_style
-                        } else {
-                            accent_style()
-                        },
-                    ),
-                ]),
-                detail,
-                6,
-                None,
-            )
-            .with_worker_session(session_id),
-        );
-    }
-    lines
+        .collect()
 }
 
-fn worker_anchor_summary(state: &TuiState, node: &WorkerNode, width: usize) -> String {
-    let title = format!("{} · {}", tier_label(&node.tier), node.name);
-    let status = node.status.label().into_owned();
-    if let Some(reason) = worker_failure_reason(node) {
-        return join_nonempty(vec![title, status, node.elapsed_label(), reason]);
-    }
-    let progress = join_nonempty(vec![
-        truncate_width(&first_nonempty_line(&node.task), width),
-        tool_count_label(node.tool_count),
-        node.elapsed_label(),
-        status,
-    ]);
-    let with_model = join_nonempty(vec![
-        title.clone(),
-        worker_actor_label(node, state),
-        progress.clone(),
-    ]);
-    if with_model.width() <= width {
-        with_model
+fn worker_anchor_summary(state: &TuiState, node: &WorkerNode) -> String {
+    let status = if worker_needs_approval(state, node) {
+        t!(app::APPROVAL_REQUIRED)
     } else {
-        join_nonempty(vec![title, progress])
-    }
-}
-
-fn worker_anchor_activity(state: &TuiState, node: &WorkerNode) -> String {
-    if worker_needs_approval(state, node) {
-        return t!(app::APPROVAL_REQUIRED).into_owned();
-    }
-    match worker_failure_reason(node) {
-        Some(_) => join_nonempty(vec![
-            first_nonempty_line(&node.task),
-            worker_actor_label(node, state),
-        ]),
-        None if node.status.terminal() => String::new(),
-        None => Some(node.latest_activity_label())
-            .filter(|activity| *activity != first_nonempty_line(&node.task))
-            .unwrap_or_default(),
-    }
-}
-
-fn worker_failure_reason(node: &WorkerNode) -> Option<String> {
-    if node.status != WorkerStatus::Failed {
-        return None;
-    }
-    [worker_error_detail(node), node.report.clone()]
-        .iter()
-        .map(|text| first_nonempty_line(text))
-        .find(|line| !line.is_empty())
-}
-
-fn tool_count_label(count: usize) -> String {
-    match count {
-        0 => String::new(),
-        1 => t!(app::ONE_TOOL).into_owned(),
-        _ => t!(app::N_TOOLS, count = count).into_owned(),
-    }
+        node.status.label()
+    };
+    join_nonempty(vec![
+        format!("{} · {}", tier_label(&node.tier), node.name),
+        status.into_owned(),
+        node.elapsed_label(),
+    ])
 }
 
 pub(crate) fn join_nonempty(parts: Vec<String>) -> String {
@@ -346,8 +274,11 @@ impl TuiState {
             .map(WorkerNode::key)
     }
 
-    pub(crate) fn workers_in_start_order(&self) -> Vec<WorkerKey> {
-        worker_tree_keys(&self.streaming.workers, &self.root_scope(), |_| 0)
+    pub(crate) fn worker_mut(&mut self, session_id: &str) -> Option<&mut WorkerNode> {
+        self.streaming
+            .workers
+            .values_mut()
+            .find(|worker| worker.session_id == session_id)
     }
 
     pub(crate) fn workers_by_urgency(&self) -> Vec<WorkerKey> {

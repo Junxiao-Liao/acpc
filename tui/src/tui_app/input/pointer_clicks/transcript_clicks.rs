@@ -3,13 +3,8 @@ use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 
-pub(super) fn toggle_streaming_thought(state: &mut TuiState, key: &str) {
-    if !state.streaming.expanded_streaming_thoughts.remove(key) {
-        state
-            .streaming
-            .expanded_streaming_thoughts
-            .insert(key.to_owned());
-    }
+pub(super) fn toggle_streaming_thought(state: &mut TuiState) {
+    state.streaming.streaming_thought_expanded = !state.streaming.streaming_thought_expanded;
     state.bump_transcript();
 }
 

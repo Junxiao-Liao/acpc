@@ -31,18 +31,18 @@ pub(crate) fn wrap_block(
         TranscriptItem::Assistant { text, actor } => {
             assistant_lines(text, actor.as_deref(), wrap_width)
         }
-        TranscriptItem::Tool { call_id, actor, .. } => {
+        TranscriptItem::Tool(call) => {
             let full_detail = state.streaming.full_detail;
             let display = ToolDisplay {
-                actor: orchestrated_actor(state, actor.as_deref()),
                 focused: matches!(
                     &state.streaming.focused_transcript_item,
-                    Some(FocusedTranscriptItem::ToolCard(id)) if id == call_id
+                    Some(FocusedTranscriptItem::ToolCard(id)) if *id == call.call_id
                 ),
-                expanded: full_detail || state.streaming.expanded_tool_cards.contains(call_id),
+                expanded: full_detail
+                    || state.streaming.expanded_tool_cards.contains(&call.call_id),
                 collapsible: !full_detail,
             };
-            (tool_lines(item, display, wrap_width), Vec::new())
+            (tool_lines(call, display, wrap_width), Vec::new())
         }
         TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::Plan(steps) => (plan_lines(steps, wrap_width), Vec::new()),
