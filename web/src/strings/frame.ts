@@ -71,6 +71,7 @@ export const HOME_STRINGS = {
   folder: (name: string) => `Folder ${name}`,
   openOtherFolder: 'Open another folder',
   defaultModel: 'Default model',
+  problemOfMessage: (title: string, problem: string) => `“${title}”: ${problem}`,
 } as const
 
 export const PROJECT_STRINGS = {

@@ -1,13 +1,20 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
+import { draftKey, getDraft, moveDraft, useDraft } from '../../features/conversation/useDraft'
+import {
+  problemOfMessage,
+  setFirstMessage,
+  startPageIsShown,
+  useFirstMessage,
+} from '../../features/home/firstMessage'
 import type { ModelChoice } from '../../features/models/modelChoices'
+import { useToast } from '../../interface/overlays/Toast'
 import { useHosted } from '../auth/store'
+import { whileSignedIn } from '../auth/whileSignedIn'
 import { submitCloud, switchCloudChat } from '../catalog/api'
 import type { AttemptPreview, Conversation } from '../types'
 import { type CreatedChat, ensureCreatedChat, handleNewChatSendError } from './newChatCreation'
 import { finishNewChatCreation, watchNewChatFirstPreview } from './newChatFirstSend'
-import { useNewChatCreationLifetime } from './useNewChatCreationLifetime'
 
 export function useNewChat({
   identity,
@@ -20,29 +27,29 @@ export function useNewChat({
   draftName: string
   projectId: string | null
   target: ModelChoice | null
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const draftId = draftKey(identity, 'cloud', draftName)
   const [draft, setDraft] = useDraft(draftId)
-  const [sentText, setSentText] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const { sentText, notice } = useFirstMessage(draftId)
   const [firstPreview, setFirstPreview] = useState<AttemptPreview | null>(null)
   const createdRef = useRef<CreatedChat | null>(null)
   const createIdRef = useRef<string | null>(null)
   const creatingRef = useRef(false)
-  const lifetimeRef = useRef<AbortController | null>(null)
   const previewStreamRef = useRef<EventSource | null>(null)
   const appliedTargetRef = useRef<ModelChoice | null>(null)
   const setIdentity = useHosted((state) => state.setIdentity)
+  const toast = useToast()
 
-  useNewChatCreationLifetime({
-    createdRef,
-    createIdRef,
-    creatingRef,
-    lifetimeRef,
-    previewStreamRef,
-    setFirstPreview,
-  })
+  useEffect(() => () => previewStreamRef.current?.close(), [])
+
+  const tellProblem = (original: string, problem: string) => {
+    if (startPageIsShown(draftId)) return setFirstMessage(draftId, { notice: problem })
+    toast(problemOfMessage(original, problem), 'error')
+    const chatId = createdRef.current?.id
+    if (chatId !== undefined && getDraft(draftId) === original)
+      moveDraft(draftId, draftKey(identity, 'cloud', chatId))
+  }
 
   const applyTarget = async (chatId: string, signal: AbortSignal) => {
     if (target === null || appliedTargetRef.current === target) return
@@ -53,10 +60,10 @@ export function useNewChat({
   const send = async (textOverride?: string): Promise<boolean> => {
     const original = textOverride ?? draft
     const text = original.trim()
-    const signal = lifetimeRef.current?.signal
-    if (text === '' || sentText !== null || signal === undefined || signal.aborted) return false
-    setSentText(text)
-    setNotice('')
+    if (text === '' || sentText !== null) return false
+    const { signal, release } = whileSignedIn()
+    const openCreated = (chat: Conversation) => onCreated(chat, startPageIsShown(draftId))
+    setFirstMessage(draftId, { sentText: text, notice: '' })
     try {
       const created = await ensureCreatedChat({
         createdRef,
@@ -68,13 +75,14 @@ export function useNewChat({
       })
       if (created === null) return false
       await applyTarget(created.id, signal)
-      watchNewChatFirstPreview(
-        previewStreamRef,
-        setFirstPreview,
-        created.id,
-        created.requestId,
-        signal,
-      )
+      if (startPageIsShown(draftId))
+        watchNewChatFirstPreview(
+          previewStreamRef,
+          setFirstPreview,
+          created.id,
+          created.requestId,
+          signal,
+        )
       await submitCloud(created.id, text, 0, created.requestId, signal)
       if (signal.aborted) return false
       finishNewChatCreation(
@@ -84,7 +92,7 @@ export function useNewChat({
         original,
         created.title,
         setDraft,
-        onCreated,
+        openCreated,
       )
       return true
     } catch (error) {
@@ -96,12 +104,14 @@ export function useNewChat({
         original,
         signal,
         setDraft,
-        onCreated,
-        setNotice,
+        onCreated: openCreated,
+        setNotice: (problem) => tellProblem(original, problem),
         setIdentity,
       })
     } finally {
-      if (!signal.aborted) setSentText(null)
+      release()
+      previewStreamRef.current?.close()
+      setFirstMessage(draftId, { sentText: null })
     }
   }
 

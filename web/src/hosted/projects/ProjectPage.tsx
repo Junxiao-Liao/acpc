@@ -114,7 +114,7 @@ export default function ProjectPage({
   loadChats: (projectId: string, reset: boolean) => Promise<void>
   onChanged: () => void
   onDeleted: () => void
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const [deleting, setDeleting] = useState(false)
   const [shownFile, setShownFile] = useState<ProjectFile | null>(null)
