@@ -194,6 +194,7 @@ export const CHAT_STRINGS = {
     replyInProgress: 'Working',
     waitsForAnswer: 'Waiting for your answer',
     replyCancelled: 'Stopped',
+    noAnswer: 'No answer',
   },
   modelSearch: {
     chooseModelAndEffort: 'Choose model and effort',

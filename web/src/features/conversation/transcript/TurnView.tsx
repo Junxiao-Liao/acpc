@@ -57,6 +57,8 @@ function SingleRow({
       return <AnswersLine row={row} />
     case 'stopped':
       return <QuietLine>{STRINGS.chat.turnControls.replyCancelled}</QuietLine>
+    case 'unanswered':
+      return <QuietLine>{STRINGS.chat.turnControls.noAnswer}</QuietLine>
     case 'failed':
       return <FailureCard reason={row.reason} asked={asked} latest={latest} />
   }

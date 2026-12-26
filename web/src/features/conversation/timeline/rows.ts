@@ -19,6 +19,7 @@ export type RowBody =
   | { kind: 'decision'; decision: Decision; subject: string; origin?: string }
   | { kind: 'answers'; outcome: string; question: string; answers: readonly Answer[] }
   | { kind: 'stopped' }
+  | { kind: 'unanswered' }
   | { kind: 'failed'; reason?: string; turnId?: string }
 
 export type Row = RowBody & { key: string; seq: number }

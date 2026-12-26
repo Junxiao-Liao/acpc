@@ -88,7 +88,9 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
           call: { ...row.call, status, endedAt: event.receivedAt },
         })
     })
-    if (!endResearch(event) && body !== undefined) add(event, body)
+    if (endResearch(event)) return
+    if (body !== undefined) add(event, body)
+    else if (list.last()?.kind === 'prompt') add(event, { kind: 'unanswered' })
   }
 
   const onHarness = (event: SessionEvent) => {

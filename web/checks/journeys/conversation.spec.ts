@@ -10,6 +10,7 @@ import {
   answeredWithoutId,
   asked,
   eventLog,
+  finished,
   permissionRequested,
   type SampleEvent,
   type SampleStep,
@@ -119,6 +120,19 @@ test('text after a question or a report of a worker is a message of its own', as
     'The worker is done as well.',
   ])
     await expect(transcript(page).getByText(said, { exact: true })).toBeVisible()
+})
+
+test('a reply without any text says so', async ({ page }) => {
+  const id = SESSION_IDS.running
+  const host = await openSession(page, id)
+  await host.send(
+    after(runningConversation(id), id, [
+      finished('turn-1'),
+      asked('turn-9', 'Are you there?'),
+      finished('turn-9'),
+    ]),
+  )
+  await expect(transcript(page).getByText('No answer', { exact: true })).toHaveCount(1)
 })
 
 test('an approval never takes the keyboard and is answered with the arrow keys', async ({
