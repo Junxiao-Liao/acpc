@@ -378,7 +378,6 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
     let mut second_chats = Vec::new();
     second_projects.push(create_project(&host, &second, json!({"title":"Second project"})).await?);
     second_chats.push(create_chat(&host, &second, json!({"title":"standalone chat"})).await?);
-    let stale_first = first.clone();
     host.stop().await?;
     assert!(root.path().join("cloud.sqlite3").is_file());
     let mut stray_events = Vec::new();
@@ -401,8 +400,8 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
         "unexpected events databases: {stray_events:?}"
     );
     let host = fixture.start().await?;
-    let bearer = format!("Bearer {stale_first}");
-    let revoked = host
+    let bearer = format!("Bearer {first}");
+    let session = host
         .raw_request(
             "GET",
             "/api/auth/session",
@@ -410,8 +409,7 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
             None,
         )
         .await?;
-    assert_eq!(revoked.status, StatusCode::UNAUTHORIZED);
-    let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
+    assert_eq!(session.status, StatusCode::OK);
     let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
     let reconnected_bearer = format!("Bearer {first}");
     let mut reconnected = host
