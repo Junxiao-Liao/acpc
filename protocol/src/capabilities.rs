@@ -398,7 +398,7 @@ pub fn filter_models(
         };
     }
     if trimmed.is_empty() {
-        let mut ordered: Vec<SessionModel> = models.iter().take(100).cloned().collect();
+        let mut ordered: Vec<SessionModel> = models.to_vec();
         if let Some(current) = current_model
             && let Some(pos) = ordered.iter().position(|model| model.id == current)
             && pos > 0
@@ -424,7 +424,6 @@ pub fn filter_models(
     scored.sort_by_key(|(rank, idx, _)| (*rank, *idx));
     let matches = scored
         .into_iter()
-        .take(50)
         .map(|(_, _, model)| model.clone())
         .collect();
     ModelSearchResult {
