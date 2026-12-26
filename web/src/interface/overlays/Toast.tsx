@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <BaseToast.Provider timeout={TOAST_MS} limit={MOST_AT_ONCE}>
       {children}
       <BaseToast.Portal>
-        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 top-16 z-50 mx-auto flex max-h-[calc(100dvh-5rem)] max-w-sm flex-col gap-2 overflow-y-auto">
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-0 top-12 z-50 mx-auto flex max-h-[calc(100dvh-3rem)] max-w-104 flex-col gap-2 overflow-y-auto p-4">
           <ToastList />
         </BaseToast.Viewport>
       </BaseToast.Portal>
