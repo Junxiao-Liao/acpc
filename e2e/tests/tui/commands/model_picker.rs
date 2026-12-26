@@ -55,11 +55,7 @@ async fn a_narrow_terminal_shows_the_whole_name_of_the_selected_model() -> anyho
         "AReasoningModelWithARatherLongNameForANarrowTerminal",
         long_id,
     ] {
-        anyhow::ensure!(
-            selected.contains(whole),
-            "{whole}\n{}",
-            pty.screen_text()
-        );
+        anyhow::ensure!(selected.contains(whole), "{whole}\n{}", pty.screen_text());
     }
     exit_success(pty, "narrow model picker TUI").await?;
     Ok(())

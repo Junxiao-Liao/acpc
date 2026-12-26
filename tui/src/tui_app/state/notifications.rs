@@ -5,7 +5,7 @@ use rust_i18n::t;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
 use crate::tui_app::background::PendingOp;
-use crate::tui_app::state::{TuiState, Usage};
+use crate::tui_app::state::{TranscriptItem, TuiState, Usage};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToastKind {
@@ -84,6 +84,17 @@ impl TuiState {
             kind,
             expires_at: Instant::now() + Duration::from_secs(4),
         });
+    }
+
+    pub(crate) fn toast_beside_transcript(&self) -> Option<&Toast> {
+        let toast = self.notifications.toast.as_ref()?;
+        let already_in_sight = toast.kind == ToastKind::Error
+            && self.viewport.follow_tail
+            && matches!(
+                self.streaming.transcript.last(),
+                Some(TranscriptItem::Error(shown)) if on_one_line(shown) == toast.message
+            );
+        (!already_in_sight).then_some(toast)
     }
 
     pub(crate) fn show_lasting_error(&mut self, message: &str) {

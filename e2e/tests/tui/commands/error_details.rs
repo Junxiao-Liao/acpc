@@ -21,6 +21,9 @@ async fn a_clipped_error_stays_readable_in_the_transcript() -> anyhow::Result<()
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "hello").await?;
     wait_screen(&pty, REASON_END, 10).await?;
+    settle(300).await;
+    let shown = pty.screen_text().matches(REASON_START).count();
+    anyhow::ensure!(shown == 1, "shown {shown} times:\n{}", pty.screen_text());
     settle(5_000).await;
     assert_screen(&pty, REASON_START);
     assert_screen(&pty, REASON_END);

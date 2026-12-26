@@ -70,7 +70,7 @@ fn status_message(state: &TuiState) -> StatusMessage {
     if let Some(op) = unscoped_pending_op(state) {
         return StatusMessage::new(pending_op_status(state, op), accent_color()).passing();
     }
-    if let Some(toast) = &state.notifications.toast {
+    if let Some(toast) = state.toast_beside_transcript() {
         return StatusMessage::new(toast.message.clone(), toast_color(toast.kind)).passing();
     }
     if let Some(form) = state.overlay.pending_forms.first() {
@@ -134,7 +134,7 @@ fn mode_badge(state: &TuiState) -> StatusBadge {
 
 fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
     let shown_as_message =
-        unscoped_pending_op(state).is_none() && state.notifications.toast.is_none();
+        unscoped_pending_op(state).is_none() && state.toast_beside_transcript().is_none();
     let count = state.overlay.pending_forms.len();
     let text = match count {
         0 => return None,
