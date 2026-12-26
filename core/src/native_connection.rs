@@ -15,14 +15,21 @@ use crate::registry::Harness;
 use crate::session::Session;
 use crate::session_delegation::redacted_delegation_error;
 use crate::strings::native_connection::{
-    ATTACH_UNSUPPORTED, CURSOR_REPEATED, CWD_NOT_ABSOLUTE, HANDOFF_UNSUPPORTED, INVALID_ATTACHMENT,
-    INVALID_LIST, INVALID_LIST_ENTRY, LIST_LIMIT, LIST_UNSUPPORTED, MCP_UNSUPPORTED,
-    MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
+    ATTACH_UNSUPPORTED, CWD_NOT_ABSOLUTE, HANDOFF_UNSUPPORTED, INVALID_ATTACHMENT, INVALID_LIST,
+    LIST_REPEATS, LIST_TOO_LONG, LIST_UNSUPPORTED, MCP_UNSUPPORTED, MISSING_SESSION_ID,
+    SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
 };
 use crate::transport::WireTransport;
 
-const MAX_LIST_PAGES: usize = 64;
-const MAX_LIST_SESSIONS: usize = 4096;
+const MAX_LIST_PAGES: usize = 10_000;
+const MAX_LIST_SESSIONS: usize = 100_000;
+
+#[derive(Default)]
+pub struct NativeSessionList {
+    pub sessions: Vec<NativeSession>,
+    pub entries_left_out: usize,
+    pub ended_early: Option<String>,
+}
 
 pub struct NewSession<'a> {
     pub wire_cwd: &'a str,
@@ -90,7 +97,7 @@ impl NativeConnection {
         self.peer.shutdown().await;
     }
 
-    pub async fn list_sessions(&mut self, wire_cwd: &str) -> anyhow::Result<Vec<NativeSession>> {
+    pub async fn list_sessions(&mut self, wire_cwd: &str) -> anyhow::Result<NativeSessionList> {
         ensure!(
             self.negotiated.capabilities.list,
             t!(LIST_UNSUPPORTED).to_string()
@@ -99,37 +106,48 @@ impl NativeConnection {
             absolute_wire_path(wire_cwd),
             t!(CWD_NOT_ABSOLUTE).to_string()
         );
-        let mut cursor = None;
+        let mut listed = NativeSessionList::default();
         let mut cursors = HashSet::new();
-        let mut sessions = Vec::new();
-        for _ in 0..MAX_LIST_PAGES {
-            let params = match &cursor {
-                Some(cursor) => json!({"cwd":wire_cwd,"cursor":cursor}),
-                None => json!({"cwd":wire_cwd}),
+        let mut page = self.list_page(wire_cwd, None).await?;
+        loop {
+            let entries = page.sessions.len();
+            let usable = page.sessions.into_iter().filter_map(usable_session);
+            let known = listed.sessions.len();
+            listed.sessions.extend(usable);
+            listed.entries_left_out += known + entries - listed.sessions.len();
+            let Some(cursor) = page.next_cursor.filter(|cursor| !cursor.is_empty()) else {
+                return Ok(listed);
             };
-            let response = self.peer.call("session/list", params).await?;
-            let page: NativeSessionPage = serde_json::from_value(response)
-                .map_err(|_| anyhow!(t!(INVALID_LIST).to_string()))?;
-            if sessions.len() + page.sessions.len() > MAX_LIST_SESSIONS {
-                bail!(t!(LIST_LIMIT).to_string());
-            }
-            for session in page.sessions {
-                ensure!(
-                    !session.session_id.is_empty() && absolute_wire_path(&session.cwd),
-                    t!(INVALID_LIST_ENTRY).to_string()
-                );
-                sessions.push(session);
-            }
-            let Some(next_cursor) = page.next_cursor else {
-                return Ok(sessions);
+            let too_long =
+                listed.sessions.len() >= MAX_LIST_SESSIONS || cursors.len() >= MAX_LIST_PAGES;
+            let next = if too_long {
+                Err(anyhow!(t!(LIST_TOO_LONG).to_string()))
+            } else if cursors.insert(cursor.clone()) {
+                self.list_page(wire_cwd, Some(&cursor)).await
+            } else {
+                Err(anyhow!(t!(LIST_REPEATS).to_string()))
             };
-            ensure!(
-                cursors.insert(next_cursor.clone()),
-                t!(CURSOR_REPEATED).to_string()
-            );
-            cursor = Some(next_cursor);
+            page = match next {
+                Ok(page) => page,
+                Err(error) => {
+                    listed.ended_early = Some(format!("{error:#}"));
+                    return Ok(listed);
+                }
+            };
         }
-        bail!(t!(PAGE_LIMIT).to_string())
+    }
+
+    async fn list_page(
+        &mut self,
+        wire_cwd: &str,
+        cursor: Option<&str>,
+    ) -> anyhow::Result<NativeSessionPage> {
+        let params = match cursor {
+            Some(cursor) => json!({"cwd":wire_cwd,"cursor":cursor}),
+            None => json!({"cwd":wire_cwd}),
+        };
+        let response = self.peer.call("session/list", params).await?;
+        serde_json::from_value(response).map_err(|_| anyhow!(t!(INVALID_LIST).to_string()))
     }
 
     pub async fn new_session(self, request: NewSession<'_>) -> anyhow::Result<Session> {
@@ -370,4 +388,10 @@ fn control_update(method: &str, params: &Value) -> Option<Value> {
             | "config_option_update"
     )
     .then(|| update.clone())
+}
+
+fn usable_session(entry: Value) -> Option<NativeSession> {
+    serde_json::from_value::<NativeSession>(entry)
+        .ok()
+        .filter(|session| !session.session_id.is_empty() && absolute_wire_path(&session.cwd))
 }

@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -12,6 +13,6 @@ pub struct NativeSession {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeSessionPage {
-    pub sessions: Vec<NativeSession>,
+    pub sessions: Vec<Value>,
     pub next_cursor: Option<String>,
 }

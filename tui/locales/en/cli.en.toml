@@ -258,3 +258,5 @@ Examples:
 "cli.plain.no_open_question" = "No question is open"
 "cli.plain.switch_same_harness" = "%{harness} is already the harness of this session"
 "cli.plain.switch_usage" = "Usage: /switch <harness>"
+"cli.native_left_out" = "Left out without an ID or a folder: %{count}"
+"cli.native_ended_early" = "The list ends here: %{reason}"
