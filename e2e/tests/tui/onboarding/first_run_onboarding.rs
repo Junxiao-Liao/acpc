@@ -81,3 +81,27 @@ async fn the_first_harness_answers_the_next_message() -> anyhow::Result<()> {
     assert!(pty.wait_exit(8).await?.status.success());
     Ok(())
 }
+
+#[tokio::test]
+async fn a_command_that_does_not_exist_is_saved_with_a_warning() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "+ Add custom harness", 10).await?;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
+    for command in ["codex-acpp", "no-such-agent --acp"] {
+        for _ in 0..4 {
+            pty.write(UP)?;
+            settle(80).await;
+        }
+        pty.write(ENTER)?;
+        wait_screen(&pty, "Enter add · Esc cancel", 5).await?;
+        pty.write_str(command)?;
+        pty.write(ENTER)?;
+        let program = command.split(' ').next().unwrap_or_default();
+        let warning = format!("Saved {program}, but the program {program} was not found");
+        wait_screen(&pty, &warning, 8).await?;
+    }
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(8).await?.status.success());
+    Ok(())
+}

@@ -42,7 +42,7 @@ _version = 1
 "harness_probe.model_effort_probe_failed" = "efforts unavailable (%{error})"
 "harness_probe.models_unavailable" = "models unavailable (%{error})"
 
-"stdio.spawn_failed" = "the harness program could not start"
+"stdio.spawn_failed" = "%{program} could not start"
 "stdio.stdin_unavailable" = "harness stdin was unavailable"
 "stdio.stdout_unavailable" = "harness stdout was unavailable"
 "stdio.stderr_unavailable" = "harness stderr was unavailable"

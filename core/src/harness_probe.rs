@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
@@ -101,6 +102,15 @@ impl HarnessProbeResult {
         }
         parts.join(" · ")
     }
+}
+
+pub fn finds_program(harness: &Harness, local_cwd: &Path) -> bool {
+    let search_path = harness
+        .env
+        .get("PATH")
+        .map(OsString::from)
+        .or_else(|| std::env::var_os("PATH"));
+    which::which_in(&harness.command, search_path, local_cwd).is_ok()
 }
 
 pub async fn probe_harness_auto(

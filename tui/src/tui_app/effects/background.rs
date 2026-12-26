@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use acpc_core::workspace_files::{WorkspaceFileIndex, find_workspace_files};
 use acpc_core::{
     DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
-    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
+    RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog,
     probe_harness_auto_for_model, record_model_effort_options, sync_official_registry,
 };
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
@@ -19,6 +19,7 @@ use crate::strings::app;
 
 const FILES_SO_FAR_EVERY: Duration = Duration::from_secs(1);
 
+use super::harness_trial::{TrialReport, try_new_harness};
 pub(crate) use super::pending_op::{PendingOp, PendingOpKind};
 pub(crate) use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
@@ -64,6 +65,7 @@ pub(crate) enum BgResult {
     },
     HarnessSaved {
         op_id: u64,
+        problem: Option<String>,
         id: String,
         renamed_from: Option<String>,
         snapshot: SetupSnapshot,
@@ -315,54 +317,20 @@ pub(crate) fn spawn_save_harness(
     cancel: CancellationToken,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
-    let SaveHarnessRequest {
-        original_id,
-        id,
-        mut harness,
-        local_cwd,
-        mut discovered_models,
-        mut discovered_effort_model,
-        mut discovered_effort_options,
-        default_effort,
-        auto_detect,
-        quitting,
-    } = req;
     tokio::spawn(async move {
-        let mut notes = Vec::new();
-        if auto_detect {
-            let detected = tokio::select! {
-                _ = cancel.cancelled() => None,
-                _ = quitting.cancelled() => None,
-                res = probe_harness_auto(&harness, &local_cwd) => Some(res),
-            };
-            if let Some(Ok((resolved, probe))) = detected {
-                if resolved.args != harness.args {
-                    notes.push(
-                        t!(
-                            app::DETECTED_COMMAND_NOTE,
-                            command = resolved.command,
-                            args = resolved.args.join(" ")
-                        )
-                        .into_owned(),
-                    );
-                }
-                harness = resolved;
-                if discovered_models.is_empty() && !probe.models.is_empty() {
-                    discovered_models = probe.models;
-                }
-                if discovered_effort_options.is_empty() {
-                    let probe_effort_model = probe.current_model;
-                    if discovered_effort_model.is_none()
-                        || discovered_effort_model == probe_effort_model
-                    {
-                        if discovered_effort_model.is_none() {
-                            discovered_effort_model = probe_effort_model;
-                        }
-                        discovered_effort_options = probe.effort_options;
-                    }
-                }
-            }
-        }
+        let mut request = req;
+        let TrialReport { note, problem } = try_new_harness(&mut request, &cancel).await;
+        let SaveHarnessRequest {
+            original_id,
+            id,
+            harness,
+            discovered_models,
+            discovered_effort_model,
+            discovered_effort_options,
+            default_effort,
+            ..
+        } = request;
+        let mut notes = Vec::from_iter(note);
         if cancel.is_cancelled() {
             return;
         }
@@ -410,6 +378,7 @@ pub(crate) fn spawn_save_harness(
             id,
             snapshot,
             note: (!notes.is_empty()).then(|| notes.join(" · ")),
+            problem,
             error,
         });
     });

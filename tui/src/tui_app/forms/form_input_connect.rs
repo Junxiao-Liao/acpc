@@ -61,9 +61,7 @@ pub(crate) fn submit_form(connect: &mut ConnectScreen) -> UiAction {
             form.status = None;
             UiAction::SaveHarness {
                 original_id: form.saved.as_ref().map(|saved| saved.id.clone()),
-                auto_detect: harness.args.is_empty()
-                    && form.probed_models.is_empty()
-                    && form.starts_another_command(&harness),
+                auto_detect: form.probed_models.is_empty() && form.starts_another_command(&harness),
                 id,
                 harness,
                 discovered_models: form.probed_models.clone(),

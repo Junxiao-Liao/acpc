@@ -42,14 +42,14 @@ pub(super) fn show_changed_setup(
     match state.overlay.overlay.as_mut() {
         Some(Overlay::Connect(connect)) => {
             connect.apply_snapshot(snapshot);
-            connect.status_is_error = load_error.is_some();
+            connect.status_is_error = load_error.is_some() || kind == ToastKind::Error;
             connect.status = load_error.map_or(message, |error| {
                 t!(connect::DATA_LOAD_FAILED, error = error).into_owned()
             });
         }
         Some(Overlay::Tiers(screen)) => {
             screen.apply_snapshot(snapshot, &state.session.harness);
-            screen.status_is_error = load_error.is_some();
+            screen.status_is_error = load_error.is_some() || kind == ToastKind::Error;
             screen.status = load_error.map_or(message, |error| {
                 t!(tiers::CONFIG_LOAD_FAILED, error = error).into_owned()
             });

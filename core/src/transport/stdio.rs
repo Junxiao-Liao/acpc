@@ -67,11 +67,13 @@ pub fn connect_process(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let command_label = format!("{program:?}", program = process.as_std().get_program());
+    let program = process.as_std().get_program();
+    let command_label = format!("{program:?}");
+    let not_started = t!(SPAWN_FAILED, program = program.to_string_lossy()).into_owned();
     let mut wrapped = CommandWrap::from(process);
     wrapped.wrap(KillOnDrop);
     own_process_tree(&mut wrapped);
-    let mut child = wrapped.spawn().context(t!(SPAWN_FAILED).to_string())?;
+    let mut child = wrapped.spawn().context(not_started)?;
     let stdin = child
         .stdin()
         .take()

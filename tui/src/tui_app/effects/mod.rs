@@ -8,6 +8,7 @@ mod bg_results_setup;
 pub(crate) mod conversation_actions;
 pub(crate) mod frame_scheduler;
 mod harness_actions;
+mod harness_trial;
 mod pending_op;
 pub(crate) mod preference_actions;
 pub(crate) mod session_bg_results;

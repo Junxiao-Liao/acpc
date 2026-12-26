@@ -9,7 +9,9 @@ use super::bg_results_probe::{apply_harness_probed, stop_waiting_for_probe};
 use super::bg_results_setup::{apply_registry_synced, apply_setup_loaded};
 use crate::strings::app;
 use crate::tui_app::background::BgResult;
-use crate::tui_app::bg_results_harness::{apply_harness_deleted, apply_harness_saved};
+use crate::tui_app::bg_results_harness::{
+    apply_harness_deleted, apply_harness_saved, show_save_failure,
+};
 use crate::tui_app::overlay_state::{
     Overlay, row_of_session, session_at_row, suggested_session_row,
 };
@@ -57,12 +59,16 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             renamed_from,
             snapshot,
             note,
+            problem,
             error,
         } => {
             if error.is_none() && renamed_from.is_some_and(|name| name == state.session.harness) {
                 state.session.harness.clone_from(&id);
             }
-            apply_harness_saved(state, op_id, &id, snapshot, note, error);
+            match error {
+                Some(error) => show_save_failure(state, op_id, error),
+                None => apply_harness_saved(state, op_id, &id, snapshot, note, problem),
+            }
         }
         BgResult::HarnessDeleted {
             op_id,

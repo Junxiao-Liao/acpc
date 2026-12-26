@@ -12,29 +12,32 @@ pub(super) fn apply_harness_saved(
     id: &str,
     snapshot: SetupSnapshot,
     note: Option<String>,
-    error: Option<String>,
+    problem: Option<String>,
 ) {
     let is_current = state.finish_pending_op(op_id);
-    if let Some(error) = error {
-        show_save_failure(state, error, is_current);
-        return;
-    }
-    let message = match note {
-        Some(extra) => t!(app::SAVED_WITH_NOTE, id = id, note = extra).into_owned(),
-        None => t!(app::SAVED_ID, id = id).into_owned(),
+    let (message, kind) = match (problem, note) {
+        (Some(problem), _) => (
+            t!(app::SAVED_WITH_PROBLEM, id = id, problem = problem),
+            ToastKind::Error,
+        ),
+        (None, Some(extra)) => (
+            t!(app::SAVED_WITH_NOTE, id = id, note = extra),
+            ToastKind::Success,
+        ),
+        (None, None) => (t!(app::SAVED_ID, id = id), ToastKind::Success),
     };
     if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
         connect.form = None;
         connect.pending_consent = None;
     }
-    show_changed_setup(state, snapshot, message, ToastKind::Success);
+    show_changed_setup(state, snapshot, message.into_owned(), kind);
     if is_current && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
         connect.select_configured(id);
     }
 }
 
-fn show_save_failure(state: &mut TuiState, error: String, is_current: bool) {
-    if is_current
+pub(super) fn show_save_failure(state: &mut TuiState, op_id: u64, error: String) {
+    if state.finish_pending_op(op_id)
         && let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
         && let Some(form) = connect.form.as_mut()
     {

@@ -47,7 +47,8 @@ pub use bridge_messages::{
 };
 pub use driver_error::{harness_must_start_again, history_write_failed, login_required};
 pub use harness_probe::{
-    HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
+    HarnessProbeResult, finds_program, probe_harness, probe_harness_auto,
+    probe_harness_auto_for_model,
 };
 pub use live_session::{LiveSession, SettingChange};
 pub use local_events::{
