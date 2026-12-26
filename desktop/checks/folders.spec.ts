@@ -88,9 +88,13 @@ test('a session of another folder continues in the window of its folder', async 
       await expect(second.getByText('Could not continue')).toHaveCount(0)
 
       await again.close()
-      fs.renameSync(path.join(root, 'workspace'), path.join(root, 'moved'))
+      const workspace = path.join(root, 'workspace')
+      fs.renameSync(workspace, path.join(root, 'moved'))
       await continueFromSecond()
-      await expect(second.getByText('This folder was not found.')).toBeVisible()
+      await expect(transcript(second)).toContainText(
+        `Continues in ${other} from the saved history. It was in ${workspace} before`,
+        { timeout: 15_000 },
+      )
     },
   )
 })
