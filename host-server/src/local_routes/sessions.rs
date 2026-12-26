@@ -94,11 +94,12 @@ async fn create_session_inner(
         Ok::<(), anyhow::Error>(())
     }
     .await;
-    if recorded.is_err() {
+    if let Err(error) = recorded {
         session.shutdown().await;
-        return Err(DetailedError::message(
+        return Err(DetailedError::because(
             StatusCode::INTERNAL_SERVER_ERROR,
             SESSION_RECORDING_FAILED,
+            error,
         ));
     }
     let live = LiveSession::start(
