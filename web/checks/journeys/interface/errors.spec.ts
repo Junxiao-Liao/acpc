@@ -20,8 +20,8 @@ test('an error stays until it is closed or the action works', async ({ page }) =
     return route.fulfill({ status: failing ? 500 : 204 })
   })
   await page.goto('/')
-  await page.getByRole('link', { name: 'Old notes' }).click()
   const remove = async () => {
+    await page.getByRole('link', { name: 'Old notes' }).click()
     await chooseFromTitleMenu(page, 'Delete chat')
     await page.getByRole('dialog').getByRole('button', { name: 'Delete chat' }).click()
   }

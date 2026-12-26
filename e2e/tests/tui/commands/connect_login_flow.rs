@@ -42,12 +42,12 @@ async fn leaving_a_running_login_ends_it() -> anyhow::Result<()> {
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, "Type a message", 10).await?;
     type_line(&pty, "/connect").await?;
-    wait_screen(&pty, "1 client(s)", 5).await?;
-    acpc_e2e::tui_support::focus_row_down(&pty, "main  model", 4).await?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    acpc_e2e::tui_support::focus_row_down(&pty, "● main", 4).await?;
     pty.write_str("l")?;
-    wait_screen(&pty, "Cancel (Esc)", 5).await?;
+    wait_screen(&pty, "Esc cancel", 5).await?;
     let process = login.take_process_id().await?;
-    close_overlay_with_esc(&pty, "Cancel (Esc)").await?;
+    close_overlay_with_esc(&pty, "Esc cancel").await?;
     anyhow::ensure!(
         acpc_e2e::process::wait_for_pid_exit(process, 5).await,
         "the login command still runs"

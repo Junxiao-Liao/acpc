@@ -47,7 +47,7 @@ async fn a_harness_that_cannot_take_over_does_not_become_the_default() -> anyhow
 }
 
 #[tokio::test]
-async fn saving_an_unchanged_harness_keeps_its_command_and_variables() -> anyhow::Result<()> {
+async fn saving_a_harness_keeps_its_command_and_variables() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let echo = generic_echo_scenario(&world);
     let scenario_file = world.write_harness_scenario("main", &echo);
@@ -79,17 +79,23 @@ async fn saving_an_unchanged_harness_keeps_its_command_and_variables() -> anyhow
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/connect").await?;
-    wait_screen(&pty, "1 client(s)", 5).await?;
-    focus_row_down(&pty, "main  model", 4).await?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    focus_row_down(&pty, "● main", 4).await?;
     pty.write_str("e")?;
     wait_screen(&pty, "Environment", 5).await?;
-    for _ in 0..8 {
+    for _ in 0..5 {
         pty.write(DOWN)?;
         settle(60).await;
     }
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Saved 'main'", 10).await?;
-    exit_success(pty, "unchanged harness TUI").await?;
-    assert_eq!(stored().await?, before);
+    pty.write(RIGHT)?;
+    wait_screen(&pty, "Consumer subscription", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Saved main", 10).await?;
+    exit_success(pty, "edited harness TUI").await?;
+    let mut expected = before;
+    for harness in expected.values_mut() {
+        harness.consumer_subscription = true;
+    }
+    assert_eq!(stored().await?, expected);
     Ok(())
 }
