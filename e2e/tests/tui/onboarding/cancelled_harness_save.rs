@@ -2,6 +2,8 @@ use acpc_e2e::db_fixtures::open_store;
 
 use super::support::*;
 
+const BACKSPACE: &str = "\x7f";
+
 #[tokio::test]
 async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -16,17 +18,13 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
     wait_screen(&pty, "Command", 5).await?;
     pty.write_str(&agent.display().to_string())?;
     settle(300).await;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
     pty.write(ENTER)?;
-    wait_screen(&pty, "Saving...", 5).await?;
+    wait_screen(&pty, "Trying and saving slow-acp", 5).await?;
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Saving..."], 5).await?;
+    wait_screen_clear(&pty, &["Trying and saving slow-acp"], 5).await?;
     settle(1500).await;
     assert_screen(&pty, "Command");
-    assert_screen_absent(&pty, "Saved 'slow-acp'");
+    assert_screen_absent(&pty, "Saved slow-acp");
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
 
@@ -36,5 +34,40 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
         "a cancelled save still stored a harness: {:?}",
         harnesses.keys()
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_cancelled_change_of_a_harness_can_be_discarded() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let agent = world.workspace.join("slow-acp");
+    std::fs::copy(acpc_e2e::resolve_fake_acp_bin(), &agent)?;
+    let mut scenario = pty_mock_scenario(&world.fixture_log);
+    scenario.open_delay_ms = 20_000;
+    world.seed_fake_harness("main", &scenario);
+    let before = open_store(&world.data_dir).await?.list_harnesses().await?;
+    let pty = spawn_tui(&world, &[])?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    focus_row_down(&pty, "main", 4).await?;
+    pty.write_str("e")?;
+    wait_screen(&pty, "acpc › Connect › main", 5).await?;
+    pty.write_str(&BACKSPACE.repeat(before["main"].command.len()))?;
+    pty.write_str(&agent.display().to_string())?;
+    wait_screen(&pty, "Esc save & close", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Trying and saving main", 5).await?;
+    pty.write_str("typed while saving")?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Esc discard", 5).await?;
+    assert_screen_absent(&pty, "typed while saving");
+    pty.write(ESC)?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
+    close_overlay_with_esc(&pty, "ACP Registry").await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(8).await?.status.success());
+    let after = open_store(&world.data_dir).await?.list_harnesses().await?;
+    assert_eq!(after, before);
     Ok(())
 }

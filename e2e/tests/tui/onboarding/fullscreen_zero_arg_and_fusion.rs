@@ -19,7 +19,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     pty.write_str("/tiers\r")?;
     wait_screen(&pty, TIERS_SCREEN, 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
-    assert_screen(&pty, "1-tier (Solo)");
+    assert_screen(&pty, "1-tier (Lead)");
     assert_screen(&pty, "2-tier (Lead + Workers)");
 
     pty.write(RIGHT)?;
@@ -44,7 +44,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     focus_row_down(&pty, "Model", 4).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Tier Model", 5).await?;
+    wait_screen(&pty, " model · ", 5).await?;
     assert_screen(&pty, "Alpha Fast");
     assert_screen(&pty, "Beta Deep");
 
@@ -72,16 +72,12 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
         "missing echoed response"
     );
     assert!(
-        out.contains("1-tier (Solo)") && out.contains("2-tier (Lead + Workers)"),
+        out.contains("1-tier (Lead)") && out.contains("2-tier (Lead + Workers)"),
         "missing /tiers mode row"
     );
     assert!(
         out.contains("Configured") && out.contains("ACP Registry"),
         "missing /connect panes"
-    );
-    assert!(
-        out.contains("Alpha Fast") && out.contains("Beta Deep"),
-        "missing model picker rows"
     );
     assert!(
         !out.contains("local ACP meta-harness") && !out.contains("Quick actions"),

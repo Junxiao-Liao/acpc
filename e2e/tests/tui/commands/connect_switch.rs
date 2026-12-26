@@ -30,7 +30,7 @@ async fn a_harness_that_cannot_take_over_does_not_become_the_default() -> anyhow
     wait_screen(&pty, "echo(model-alpha): hello before the switch", 10).await?;
 
     type_line(&pty, "/connect").await?;
-    wait_screen(&pty, "2 client(s)", 5).await?;
+    wait_screen(&pty, "Configured (2)", 5).await?;
     focus_row_down(&pty, "refusing", 6).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Switching", 5).await?;

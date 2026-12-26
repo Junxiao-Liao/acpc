@@ -44,7 +44,7 @@ async fn the_selected_value_is_marked_without_colors() -> anyhow::Result<()> {
     let screen = parser.screen();
     assert_eq!(
         reversed_text(screen),
-        ["‹1-tier (Solo)›"],
+        ["‹1-tier (Lead)›"],
         "{}",
         screen.contents()
     );

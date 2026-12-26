@@ -3,7 +3,6 @@ use acpc_e2e::tui_support::{click_text, focused_row_text};
 use crate::commands::support::*;
 
 const PAGE_DOWN: &[u8] = b"\x1b[6~";
-const HOME: &[u8] = b"\x1b[H";
 const WHEEL_DOWN: &[u8] = b"\x1b[<65;30;10M";
 const LONG_NAME: &str = "zz-provider-with-a-very-long-harness-name-for-reviews";
 
@@ -26,7 +25,7 @@ async fn a_long_harness_list_stays_usable_in_a_small_terminal() -> anyhow::Resul
 
     pty.write(ENTER)?;
     wait_screen(&pty, "● agent-00", 4).await?;
-    assert_screen(&pty, "↑↓ move · Enter pick · Esc close");
+    assert_screen(&pty, "↑↓ move · Enter select · Esc close");
     pty.write(RIGHT)?;
     settle(150).await;
     assert_screen(&pty, "● agent-00");

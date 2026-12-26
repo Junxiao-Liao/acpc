@@ -13,6 +13,8 @@ pub const TAB: &[u8] = b"\t";
 pub const SHIFT_TAB: &[u8] = b"\x1b[Z";
 pub const UP: &[u8] = b"\x1b[A";
 pub const DOWN: &[u8] = b"\x1b[B";
+pub const HOME: &[u8] = b"\x1b[H";
+pub const END: &[u8] = b"\x1b[F";
 pub const RIGHT: &[u8] = b"\x1b[C";
 pub const LEFT: &[u8] = b"\x1b[D";
 const KEY_DRAWN_WITHIN: Duration = Duration::from_secs(1);
@@ -189,13 +191,8 @@ pub async fn add_harness_command(
     pty.write(ENTER)?;
     wait_screen(pty, "Command", 3).await?;
     pty.write_str(command)?;
-    settle(300).await;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
     pty.write(ENTER)?;
-    wait_screen(pty, &format!("Saved '{expected_id}'"), 10).await?;
+    wait_screen(pty, &format!("Saved {expected_id}"), 10).await?;
     Ok(())
 }
 

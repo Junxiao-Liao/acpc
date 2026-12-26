@@ -104,7 +104,6 @@ impl ConnectScreen {
         let query = self.filter.value().trim().to_ascii_lowercase();
         self.registry_agents
             .iter()
-            .filter(|agent| !self.configured.iter().any(|(id, _)| id == &agent.id))
             .filter(|agent| {
                 query.is_empty()
                     || agent.id.to_ascii_lowercase().contains(&query)
@@ -112,6 +111,10 @@ impl ConnectScreen {
                     || agent.description.to_ascii_lowercase().contains(&query)
             })
             .collect()
+    }
+
+    pub(crate) fn is_configured(&self, id: &str) -> bool {
+        self.configured.iter().any(|(known, _)| known == id)
     }
 
     pub(crate) fn selected_configured(&self) -> Option<&(String, Harness)> {

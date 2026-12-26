@@ -170,7 +170,7 @@ async fn a_missing_answer_leads_back_to_its_question() -> anyhow::Result<()> {
     ] {
         press(&pty, TAB, expected).await?;
     }
-    press(&pty, ENTER, "Please answer this question.").await?;
+    press(&pty, ENTER, "This question needs an answer").await?;
     wait_screen(&pty, "Name of the store? *", 5).await?;
     pty.write_str("sessions")?;
     wait_screen(&pty, "▸ sessions", 5).await?;

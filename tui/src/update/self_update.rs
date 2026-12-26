@@ -80,7 +80,7 @@ pub(crate) async fn run(
         .user_agent(format!("acpc/{current_version}"))
         .build()?;
     let endpoints = ReleaseEndpoints::from_environment();
-    let stage_total = if check_only { 1 } else { 5 };
+    let stage_total = if check_only { 1 } else { 4 };
     let resolved_tag = resolve_tag(&client, &endpoints, requested_version, stage_total).await?;
     let normalized_tag = resolved_tag.strip_prefix('v').unwrap_or(&resolved_tag);
     let already_current = normalized_tag == current_version;
@@ -122,7 +122,11 @@ pub(crate) async fn run(
     )
     .await?;
     install_stage(&archive_path, temp_dir.path(), asset, stage_total).await?;
-    finish_update(current_version, &resolved_tag, stage_total)?;
+    write_stdout_line(t!(
+        cli::UPDATE_UPDATED,
+        current = current_version,
+        tag = resolved_tag
+    ))?;
     Ok(())
 }
 
@@ -146,16 +150,9 @@ async fn resolve_tag(
             None => fetch_latest_tag(client, &endpoints.api_base).await,
         }
     };
-    match resolve_bar.wait_with_spinner(resolve_future).await {
-        Ok(tag) => {
-            resolve_bar.finish_ok(&t!(cli::UPDATE_RESOLVED, tag = tag.as_str()));
-            Ok(tag)
-        }
-        Err(error) => {
-            resolve_bar.finish_err();
-            Err(error)
-        }
-    }
+    let tag = resolve_bar.wait_with_spinner(resolve_future).await?;
+    resolve_bar.finish();
+    Ok(tag)
 }
 
 fn print_check_result(
@@ -186,24 +183,16 @@ async fn download_stage(
         stage_total,
         t!(cli::UPDATE_DOWNLOADING, tag = resolved_tag).to_string(),
     );
-    match download_archive(
+    let hash = download_archive(
         client,
         archive_url,
         archive_path,
         MAX_ARCHIVE_BYTES,
         &mut download_bar,
     )
-    .await
-    {
-        Ok(hash) => {
-            download_bar.finish_ok(&t!(cli::UPDATE_DOWNLOADED, tag = resolved_tag));
-            Ok(hash)
-        }
-        Err(error) => {
-            download_bar.finish_err();
-            Err(error)
-        }
-    }
+    .await?;
+    download_bar.finish();
+    Ok(hash)
 }
 
 async fn verify_stage(
@@ -220,11 +209,8 @@ async fn verify_stage(
             .map_err(|_| anyhow!(t!(cli::UPDATE_SUMS_INVALID_UTF8).to_string()))?;
         verify_checksum(&sums_text, archive_name, archive_hash)
     };
-    if let Err(error) = verify_bar.wait_with_spinner(verify_future).await {
-        verify_bar.finish_err();
-        return Err(error);
-    }
-    verify_bar.finish_ok(&t!(cli::UPDATE_VERIFIED));
+    verify_bar.wait_with_spinner(verify_future).await?;
+    verify_bar.finish();
     Ok(())
 }
 
@@ -242,34 +228,11 @@ async fn install_stage(
         let extracted_binary = extract_binary(&install_archive_path, &install_temp_path, asset)?;
         self_replace::self_replace(&extracted_binary).map_err(anyhow::Error::new)
     });
-    let install_result = install_bar
-        .wait_with_spinner(async move {
-            match install_task.await {
-                Ok(result) => result,
-                Err(error) => Err(anyhow::Error::new(error)),
-            }
-        })
-        .await;
-    if let Err(error) = install_result {
-        install_bar.finish_err();
-        return Err(error);
-    }
-    install_bar.finish_ok(&t!(cli::UPDATE_INSTALLED));
+    install_bar
+        .wait_with_spinner(async move { install_task.await? })
+        .await?;
+    install_bar.finish();
     Ok(())
-}
-
-fn finish_update(
-    current_version: &str,
-    resolved_tag: &str,
-    stage_total: usize,
-) -> std::io::Result<()> {
-    let complete_bar = CliStatusBar::start(5, stage_total, t!(cli::UPDATE_COMPLETING).to_string());
-    complete_bar.finish_ok(&t!(cli::UPDATE_COMPLETED));
-    write_stdout_line(t!(
-        cli::UPDATE_UPDATED,
-        current = current_version,
-        tag = resolved_tag
-    ))
 }
 
 fn extract_binary(

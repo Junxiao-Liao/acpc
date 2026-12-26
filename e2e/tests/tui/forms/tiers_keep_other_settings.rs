@@ -31,7 +31,7 @@ async fn applying_tiers_keeps_the_saved_mode_and_history_limits() -> anyhow::Res
     assert!(limited.success(), "{}", limited.stderr);
 
     pty.write_str("/tiers\r")?;
-    wait_screen(&pty, "1-tier (Solo)", 5).await?;
+    wait_screen(&pty, "1-tier (Lead)", 5).await?;
     pty.write(RIGHT)?;
     wait_screen(&pty, "2-tier", 5).await?;
     settle(300).await;

@@ -5,8 +5,9 @@ use anyhow::anyhow;
 use rust_i18n::t;
 
 use crate::arguments::{CliCommand, ConfigCommand, HistoryLimitArguments};
-use crate::cli::terminal_output::write_stdout_line;
+use crate::cli::terminal_output::{write_stdout_line, write_stdout_table};
 use crate::strings::cli;
+use crate::time_ago::time_ago;
 
 pub(crate) async fn run(
     store: &LocalEventStore,
@@ -17,7 +18,7 @@ pub(crate) async fn run(
         CliCommand::Harness { action } => {
             Box::pin(super::harness_cmd::run_harness(store, action, cwd)).await
         }
-        CliCommand::Fusion { action } => super::fusion_cmd::run_fusion(store, action).await,
+        CliCommand::Tiers { action } => super::tiers_cmd::run_tiers(store, action).await,
         CliCommand::Config { action } => run_config(store, action).await,
         CliCommand::Sessions => run_sessions(store).await,
         CliCommand::Update { .. } | CliCommand::Uninstall { .. } => Ok(()),
@@ -42,18 +43,23 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
                     minimum_events,
                 })
             };
+            let harness = handoff.as_ref().map_or_else(
+                || t!(cli::CONFIG_HANDOFF_OFF).into_owned(),
+                |policy| policy.summarize_with.clone(),
+            );
             change_settings(store, |settings| settings.handoff = handoff).await?;
-            write_stdout_line(t!(cli::CONFIG_HANDOFF_UPDATED))?;
+            write_stdout_line(t!(cli::CONFIG_HANDOFF_UPDATED, harness = harness))?;
             Ok(())
         }
         ConfigCommand::AddDir { path } => {
-            change_settings(store, |settings| {
+            let settings = change_settings(store, |settings| {
                 if !settings.additional_directories.contains(&path) {
                     settings.additional_directories.push(path);
                 }
             })
             .await?;
-            write_stdout_line(t!(cli::CONFIG_DIR_ADDED))?;
+            let folders = settings.additional_directories.join(", ");
+            write_stdout_line(t!(cli::CONFIG_DIR_ADDED, folders = folders))?;
             Ok(())
         }
         ConfigCommand::ClearDirs => {
@@ -94,7 +100,6 @@ async fn run_history_limits(
     if requested != current {
         let storage = requested.clone();
         change_settings(store, |settings| settings.storage = storage).await?;
-        write_stdout_line(t!(cli::CONFIG_STORAGE_UPDATED))?;
     }
     write_stdout_line(t!(
         cli::CONFIG_STORAGE_MAX_SESSIONS,
@@ -125,8 +130,18 @@ async fn run_sessions(store: &LocalEventStore) -> anyhow::Result<()> {
         write_stdout_line(t!(cli::SESSIONS_NONE))?;
         return Ok(());
     }
-    for item in sessions {
-        write_stdout_line(format_args!("{}\t{}", item.id, item.cwd))?;
-    }
+    let rows = sessions
+        .into_iter()
+        .map(|session| {
+            [
+                session.id.to_string(),
+                session.cwd,
+                time_ago(session.last_activity_ms),
+                session.harness.unwrap_or_default(),
+                session.title.unwrap_or_default(),
+            ]
+        })
+        .collect::<Vec<_>>();
+    write_stdout_table(&rows)?;
     Ok(())
 }

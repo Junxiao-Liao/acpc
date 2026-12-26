@@ -1,10 +1,9 @@
 pub(crate) mod core;
 pub(crate) use core::*;
-mod chrome_bars;
-pub(crate) use chrome_bars::{pending_op_status, unscoped_pending_op};
 mod chrome_layout;
 pub(crate) mod docks;
 mod main_screen;
+pub(crate) use main_screen::pending_op_status;
 pub(crate) mod markdown;
 pub(crate) mod markdown_inline;
 pub(crate) mod markdown_parse;

@@ -1,4 +1,6 @@
 mod composer_dock;
+mod header;
+mod status_bar;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -9,7 +11,9 @@ use rust_i18n::t;
 use self::composer_dock::{
     place_composer_cursor, render_completion_popup, render_composer, render_composer_rule,
 };
-use super::chrome_bars::{render_header, render_status_bar};
+use self::header::render_header;
+pub(crate) use self::status_bar::pending_op_status;
+use self::status_bar::render_status_bar;
 use super::core::render_hairline;
 use crate::strings::app;
 use crate::tui_app::form_state::FormState;
@@ -90,7 +94,7 @@ pub(super) fn render_main_screen(
     }
     render_composer_rule(frame, composer_rule_area, state, metrics);
     let rendered_composer = render_composer(frame, composer_area, state, metrics);
-    render_status_bar(frame, footer_area, state, &mut metrics.hit_map);
+    render_status_bar(frame, footer_area, body_area, state, &mut metrics.hit_map);
 
     if state.overlay.overlay.is_none() {
         render_completion_popup(frame, composer_rule_area, state, &mut metrics.hit_map);

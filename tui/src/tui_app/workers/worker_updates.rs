@@ -7,7 +7,7 @@ use rust_i18n::t;
 use crate::notice_text::notice_text;
 use crate::strings::app;
 use crate::tui_app::render_transcript::plan_text;
-use crate::tui_app::state::{TranscriptItem, TuiState, plan_steps};
+use crate::tui_app::state::{TranscriptItem, TuiState, Usage, plan_steps};
 use crate::tui_app::state_updates::{message_text, stop_running_tools};
 use crate::tui_app::worker_display::join_nonempty;
 use crate::tui_app::worker_transcript_rows::{
@@ -299,7 +299,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                     let id = update
                         .get("messageId")
                         .and_then(Value::as_str)
-                        .unwrap_or("thought");
+                        .unwrap_or("");
                     node.push_text_activity(
                         WorkerTextKind::Thought,
                         id,
@@ -312,7 +312,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
                 let id = update
                     .get("messageId")
                     .and_then(Value::as_str)
-                    .unwrap_or("message");
+                    .unwrap_or("");
                 if matches!(update.get("content"), Some(Value::Null)) {
                     node.remove_text_activity(WorkerTextKind::Output, id);
                 } else if let Some(text) = update.get("content").and_then(message_text) {
@@ -440,24 +440,5 @@ pub(crate) fn apply_worker_usage(state: &mut TuiState, session_id: &str, update:
         return;
     };
     apply_worker_metadata(node, update);
-    node.usage.used = update.get("used").and_then(Value::as_u64);
-    node.usage.size = update.get("size").and_then(Value::as_u64);
-    match update.get("cost") {
-        Some(Value::Null) | None => {
-            node.usage.cost_amount = None;
-            node.usage.cost_currency.clear();
-        }
-        Some(cost) => {
-            node.usage.cost_amount = cost.get("amount").and_then(Value::as_f64);
-            node.usage.cost_currency = cost
-                .get("currency")
-                .and_then(Value::as_str)
-                .unwrap_or("USD")
-                .to_owned();
-        }
-    }
-    node.usage.partial_cost = update
-        .get("partial_cost")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    node.usage = Usage::read(update);
 }

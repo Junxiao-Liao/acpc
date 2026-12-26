@@ -45,9 +45,9 @@ async fn a_cancelled_resume_leaves_the_session_free() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     resume_first(&pty, "question-0").await?;
-    wait_screen(&pty, "Resuming", 5).await?;
+    wait_screen(&pty, "Opening the session", 5).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Cancelled: Resuming", 5).await?;
+    wait_screen(&pty, "Cancelled: Opening the session", 5).await?;
     std::fs::write(&gate, "")?;
     resume_first(&pty, "question-0").await?;
     wait_screen(&pty, "answer-0", 10).await?;
@@ -92,7 +92,7 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     pty.write_str("another")?;
     wait_screen_clear(&pty, &["· open"], 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Launch failed", 15).await?;
+    wait_screen(&pty, "The session could not start", 15).await?;
     assert_screen(&pty, "code 7");
     assert_screen(&pty, "echo(model-alpha): before");
     pty.write_str("after\r")?;
@@ -179,9 +179,9 @@ async fn a_harness_chosen_during_the_start_gets_the_message() -> anyhow::Result<
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("fix the parser\r")?;
-    wait_screen(&pty, "Connecting to 'slow'", 5).await?;
+    wait_screen(&pty, "Connecting to slow", 5).await?;
     pty.write_str("/connect\r")?;
-    wait_screen(&pty, "2 client(s)", 5).await?;
+    wait_screen(&pty, "Configured (2)", 5).await?;
     focus_row_down(&pty, "quick", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "echo(model-alpha): fix the parser", 10).await?;
@@ -207,7 +207,7 @@ async fn leaving_a_screen_does_not_stop_the_start_behind_it() -> anyhow::Result<
         wait_screen(&pty, shown, 5).await?;
         pty.write(ESC)?;
         wait_screen_clear(&pty, &[shown], 5).await?;
-        wait_screen(&pty, "Connecting to 'main'", 5).await?;
+        wait_screen(&pty, "Connecting to main", 5).await?;
     }
     wait_screen(&pty, "echo(model-alpha): first request", 15).await?;
     close(pty).await

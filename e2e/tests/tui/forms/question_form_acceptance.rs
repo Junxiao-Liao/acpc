@@ -176,7 +176,7 @@ async fn exercise_cancel_confirmation(pty: &PtySessionHandle) -> anyhow::Result<
     pty.write(b"\x1b")?;
     wait_screen(pty, "Cancel without answering?", 5).await?;
     pty.write_str("\r")?;
-    wait_screen(pty, "Form cancelled", 4).await?;
+    wait_screen(pty, "Cancelled · ", 4).await?;
     settle(1000).await;
     let screen = pty.screen_text();
     assert!(

@@ -77,3 +77,37 @@ async fn hidden_form_keeps_its_typed_answers() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_question_that_came_behind_a_screen_opens_when_the_screen_closes() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let question_may_come = world.path("question-may-come");
+    let mut scenario = deployment_form_scenario(&world);
+    scenario.prompts[0].steps.insert(
+        0,
+        Step::WaitFile {
+            path: question_may_come.display().to_string(),
+            timeout_ms: Some(20_000),
+        },
+    );
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("form test\r")?;
+    wait_screen(&pty, "working", 8).await?;
+    pty.write_str("/help\r")?;
+    wait_screen(&pty, "Esc close", 5).await?;
+    std::fs::write(&question_may_come, "")?;
+    wait_screen(&pty, "Question waiting", 5).await?;
+    settle(500).await;
+    pty.write(ESC)?;
+    wait_screen(&pty, OPEN_FORM, 5).await?;
+    exit_tui(&pty).await?;
+    let outcome = pty.wait_exit(10).await?;
+    assert!(
+        outcome.status.success(),
+        "question behind a screen exited with {:?}",
+        outcome.status
+    );
+    Ok(())
+}

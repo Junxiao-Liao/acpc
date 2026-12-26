@@ -22,7 +22,7 @@ async fn ctrl_c_quits_while_an_agent_ignores_the_cancel() -> anyhow::Result<()> 
     pty.write(CTRL_C)?;
     wait_screen(&pty, "cancelling", 5).await?;
     pty.write(CTRL_C)?;
-    wait_screen(&pty, "Press Ctrl+C again to exit.", 5).await?;
+    wait_screen(&pty, "Ctrl+C again to exit", 5).await?;
     pty.write(CTRL_C)?;
     assert!(pty.wait_exit(10).await?.status.success());
     Ok(())

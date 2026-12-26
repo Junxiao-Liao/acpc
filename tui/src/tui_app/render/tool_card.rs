@@ -1,4 +1,5 @@
 use acpc_protocol::approval_content::mentions_path;
+use acpc_protocol::hidden_characters::spell_out_hidden_characters;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 use rust_i18n::t;
@@ -190,7 +191,7 @@ fn tool_heading(
     locations: &[String],
 ) -> String {
     if let Some(command) = command.filter(|command| !command.trim().is_empty()) {
-        return format!("$ {}", sanitize_terminal_text(command));
+        return format!("$ {}", spell_out_hidden_characters(command));
     }
     let clean_title = sanitize_single_line(title);
     let subject = target

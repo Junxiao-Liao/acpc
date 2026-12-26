@@ -21,6 +21,7 @@ struct CollectedMessage {
 pub struct AnswerCollector {
     messages: VecDeque<CollectedMessage>,
     omitted: bool,
+    message_without_id_ended: bool,
     notices: Vec<String>,
 }
 
@@ -65,9 +66,16 @@ impl AnswerCollector {
             .unwrap_or("");
         match kind {
             "agent_message_chunk" => {
-                if let Some(text) = chunk_text(update) {
-                    self.change_message(message_id(update), &text, String::push_str)?;
+                if let Some(text) = chunk_text(update).filter(|text| !text.is_empty()) {
+                    let id = message_id(update);
+                    if id.is_empty() {
+                        self.start_new_line_after_ended_message();
+                    }
+                    self.change_message(id, &text, String::push_str)?;
                 }
+            }
+            "agent_thought_chunk" | "agent_thought" | "tool_call" => {
+                self.message_without_id_ended = true;
             }
             "agent_message" => {
                 if let Some(content) = update.get("content") {
@@ -108,6 +116,22 @@ impl AnswerCollector {
         }
         self.omit_oldest_text();
         Ok(())
+    }
+
+    fn start_new_line_after_ended_message(&mut self) {
+        let ended = std::mem::take(&mut self.message_without_id_ended);
+        let without_id = self
+            .messages
+            .iter_mut()
+            .rev()
+            .find(|known| known.id.is_empty());
+        if ended
+            && let Some(message) = without_id
+            && !message.text.is_empty()
+            && !message.text.ends_with('\n')
+        {
+            message.text.push('\n');
+        }
     }
 
     fn omit_oldest_text(&mut self) {

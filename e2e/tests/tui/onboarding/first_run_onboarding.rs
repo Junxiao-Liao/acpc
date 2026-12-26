@@ -9,7 +9,7 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
     let pty = spawn_tui(&world, &[("ACPC_FAKE_SCENARIO".into(), scenario_json)])?;
 
     wait_screen(&pty, "+ Add custom harness", 10).await?;
-    wait_screen(&pty, "Connect a Harness", 5).await?;
+    wait_screen(&pty, "Connect a harness", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     assert_screen_absent(&pty, "Quick Start");
     assert_screen_absent(&pty, "1 Harnesses");
@@ -20,18 +20,12 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
 
     pty.write(ENTER)?;
     wait_screen(&pty, "Command", 5).await?;
-    assert_screen(&pty, "Save");
-    assert_screen(&pty, "Cancel");
+    assert_screen(&pty, "Enter add · Esc cancel");
 
     pty.write_str(&mock.display().to_string())?;
-    settle(300).await;
-    for _ in 0..5 {
-        pty.write(DOWN)?;
-        settle(100).await;
-    }
     pty.write(ENTER)?;
-    wait_screen_clear(&pty, &["Saving"], 10).await?;
-    wait_screen(&pty, "model:default", 8).await?;
+    wait_screen(&pty, "Saved mock-acp", 10).await?;
+    wait_screen(&pty, "Configured (1)", 8).await?;
 
     pty.write(DOWN)?;
     settle(150).await;
@@ -42,7 +36,12 @@ async fn first_run_onboarding() -> anyhow::Result<()> {
 
     close_overlay_with_esc(&pty, "Configured").await?;
     wait_screen(&pty, "mock-acp", 4).await?;
-    assert_screen(&pty, "Harness   mock-acp (default)");
+    let screen = pty.screen_text();
+    let header = screen.lines().next().unwrap_or_default();
+    anyhow::ensure!(
+        header.trim_end().ends_with(" mock-acp"),
+        "the connected harness is missing in the header:\n{screen}"
+    );
 
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;

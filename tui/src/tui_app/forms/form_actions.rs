@@ -17,7 +17,7 @@ pub(crate) async fn resolve_form(
     decision: FormDecision,
 ) {
     let Some(active) = active else {
-        keep_form_open(state, id, t!(forms::NO_LIVE_CONNECTION).into_owned());
+        keep_form_open(state, id, t!(forms::ASKER_GONE).into_owned());
         return;
     };
     match active.live.broker().resolve_form(id, decision).await {
@@ -28,10 +28,10 @@ pub(crate) async fn resolve_form(
             keep_form_open(state, id, t!(forms::INVALID_ANSWER).into_owned());
         }
         Ok(DecisionAcknowledgment::Unknown) => {
-            keep_form_open(state, id, t!(forms::NO_LONGER_ACTIVE).into_owned());
+            keep_form_open(state, id, t!(forms::NO_LONGER_OPEN).into_owned());
         }
         Err(error) => {
-            let message = t!(forms::RESOLUTION_FAILED, error = error).into_owned();
+            let message = t!(forms::NOT_SENT, error = error).into_owned();
             keep_form_open(state, id, message);
         }
     }

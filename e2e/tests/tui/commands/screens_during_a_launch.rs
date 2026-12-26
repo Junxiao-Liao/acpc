@@ -24,7 +24,7 @@ async fn a_settings_screen_stays_open_when_the_session_has_started() -> anyhow::
     let pty = spawn_tui(&world)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "hello").await?;
-    wait_screen(&pty, "Connecting to 'main'", 5).await?;
+    wait_screen(&pty, "Connecting to main", 5).await?;
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TIERS_SCREEN, 5).await?;
     assert!(!answered.exists(), "the session had already started");

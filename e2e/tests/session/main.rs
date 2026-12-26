@@ -7,8 +7,7 @@
 
 pub mod approval_content;
 pub mod approvals_and_posture;
-pub mod db_concurrency;
-pub mod db_migrations;
+pub mod command_line_texts;
 pub mod deep_research_oneshot;
 pub mod diagnostics;
 pub mod effort_defaults;
@@ -20,5 +19,5 @@ pub mod recovery;
 pub mod saved_conversations;
 mod semantic_handoff;
 pub mod shutdown;
-pub mod tier_setup_storage;
+pub mod storage;
 pub mod turns_and_steering;

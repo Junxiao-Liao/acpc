@@ -132,7 +132,7 @@ async fn reopen_bridge(
         Ok(opened) => {
             *ctx.bridge = Some(opened);
             ctx.state
-                .set_toast(t!(bridge::CONNECTING_TOAST).into_owned(), ToastKind::Info);
+                .set_toast(t!(bridge::CONNECTING).into_owned(), ToastKind::Info);
         }
         Err(error) => ctx.state.set_toast(
             t!(bridge::CONNECT_FAILED, error = error).into_owned(),
@@ -150,12 +150,12 @@ fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
         ..
     } = ctx;
     if spawn_connect_current(store, local_cwd, state, sess_tx) {
-        state.set_toast(
-            t!(bridge::ENABLED_CONNECTING).into_owned(),
-            ToastKind::Success,
-        );
+        state.set_toast(t!(bridge::CONNECTING), ToastKind::Info);
     } else {
-        state.set_toast(t!(bridge::ENABLED_DEFERRED).into_owned(), ToastKind::Info);
+        state.set_toast(
+            t!(bridge::CONNECTS_WITH_SESSION).into_owned(),
+            ToastKind::Info,
+        );
     }
 }
 
@@ -168,7 +168,7 @@ pub(crate) async fn disable_bridge(
     detach_bridge(bridge_config, bridge);
     let saved = change_bridge_settings(store, |settings| settings.bridge_enabled = false).await;
     match saved {
-        Ok(()) => state.set_toast(t!(bridge::DISABLED_TOAST).into_owned(), ToastKind::Info),
+        Ok(()) => state.set_toast(t!(bridge::DISCONNECTED).into_owned(), ToastKind::Info),
         Err(message) => state.set_toast(message, ToastKind::Error),
     }
 }
@@ -190,10 +190,7 @@ pub(crate) async fn clear_bridge(
     })
     .await;
     match token_deleted.and(settings_saved) {
-        Ok(()) => state.set_toast(
-            t!(bridge::CREDENTIALS_CLEARED).into_owned(),
-            ToastKind::Info,
-        ),
+        Ok(()) => state.set_toast(t!(bridge::FORGOTTEN).into_owned(), ToastKind::Info),
         Err(message) => state.set_toast(message, ToastKind::Error),
     }
 }

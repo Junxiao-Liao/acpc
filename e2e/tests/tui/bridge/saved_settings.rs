@@ -6,7 +6,7 @@ use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, UP, exit_tui, wait_screen, wait_
 
 use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_tui};
 
-const UNREADABLE: &str = "Bridge settings could not be read";
+const UNREADABLE: &str = "The bridge settings could not be read";
 
 async fn execute(data_dir: &Path, sql: &str) -> anyhow::Result<()> {
     db_fixtures::connect(data_dir)
@@ -78,7 +78,7 @@ async fn a_token_that_cannot_be_deleted_is_reported() -> anyhow::Result<()> {
     for key in [DOWN, DOWN, RIGHT, ENTER] {
         pty.write(key)?;
     }
-    wait_screen(&pty, "The saved bridge token is still on this computer", 8).await?;
+    wait_screen(&pty, "The saved token is still on this computer", 8).await?;
     work.wait_closed().await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());

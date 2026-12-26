@@ -1,5 +1,6 @@
 pub(crate) const DESCRIPTION_CONNECT: &str = "commands.description.connect";
 pub(crate) const DESCRIPTION_TIERS: &str = "commands.description.tiers";
+pub(crate) const DESCRIPTION_MODE: &str = "commands.description.mode";
 pub(crate) const DESCRIPTION_RESEARCH: &str = "commands.description.research";
 pub(crate) const HINT_RESEARCH: &str = "commands.hint.research";
 pub(crate) const DESCRIPTION_THEME: &str = "commands.description.theme";
@@ -20,10 +21,6 @@ pub(crate) const FILES_SCANNING: &str = "commands.files_scanning";
 pub(crate) const HARNESS_SECTION: &str = "commands.harness_section";
 pub(crate) const COPY_USAGE: &str = "commands.copy_usage";
 pub(crate) const NOTHING_TO_COPY: &str = "commands.nothing_to_copy";
-pub(crate) const COPIED: &str = "commands.copied";
-pub(crate) const LABEL_MESSAGE: &str = "commands.label_message";
-pub(crate) const LABEL_CODE_BLOCK: &str = "commands.label_code_block";
-pub(crate) const LABEL_TRANSCRIPT: &str = "commands.label_transcript";
 pub(crate) const THEME_STATUS: &str = "commands.theme_status";
 pub(crate) const THEME_AUTO: &str = "commands.theme_auto";
 pub(crate) const COPY_LAST: &str = "commands.copy_last";

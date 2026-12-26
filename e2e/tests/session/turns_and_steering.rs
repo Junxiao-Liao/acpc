@@ -62,7 +62,7 @@ async fn run_cancel_case(version: FakeVersion) {
         .await
         .expect("first prompt dispatched");
     run.write_line("second").await.expect("write second");
-    run.wait_stderr_count("Prompt queued", 2, 10)
+    run.wait_stderr_count("Queued\n", 2, 10)
         .await
         .expect("second prompt queued");
     run.send_sigint();
@@ -202,7 +202,7 @@ async fn queue_capacity_overflow() {
         payload.push_str(&format!("queued-{index}\n"));
     }
     run.write_str(&payload).await.expect("write payload");
-    run.wait_stderr_count("Prompt not queued:", 1, 10)
+    run.wait_stderr_count("Not queued:", 1, 10)
         .await
         .expect("overcapacity rejection");
     run.send_sigint();
@@ -211,11 +211,11 @@ async fn queue_capacity_overflow() {
     assert_eq!(code, Some(0), "capacity run failed: {}", run.stderr_text());
     let stderr = run.stderr_text();
     assert!(
-        stderr.contains("Prompt not queued: queued prompt limit reached"),
+        stderr.contains("Not queued: too many messages are waiting"),
         "overcapacity rejection missing: {stderr}"
     );
     assert_eq!(
-        stderr.matches("Prompt not queued:").count(),
+        stderr.matches("Not queued:").count(),
         1,
         "unexpected rejection count"
     );
@@ -299,7 +299,7 @@ async fn transport_loss_discards_waiting_prompts() {
         .await
         .expect("first prompt dispatched");
     run.write_line("second").await.expect("write second");
-    run.wait_stderr_count("Prompt queued", 2, 10)
+    run.wait_stderr_count("Queued\n", 2, 10)
         .await
         .expect("second prompt queued");
     std::fs::write(&release, b"close").expect("release marker");

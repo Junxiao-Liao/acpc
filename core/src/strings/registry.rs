@@ -1,4 +1,6 @@
 pub(crate) const HARNESS_NOT_REGISTERED: &str = "registry.harness_not_registered";
+pub(crate) const HARNESS_COMMAND_EMPTY: &str = "registry.harness_command_empty";
+pub(crate) const HARNESS_NAME_TAKEN: &str = "registry.harness_name_taken";
 pub(crate) const SESSION_CWD_NOT_UTF8: &str = "registry.session_cwd_not_utf8";
 pub(crate) const HARNESS_ID_LENGTH: &str = "registry.harness_id_length";
 pub(crate) const HARNESS_ID_CHARACTERS: &str = "registry.harness_id_characters";

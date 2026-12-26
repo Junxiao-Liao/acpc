@@ -114,14 +114,14 @@ async fn conversation_commands() -> anyhow::Result<()> {
     wait_screen(&pty, "echo(model-alpha): turn three", 8).await?;
 
     type_line(&pty, "/copy").await?;
-    wait_screen(&pty, "Copied message", 5).await?;
+    wait_screen(&pty, "Copied answer · ", 5).await?;
     type_line(&pty, "/copy code").await?;
-    wait_screen(&pty, "Copied code block", 5).await?;
+    wait_screen(&pty, "Copied code · ", 5).await?;
     type_line(&pty, "/copy all").await?;
-    wait_screen(&pty, "Copied transcript", 5).await?;
+    wait_screen(&pty, "Copied conversation · ", 5).await?;
 
     type_line(&pty, "/export").await?;
-    wait_screen(&pty, "Exported transcript", 5).await?;
+    wait_screen(&pty, "Exported to ", 5).await?;
 
     type_line(&pty, "/tree").await?;
     wait_screen(&pty, "Conversation tree", 5).await?;
@@ -138,7 +138,7 @@ async fn conversation_commands() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, "Continue from turn 1", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Forked into session", 6).await?;
+    wait_screen(&pty, ", a copy of the previous one", 6).await?;
     settle(800).await;
     anyhow::ensure!(
         std::fs::read_to_string(world.workspace.join("rewind-marker.txt"))? == "untouched",
@@ -157,7 +157,7 @@ async fn conversation_commands() -> anyhow::Result<()> {
     close_overlay_with_esc(&pty, "Conversation tree").await?;
 
     type_line(&pty, "/fork").await?;
-    wait_screen(&pty, "Forked into session", 6).await?;
+    wait_screen(&pty, ", a copy of the previous one", 6).await?;
     settle(800).await;
     assert_screen(&pty, "turn one");
     assert_screen(&pty, "echo(model-alpha): branch alpha");
@@ -186,7 +186,7 @@ async fn a_fork_hands_the_conversation_to_a_harness_without_a_system_prompt() ->
     wait_screen(&pty, "echo(model-alpha): turn one", 8).await?;
     wait_screen(&pty, COMPOSER, 8).await?;
     type_line(&pty, "/fork").await?;
-    wait_screen(&pty, "Forked into session", 8).await?;
+    wait_screen(&pty, ", a copy of the previous one", 8).await?;
     type_line(&pty, "turn two").await?;
     wait_screen(&pty, "turn two", 8).await?;
     wait_screen(&pty, COMPOSER, 8).await?;

@@ -37,7 +37,7 @@ async fn the_newest_text_of_a_talkative_worker_is_shown_and_shown_once() -> anyh
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Live activity", 5).await?;
+    wait_screen(&pty, "Activity", 5).await?;
     pty.write(END)?;
     wait_screen(&pty, "I look at the last file.", 5).await?;
 

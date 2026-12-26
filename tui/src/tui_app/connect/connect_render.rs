@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
@@ -10,18 +11,21 @@ use rust_i18n::t;
 use super::connect_configured_render::render_configured_pane;
 use super::connect_registry_render::render_registry_pane;
 use crate::strings::{app, connect};
+use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::{
     render_connect_login_view, render_consent_view, render_harness_form_view,
 };
+use crate::tui_app::connect_input::login_finished;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::markdown::wrap_words;
-use crate::tui_app::render::{pending_op_status, spinner_frame, unscoped_pending_op};
-use crate::tui_app::state::{TuiState, on_one_line};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
+use crate::tui_app::render::{pending_op_status, spinner_frame};
+use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
 };
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitMap, HitTarget, render_divider, render_screen_chrome, toast_color,
+    DividerId, DividerMetrics, HitMap, HitTarget, render_divider, render_screen_chrome,
 };
 
 pub(crate) fn render_connect_screen(
@@ -31,15 +35,31 @@ pub(crate) fn render_connect_screen(
     connect: &ConnectScreen,
     hit_map: &mut HitMap,
 ) {
-    let crumb = if connect.first_run {
+    let first = if connect.first_run {
         t!(connect::BREADCRUMB_FIRST_RUN)
     } else {
         t!(connect::BREADCRUMB)
     };
-    let breadcrumbs: &[&str] = &["acpc", crumb.as_ref()];
-    let right_spans = connect_header_status(state, connect).into_iter().collect();
-    let hints = build_connect_hints(connect);
-    let body = render_screen_chrome(frame, area, breadcrumbs, right_spans, &hints, hit_map);
+    let second = opened_step(connect);
+    let breadcrumbs = ["acpc", first.as_ref()]
+        .into_iter()
+        .chain(second.as_deref())
+        .collect::<Vec<_>>();
+    let loading = connect.loading.then(|| {
+        Span::styled(
+            t!(connect::LOADING, spin = spinner_frame(state)),
+            accent_style().add_modifier(Modifier::BOLD),
+        )
+    });
+    let hints = key_hints(state, connect);
+    let body = render_screen_chrome(
+        frame,
+        area,
+        &breadcrumbs,
+        loading.into_iter().collect(),
+        &hints,
+        hit_map,
+    );
     if body.height < 4 || body.width < 20 {
         return;
     }
@@ -52,11 +72,11 @@ pub(crate) fn render_connect_screen(
     .areas(body);
 
     if let Some(consent) = &connect.pending_consent {
-        render_consent_view(frame, content_area, consent, hit_map);
-    } else if let Some((harness, status)) = &connect.login {
-        render_connect_login_view(frame, content_area, harness, status, hit_map);
+        render_consent_view(frame, content_area, consent);
+    } else if let Some((_, status)) = &connect.login {
+        render_connect_login_view(frame, content_area, status);
     } else if let Some(form) = &connect.form {
-        render_harness_form_view(frame, content_area, state, form, hit_map);
+        render_harness_form_view(frame, content_area, form, hit_map);
     } else {
         render_connect_panes(frame, content_area, state, connect, hit_map);
     }
@@ -64,12 +84,31 @@ pub(crate) fn render_connect_screen(
     frame.render_widget(Paragraph::new(status_lines), status_area);
 }
 
+fn opened_step(connect: &ConnectScreen) -> Option<Cow<'_, str>> {
+    if let Some(consent) = &connect.pending_consent {
+        return Some(t!(connect::CONSENT_TITLE, name = consent.name));
+    }
+    if let Some((harness, _)) = &connect.login {
+        return Some(t!(connect::LOGIN_TITLE, harness = harness));
+    }
+    let form = connect.form.as_ref()?;
+    Some(match &form.saved {
+        Some(saved) => Cow::Borrowed(saved.id.as_str()),
+        None => t!(connect::FORM_TITLE_ADD),
+    })
+}
+
 fn connect_status_lines(
     state: &TuiState,
     connect: &ConnectScreen,
     body: Rect,
 ) -> Vec<Line<'static>> {
-    let (status, color) = match unscoped_pending_op(state) {
+    let running = state
+        .notifications
+        .pending_op
+        .as_ref()
+        .filter(|op| op.kind != PendingOpKind::LoadingSetup);
+    let (status, color) = match running {
         Some(op) => (pending_op_status(state, op), accent_color()),
         None if connect.status_is_error => (connect.status.clone(), err_color()),
         None => (connect.status.clone(), ok_color()),
@@ -87,109 +126,127 @@ fn connect_status_lines(
         .collect()
 }
 
-fn connect_header_status(state: &TuiState, connect: &ConnectScreen) -> Option<Span<'static>> {
-    if connect.loading {
-        return Some(Span::styled(
-            t!(connect::LOADING_CLIENTS, spin = spinner_frame(state)),
-            accent_style().add_modifier(Modifier::BOLD),
-        ));
-    }
-    if let Some(toast) = state
-        .notifications
-        .toast
-        .as_ref()
-        .filter(|toast| toast.message != on_one_line(&connect.status))
-    {
-        return Some(Span::styled(
-            format!("{} ", toast.message),
-            Style::default().fg(toast_color(toast.kind)),
-        ));
-    }
-    (!connect.configured.is_empty()).then(|| {
-        Span::styled(
-            t!(connect::CLIENT_COUNT, count = connect.configured.len()),
-            text_muted_style(),
-        )
-    })
+type KeyHint = (&'static str, Cow<'static, str>, Option<HitTarget>);
+
+fn hint(key: &'static str, label: &'static str, code: KeyCode) -> KeyHint {
+    (key, t!(label), Some(HitTarget::PressKey(code)))
 }
 
-type ConnectHint = (&'static str, Cow<'static, str>, Option<HitTarget>);
+fn escape_hint(label: &'static str) -> KeyHint {
+    ("Esc", t!(label), Some(HitTarget::CloseOverlay))
+}
 
-fn build_connect_hints(connect: &ConnectScreen) -> Vec<ConnectHint> {
+fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
+    let enter = |label: &'static str| hint("Enter", label, KeyCode::Enter);
     if connect.pending_consent.is_some() {
-        consent_hints()
-    } else if connect.login.is_some() {
-        vec![close_hint()]
-    } else if connect.form.is_some() {
-        harness_form_hints()
-    } else if connect.filtering {
-        vec![
-            ("Enter", t!(app::HINT_APPLY_FILTER), None),
-            ("Esc", t!(app::HINT_CANCEL), Some(HitTarget::CloseOverlay)),
-        ]
-    } else {
-        match connect.active_pane {
-            ConnectPane::Configured => configured_pane_hints(),
-            ConnectPane::Registry => registry_pane_hints(),
-        }
+        return vec![enter(app::HINT_ADD), escape_hint(app::HINT_CANCEL)];
     }
+    if let Some((_, status)) = &connect.login {
+        let leave = if login_finished(status) {
+            app::HINT_CLOSE
+        } else {
+            app::HINT_CANCEL
+        };
+        return vec![escape_hint(leave)];
+    }
+    if let Some(form) = &connect.form {
+        return form_key_hints(form);
+    }
+    if connect.pending_delete.is_some() {
+        return vec![enter(app::HINT_DELETE), escape_hint(app::HINT_KEEP)];
+    }
+    let hints = match connect.active_pane {
+        _ if connect.filtering => registry_row_hint(connect).into_iter().collect(),
+        ConnectPane::Configured => configured_pane_hints(state, connect),
+        ConnectPane::Registry => registry_pane_hints(connect),
+    };
+    let leave = if !connect.filter.is_empty() {
+        app::HINT_CLEAR_SEARCH
+    } else if connect.filtering {
+        app::HINT_CANCEL
+    } else if connect.first_run && connect.configured.is_empty() {
+        app::HINT_QUIT
+    } else {
+        app::HINT_CLOSE
+    };
+    hints.into_iter().chain([escape_hint(leave)]).collect()
 }
 
-fn close_hint() -> ConnectHint {
-    ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay))
+fn form_key_hints(form: &HarnessForm) -> Vec<KeyHint> {
+    let adds = form.saved.is_none();
+    let enter = match form.focused {
+        HarnessFormRow::DefaultModel if !form.probed_models.is_empty() => app::HINT_SELECT,
+        HarnessFormRow::LoadModels => app::HINT_LOAD,
+        _ if adds => app::HINT_ADD,
+        _ => app::HINT_SAVE,
+    };
+    let change = (form.focused == HarnessFormRow::Account)
+        .then(|| hint("←→", app::HINT_CHANGE, KeyCode::Right));
+    let leave = if adds {
+        app::HINT_CANCEL
+    } else if form.refused {
+        app::HINT_DISCARD
+    } else if form.has_edits() {
+        app::HINT_SAVE_CLOSE
+    } else {
+        app::HINT_CLOSE
+    };
+    [("↑↓", t!(app::HINT_MOVE), None)]
+        .into_iter()
+        .chain(change)
+        .chain([hint("Enter", enter, KeyCode::Enter), escape_hint(leave)])
+        .collect()
 }
 
-fn consent_hints() -> Vec<ConnectHint> {
-    vec![
-        (
-            "Enter/y",
-            t!(app::HINT_CONFIRM),
-            Some(HitTarget::ConnectConsentConfirm),
-        ),
-        (
-            "Esc/n",
-            t!(app::HINT_CANCEL),
-            Some(HitTarget::ConnectConsentCancel),
-        ),
-    ]
+fn configured_pane_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
+    let enter = |label: &'static str| hint("Enter", label, KeyCode::Enter);
+    let row_hints = match (connect.left_selected, connect.selected_configured()) {
+        (0, _) => vec![enter(app::HINT_ADD)],
+        (1, _) => vec![enter(app::HINT_SYNC)],
+        (_, None) => Vec::new(),
+        (_, Some((id, harness))) => {
+            let switch = (state.session.harness != *id).then(|| enter(app::HINT_USE));
+            let login = harness
+                .login
+                .as_ref()
+                .map(|_| hint("l", app::HINT_LOGIN, KeyCode::Char('l')));
+            switch
+                .into_iter()
+                .chain([hint("e", app::HINT_EDIT, KeyCode::Char('e'))])
+                .chain(login)
+                .chain([
+                    hint("p", app::HINT_LOAD_MODELS, KeyCode::Char('p')),
+                    hint("Del", app::HINT_DELETE, KeyCode::Delete),
+                ])
+                .collect()
+        }
+    };
+    row_hints
+        .into_iter()
+        .chain([hint("→", app::HINT_REGISTRY, KeyCode::Right)])
+        .collect()
 }
 
-fn harness_form_hints() -> Vec<ConnectHint> {
-    vec![
-        ("↑↓", t!(app::HINT_MOVE), None),
-        ("←→", t!(app::HINT_CURSOR_BUTTON), None),
-        (
-            "Enter",
-            t!(app::HINT_NEXT_SAVE),
-            Some(HitTarget::FormSaveButton),
-        ),
-        (
-            "Esc",
-            t!(app::HINT_CANCEL),
-            Some(HitTarget::FormCancelButton),
-        ),
-    ]
+fn registry_pane_hints(connect: &ConnectScreen) -> Vec<KeyHint> {
+    let back = hint("←", app::HINT_CONFIGURED, KeyCode::Left);
+    if connect.registry_synced_at_ms.is_none() {
+        return vec![hint("s", app::HINT_SYNC, KeyCode::Char('s')), back];
+    }
+    registry_row_hint(connect)
+        .into_iter()
+        .chain([hint("/", app::HINT_SEARCH, KeyCode::Char('/')), back])
+        .collect()
 }
 
-fn configured_pane_hints() -> Vec<ConnectHint> {
-    vec![
-        ("Enter", t!(app::HINT_ACTIVATE), None),
-        ("e", t!(app::HINT_EDIT), None),
-        ("l", t!(app::HINT_LOGIN), None),
-        ("p", t!(app::HINT_PROBE), None),
-        ("Del", t!(app::HINT_DELETE), None),
-        ("←→", t!(app::HINT_PANE), None),
-        close_hint(),
-    ]
-}
-
-fn registry_pane_hints() -> Vec<ConnectHint> {
-    vec![
-        ("Enter", t!(app::HINT_ADD_CLIENT), None),
-        ("/", t!(app::HINT_FILTER), None),
-        ("←→", t!(app::HINT_PANE), None),
-        close_hint(),
-    ]
+fn registry_row_hint(connect: &ConnectScreen) -> Option<KeyHint> {
+    let agents = connect.filtered_registry();
+    let agent = agents.get(connect.right_selected)?;
+    let label = if connect.is_configured(&agent.id) {
+        app::HINT_SHOW
+    } else {
+        app::HINT_ADD
+    };
+    Some(hint("Enter", label, KeyCode::Enter))
 }
 
 fn render_connect_panes(

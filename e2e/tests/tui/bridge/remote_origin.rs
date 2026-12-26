@@ -1,12 +1,13 @@
 use acpc_e2e::acpc_world::AcpcWorld;
-use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear};
+use acpc_e2e::tui_support::{
+    DOWN, ENTER, HOME, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear,
+};
 
 use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_sized_tui};
 
 const TOKEN: &str = "origin-check-token";
 const REJECTED: &str = "remote host must use https://";
 const END_OF_REJECTED: &str = "for local checks)";
-const HOME: &[u8] = b"\x1b[H";
 
 async fn open_remote_host(origin: &str) -> acpc_e2e::acpc_world::Completed {
     AcpcWorld::new()

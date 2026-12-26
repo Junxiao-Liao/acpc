@@ -62,7 +62,6 @@ pub(crate) use input::pointer_tiers_clicks;
 pub(crate) use input::text_input;
 pub(crate) use input::word_boundary;
 pub(crate) use render::docks::render_approval;
-pub(crate) use render::docks::render_docks;
 pub(crate) use render::docks::render_docks_misc;
 pub(crate) use render::markdown;
 pub(crate) use render::markdown_inline;

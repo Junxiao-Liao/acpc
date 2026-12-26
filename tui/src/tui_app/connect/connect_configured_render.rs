@@ -1,21 +1,21 @@
+use std::borrow::Cow;
+use std::path::Path;
+
 use acpc_core::Harness;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
+use unicode_width::UnicodeWidthStr;
 
 use super::connect_render::render_pane_header;
 use crate::strings::connect;
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::overlay_state::format_cmd_line;
-use crate::tui_app::render::spinner_frame;
+use crate::tui_app::render::{pad_width, truncate_width};
 use crate::tui_app::state::TuiState;
-use crate::tui_app::theme::{
-    accent_color, ok_color, text_color, text_faint_color, text_muted_color, tool_color,
-};
+use crate::tui_app::theme::{ok_color, text_color, text_faint_color, text_muted_color, tool_color};
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, full_row, render_scrollbar, scroll_to_selection,
 };
@@ -34,7 +34,7 @@ pub(super) fn render_configured_pane(
     render_pane_header(
         frame,
         Rect::new(area.x, area.y, area.width, 1),
-        t!(connect::PANE_CONFIGURED).as_ref(),
+        &pane_title(connect),
         focused,
     );
     let inner = Rect::new(
@@ -93,6 +93,14 @@ pub(super) fn render_configured_pane(
     }
 }
 
+fn pane_title(connect: &ConnectScreen) -> Cow<'static, str> {
+    match connect.configured.len() {
+        0 => t!(connect::PANE_CONFIGURED),
+        _ if connect.loading => t!(connect::PANE_CONFIGURED),
+        count => t!(connect::PANE_CONFIGURED_COUNT, count = count),
+    }
+}
+
 fn configured_pane_rows(
     state: &TuiState,
     connect: &ConnectScreen,
@@ -100,99 +108,66 @@ fn configured_pane_rows(
 ) -> Vec<ConfiguredPaneRow> {
     let selected_row =
         (connect.active_pane == ConnectPane::Configured).then_some(connect.left_selected);
-    let mut rows = vec![
-        (
-            full_row(
-                selected_row == Some(0),
-                width,
-                t!(connect::ADD_CUSTOM).as_ref(),
-                "",
-                tool_color(),
-                text_faint_color(),
-            ),
-            HitTarget::ConnectAddCustom,
-        ),
-        (
-            full_row(
-                selected_row == Some(1),
-                width,
-                &registry_sync_label(state, connect),
-                "",
-                accent_color(),
-                text_faint_color(),
-            ),
-            HitTarget::ConnectSyncRegistry,
-        ),
-    ];
-    if connect.configured.is_empty() {
-        rows.push((
-            Line::from(Span::styled(
-                t!(connect::NO_CLIENTS),
-                Style::default().fg(text_faint_color()),
-            )),
-            HitTarget::ConnectAddCustom,
-        ));
-    }
-    for (index, (id, harness)) in connect.configured.iter().enumerate() {
-        let is_active = state.session.harness == *id;
-        let (marker, color) = if is_active {
-            ("●", ok_color())
-        } else {
-            (" ", text_color())
-        };
-        rows.push((
-            full_row(
+    let action_row = |index: usize, label: &str, target: HitTarget| {
+        let line = full_row(
+            selected_row == Some(index),
+            width,
+            &t!(label),
+            "",
+            tool_color(),
+            text_faint_color(),
+        );
+        (line, target)
+    };
+    let names_width = connect
+        .configured
+        .iter()
+        .map(|(id, _)| id.width())
+        .max()
+        .unwrap_or_default()
+        .min(width * 3 / 5);
+    let harness_rows = connect
+        .configured
+        .iter()
+        .enumerate()
+        .map(|(index, (id, harness))| {
+            let (marker, color) = if state.session.harness == *id {
+                ("●", ok_color())
+            } else {
+                (" ", text_color())
+            };
+            let detail_width = width.saturating_sub(names_width.max(id.width()) + 6);
+            let line = full_row(
                 selected_row == Some(index + 2),
                 width,
-                &format!("{marker} {id}"),
-                &client_detail(state, connect, id, harness),
+                &format!("{marker} {}", pad_width(id, names_width)),
+                &truncate_width(&harness_detail(harness), detail_width),
                 color,
                 text_muted_color(),
-            ),
-            HitTarget::ConnectConfiguredRow(index),
-        ));
-    }
-    rows
+            );
+            (line, HitTarget::ConnectConfiguredRow(index))
+        });
+    [
+        action_row(0, connect::ADD_CUSTOM, HitTarget::ConnectAddCustom),
+        action_row(1, connect::SYNC_REGISTRY, HitTarget::ConnectSyncRegistry),
+    ]
+    .into_iter()
+    .chain(harness_rows)
+    .collect()
 }
 
-fn registry_sync_label(state: &TuiState, connect: &ConnectScreen) -> String {
-    let label = if matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::SyncingRegistry)
-    ) {
-        t!(connect::SYNCING_REGISTRY, spin = spinner_frame(state))
-    } else if connect.registry_synced_at_ms.is_some() {
-        t!(connect::REFRESH_REGISTRY)
-    } else {
-        t!(connect::SYNC_REGISTRY)
-    };
-    label.into_owned()
-}
-
-fn client_detail(state: &TuiState, connect: &ConnectScreen, id: &str, harness: &Harness) -> String {
-    let model_tag = harness.default_model().map_or_else(
-        || t!(connect::MODEL_TAG_DEFAULT).into_owned(),
-        |model| t!(connect::MODEL_TAG, model = model).into_owned(),
-    );
-    let cached_models = connect.harness_models.get(id).map_or(0, Vec::len);
-    let command = format_cmd_line(&harness.command, &harness.args);
-    let detail = if cached_models > 0 {
-        format!("{model_tag} ({cached_models}) · {command}")
-    } else {
-        format!("{model_tag} · {command}")
-    };
-    let probing = matches!(
-        state.pending_op_kind(),
-        Some(PendingOpKind::ProbingHarness(probing_id)) if probing_id == id
-    );
-    if probing {
-        t!(
-            connect::PROBING_INLINE,
-            spin = spinner_frame(state),
-            right = detail
-        )
-        .into_owned()
-    } else {
-        detail
-    }
+fn harness_detail(harness: &Harness) -> String {
+    let program = Path::new(&harness.command)
+        .file_name()
+        .map_or(Cow::Borrowed(harness.command.as_str()), |name| {
+            name.to_string_lossy()
+        });
+    let command = format_cmd_line(&program, &harness.args);
+    harness
+        .default_model()
+        .map(str::to_owned)
+        .into_iter()
+        .chain([command])
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

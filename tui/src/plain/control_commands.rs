@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::export::export_plain_transcript;
 use crate::cli::terminal_output::write_stderr_line;
-use crate::strings::cli;
+use crate::strings::{app, cli};
 use crate::terminal_session::TerminalSessionContext;
 
 pub(super) async fn handle_model_command(
@@ -21,11 +21,7 @@ pub(super) async fn handle_model_command(
     if arg.is_empty() {
         let search = session.controls().search_models("");
         if search.matches.is_empty() {
-            write_stderr_line(t!(
-                cli::PLAIN_MODELS_SEARCH_SUMMARY,
-                guidance = search.guidance.unwrap_or_default(),
-                total = search.total_available
-            ));
+            write_stderr_line(t!(cli::PLAIN_NO_MODELS));
         } else {
             write_stderr_line(t!(
                 cli::PLAIN_AVAILABLE_MODELS,
@@ -61,7 +57,7 @@ pub(super) async fn handle_model_command(
                 .await;
                 write_stderr_line(t!(cli::PLAIN_MODEL_SET, model = arg));
             }
-            Err(error) => write_stderr_line(t!(cli::PLAIN_MODEL_UPDATE_FAILED, error = error)),
+            Err(error) => write_stderr_line(t!(app::TIER_MODEL_UPDATE_FAILED, error = error)),
         }
         return;
     }
@@ -85,12 +81,9 @@ pub(super) async fn handle_effort_command(
         write_stderr_line(t!(cli::PLAIN_NO_EFFORT_LEVELS));
         return;
     };
-    let Some(choices) = option.select_options() else {
-        write_stderr_line(t!(cli::PLAIN_NO_SELECTABLE_EFFORT_LEVELS));
-        return;
-    };
+    let choices = option.select_options().unwrap_or_default();
     let Some(highest) = choices.last() else {
-        write_stderr_line(t!(cli::PLAIN_EFFORT_LEVELS_EMPTY));
+        write_stderr_line(t!(cli::PLAIN_NO_EFFORT_LEVELS));
         return;
     };
     let selected = if arg.is_empty() {
@@ -128,7 +121,7 @@ pub(super) async fn handle_effort_command(
             persist_remembered_thought_level(session, store, logical_session_id, &selected).await;
             write_stderr_line(t!(cli::PLAIN_EFFORT_SET, level = selected));
         }
-        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_FAILED, error = error)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_NOT_CHANGED, error = error)),
     }
 }
 
@@ -158,7 +151,7 @@ pub(super) async fn handle_export_command(
         path.to_owned()
     };
     match export_plain_transcript(store, logical_session_id, &relative).await {
-        Ok(path) => write_stderr_line(t!(cli::PLAIN_EXPORTED, path = path)),
-        Err(error) => write_stderr_line(t!(cli::PLAIN_EXPORT_FAILED, error = error)),
+        Ok(path) => write_stderr_line(t!(app::EXPORTED_TOAST, path = path)),
+        Err(error) => write_stderr_line(t!(app::EXPORT_FAILED, error = error)),
     }
 }

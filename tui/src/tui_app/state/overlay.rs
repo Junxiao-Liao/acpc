@@ -38,6 +38,10 @@ impl OverlayState {
         });
     }
 
+    pub(crate) const fn form_waits_for_the_user(&self) -> bool {
+        !self.pending_forms.is_empty() && (self.form_minimized || self.overlay.is_some())
+    }
+
     pub(crate) fn close_form(&mut self, decision_id: Uuid) {
         self.pending_forms
             .retain(|card| card.decision_id != decision_id);

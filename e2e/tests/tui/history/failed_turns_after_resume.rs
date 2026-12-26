@@ -30,12 +30,7 @@ async fn a_resumed_session_still_shows_why_turns_failed() -> anyhow::Result<()> 
     let pty = spawn_tui(&world, &["--continue"])?;
     wait_screen(&pty, "second question", 10).await?;
     wait_screen(&pty, "Turn failed: provider is overloaded", 5).await?;
-    wait_screen(
-        &pty,
-        "Turn interrupted: acpc stopped before it finished.",
-        5,
-    )
-    .await?;
+    wait_screen(&pty, "Turn interrupted: acpc stopped before it finished", 5).await?;
     assert_screen(&pty, "partial answer");
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());

@@ -237,6 +237,14 @@ pub fn spawn_tui(
     extra_args: &[&str],
     cols: u16,
 ) -> anyhow::Result<PtySessionHandle> {
+    spawn_sized_tui(world, extra_args, cols, ROWS)
+}
+pub fn spawn_sized_tui(
+    world: &AcpcWorld,
+    extra_args: &[&str],
+    cols: u16,
+    rows: u16,
+) -> anyhow::Result<PtySessionHandle> {
     let mut args = vec![
         "--cwd".to_owned(),
         world.workspace.display().to_string(),
@@ -250,7 +258,7 @@ pub fn spawn_tui(
         &[],
         &world.workspace,
         cols,
-        ROWS,
+        rows,
     )
 }
 pub async fn type_prompt(pty: &PtySessionHandle, value: &str) -> anyhow::Result<()> {

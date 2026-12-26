@@ -67,7 +67,7 @@ async fn a_report_can_be_read_exported_and_forked_later() -> anyhow::Result<()> 
 
     pty.write(b"/export")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Exported transcript", 5).await?;
+    wait_screen(&pty, "Exported to ", 5).await?;
     let file = exported(&world.workspace)?;
     for part in [
         QUESTION,
@@ -79,7 +79,7 @@ async fn a_report_can_be_read_exported_and_forked_later() -> anyhow::Result<()> 
 
     pty.write(b"/fork")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Forked into session", 6).await?;
+    wait_screen(&pty, ", a copy of the previous one", 6).await?;
     settle(800).await;
     assert_screen(&pty, "It is 330 metres tall [1].");
     exit_tui(&pty).await?;

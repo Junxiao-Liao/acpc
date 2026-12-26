@@ -159,7 +159,7 @@ async fn interactive_form_validation_and_schema_redaction() {
     let mut run = InteractiveRun::spawn(command).expect("spawn interactive acpc");
     run.write_line("hello").await.expect("write prompt");
     run.wait_stderr_count(
-        "Input requested: Choose ordinary non-secret implementation details",
+        "Question: Choose ordinary non-secret implementation details",
         1,
         10,
     )
@@ -171,7 +171,7 @@ async fn interactive_form_validation_and_schema_redaction() {
     .await
     .expect("write invalid answer");
     run.wait_stderr_count(
-        "That answer does not match the requested form; the form is still open.",
+        "The answer does not fit the question, which is still open",
         1,
         10,
     )
@@ -279,7 +279,7 @@ async fn malformed_form_is_rejected_before_rendering() {
     );
     assert_eq!(run.stdout_text(), "malformed finished");
     assert!(
-        !run.stderr_text().contains("Input requested:"),
+        !run.stderr_text().contains("Question:"),
         "malformed form rendered: {}",
         run.stderr_text()
     );

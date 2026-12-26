@@ -16,7 +16,7 @@ use super::session_output::record_prompt_outcome;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
-use crate::terminal_text::{TerminalText, visible_text};
+use crate::terminal_text::TerminalText;
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) async fn prompt(
@@ -139,7 +139,7 @@ impl WorkerOutput {
             Some(line) => line.text + "\n",
             None => String::new(),
         };
-        let written = begun + &visible_text(text);
+        let written = begun + text;
         let (lines, rest) = written.rsplit_once('\n').unwrap_or(("", &written));
         write_worker_text(name, lines);
         let unfinished = UnfinishedLine {
@@ -198,7 +198,7 @@ pub(crate) fn worker_line(update: &Value) -> Option<String> {
 }
 
 fn worker_warning_line(update: &Value) -> Option<String> {
-    let message = visible_text(&notice_of_update(update)?);
+    let message = notice_of_update(update)?;
     let name = worker_name(update);
     Some(t!(cli::WORKER_WARNING_LINE, name = name, message = message).into_owned())
 }
@@ -278,12 +278,13 @@ fn first_line(text: &str) -> &str {
 }
 
 pub(crate) fn announce_posture(posture: &acpc_core::approvals::HeadlessPosture) {
-    write_stderr_line(t!(
-        cli::POSTURE_SUMMARY_LINE,
-        summary = posture_summary(posture)
-    ));
     if posture.allow_all {
-        write_stderr_line(t!(cli::POSTURE_ALLOW_ALL_WARNING));
+        write_stderr_line(t!(cli::POSTURE_EVERYTHING));
+    } else {
+        write_stderr_line(t!(
+            cli::POSTURE_SUMMARY_LINE,
+            summary = posture_summary(posture)
+        ));
     }
 }
 
@@ -296,9 +297,6 @@ pub(crate) async fn enter_manual_mode(session: &mut Session) -> anyhow::Result<(
 }
 
 fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
-    if posture.allow_all {
-        return t!(cli::POSTURE_UNRESTRICTED).into_owned();
-    }
     let mut parts = vec![t!(cli::POSTURE_READ_ONLY).into_owned()];
     if posture.allow_write {
         parts.push(t!(cli::POSTURE_WORKSPACE_WRITES).into_owned());
@@ -318,7 +316,7 @@ fn posture_summary(posture: &acpc_core::approvals::HeadlessPosture) -> String {
             .join(" ");
         parts.push(t!(cli::POSTURE_EXEC_GRANTS, rules = rules).into_owned());
     }
-    parts.join(" + ")
+    parts.join(", ")
 }
 
 pub(crate) fn spawn_posture_supervisor(

@@ -16,7 +16,6 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::orchestration_output::{announce_posture, enter_manual_mode, spawn_posture_supervisor};
 use crate::strings::research as strings;
 use crate::terminal_session::TerminalSessionContext;
-use crate::terminal_text::visible_text;
 
 pub(crate) async fn run_oneshot_research(
     session: &mut Session,
@@ -100,7 +99,7 @@ fn show_result(end: ResearchEnd, posture: &HeadlessPosture) -> anyhow::Result<()
         Some(reason) => reason,
         None => return Ok(()),
     };
-    anyhow::bail!(visible_text(&reason))
+    anyhow::bail!(reason)
 }
 
 async fn stop_when_interrupted(cancellation: CancellationToken) {

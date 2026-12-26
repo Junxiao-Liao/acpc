@@ -30,7 +30,7 @@ use crate::cli::terminal_output::{
     end_answer_line, end_answer_line_on_terminal, write_stderr_line,
 };
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
-use crate::strings::cli;
+use crate::strings::{app, cli};
 use crate::terminal_bridge_commands::{
     PlainBridgeFrontEnd, handle_switch, open_plain_bridge, recv_bridge, session_broker,
 };
@@ -152,11 +152,7 @@ impl<'a> InteractiveSession<'a> {
 
     async fn apply_requested_mode(&mut self, requested: &str) {
         if let Err(error) = self.session.set_mode(requested).await {
-            write_stderr_line(t!(
-                cli::PLAIN_MODE_NOT_CHANGED,
-                mode = requested,
-                error = error
-            ));
+            write_stderr_line(t!(app::MODE_CHANGE_FAILED, error = error));
         }
         let Some(mode) = self.session.mode_in_effect() else {
             return;
@@ -257,9 +253,7 @@ impl<'a> InteractiveSession<'a> {
                 write_stderr_line(notice);
             }
             IdleInput::HarnessIdle(Err(error)) => {
-                anyhow::bail!(
-                    t!(cli::PLAIN_SESSION_ENDED, error = format!("{error:#}")).to_string()
-                );
+                anyhow::bail!(t!(app::SESSION_STOPPED, error = format!("{error:#}")).to_string());
             }
             IdleInput::HarnessIdle(Ok(Some(update))) => {
                 self.broker

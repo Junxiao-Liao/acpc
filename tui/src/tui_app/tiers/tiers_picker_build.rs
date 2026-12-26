@@ -22,9 +22,7 @@ pub(crate) fn build_tier_model_picker(
         .get(harness_id)
         .map(|default| default.model.as_str())
     {
-        Some(model) if !model.is_empty() => {
-            t!(tiers::INHERIT_HARNESS_DEFAULT_MODEL, model = model).into_owned()
-        }
+        Some(model) if !model.is_empty() => t!(tiers::INHERIT_MODEL, model = model).into_owned(),
         _ => t!(tiers::INHERIT_HARNESS_DEFAULT).into_owned(),
     };
     models.insert(
@@ -104,7 +102,7 @@ pub(crate) fn build_default_model_picker(
         0,
         acpc_protocol::capabilities::SessionModel {
             id: String::new(),
-            name: t!(tiers::AGENT_DEFAULT).into_owned(),
+            name: t!(tiers::EFFORT_DEFAULT).into_owned(),
             description: None,
         },
     );

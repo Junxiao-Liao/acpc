@@ -18,7 +18,7 @@ async fn render_markdown_and_copy_transcript_row(pty: &PtySessionHandle) -> anyh
     let echo_row = screen_row(&pty.screen_text(), "echo(model-alpha): hello a4")
         .expect("echo row before transcript drag");
     pty.write(&mouse_drag(4, 24, echo_row))?;
-    wait_screen(pty, "Copied (1 line(s), 20 chars)", 5).await?;
+    wait_screen(pty, "Copied 20 characters", 5).await?;
 
     Ok(())
 }
@@ -72,15 +72,15 @@ async fn exercise_initial_transcript_and_tiers(pty: &PtySessionHandle) -> anyhow
     pty.write(DOWN)?;
     settle(120).await;
     pty.write(ENTER)?;
-    wait_screen(pty, "Lead Tier Model", 5).await?;
+    wait_screen(pty, "Lead model · ", 5).await?;
     pty.write(DOWN)?;
-    wait_screen(pty, "Effort: ● default", 5).await?;
+    wait_screen(pty, "● default", 5).await?;
     pty.write(RIGHT)?;
-    wait_screen(pty, "Effort: ● Low", 3).await?;
+    wait_screen(pty, "● Low", 3).await?;
     pty.write(RIGHT)?;
-    wait_screen(pty, "Effort: ● Medium", 3).await?;
+    wait_screen(pty, "● Medium", 3).await?;
     pty.write(LEFT)?;
-    wait_screen(pty, "Effort: ● Low", 3).await?;
+    wait_screen(pty, "● Low", 3).await?;
     pty.write(ENTER)?;
     settle(400).await;
     assert_screen(pty, "model-alpha");
@@ -240,15 +240,14 @@ async fn verify_reopened_effort(world: &AcpcWorld, records_file: &Path) -> anyho
     type_line(&reopened, "effort probe").await?;
     wait_screen(&reopened, "effort(low)", 8).await?;
     let reopen_screen = reopened.screen_text();
+    let header = reopen_screen.lines().next().unwrap_or_default();
+    assert!(
+        header.contains("main/model-alpha/low"),
+        "harness, model and effort are missing in the header: {header:?}\n{reopen_screen}"
+    );
     let bottom = reopen_screen.lines().last().unwrap_or_default();
     assert!(
-        bottom.contains("main:model-alpha") && bottom.contains("low"),
-        "compact bottom topology missing harness/model and effort: {bottom:?}\n{reopen_screen}"
-    );
-    assert!(
-        !bottom.contains("main/model-alpha")
-            && !bottom.contains('·')
-            && !bottom.contains("[offline]"),
+        !bottom.contains("model-alpha") && !bottom.contains('·') && !bottom.contains("[offline]"),
         "bottom bar retained legacy separators or offline noise: {bottom:?}"
     );
     let reopen_outcome = exit_success(reopened, "persisted-theme reopen").await?;
@@ -308,8 +307,8 @@ async fn keyboard_effort_theme_mouse() -> anyhow::Result<()> {
             "missing exact theme color {sequence} in raw terminal output"
         );
     }
-    let loading_at = raw.find("Loading clients").unwrap_or(usize::MAX);
-    let configured_at = raw.find("● Configured").unwrap_or(usize::MAX);
+    let loading_at = raw.find("Loading ").unwrap_or(usize::MAX);
+    let configured_at = raw.find("● Configured (").unwrap_or(usize::MAX);
     assert!(
         loading_at < usize::MAX && configured_at > loading_at,
         "connect did not render its loading state before the loaded catalog"

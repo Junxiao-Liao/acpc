@@ -97,7 +97,7 @@ async fn run_handoff(
             if succeeded {
                 "Harness: target"
             } else {
-                "Switch failed:"
+                "The harness could not be switched:"
             },
             1,
             10,

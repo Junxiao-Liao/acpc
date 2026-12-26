@@ -7,7 +7,7 @@ use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
 use crate::cli::terminal_output::write_stderr_line;
-use crate::strings::cli;
+use crate::strings::{app, cli};
 use crate::terminal_session::TerminalSessionContext;
 
 pub(super) fn split_tier_prefix(arg: &str) -> (Option<Tier>, &str) {
@@ -88,7 +88,7 @@ pub(super) async fn handle_tier_model_command(
                 harness = harness_id
             ));
         }
-        Err(error) => write_stderr_line(t!(cli::PLAIN_MODEL_SAVE_FAILED, error = error)),
+        Err(error) => write_stderr_line(t!(app::TIER_MODEL_UPDATE_FAILED, error = error)),
     }
 }
 
@@ -140,7 +140,7 @@ pub(super) async fn handle_tier_effort_command(
                 ));
             }
         }
-        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_SAVE_FAILED, error = error)),
+        Err(error) => write_stderr_line(t!(cli::PLAIN_EFFORT_NOT_CHANGED, error = error)),
     }
 }
 
@@ -149,21 +149,27 @@ pub(super) async fn handle_login_command(
     context: &TerminalSessionContext,
 ) {
     let Ok(registry) = store.load_registry().await else {
-        write_stderr_line(t!(cli::PLAIN_LOGIN_REGISTRY_UNAVAILABLE));
+        write_stderr_line(t!(app::LOGIN_DB_UNAVAILABLE));
         return;
     };
-    let Ok(harness) = registry.harness(context.current_harness.as_str()) else {
-        write_stderr_line(t!(cli::PLAIN_LOGIN_UNKNOWN_HARNESS));
-        return;
+    let harness = match registry.harness(context.current_harness.as_str()) {
+        Ok(harness) => harness,
+        Err(error) => {
+            write_stderr_line(t!(app::LOGIN_FAILED, error = error));
+            return;
+        }
     };
     let Some(config) = harness.login() else {
-        write_stderr_line(t!(cli::PLAIN_LOGIN_NO_COMMAND));
+        write_stderr_line(t!(
+            app::NO_LOGIN_COMMAND_CONFIGURED,
+            id = context.current_harness
+        ));
         return;
     };
     let attempt = match HarnessLoginAttempt::start(config, harness.env()) {
         Ok(attempt) => attempt,
         Err(error) => {
-            write_stderr_line(t!(cli::PLAIN_LOGIN_FAILED, error = error));
+            write_stderr_line(t!(app::LOGIN_FAILED, error = error));
             return;
         }
     };

@@ -175,7 +175,7 @@ async fn exercise_multiline_editing(pty: &PtySessionHandle) -> anyhow::Result<()
 
 async fn exercise_resume_filter_editing(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/resume").await?;
-    wait_screen(pty, "Enter resume", 5).await?;
+    wait_screen(pty, "Enter open", 5).await?;
     pty.write_str("alpha beta")?;
     settle(300).await;
     pty.write(b"\x1b[127;5u")?;

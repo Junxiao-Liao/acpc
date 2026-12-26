@@ -1,14 +1,11 @@
-use std::collections::BTreeMap;
-
-use acpc_core::Harness;
-
+use crate::tui_app::connect_form_render::{FORM_VALUE_OFFSET, form_input_width};
 use crate::tui_app::connect_input::activate_registry_row;
 use crate::tui_app::connect_state::ConnectPane;
-use crate::tui_app::form_input_connect::{submit_form, trigger_form_probe};
+use crate::tui_app::form_input_connect::load_models_of_form;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, Overlay};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow, Overlay};
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::ui_chrome::HitTarget;
+use crate::tui_app::ui_chrome::{HitTarget, SEARCH_LABEL_WIDTH};
 
 pub(crate) fn is_connect_target(target: &HitTarget) -> bool {
     matches!(
@@ -18,8 +15,6 @@ pub(crate) fn is_connect_target(target: &HitTarget) -> bool {
             | HitTarget::ConnectFilterInput
             | HitTarget::ConnectConfiguredRow(_)
             | HitTarget::ConnectRegistryRow(_)
-            | HitTarget::ConnectConsentConfirm
-            | HitTarget::ConnectConsentCancel
     )
 }
 
@@ -56,8 +51,8 @@ pub(crate) fn dispatch_connect_click(
                 connect.active_pane = ConnectPane::Registry;
                 connect.filtering = true;
                 connect.filter.move_cursor_to_visual_col(
-                    rect.width.saturating_sub(13) as usize,
-                    col.saturating_sub(rect.x + 13) as usize,
+                    rect.width.saturating_sub(SEARCH_LABEL_WIDTH) as usize,
+                    col.saturating_sub(rect.x + SEARCH_LABEL_WIDTH) as usize,
                 );
             }
             UiAction::None
@@ -91,36 +86,6 @@ pub(crate) fn dispatch_connect_click(
             }
             UiAction::None
         }
-        HitTarget::ConnectConsentConfirm => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
-                && let Some(consent) = connect.pending_consent.take()
-            {
-                return UiAction::SaveHarness {
-                    original_id: None,
-                    id: consent.id,
-                    harness: Harness {
-                        command: consent.command,
-                        args: consent.args,
-                        env: BTreeMap::new(),
-                        login: None,
-                        consumer_subscription: false,
-                        default_model: None,
-                    },
-                    discovered_models: Vec::new(),
-                    discovered_effort_model: None,
-                    discovered_effort_options: Vec::new(),
-                    default_effort: None,
-                    auto_detect: false,
-                };
-            }
-            UiAction::None
-        }
-        HitTarget::ConnectConsentCancel => {
-            if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() {
-                connect.pending_consent = None;
-            }
-            UiAction::None
-        }
         _ => UiAction::None,
     }
 }
@@ -134,67 +99,26 @@ pub(crate) fn dispatch_connect_form_click(
     let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut() else {
         return None;
     };
-    match target {
-        HitTarget::FormField(idx) => {
-            if let Some(form) = connect.form.as_mut() {
-                click_connect_form_field(form, *idx, metrics, col);
-            }
-            Some(UiAction::None)
+    let &HitTarget::FormField(index) = target else {
+        return None;
+    };
+    let form = connect.form.as_mut()?;
+    let row = HarnessFormRow::ALL.get(index).copied()?;
+    form.focused = row;
+    match row {
+        HarnessFormRow::LoadModels => return Some(load_models_of_form(form)),
+        HarnessFormRow::Account => {
+            form.fields.consumer_subscription = !form.fields.consumer_subscription;
         }
-        HitTarget::FormToggleAdvanced => {
-            if let Some(form) = connect.form.as_mut() {
-                form.show_advanced = !form.show_advanced;
-                form.focused = 3;
-            }
-            Some(UiAction::None)
-        }
-        HitTarget::FormProbeButton => {
-            if let Some(form) = connect.form.as_mut() {
-                return Some(trigger_form_probe(form));
-            }
-            Some(UiAction::None)
-        }
-        HitTarget::FormSaveButton => {
-            if let Some(form) = connect.form.as_mut() {
-                return Some(submit_form(form));
-            }
-            Some(UiAction::None)
-        }
-        HitTarget::FormCancelButton => {
-            connect.form = None;
-            Some(UiAction::None)
-        }
-        _ => None,
+        _ => {}
     }
-}
-
-fn click_connect_form_field(form: &mut HarnessForm, idx: usize, metrics: &RenderMetrics, col: u16) {
-    let slot = match idx {
-        0 => 0,
-        1 => 1,
-        4 => 2,
-        2 => 4,
-        3 => 5,
-        5 => {
-            form.consumer_subscription = !form.consumer_subscription;
-            6
-        }
-        _ => form.focused,
-    };
-    form.focused = slot.min(form.focus_slots().len().saturating_sub(1));
-    let Some(rect) = metrics.hit_map.rect_for_target(&HitTarget::FormField(idx)) else {
-        return;
-    };
-    let input = match idx {
-        0 => &mut form.command_line,
-        1 => &mut form.default_model,
-        2 => &mut form.id_override,
-        3 => &mut form.env,
-        4 => &mut form.login,
-        _ => return,
-    };
-    input.move_cursor_to_visual_col(
-        rect.width.saturating_sub(24).max(12) as usize,
-        col.saturating_sub(rect.x + 20) as usize,
-    );
+    if let Some(input) = form.text_input_mut(row)
+        && let Some(place) = metrics.hit_map.rect_for_target(target)
+    {
+        input.move_cursor_to_visual_col(
+            form_input_width(place.width),
+            usize::from(col.saturating_sub(place.x + FORM_VALUE_OFFSET)),
+        );
+    }
+    Some(UiAction::None)
 }

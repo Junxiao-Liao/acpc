@@ -14,6 +14,8 @@ pub(crate) mod streaming;
 mod terminal_output;
 mod tool_calls;
 mod transcript_rows;
+mod usage;
 pub(crate) use plan::plan_steps;
 pub(crate) use streaming::FocusedTranscriptItem;
+pub(crate) use usage::Usage;
 pub(crate) mod viewport;

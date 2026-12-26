@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::form_input_connect::leave_form;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_clipboard::copy_active_selection;
 use crate::tui_app::overlay_state::Overlay;
@@ -49,6 +50,7 @@ fn leave_overlay(state: &mut TuiState) -> UiAction {
     state.overlay.hide_open_form();
     match state.overlay.overlay.take().map(underlying_overlay) {
         Some(Overlay::Tiers(screen)) => apply_closed_tiers(state, screen),
+        Some(Overlay::Connect(mut connect)) => leave_form(&mut connect).unwrap_or(UiAction::None),
         _ => UiAction::None,
     }
 }

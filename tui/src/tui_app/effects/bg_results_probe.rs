@@ -7,6 +7,7 @@ use rust_i18n::t;
 use super::bg_results_setup::show_setup_status;
 use crate::strings::app;
 use crate::tui_app::background::{PendingOpKind, SetupSnapshot};
+use crate::tui_app::connect_form_render::model_count_label;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, format_cmd_line};
 use crate::tui_app::state::{ToastKind, TuiState};
@@ -24,7 +25,7 @@ impl ProbedHarness<'_> {
         t!(
             app::PROBE_RESULT,
             label = self.label,
-            summary = self.result.summary()
+            summary = model_count_label(self.result.models.len())
         )
         .into_owned()
     }
@@ -179,17 +180,17 @@ fn show_probe_on_connect(connect: &mut ConnectScreen, probed: &ProbedHarness<'_>
     if in_form && let Some(form) = connect.form.as_mut() {
         let resolved_cmd = format_cmd_line(&resolved.command, &resolved.args);
         if !resolved_cmd.is_empty() {
-            form.command_line.set_value(resolved_cmd);
+            form.fields.command_line.set_value(resolved_cmd);
         }
-        form.probe_status = Some(Ok(result.summary()));
+        form.status = result.models.is_empty().then(|| Ok(model_count_label(0)));
         if !result.models.is_empty() {
             form.probed_models = result.models.clone();
         }
         form.probed_effort_options = result.effort_options.clone();
         form.probed_current_effort = result.current_effort.clone();
         form.probed_effort_model = result.current_model.clone();
-        if form.default_effort.is_none() {
-            form.default_effort = result.current_effort.clone();
+        if form.fields.default_effort.is_none() {
+            form.fields.default_effort = result.current_effort.clone();
         }
         return;
     }
@@ -264,7 +265,7 @@ fn show_probe_failure(
     match state.overlay.overlay.as_mut() {
         Some(Overlay::Connect(connect)) => {
             if in_form && let Some(form) = connect.form.as_mut() {
-                form.probe_status = Some(Err(error));
+                form.status = Some(Err(error));
                 return;
             }
         }

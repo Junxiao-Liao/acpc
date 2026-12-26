@@ -137,7 +137,7 @@ async fn allow_web_covers_public_pages_and_searches_only() {
     assert!(
         completed
             .stderr
-            .contains("read-only + web reading (--allow-web)"),
+            .contains("Allowed: reading, reading the web\n"),
         "{}",
         completed.stderr
     );
@@ -274,7 +274,9 @@ async fn a_request_that_names_only_its_tool_call_is_judged_by_its_announcement()
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     assert!(completed.success(), "{}", completed.stderr);
     assert!(
-        completed.stderr.contains("'Fetched http://10.1.2.3/'"),
+        completed
+            .stderr
+            .contains("Denied: Fetched http://10.1.2.3/\n"),
         "{}",
         completed.stderr
     );
@@ -394,7 +396,7 @@ async fn a_run_stopped_by_too_many_denied_web_requests_names_the_flag_too() {
 
     assert_eq!(completed.code, Some(1));
     for line in [
-        "20 permission denials hit the circuit breaker",
+        "Stopped after 20 denied requests",
         "Error: Research stopped",
         "Add --allow-web to allow them.",
     ] {

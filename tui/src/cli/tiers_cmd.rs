@@ -8,23 +8,20 @@ use acpc_protocol::orchestration::Tier;
 use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
-use crate::arguments::{FusionCommand, SetFusionArguments};
+use crate::arguments::{SetTiersArguments, TiersCommand};
 use crate::cli::terminal_output::write_stdout_line;
 use crate::strings::cli;
 
 use super::session_tiers::{check_candidates, parse_delegation_policy};
 
-pub(super) async fn run_fusion(
-    store: &LocalEventStore,
-    action: FusionCommand,
-) -> anyhow::Result<()> {
+pub(super) async fn run_tiers(store: &LocalEventStore, action: TiersCommand) -> anyhow::Result<()> {
     match action {
-        FusionCommand::Show => show_fusion(store).await,
-        FusionCommand::Set(arguments) => set_fusion(store, *arguments).await,
+        TiersCommand::Show => show_tiers(store).await,
+        TiersCommand::Set(arguments) => set_tiers(store, *arguments).await,
     }
 }
 
-async fn show_fusion(store: &LocalEventStore) -> anyhow::Result<()> {
+async fn show_tiers(store: &LocalEventStore) -> anyhow::Result<()> {
     write_settings(&store.load_settings().await?)?;
     Ok(())
 }
@@ -34,13 +31,13 @@ fn write_settings(settings: &LocalSettings) -> std::io::Result<()> {
         .lead_harness
         .as_deref()
         .map(|harness_id| TierCandidate::new(harness_id).with_model(settings.lead_model.clone()));
-    write_field(cli::FUSION_FIELD_MODE, settings.tier_mode.label())?;
-    write_candidates(cli::FUSION_FIELD_LEAD, lead.as_slice())?;
+    write_field(cli::TIERS_FIELD_MODE, settings.tier_mode.label())?;
+    write_candidates(cli::TIERS_FIELD_LEAD, lead.as_slice())?;
     if settings.tier_mode == TierMode::ThreeTier {
-        write_candidates(cli::FUSION_FIELD_MIDDLE, &settings.middle_candidates)?;
+        write_candidates(cli::TIERS_FIELD_MIDDLE, &settings.middle_candidates)?;
     }
     if settings.tier_mode != TierMode::Solo {
-        write_candidates(cli::FUSION_FIELD_WORKER, &settings.worker_candidates)?;
+        write_candidates(cli::TIERS_FIELD_WORKER, &settings.worker_candidates)?;
         write_limits(&settings.concurrency_limits)?;
         write_delegation(settings)?;
     }
@@ -61,7 +58,7 @@ fn write_candidates(name: &str, candidates: &[TierCandidate]) -> std::io::Result
         let mut shown = composition(candidate);
         if several {
             shown.push_str(&t!(
-                cli::FUSION_CANDIDATE_INTELLIGENCE,
+                cli::TIERS_CANDIDATE_INTELLIGENCE,
                 intelligence = candidate.intelligence
             ));
         }
@@ -70,18 +67,15 @@ fn write_candidates(name: &str, candidates: &[TierCandidate]) -> std::io::Result
 }
 
 fn composition(candidate: &TierCandidate) -> String {
-    let default_model = t!(cli::FUSION_DEFAULT_MODEL_LABEL);
-    let model = candidate.model_id.as_deref().unwrap_or(&default_model);
-    let details = match &candidate.effort {
-        Some(effort) => t!(
-            cli::FUSION_MODEL_WITH_EFFORT,
-            model = model,
-            effort = effort
-        )
-        .into_owned(),
-        None => model.to_owned(),
-    };
-    format!("{} ({details})", candidate.harness_id)
+    [
+        Some(candidate.harness_id.as_str()),
+        candidate.model_id.as_deref(),
+        candidate.effort.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 fn write_limits(limits: &[ConcurrencyLimit]) -> std::io::Result<()> {
@@ -90,39 +84,39 @@ fn write_limits(limits: &[ConcurrencyLimit]) -> std::io::Result<()> {
             .with_model(limit.model_id.clone())
             .name();
         let value = t!(
-            cli::FUSION_LIMIT,
+            cli::TIERS_LIMIT,
             agents = agents,
             max = limit.max_concurrent
         );
-        write_field(cli::FUSION_FIELD_LIMIT, value)
+        write_field(cli::TIERS_FIELD_LIMIT, value)
     })
 }
 
 fn write_delegation(settings: &LocalSettings) -> std::io::Result<()> {
     let workers = if settings.allow_automated_workers {
-        t!(cli::FUSION_WORKERS_AUTHORIZED)
+        t!(cli::TIERS_WORKERS_AUTHORIZED)
     } else {
-        t!(cli::FUSION_WORKERS_NOT_AUTHORIZED)
+        t!(cli::TIERS_WORKERS_NOT_AUTHORIZED)
     };
     let brief = if settings.delegation_include_session_brief {
-        t!(cli::FUSION_SESSION_BRIEF_ENABLED)
+        t!(cli::TIERS_SESSION_BRIEF_ENABLED)
     } else {
-        t!(cli::FUSION_SESSION_BRIEF_DISABLED)
+        t!(cli::TIERS_SESSION_BRIEF_DISABLED)
     };
     let timeout = t!(
-        cli::FUSION_TASK_TIMEOUT,
+        cli::TIERS_TASK_TIMEOUT,
         seconds = settings.delegation_timeout_secs
     );
     write_field(
-        cli::FUSION_FIELD_DELEGATION,
+        cli::TIERS_FIELD_DELEGATION,
         settings.delegation_policy.label(),
     )?;
-    write_field(cli::FUSION_FIELD_TASK_TIMEOUT, timeout)?;
-    write_field(cli::FUSION_FIELD_AUTOMATED_WORKERS, workers)?;
-    write_field(cli::FUSION_FIELD_SESSION_BRIEF, brief)
+    write_field(cli::TIERS_FIELD_TASK_TIMEOUT, timeout)?;
+    write_field(cli::TIERS_FIELD_AUTOMATED_WORKERS, workers)?;
+    write_field(cli::TIERS_FIELD_SESSION_BRIEF, brief)
 }
 
-async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> anyhow::Result<()> {
+async fn set_tiers(store: &LocalEventStore, arguments: SetTiersArguments) -> anyhow::Result<()> {
     let registry = store.load_registry().await?;
     let current = store.load_settings().await?;
     let middle_candidates = chosen_candidates(
@@ -156,9 +150,8 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
     let settings = store
         .update_settings(move |settings| {
             if let Some(mode) = &arguments.mode {
-                settings.tier_mode = TierMode::parse(mode).ok_or_else(|| {
-                    anyhow!(t!(cli::FUSION_INVALID_MODE, mode = mode).to_string())
-                })?;
+                settings.tier_mode = TierMode::parse(mode)
+                    .ok_or_else(|| anyhow!(t!(cli::TIERS_INVALID_MODE, mode = mode).to_string()))?;
             }
             if let Some(lead) = lead {
                 settings.lead_harness = Some(lead.harness_id);
@@ -179,7 +172,7 @@ async fn set_fusion(store: &LocalEventStore, arguments: SetFusionArguments) -> a
         .await?;
     write_settings(&settings)?;
     if settings.tier_mode != TierMode::Solo && !settings.allow_automated_workers {
-        write_stdout_line(t!(cli::FUSION_WORKERS_STAY_OFF))?;
+        write_stdout_line(t!(cli::TIERS_WORKERS_STAY_OFF))?;
     }
     Ok(())
 }
@@ -188,7 +181,7 @@ async fn chosen_lead(
     store: &LocalEventStore,
     registry: &Registry,
     current: &LocalSettings,
-    arguments: &SetFusionArguments,
+    arguments: &SetTiersArguments,
 ) -> anyhow::Result<Option<TierCandidate>> {
     let model = arguments.lead_model.as_deref().map(non_empty);
     let harness_id = match (arguments.lead.as_deref(), &model) {
@@ -196,7 +189,7 @@ async fn chosen_lead(
         (None, None) => return Ok(None),
         (None, Some(_)) => current
             .effective_lead(registry)
-            .ok_or_else(|| anyhow!(t!(cli::NO_HARNESS_CONFIGURED).to_string()))?,
+            .ok_or_else(|| anyhow!(t!(cli::NO_HARNESSES_CONFIGURED).to_string()))?,
     };
     registry.harness(harness_id)?;
     let lead = TierCandidate::new(harness_id);
@@ -243,7 +236,7 @@ async fn chosen_candidates(
         (None, Some(sole)) => sole.harness_id.as_str(),
         (None, None) => bail!(
             t!(
-                cli::FUSION_MODEL_NEEDS_ONE_CANDIDATE,
+                cli::TIERS_MODEL_NEEDS_ONE_CANDIDATE,
                 tier = tier.label(),
                 count = current.len()
             )
@@ -267,7 +260,7 @@ async fn chosen_candidates(
 
 fn assign_delegation(
     settings: &mut LocalSettings,
-    arguments: &SetFusionArguments,
+    arguments: &SetTiersArguments,
 ) -> anyhow::Result<()> {
     if let Some(allow) = arguments.allow_automated_workers {
         settings.allow_automated_workers = allow;

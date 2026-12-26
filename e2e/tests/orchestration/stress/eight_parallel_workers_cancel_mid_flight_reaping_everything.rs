@@ -146,7 +146,7 @@ fn assert_cancellation_order(stderr: &str) -> anyhow::Result<()> {
             .find(needle)
             .with_context(|| format!("missing {needle:?} in stderr: {}", stderr))
     };
-    let turn_cancel = position("Turn cancellation requested")?;
+    let turn_cancel = position("Cancelling the turn")?;
     for label in ["review-1", "review-2", "review-3"] {
         assert!(
             position(&format!("{label}: cancelled"))? < turn_cancel,

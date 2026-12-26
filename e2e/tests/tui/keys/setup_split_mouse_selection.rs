@@ -14,7 +14,7 @@ async fn setup_split_mouse_selection() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "+ Add custom harness", 5).await?;
-    wait_screen_clear(&pty, &["Loading clients"], 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 5).await?;
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
     let (_, header) = lines
@@ -47,7 +47,7 @@ async fn setup_split_mouse_selection() -> anyhow::Result<()> {
         pty.screen_text()
     );
     assert!(
-        !copied.contains("Not synced") && !copied.contains("Filter (/)") && !copied.contains("│"),
+        !copied.contains("Not synced") && !copied.contains("Search  ") && !copied.contains("│"),
         "connect split copy leaked the divider or right pane: {copied:?}\n{}",
         pty.screen_text()
     );

@@ -3,142 +3,90 @@ use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
 
-use crate::strings::connect;
+use crate::strings::tiers;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::overlay_state::{HarnessForm, HarnessFormSlot};
+use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
 
 pub(crate) fn handle_connect_form_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiAction {
     let Some(form) = connect.form.as_mut() else {
         return UiAction::None;
     };
-    let slots = form.focus_slots();
-    let count = slots.len();
-    let slot = form.focused_slot();
-
-    match key.code {
-        KeyCode::Down => {
-            form.focused = (form.focused + 1) % count;
-            return UiAction::None;
+    match (form.focused, key.code) {
+        (row, KeyCode::Down) => form.focused = row.step(1),
+        (row, KeyCode::Up) => form.focused = row.step(-1),
+        (HarnessFormRow::DefaultModel, KeyCode::Enter) if !form.probed_models.is_empty() => {
+            return UiAction::OpenFormModelPicker;
         }
-        KeyCode::Up => {
-            form.focused = (form.focused + count - 1) % count;
-            return UiAction::None;
+        (HarnessFormRow::LoadModels, KeyCode::Enter) => return load_models_of_form(form),
+        (_, KeyCode::Enter) => return submit_form(connect),
+        (HarnessFormRow::Account, KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
+            form.fields.consumer_subscription = !form.fields.consumer_subscription;
         }
-        KeyCode::Enter => match slot {
-            HarnessFormSlot::ToggleAdvanced => {
-                form.show_advanced = !form.show_advanced;
-                form.focused = form.focused.min(form.focus_slots().len().saturating_sub(1));
-                return UiAction::None;
-            }
-            HarnessFormSlot::DefaultModel if !form.probed_models.is_empty() => {
-                return UiAction::OpenFormModelPicker;
-            }
-            HarnessFormSlot::ConsumerSub => {
-                form.consumer_subscription = !form.consumer_subscription;
-                return UiAction::None;
-            }
-            HarnessFormSlot::Probe => return trigger_form_probe(form),
-            HarnessFormSlot::Save => return submit_form(form),
-            HarnessFormSlot::Cancel => {
-                connect.form = None;
-                return UiAction::None;
-            }
-            _ => {
-                form.focused = (form.focused + 1) % count;
-                return UiAction::None;
-            }
-        },
-        KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right
-            if slot == HarnessFormSlot::ToggleAdvanced =>
-        {
-            form.show_advanced = !form.show_advanced;
-            form.focused = form.focused.min(form.focus_slots().len().saturating_sub(1));
-            return UiAction::None;
-        }
-        KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right
-            if slot == HarnessFormSlot::ConsumerSub =>
-        {
-            form.consumer_subscription = !form.consumer_subscription;
-            return UiAction::None;
-        }
-        KeyCode::Left | KeyCode::Right
-            if matches!(
-                slot,
-                HarnessFormSlot::Probe | HarnessFormSlot::Save | HarnessFormSlot::Cancel
-            ) =>
-        {
-            let first_action = count.saturating_sub(3);
-            let offset = form.focused.saturating_sub(first_action);
-            let delta = if key.code == KeyCode::Left { 2 } else { 1 };
-            form.focused = first_action + (offset + delta) % 3;
-            return UiAction::None;
-        }
-        _ => {}
-    }
-
-    match slot {
-        HarnessFormSlot::CommandLine => {
-            form.command_line.handle_key(key);
-        }
-        HarnessFormSlot::DefaultModel => {
-            form.default_model.handle_key(key);
-        }
-        HarnessFormSlot::IdOverride => {
-            if form.id_override.handle_key(key) {
-                form.id_touched = !form.id_override.is_empty();
+        (row, _) => {
+            if let Some(input) = form.text_input_mut(row) {
+                input.handle_key(key);
+                form.refused = false;
             }
         }
-        HarnessFormSlot::Env => {
-            form.env.handle_key(key);
-        }
-        HarnessFormSlot::Login => {
-            form.login.handle_key(key);
-        }
-        _ => {}
     }
     UiAction::None
 }
 
-pub(crate) fn trigger_form_probe(form: &mut HarnessForm) -> UiAction {
+pub(crate) fn load_models_of_form(form: &mut HarnessForm) -> UiAction {
     match form.to_harness() {
         Ok((id, harness)) => {
-            form.error.clear();
+            form.status = None;
             UiAction::ProbeHarness {
                 label: id,
-                harness_id: form.original_id.clone(),
+                harness_id: form.saved.as_ref().map(|saved| saved.id.clone()),
                 harness,
                 in_form: true,
             }
         }
         Err(message) => {
-            form.error = message;
+            form.status = Some(Err(message));
             UiAction::None
         }
     }
 }
 
-pub(crate) fn submit_form(form: &mut HarnessForm) -> UiAction {
+pub(crate) fn submit_form(connect: &mut ConnectScreen) -> UiAction {
+    let Some(form) = connect.form.as_mut().filter(|form| form.has_edits()) else {
+        connect.form = None;
+        return UiAction::None;
+    };
     match form.to_harness() {
         Ok((id, harness)) => {
-            form.error.clear();
-            let auto_detect = harness.args.is_empty() && form.probed_models.is_empty();
+            form.status = None;
             UiAction::SaveHarness {
-                original_id: form.original_id.clone(),
+                original_id: form.saved.as_ref().map(|saved| saved.id.clone()),
+                auto_detect: harness.args.is_empty()
+                    && form.probed_models.is_empty()
+                    && form.starts_another_command(&harness),
                 id,
                 harness,
                 discovered_models: form.probed_models.clone(),
                 discovered_effort_model: form.probed_effort_model.clone(),
                 discovered_effort_options: form.probed_effort_options.clone(),
-                default_effort: form.default_effort.clone(),
-                auto_detect,
+                default_effort: form.fields.default_effort.clone(),
             }
         }
         Err(message) => {
-            form.error = message;
+            form.status = Some(Err(message));
+            form.refused = true;
             UiAction::None
         }
     }
+}
+
+pub(crate) fn leave_form(connect: &mut ConnectScreen) -> Option<UiAction> {
+    let form = connect.form.as_ref()?;
+    if form.saved.is_some() && !form.refused {
+        return Some(submit_form(connect));
+    }
+    connect.form = None;
+    Some(UiAction::None)
 }
 
 pub(crate) fn take_connect_form_model_picker(
@@ -152,7 +100,7 @@ pub(crate) fn take_connect_form_model_picker(
     use crate::tui_app::text_input::TextInput;
     let form = connect.form.as_ref()?;
     let id = form.derived_id();
-    let current_model = non_empty(form.default_model.value());
+    let current_model = non_empty(form.fields.default_model.value());
     let fallback_effort_options = form.probed_effort_options.clone();
     let mut model_effort_options = std::collections::BTreeMap::new();
     if let Some(model_id) = form.probed_effort_model.as_ref() {
@@ -160,6 +108,7 @@ pub(crate) fn take_connect_form_model_picker(
     }
     let mut model_efforts = std::collections::BTreeMap::new();
     if let Some(effort) = form
+        .fields
         .default_effort
         .clone()
         .filter(|effort| !effort.trim().is_empty())
@@ -176,7 +125,7 @@ pub(crate) fn take_connect_form_model_picker(
         model_efforts.insert(model_id, effort);
     }
     let mut picker = ModelPickerState {
-        title: t!(connect::FORM_PICK_MODEL_TITLE, id = id).into_owned(),
+        title: t!(tiers::PICKER_TITLE_DEFAULT, harness = id).into_owned(),
         harness_id: id,
         models: form.probed_models.clone(),
         current_model,

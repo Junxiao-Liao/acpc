@@ -21,7 +21,7 @@ async fn history_commit_failure() -> anyhow::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let output = plain_output(&pty);
-        if output.contains("forced history failure") || output.contains("Session stopped") {
+        if output.contains("forced history failure") || output.contains("The session stopped") {
             break;
         }
         if Instant::now() >= deadline {
@@ -43,7 +43,7 @@ async fn history_commit_failure() -> anyhow::Result<()> {
     );
     let out = plain_text(&outcome.output);
     assert!(
-        out.contains("forced history failure") || out.contains("Session stopped"),
+        out.contains("forced history failure") || out.contains("The session stopped"),
         "commit failure was not surfaced"
     );
     Ok(())

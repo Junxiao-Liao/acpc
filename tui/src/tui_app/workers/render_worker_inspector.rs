@@ -13,7 +13,7 @@ use crate::tui_app::selection::expand_line_tabs;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    text_strong_style, tool_color, warn_color,
+    tool_color, warn_color,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
@@ -35,20 +35,18 @@ pub(crate) fn render_worker_inspector(
     hit_map: &mut HitMap,
 ) {
     let hints = [
-        ("↑↓/Wheel", t!(app::HINT_SCROLL), None),
+        ("↑↓", t!(app::HINT_SCROLL), None),
         ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
     ];
-    let body = render_screen_chrome(
-        frame,
-        area,
-        &["acpc", t!(app::BREADCRUMB_WORKERS).as_ref()],
-        Vec::new(),
-        &hints,
-        hit_map,
+    let node = state.streaming.workers.get(worker_key);
+    let name = node.map_or_else(
+        || t!(app::WORKERS_TITLE).into_owned(),
+        |node| format!("{} · {}", tier_label(&node.tier), node.name),
     );
+    let body = render_screen_chrome(frame, area, &["acpc", &name], Vec::new(), &hints, hit_map);
     hit_map.push_scroll_zone(body, ScrollZone::OverlayList);
     let width = body.width.max(24) as usize;
-    let lines = state.streaming.workers.get(worker_key).map_or_else(
+    let lines = node.map_or_else(
         || {
             vec![Line::from(Span::styled(
                 t!(app::WORKER_GONE),
@@ -103,16 +101,18 @@ fn inspector_lines(state: &TuiState, node: &WorkerNode, screen_width: usize) -> 
 fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     let (glyph, color) = worker_mark(state, node);
     let in_state = Style::default().fg(color);
-    let title = format!("{} · {}", tier_label(&node.tier), node.name);
-    let composition = [worker_configuration(node, state), node.usage.label()];
+    let composition = vec![
+        worker_configuration(node, state),
+        node.usage.exact_context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ];
     let rows = [
-        ("", title, text_strong_style().add_modifier(Modifier::BOLD)),
         (
             glyph,
             state_label(state, node),
             in_state.add_modifier(Modifier::BOLD),
         ),
-        ("", join_nonempty(composition.to_vec()), text_muted_style()),
+        ("", join_nonempty(composition), text_muted_style()),
         ("", node.cwd.clone(), text_muted_style()),
     ];
     rows.into_iter()
@@ -185,7 +185,7 @@ fn push_live_activity(
         .filter(|item| !is_shown_as_report(node, item))
         .collect();
     if !activity.is_empty() {
-        push_section(lines, t!(app::SECTION_LIVE_ACTIVITY).as_ref());
+        push_section(lines, t!(app::SECTION_ACTIVITY).as_ref());
     }
     for item in activity {
         match item {
@@ -203,14 +203,14 @@ fn push_live_activity(
             },
             WorkerActivity::Text { kind, text, .. } => {
                 let label = match kind {
-                    WorkerTextKind::Thought => t!(app::ACTIVITY_THINKING),
-                    WorkerTextKind::Output => t!(app::ACTIVITY_OUTPUT),
-                    WorkerTextKind::Plan => t!(app::ACTIVITY_PLAN),
+                    WorkerTextKind::Thought => app::THINKING,
+                    WorkerTextKind::Plan => app::PLAN,
+                    WorkerTextKind::Output => {
+                        push_wrapped(lines, text, width, "  ");
+                        continue;
+                    }
                 };
-                lines.push(Line::from(Span::styled(
-                    format!("  {label}"),
-                    accent_style(),
-                )));
+                lines.push(Line::styled(format!("  {}", t!(label)), accent_style()));
                 push_wrapped(lines, text, width, "    ");
             }
         }
@@ -221,7 +221,7 @@ fn is_shown_as_report(node: &WorkerNode, item: &WorkerActivity) -> bool {
     matches!(
         item,
         WorkerActivity::Text { kind: WorkerTextKind::Output, text, .. }
-            if text.trim() == node.report.trim()
+            if node.report.contains(text.trim())
     )
 }
 

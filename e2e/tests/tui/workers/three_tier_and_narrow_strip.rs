@@ -82,7 +82,7 @@ async fn three_tier_and_narrow_strip() -> anyhow::Result<()> {
     wait_screen(&pty, "Type a message", 20).await?;
     let screen = pty.screen_text();
     assert_worker_nested_below_middle(&screen);
-    wait_screen(&pty, "128/1000", 9).await?;
+    wait_screen(&pty, "ctx 13%", 9).await?;
 
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
@@ -136,6 +136,12 @@ async fn a_narrow_worker_screen_breaks_its_header_between_words() -> anyhow::Res
     )?;
     type_prompt(&pty, "narrow header").await?;
     wait_screen(&pty, "lead-final: header checked", 9).await?;
+    let screen = pty.screen_text();
+    let bottom = screen.lines().last().unwrap_or_default();
+    anyhow::ensure!(
+        bottom.contains("mode:Manual") && bottom.contains("[Workers 1]"),
+        "{screen}"
+    );
     pty.write(ALT_WORKERS)?;
     wait_screen(&pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;

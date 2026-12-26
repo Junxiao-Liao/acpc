@@ -51,9 +51,8 @@ async fn wait_compact_alias(
 async fn fresh_workspace_opens_connect_without_legacy_setup() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let pty = start(&world)?;
-    pty.wait_for_text("Connect a Harness", 10).await?;
-    pty.wait_for_text("Not synced. Press s to fetch registry.", 5)
-        .await?;
+    pty.wait_for_text("Connect a harness", 10).await?;
+    pty.wait_for_text("Not synced yet", 5).await?;
     let view = pty.screen_text();
     assert!(
         view.contains("Configured") && view.contains("ACP Registry"),
@@ -76,7 +75,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     let pty = start(&world)?;
     pty.wait_for_text(COMPOSER, 10).await?;
     pty.write_str("/")?;
-    pty.wait_for_text("Connect, configure, and authenticate", 5)
+    pty.wait_for_text("Add, log in to and choose harnesses", 5)
         .await?;
     let view = pty.screen_text();
     assert!(view.contains("/connect") && view.contains("/tiers"));
@@ -85,14 +84,14 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
         "noncanonical listing: {view}"
     );
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Connect, configure, and authenticate"], 5).await?;
+    wait_screen_clear(&pty, &["Add, log in to and choose harnesses"], 5).await?;
     pty.write(BACKSPACE)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/login")?;
     wait_compact_alias(&pty, "/connect", "/login").await?;
     pty.write_str("\t")?;
     pty.write_str("\r")?;
-    pty.wait_for_text("2 client(s)", 5).await?;
+    pty.wait_for_text("Configured (2)", 5).await?;
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write_str("/help\r")?;
@@ -107,7 +106,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write_str("/effort")?;
     wait_compact_alias(&pty, "/tiers", "/effort").await?;
     pty.write_str("\r")?;
-    pty.wait_for_text("1-tier (Solo)", 5).await?;
+    pty.wait_for_text("1-tier (Lead)", 5).await?;
     pty.write_str("\x1b[C")?;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let editing = pty.screen_text();
@@ -150,7 +149,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write(ESC)?;
     pty.wait_for_text(COMPOSER, 5).await?;
     pty.write(b"\x03")?;
-    pty.wait_for_text("Press Ctrl+C again to exit.", 5).await?;
+    pty.wait_for_text("Ctrl+C again to exit", 5).await?;
     pty.write(b"\x03")?;
     assert!(pty.wait_exit(5).await?.status.success());
     let settings = open_store(&world.data_dir).await?.load_settings().await?;

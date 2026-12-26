@@ -49,14 +49,21 @@ pub(super) fn probe_harness(
 }
 
 pub(super) fn save_harness(ctx: &mut IdleActionContext<'_>, request: SaveHarnessRequest) {
-    let label = if request.auto_detect && request.harness.args.is_empty() {
-        t!(app::OP_DETECTING_SAVING, id = request.id).into_owned()
+    if ctx.state.pending_op_saves_harness() {
+        return;
+    }
+    let (kind, label) = if request.auto_detect {
+        (
+            PendingOpKind::TryingAndSavingHarness,
+            t!(app::OP_DETECTING_SAVING, id = request.id),
+        )
     } else {
-        t!(app::OP_SAVING, id = request.id).into_owned()
+        (
+            PendingOpKind::SavingHarness,
+            t!(app::OP_SAVING, id = request.id),
+        )
     };
-    let (op_id, cancel) = ctx
-        .state
-        .start_pending_op(PendingOpKind::SavingHarness, label);
+    let (op_id, cancel) = ctx.state.start_pending_op(kind, label);
     spawn_save_harness(op_id, ctx.store.clone(), request, cancel, ctx.bg_tx.clone());
 }
 

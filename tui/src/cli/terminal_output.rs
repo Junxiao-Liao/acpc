@@ -2,10 +2,43 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use acpc_protocol::hidden_characters::remove_hidden_characters;
+use unicode_width::UnicodeWidthStr;
+
 static ANSWER_ENDS_MID_LINE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn write_stdout_line(line: impl Display) -> io::Result<()> {
     writeln!(io::stdout().lock(), "{line}")
+}
+
+pub(crate) fn write_stdout_table<const COLUMNS: usize>(
+    rows: &[[String; COLUMNS]],
+) -> io::Result<()> {
+    let rows = rows
+        .iter()
+        .map(|row| row.each_ref().map(|cell| remove_hidden_characters(cell)))
+        .collect::<Vec<_>>();
+    let aligned = io::stdout().is_terminal();
+    let widths = rows.iter().fold([0; COLUMNS], |mut widths, row| {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = cell.width().max(*width);
+        }
+        widths
+    });
+    rows.iter().try_for_each(|row| {
+        let line = row
+            .iter()
+            .zip(widths)
+            .map(|(cell, width)| {
+                if aligned {
+                    format!("{cell}{}", " ".repeat(width - cell.width() + 2))
+                } else {
+                    format!("{cell}\t")
+                }
+            })
+            .collect::<String>();
+        write_stdout_line(line.trim_end())
+    })
 }
 
 pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {
@@ -15,6 +48,7 @@ pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {
 }
 
 pub(crate) fn write_answer_text(text: &str) -> io::Result<()> {
+    let text = remove_hidden_characters(text);
     if text.is_empty() {
         return Ok(());
     }
@@ -48,5 +82,7 @@ pub(crate) fn write_stderr_line(line: impl Display) {
         && io::stdout().is_terminal()
         && ANSWER_ENDS_MID_LINE.swap(false, Ordering::Relaxed);
     let line_end = if continues_answer { "\n" } else { "" };
+    let line = line.to_string();
+    let line = remove_hidden_characters(&line);
     let _ = writeln!(stderr, "{line_end}{line}");
 }

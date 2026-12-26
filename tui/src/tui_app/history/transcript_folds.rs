@@ -145,8 +145,8 @@ fn thought_fold_summary(
         })
         .filter(|actor| show_actor && !actor.is_empty());
     let mut summary = match actor.as_deref() {
-        Some(actor) => t!(app::FOLD_THINKING_ACTOR, actor = actor).into_owned(),
-        None => t!(app::FOLD_THINKING).into_owned(),
+        Some(actor) => t!(app::THINKING_ACTOR, actor = actor).into_owned(),
+        None => t!(app::THINKING).into_owned(),
     };
     if !expanded {
         summary.push_str(" (");

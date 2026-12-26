@@ -15,6 +15,7 @@ pub mod history;
 pub mod keys;
 pub mod misc;
 pub mod onboarding;
+pub mod open_screens;
 pub mod questions;
 pub mod research;
 pub mod selection;

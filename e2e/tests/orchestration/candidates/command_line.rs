@@ -58,7 +58,7 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
     )
     .await;
     assert!(saved.success(), "{}", saved.stderr);
-    let works_alone = "works alone until you add --allow-automated-workers true";
+    let works_alone = "works alone until --allow-automated-workers true";
     assert!(saved.stdout.contains(works_alone), "{}", saved.stdout);
 
     let settings = db::open_store(&world.data_dir)
@@ -83,15 +83,15 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
     let shown = fusion(&world, &["show"]).await;
     let expected = "\
 mode:              2-tier
-lead:              other (default)
-worker:            worker (large[effort=high,context=200k], effort high) · intelligence 9/10
-worker:            other (default) · intelligence 5/10
+lead:              other
+worker:            worker · large[effort=high,context=200k] · high · intelligence 9/10
+worker:            other · intelligence 5/10
 limit:             worker · 4 at once
 limit:             worker/large[effort=high,context=200k] · 1 at once
 delegation:        required
 task timeout:      600s
-automated workers: not authorized
-session brief:     enabled
+workers allowed:   no
+session brief:     yes
 ";
     assert_eq!(shown.stdout, expected);
     assert!(

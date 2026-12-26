@@ -1,11 +1,10 @@
 pub use acpc_e2e::orchestration_support::research::*;
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, LEFT, RIGHT, assert_screen, assert_screen_absent, click_text, exit_tui,
+    DOWN, END, ENTER, ESC, LEFT, RIGHT, assert_screen, assert_screen_absent, click_text, exit_tui,
     settle, wait_screen, wait_screen_clear,
 };
 
-pub const END: &[u8] = b"\x1b[F";
 pub const READY: &str = "Type a message";
 
 pub fn spawn_tui(

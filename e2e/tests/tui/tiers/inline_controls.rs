@@ -10,7 +10,7 @@ pub async fn first_string(data_dir: &Path, sql: &str) -> anyhow::Result<Option<S
 }
 
 fn assert_redesigned_chrome(screen: &str) {
-    for heading in ["Mode", "Lead", "Harness Defaults"] {
+    for heading in ["Mode", "  Lead  ", "Harness defaults"] {
         assert!(
             screen.contains(heading),
             "missing /tiers heading {heading:?}:\n{screen}"
@@ -30,7 +30,7 @@ fn assert_redesigned_chrome(screen: &str) {
         );
     }
     assert!(
-        screen.contains("↑↓ move · ←→ change · Esc apply & close"),
+        screen.contains("↑↓ move · ←→ change · Esc close"),
         "redesigned /tiers footer missing:\n{screen}"
     );
 }
@@ -90,10 +90,10 @@ async fn lower_default_effort_along_single_axis(pty: &PtySessionHandle) -> anyho
     let screen = pty.screen_text();
     let focused_row = screen
         .lines()
-        .skip_while(|line| !line.contains("Harness Defaults"))
+        .skip_while(|line| !line.contains("Harness defaults"))
         .find(|line| line.contains('▸'))
         .unwrap_or_else(|| {
-            panic!("Down did not flow from tier effort into Harness Defaults:\n{screen}")
+            panic!("Down did not flow from tier effort into Harness defaults:\n{screen}")
         })
         .to_owned();
     assert!(
@@ -139,7 +139,7 @@ async fn tiers_single_axis_default_effort_and_auto_apply() -> anyhow::Result<()>
 
     type_line(&pty, "/tiers").await?;
     wait_screen(&pty, TIERS_SCREEN, 5).await?;
-    wait_screen(&pty, "Harness Defaults", 5).await?;
+    wait_screen(&pty, "Harness defaults", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     settle(300).await;
     let screen = pty.screen_text();
@@ -241,7 +241,7 @@ async fn tiers_harness_dropdown_roundtrip_and_connect_activation() -> anyhow::Re
 
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;
-    wait_screen(&pty, "3 client(s)", 5).await?;
+    wait_screen(&pty, "Configured (3)", 5).await?;
     settle(300).await;
     pty.write(DOWN)?;
     settle(100).await;

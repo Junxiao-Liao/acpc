@@ -42,10 +42,7 @@ pub(crate) async fn open_tree_overlay(
     state: &mut TuiState,
 ) {
     let Some(live) = active.as_ref() else {
-        state.set_toast(
-            t!(overlays::TREE_CONNECT_FIRST).into_owned(),
-            ToastKind::Info,
-        );
+        state.set_toast(t!(overlays::NO_TURNS).into_owned(), ToastKind::Info);
         return;
     };
     let source = live.logical_session_id;

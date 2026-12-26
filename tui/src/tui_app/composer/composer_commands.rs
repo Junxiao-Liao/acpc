@@ -1,7 +1,8 @@
 use acpc_core::research::{RESEARCH_COMMAND, ResearchCommand, parse_research_command};
 use rust_i18n::t;
 
-use crate::strings::{commands, research};
+use crate::strings::{app, commands, research};
+use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::commands::{
     SlashMatch, harness_qualified_submission, is_unknown_command, resolve_slash_command,
 };
@@ -10,39 +11,25 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
+use crate::tui_app::transcript_copy::{last_assistant_message, last_code_block, transcript_text};
 
 fn dispatch_copy(state: &mut TuiState, arg: &str) -> UiAction {
-    let copied: Option<(String, std::borrow::Cow<'static, str>)> = match arg {
-        "" | "last" => crate::tui_app::transcript_copy::last_assistant_message(state)
-            .map(|text| (text, t!(commands::LABEL_MESSAGE))),
-        "code" => crate::tui_app::transcript_copy::last_code_block(state)
-            .map(|text| (text, t!(commands::LABEL_CODE_BLOCK))),
-        "all" => {
-            let rendered = crate::tui_app::transcript_copy::transcript_text(state, None, false);
-            (!rendered.is_empty()).then_some((rendered, t!(commands::LABEL_TRANSCRIPT)))
-        }
+    let (copied, what) = match arg {
+        "" | "last" => (last_assistant_message(state), app::COPIED_ANSWER),
+        "code" => (last_code_block(state), app::COPIED_CODE),
+        "all" => (
+            Some(transcript_text(state, None, false)).filter(|text| !text.is_empty()),
+            app::COPIED_CONVERSATION,
+        ),
         _ => {
-            state.set_toast(t!(commands::COPY_USAGE).into_owned(), ToastKind::Info);
+            state.set_toast(t!(commands::COPY_USAGE), ToastKind::Info);
             return UiAction::None;
         }
     };
-    let Some((rendered, label)) = copied else {
-        state.set_toast(t!(commands::NOTHING_TO_COPY).into_owned(), ToastKind::Info);
-        return UiAction::None;
-    };
-    let lines = rendered.lines().count().max(1);
-    let bytes = rendered.len();
-    let _ = crate::tui_app::clipboard::copy_text(&rendered);
-    state.set_toast(
-        t!(
-            commands::COPIED,
-            label = label,
-            lines = lines,
-            bytes = bytes
-        )
-        .into_owned(),
-        ToastKind::Success,
-    );
+    match copied {
+        Some(text) => copy_with_notice(state, Some(what), &text),
+        None => state.set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info),
+    }
     UiAction::None
 }
 
@@ -175,6 +162,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                 return match command.name {
                     "/connect" => UiAction::OpenConnect,
                     "/tiers" => UiAction::OpenTiers,
+                    "/mode" => UiAction::OpenModePicker,
                     "/resume" => UiAction::OpenSessionsOverlay,
                     "/new" => UiAction::NewSession,
                     "/bridge" => UiAction::OpenBridgeOverlay,

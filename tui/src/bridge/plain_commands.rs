@@ -17,7 +17,7 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{
     BridgeCommand, BridgeRegistration, BridgeStatus, LiveBridge, start_bridge,
 };
-use crate::strings::{bridge, cli};
+use crate::strings::{app, bridge, cli};
 use crate::terminal_session::TerminalSessionContext;
 
 pub(crate) struct PlainBridgeFrontEnd<'a> {
@@ -176,10 +176,7 @@ pub(crate) async fn handle_switch(
     command: &str,
     broker: &mut DecisionBroker,
 ) {
-    let Some(harness) = command.strip_prefix("/switch ") else {
-        write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
-        return;
-    };
+    let harness = command.trim_start_matches("/switch").trim();
     switch_plain_harness(session, store, logical_session_id, context, harness, broker).await;
 }
 
@@ -188,21 +185,21 @@ async fn switch_plain_harness(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     context: &mut TerminalSessionContext,
-    harness: &str,
+    next: &str,
     broker: &mut DecisionBroker,
 ) {
-    let next = harness.trim();
-    if next.is_empty()
-        || next == context.current_harness.as_str()
-        || next.chars().any(char::is_control)
-    {
-        write_stderr_line(&t!(cli::PLAIN_SWITCH_INVALID_HARNESS));
+    if next.is_empty() {
+        write_stderr_line(t!(cli::PLAIN_SWITCH_USAGE));
+        return;
+    }
+    if next == context.current_harness.as_str() {
+        write_stderr_line(t!(cli::PLAIN_SWITCH_SAME_HARNESS, harness = next));
         return;
     }
     let registry = match store.load_registry().await {
         Ok(registry) => registry,
         Err(error) => {
-            write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error));
+            write_stderr_line(&t!(app::SWITCH_FAILED, error = error));
             return;
         }
     };
@@ -229,6 +226,6 @@ async fn switch_plain_harness(
             *broker = session_broker(session, store, logical_session_id).await;
             write_stderr_line(&t!(cli::PLAIN_HARNESS_SWITCHED, harness = next));
         }
-        Err(error) => write_stderr_line(&t!(cli::PLAIN_SWITCH_FAILED, error = error)),
+        Err(error) => write_stderr_line(&t!(app::SWITCH_FAILED, error = error)),
     }
 }

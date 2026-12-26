@@ -14,39 +14,46 @@ use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_host_server::{HostState, router};
 use anyhow::{anyhow, bail, ensure};
-use clap::Parser;
+use clap::{Args, Parser};
 use rust_i18n::t;
 
 use cli_strings::{
-    AUTH_MODE_CANNOT_COMBINE_LOCAL, HELP_LOG_FILE, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_TRACE_ACP,
+    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, HELP_AUTH_CONFIG,
+    HELP_CHECK_HOSTED_RUNTIME, HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_SECRET_CHAT_RUNTIME,
+    HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_WORKSPACE_ROOT,
     INVALID_WORKSPACE_ROOT, LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID,
     OPERATOR_TOKEN_LINE_TOO_LONG,
 };
 use tokio::net::TcpListener;
 
 #[derive(Parser)]
+#[command(
+    name = "acpc-host",
+    version,
+    about = t!(ABOUT).into_owned(),
+    after_help = t!(AFTER_HELP).into_owned()
+)]
 struct Arguments {
-    #[arg(long)]
-    auth_config: Option<PathBuf>,
-    #[arg(long)]
-    data_dir: Option<PathBuf>,
-    #[arg(
-        long,
-        value_name = "PATH",
-        help = t!(HELP_LOG_FILE).into_owned()
-    )]
-    log_file: Option<PathBuf>,
-    #[arg(
-        long,
-        help = t!(HELP_TRACE_ACP).into_owned()
-    )]
-    trace_acp: bool,
-    #[arg(long)]
-    workspace_root: Option<PathBuf>,
-    #[arg(long)]
-    skills_dir: Option<PathBuf>,
-    #[arg(long, default_value_t = 0)]
+    #[arg(long, value_name = "NUMBER", default_value_t = 0, help = t!(HELP_PORT).into_owned())]
     port: u16,
+    #[arg(long, value_name = "FILE", help = t!(HELP_LOG_FILE).into_owned())]
+    log_file: Option<PathBuf>,
+    #[arg(long, help = t!(HELP_TRACE_ACP).into_owned())]
+    trace_acp: bool,
+    #[command(flatten, next_help_heading = t!(GROUP_LOCAL).into_owned())]
+    local: LocalArguments,
+    #[command(flatten, next_help_heading = t!(GROUP_HOSTED).into_owned())]
+    hosted: HostedArguments,
+}
+
+#[derive(Args)]
+struct LocalArguments {
+    #[arg(long, value_name = "FOLDER", help = t!(HELP_WORKSPACE_ROOT).into_owned())]
+    workspace_root: Option<PathBuf>,
+    #[arg(long, value_name = "FOLDER", help = t!(HELP_DATA_DIR).into_owned())]
+    data_dir: Option<PathBuf>,
+    #[arg(long, value_name = "FOLDER", help = t!(HELP_SKILLS_DIR).into_owned())]
+    skills_dir: Option<PathBuf>,
     #[arg(
         long,
         requires = "workspace_root",
@@ -54,9 +61,25 @@ struct Arguments {
         help = t!(HELP_SHUTDOWN_ON_STDIN_EOF).into_owned()
     )]
     shutdown_on_stdin_eof: bool,
-    #[arg(long, requires = "auth_config")]
+}
+
+#[derive(Args)]
+struct HostedArguments {
+    #[arg(long, value_name = "FILE", help = t!(HELP_AUTH_CONFIG).into_owned())]
+    auth_config: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FILE",
+        requires = "auth_config",
+        help = t!(HELP_SECRET_CHAT_RUNTIME).into_owned()
+    )]
     secret_chat_runtime: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["auth_config", "data_dir", "workspace_root", "port", "secret_chat_runtime"])]
+    #[arg(
+        long,
+        value_name = "FILE",
+        conflicts_with_all = ["auth_config", "data_dir", "workspace_root", "port", "secret_chat_runtime"],
+        help = t!(HELP_CHECK_HOSTED_RUNTIME).into_owned()
+    )]
     check_hosted_runtime: Option<PathBuf>,
 }
 
@@ -67,25 +90,25 @@ async fn main() -> anyhow::Result<()> {
         return outcome;
     }
     let args = Arguments::parse();
-    if let Some(config) = args.check_hosted_runtime {
+    if let Some(config) = args.hosted.check_hosted_runtime {
         return hosted_entry::check_hosted_runtime(&config).await;
     }
-    if let Some(auth_config) = args.auth_config {
+    if let Some(auth_config) = args.hosted.auth_config {
         ensure!(
-            args.data_dir.is_none() && args.workspace_root.is_none(),
+            args.local.data_dir.is_none() && args.local.workspace_root.is_none(),
             t!(AUTH_MODE_CANNOT_COMBINE_LOCAL).to_string()
         );
         return hosted_entry::run_hosted(
             &auth_config,
-            args.secret_chat_runtime.as_deref(),
+            args.hosted.secret_chat_runtime.as_deref(),
             args.port,
         )
         .await;
     }
-    let Some(workspace_root) = args.workspace_root else {
+    let Some(workspace_root) = args.local.workspace_root else {
         bail!(t!(LOCAL_MODE_REQUIRES_WORKSPACE_ROOT).to_string());
     };
-    let data_dir = match args.data_dir {
+    let data_dir = match args.local.data_dir {
         Some(path) => path,
         None => default_data_dir()?,
     };
@@ -103,11 +126,12 @@ async fn main() -> anyhow::Result<()> {
     let state = HostState::new(
         store.clone(),
         workspace_root,
-        args.skills_dir,
+        args.local.skills_dir,
         token,
         address,
     );
     let parent = args
+        .local
         .shutdown_on_stdin_eof
         .then(parent_pipe::watch)
         .transpose()?;

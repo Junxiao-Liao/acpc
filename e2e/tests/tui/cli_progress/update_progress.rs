@@ -51,7 +51,7 @@ async fn update_tty_renders_live_single_line_download_progress() -> anyhow::Resu
         outcome.status.success(),
         "TTY update failed; output:\n{raw}"
     );
-    for marker in ["[2/5]", "Downloading", "%", "█", "░", "✓"] {
+    for marker in ["[2/4]", "✓ Download acpc", "%", "█", "░"] {
         assert!(
             raw.contains(marker),
             "TTY update output missing {marker:?}:\n{raw}"
@@ -118,7 +118,7 @@ async fn update_tty_no_color_disables_redraws() -> anyhow::Result<()> {
         outcome.status.success(),
         "NO_COLOR TTY update failed; output:\n{raw}"
     );
-    for marker in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
+    for marker in ["[1/4]", "[2/4]", "[3/4]", "[4/4]"] {
         assert!(
             raw.contains(marker),
             "NO_COLOR TTY update missing stage {marker:?}:\n{raw}"
@@ -163,7 +163,7 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
         updated.stderr,
         updated.stdout
     );
-    for marker in ["[1/5]", "[2/5]", "[3/5]", "[4/5]", "[5/5]"] {
+    for marker in ["[1/4]", "[2/4]", "[3/4]", "[4/4]"] {
         assert!(
             updated.stderr.contains(marker),
             "piped update missing stage {marker:?}; stderr:\n{}\nstdout:\n{}",
@@ -177,7 +177,7 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
         updated.stderr
     );
     assert!(
-        !updated.stdout.contains("[2/5]") && !updated.stdout.contains('█'),
+        !updated.stdout.contains("[2/4]") && !updated.stdout.contains('█'),
         "update progress leaked into stdout:\n{}",
         updated.stdout
     );
@@ -223,9 +223,7 @@ async fn update_rejects_oversized_archive_mid_stream() -> anyhow::Result<()> {
         updated.stderr
     );
     assert!(
-        updated
-            .stderr
-            .contains("downloaded asset exceeds size limit"),
+        updated.stderr.contains("the download is too large"),
         "oversized archive error missing size-limit detail:\n{}",
         updated.stderr
     );

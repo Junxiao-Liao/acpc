@@ -1,11 +1,11 @@
 use acpc_protocol::approval_content::{ApprovalContent, mentions_path};
+use acpc_protocol::hidden_characters::spell_out_hidden_characters;
 use acpc_protocol::tool_call::{FileChange, file_changes, locations};
 use serde_json::{Map, Value};
 
 use super::arguments::{only_nested_object, written_fields, written_out};
 use super::changed_lines::changed_lines;
 use super::size_limit::limited_line;
-use super::visible_text::visible_text;
 use super::{command_item, full_text};
 use crate::orchestration::permission::{
     fields_in_command_text, mcp_prefixed_parts, mcp_server_extraction, mcp_tool_extraction,
@@ -315,5 +315,5 @@ fn path_action(kind: &str) -> Option<String> {
         kind,
         "delete" | "move" | "read" | "edit" | "write" | "create"
     );
-    says_what_happens.then(|| visible_text(kind))
+    says_what_happens.then(|| spell_out_hidden_characters(kind))
 }

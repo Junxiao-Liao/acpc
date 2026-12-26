@@ -2,6 +2,7 @@ pub(crate) const SUMMARY_ACP_AGENT: &str = "harness_probe.summary_acp_agent";
 pub(crate) const SUMMARY_PROTOCOL: &str = "harness_probe.summary_protocol";
 pub(crate) const SUMMARY_CAPABILITIES: &str = "harness_probe.summary_capabilities";
 pub(crate) const SUMMARY_MODEL_COUNT: &str = "harness_probe.summary_model_count";
+pub(crate) const SUMMARY_ONE_MODEL: &str = "harness_probe.summary_one_model";
 pub(crate) const AUTO_PROBE_FAILED: &str = "harness_probe.auto_probe_failed";
 pub(crate) const INITIALIZE_TIMED_OUT: &str = "harness_probe.initialize_timed_out";
 pub(crate) const SESSIONS_UNSUPPORTED: &str = "harness_probe.sessions_unsupported";

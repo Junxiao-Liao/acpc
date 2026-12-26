@@ -47,7 +47,7 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
     } else {
         state.composer.editor.set_text(prompt.into_text());
         open_connect(store, bg_tx, state, false);
-        state.set_toast(t!(app::CONNECT_HARNESS_FIRST).into_owned(), ToastKind::Info);
+        state.set_toast(t!(app::PLACEHOLDER_CONNECT).into_owned(), ToastKind::Info);
     }
 }
 

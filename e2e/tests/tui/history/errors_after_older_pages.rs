@@ -1,7 +1,6 @@
 use super::support::*;
 
-const END: &[u8] = b"\x1b[F";
-const EXPORT_FAILED: &str = "Export failed";
+const EXPORT_FAILED: &str = "Not exported";
 const MESSAGE_LIFETIME: Duration = Duration::from_secs(5);
 
 #[tokio::test]

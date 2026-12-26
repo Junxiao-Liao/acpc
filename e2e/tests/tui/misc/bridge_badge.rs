@@ -37,8 +37,8 @@ async fn an_idle_screen_shows_that_the_bridge_is_reconnecting() -> anyhow::Resul
         &[],
         &world.workspace,
     )?;
-    wait_screen(&pty, "Connected to 'main'", 10).await?;
-    wait_screen_clear(&pty, &["Connected to 'main'"], 8).await?;
+    wait_screen(&pty, "Connected to main", 10).await?;
+    wait_screen_clear(&pty, &["Connected to main"], 8).await?;
     let connected = pty.screen_text();
     ensure!(
         connected.contains("bridge") && !connected.contains(RECONNECTING),

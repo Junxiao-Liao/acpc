@@ -56,7 +56,11 @@ pub(crate) fn render_workers(
         area.height.saturating_sub(1),
     );
     frame.render_widget(
-        Paragraph::new(title_line(state, area.width as usize)),
+        Paragraph::new(title_line(
+            state,
+            area.width as usize,
+            list_area.height == 0,
+        )),
         header,
     );
     let row_width = area.width.saturating_sub(1) as usize;
@@ -110,16 +114,26 @@ fn scroll_showing_selection(state: &TuiState, rows: &[DisplayRow], view_h: usize
     }
 }
 
-fn title_line(state: &TuiState, width: usize) -> Line<'static> {
+fn title_line(state: &TuiState, width: usize, list_is_hidden: bool) -> Line<'static> {
     let focused = state.streaming.workers_focus == WorkersFocus::List;
-    let (gutter, style, details) = if focused {
-        let hints = [t!(app::WORKERS_ENTER_HINT), t!(app::WORKERS_ESC_HINT)];
-        (" ▸ ", accent_style(), hints.map(Cow::into_owned).to_vec())
+    let (gutter, style) = if focused {
+        (" ▸ ", accent_style())
     } else {
-        (" ", text_muted_style(), state_counts(state))
+        (" ", text_muted_style())
     };
     let title = format!("{gutter}{}", t!(app::WORKERS_TITLE));
     let room = width.saturating_sub(title.width());
+    let details = if focused {
+        let hints = [t!(app::WORKERS_ENTER_HINT), t!(app::WORKERS_ESC_HINT)];
+        selected_worker_name(state)
+            .filter(|_| list_is_hidden)
+            .map(|name| truncate_width(name, room.saturating_sub(2)))
+            .into_iter()
+            .chain(hints.map(Cow::into_owned))
+            .collect()
+    } else {
+        state_counts(state)
+    };
     let details = details.into_iter().fold(String::new(), |line, detail| {
         let separator = if line.is_empty() { "  " } else { " · " };
         if line.width() + separator.width() + detail.width() <= room {
@@ -132,6 +146,15 @@ fn title_line(state: &TuiState, width: usize) -> Line<'static> {
         Span::styled(title, style.add_modifier(Modifier::BOLD)),
         Span::styled(details, Style::default().fg(text_faint_color())),
     ])
+}
+
+fn selected_worker_name(state: &TuiState) -> Option<&str> {
+    let key = state.streaming.worker_selected.as_ref()?;
+    state
+        .streaming
+        .workers
+        .get(key)
+        .map(|node| node.name.as_str())
 }
 
 fn state_counts(state: &TuiState) -> Vec<String> {
@@ -212,7 +235,11 @@ fn worker_activity_text(state: &TuiState, node: &WorkerNode) -> String {
 }
 
 fn compact_worker_row(state: &TuiState, node: &WorkerNode, selected: bool) -> DisplayRow {
-    let right = join_nonempty(vec![time_or_state(node), node.usage.compact_label()]);
+    let right = join_nonempty(vec![
+        time_or_state(node),
+        node.usage.context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ]);
     let (glyph, color) = worker_mark(state, node);
     DisplayRow {
         session_id: Some(node.session_id.clone()),
@@ -263,7 +290,11 @@ fn worker_rows(
     let actor = worker_actor_label(node, state);
     let slot = node.awaited_slot.as_deref().unwrap_or_default();
     let actor = Some(actor).filter(|actor| !slot.starts_with(actor.as_str()));
-    let composition = join_nonempty(vec![actor.unwrap_or_default(), node.usage.compact_label()]);
+    let composition = join_nonempty(vec![
+        actor.unwrap_or_default(),
+        node.usage.context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ]);
     let activity = worker_activity_text(state, node);
     let activity = match node.status {
         WorkerStatus::Done | WorkerStatus::Cancelled => Vec::new(),

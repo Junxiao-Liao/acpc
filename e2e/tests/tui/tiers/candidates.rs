@@ -4,7 +4,6 @@ use acpc_e2e::tui_support::{focused_row_text, press_and_wait_for_marked_row};
 
 use crate::commands::support::*;
 
-const HOME: &[u8] = b"\x1b[H";
 const LONG_MODEL: &str =
     "provider/very-long-organisation-name/omega-reasoning-preview-2026-12-01-extended-context";
 
@@ -56,7 +55,7 @@ async fn saved_setup(
 async fn open_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, "Tiers", 5).await?;
-    wait_screen(pty, "apply & close", 5).await?;
+    wait_screen(pty, "Esc close", 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     settle(200).await;
     Ok(())
@@ -121,7 +120,7 @@ async fn candidates_with_intelligence_and_limits_are_edited_with_the_keyboard() 
         ),
         (None, 2)
     );
-    wait_screen(&pty, "worker+1", 5).await?;
+    wait_screen(&pty, "worker +1", 5).await?;
 
     open_tiers(&pty).await?;
     focus_row_down(&pty, "Intelligence 8", 12).await?;

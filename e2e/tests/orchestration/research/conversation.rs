@@ -247,7 +247,7 @@ async fn research_waits_behind_a_running_turn_and_keeps_later_prompts_waiting() 
     wait_for_file(&reached, 10).await?;
     session.send_line(COMMAND).await?;
     session.send_line("last prompt").await?;
-    session.wait_stderr("Prompt queued", 3, 10).await?;
+    session.wait_stderr("Queued\n", 3, 10).await?;
     std::fs::write(&queued, "queued")?;
     session.wait_stdout("last answer", 1, 30).await?;
     let stderr = session.stderr_so_far();

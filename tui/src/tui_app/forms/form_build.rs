@@ -187,7 +187,7 @@ pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Val
                     continue;
                 }
                 if value.is_empty() && field.required {
-                    return Err(t!(forms::FIELD_REQUIRED, label = field.label).into_owned());
+                    return Err(t!(forms::FIELD_NEEDS_ANSWER, label = field.label).into_owned());
                 }
                 content.insert(field.key.clone(), Value::String(value.to_owned()));
             }
@@ -198,9 +198,9 @@ pub(crate) fn build_field_answer(fields: &[FormField]) -> Result<Map<String, Val
                 }
                 let number = parse_number(trimmed, *integer).ok_or_else(|| {
                     let message = if *integer {
-                        forms::FIELD_MUST_BE_INTEGER
+                        forms::FIELD_NEEDS_WHOLE_NUMBER
                     } else {
-                        forms::FIELD_MUST_BE_NUMBER
+                        forms::FIELD_NEEDS_NUMBER
                     };
                     t!(message, label = field.label).into_owned()
                 })?;
@@ -273,9 +273,9 @@ fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(
         QuestionKind::Number { text, integer } => match text.value().trim() {
             "" if !item.required => None,
             number => Some(parse_number(number, *integer).ok_or(if *integer {
-                forms::PLEASE_ENTER_INTEGER
+                forms::NEEDS_WHOLE_NUMBER
             } else {
-                forms::PLEASE_ENTER_NUMBER
+                forms::NEEDS_NUMBER
             })?),
         },
         QuestionKind::Boolean(answer) => answer.map(Value::Bool),
@@ -284,8 +284,8 @@ fn add_answer(item: &QuestionItem, content: &mut Map<String, Value>) -> Result<(
         content.insert(item.key.clone(), answer);
     } else if item.required && !item.is_answered() {
         return Err(match item.kind {
-            QuestionKind::MultiChoice { .. } => forms::PLEASE_SELECT_ONE,
-            _ => forms::PLEASE_ANSWER,
+            QuestionKind::MultiChoice { .. } => forms::NEEDS_CHOICE,
+            _ => forms::NEEDS_ANSWER,
         });
     }
     Ok(())

@@ -4,28 +4,28 @@ use std::path::{Component, Path};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
-use super::super::chrome_bars::bridge_status_color;
 use super::super::{pad_width, truncate_width};
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{bridge, overlays};
+use crate::time_ago::time_ago;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::{BridgeOverlay, matching_sessions};
 use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, err_style, row_focus_bg, surface_bg, text_color, text_faint_color,
-    text_muted_color, text_muted_style, warn_color,
+    accent_color, accent_style, err_style, row_focus_bg, surface_bg, text_color, text_muted_color,
+    text_muted_style, warn_color,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, button_span, full_row, render_dock_chrome, render_scrollbar,
-    scroll_to_selection, styled_field_row,
+    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, button_span, full_row, render_dock_chrome,
+    render_scrollbar, scroll_to_selection, search_input_width, styled_field_row,
 };
 
 #[derive(Clone, Copy)]
@@ -34,9 +34,6 @@ pub(crate) struct SessionsDockView<'a> {
     pub scroll: usize,
     pub query: &'a TextInput,
 }
-
-const SEARCH_LABEL_WIDTH: u16 = 10;
-const SEARCH_RESERVED_WIDTH: u16 = 14;
 
 pub(crate) fn render_sessions_dock(
     frame: &mut Frame<'_>,
@@ -116,10 +113,12 @@ fn render_sessions_search(
     query: &TextInput,
     hit_map: &mut HitMap,
 ) {
-    let query_width = inner.width.saturating_sub(SEARCH_RESERVED_WIDTH) as usize;
+    let query_width = search_input_width(inner.width);
     let mut search_spans = vec![Span::styled(
         t!(overlays::SESSIONS_SEARCH_LABEL),
-        text_muted_style(),
+        accent_style()
+            .bg(row_focus_bg())
+            .add_modifier(Modifier::BOLD),
     )];
     search_spans.extend(query.render_spans(
         true,
@@ -131,9 +130,8 @@ fn render_sessions_search(
     let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
     hit_map.push_target(search_area, HitTarget::PickerSearchInput);
     frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);
-    let cursor_x = inner
-        .x
-        .saturating_add(SEARCH_LABEL_WIDTH + query.cursor_visual_col(query_width) as u16);
+    let column = query.cursor_visual_col(query_width) as u16;
+    let cursor_x = inner.x.saturating_add(SEARCH_LABEL_WIDTH + column);
     if cursor_x < inner.x.saturating_add(inner.width) {
         frame.set_cursor_position((cursor_x, inner.y));
     }
@@ -205,22 +203,6 @@ fn other_folder(folder: &str, current: &Path) -> Option<String> {
     (path != current).then_some(shown)
 }
 
-fn time_ago(earlier_ms: i64) -> String {
-    let now = std::time::UNIX_EPOCH
-        .elapsed()
-        .unwrap_or_default()
-        .as_millis();
-    let earlier = u128::try_from(earlier_ms).unwrap_or_default();
-    let minutes = now.saturating_sub(earlier) / 60_000;
-    match (minutes, minutes / 60, minutes / (24 * 60)) {
-        (0, _, _) => t!(overlays::JUST_NOW),
-        (minutes, 0, _) => t!(overlays::MINUTES_AGO, count = minutes),
-        (_, hours, 0) => t!(overlays::HOURS_AGO, count = hours),
-        (_, _, days) => t!(overlays::DAYS_AGO, count = days),
-    }
-    .into_owned()
-}
-
 pub(crate) fn render_bridge_dock(
     frame: &mut Frame<'_>,
     area: Rect,
@@ -232,33 +214,28 @@ pub(crate) fn render_bridge_dock(
     let inner = render_dock_chrome(
         frame,
         area,
-        8 + error_lines.len().max(1) as u16,
-        t!(bridge::DOCK_TITLE).as_ref(),
+        6 + error_lines.len() as u16,
+        &t!(bridge::DOCK_TITLE, state = bridge_state(ov, status)),
         t!(bridge::DOCK_HINT).as_ref(),
         hit_map,
     );
     let width = inner.width as usize;
-    let field_width = width.saturating_sub(20).max(12);
-    let token_placeholder = if ov.has_saved_token {
-        t!(bridge::TOKEN_PLACEHOLDER_SAVED)
-    } else {
-        t!(bridge::TOKEN_PLACEHOLDER)
-    };
+    let field_width = bridge_input_width(inner.width);
     let fields = [
         BridgeField {
-            label: t!(bridge::FIELD_HOST_URL),
+            label: t!(bridge::FIELD_HOST),
             input: &ov.origin,
             placeholder: t!(bridge::HOST_PLACEHOLDER),
             masked: false,
         },
         BridgeField {
-            label: t!(bridge::FIELD_JWT_TOKEN),
+            label: t!(bridge::FIELD_TOKEN),
             input: &ov.token,
-            placeholder: token_placeholder,
+            placeholder: t!(bridge::TOKEN_PLACEHOLDER),
             masked: true,
         },
     ];
-    let mut lines = vec![bridge_status_line(ov, status)];
+    let mut lines = Vec::new();
     for (index, field) in fields.iter().enumerate() {
         let row_y = inner.y + lines.len() as u16;
         let focused = ov.focused == index;
@@ -268,9 +245,8 @@ pub(crate) fn render_bridge_dock(
             HitTarget::BridgeField(index),
         );
         if focused {
-            let cursor_x = inner
-                .x
-                .saturating_add(16 + field.input.cursor_visual_col(field_width) as u16);
+            let column = field.input.cursor_visual_col(field_width) as u16;
+            let cursor_x = inner.x.saturating_add(BRIDGE_VALUE_OFFSET + column);
             if cursor_x < inner.x.saturating_add(inner.width) {
                 frame.set_cursor_position((cursor_x, row_y));
             }
@@ -297,6 +273,13 @@ fn bridge_error_lines(error: &str, width: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
+const BRIDGE_LABEL_WIDTH: usize = 7;
+pub(crate) const BRIDGE_VALUE_OFFSET: u16 = BRIDGE_LABEL_WIDTH as u16 + 2;
+
+pub(crate) fn bridge_input_width(row_width: u16) -> usize {
+    usize::from(row_width.saturating_sub(BRIDGE_VALUE_OFFSET + 1)).max(12)
+}
+
 struct BridgeField<'a> {
     label: Cow<'a, str>,
     input: &'a TextInput,
@@ -315,7 +298,7 @@ impl BridgeField<'_> {
             focused,
             width,
             self.label.as_ref(),
-            14,
+            BRIDGE_LABEL_WIDTH,
             self.input.render_spans(
                 focused,
                 self.placeholder.as_ref(),
@@ -328,16 +311,12 @@ impl BridgeField<'_> {
     }
 }
 
-fn bridge_status_line(ov: &BridgeOverlay, status: Option<&BridgeStatus>) -> Line<'static> {
-    let (state, color) = match status {
-        Some(status) => (status.label(), bridge_status_color(status)),
-        None if ov.enabled => (t!(bridge::STATE_ENABLED), warn_color()),
-        None => (t!(bridge::STATE_DISABLED), text_faint_color()),
-    };
-    Line::from(vec![
-        Span::styled(t!(bridge::STATUS_LABEL), text_muted_style()),
-        Span::styled(state, Style::default().fg(color)),
-    ])
+fn bridge_state(ov: &BridgeOverlay, status: Option<&BridgeStatus>) -> Cow<'static, str> {
+    match status {
+        Some(status) => status.label(),
+        None if ov.enabled => t!(bridge::STATE_WAITS_FOR_SESSION),
+        None => t!(bridge::STATE_OFF),
+    }
 }
 
 fn bridge_button_line(ov: &BridgeOverlay, x: u16, y: u16, hit_map: &mut HitMap) -> Line<'static> {

@@ -164,7 +164,7 @@ pub(crate) fn open_connect(
     let op_id = if state.notifications.pending_op.is_none() {
         let (op_id, _) = state.start_pending_op(
             PendingOpKind::LoadingSetup,
-            t!(app::OP_LOADING_CLIENTS).into_owned(),
+            t!(app::OP_LOADING).into_owned(),
         );
         Some(op_id)
     } else {

@@ -40,16 +40,12 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
         "right workers HUD row missing:\n{screen}"
     );
     assert!(
-        right.iter().any(|part| part.contains("128/1000")),
+        right.iter().any(|part| part.contains("ctx 13%")),
         "worker scoped usage missing from HUD:\n{screen}"
     );
     assert!(
-        screen.contains("ctx 256/2000"),
+        screen.contains("ctx 13%  0.0120 USD") && !screen.contains("256/2000"),
         "lead context usage missing from footer:\n{screen}"
-    );
-    assert!(
-        screen.contains("0.0120 USD"),
-        "rolled-up tree cost missing from footer:\n{screen}"
     );
 }
 
@@ -64,7 +60,7 @@ async fn exercise_inspector(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(ALT_WORKERS)?;
     wait_screen(pty, "▸ Workers", 5).await?;
     pty.write(ENTER)?;
-    wait_screen(pty, "Live activity", 5).await?;
+    wait_screen(pty, "Activity", 5).await?;
     for marker in [
         "Worker · helper",
         "worker/model-beta/medium",
@@ -102,7 +98,7 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     }
     let (click_col, click_row) = target.context("clickable inline worker anchor missing")?;
     pty.write(&mouse_click(click_col, click_row))?;
-    wait_screen(pty, "Live activity", 5).await?;
+    wait_screen(pty, "Activity", 5).await?;
     pty.write(ESC)?;
     wait_screen(pty, "Type a message", 5).await?;
 
@@ -118,11 +114,13 @@ async fn exercise_mouse_probe(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write(&mouse_drag_rows(78, worker_row, 105, worker_row + 3))?;
     settle(500).await;
     let screen = pty.screen_text();
-    let copied = regex::Regex::new(r"Copied \((\d+) line\(s\), (\d+) chars\)")
+    let copied = regex::Regex::new(r"Copied (?:(\d+) lines, )?(\d+) characters")
         .expect("regex")
         .captures(&screen)
         .context("workers pane drag produced no copy toast")?;
-    let drag_lines: usize = copied[1].parse()?;
+    let drag_lines = copied
+        .get(1)
+        .map_or(Ok(1), |lines| lines.as_str().parse::<usize>())?;
     let drag_chars: usize = copied[2].parse()?;
     assert!(
         drag_lines <= 4,

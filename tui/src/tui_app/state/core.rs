@@ -17,7 +17,7 @@ use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
-use crate::tui_app::state::{FocusedTranscriptItem, ToastKind};
+use crate::tui_app::state::{FocusedTranscriptItem, ToastKind, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
 
@@ -268,6 +268,11 @@ impl TuiState {
             .is_some_and(PendingOpKind::blocks_launch)
     }
 
+    pub(crate) fn pending_op_saves_harness(&self) -> bool {
+        self.pending_op_kind()
+            .is_some_and(PendingOpKind::saves_harness)
+    }
+
     pub(crate) fn pending_op_holds_prompts(&self) -> bool {
         self.pending_op_kind()
             .is_some_and(|kind| kind.blocks_launch() || kind.changes_live_session())
@@ -356,7 +361,7 @@ impl TuiState {
         self.streaming.terminal_tool_calls.clear();
         self.streaming.binding_start_index = 0;
         self.clear_worker_tree();
-        self.notifications.usage_summary.clear();
+        self.notifications.usage = Usage::default();
         self.session.active_turn = None;
         self.session.turn_started_at = None;
         self.session.cancelling_turn = false;
@@ -390,39 +395,10 @@ impl TuiState {
         crate::tui_app::state_events::apply_event_mode(self, record, false);
     }
 
-    pub(crate) fn update_usage_summary(&mut self, update: &serde_json::Value) {
-        let used = update.get("used").and_then(serde_json::Value::as_u64);
-        let size = update.get("size").and_then(serde_json::Value::as_u64);
-        let partial = if update
-            .get("partial_cost")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false)
-        {
-            "~"
-        } else {
-            ""
-        };
-        let cost = update.get("cost").and_then(|value| {
-            let amount = value.get("amount").and_then(serde_json::Value::as_f64)?;
-            let currency = value
-                .get("currency")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("USD");
-            Some(format!("{partial}{amount:.4} {currency}"))
-        });
-        let mut parts = Vec::new();
-        match (used, size) {
-            (Some(used), Some(size)) => {
-                parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned());
-            }
-            (Some(used), None) => parts.push(t!(app::USAGE_CTX, used = used).into_owned()),
-            _ => {}
-        }
-        if let Some(cost) = cost {
-            parts.push(cost);
-        }
-        if !parts.is_empty() {
-            self.notifications.usage_summary = parts.join("  ");
+    pub(crate) fn update_usage(&mut self, update: &serde_json::Value) {
+        let usage = Usage::read(update);
+        if !usage.is_empty() {
+            self.notifications.usage = usage;
         }
     }
 }

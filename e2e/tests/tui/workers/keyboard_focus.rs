@@ -24,7 +24,7 @@ async fn focus_and_leave_workers_with_arrow_keys(pty: &PtySessionHandle) -> anyh
     pty.write(ENTER)?;
     settle(250).await;
     assert_screen_absent(pty, "▸ Workers");
-    assert_screen_absent(pty, "Live activity");
+    assert_screen_absent(pty, "Activity");
 
     pty.write(DOWN)?;
     settle(160).await;
@@ -33,7 +33,7 @@ async fn focus_and_leave_workers_with_arrow_keys(pty: &PtySessionHandle) -> anyh
     pty.write(ENTER)?;
     settle(250).await;
     assert_screen_absent(pty, "▸ Workers");
-    assert_screen_absent(pty, "Live activity");
+    assert_screen_absent(pty, "Activity");
 
     Ok(())
 }
@@ -129,12 +129,12 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
     settle(100).await;
     assert_screen(&pty, "▸ Workers");
     pty.write(ENTER)?;
-    wait_screen(&pty, "Live activity", 5).await?;
+    wait_screen(&pty, "Activity", 5).await?;
     assert_screen(&pty, "worker-done(model-beta): ok");
 
     pty.write(ESC)?;
     wait_screen(&pty, "▸ Workers", 4).await?;
-    assert_screen_absent(&pty, "Live activity");
+    assert_screen_absent(&pty, "Activity");
     pty.write(ESC)?;
     settle(250).await;
     assert_screen_absent(&pty, "▸ Workers");

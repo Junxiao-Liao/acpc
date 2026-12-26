@@ -1,4 +1,4 @@
-use super::fusion_cmd::non_empty;
+use super::tiers_cmd::non_empty;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -11,9 +11,9 @@ use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
 use crate::arguments::{AddHarnessArguments, HarnessCommand, InstallHarnessArguments};
-use crate::cli::terminal_output::{write_stderr_line, write_stdout_line};
+use crate::cli::terminal_output::{write_stderr_line, write_stdout_line, write_stdout_table};
 use crate::launch_session::canonical_cwd;
-use crate::strings::cli;
+use crate::strings::{app, cli, connect};
 
 pub(super) async fn run_harness(
     store: &LocalEventStore,
@@ -35,31 +35,33 @@ async fn list_harnesses(store: &LocalEventStore) -> anyhow::Result<()> {
     let harnesses = store.list_harnesses().await?;
     let settings = store.load_settings().await?;
     if harnesses.is_empty() {
-        write_stdout_line(t!(cli::HARNESS_NONE_CONFIGURED))?;
+        write_stdout_line(t!(cli::NO_HARNESSES_CONFIGURED))?;
         return Ok(());
     }
-    for (id, harness) in harnesses {
-        let marker = if settings.lead_harness.as_deref() == Some(id.as_str()) {
-            t!(cli::HARNESS_DEFAULT_MARKER).into_owned()
-        } else {
-            String::new()
-        };
-        let args = format_args(&harness.args);
-        let model = harness
-            .default_model()
-            .map_or_default(|m| t!(cli::HARNESS_MODEL_SUFFIX, model = m).into_owned());
-        write_stdout_line(format_args!(
-            "{id}{marker}\t{}{args}{model}",
-            harness.command
-        ))?;
-    }
+    let rows = harnesses
+        .into_iter()
+        .map(|(id, harness)| {
+            let is_lead = settings.lead_harness.as_deref() == Some(id.as_str());
+            [
+                id,
+                format!("{}{}", harness.command, format_args(&harness.args)),
+                harness.default_model().unwrap_or_default().to_owned(),
+                if is_lead {
+                    t!(cli::HARNESS_LEAD_MARKER).into_owned()
+                } else {
+                    String::new()
+                },
+            ]
+        })
+        .collect::<Vec<_>>();
+    write_stdout_table(&rows)?;
     Ok(())
 }
 
 async fn sync_catalog(store: &LocalEventStore) -> anyhow::Result<()> {
     let snapshot = sync_official_registry(store).await?;
-    write_stdout_line(t!(cli::HARNESS_SYNCED, count = snapshot.agents.len()))?;
-    print_catalog(&snapshot.agents)?;
+    write_catalog(&snapshot.agents)?;
+    write_stderr_line(t!(app::SYNCED_AGENTS, count = snapshot.agents.len()));
     Ok(())
 }
 
@@ -69,7 +71,7 @@ async fn show_cached_catalog(store: &LocalEventStore) -> anyhow::Result<()> {
         write_stdout_line(t!(cli::HARNESS_CACHE_EMPTY))?;
         return Ok(());
     }
-    print_catalog(&snapshot.agents)?;
+    write_catalog(&snapshot.agents)?;
     Ok(())
 }
 
@@ -79,7 +81,7 @@ async fn install_harness(
 ) -> anyhow::Result<()> {
     let id = arguments.id;
     let snapshot = cached_registry_catalog(store).await?;
-    let Some(candidate) = snapshot.agents.into_iter().find(|entry| entry.id == id) else {
+    let Some(candidate) = snapshot.agents.iter().find(|entry| entry.id == id) else {
         bail!(t!(cli::HARNESS_AGENT_NOT_FOUND, id = id).to_string());
     };
     let (command, args) = installable_command(candidate, arguments.consent_runner)?;
@@ -102,11 +104,10 @@ async fn install_harness(
 }
 
 fn installable_command(
-    candidate: RegistryAgentCandidate,
+    candidate: &RegistryAgentCandidate,
     consent_runner: bool,
 ) -> anyhow::Result<(String, Vec<String>)> {
-    let id = candidate.id;
-    match candidate.resolution {
+    match candidate.resolution.clone() {
         RegistryResolution::LocalBinary { command, args } => Ok((command, args)),
         RegistryResolution::PackageRunner {
             runner,
@@ -119,7 +120,7 @@ fn installable_command(
                 bail!(
                     t!(
                         cli::HARNESS_RUNNER_CONSENT_REQUIRED,
-                        id = id,
+                        id = candidate.id,
                         runner = runner,
                         command = command,
                         args = format_args(&args),
@@ -136,20 +137,12 @@ fn installable_command(
         RegistryResolution::Unavailable {
             expected_binary, ..
         } => {
-            let bin = expected_binary.as_deref().unwrap_or(&id);
-            let link = candidate
-                .website
-                .or(candidate.repository)
-                .unwrap_or_else(|| t!(cli::HARNESS_REPOSITORY_FALLBACK).into_owned());
-            bail!(
-                t!(
-                    cli::HARNESS_BINARY_REQUIRED,
-                    id = id,
-                    bin = bin,
-                    link = link
-                )
-                .to_string()
-            );
+            let bin = expected_binary.as_deref().unwrap_or(&candidate.id);
+            let message = match agent_page(candidate) {
+                Some(link) => t!(cli::HARNESS_BINARY_REQUIRED_FROM, bin = bin, link = link),
+                None => t!(cli::HARNESS_BINARY_REQUIRED, bin = bin),
+            };
+            bail!(message.to_string());
         }
     }
 }
@@ -206,7 +199,7 @@ fn parse_environment(pairs: &[String]) -> anyhow::Result<BTreeMap<String, String
         .map(|pair| {
             pair.split_once('=')
                 .map(|(key, value)| (key.to_owned(), value.to_owned()))
-                .ok_or_else(|| anyhow!(t!(cli::HARNESS_ENV_FORMAT_ERROR).to_string()))
+                .ok_or_else(|| anyhow!(t!(cli::HARNESS_ENV_FORMAT_ERROR, entry = pair).to_string()))
         })
         .collect()
 }
@@ -232,57 +225,47 @@ async fn remove_harness(store: &LocalEventStore, id: &str) -> anyhow::Result<()>
     Ok(())
 }
 
-fn print_catalog(agents: &[RegistryAgentCandidate]) -> std::io::Result<()> {
-    for item in agents {
-        match &item.resolution {
-            RegistryResolution::LocalBinary { command, args } => {
-                write_stdout_line(format_args!(
-                    "{}\t{}\t{}\t{}{}",
-                    item.id,
-                    t!(cli::HARNESS_BADGE_PATH),
-                    item.name,
+fn write_catalog(agents: &[RegistryAgentCandidate]) -> std::io::Result<()> {
+    let rows = agents
+        .iter()
+        .map(|agent| {
+            let (state, source) = match &agent.resolution {
+                RegistryResolution::LocalBinary { command, args } => (
+                    t!(connect::AGENT_INSTALLED),
+                    format!("{command}{}", format_args(args)),
+                ),
+                RegistryResolution::PackageRunner {
+                    runner,
                     command,
-                    format_args(args)
-                ))?;
-            }
-            RegistryResolution::PackageRunner {
-                runner,
-                command,
-                args,
-                runner_available,
-                ..
-            } => {
-                let badge = if *runner_available {
-                    t!(cli::HARNESS_BADGE_RUNNER_CONSENT, runner = runner).into_owned()
-                } else {
-                    t!(cli::HARNESS_BADGE_RUNNER_MISSING, runner = runner).into_owned()
-                };
-                write_stdout_line(format_args!(
-                    "{}\t{badge}\t{}\t{}{}",
-                    item.id,
-                    item.name,
-                    command,
-                    format_args(args)
-                ))?;
-            }
-            RegistryResolution::Unavailable {
-                expected_binary, ..
-            } => {
-                let target = expected_binary
-                    .as_deref()
-                    .or(item.website.as_deref())
-                    .or(item.repository.as_deref())
-                    .unwrap_or("-");
-                write_stdout_line(format_args!(
-                    "{}\t{}\t{}\t{target}",
-                    item.id,
-                    t!(cli::HARNESS_BADGE_INSTALL),
-                    item.name
-                ))?;
-            }
-        }
-    }
-    Ok(())
+                    args,
+                    runner_available,
+                    ..
+                } => (
+                    if *runner_available {
+                        t!(connect::AGENT_RUNS_WITH, runner = runner)
+                    } else {
+                        t!(connect::AGENT_NEEDS_RUNNER, runner = runner)
+                    },
+                    format!("{command}{}", format_args(args)),
+                ),
+                RegistryResolution::Unavailable { .. } => (
+                    t!(connect::AGENT_NOT_INSTALLED),
+                    agent_page(agent).unwrap_or_default().to_owned(),
+                ),
+            };
+            [
+                agent.id.clone(),
+                state.into_owned(),
+                agent.name.clone(),
+                source,
+            ]
+        })
+        .collect::<Vec<_>>();
+    write_stdout_table(&rows)
+}
+
+fn agent_page(agent: &RegistryAgentCandidate) -> Option<&str> {
+    agent.website.as_deref().or(agent.repository.as_deref())
 }
 
 fn format_args(args: &[String]) -> String {

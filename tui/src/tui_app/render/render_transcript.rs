@@ -18,7 +18,7 @@ use crate::tui_app::theme::{active_theme, text_faint_color};
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
     DividerId, DividerMetrics, HitMap, HitTarget, ScrollZone, preserve_inner_spaces,
-    render_divider, render_scrollbar_always,
+    render_divider, render_scrollbar,
 };
 use crate::tui_app::worker_tree::WorkerNode;
 
@@ -98,13 +98,7 @@ fn render_transcript(
     };
     metrics.transcript_area = content_area;
     if transcript_is_empty(state) {
-        render_welcome(frame, content_area, state, &mut metrics.hit_map);
-        if !suppress_scrollbar
-            && let Some(sb) =
-                render_scrollbar_always(frame, area, 1, area.height.max(1) as usize, 0, false)
-        {
-            metrics.hit_map.push_scrollbar(ScrollZone::Transcript, sb);
-        }
+        render_welcome(frame, content_area, &mut metrics.hit_map);
         return;
     }
 
@@ -137,7 +131,7 @@ fn render_transcript(
     preserve_inner_spaces(frame, content_area);
 
     if !suppress_scrollbar
-        && let Some(sb) = render_scrollbar_always(
+        && let Some(sb) = render_scrollbar(
             frame,
             area,
             total_lines,

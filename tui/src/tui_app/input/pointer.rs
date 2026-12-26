@@ -8,15 +8,13 @@ use std::time::{Duration, Instant};
 
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
-use rust_i18n::t;
-
 use crate::strings::app;
-use crate::tui_app::clipboard::copy_text;
+use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::pointer_clicks::dispatch_click;
 use crate::tui_app::screen_selection::{ScreenSelection, extract_screen_text};
 use crate::tui_app::selection::{DragSelection, extract_markdown, line_selection, word_selection};
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::{DividerId, HitTarget, ScrollZone};
 
 #[derive(Default)]
@@ -251,24 +249,12 @@ fn pointer_up(
         if let Some(sel) = state.viewport.drag_selection
             && let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel)
         {
-            let _ = copy_text(&text);
-            let lines = text.lines().count().max(1);
-            let chars = text.chars().count();
-            state.set_toast(
-                t!(app::COPIED_LINES_CHARS, lines = lines, chars = chars).into_owned(),
-                ToastKind::Success,
-            );
+            copy_with_notice(state, None, &text);
         } else if let Some(sel) = state.viewport.screen_selection.take()
             && let Some(buf) = metrics.frame_buffer.as_ref()
             && let Some(text) = extract_screen_text(buf, &sel)
         {
-            let _ = copy_text(&text);
-            let lines = text.lines().count().max(1);
-            let chars = text.chars().count();
-            state.set_toast(
-                t!(app::COPIED_LINES_CHARS, lines = lines, chars = chars).into_owned(),
-                ToastKind::Success,
-            );
+            copy_with_notice(state, None, &text);
         }
         pointer.press_origin = None;
         pointer.dragged = false;
@@ -320,16 +306,12 @@ fn pointer_up(
             state.viewport.drag_selection = Some(sel);
             state.viewport.screen_selection = None;
             if let Some(text) = extract_markdown(&metrics.transcript_cache.lines, &sel) {
-                let _ = copy_text(&text);
-                let label = if count == 2 {
-                    t!(app::WORD)
+                let what = if count == 2 {
+                    app::COPIED_WORD
                 } else {
-                    t!(app::LINE)
+                    app::COPIED_LINE
                 };
-                state.set_toast(
-                    t!(app::COPIED_LABEL, label = label).into_owned(),
-                    ToastKind::Success,
-                );
+                copy_with_notice(state, Some(what), &text);
             }
         }
     }

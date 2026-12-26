@@ -7,7 +7,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::completion_popup::{
-    CompletionRowStyle, detail_lines, muted_line, open_popup, popup_width, popup_window,
+    CompletionRowStyle, PopupRows, detail_lines, muted_line, open_popup, popup_width, popup_window,
     render_popup_lines, rule_line,
 };
 use crate::strings::commands;
@@ -206,10 +206,16 @@ pub(crate) fn render_slash_popup(
         );
         lines.push(slash_row_line(row, index == focused, &columns));
     }
+    let shown = PopupRows {
+        drawn: lines.len(),
+        start: window.start,
+        visible: window.visible,
+        total: matches.len(),
+    };
     lines.push(rule_line(row_width));
     lines.extend(detail_rows);
     lines.push(muted_line(t!(commands::POPUP_HINTS).into_owned()));
-    render_popup_lines(frame, popup, t!(commands::POPUP_TITLE), lines);
+    render_popup_lines(frame, popup, t!(commands::POPUP_TITLE), lines, &shown);
 }
 
 fn slash_row_line(row: &SlashRow<'_>, selected: bool, columns: &SlashColumns) -> Line<'static> {

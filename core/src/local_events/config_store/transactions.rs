@@ -5,7 +5,7 @@ use acpc_protocol::orchestration::{DELEGATION_MAX_TIMEOUT_SECS, Tier};
 
 use super::remembered_choices::write_tier_model_preference;
 use super::{nullable_text, tier_setup};
-use crate::local_events::database::{immediate_transaction, now_ms};
+use crate::local_events::database::now_ms;
 use crate::local_events::orm;
 use crate::registry::{
     DelegationPolicy, HandoffPolicy, Harness, LocalSettings, StorageSettings, TierMode,
@@ -52,35 +52,34 @@ pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<Lo
     })
 }
 
-pub(super) async fn delete_harness_tx(db: &mut toasty::Db, id: String) -> anyhow::Result<u64> {
-    let mut transaction = immediate_transaction(db).await?;
+pub(super) async fn delete_harness_row(
+    executor: &mut dyn toasty::Executor,
+    id: String,
+) -> anyhow::Result<u64> {
     if let Some(settings) = orm::LocalSettingsRow::filter_by_id(1)
         .first()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?
         && settings.lead_harness_id.as_deref() == Some(id.as_str())
     {
         orm::LocalSettingsRow::filter_by_id(1)
             .update()
             .lead_model_id(None::<String>)
-            .exec(&mut transaction)
+            .exec(&mut *executor)
             .await?;
     }
-    let deleted = orm::HarnessRow::filter_by_harness_id(id)
+    Ok(orm::HarnessRow::filter_by_harness_id(id)
         .delete()
         .affected_count()
-        .exec(&mut transaction)
-        .await?;
-    transaction.commit().await?;
-    Ok(deleted)
+        .exec(executor)
+        .await?)
 }
 
-pub(super) async fn upsert_harness_tx(
-    db: &mut toasty::Db,
-    id: String,
+pub(super) async fn write_harness(
+    executor: &mut dyn toasty::Executor,
+    id: &str,
     harness: Harness,
 ) -> anyhow::Result<()> {
-    let mut transaction = immediate_transaction(db).await?;
     let timestamp = now_ms()?;
     let login_cmd = harness
         .login
@@ -88,30 +87,30 @@ pub(super) async fn upsert_harness_tx(
         .map(|login| login.command.trim())
         .filter(|cmd| !cmd.is_empty())
         .map(str::to_owned);
-    orm::HarnessRow::upsert_by_harness_id(id.clone())
+    orm::HarnessRow::upsert_by_harness_id(id.to_owned())
         .command(harness.command.trim().to_owned())
         .consumer_subscription(harness.consumer_subscription)
         .login_command(nullable_text(login_cmd.as_deref()))
         .default_model(nullable_text(harness.default_model.as_deref()))
         .updated_at_ms(timestamp)
         .on_create(|create| create.created_at_ms(timestamp))
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?;
-    orm::HarnessArgRow::filter_by_harness_id(id.clone())
+    orm::HarnessArgRow::filter_by_harness_id(id.to_owned())
         .delete()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?;
     for (index, arg) in harness.args.iter().enumerate() {
         orm::HarnessArgRow::create()
-            .harness_id(id.clone())
+            .harness_id(id.to_owned())
             .position(index as i64)
             .value(arg.clone())
-            .exec(&mut transaction)
+            .exec(&mut *executor)
             .await?;
     }
-    orm::HarnessEnvRow::filter_by_harness_id(id.clone())
+    orm::HarnessEnvRow::filter_by_harness_id(id.to_owned())
         .delete()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?;
     for (key, value) in &harness.env {
         ensure!(
@@ -119,39 +118,38 @@ pub(super) async fn upsert_harness_tx(
             "environment variable key must not be empty"
         );
         orm::HarnessEnvRow::create()
-            .harness_id(id.clone())
+            .harness_id(id.to_owned())
             .env_key(key.clone())
             .env_value(value.clone())
-            .exec(&mut transaction)
+            .exec(&mut *executor)
             .await?;
     }
-    orm::HarnessLoginArgRow::filter_by_harness_id(id.clone())
+    orm::HarnessLoginArgRow::filter_by_harness_id(id.to_owned())
         .delete()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?;
     if let Some(login) = harness.login.as_ref().filter(|_| login_cmd.is_some()) {
         for (index, arg) in login.args.iter().enumerate() {
             orm::HarnessLoginArgRow::create()
-                .harness_id(id.clone())
+                .harness_id(id.to_owned())
                 .position(index as i64)
                 .value(arg.clone())
-                .exec(&mut transaction)
+                .exec(&mut *executor)
                 .await?;
         }
     }
     if let Some(settings) = orm::LocalSettingsRow::filter_by_id(1)
         .first()
-        .exec(&mut transaction)
+        .exec(&mut *executor)
         .await?
         && settings.lead_harness_id.is_none()
     {
         orm::LocalSettingsRow::filter_by_id(1)
             .update()
-            .lead_harness_id(Some(id.clone()))
-            .exec(&mut transaction)
+            .lead_harness_id(Some(id.to_owned()))
+            .exec(&mut *executor)
             .await?;
     }
-    transaction.commit().await?;
     Ok(())
 }
 

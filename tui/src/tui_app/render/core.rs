@@ -1,5 +1,7 @@
+use acpc_protocol::hidden_characters::remove_hidden_characters;
 use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -8,6 +10,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::main_screen::render_main_screen;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render::popups::message_rows::render_messages_over_a_screen;
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::screen_selection::apply_screen_highlight;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -37,8 +40,10 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
     }
     if let Some(overlay) = &state.overlay.overlay {
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
+        render_messages_over_a_screen(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
+    remove_hidden_characters_from_screen(frame.buffer_mut());
     metrics.frame_buffer = Some(frame.buffer_mut().clone());
     if state.viewport.screen_selection.is_some() {
         apply_screen_highlight(frame.buffer_mut(), state.viewport.screen_selection.as_ref());
@@ -48,6 +53,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         &metrics.hit_map,
         state.viewport.hover_target.as_ref(),
     );
+}
+
+fn remove_hidden_characters_from_screen(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if !cell.symbol().is_ascii() {
+            let visible = remove_hidden_characters(cell.symbol()).into_owned();
+            cell.set_symbol(if visible.is_empty() { " " } else { &visible });
+        }
+    }
 }
 
 fn hides_main_screen(overlay: &Overlay) -> bool {
@@ -183,23 +197,10 @@ pub(super) fn configured_lead_effort<'a>(state: &'a TuiState, harness: &str) -> 
         .filter(|effort| !effort.is_empty())
 }
 
-fn short_model_id(model: &str) -> &str {
+pub(super) fn short_model_id(model: &str) -> &str {
     model
         .rsplit('/')
         .next()
         .filter(|part| !part.is_empty())
         .unwrap_or(model)
-}
-
-pub(super) fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) -> String {
-    let mut out = harness.to_owned();
-    if let Some(model) = model.filter(|value| !value.is_empty()) {
-        out.push(':');
-        out.push_str(short_model_id(model));
-    }
-    if let Some(effort) = effort.filter(|value| !value.is_empty()) {
-        out.push('/');
-        out.push_str(effort);
-    }
-    out
 }

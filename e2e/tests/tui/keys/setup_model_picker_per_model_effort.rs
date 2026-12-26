@@ -1,7 +1,7 @@
 use super::support::*;
 
 pub async fn wait_main_probe_cycle(pty: &PtySessionHandle) -> anyhow::Result<()> {
-    wait_screen(pty, "Loading models of 'main'", 4).await?;
+    wait_screen(pty, "Loading models of main", 4).await?;
     wait_screen_clear(pty, &["Loading models"], 10).await
 }
 
@@ -20,7 +20,7 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     wait_screen(&pty, "Enter fold", 3).await?;
     focus_row_down(&pty, "Model", 2).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Default Model for 'main'", 5).await?;
+    wait_screen(&pty, "Default model · main", 5).await?;
     wait_screen(&pty, "Beta Deep", 10).await?;
     assert_screen(&pty, "Alpha Fast");
     assert_screen(&pty, "Beta Deep");
@@ -29,17 +29,17 @@ async fn setup_model_picker_per_model_effort() -> anyhow::Result<()> {
     settle(300).await;
     pty.write(DOWN)?;
     wait_main_probe_cycle(&pty).await?;
-    wait_screen(&pty, "Effort: ● Medium", 5).await?;
+    wait_screen(&pty, "● Medium", 5).await?;
     for _ in 0..2 {
         pty.write(RIGHT)?;
         settle(80).await;
     }
-    wait_screen(&pty, "Effort: ● Xhigh", 3).await?;
+    wait_screen(&pty, "● Xhigh", 3).await?;
     pty.write(DOWN)?;
     wait_main_probe_cycle(&pty).await?;
-    wait_screen(&pty, "Effort not supported", 4).await?;
+    wait_screen(&pty, "Effort  not adjustable", 4).await?;
     pty.write(UP)?;
-    wait_screen(&pty, "Effort: ● Xhigh", 3).await?;
+    wait_screen(&pty, "● Xhigh", 3).await?;
     pty.write(ENTER)?;
     settle(400).await;
     let editing = pty.screen_text();

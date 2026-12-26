@@ -27,7 +27,7 @@ use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_sub
 use form_clicks::{
     click_form_action, click_form_field, click_form_note, click_form_option, click_form_tab,
 };
-use picker_clicks::{click_picker_action, click_picker_row, click_picker_search_input};
+use picker_clicks::{click_picker_effort, click_picker_row, click_picker_search_input};
 use transcript_clicks::{copy_code_block, open_worker_inspector, toggle_streaming_thought};
 
 pub(crate) fn dispatch_click(
@@ -64,6 +64,7 @@ pub(crate) fn dispatch_click(
             UiAction::None
         }
         HitTarget::CloseOverlay => handle_overlay_key(state, KeyCode::Esc.into(), metrics),
+        &HitTarget::PressKey(code) => handle_overlay_key(state, code.into(), metrics),
         HitTarget::StatusFusion
         | HitTarget::StatusHarnesses
         | HitTarget::StatusModel
@@ -84,7 +85,10 @@ pub(crate) fn dispatch_click(
             UiAction::None
         }
         HitTarget::PickerRow(idx) => click_picker_row(state, *idx, is_double),
-        HitTarget::PickerAction(kind) => click_picker_action(state, kind),
+        HitTarget::PickerEffort => {
+            click_picker_effort(state);
+            UiAction::None
+        }
         HitTarget::PickerSearchInput => {
             click_picker_search_input(state, metrics, col);
             UiAction::None
