@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::path::Path;
+use std::sync::Arc;
 
 use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use ratatui::Frame;
@@ -9,6 +10,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
+use uuid::Uuid;
 
 use crate::approval_lines::{ApprovalLine, ApprovalLineKind, approval_lines};
 use crate::strings::approvals;
@@ -16,8 +18,8 @@ use crate::tui_app::markdown::{wrap_name, wrap_words};
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_color, err_color, filled_style, ok_color, text_color, text_muted_style,
-    text_strong_style, warn_color, warn_style,
+    ThemeId, accent_color, active_theme, err_color, filled_style, ok_color, text_color,
+    text_muted_style, text_strong_style, warn_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, ScrollZone, preserve_inner_spaces, render_scrollbar,
@@ -35,10 +37,18 @@ pub(crate) struct ApprovalInteraction {
     pub scrollbar_dragging: bool,
 }
 
+pub(crate) struct WrappedApproval {
+    decision_id: Uuid,
+    width: usize,
+    theme: ThemeId,
+    rows: Arc<[Line<'static>]>,
+}
+
 pub(crate) struct ApprovalCard {
     heading: Vec<Line<'static>>,
-    content: Vec<Line<'static>>,
+    content: Arc<[Line<'static>]>,
     always_scope: Vec<Line<'static>>,
+    scope_follows_content: bool,
     buttons: Vec<Vec<Button>>,
 }
 
@@ -60,15 +70,14 @@ impl ApprovalCard {
         subject: &ApprovalSubject<'_>,
         interaction: &ApprovalInteraction,
         width: u16,
+        last_wrapped: &mut Option<WrappedApproval>,
     ) -> Self {
         let text_width = usize::from(width).saturating_sub(2 * SIDE_MARGIN).max(8);
         Self {
             heading: heading_rows(subject, text_width),
-            content: approval_lines(subject.card, subject.session_cwd)
-                .iter()
-                .flat_map(|line| content_rows(line, text_width))
-                .collect(),
+            content: wrapped_content(subject, text_width, last_wrapped),
             always_scope: always_scope_rows(subject.card, text_width),
+            scope_follows_content: false,
             buttons: button_rows(subject.card, interaction, text_width),
         }
     }
@@ -77,9 +86,8 @@ impl ApprovalCard {
         let scope_rows = self.always_scope.len();
         let needed_rows =
             self.rows_around_content() + scope_rows + self.content.len().min(CONTENT_ROWS_IN_VIEW);
-        if scope_rows > SCOPE_ROWS_ABOVE_BUTTONS || needed_rows > usize::from(available_rows) {
-            self.content.append(&mut self.always_scope);
-        }
+        self.scope_follows_content =
+            scope_rows > SCOPE_ROWS_ABOVE_BUTTONS || needed_rows > usize::from(available_rows);
         self
     }
 
@@ -88,7 +96,8 @@ impl ApprovalCard {
     }
 
     pub(crate) fn height(&self) -> u16 {
-        (self.rows_around_content() + self.content.len() + self.always_scope.len()) as u16
+        let rows = self.rows_around_content() + self.content.len() + self.always_scope.len();
+        u16::try_from(rows).unwrap_or(u16::MAX)
     }
 
     pub(crate) fn render(
@@ -98,20 +107,26 @@ impl ApprovalCard {
         interaction: &ApprovalInteraction,
         hit_map: &mut HitMap,
     ) {
+        let (scrolled_scope, fixed_scope) = if self.scope_follows_content {
+            (self.always_scope, Vec::new())
+        } else {
+            (Vec::new(), self.always_scope)
+        };
         let rows = |lines: usize| Constraint::Length(lines as u16);
         let [rule, heading, content, always_scope, buttons] = Layout::vertical([
             Constraint::Length(1),
             rows(self.heading.len()),
             Constraint::Fill(1),
-            rows(self.always_scope.len()),
+            rows(fixed_scope.len()),
             rows(self.buttons.len()),
         ])
         .areas(area);
         render_hairline(frame, rule, warn_color());
         frame.render_widget(Paragraph::new(self.heading), heading);
         hit_map.push_scroll_zone(area, ScrollZone::Approval);
-        render_content(frame, content, self.content, interaction, hit_map);
-        frame.render_widget(Paragraph::new(self.always_scope), always_scope);
+        let content_rows = [&*self.content, &scrolled_scope];
+        render_content(frame, content, content_rows, interaction, hit_map);
+        frame.render_widget(Paragraph::new(fixed_scope), always_scope);
         render_buttons(frame, buttons, self.buttons, hit_map);
         preserve_inner_spaces(frame, area);
     }
@@ -149,6 +164,30 @@ fn always_scope_rows(card: &PermissionCard, width: usize) -> Vec<Line<'static>> 
         .collect()
 }
 
+fn wrapped_content(
+    subject: &ApprovalSubject<'_>,
+    width: usize,
+    last_wrapped: &mut Option<WrappedApproval>,
+) -> Arc<[Line<'static>]> {
+    let decision_id = subject.card.decision_id;
+    let theme = active_theme();
+    let known = last_wrapped.take().filter(|last| {
+        last.decision_id == decision_id && last.width == width && last.theme == theme
+    });
+    let wrapped = known.unwrap_or_else(|| WrappedApproval {
+        decision_id,
+        width,
+        theme,
+        rows: approval_lines(subject.card, subject.session_cwd)
+            .iter()
+            .flat_map(|line| content_rows(line, width))
+            .collect(),
+    });
+    let rows = Arc::clone(&wrapped.rows);
+    *last_wrapped = Some(wrapped);
+    rows
+}
+
 fn content_rows(line: &ApprovalLine, width: usize) -> Vec<Line<'static>> {
     let style = match line.kind {
         ApprovalLineKind::Heading => text_strong_style(),
@@ -173,17 +212,22 @@ fn content_rows(line: &ApprovalLine, width: usize) -> Vec<Line<'static>> {
 fn render_content(
     frame: &mut Frame<'_>,
     area: Rect,
-    rows: Vec<Line<'static>>,
+    rows: [&[Line<'static>]; 2],
     interaction: &ApprovalInteraction,
     hit_map: &mut HitMap,
 ) {
     let height = usize::from(area.height);
-    if rows.len() <= height {
-        frame.render_widget(Paragraph::new(rows), area);
+    let total_rows = rows.iter().map(|part| part.len()).sum::<usize>();
+    let rows = |first: usize, count: usize| {
+        let shown = rows.into_iter().flatten().skip(first).take(count);
+        Paragraph::new(shown.cloned().collect::<Vec<_>>())
+    };
+    if total_rows <= height {
+        frame.render_widget(rows(0, height), area);
         return;
     }
     let shown_rows = height.saturating_sub(1).max(1);
-    let last_scroll = rows.len() - shown_rows;
+    let last_scroll = total_rows - shown_rows;
     let scroll = interaction.scroll.min(last_scroll);
     let below = last_scroll - scroll;
     let hidden_rows = if below > 0 {
@@ -191,15 +235,9 @@ fn render_content(
     } else {
         t!(approvals::LINES_ABOVE, count = scroll)
     };
-    let total_rows = rows.len();
     let [text_area, hidden_area] =
         Layout::vertical([Constraint::Fill(1), rows_after_first(area.height)]).areas(area);
-    let visible = rows
-        .into_iter()
-        .skip(scroll)
-        .take(shown_rows)
-        .collect::<Vec<_>>();
-    frame.render_widget(Paragraph::new(visible), text_area);
+    frame.render_widget(rows(scroll, shown_rows), text_area);
     frame.render_widget(
         Paragraph::new(with_margin(hidden_rows.into_owned(), warn_style())),
         hidden_area,
