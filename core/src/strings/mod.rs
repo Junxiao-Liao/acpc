@@ -6,6 +6,7 @@ pub(crate) mod native_connection;
 pub(crate) mod native_delegation;
 pub(crate) mod peer;
 pub(crate) mod registry;
+pub(crate) mod saved_sessions;
 pub(crate) mod session_controls;
 pub(crate) mod session_delegation;
 pub(crate) mod session_recovery;

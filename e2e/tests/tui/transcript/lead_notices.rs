@@ -102,3 +102,33 @@ async fn plain_mode_prints_warnings_beside_the_answer() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn the_end_of_an_idle_harness_is_shown_when_it_happens() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let gate = world.path("end-the-harness");
+    let mut scenario = pty_mock_scenario(&world);
+    scenario.prompts = vec![prompt(
+        "hello",
+        vec![
+            text("an answer"),
+            finish(),
+            Step::WaitFile {
+                path: gate.display().to_string(),
+                timeout_ms: Some(20_000),
+            },
+            Step::Exit { code: 0 },
+        ],
+    )];
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello").await?;
+    wait_screen(&pty, "an answer", 8).await?;
+    wait_screen_clear(&pty, &["working"], 5).await?;
+    settle(500).await;
+    std::fs::write(&gate, "")?;
+    wait_screen(&pty, "The harness disconnected", 3).await?;
+    exit_success(pty, "ended harness TUI").await?;
+    Ok(())
+}

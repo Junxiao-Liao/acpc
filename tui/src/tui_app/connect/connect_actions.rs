@@ -6,7 +6,6 @@ use tokio::sync::mpsc;
 use rust_i18n::t;
 
 use crate::strings::connect;
-use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::session_ops::{
     ResumeFolder, SessionBgResult, spawn_resume_session, spawn_start_session,
 };
@@ -19,14 +18,11 @@ pub(crate) fn spawn_connect_current(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) -> bool {
     if let Some(id) = state.session.logical_session_id {
-        let op = state.start_launch(
-            PendingOpKind::ConnectingSession,
-            t!(connect::CONNECTING_SESSION),
-            store,
-            sess_tx,
-        );
+        let harness = Some(state.session.harness.clone())
+            .filter(|harness| !harness.is_empty() && state.shows_conversation(id));
+        let op = state.start_launch(None, t!(connect::CONNECTING_SESSION), store, sess_tx);
         let folder = ResumeFolder::SavedOr(local_cwd.to_path_buf());
-        spawn_resume_session(op, id, None, None, folder);
+        spawn_resume_session(op, id, None, harness, folder);
         return true;
     }
     if state.session.harness.is_empty() {
@@ -34,7 +30,7 @@ pub(crate) fn spawn_connect_current(
     }
     let target = state.session.harness.clone();
     let op = state.start_launch(
-        PendingOpKind::ConnectingSession,
+        Some(target.clone()),
         t!(connect::CONNECTING_TO, id = target),
         store,
         sess_tx,

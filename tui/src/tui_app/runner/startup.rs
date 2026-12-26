@@ -6,8 +6,7 @@ use uuid::Uuid;
 use crate::strings::{app, connect};
 use crate::tui_app::AppLaunch;
 use crate::tui_app::background::{
-    BgResult, PendingOpKind, SetupSnapshot, load_startup_snapshot, spawn_load_sessions,
-    spawn_reload_setup,
+    BgResult, SetupSnapshot, load_startup_snapshot, spawn_load_sessions, spawn_reload_setup,
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::overlay_state::Overlay;
@@ -47,7 +46,12 @@ pub(super) async fn start_app(
         .or_else(|| snapshot.settings.active_orchestration());
     state.session.tiers_named_on_command_line = launch.orchestration_override.is_some();
     state.session.harness = initial_harness(launch, &snapshot);
-    state.session.controls.current_model = initial_model(launch, &snapshot, &state.session.harness);
+    let saved_model = || {
+        snapshot
+            .lead_model(&state.session.harness)
+            .map(str::to_owned)
+    };
+    state.session.controls.current_model = launch.model_override.clone().or_else(saved_model);
     if let Some(error) = startup_error {
         state.show_lasting_error(&t!(app::STARTUP_SETTINGS_LOAD_FAILED, error = error));
     }
@@ -93,26 +97,6 @@ fn initial_harness(launch: &AppLaunch, snapshot: &SetupSnapshot) -> String {
         .unwrap_or_default()
 }
 
-fn initial_model(launch: &AppLaunch, snapshot: &SetupSnapshot, harness: &str) -> Option<String> {
-    let saved_lead_model = || {
-        (snapshot.settings.lead_harness.as_deref() == Some(harness))
-            .then(|| snapshot.settings.lead_model.clone())
-            .flatten()
-    };
-    let harness_default = || {
-        snapshot
-            .harnesses
-            .iter()
-            .find(|(id, _)| id == harness)
-            .and_then(|(_, configured)| configured.default_model().map(str::to_owned))
-    };
-    launch
-        .model_override
-        .clone()
-        .or_else(saved_lead_model)
-        .or_else(harness_default)
-}
-
 async fn saved_bridge(
     store: &LocalEventStore,
     settings: &LocalSettings,
@@ -144,12 +128,7 @@ fn resume_requested_session(
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) {
     state.session.logical_session_id = Some(id);
-    let op = state.start_launch(
-        PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING),
-        &launch.store,
-        sess_tx,
-    );
+    let op = state.start_launch(None, t!(app::OP_RESUMING), &launch.store, sess_tx);
     let folder = if launch.folder_chosen {
         ResumeFolder::Chosen(launch.local_cwd.clone())
     } else {
@@ -169,7 +148,7 @@ fn connect_initial_harness(
 ) {
     let harness = state.session.harness.clone();
     let op = state.start_launch(
-        PendingOpKind::ConnectingSession,
+        Some(harness.clone()),
         t!(connect::CONNECTING_TO, id = harness),
         &launch.store,
         sess_tx,

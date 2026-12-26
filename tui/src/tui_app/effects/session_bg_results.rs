@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use acpc_core::{LocalEventStore, SettingChange};
+use acpc_protocol::capabilities::SessionControls;
 use tokio::sync::mpsc;
 
 use rust_i18n::t;
@@ -16,7 +17,8 @@ use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::history_actions::{leave_session, with_stopped_task};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
-    ActiveSession, LaunchEnd, LaunchFailure, SessionBgResult, StartedOutcome, finalize_active,
+    ActiveSession, LaunchEnd, LaunchFailure, SavedConversation, SessionBgResult, StartedOutcome,
+    finalize_active, show_history,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::join_messages;
@@ -36,6 +38,14 @@ pub(crate) async fn apply_session_bg_result(
     mut ctx: SessionBgContext<'_>,
 ) {
     match result {
+        SessionBgResult::SavedConversation {
+            op_id,
+            conversation,
+        } => {
+            if ctx.active.is_none() && ctx.state.is_starting(op_id) {
+                show_saved_conversation(ctx.state, *conversation);
+            }
+        }
         SessionBgResult::Launch { op_id, end } => {
             let current = ctx.state.finish_pending_op(op_id);
             match end {
@@ -48,7 +58,7 @@ pub(crate) async fn apply_session_bg_result(
                 LaunchEnd::Failed(failure) => {
                     report_launch_failure(&mut ctx, &failure);
                 }
-                LaunchEnd::Cancelled => return_launch_prompts(ctx.state),
+                LaunchEnd::Cancelled => ctx.state.return_prompts_no_longer_held(),
             }
         }
         SessionBgResult::Switched {
@@ -73,7 +83,7 @@ pub(crate) async fn apply_session_bg_result(
                     }
                 }
                 Err(error) => {
-                    ctx.state.return_queued_prompts();
+                    ctx.state.return_prompts_no_longer_held();
                     show_setup_status(
                         ctx.state,
                         t!(app::SWITCH_FAILED, error = error).into_owned(),
@@ -85,9 +95,17 @@ pub(crate) async fn apply_session_bg_result(
     }
 }
 
-fn return_launch_prompts(state: &mut TuiState) {
-    if !state.pending_op_blocks_launch() {
-        state.return_queued_prompts();
+fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation) {
+    let SavedConversation {
+        id,
+        harness,
+        folder,
+        history,
+    } = conversation;
+    state.name_starting_harness(&harness);
+    if !state.shows_conversation(id) {
+        state.reset_for_session(id, harness, SessionControls::default());
+        show_history(state, folder, history);
     }
 }
 
@@ -97,7 +115,7 @@ async fn discard_launched_session(ctx: &mut SessionBgContext<'_>, outcome: Start
     if launched.is_new {
         let _ = ctx.store.delete_session(launched.logical_session_id).await;
     }
-    return_launch_prompts(ctx.state);
+    ctx.state.return_prompts_no_longer_held();
 }
 
 async fn adopt_launched_session(
@@ -186,7 +204,7 @@ async fn attach_configured_bridge(ctx: &mut SessionBgContext<'_>, started: &Acti
 }
 
 fn report_launch_failure(ctx: &mut SessionBgContext<'_>, failure: &LaunchFailure) {
-    return_launch_prompts(ctx.state);
+    ctx.state.return_prompts_no_longer_held();
     let failed = t!(app::LAUNCH_FAILED, error = failure.message);
     let message = if failure.login_required {
         format!("{failed}\n{}", t!(app::LOGIN_FROM_CONNECT))

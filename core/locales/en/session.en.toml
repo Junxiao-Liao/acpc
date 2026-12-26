@@ -76,3 +76,5 @@ _version = 1
 "session.additional_directories_unsupported" = "This harness cannot use the additional folders: %{folders}"
 "session.saved_model_unavailable" = "The model %{missing} is not available. Using %{used}"
 "session.saved_model_unavailable_unnamed" = "The model %{missing} is not available. Using the model of the harness"
+
+"saved_sessions.forked_title" = "Fork at turn %{turn} · %{title}"

@@ -37,3 +37,29 @@ async fn a_settings_screen_stays_open_when_the_session_has_started() -> anyhow::
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_session_starts_while_the_model_list_is_read() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = generic_echo_scenario(&world);
+    scenario.open_delay_ms = 2_500;
+    seed_fake_harness_with_options(&world, "main", &scenario, true, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "hello").await?;
+    wait_screen(&pty, "Connecting to main", 5).await?;
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    focus_row_down(&pty, "Model", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Lead model · main", 5).await?;
+    wait_screen(&pty, "Loading models of main", 5).await?;
+    wait_screen(&pty, "Alpha Fast", 10).await?;
+    pty.write(ESC)?;
+    close_overlay_with_esc(&pty, TIERS_SCREEN).await?;
+    wait_screen(&pty, "echo(model-alpha): hello", 10).await?;
+    exit_success(pty, "model list during a launch TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}

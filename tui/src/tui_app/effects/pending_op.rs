@@ -12,8 +12,7 @@ pub(crate) enum PendingOpKind {
     DeletingHarness,
     SavingTiers,
     ApplyingFusion,
-    ConnectingSession,
-    ResumingSession,
+    StartingSession(Option<String>),
     SwitchingHarness,
 }
 
@@ -43,10 +42,6 @@ impl PendingOpKind {
             self,
             Self::LoadingSetup | Self::SavingHarness | Self::DeletingHarness | Self::SavingTiers
         )
-    }
-
-    pub(crate) fn blocks_launch(&self) -> bool {
-        matches!(self, Self::ConnectingSession | Self::ResumingSession)
     }
 
     pub(crate) fn changes_live_session(&self) -> bool {

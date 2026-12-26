@@ -21,8 +21,8 @@ use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
 use super::runner_support::{
-    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
-    next_decision_event, next_history_batch, poll_login,
+    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, driver_failure,
+    next_bridge_activity, next_decision_event, next_history_batch, poll_login,
 };
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
@@ -32,6 +32,7 @@ use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::clipboard::hand_over_os_clipboard;
+use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::file_completion::refresh_file_matches;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
@@ -141,6 +142,7 @@ impl AppEventLoop {
             }
             self.detach_stopped_driver().await;
             self.release_held_prompts().await;
+            self.start_again_with_chosen_harness();
             if self.state.prune_expired_toast() {
                 self.dirty = true;
             }
@@ -194,7 +196,7 @@ impl AppEventLoop {
         let Some(live) = self.active.as_ref() else {
             return;
         };
-        let Some(error) = live.live.driver_error().await else {
+        let Some(error) = live.live.driver_error() else {
             return;
         };
         if let Some(old) = self.active.take() {
@@ -235,6 +237,13 @@ impl AppEventLoop {
         let held = !self.state.session.queued_launch_prompts.is_empty();
         if held && !self.state.pending_op_holds_prompts() {
             release_held_prompts(self.active.as_ref(), &self.store, &mut self.state).await;
+            self.dirty = true;
+        }
+    }
+
+    fn start_again_with_chosen_harness(&mut self) {
+        if self.active.is_none() && self.state.starting_harness_is_outdated() {
+            spawn_connect_current(&self.store, &self.local_cwd, &mut self.state, &self.sess_tx);
             self.dirty = true;
         }
     }
@@ -283,6 +292,7 @@ impl AppEventLoop {
                 self.apply_decision_event(&decision_event);
             }
             Ok(()) = self.storage_problem.changed() => {}
+            _ = driver_failure(self.active.as_ref()) => {}
             Some(result) = self.bg_rx.recv() => {
                 self.apply_background_results(result);
             }
@@ -460,12 +470,11 @@ impl AppEventLoop {
         }
         self.quitting.cancel();
         self.finish_saving_settings().await;
-        if let Some(op) = self
-            .state
-            .notifications
+        let notifications = self.state.notifications;
+        let pending_op = notifications
             .pending_op
-            .filter(|op| !op.kind.saves_settings())
-        {
+            .filter(|op| !op.kind.saves_settings());
+        for op in pending_op.into_iter().chain(notifications.launch) {
             op.cancel.cancel();
         }
         if let Some(attempt) = self.login_attempt {

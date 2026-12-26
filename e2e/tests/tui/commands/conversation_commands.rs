@@ -161,6 +161,11 @@ async fn conversation_commands() -> anyhow::Result<()> {
     settle(800).await;
     assert_screen(&pty, "turn one");
     assert_screen(&pty, "echo(model-alpha): branch alpha");
+
+    type_line(&pty, "/resume").await?;
+    wait_screen(&pty, "Fork at turn 2 · turn one", 5).await?;
+    assert_screen(&pty, "Fork at turn 1 · turn one");
+    close_overlay_with_esc(&pty, "Sessions").await?;
     exit_success(pty, "conversation commands TUI").await?;
 
     assert_export_is_complete(&world.workspace)?;

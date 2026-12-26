@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::actions::{IdleActionContext, open_connect};
 use crate::export_file::export_conversation;
 use crate::strings::{app, commands};
-use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
+use crate::tui_app::background::spawn_load_sessions;
 use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{may_leave, replace_with_disconnected_new};
@@ -34,7 +34,7 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
         ..
     } = ctx;
     if state.pending_op_holds_prompts() {
-        state.session.queued_launch_prompts.push(prompt);
+        state.hold_prompt(prompt);
         state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
     } else if let Some(active) = ctx.active.as_ref() {
         let submitted = prompt
@@ -48,7 +48,7 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
             );
         }
     } else if spawn_connect_current(store, local_cwd, state, sess_tx) {
-        state.session.queued_launch_prompts.push(prompt);
+        state.hold_prompt(prompt);
     } else {
         state.composer.editor.set_text(prompt.into_text());
         open_connect(store, bg_tx, state, false);
@@ -91,12 +91,9 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
     }
     ctx.state.overlay.overlay = None;
     ctx.state.return_queued_prompts();
-    let op = ctx.state.start_launch(
-        PendingOpKind::ResumingSession,
-        t!(app::OP_RESUMING),
-        ctx.store,
-        ctx.sess_tx,
-    );
+    let op = ctx
+        .state
+        .start_launch(None, t!(app::OP_RESUMING), ctx.store, ctx.sess_tx);
     let folder = ResumeFolder::SavedOr(ctx.local_cwd.to_path_buf());
     spawn_resume_session(op, id, None, None, folder);
 }
@@ -134,12 +131,9 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
     ctx.state.overlay.overlay = None;
     let turn_is_running = ctx.state.session.active_turn.is_some();
     let cwd = ctx.state.session.local_cwd.clone();
-    let op = ctx.state.start_launch(
-        PendingOpKind::ResumingSession,
-        t!(app::OP_FORKING),
-        ctx.store,
-        ctx.sess_tx,
-    );
+    let op = ctx
+        .state
+        .start_launch(None, t!(app::OP_FORKING), ctx.store, ctx.sess_tx);
     spawn_fork_session(op, source, up_to_seq, turn_is_running, cwd);
 }
 

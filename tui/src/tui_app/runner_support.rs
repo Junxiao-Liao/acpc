@@ -90,6 +90,13 @@ pub(super) async fn next_decision_event(
     }
 }
 
+pub(super) async fn driver_failure(active: Option<&ActiveSession>) {
+    match active {
+        Some(active) => active.live.driver_failed().await,
+        None => std::future::pending().await,
+    }
+}
+
 pub(super) enum BridgeActivity {
     Command(BridgeCommand),
     StatusChanged,

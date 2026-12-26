@@ -4,7 +4,7 @@ use std::sync::Arc;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::orchestration::{ResearchRequest, Tier};
 use rust_i18n::t;
-use tokio::sync::{Mutex, MutexGuard, Notify, RwLock, mpsc};
+use tokio::sync::{Mutex, MutexGuard, Notify, RwLock, mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -114,12 +114,12 @@ impl LiveSession {
             controls: Arc::new(RwLock::new(session.controls().clone())),
             desired_mode: Arc::new(Mutex::new(session.mode_in_effect().map(str::to_owned))),
             desired_mode_pending: Arc::new(Mutex::new(false)),
-            failure: Arc::new(Mutex::new(None)),
+            failure: watch::Sender::new(None),
         };
         let driver_shared = shared.clone();
         let driver_queue = queue.clone();
         let driver_broker = broker.clone();
-        let driver_failure = Arc::clone(&driver_shared.failure);
+        let driver_failure = driver_shared.failure.clone();
         let driver_override = Arc::clone(&orchestration_override);
         let local = lease.is_some();
         let (switch_requests, switches) = mpsc::channel(1);
@@ -146,7 +146,7 @@ impl LiveSession {
             ))
             .await;
             if let Err(error) = result {
-                *driver_failure.lock().await = Some(error.to_string());
+                driver_failure.send_replace(Some(error.to_string()));
             }
             drop(lease);
             if !local {
@@ -263,8 +263,13 @@ impl LiveSession {
         }
     }
 
-    pub async fn driver_error(&self) -> Option<String> {
-        self.inner.shared.failure.lock().await.clone()
+    pub fn driver_error(&self) -> Option<String> {
+        self.inner.shared.failure.borrow().clone()
+    }
+
+    pub async fn driver_failed(&self) {
+        let mut failure = self.inner.shared.failure.subscribe();
+        let _ = failure.wait_for(Option::is_some).await;
     }
 
     pub async fn is_finished(&self) -> bool {
