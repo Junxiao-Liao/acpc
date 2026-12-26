@@ -8,8 +8,8 @@ use serde_json::{Map, Value};
 use super::strings::{
     ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, MISSING_REQUIRED_FIELD, UNKNOWN_FIELD,
 };
-use crate::approvals::elicitation_companions::{
-    is_companion_field, matching_companion, non_empty_string,
+use crate::approvals::question_parts::{
+    PartOfQuestion, QuestionPart, field_for_part, non_empty_string, part_of_question,
 };
 
 const MAX_PROPERTIES: usize = 64;
@@ -35,6 +35,8 @@ pub struct FormFieldView {
     pub options: Vec<String>,
     pub choices: Vec<FormChoiceView>,
     pub default: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub part_of: Option<PartOfQuestion>,
 }
 
 #[derive(Clone, Serialize)]

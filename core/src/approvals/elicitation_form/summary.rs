@@ -1,7 +1,7 @@
 use super::schema::sanitize_bounded;
 use super::{
-    ElicitationCard, FormChoiceView, FormFieldView, FormView, Map, ValidatedForm, Value,
-    is_companion_field, matching_companion, non_empty_string,
+    ElicitationCard, FormChoiceView, FormFieldView, FormView, Map, QuestionPart, ValidatedForm,
+    Value, part_of_question,
 };
 
 impl ValidatedForm {
@@ -42,6 +42,7 @@ impl ValidatedForm {
                         })
                         .collect(),
                     default: field.default.clone(),
+                    part_of: part_of_question(&self.fields, field),
                 })
                 .collect(),
         }
@@ -54,13 +55,12 @@ impl ValidatedForm {
     ) -> Vec<acpc_protocol::elicitation::QuestionAnswerSummary> {
         let mut summaries = Vec::new();
         for field in &self.fields {
-            if is_companion_field(&self.fields, &field.name) {
+            if part_of_question(&self.fields, field).is_some() {
                 continue;
             }
-            let other_text = matching_companion(&self.fields, &field.name, true)
-                .and_then(|companion| non_empty_string(content, &companion.name));
-            let note = matching_companion(&self.fields, &field.name, false)
-                .and_then(|companion| non_empty_string(content, &companion.name))
+            let other_text = self.part_text(field, QuestionPart::OwnAnswer, content);
+            let note = self
+                .part_text(field, QuestionPart::Note, content)
                 .or_else(|| {
                     notes.and_then(|notes| {
                         notes

@@ -1,7 +1,7 @@
 use super::{
     ANSWER_RESPONSE_LIMIT, FIELD_INVALID, FIELD_NOT_NULL, FieldKind, FormField, HashSet,
     MAX_RESPONSE_BYTES, MAX_SAFE_BINARY64_INTEGER, MAX_STRING_BYTES, MISSING_REQUIRED_FIELD, Map,
-    UNKNOWN_FIELD, ValidatedForm, Value, matching_companion, non_empty_string, t,
+    QuestionPart, UNKNOWN_FIELD, ValidatedForm, Value, field_for_part, non_empty_string, t,
 };
 
 impl ValidatedForm {
@@ -36,11 +36,10 @@ impl ValidatedForm {
             match content.get(&field.name) {
                 None => {
                     if field.required {
-                        let satisfied_by_other = !field.choices.is_empty()
-                            && matching_companion(&self.fields, &field.name, true).is_some_and(
-                                |companion| non_empty_string(content, &companion.name).is_some(),
-                            );
-                        if !satisfied_by_other {
+                        let has_own_answer = self
+                            .part_text(field, QuestionPart::OwnAnswer, content)
+                            .is_some();
+                        if !has_own_answer {
                             return Some((
                                 field.name.clone(),
                                 t!(MISSING_REQUIRED_FIELD).to_string(),
@@ -61,6 +60,16 @@ impl ValidatedForm {
             }
         }
         None
+    }
+
+    pub(super) fn part_text(
+        &self,
+        question: &FormField,
+        part: QuestionPart,
+        content: &Map<String, Value>,
+    ) -> Option<String> {
+        field_for_part(&self.fields, question, part)
+            .and_then(|field| non_empty_string(content, &field.name))
     }
 }
 
