@@ -175,3 +175,28 @@ test('earlier messages that cannot be read are asked for once, then on a click',
   await earlier(page).click()
   await expect(transcript(page).getByText(passage(TURNS - TURNS_ON_A_PAGE - 1))).toBeAttached()
 })
+
+test('a held mouse selects on into earlier messages and ends inside the conversation', async ({
+  page,
+}) => {
+  await openLongConversation(page)
+  const from = await transcript(page)
+    .getByText(passage(TURNS - 1))
+    .boundingBox()
+  if (from === null) throw new Error('the last answer is not shown')
+  await page.mouse.move(from.x + 60, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 40, 60, { steps: 5 })
+  await page.mouse.move(from.x + 20, 10, { steps: 5 })
+  await expect
+    .poll(async () => (await olderPagesAsked(page)).length, { timeout: 20_000 })
+    .toBeGreaterThan(0)
+  await expect(transcript(page).getByText(passage(TURNS - TURNS_ON_A_PAGE - 1))).toBeAttached()
+  await page.mouse.up()
+  await page.mouse.wheel(0, 300)
+  await transcript(page).hover()
+  await reply(page).click()
+  const excerpt = await excerpts(page).getByRole('listitem').innerText()
+  expect(excerpt).not.toContain('Find out why')
+  await expect(message(page)).toBeFocused()
+})

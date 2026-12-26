@@ -16,9 +16,19 @@ const sourceOf = (node: Node): string | undefined => {
   return element?.closest<HTMLElement>('[data-quote-from]')?.dataset.quoteFrom
 }
 
+function endInside(area: HTMLElement, selection: Selection) {
+  const { anchorNode, anchorOffset, focusNode } = selection
+  if (anchorNode === null || focusNode === null) return
+  if (!area.contains(anchorNode) || area.contains(focusNode)) return
+  const goesUp = anchorNode.compareDocumentPosition(focusNode) & Node.DOCUMENT_POSITION_PRECEDING
+  const text = area.firstElementChild ?? area
+  selection.setBaseAndExtent(anchorNode, anchorOffset, text, goesUp ? 0 : text.childNodes.length)
+}
+
 function excerptWithin(area: HTMLElement): SelectedExcerpt | null {
   const selection = document.getSelection()
   if (selection === null || selection.isCollapsed || selection.rangeCount === 0) return null
+  endInside(area, selection)
   const range = selection.getRangeAt(0)
   if (!area.contains(range.commonAncestorContainer)) return null
   const text = plain(selection.toString())
