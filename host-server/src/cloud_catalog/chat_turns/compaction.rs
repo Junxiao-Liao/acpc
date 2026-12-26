@@ -91,7 +91,8 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
             collector
                 .lock()
                 .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?
-                .push(&update)
+                .push(&update);
+            Ok(())
         },
     ))
     .await;

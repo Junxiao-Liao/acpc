@@ -280,7 +280,7 @@ async fn run_prompt(run: PromptRun<'_>) -> Result<(String, Vec<Value>, String), 
         let mut collector = collector
             .lock()
             .map_err(|_| anyhow::anyhow!("answer collector unavailable"))?;
-        collector.push(&update)?;
+        collector.push(&update);
         if matches!(kind, "agent_message_chunk" | "agent_message")
             && let Some(progress) = &progress
         {

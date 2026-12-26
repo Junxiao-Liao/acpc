@@ -131,7 +131,8 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
             let mut collector = collector_ref
                 .lock()
                 .map_err(|_| anyhow::anyhow!("answer collector poisoned"))?;
-            collector.push(&redacted)
+            collector.push(&redacted);
+            Ok(())
         },
         steering_channels,
     ))
