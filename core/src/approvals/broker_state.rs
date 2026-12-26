@@ -12,8 +12,7 @@ use uuid::Uuid;
 use crate::approvals::elicitation_form::{FormView, ValidatedForm};
 use crate::approvals::permission_request::SessionGrantKey;
 
-pub(crate) const PENDING_LIMIT: usize = 64;
-pub(crate) const GRANT_LIMIT: usize = 128;
+pub(crate) const PENDING_LIMIT: usize = 1_024;
 pub(crate) const RESOLVED_LIMIT: usize = 512;
 
 pub(crate) struct DecisionState {

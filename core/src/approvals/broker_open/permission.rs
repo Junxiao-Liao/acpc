@@ -39,8 +39,7 @@ pub(super) fn prepare_permission_open(
     } else if broker.scope != broker.logical_session_id {
         request.card.origin = Some(broker.scope.to_string());
     }
-    request.card.can_always_this_session &= state.grants.len() < GRANT_LIMIT;
-    if pending_count(state) + state.opening_rpc.len() >= PENDING_LIMIT {
+    if too_many_open_questions(state) {
         log_broker_event(
             "pending_limit_cancel",
             "permission request auto-cancelled because the pending approval limit is full",

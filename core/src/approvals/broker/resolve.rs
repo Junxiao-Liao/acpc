@@ -1,6 +1,6 @@
 use super::{
-    DecisionAcknowledgment, DecisionBroker, Event, FormDecision, FormOutcome, GRANT_LIMIT,
-    PermissionDecision, Uuid, decision_reply, push_resolved, reply,
+    DecisionAcknowledgment, DecisionBroker, Event, FormDecision, FormOutcome, PermissionDecision,
+    Uuid, decision_reply, push_resolved, reply,
 };
 
 impl DecisionBroker {
@@ -53,9 +53,6 @@ impl DecisionBroker {
                     let (Some(option), Some(grant)) = (option, pending.grant.clone()) else {
                         return Ok(DecisionAcknowledgment::Invalid);
                     };
-                    if state.grants.len() >= GRANT_LIMIT {
-                        return Ok(DecisionAcknowledgment::Invalid);
-                    }
                     (Some(option), Some(grant))
                 }
                 PermissionDecision::Deny => (pending.reject_once.clone(), None),

@@ -56,6 +56,9 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         .catch_unwind()
         .await;
     child.control.cancel_children().await;
+    if let (Some(broker), Some(native)) = (active.sender.broker.as_ref(), child.native.as_ref()) {
+        broker.forget_closed_worker(native.scope).await;
+    }
     shared.close_in_background(&projection_id, child).await;
     turn.finish();
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
