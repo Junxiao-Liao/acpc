@@ -50,8 +50,8 @@ pub use harness_probe::{
 };
 pub use live_session::{LiveSession, ModeChange};
 pub use local_events::{
-    EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
-    StaleTierSetup, TierPreferenceValues,
+    EventSubscription, LocalEventStore, SessionLease, SparseState, StaleTierSetup,
+    TierPreferenceValues,
 };
 pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,
