@@ -47,7 +47,7 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
 }
 
 fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Option<UiAction> {
-    if connect.loading || state.cancel_pending_op() || connect.pending_consent.take().is_some() {
+    if state.cancel_pending_op() || connect.pending_consent.take().is_some() {
         return Some(UiAction::None);
     }
     if connect.pending_delete.take().is_some() {

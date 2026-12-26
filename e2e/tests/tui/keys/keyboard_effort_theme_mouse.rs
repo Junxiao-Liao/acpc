@@ -247,9 +247,7 @@ async fn verify_reopened_effort(world: &AcpcWorld, records_file: &Path) -> anyho
     );
     let bottom = reopen_screen.lines().last().unwrap_or_default();
     assert!(
-        !bottom.contains("model-alpha")
-            && !bottom.contains('·')
-            && !bottom.contains("[offline]"),
+        !bottom.contains("model-alpha") && !bottom.contains('·') && !bottom.contains("[offline]"),
         "bottom bar retained legacy separators or offline noise: {bottom:?}"
     );
     let reopen_outcome = exit_success(reopened, "persisted-theme reopen").await?;

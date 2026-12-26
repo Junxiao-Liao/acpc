@@ -56,7 +56,7 @@ async fn saved_setup(
 async fn open_tiers(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tiers").await?;
     wait_screen(pty, "Tiers", 5).await?;
-    wait_screen(pty, "apply & close", 5).await?;
+    wait_screen(pty, "Esc close", 5).await?;
     wait_screen_clear(pty, &["Loading"], 6).await?;
     settle(200).await;
     Ok(())

@@ -1,6 +1,6 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Modifier;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
@@ -21,7 +21,7 @@ use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
 
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar, toast_color,
+    HitMap, HitTarget, ScrollZone, render_screen_chrome, render_scrollbar,
 };
 
 pub(crate) fn render_overlay(
@@ -169,20 +169,12 @@ fn render_help_screen(
         ("↑↓/Wheel", t!(app::HINT_SCROLL), None),
         ("Esc", t!(app::HINT_CLOSE), Some(HitTarget::CloseOverlay)),
     ];
-    let right_spans = if let Some(toast) = &state.notifications.toast {
-        vec![Span::styled(
-            format!("{} ", toast.message),
-            Style::default().fg(toast_color(toast.kind)),
-        )]
-    } else {
-        Vec::new()
-    };
     let crumb = t!(help::BREADCRUMB);
     let body = render_screen_chrome(
         frame,
         area,
         &["acpc", crumb.as_ref()],
-        right_spans,
+        Vec::new(),
         &hints,
         hit_map,
     );

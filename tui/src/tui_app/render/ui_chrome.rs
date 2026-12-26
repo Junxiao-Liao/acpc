@@ -2,12 +2,13 @@ pub(crate) use super::chrome_layout::{
     compose_lr_line, preserve_inner_spaces, scroll_to_selection, styled_field_row,
 };
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui_app::markdown::wrap_name;
 use crate::tui_app::state::ToastKind;
 pub(super) use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
@@ -92,12 +93,14 @@ pub(crate) fn panel_block(_title: &str, _focused: bool) -> Block<'static> {
     Block::default().style(Style::default().bg(surface_bg()))
 }
 
+type KeyHint<'a, L> = (&'a str, L, Option<HitTarget>);
+
 pub(crate) fn render_screen_chrome<L: AsRef<str>>(
     frame: &mut Frame<'_>,
     area: Rect,
     breadcrumbs: &[&str],
     right_spans: Vec<Span<'static>>,
-    action_hints: &[(&str, L, Option<HitTarget>)],
+    key_hints: &[KeyHint<'_, L>],
     hit_map: &mut HitMap,
 ) -> Rect {
     frame.render_widget(Clear, area);
@@ -143,24 +146,23 @@ pub(crate) fn render_screen_chrome<L: AsRef<str>>(
         )),
         Rect::new(area.x, area.y + 1, area.width, 1),
     );
-    let bottom_y = area.y + area.height - 1;
+    let hint_rows = wrap_key_hints(key_hints, area.width.into());
+    let hint_height = (hint_rows.len() as u16).min(area.height - 3);
+    let [_, body, bottom_rule, footer] = Layout::vertical([
+        Constraint::Length(2),
+        Constraint::Fill(1),
+        Constraint::Length(1),
+        Constraint::Length(hint_height),
+    ])
+    .areas(area);
     frame.render_widget(
         Paragraph::new(Span::styled(rule, Style::default().fg(border_color()))),
-        Rect::new(area.x, bottom_y - 1, area.width, 1),
+        bottom_rule,
     );
-    render_action_bar(
-        frame,
-        Rect::new(area.x, bottom_y, area.width, 1),
-        action_hints,
-        hit_map,
-    );
-
-    Rect::new(
-        area.x,
-        area.y + 2,
-        area.width,
-        area.height.saturating_sub(4),
-    )
+    for (row, hints) in footer.rows().zip(&hint_rows) {
+        render_key_hints(frame, row, hints, hit_map);
+    }
+    body
 }
 
 pub(crate) fn render_dock_chrome(
@@ -171,9 +173,17 @@ pub(crate) fn render_dock_chrome(
     right_hint: &str,
     hit_map: &mut HitMap,
 ) -> Rect {
+    let title_width = title.width() + 1;
+    let hint_is_beside_title = title_width + right_hint.width() + 3 < usize::from(area.width);
+    let hint_rows = if hint_is_beside_title {
+        Vec::new()
+    } else {
+        wrap_name(right_hint, usize::from(area.width).saturating_sub(2))
+    };
+    let hint_height = hint_rows.len() as u16;
     let max_h = ((area.height as u32 * 58) / 100).max(8) as u16;
     let height = desired_height
-        .saturating_add(1)
+        .saturating_add(1 + hint_height)
         .clamp(6, max_h)
         .min(area.height);
     let dock = Rect::new(
@@ -195,92 +205,121 @@ pub(crate) fn render_dock_chrome(
         )),
         Rect::new(dock.x, dock.y, dock.width, 1),
     );
-    let mut title_spans = vec![
-        Span::raw(" "),
-        Span::styled(
-            title.to_owned(),
-            text_strong_style().add_modifier(Modifier::BOLD),
-        ),
-    ];
-    if !right_hint.is_empty() {
-        let left_w = title.width() + 1;
-        let hint_w = right_hint.width() + 2;
-        if left_w + hint_w + 1 < dock.width as usize {
-            title_spans.push(Span::raw(" ".repeat(dock.width as usize - left_w - hint_w)));
-            title_spans.push(Span::styled(format!(" {right_hint} "), text_muted_style()));
-            let hint_x = dock.x + dock.width.saturating_sub(hint_w as u16) + 1;
-            if let Some(pos) = right_hint.find("Esc") {
-                let col_offset = right_hint[..pos].width() as u16;
-                let label = right_hint[pos..]
-                    .split('·')
-                    .next()
-                    .unwrap_or("Esc")
-                    .trim_end();
-                hit_map.push_target(
-                    Rect::new(
-                        hint_x.saturating_add(col_offset),
-                        dock.y + 1,
-                        label.width() as u16,
-                        1,
-                    ),
-                    HitTarget::CloseOverlay,
-                );
-            }
-        }
-    }
+    let title_row = Rect::new(dock.x, dock.y + 1, dock.width, 1);
     frame.render_widget(
-        Paragraph::new(Line::from(title_spans)),
-        Rect::new(dock.x, dock.y + 1, dock.width, 1),
+        Paragraph::new(Span::styled(
+            format!(" {title}"),
+            text_strong_style().add_modifier(Modifier::BOLD),
+        )),
+        title_row,
     );
+    if hint_is_beside_title {
+        let column = dock.right().saturating_sub(right_hint.width() as u16 + 1);
+        render_dock_hint(frame, column, title_row.y, right_hint, hit_map);
+    }
+    for (row, hint) in (title_row.y + 1..dock.bottom()).zip(&hint_rows) {
+        render_dock_hint(
+            frame,
+            dock.x + 1,
+            row,
+            hint.trim_end_matches([' ', '·']),
+            hit_map,
+        );
+    }
+    let bottom_rule = Rect::new(dock.x, dock.bottom() - 1, dock.width, 1);
     frame.render_widget(
         Paragraph::new(Span::styled(
             HAIRLINE.repeat(dock.width as usize),
             Style::default().fg(border_color()).bg(surface_bg()),
         )),
-        Rect::new(dock.x, dock.y + dock.height - 1, dock.width, 1),
+        bottom_rule,
     );
     Rect::new(
         dock.x,
-        dock.y + 2,
+        dock.y + 2 + hint_height,
         dock.width,
-        dock.height.saturating_sub(3),
+        dock.height.saturating_sub(3 + hint_height),
     )
 }
 
-pub(crate) fn render_action_bar<L: AsRef<str>>(
+fn render_dock_hint(
     frame: &mut Frame<'_>,
-    area: Rect,
-    hints: &[(&str, L, Option<HitTarget>)],
+    column: u16,
+    row: u16,
+    hint: &str,
     hit_map: &mut HitMap,
 ) {
-    let mut spans = vec![Span::raw(" ")];
-    let mut col = area.x + 1;
-    let limit = area.x + area.width;
-    for (idx, (key, label, target)) in hints.iter().enumerate() {
-        let sep_w = if idx > 0 { 3u16 } else { 0 };
-        let item_w = (key.width() + 1 + label.as_ref().width()) as u16;
-        if col + sep_w + item_w > limit {
-            break;
-        }
-        if idx > 0 {
-            spans.push(Span::styled(" · ", Style::default().fg(text_faint_color())));
-            col += sep_w;
-        }
-        let start_col = col;
-        spans.push(Span::styled(
-            (*key).to_owned(),
-            accent_style().add_modifier(Modifier::BOLD),
-        ));
-        spans.push(Span::styled(
-            format!(" {}", label.as_ref()),
-            text_muted_style(),
-        ));
-        if let Some(target) = target {
-            hit_map.push_target(Rect::new(start_col, area.y, item_w, 1), target.clone());
-        }
-        col += item_w;
+    let area = Rect::new(column, row, hint.width() as u16, 1).intersection(frame.area());
+    frame.render_widget(Span::styled(hint.to_owned(), text_muted_style()), area);
+    if let Some((before, from_escape)) = hint
+        .find("Esc")
+        .map(|start| (hint[..start].width(), &hint[start..]))
+    {
+        let label = from_escape.split('·').next().unwrap_or("Esc").trim_end();
+        let label_area = Rect::new(column + before as u16, row, label.width() as u16, 1);
+        hit_map.push_target(label_area, HitTarget::CloseOverlay);
     }
-    frame.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+const BETWEEN_KEY_HINTS: &str = " · ";
+
+fn key_hint_width<L: AsRef<str>>((key, label, _): &KeyHint<'_, L>) -> usize {
+    key.width() + 1 + label.as_ref().width()
+}
+
+fn wrap_key_hints<'a, 'b, L: AsRef<str>>(
+    hints: &'a [KeyHint<'b, L>],
+    width: usize,
+) -> Vec<Vec<&'a KeyHint<'b, L>>> {
+    let (rows, _) = hints.iter().fold(
+        (Vec::<Vec<&KeyHint<'b, L>>>::new(), 0),
+        |(mut rows, used), hint| {
+            let hint_width = key_hint_width(hint);
+            let extended = used + BETWEEN_KEY_HINTS.width() + hint_width;
+            match rows.last_mut() {
+                Some(row) if extended <= width => {
+                    row.push(hint);
+                    (rows, extended)
+                }
+                _ => {
+                    rows.push(vec![hint]);
+                    (rows, 1 + hint_width)
+                }
+            }
+        },
+    );
+    rows
+}
+
+fn render_key_hints<L: AsRef<str>>(
+    frame: &mut Frame<'_>,
+    row: Rect,
+    hints: &[&KeyHint<'_, L>],
+    hit_map: &mut HitMap,
+) {
+    let mut spans = Vec::with_capacity(hints.len() * 3);
+    let mut column = row.x + 1;
+    for (index, hint) in hints.iter().enumerate() {
+        let (key, label, target) = hint;
+        let between = if index == 0 { " " } else { BETWEEN_KEY_HINTS };
+        if index > 0 {
+            column += between.width() as u16;
+        }
+        let width = key_hint_width(hint) as u16;
+        if let Some(target) = target {
+            hit_map.push_target(Rect::new(column, row.y, width, 1), target.clone());
+        }
+        column += width;
+        spans.extend([
+            Span::styled(between, Style::default().fg(text_faint_color())),
+            Span::styled(
+                (*key).to_owned(),
+                accent_style().add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(format!(" {}", label.as_ref()), text_muted_style()),
+        ]);
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), row);
 }
 
 pub(crate) fn full_row(

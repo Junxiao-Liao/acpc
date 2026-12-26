@@ -2,7 +2,7 @@ use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Clear, Paragraph};
+use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
@@ -11,14 +11,14 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{app, bridge, forms};
 use crate::tui_app::background::PendingOp;
-use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::preference_actions::effective_mode_badge;
+use crate::tui_app::render::popups::message_rows::MessageRows;
 use crate::tui_app::render::{spinner_frame, truncate_width};
 use crate::tui_app::state::{TuiState, WorkersFocus};
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_color, accent_style, err_color, ok_color, surface_bg, text_faint_color,
-    text_muted_color, tool_color, warn_color,
+    accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
+    tool_color, warn_color,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, toast_color};
 
@@ -289,7 +289,12 @@ pub(super) fn render_status_bar(
     let message_room = usize::from(area.width).saturating_sub(needed_width + 1);
     let above = message.passing && message.text.width() > message_room;
     if above {
-        render_message_above_the_input(frame, body_area, &message, hit_map);
+        MessageRows {
+            text: &message.text,
+            color: message.color,
+            on_click: HitTarget::ToastDismiss,
+        }
+        .render_at_bottom(frame, body_area, hit_map);
     }
     let mut row = StatusRow::new(area, hit_map);
     if !above && !message.text.is_empty() {
@@ -319,34 +324,4 @@ pub(super) fn render_status_bar(
         row.push_right(HELP_COMMAND, HitTarget::StatusHelp);
     }
     frame.render_widget(Paragraph::new(Line::from(row.spans)), area);
-}
-
-fn render_message_above_the_input(
-    frame: &mut Frame<'_>,
-    body_area: Rect,
-    message: &StatusMessage,
-    hit_map: &mut HitMap,
-) {
-    let rows = wrap_words(
-        &message.text,
-        usize::from(body_area.width).saturating_sub(2),
-    );
-    let height = u16::try_from(rows.len())
-        .unwrap_or(u16::MAX)
-        .min(body_area.height);
-    let area = Rect::new(
-        body_area.x,
-        body_area.bottom() - height,
-        body_area.width,
-        height,
-    );
-    let style = Style::default().fg(message.color).bg(surface_bg());
-    let lines = rows
-        .into_iter()
-        .map(|row| Line::raw(format!(" {}", row.text)))
-        .collect::<Vec<_>>();
-    hit_map.mask_rect(area);
-    hit_map.push_target(area, HitTarget::ToastDismiss);
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).style(style), area);
 }

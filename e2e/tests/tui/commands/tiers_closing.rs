@@ -187,7 +187,7 @@ async fn refused_tiers_open_again_with_the_edits_and_the_error() -> anyhow::Resu
     wait_screen(&pty, "Type a message", 5).await?;
 
     type_line(&pty, "/tiers").await?;
-    wait_screen(&pty, "apply & close", 5).await?;
+    wait_screen(&pty, "Esc close", 5).await?;
     wait_screen_clear(&pty, &["Loading"], 6).await?;
     assert_screen_absent(&pty, "● changed");
     assert_screen_absent(&pty, "Tier update failed");

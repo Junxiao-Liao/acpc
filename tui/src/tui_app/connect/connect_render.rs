@@ -16,12 +16,12 @@ use crate::tui_app::connect_form_render::{
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render::{pending_op_status, spinner_frame, unscoped_pending_op};
-use crate::tui_app::state::{TuiState, on_one_line};
+use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_style,
 };
 use crate::tui_app::ui_chrome::{
-    DividerId, DividerMetrics, HitMap, HitTarget, render_divider, render_screen_chrome, toast_color,
+    DividerId, DividerMetrics, HitMap, HitTarget, render_divider, render_screen_chrome,
 };
 
 pub(crate) fn render_connect_screen(
@@ -92,17 +92,6 @@ fn connect_header_status(state: &TuiState, connect: &ConnectScreen) -> Option<Sp
         return Some(Span::styled(
             t!(connect::LOADING_CLIENTS, spin = spinner_frame(state)),
             accent_style().add_modifier(Modifier::BOLD),
-        ));
-    }
-    if let Some(toast) = state
-        .notifications
-        .toast
-        .as_ref()
-        .filter(|toast| toast.message != on_one_line(&connect.status))
-    {
-        return Some(Span::styled(
-            format!("{} ", toast.message),
-            Style::default().fg(toast_color(toast.kind)),
         ));
     }
     (!connect.configured.is_empty()).then(|| {

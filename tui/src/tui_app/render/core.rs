@@ -10,6 +10,7 @@ use unicode_width::UnicodeWidthStr;
 
 use super::main_screen::render_main_screen;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render::popups::message_rows::render_messages_over_a_screen;
 use crate::tui_app::render_overlays::render_overlay;
 use crate::tui_app::screen_selection::apply_screen_highlight;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -39,6 +40,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
     }
     if let Some(overlay) = &state.overlay.overlay {
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
+        render_messages_over_a_screen(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
     remove_hidden_characters_from_screen(frame.buffer_mut());

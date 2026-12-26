@@ -30,7 +30,7 @@ fn assert_redesigned_chrome(screen: &str) {
         );
     }
     assert!(
-        screen.contains("↑↓ move · ←→ change · Esc apply & close"),
+        screen.contains("↑↓ move · ←→ change · Esc close"),
         "redesigned /tiers footer missing:\n{screen}"
     );
 }

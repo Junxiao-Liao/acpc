@@ -85,9 +85,9 @@ fn render_tiers_chrome(
         hints.push(("←→", t!(tiers::HINT_CHANGE), None));
     }
     hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
-    let leave = if picks_harness {
+    let leave = if picks_harness || !screen.dirty() {
         t!(tiers::HINT_CLOSE)
-    } else if screen.dirty() && !screen.has_edits_to_apply() {
+    } else if !screen.has_edits_to_apply() {
         t!(tiers::HINT_DISCARD)
     } else {
         t!(tiers::HINT_APPLY_CLOSE)
