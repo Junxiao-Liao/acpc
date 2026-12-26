@@ -86,6 +86,7 @@ pub(crate) const UNKNOWN_LOGICAL_SESSION: &str = "cli.unknown_logical_session";
 pub(crate) const SEVERAL_SESSIONS: &str = "cli.several_sessions";
 pub(crate) const NAME_A_SESSION: &str = "cli.name_a_session";
 pub(crate) const CHOOSE_SESSION: &str = "cli.choose_session";
+pub(crate) const PERMISSIONS_ONLY_WITH_PROMPT: &str = "cli.permissions_only_with_prompt";
 pub(crate) const SESSION_ACTIVE_ELSEWHERE: &str = "cli.session_active_elsewhere";
 pub(crate) const CWD_RESOLVE_FAILED: &str = "cli.cwd_resolve_failed";
 pub(crate) const EXE_PATH_UNRESOLVED: &str = "cli.exe_path_unresolved";

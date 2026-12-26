@@ -149,7 +149,11 @@ fn resume_requested_session(
         &launch.store,
         sess_tx,
     );
-    spawn_resume_session(op, id, launch.model_override.clone());
+    let (model, harness) = (
+        launch.model_override.clone(),
+        launch.harness_override.clone(),
+    );
+    spawn_resume_session(op, id, model, harness);
 }
 
 fn connect_initial_harness(

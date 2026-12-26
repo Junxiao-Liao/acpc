@@ -83,6 +83,10 @@ async fn plain_mode_lets_the_person_choose_a_saved_session() -> anyhow::Result<(
     let id = first.session_id().context("session id")?;
     let second = world.prompt("main", "second topic").await;
     ensure!(second.success(), "{}", second.stderr);
+    let mut other = echo_scenario();
+    other.agent_name = "another".into();
+    other.session_id = "another-session".into();
+    world.seed_fake_harness_as("other", &other, false);
     let open = |options: &[&str]| {
         let args = ["--data-dir", &world.data_dir.display().to_string()]
             .iter()
@@ -107,6 +111,15 @@ async fn plain_mode_lets_the_person_choose_a_saved_session() -> anyhow::Result<(
     pty.write_str("go on\r")?;
     pty.wait_for_text("echo(model-alpha): go on", 10).await?;
     pty.write_str("\u{4}")?;
+    ensure!(pty.wait_exit(10).await?.status.success());
+
+    let short = id.get(..8).context("short id")?;
+    let pty = open(&["-r", short, "--harness", "other"])?;
+    pty.wait_for_text("main → other", 10).await?;
+    pty.write_str("still here\r")?;
+    pty.wait_for_text("echo(model-alpha): still here", 10)
+        .await?;
+    exit_tui(&pty).await?;
     ensure!(pty.wait_exit(10).await?.status.success());
     Ok(())
 }

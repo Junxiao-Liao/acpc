@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use acpc_core::handoff::start_handoff_session;
+use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch, start_handoff_session};
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::local_events::lineage::{
     DEFAULT_PREFIX_BUDGET_CHARS, ForkPoint, compile_verbatim_prefix, fork_session_events,
@@ -55,23 +55,42 @@ async fn resume(
     }
     let session_lease = claim_session(input.store, logical_session_id).await?;
     let binding = input.store.latest_binding(logical_session_id).await?;
-    let harness = input.registry.harness(&binding.harness_id)?;
+    let harness_id = input.harness_id.unwrap_or(&binding.harness_id);
+    let harness = input.registry.harness(harness_id)?;
     let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
     let local_cwd = canonical_cwd(Some(path))?;
-    let session = Box::pin(reopen_saved_session(SavedSession {
-        store: input.store,
-        registry: input.registry,
-        logical_session_id,
-        local_cwd: &local_cwd,
-        forms: input.forms,
-        orchestration: input.orchestration.cloned(),
-    }))
-    .await?;
+    let session = if harness_id == binding.harness_id {
+        Box::pin(reopen_saved_session(SavedSession {
+            store: input.store,
+            registry: input.registry,
+            logical_session_id,
+            local_cwd: &local_cwd,
+            forms: input.forms,
+            orchestration: input.orchestration.cloned(),
+        }))
+        .await?
+    } else {
+        Box::pin(prepare_switch(
+            SwitchContext {
+                store: input.store,
+                logical_session_id,
+                registry: input.registry,
+                local_cwd: &local_cwd,
+            },
+            HandoffSource {
+                harness_id: &binding.harness_id,
+                is_local: true,
+            },
+            harness_id,
+            input.orchestration.cloned(),
+        ))
+        .await?
+    };
     let choices = SavedLeadChoices {
         registry: input.registry,
         store: input.store,
         harness,
-        harness_id: &binding.harness_id,
+        harness_id,
         model_id: input.model_id,
     };
     let (session, _) = apply_choices_or_shut_down(choices, session).await?;
@@ -80,7 +99,7 @@ async fn resume(
         session,
         logical_session_id,
         is_new: false,
-        harness_id: binding.harness_id,
+        harness_id: harness_id.to_owned(),
         local_cwd,
         orchestration: input.orchestration.cloned(),
     })

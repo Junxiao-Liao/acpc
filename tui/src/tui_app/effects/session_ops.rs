@@ -144,12 +144,14 @@ pub(crate) fn spawn_resume_session(
     op: LaunchOp,
     logical_session_id: Uuid,
     model_override: Option<String>,
+    harness_override: Option<String>,
 ) {
     spawn_launch(op, async move |store, orchestration| {
         let launched = resume_existing_raw(
             &store,
             logical_session_id,
             model_override.as_deref(),
+            harness_override.as_deref(),
             orchestration,
         )
         .await?;
@@ -301,6 +303,7 @@ pub(crate) async fn resume_existing_raw(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     model_override: Option<&str>,
+    harness_override: Option<&str>,
     orchestration_override: Option<ActiveOrchestration>,
 ) -> anyhow::Result<launch_session::LaunchedSession> {
     let registry = store.load_registry().await?;
@@ -309,7 +312,7 @@ pub(crate) async fn resume_existing_raw(
         registry: &registry,
         store,
         cwd: None,
-        harness_id: None,
+        harness_id: harness_override,
         model_id: model_override,
         resume: Some(logical_session_id),
         forms: true,

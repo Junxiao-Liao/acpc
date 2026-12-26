@@ -98,6 +98,7 @@ Examples:
 "cli.several_sessions" = "several sessions begin with %{id}:\n%{sessions}"
 "cli.name_a_session" = "name a session: acpc -r <session>"
 "cli.choose_session" = "Session:"
+"cli.permissions_only_with_prompt" = "The permission options count only with -p; this session asks you instead"
 "cli.session_active_elsewhere" = "the session is open in another acpc"
 "cli.cwd_resolve_failed" = "the folder %{path} cannot be opened"
 "cli.exe_path_unresolved" = "the acpc program was not found"

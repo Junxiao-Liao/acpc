@@ -2,8 +2,9 @@ use std::process::Stdio;
 
 use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
 use acpc_e2e::db_fixtures as db;
-use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step};
+use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step, finish, text};
 use acpc_e2e::{resolve_acpc_bin, resolve_acpc_host_bin};
+use anyhow::Context;
 
 const ACPC_COMMANDS: &[&[&str]] = &[
     &[],
@@ -113,6 +114,58 @@ async fn the_start_of_an_id_names_a_session() -> anyhow::Result<()> {
         assert_eq!(refused.stderr, "Error: name a session: acpc -r <session>\n");
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn a_session_continues_with_the_harness_that_is_named() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for id in ["main", "other"] {
+        let mut scenario = standard_scenario(&world, FakeVersion::V2);
+        scenario.session_id = format!("{id}-native");
+        scenario.repeat_last_prompt = true;
+        scenario.prompt_at_most_once = false;
+        scenario.prompts = vec![PromptScript {
+            expect_text: None,
+            ack: None,
+            steps: vec![text(format!("answer of {id}")), finish()],
+        }];
+        world.seed_fake_harness_as(id, &scenario, id == "main");
+    }
+    let started = world.prompt("main", "first").await;
+    let id = started.session_id().context("session id")?;
+    let continued = world
+        .run_in(
+            &["-c", "--harness", "other", "-p", "second"],
+            &world.workspace,
+            15,
+        )
+        .await;
+    assert!(continued.success(), "{}", continued.stderr);
+    assert_eq!(continued.session_id(), Some(id));
+    assert_eq!(continued.stdout, "answer of other");
+    Ok(())
+}
+
+#[tokio::test]
+async fn permission_options_are_never_silently_without_effect() {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V2);
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![finish()],
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let note = "The permission options count only with -p";
+    let everything = ["--dangerously-allow-all", "--allow-web"];
+    let prompted = world
+        .run(&[&everything[..], &["-p", "hello"]].concat(), 15)
+        .await;
+    assert!(prompted.success(), "{}", prompted.stderr);
+    assert!(!prompted.stderr.contains(note), "{}", prompted.stderr);
+    let interactive = world.run(&["--plain", "--allow-write"], 15).await;
+    assert!(interactive.success(), "{}", interactive.stderr);
+    assert!(interactive.stderr.contains(note), "{}", interactive.stderr);
 }
 
 #[tokio::test]

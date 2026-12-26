@@ -90,7 +90,7 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         ctx.store,
         ctx.sess_tx,
     );
-    spawn_resume_session(op, id, None);
+    spawn_resume_session(op, id, None, None);
 }
 
 pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {

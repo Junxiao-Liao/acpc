@@ -51,7 +51,7 @@ pub(crate) struct SessionArguments {
     #[arg(
         long,
         value_name = "HARNESS",
-        conflicts_with_all = ["replay", "resume", "continue_latest", "remote_host"],
+        conflicts_with_all = ["replay", "remote_host"],
         help = t!(cli::HELP_HARNESS).into_owned()
     )]
     pub harness: Option<String>,
@@ -96,12 +96,17 @@ pub(crate) struct PermissionArguments {
     #[arg(long, value_name = "PROGRAM", help = t!(cli::HELP_ALLOW_EXEC).into_owned())]
     pub allow_exec: Vec<String>,
 
-    #[arg(
-        long,
-        conflicts_with_all = ["allow_write", "allow_web", "allow_exec"],
-        help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned()
-    )]
+    #[arg(long, help = t!(cli::HELP_DANGEROUSLY_ALLOW_ALL).into_owned())]
     pub dangerously_allow_all: bool,
+}
+
+impl PermissionArguments {
+    pub(crate) fn allow_something(&self) -> bool {
+        self.allow_write
+            || self.allow_web
+            || self.dangerously_allow_all
+            || !self.allow_exec.is_empty()
+    }
 }
 
 #[derive(Args)]

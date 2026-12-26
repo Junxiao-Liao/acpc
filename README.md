@@ -118,7 +118,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 | Command | Purpose |
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
-| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by the start of its ID or from a list |
+| `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by the start of its ID or from a list; `--harness` continues it with another harness |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
 | `acpc --list-native` | Print the sessions the harness keeps itself, one JSON object per line |

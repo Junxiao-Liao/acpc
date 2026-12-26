@@ -93,7 +93,7 @@ fn lead_harness<'a>(
     registry: &'a Registry,
 ) -> anyhow::Result<Option<&'a str>> {
     if resume_id.is_some() {
-        return Ok(None);
+        return Ok(harness_override);
     }
     harness_override
         .or_else(|| settings.effective_lead(registry))

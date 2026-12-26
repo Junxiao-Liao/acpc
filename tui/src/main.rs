@@ -135,6 +135,7 @@ async fn local_main(
 
     let prompt = args.prompt.or(args.positional_prompt);
     let local_cwd = canonical_cwd(args.session.cwd.as_deref())?;
+    let permissions_unused = prompt.is_none() && args.permissions.allow_something();
     let headless_posture = build_headless_posture(
         args.permissions.allow_write,
         args.permissions.allow_web,
@@ -156,6 +157,9 @@ async fn local_main(
     .await?;
 
     let cli_orchestration = session_orchestration(&store, args.tiers).await?;
+    if permissions_unused {
+        write_stderr_line(t!(cli_strings::PERMISSIONS_ONLY_WITH_PROMPT));
+    }
 
     if prompt.is_none() && tui_app::should_use_fullscreen(args.session.plain) {
         return Box::pin(tui_app::run_app(tui_app::AppLaunch {

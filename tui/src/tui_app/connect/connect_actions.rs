@@ -23,7 +23,7 @@ pub(crate) fn spawn_connect_current(
             store,
             sess_tx,
         );
-        spawn_resume_session(op, id, None);
+        spawn_resume_session(op, id, None, None);
         return true;
     }
     if state.session.harness.is_empty() {
