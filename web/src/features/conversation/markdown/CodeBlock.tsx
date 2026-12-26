@@ -34,6 +34,7 @@ function PreviewButton({ language, text }: { language: string; text: string }) {
 
 export function CodeBlock({ language, text }: { language: string; text: string }) {
   const [open, setOpen] = useState(false)
+  const growing = useContext(BlockGrowsContext)
   const code = text.replace(/\n$/, '')
   const lines = code.split('\n')
   const long = lines.length > FOLD_FROM
@@ -48,7 +49,7 @@ export function CodeBlock({ language, text }: { language: string; text: string }
       </figcaption>
       <ScrollArea label={name}>
         <pre>
-          <HighlightedCode language={language} text={shown} />
+          <HighlightedCode language={language} text={shown} growing={growing} />
         </pre>
       </ScrollArea>
       {long && (
