@@ -309,8 +309,8 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   await expect(models).toHaveCount(0)
   await expect(changed).toBeFocused()
 
-  await page.getByRole('button', { name: 'Approval mode: Ask' }).click()
-  await expect(page.getByRole('menuitemradio')).toHaveText([/^Ask/, /^Auto/])
+  await page.getByRole('button', { name: 'Approval mode: Manual' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([/^Manual/, /^Auto/])
   await page.getByRole('menuitemradio', { name: 'Auto' }).click()
   await expect.poll(() => chosenMode).toBe('auto')
 

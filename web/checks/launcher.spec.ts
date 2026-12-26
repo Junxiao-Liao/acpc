@@ -44,7 +44,7 @@ test('the launcher forgets an entry and keeps its data where it is told', async 
 test('the launcher says why something did not open', async ({ page }) => {
   await openLauncherPage(page, { fails: true })
   await page.getByRole('button', { name: 'orders', exact: true }).click()
-  await expect(page.getByRole('alert')).toHaveText('This folder no longer exists.')
+  await expect(page.getByRole('alert')).toHaveText('This folder no longer exists')
   await page.getByRole('button', { name: 'Connect to a server' }).click()
   const dialog = page.getByRole('dialog', { name: 'Connect to a server' })
   await dialog.getByLabel('Server address').fill('http://other.example.com')
