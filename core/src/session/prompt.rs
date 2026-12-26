@@ -281,6 +281,7 @@ impl Session {
         (io.on_update)(update.clone()).await?;
         runtime.announced_tools.follow(&update);
         self.follow_update(&update);
+        record_failure_notice(runtime, &update);
         if context.version != Version::V2 {
             return Ok(());
         }
@@ -288,7 +289,6 @@ impl Session {
             .get("sessionUpdate")
             .and_then(Value::as_str)
             .unwrap_or("");
-        record_failure_notice(runtime, &update);
         if kind == "state_update" {
             apply_state_update(runtime, &update)?;
         } else if is_prompt_evidence(kind) {

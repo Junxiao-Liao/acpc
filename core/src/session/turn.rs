@@ -7,6 +7,7 @@ use super::{
     DecisionBroker, DriverError, FuturesUnordered, Instant, Received, RpcMessage, Session,
     SteerOutcome, StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
 };
+use crate::driver_error::{classify_rpc_error, classify_stop_or_notice};
 
 pub(super) type PendingDecision =
     std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>>;
@@ -119,7 +120,10 @@ pub(super) fn prompt_response_effect(
             if version == Version::V1 {
                 return match result.get("stopReason").and_then(Value::as_str) {
                     Some("cancelled") => Ok(Some(TurnOutcome::Cancelled)),
-                    Some("error") => Err(DriverError::transient(
+                    Some("error") => Err(stop_failure(
+                        "error",
+                        &result,
+                        &runtime.failure_notices,
                         t!(AGENT_STOPPED_WITH_ERROR).to_string(),
                     )),
                     Some("refusal") => {
@@ -137,9 +141,8 @@ pub(super) fn prompt_response_effect(
                 }
                 runtime.acknowledged = true;
             } else {
-                return Err(DriverError::transient(crate::peer::format_rpc_error(
-                    &error,
-                )));
+                let detail = crate::peer::format_rpc_error(&error);
+                return Err(classify_rpc_error(&error, detail).into());
             }
         }
     }
@@ -180,11 +183,12 @@ pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> a
             } else {
                 t!(AGENT_PROMPT_ERROR).to_string()
             };
-            return Err(DriverError::transient(stop_failure_detail(
+            return Err(stop_failure(
+                stop_reason,
                 update,
                 &runtime.failure_notices,
                 fallback,
-            )));
+            ));
         }
         Some("idle") if runtime.prompt_evidence => {
             match update.get("stopReason").and_then(Value::as_str) {
@@ -228,16 +232,24 @@ fn failure_notice(update: &Value) -> Option<String> {
     }
 }
 
-fn stop_failure_detail(update: &Value, notices: &[String], fallback: String) -> String {
-    if let Some(notice) = notices.last() {
-        return notice.clone();
-    }
-    if let Some(error) = update.get("error")
-        && let Ok(error) = serde_json::from_value::<rpc::RpcError>(error.clone())
-    {
-        return crate::peer::format_rpc_error(&error);
-    }
-    fallback
+fn stop_failure(
+    stop_reason: &str,
+    stopped: &Value,
+    notices: &[String],
+    fallback: String,
+) -> anyhow::Error {
+    let error = stopped
+        .get("error")
+        .and_then(|error| serde_json::from_value::<rpc::RpcError>(error.clone()).ok());
+    let failure = match (notices.last(), error) {
+        (Some(notice), _) => classify_stop_or_notice(Some(stop_reason), notice),
+        (None, Some(error)) => {
+            let detail = crate::peer::format_rpc_error(&error);
+            classify_rpc_error(&error, detail)
+        }
+        (None, None) => DriverError::Transient(fallback),
+    };
+    failure.into()
 }
 
 pub(super) fn is_prompt_evidence(kind: &str) -> bool {

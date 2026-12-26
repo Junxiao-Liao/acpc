@@ -10,7 +10,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
-use crate::driver_error::{DriverError, enrich_driver_error};
+use crate::driver_error::{DriverError, classify_rpc_error, enrich_driver_error};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
@@ -19,7 +19,6 @@ use crate::strings::peer::{
 };
 use crate::transport::{IncomingLine, LargeMessage, WireTransport, start_of};
 
-const AUTHENTICATION_REQUIRED: i64 = -32000;
 const UNUSABLE_MESSAGE: i64 = -32603;
 const LONGEST_SILENCE_AT_THE_START: Duration = Duration::from_secs(300);
 const LONGEST_SILENCE_OF_A_CONTROL: Duration = Duration::from_secs(30);
@@ -300,19 +299,7 @@ fn refused_call(method: &str, error: &RpcError) -> anyhow::Error {
             "data": error.data,
         })),
     );
-    if asks_for_login(error) {
-        DriverError::login_required(rendered)
-    } else {
-        DriverError::transient(rendered)
-    }
-}
-
-fn asks_for_login(error: &RpcError) -> bool {
-    let message = error.message.to_ascii_lowercase();
-    error.code == AUTHENTICATION_REQUIRED
-        && ["auth", "login", "log in", "sign in"]
-            .iter()
-            .any(|word| message.contains(word))
+    anyhow::Error::new(classify_rpc_error(error, rendered))
 }
 
 const ERROR_DATA_CHARACTERS: usize = 8_000;

@@ -1,5 +1,10 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter};
+use std::time::Duration;
+
+mod classify;
+
+pub(crate) use classify::{classify_rpc_error, classify_stop_or_notice};
 
 #[derive(Debug, Clone)]
 pub(crate) enum DriverError {
@@ -10,6 +15,13 @@ pub(crate) enum DriverError {
     Cancelled(String),
     TurnTimeout(String),
     LoginRequired(String),
+    RateLimited {
+        retry_after: Option<Duration>,
+        detail: String,
+    },
+    QuotaOrCreditExhausted(String),
+    ContextLengthExceeded(String),
+    ModelNotFound(String),
     Transient(String),
 }
 
@@ -38,10 +50,6 @@ impl DriverError {
         anyhow::Error::new(Self::TurnTimeout(message.into()))
     }
 
-    pub(crate) fn login_required(message: impl Into<String>) -> anyhow::Error {
-        anyhow::Error::new(Self::LoginRequired(message.into()))
-    }
-
     pub(crate) fn transient(message: impl Into<String>) -> anyhow::Error {
         anyhow::Error::new(Self::Transient(message.into()))
     }
@@ -66,6 +74,13 @@ impl DriverError {
             Self::Cancelled(_) => Self::Cancelled(message),
             Self::TurnTimeout(_) => Self::TurnTimeout(message),
             Self::LoginRequired(_) => Self::LoginRequired(message),
+            Self::RateLimited { retry_after, .. } => Self::RateLimited {
+                retry_after: *retry_after,
+                detail: message,
+            },
+            Self::QuotaOrCreditExhausted(_) => Self::QuotaOrCreditExhausted(message),
+            Self::ContextLengthExceeded(_) => Self::ContextLengthExceeded(message),
+            Self::ModelNotFound(_) => Self::ModelNotFound(message),
             Self::Transient(_) => Self::Transient(message),
         }
     }
@@ -81,6 +96,12 @@ impl Display for DriverError {
             | Self::Cancelled(message)
             | Self::TurnTimeout(message)
             | Self::LoginRequired(message)
+            | Self::RateLimited {
+                detail: message, ..
+            }
+            | Self::QuotaOrCreditExhausted(message)
+            | Self::ContextLengthExceeded(message)
+            | Self::ModelNotFound(message)
             | Self::Transient(message) => formatter.write_str(message),
         }
     }

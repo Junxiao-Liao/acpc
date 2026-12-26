@@ -136,12 +136,19 @@ pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureC
         Some(DriverError::HarnessCrashed(_)) => SubagentFailureClass::TransientCrash,
         Some(DriverError::TurnTimeout(_)) => SubagentFailureClass::Timeout,
         Some(DriverError::Cancelled(_)) => SubagentFailureClass::Cancelled,
-        Some(DriverError::ProtocolViolation(_)) | Some(DriverError::HistoryWriteFailed(_)) => {
-            SubagentFailureClass::FatalError
-        }
-        Some(DriverError::LoginRequired(_) | DriverError::Transient(_)) | None => {
-            SubagentFailureClass::TransientCrash
-        }
+        Some(
+            DriverError::ProtocolViolation(_)
+            | DriverError::HistoryWriteFailed(_)
+            | DriverError::QuotaOrCreditExhausted(_)
+            | DriverError::ContextLengthExceeded(_)
+            | DriverError::ModelNotFound(_),
+        ) => SubagentFailureClass::FatalError,
+        Some(
+            DriverError::LoginRequired(_)
+            | DriverError::RateLimited { .. }
+            | DriverError::Transient(_),
+        )
+        | None => SubagentFailureClass::TransientCrash,
     }
 }
 
