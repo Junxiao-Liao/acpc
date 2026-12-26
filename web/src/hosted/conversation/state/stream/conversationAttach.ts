@@ -49,18 +49,26 @@ async function openNewestPage(options: ConversationAttachOptions): Promise<boole
   return true
 }
 
+async function openAfterGap(
+  options: ConversationAttachOptions,
+  batch: readonly SessionEvent[],
+): Promise<boolean> {
+  const { kind, state } = options
+  const before = state.cursorRef.current
+  if (kind !== 'work' || !isUnreadable(batch[0])) return false
+  return (await openNewestPage(options)) && state.cursorRef.current > before
+}
+
 async function catchUp(options: ConversationAttachOptions): Promise<void> {
   const { kind, id, signal, alive, state, applyBatch } = options
   const { cursorRef, closedRef } = state
+  const over = () => !alive() || closedRef.current
   for (;;) {
     const values = await fetchEvents({ kind, id }, cursorRef.current, signal)
-    if (!alive() || closedRef.current) return
-    const before = cursorRef.current
-    const batch = readEvents(id, before, values)
+    const batch = over() ? [] : readEvents(id, cursorRef.current, values)
     if (batch.length === 0) return
-    const left = kind === 'work' && isUnreadable(batch[0])
-    if (left && (await openNewestPage(options)) && cursorRef.current > before) continue
-    if (!alive() || closedRef.current) return
+    if (await openAfterGap(options, batch)) continue
+    if (over()) return
     if (applyBatch(batch) === 'gap') throw new Error(STRINGS.errors.hosted.requestFailed)
     if (batch.every(isUnreadable)) return
   }
