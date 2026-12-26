@@ -1,6 +1,7 @@
 import type { ResearchRequest } from '../features/conversation/research/researchTypes'
 import type { PermissionDecision, PermissionStatus } from '../features/decisions/permissions'
-import type { FormDecision, FormView } from '../features/decisions/questionFields'
+import type { FormDecision } from '../features/decisions/questionAnswers'
+import type { FormView } from '../features/decisions/questionFields'
 import type {
   HistoryPage,
   ModelSearchResult,

@@ -3,17 +3,18 @@ import { CheckboxGroup } from '@base-ui/react/checkbox-group'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { Check } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useRef } from 'react'
 
 import { classNames } from '../../interface/classNames'
 import { Icon } from '../../interface/Icon'
+import { STRINGS } from '../../strings'
+import { CHOICE_ROW } from './choiceRowStyle'
+import { type OwnAnswer, OwnAnswerRow } from './OwnAnswerRow'
+import { OWN_ANSWER } from './questionAnswers'
 
 export type ChoiceRow = { value: string; label: string; description?: string }
 
 const ROWS = 'flex flex-col gap-1.5'
-
-const ROW =
-  'group/choice flex min-h-11 w-full cursor-pointer select-none items-start gap-3 rounded-card border border-border px-3.5 py-2.5 text-left transition-colors hover:bg-surface-hover data-checked:border-accent data-checked:bg-accent-soft data-disabled:cursor-default data-disabled:opacity-60'
 
 const MARK =
   'mt-0.5 flex size-4.5 shrink-0 items-center justify-center border border-text-tertiary text-on-accent transition-colors group-data-checked/choice:border-accent group-data-checked/choice:bg-accent'
@@ -47,6 +48,7 @@ const CHECK_MARK = (
 export function ChoiceRows({
   label,
   rows,
+  own,
   several,
   chosen,
   disabled,
@@ -54,14 +56,27 @@ export function ChoiceRows({
 }: {
   label: string
   rows: readonly ChoiceRow[]
+  own?: OwnAnswer
   several: boolean
   chosen: readonly string[]
   disabled: boolean
   onChange: (chosen: readonly string[]) => void
 }) {
+  const list = useRef<HTMLDivElement>(null)
+  const last = rows.at(-1)?.value ?? ''
+  const lastMark = (value: string) => (value === last ? '' : undefined)
+  const ownRow = {
+    chosen: chosen.includes(OWN_ANSWER),
+    disabled,
+    onLeaveUp: () => {
+      if (!several) onChange([last])
+      list.current?.querySelector<HTMLElement>('[data-last]')?.focus()
+    },
+  }
   if (several)
     return (
       <CheckboxGroup
+        ref={list}
         aria-label={label}
         value={[...chosen]}
         disabled={disabled}
@@ -74,15 +89,34 @@ export function ChoiceRows({
             value={row.value}
             name={row.value}
             aria-label={row.label}
-            className={ROW}
+            data-last={lastMark(row.value)}
+            className={CHOICE_ROW}
           >
             <RowContent row={row} mark={CHECK_MARK} />
           </Checkbox.Root>
         ))}
+        {own !== undefined && (
+          <OwnAnswerRow
+            {...ownRow}
+            own={own}
+            onChoose={() => ownRow.chosen || onChange([...chosen, OWN_ANSWER])}
+            mark={(focusText) => (
+              <Checkbox.Root
+                value={OWN_ANSWER}
+                name={OWN_ANSWER}
+                aria-label={STRINGS.chat.forms.somethingElse}
+                onCheckedChange={(checked) => checked && focusText()}
+              >
+                {CHECK_MARK}
+              </Checkbox.Root>
+            )}
+          />
+        )}
       </CheckboxGroup>
     )
   return (
     <RadioGroup
+      ref={list}
       aria-label={label}
       value={chosen[0] ?? null}
       disabled={disabled}
@@ -90,10 +124,32 @@ export function ChoiceRows({
       className={ROWS}
     >
       {rows.map((row) => (
-        <Radio.Root key={row.value} value={row.value} aria-label={row.label} className={ROW}>
+        <Radio.Root
+          key={row.value}
+          value={row.value}
+          aria-label={row.label}
+          data-last={lastMark(row.value)}
+          className={CHOICE_ROW}
+        >
           <RowContent row={row} mark={ROUND_MARK} />
         </Radio.Root>
       ))}
+      {own !== undefined && (
+        <OwnAnswerRow
+          {...ownRow}
+          own={own}
+          onChoose={() => ownRow.chosen || onChange([OWN_ANSWER])}
+          mark={(focusText) => (
+            <Radio.Root
+              value={OWN_ANSWER}
+              aria-label={STRINGS.chat.forms.somethingElse}
+              onFocus={focusText}
+            >
+              {ROUND_MARK}
+            </Radio.Root>
+          )}
+        />
+      )}
     </RadioGroup>
   )
 }

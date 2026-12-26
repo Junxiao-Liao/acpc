@@ -1,18 +1,20 @@
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../interface/actions/Button'
 import { classNames } from '../../interface/classNames'
+import { coarsePointer } from '../../interface/focus'
 import { STRINGS } from '../../strings'
 import { DECISION_BODY, DecisionCard, type DecisionPlace } from './DecisionCard'
 import { QuestionField } from './QuestionField'
 import {
   type Answers,
   answerTo,
-  type FormRequest,
   formContent,
-  hasChoices,
-  unansweredField,
-} from './questionFields'
+  needsAnyAnswer,
+  presetAnswers,
+  unansweredQuestion,
+} from './questionAnswers'
+import { type FormRequest, hasChoices, questionsIn } from './questionFields'
 import { type QuestionSource, useQuestionForm } from './useQuestionForm'
 
 const TEXT = STRINGS.chat.forms
@@ -22,6 +24,12 @@ const CHOICE = '[role=radio], [role=checkbox]'
 const FIRST_CONTROL = 'textarea, input:not([aria-hidden]), [role=radio], [role=checkbox]'
 
 type QuestionForm = ReturnType<typeof useQuestionForm>
+
+function confirmsAnswer({ key, shiftKey, target, nativeEvent }: KeyboardEvent): boolean {
+  if (key !== 'Enter' || !(target instanceof HTMLElement)) return false
+  if (target.matches(CHOICE)) return true
+  return target.matches('textarea') && !shiftKey && !nativeEvent.isComposing && !coarsePointer()
+}
 
 function QuestionButtons({
   step,
@@ -68,12 +76,13 @@ function QuestionSteps({
   warnAboutSecrets: boolean
 }) {
   const { fields, stage, notice, send, showNotice } = form
-  const [answers, setAnswers] = useState<Answers>({})
+  const questions = useMemo(() => questionsIn(fields), [fields])
+  const [answers, setAnswers] = useState<Answers>(() => presetAnswers(fields))
   const [step, setStep] = useState(0)
   const moved = useRef(false)
   const fieldRef = useRef<HTMLDivElement>(null)
-  const field = fields[step]
-  const last = step === fields.length - 1
+  const question = questions[step]
+  const last = step === questions.length - 1
   const busy = stage === 'sending'
 
   const go = (next: number) => {
@@ -82,9 +91,9 @@ function QuestionSteps({
     setStep(next)
   }
 
-  const answer = (name: string, given: readonly string[]) => {
+  const answer = (given: Answers) => {
     showNotice(undefined)
-    setAnswers({ ...answers, [name]: given })
+    setAnswers((known) => ({ ...known, ...given }))
   }
 
   useEffect(() => {
@@ -96,21 +105,22 @@ function QuestionSteps({
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
-    if (field !== undefined && answerTo(field, answers) === undefined) {
+    const nothingSaid = last && needsAnyAnswer(questions, answers)
+    if (question !== undefined && (nothingSaid || answerTo(question, answers) === undefined)) {
       showNotice(TEXT.answerFirst)
       return
     }
-    if (!last && fields.length > 0) {
+    if (!last && questions.length > 0) {
       go(step + 1)
       return
     }
-    const missing = unansweredField(fields, answers)
+    const missing = unansweredQuestion(questions, answers)
     if (missing >= 0) go(missing)
-    else void send({ action: 'accept', content: formContent(fields, answers) })
+    else void send({ action: 'accept', content: formContent(questions, answers) })
   }
 
-  const confirmChoice = (event: KeyboardEvent<HTMLFormElement>) => {
-    if (event.key !== 'Enter' || !(event.target as HTMLElement).matches(CHOICE)) return
+  const confirmAnswer = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (!confirmsAnswer(event)) return
     event.preventDefault()
     event.currentTarget.requestSubmit()
   }
@@ -119,20 +129,20 @@ function QuestionSteps({
     <form
       autoComplete="off"
       onSubmit={submit}
-      onKeyDown={confirmChoice}
+      onKeyDown={confirmAnswer}
       className="flex min-h-0 flex-col"
     >
-      {field !== undefined && (
+      {question !== undefined && (
         <div ref={fieldRef} className={DECISION_BODY}>
           <QuestionField
-            key={field.name}
-            field={field}
+            key={question.field.name}
+            question={question}
             asked={asked}
-            given={answers[field.name] ?? []}
+            answers={answers}
             disabled={busy}
-            onChange={(given) => answer(field.name, given)}
+            onAnswer={answer}
           />
-          {warnAboutSecrets && !hasChoices(field) && (
+          {warnAboutSecrets && !hasChoices(question.field) && (
             <p className="pt-1.5 text-note text-text-tertiary">{TEXT.credentialWarning}</p>
           )}
         </div>
@@ -144,7 +154,7 @@ function QuestionSteps({
       )}
       <QuestionButtons
         step={step}
-        count={fields.length}
+        count={questions.length}
         busy={busy}
         onBack={() => go(step - 1)}
         onDecline={() => void send({ action: 'decline' })}

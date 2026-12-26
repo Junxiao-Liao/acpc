@@ -9,6 +9,7 @@ export function TextArea({
   hideLabel,
   detail,
   error,
+  startsWithOneLine = false,
   className,
   ...rest
 }: Omit<ComponentProps<'textarea'>, 'style'> & {
@@ -16,6 +17,7 @@ export function TextArea({
   hideLabel?: boolean
   detail?: string
   error?: string
+  startsWithOneLine?: boolean
 }) {
   return (
     <FieldFrame label={label} hideLabel={hideLabel} detail={detail} error={error}>
@@ -25,7 +27,8 @@ export function TextArea({
             {...rest}
             className={classNames(
               FIELD_CONTROL,
-              'field-sizing-content max-h-80 min-h-20 resize-none py-2',
+              'field-sizing-content max-h-80 resize-none py-2',
+              startsWithOneLine ? 'min-h-9 touch:min-h-11' : 'min-h-20',
               className,
             )}
           />

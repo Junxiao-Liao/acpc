@@ -2,7 +2,10 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../gallery/desktopPage'
 import { RESEARCH_SESSION, SESSION_IDS } from '../gallery/samples/desktop'
+import { watchLocalHost } from '../support/localHost'
 import { expectNoSidewaysScroll } from '../support/pageChecks'
+
+const REVIEW_GUARD_MS = 400
 
 const waiting = (page: Page) => page.getByRole('region', { name: 'Waiting for your answer' })
 
@@ -62,17 +65,89 @@ for (const [way, answer] of Object.entries(choose))
     await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
     const card = waiting(page)
     await expect(card.getByText('1 of 3')).toBeVisible()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(REVIEW_GUARD_MS)
     await answer(card)
     await expect(card.getByRole('radio', { name: 'As a page' })).toBeChecked()
     await page.keyboard.press('Enter')
     await expect(card.getByText('2 of 3')).toBeVisible()
   })
 
-test('the next stop after an answer is the button that goes on', async ({ page }) => {
+const ownText = (card: Locator) => card.getByRole('textbox', { name: 'Something else' })
+
+async function answersOf(page: Page) {
+  await openDesktopPage(page, {}, '#/sessions')
+  const host = await watchLocalHost(page)
+  await host.replyWith('resolveForm', { status: 'resolved' })
+  await page.evaluate((id) => {
+    location.hash = `#/session/${id}`
+  }, SESSION_IDS.question)
+  await expect(waiting(page).getByText('1 of 3')).toBeVisible()
+  await page.waitForTimeout(REVIEW_GUARD_MS)
+  return () => host.callsOf('resolveForm').then((calls) => calls.at(0)?.at(-1))
+}
+
+test('an own answer replaces the offered one and keeps its note', async ({ page }) => {
+  const sent = await answersOf(page)
+  const card = waiting(page)
+  await card.getByRole('radio', { name: 'As a file' }).focus()
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(ownText(card)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('Answer this question first.')).toBeVisible()
+  await page.keyboard.type('In the team chat')
+  await expect(card.getByRole('radio', { name: 'As a file' })).not.toBeChecked()
+  await card.getByRole('button', { name: 'Add a note' }).click()
+  const note = card.getByRole('textbox', { name: 'Note' })
+  const oneLine = (await note.boundingBox())?.height ?? 0
+  await page.keyboard.type('Only when rows are missing')
+  await page.keyboard.press('Shift+Enter')
+  expect((await note.boundingBox())?.height).toBeGreaterThan(oneLine)
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('2 of 3')).toBeVisible()
+  await card.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(ownText(card)).toHaveValue('In the team chat')
+  await card.getByRole('button', { name: 'Next', exact: true }).click()
+  await card.getByRole('button', { name: 'Next', exact: true }).click()
+  await card.getByRole('button', { name: 'Send answer' }).click()
+  await expect.poll(sent).toEqual({
+    action: 'accept',
+    content: { channel_other: 'In the team chat', channel_note: 'Only when rows are missing' },
+  })
+})
+
+test('an offered answer chosen after typing is the one that is sent', async ({ page }) => {
+  const sent = await answersOf(page)
+  const card = waiting(page)
+  await ownText(card).click()
+  await page.keyboard.type('In the team chat')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowUp')
+  await expect(card.getByRole('radio', { name: 'As a file' })).toBeFocused()
+  await expect(card.getByRole('radio', { name: 'As a file' })).toBeChecked()
+  await page.keyboard.press('Enter')
+  await card.getByRole('checkbox', { name: 'Monday to Friday' }).click()
+  await ownText(card).click()
+  await page.keyboard.type('Public holidays')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await expect.poll(sent).toMatchObject({
+    action: 'accept',
+    content: { channel: 'file', days: ['week'], days_other: 'Public holidays' },
+  })
+})
+
+test('the next stops after an answer lead to the button that goes on', async ({ page }) => {
   await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
   const card = waiting(page)
   await card.getByRole('radio', { name: 'As a page' }).click()
   await page.keyboard.press('Tab')
+  await expect(ownText(card)).toBeFocused()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
   await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(card.getByText('2 of 3')).toBeVisible()
 })
