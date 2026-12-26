@@ -64,9 +64,7 @@ pub(crate) fn router() -> Router<HostedAuth> {
         )
         .route(
             "/api/secret-chats/{id}/forms/{decision_id}",
-            axum::routing::get(forms::get)
-                .post(forms::resolve)
-                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024 + 256)),
+            axum::routing::get(forms::get).post(forms::resolve),
         )
         .route("/api/secret-chats/{id}/events", axum::routing::get(events))
         .route(

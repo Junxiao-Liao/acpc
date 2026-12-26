@@ -351,6 +351,23 @@ async fn assert_stream_closes(stream: &mut SseReader) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn answer_a_long_form(
+    host: &HostedHost,
+    token: &str,
+    id: &str,
+) -> anyhow::Result<StatusCode> {
+    let answer = json!({"action":"accept","content":{"answer":"a".repeat(20_000)}});
+    Ok(host
+        .api_json(
+            Method::POST,
+            &format!("/api/secret-chats/{id}/forms/{}", uuid::Uuid::new_v4()),
+            token,
+            Some(&answer),
+        )
+        .await?
+        .0)
+}
+
 #[tokio::test]
 async fn a_chat_is_found_again_until_the_last_sign_in_is_signed_out() -> anyhow::Result<()> {
     let prompts = vec![PromptScript {
@@ -385,6 +402,10 @@ async fn a_chat_is_found_again_until_the_last_sign_in_is_signed_out() -> anyhow:
         [json!({"id":id,"title":PROMPT_TEXT})]
     );
     assert!(running_chats(&host, &neighbour).await?.is_empty());
+    assert_eq!(
+        answer_a_long_form(&host, &phone, &id).await?,
+        StatusCode::OK
+    );
     logout(&host, &laptop).await?;
     let mut stream = open_stream(&host, &phone, &id).await?;
     assert_permission_requested(&mut stream).await?;
