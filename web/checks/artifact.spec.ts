@@ -55,20 +55,6 @@ test('previews transcript artifacts without active content or network access', a
     attempted.push(route.request().url())
     await route.abort()
   })
-  await page.route(
-    (url) => url.pathname === '/',
-    async (route) => {
-      const response = await route.fetch()
-      await route.fulfill({
-        response,
-        headers: {
-          ...response.headers(),
-          'content-security-policy':
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
-        },
-      })
-    },
-  )
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
     if (url.pathname === '/api/auth/session')
@@ -85,7 +71,8 @@ test('previews transcript artifacts without active content or network access', a
     return route.fulfill({ status: 404 })
   })
 
-  await page.goto('/')
+  const opened = await page.goto('/')
+  expect(opened?.headers()['content-security-policy']).toContain("default-src 'self'")
   await page.getByRole('link', { name: 'Preview samples' }).click()
   await expect(page.locator('iframe')).toHaveCount(0)
   await page.getByRole('button', { name: 'Preview HTML', exact: true }).click()
