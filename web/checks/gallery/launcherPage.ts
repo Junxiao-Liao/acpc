@@ -2,13 +2,26 @@ import type { Page } from '@playwright/test'
 
 export const LAUNCHER_PAGE = 'http://localhost:4174/desktop-launcher.html'
 
-export type LauncherState = { nothingRecent?: boolean; fails?: boolean; waits?: boolean }
+export type LauncherState = {
+  nothingRecent?: boolean
+  manyRecent?: boolean
+  fails?: boolean
+  waits?: boolean
+}
 
 const RECENT = {
   folders: ['/home/reader/work/orders', '/home/reader/import', '/srv/www/import'],
   servers: ['https://acpc.example.com'],
   dataFolder: null as string | null,
 }
+
+const MANY = {
+  ...RECENT,
+  folders: Array.from({ length: 50 }, (_, index) => `/home/reader/work/project-${index + 1}`),
+}
+
+const recentIn = ({ nothingRecent, manyRecent }: LauncherState) =>
+  nothingRecent === true ? { ...RECENT, folders: [], servers: [] } : manyRecent ? MANY : RECENT
 
 export async function openLauncherPage(page: Page, state: LauncherState = {}) {
   await page.addInitScript(
@@ -26,7 +39,7 @@ export async function openLauncherPage(page: Page, state: LauncherState = {}) {
         }
       const notOpened = {
         text: 'This folder did not open.',
-        detail: 'Error: database is newer than this version of acpc',
+        detail: 'database is newer than this version of acpc',
       }
       const shown = { ...recent }
       Object.assign(window, {
@@ -55,7 +68,7 @@ export async function openLauncherPage(page: Page, state: LauncherState = {}) {
       })
     },
     {
-      recent: state.nothingRecent === true ? { ...RECENT, folders: [], servers: [] } : RECENT,
+      recent: recentIn(state),
       fails: state.fails === true,
       waits: state.waits === true,
     },

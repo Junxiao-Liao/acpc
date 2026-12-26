@@ -6,7 +6,7 @@ import { type MenuActions, showMenu } from './application_menu'
 import { registerLocalScheme } from './local/local_assets'
 import { installLocalMode } from './local/local_mode'
 import { type OpenProblem, problemText } from './local/open_folders'
-import { firstOf, remember, remembered, removeOldChatLists, without } from './remembered'
+import { remember, remembered, rememberFolder, removeOldChatLists, without } from './remembered'
 import { STRINGS } from './strings'
 import { createLauncher } from './windows/launcher_window'
 import { createServerWindows } from './windows/server_windows'
@@ -86,7 +86,7 @@ const openWorkspace = (
   whileOpening(async () => {
     if (!existsSync(workspace)) return { text: TEXT.folderGone }
     const outcome = await localMode.open({ data, workspace }, sessionId)
-    if (outcome === 'opened') remember({ folders: firstOf(workspace, remembered().folders) })
+    if (outcome === 'opened') rememberFolder(workspace)
     return typeof outcome === 'string' ? null : outcome
   })
 

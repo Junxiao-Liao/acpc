@@ -14,7 +14,7 @@ type Remembered = {
   windows: Partial<Record<WindowName, Rectangle>>
 }
 
-const MOST_RECENT = 8
+const MOST_FOLDERS = 50
 const WINDOW_NAMES: readonly WindowName[] = ['launcher', 'local', 'server']
 
 const file = (): string => path.join(app.getPath('userData'), 'desktop.json')
@@ -82,8 +82,16 @@ export function removeOldChatLists(): void {
     if (name.startsWith('cloud-cache-')) rmSync(path.join(folder, name), { force: true })
 }
 
-export const firstOf = (item: string, items: readonly string[]): string[] =>
-  [item, ...items.filter((other) => other !== item)].slice(0, MOST_RECENT)
-
 export const without = (item: string, items: readonly string[]): string[] =>
   items.filter((other) => other !== item)
+
+const firstOf = (item: string, items: readonly string[]): string[] => [
+  item,
+  ...without(item, items),
+]
+
+export const rememberFolder = (folder: string): void =>
+  remember({ folders: firstOf(folder, remembered().folders).slice(0, MOST_FOLDERS) })
+
+export const rememberServer = (origin: string): void =>
+  remember({ servers: firstOf(origin, remembered().servers) })

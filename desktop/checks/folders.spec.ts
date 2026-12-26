@@ -111,6 +111,9 @@ test('a folder that does not open says why', async () => {
       await expect(problem).toContainText('This folder did not open.')
       await expect(problem).toContainText('failed to create local acpc database')
       expect(await visibleWindows(app)).toBe(1)
+      fs.renameSync(path.join(root, 'workspace'), path.join(root, 'moved'))
+      await launcher.getByRole('button', { name: 'workspace', exact: true }).click()
+      await expect(problem).toHaveText('This folder was not found.')
     },
   )
 })

@@ -1,6 +1,6 @@
 import type { BrowserWindow } from 'electron'
 
-import { firstOf, remember, remembered } from '../remembered'
+import { remembered, rememberServer } from '../remembered'
 import { remoteOrigin } from '../remote_origin'
 import { STRINGS } from '../strings'
 import { createServerWindow, serverSession } from './server_window'
@@ -17,7 +17,7 @@ export function createServerWindows(onClosed: () => void) {
   const load = async (window: BrowserWindow, origin: string): Promise<string | null> => {
     try {
       await window.loadURL(origin)
-      remember({ servers: firstOf(origin, remembered().servers) })
+      rememberServer(origin)
       return null
     } catch {
       if (window.isDestroyed()) return null

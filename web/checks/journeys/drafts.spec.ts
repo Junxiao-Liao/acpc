@@ -73,7 +73,10 @@ test('the message of a deleted chat is deleted too', async ({ page }) => {
     route.request().method() === 'DELETE' ? route.fulfill({ status: 204 }) : route.fallback(),
   )
   await chooseFromTitleMenu(page, 'Delete chat')
-  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Delete/ })
+    .click()
   await expect.poll(() => storedDrafts(page)).toEqual([])
 })
 
