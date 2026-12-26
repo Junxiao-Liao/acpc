@@ -105,8 +105,9 @@ impl AuthState {
         }
     }
 
-    pub(crate) fn consume_challenge(&mut self, email: &str) -> bool {
-        self.challenges.remove(email).is_some()
+    pub(crate) fn complete_challenge(&mut self, email: &str) {
+        self.challenges.remove(email);
+        self.last_codes.remove(email);
     }
 
     pub(crate) fn insert_session(&mut self, record: SessionRecord, now: u64) -> bool {

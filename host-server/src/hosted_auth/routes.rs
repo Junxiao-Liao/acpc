@@ -155,7 +155,7 @@ async fn verify_otp(
     if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
         return Err(unauthorized());
     }
-    state.consume_challenge(&email);
+    state.complete_challenge(&email);
     let native = headers
         .get("x-acpc-client")
         .and_then(|value| value.to_str().ok())

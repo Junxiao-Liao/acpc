@@ -97,6 +97,18 @@ async fn otp_resend_is_throttled() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn a_second_device_gets_its_code_right_after_a_sign_in() -> anyhow::Result<()> {
+    let root = TempDir::new()?;
+    let (mut fixture, host) = boot(&root).await?;
+    for headers in [NATIVE, BROWSER] {
+        let code = request_and_code(&host, &mut fixture, EMAIL, headers).await?;
+        let verified = otp_verify(&host, EMAIL, &code, headers).await?;
+        assert_eq!(verified.status, StatusCode::OK);
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn wrong_code_rejected_then_correct_code_accepted_with_cookie() -> anyhow::Result<()> {
     let root = TempDir::new()?;
     let (mut fixture, host) = boot(&root).await?;
