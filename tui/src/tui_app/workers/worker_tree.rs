@@ -305,7 +305,6 @@ pub(crate) fn worker_failure_detail_from_report(report: &str, worker_name: &str)
     }
     let prefixes = [
         format!("worker '{worker_name}' failed: "),
-        format!("child '{worker_name}' failed to start within 60s: "),
         format!("child '{worker_name}' failed to start: "),
     ];
     for prefix in prefixes {

@@ -10,17 +10,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
+use crate::driver_error::{DriverError, classify_driver_error};
 use crate::native_delegation::start_harness;
-use crate::peer::{Peer, reject_agent_request};
+use crate::peer::{Peer, Received, reject_agent_request};
 use crate::registry::Harness;
 use crate::strings::harness_probe::{
-    AUTO_PROBE_FAILED, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED, MODELS_UNAVAILABLE,
-    SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES, SUMMARY_MODEL_COUNT,
-    SUMMARY_ONE_MODEL, SUMMARY_PROTOCOL,
+    AUTO_PROBE_FAILED, MODEL_EFFORT_PROBE_FAILED, MODELS_UNAVAILABLE, SESSIONS_UNSUPPORTED,
+    SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES, SUMMARY_MODEL_COUNT, SUMMARY_ONE_MODEL,
+    SUMMARY_PROTOCOL,
 };
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
-const SESSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTHENTICATION_REQUIRED: &str = "-32000";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -124,6 +123,14 @@ pub async fn probe_harness_auto_for_model(
     with_acp.args = vec!["acp".to_owned()];
     match probe_harness_for_model(&with_acp, local_cwd, model_id).await {
         Ok(result) => Ok((with_acp, result)),
+        Err(silent)
+            if matches!(
+                classify_driver_error(&silent),
+                Some(DriverError::TurnTimeout(_))
+            ) =>
+        {
+            Err(silent)
+        }
         Err(acp_err) => match probe_harness_for_model(harness, local_cwd, model_id).await {
             Ok(result) => Ok((harness.clone(), result)),
             Err(bare_err) => Err(anyhow!(
@@ -152,7 +159,7 @@ pub async fn probe_harness_for_model(
     local_cwd: &Path,
     model_id: Option<&str>,
 ) -> anyhow::Result<HarnessProbeResult> {
-    let (mut peer, response) = start_harness(harness, local_cwd, true, PROBE_TIMEOUT).await?;
+    let (mut peer, response) = start_harness(harness, local_cwd, true).await?;
 
     let negotiated = match negotiation::negotiate(&response) {
         Ok(negotiated) => negotiated,
@@ -357,8 +364,11 @@ async fn drain_probe_updates(
         if now >= deadline {
             return;
         }
-        let Ok(Ok(message)) = timeout(deadline - now, peer.receive()).await else {
+        let Ok(Ok(received)) = timeout(deadline - now, peer.receive()).await else {
             return;
+        };
+        let Received::Rpc(message) = received else {
+            continue;
         };
         match message {
             RpcMessage::Notification { method, params } if method == "session/update" => {
@@ -401,20 +411,18 @@ async fn probe_session_controls(
     } else {
         json!({"cwd": wire_cwd})
     };
-    let session_reply = timeout(
-        SESSION_PROBE_TIMEOUT,
-        peer.call_with_updates("session/new", params, |method, params| {
+    let session_reply = peer
+        .call_with_updates("session/new", params, |method, params| {
             if method == "session/update"
                 && let Some(update) = params.get("update").filter(|v| v.is_object())
             {
                 controls.apply_session_update(update);
             }
             Ok(())
-        }),
-    )
-    .await;
+        })
+        .await;
     match session_reply {
-        Ok(Ok(response)) => {
+        Ok(response) => {
             controls.apply_session_response(&response);
             let session_id = response.get("sessionId").and_then(Value::as_str);
             if controls.models.is_empty() || controls.thought_level_option().is_none() {
@@ -449,12 +457,11 @@ async fn probe_session_controls(
                 sign_in_required: false,
             }
         }
-        Ok(Err(error)) => SessionProbe {
+        Err(error) => SessionProbe {
             sign_in_required: error.to_string().contains(AUTHENTICATION_REQUIRED),
             ..SessionProbe::without_controls(Some(
                 t!(MODELS_UNAVAILABLE, error = error).to_string(),
             ))
         },
-        Err(_) => SessionProbe::without_controls(Some(t!(MODEL_DISCOVERY_TIMED_OUT).to_string())),
     }
 }

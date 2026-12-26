@@ -4,7 +4,7 @@ use acpc_protocol::rpc::{self, RpcError, RpcMessage};
 use anyhow::anyhow;
 use rust_i18n::t;
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout, timeout_at};
 
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
@@ -18,7 +18,11 @@ use crate::strings::peer::{
 use crate::transport::WireTransport;
 
 const AUTHENTICATION_REQUIRED: i64 = -32000;
-const LONGEST_WAIT_FOR_AN_ANSWER: Duration = Duration::from_secs(30);
+const UNUSABLE_MESSAGE: i64 = -32603;
+const LONGEST_SILENCE_AT_THE_START: Duration = Duration::from_secs(300);
+const LONGEST_SILENCE_OF_A_CONTROL: Duration = Duration::from_secs(30);
+const MOST_BYTES_OF_A_REQUEST: usize = 8 * MEGABYTE;
+const MEGABYTE: usize = 1024 * 1024;
 const TIME_FOR_STDERR_TO_ARRIVE: Duration = Duration::from_millis(50);
 
 pub struct Peer {
@@ -115,50 +119,54 @@ impl Peer {
         params: Value,
         mut update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<Value> {
-        let result = timeout(LONGEST_WAIT_FOR_AN_ANSWER, async {
-            let id = self.start_request(method, params).await?;
-            let expected_id = Value::from(id);
-            loop {
-                match self.receive().await? {
-                    RpcMessage::Response { id, outcome } if id == expected_id => {
-                        return outcome.map_err(|error| {
-                            let rendered = format_rpc_error(&error);
-                            log_error(
-                                "acp",
-                                "rpc_error",
-                                rendered.clone(),
-                                &LogFields::new().details(serde_json::json!({
-                                    "method": method,
-                                    "code": error.code,
-                                    "data": error.data,
-                                })),
-                            );
-                            if asks_for_login(&error) {
-                                DriverError::login_required(rendered)
-                            } else {
-                                DriverError::transient(rendered)
-                            }
-                        });
-                    }
-                    RpcMessage::Response { .. } => {}
-                    RpcMessage::Notification { method, params } => update(&method, &params)?,
-                    RpcMessage::Request { id, method, .. } => {
-                        reject_agent_request(self, id, &method).await?;
-                    }
-                }
-            }
-        })
-        .await;
-        match result {
-            Ok(Ok(result)) => Ok(result),
-            Ok(Err(error)) => {
+        match self.answer_to(method, params, update).await {
+            Ok(answer) => Ok(answer),
+            Err(error) => {
                 tokio::time::sleep(TIME_FOR_STDERR_TO_ARRIVE).await;
                 Err(self.enrich(error))
             }
-            Err(_) => {
-                let seconds = LONGEST_WAIT_FOR_AN_ANSWER.as_secs();
-                let reason = t!(REQUEST_TIMED_OUT, seconds = seconds).to_string();
-                Err(self.enrich(DriverError::turn_timeout(reason)))
+        }
+    }
+
+    async fn answer_to(
+        &mut self,
+        method: &str,
+        params: Value,
+        mut update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
+    ) -> anyhow::Result<Value> {
+        let silence = longest_silence(method);
+        let expected_id = timeout(silence, self.start_request(method, params))
+            .await
+            .map_err(|_| no_answer_for(silence))??;
+        let mut last_sign_of_life = Instant::now();
+        loop {
+            let Ok(line) = timeout_at(last_sign_of_life + silence, self.next_line()).await else {
+                last_sign_of_life = self
+                    .io
+                    .stderr
+                    .last_line_at()
+                    .filter(|written_at| *written_at > last_sign_of_life)
+                    .ok_or_else(|| no_answer_for(silence))?;
+                continue;
+            };
+            let message = match line? {
+                Some(Received::Rpc(message)) => message,
+                Some(Received::Notice(notice)) => {
+                    self.untold.push_back(notice);
+                    continue;
+                }
+                None => continue,
+            };
+            last_sign_of_life = Instant::now();
+            match message {
+                RpcMessage::Response { id, outcome } if id == expected_id => {
+                    return outcome.map_err(|error| refused_call(method, &error));
+                }
+                RpcMessage::Response { .. } => {}
+                RpcMessage::Notification { method, params } => update(&method, &params)?,
+                RpcMessage::Request { id, method, .. } => {
+                    reject_agent_request(self, id, &method).await?;
+                }
             }
         }
     }
@@ -215,3 +223,55 @@ pub async fn reject_agent_request(peer: &Peer, id: Value, method: &str) -> anyho
     };
     peer.send(reply).await
 }
+fn longest_silence(method: &str) -> Duration {
+    match method {
+        "initialize" | "session/new" | "session/load" | "session/resume" => {
+            LONGEST_SILENCE_AT_THE_START
+        }
+        _ => LONGEST_SILENCE_OF_A_CONTROL,
+    }
+}
+
+fn no_answer_for(silence: Duration) -> anyhow::Error {
+    DriverError::turn_timeout(t!(REQUEST_TIMED_OUT, seconds = silence.as_secs()))
+}
+
+fn failed_answer(id: Value, message: String) -> Received {
+    Received::Rpc(RpcMessage::Response {
+        id,
+        outcome: Err(RpcError {
+            code: UNUSABLE_MESSAGE,
+            message,
+            data: None,
+        }),
+    })
+}
+
+fn log_skipped_line(start: &str, problem: &str) {
+    log_error(
+        "acp",
+        "skipped_line",
+        "a line of the harness was skipped",
+        &LogFields::new().details(serde_json::json!({"start": start, "problem": problem})),
+    );
+}
+
+fn refused_call(method: &str, error: &RpcError) -> anyhow::Error {
+    let rendered = format_rpc_error(error);
+    log_error(
+        "acp",
+        "rpc_error",
+        rendered.clone(),
+        &LogFields::new().details(serde_json::json!({
+            "method": method,
+            "code": error.code,
+            "data": error.data,
+        })),
+    );
+    if asks_for_login(error) {
+        DriverError::login_required(rendered)
+    } else {
+        DriverError::transient(rendered)
+    }
+}
+

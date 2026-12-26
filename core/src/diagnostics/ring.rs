@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use rust_i18n::t;
+use tokio::time::Instant;
 
 use super::redact::redact_secrets;
 use super::strings::{PROCESS_EXITED_WITH_CODE, PROCESS_EXITED_WITHOUT_STATUS};
@@ -14,6 +15,7 @@ const MAX_LINE_BYTES: usize = 1024;
 struct Ring {
     lines: VecDeque<String>,
     bytes: usize,
+    last_line_at: Option<Instant>,
 }
 
 impl Ring {
@@ -47,8 +49,13 @@ impl StderrCapture {
             inner: Arc::new(Mutex::new(Ring {
                 lines: VecDeque::new(),
                 bytes: 0,
+                last_line_at: None,
             })),
         }
+    }
+
+    pub(crate) fn last_line_at(&self) -> Option<Instant> {
+        self.inner.lock().ok().and_then(|guard| guard.last_line_at)
     }
 
     pub fn push_line(&self, raw: &str) {
@@ -58,6 +65,7 @@ impl StderrCapture {
         }
         if let Ok(mut guard) = self.inner.lock() {
             guard.push(cleaned);
+            guard.last_line_at = Some(Instant::now());
         }
     }
 

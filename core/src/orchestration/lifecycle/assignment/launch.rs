@@ -3,15 +3,13 @@ use std::sync::atomic::AtomicUsize;
 use super::{
     ActiveContext, Arc, AssignmentExecution, AssignmentLaunch, AssignmentOutcomeStatus,
     AssignmentSpec, AtomicBool, ControlShared, Duration, FinalizeAssignmentRequest, Instant,
-    OpenedAssignment, Ordering, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
+    Ordering, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
     classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
     publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
 use crate::orchestration::projection::queued_state;
 use crate::research::ResearchRole;
-
-const STARTUP_TIME_LIMIT: Duration = Duration::from_secs(60);
 
 struct StartupFailureContext<'a> {
     shared: &'a Arc<ControlShared>,
@@ -21,7 +19,6 @@ struct StartupFailureContext<'a> {
     cancellation: &'a tokio_util::sync::CancellationToken,
     started: Instant,
     timeout_hit: Arc<AtomicBool>,
-    startup_timed_out: bool,
     failure: StartupFailure,
 }
 
@@ -86,13 +83,20 @@ async fn start_assignment(
             .time_used_up(Duration::from_secs(spec.timeout_secs)),
     );
     let timeout_hit = Arc::clone(&time_limits.hit);
-    let (opened, startup_timed_out) = if was_queued && cancellation.is_cancelled() {
-        (Err(StartupFailure::cancelled()), false)
+    let opened = if was_queued && cancellation.is_cancelled() {
+        Err(StartupFailure::cancelled())
     } else {
         if was_queued {
             publish_state(&active, &opening, serde_json::json!({"state":"running"})).await;
         }
-        open_in_time(&shared, &active, &spec, &launch, &turn).await
+        Box::pin(open_assignment(
+            Arc::clone(&shared),
+            active.clone(),
+            &spec,
+            &launch,
+            &turn,
+        ))
+        .await
     };
     match opened {
         Err(failure) => {
@@ -106,7 +110,6 @@ async fn start_assignment(
                 cancellation: &cancellation,
                 started,
                 timeout_hit,
-                startup_timed_out,
                 failure,
             })
             .await;
@@ -128,26 +131,6 @@ async fn start_assignment(
     }
 }
 
-async fn open_in_time(
-    shared: &Arc<ControlShared>,
-    active: &ActiveContext,
-    spec: &AssignmentSpec,
-    launch: &AssignmentLaunch,
-    turn: &Arc<WorkingTurn>,
-) -> (Result<OpenedAssignment, StartupFailure>, bool) {
-    let opening = open_assignment(Arc::clone(shared), active.clone(), spec, launch, turn);
-    match Box::pin(tokio::time::timeout(STARTUP_TIME_LIMIT, opening)).await {
-        Ok(opened) => (opened, false),
-        Err(_) => (
-            Err(StartupFailure {
-                error: anyhow::anyhow!("worker startup timed out after 60 seconds"),
-                cancelled: turn.cancellation.is_cancelled(),
-            }),
-            true,
-        ),
-    }
-}
-
 async fn finish_startup_failure(context: StartupFailureContext<'_>) {
     let worker = context.spec.worker.clone();
     let elapsed_ms = context
@@ -164,8 +147,6 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         format!("timed out after {} seconds", context.spec.timeout_secs)
     } else if cancelled {
         format!("worker '{worker}' cancelled")
-    } else if context.startup_timed_out {
-        format!("failed to start within 60s: {:#}", context.failure.error)
     } else {
         format!("failed to start: {:#}", context.failure.error)
     };
@@ -178,8 +159,6 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         Some(SubagentFailureClass::Timeout)
     } else if cancelled {
         Some(SubagentFailureClass::Cancelled)
-    } else if context.startup_timed_out {
-        Some(SubagentFailureClass::Timeout)
     } else {
         Some(classify_subagent_error(&context.failure.error))
     };

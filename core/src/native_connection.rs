@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::path::Path;
-use std::time::Duration;
 
 use acpc_protocol::native_sessions::{NativeSession, NativeSessionPage};
 use acpc_protocol::negotiation::{self, Capabilities, Negotiated, Version};
@@ -21,8 +20,6 @@ use crate::strings::native_connection::{
     MISSING_SESSION_ID, PAGE_LIMIT, SESSION_NOT_IDLE, SESSIONS_UNSUPPORTED, STATE_UNAVAILABLE,
 };
 use crate::transport::WireTransport;
-
-const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 
 const MAX_LIST_PAGES: usize = 64;
 const MAX_LIST_SESSIONS: usize = 4096;
@@ -53,13 +50,12 @@ pub struct NativeConnection {
 
 impl NativeConnection {
     pub async fn launch(harness: &Harness, local_cwd: &Path, forms: bool) -> anyhow::Result<Self> {
-        let (peer, response) =
-            Box::pin(start_harness(harness, local_cwd, forms, INITIALIZE_TIMEOUT)).await?;
+        let (peer, response) = Box::pin(start_harness(harness, local_cwd, forms)).await?;
         Self::negotiated(peer, &response, forms).await
     }
 
     pub async fn open(transport: WireTransport, forms: bool) -> anyhow::Result<Self> {
-        let (peer, response) = Box::pin(initialize(transport, forms, INITIALIZE_TIMEOUT)).await?;
+        let (peer, response) = Box::pin(initialize(transport, forms)).await?;
         Self::negotiated(peer, &response, forms).await
     }
 
