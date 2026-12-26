@@ -45,5 +45,7 @@ pub struct QuestionAnswerSummary {
     pub question: String,
     pub answer: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }

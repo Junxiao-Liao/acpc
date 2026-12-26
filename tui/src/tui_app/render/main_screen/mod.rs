@@ -19,7 +19,9 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::forms::FormDock;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::render_approval::{ApprovalCard, ApprovalInteraction, ApprovalSubject};
+use crate::tui_app::render_approval::{
+    ApprovalCard, ApprovalInteraction, ApprovalSubject, WrappedApproval,
+};
 use crate::tui_app::render_transcript::render_body;
 use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
 use crate::tui_app::theme::border_color;
@@ -61,8 +63,13 @@ pub(super) fn render_main_screen(
     let card_rows = free_rows
         .saturating_sub(TRANSCRIPT_ROWS)
         .max(SMALLEST_CARD_ROWS.min(free_rows));
-    let approval_card =
-        current_approval_card(state, &interaction, area.width).map(|card| card.within(card_rows));
+    let approval_card = current_approval_card(
+        state,
+        &interaction,
+        area.width,
+        &mut metrics.wrapped_approval,
+    )
+    .map(|card| card.within(card_rows));
     let approval_height = approval_card
         .as_ref()
         .map_or(0, |card| card.height().min(card_rows));
@@ -134,6 +141,7 @@ fn current_approval_card(
     state: &TuiState,
     interaction: &ApprovalInteraction,
     width: u16,
+    last_wrapped: &mut Option<WrappedApproval>,
 ) -> Option<ApprovalCard> {
     let card = state.overlay.approvals.current()?;
     let subject = ApprovalSubject {
@@ -142,7 +150,12 @@ fn current_approval_card(
         waiting_cards: state.overlay.approvals.cards.len(),
         session_cwd: &state.session.local_cwd,
     };
-    Some(ApprovalCard::new(&subject, interaction, width))
+    Some(ApprovalCard::new(
+        &subject,
+        interaction,
+        width,
+        last_wrapped,
+    ))
 }
 
 fn approval_origin(card: &PermissionCard, state: &TuiState) -> String {

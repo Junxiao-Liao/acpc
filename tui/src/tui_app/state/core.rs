@@ -14,6 +14,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
+use crate::tui_app::render_approval::WrappedApproval;
 use crate::tui_app::render_worker_inspector::InspectedWorker;
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
@@ -97,6 +98,7 @@ pub(crate) struct RenderMetrics {
     pub total_lines: usize,
     pub transcript_cache: TranscriptCache,
     pub inspected_worker: Option<InspectedWorker>,
+    pub wrapped_approval: Option<WrappedApproval>,
     pub frame_buffer: Option<Buffer>,
 }
 

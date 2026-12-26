@@ -2,7 +2,9 @@ use std::process::Stdio;
 
 use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
 use acpc_e2e::db_fixtures as db;
-use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step, finish, text};
+use acpc_e2e::fake_acp_spec::{
+    FakeVersion, ListPage, NativeSessionSpec, PromptScript, Step, finish, text,
+};
 use acpc_e2e::{resolve_acpc_bin, resolve_acpc_host_bin};
 use anyhow::Context;
 
@@ -71,6 +73,50 @@ async fn an_unknown_session_is_named_in_the_error() {
         let reason = format!("there is no session {id}\n");
         assert!(refused.stderr.contains(&reason), "{}", refused.stderr);
     }
+}
+
+#[tokio::test]
+async fn a_reader_that_stops_ends_a_list_quietly() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V2);
+    scenario.capabilities.list = true;
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![text("an answer"), finish()],
+    }];
+    scenario.list_pages = vec![ListPage {
+        expect_cursor: None,
+        sessions: vec![NativeSessionSpec {
+            session_id: "native-one".into(),
+            cwd: None,
+            title: Some("Saved elsewhere".into()),
+        }],
+        next_cursor: None,
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let prompted = world.prompt("main", "hello").await;
+    let id = prompted.session_id().context("session id")?;
+    for arguments in [
+        &["sessions"] as &[&str],
+        &["harness", "list"],
+        &["tiers", "show"],
+        &["--replay", &id],
+        &["--list-native"],
+        &["--prompt", "hello again"],
+    ] {
+        let whole = world.run_in(arguments, &world.workspace, 15).await;
+        assert!(whole.success() && !whole.stdout.is_empty(), "{whole:?}");
+        let mut command = world.command();
+        command.args(arguments).current_dir(&world.workspace);
+        let mut child = command.spawn()?;
+        drop(child.stdout.take());
+        let ended = child.wait_with_output().await?;
+        let errors = String::from_utf8(ended.stderr)?;
+        assert!(ended.status.success(), "{arguments:?}: {errors}");
+        assert!(!errors.contains("Error"), "{arguments:?}: {errors}");
+    }
+    Ok(())
 }
 
 #[tokio::test]

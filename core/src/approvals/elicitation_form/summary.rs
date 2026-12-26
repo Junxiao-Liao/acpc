@@ -64,31 +64,43 @@ impl ValidatedForm {
                             .map(|entry| entry.note.clone())
                     })
                 });
-            let base_answer = content.get(&field.name).map(|value| match value {
-                Value::String(text) => text.clone(),
-                Value::Array(items) => items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                other => serde_json::to_string(other).unwrap_or_default(),
-            });
-            let answer = match (base_answer, other_text) {
-                (Some(base), Some(other)) if base.trim().is_empty() => Some(other),
-                (Some(base), Some(other)) => Some(format!("{base}, {other}")),
-                (Some(base), None) => Some(base),
-                (None, Some(other)) => Some(other),
-                (None, None) => None,
-            };
-            let Some(answer) = answer else {
+            let value = content.get(&field.name);
+            let Some(answer) = whole_answer(value, other_text.as_deref(), str::to_owned) else {
                 continue;
             };
+            let label = whole_answer(value, other_text.as_deref(), |value| {
+                let choice = field.choices.iter().find(|choice| choice.value == value);
+                choice.map_or(value, |choice| &choice.title).to_owned()
+            });
             summaries.push(acpc_protocol::elicitation::QuestionAnswerSummary {
                 question: field.title.clone().unwrap_or_else(|| field.name.clone()),
+                answer_label: label.filter(|label| *label != answer),
                 answer,
                 note,
             });
         }
         summaries
+    }
+}
+
+fn whole_answer(
+    value: Option<&Value>,
+    own_answer: Option<&str>,
+    shown: impl Fn(&str) -> String,
+) -> Option<String> {
+    let chosen = value.map(|value| match value {
+        Value::String(text) => shown(text),
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(shown)
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    });
+    match (chosen, own_answer) {
+        (Some(chosen), Some(own)) if chosen.trim().is_empty() => Some(own.to_owned()),
+        (Some(chosen), Some(own)) => Some(format!("{chosen}, {own}")),
+        (chosen, own) => chosen.or_else(|| own.map(str::to_owned)),
     }
 }

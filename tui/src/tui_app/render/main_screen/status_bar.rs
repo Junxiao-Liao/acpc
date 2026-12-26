@@ -92,6 +92,10 @@ fn status_message(state: &TuiState) -> StatusMessage {
         return StatusMessage::new(state.notifications.notice.clone(), text_muted_color());
     }
     if state.session.active_turn.is_some() {
+        let waits = state.overlay.approvals.current().is_some();
+        if waits && !state.session.cancelling_turn {
+            return StatusMessage::new(t!(app::WAITING_FOR_YOU), warn_color());
+        }
         let elapsed = state
             .session
             .turn_started_at

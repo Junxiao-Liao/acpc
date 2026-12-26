@@ -123,6 +123,7 @@ pub(crate) const COPY_BUTTON: &str = "app.copy_button";
 pub(crate) const WORKERS_TITLE: &str = "app.workers_title";
 pub(crate) const WORKERS_ENTER_HINT: &str = "app.workers_enter_hint";
 pub(crate) const WORKERS_ESC_HINT: &str = "app.workers_esc_hint";
+pub(crate) const WAITING_FOR_YOU: &str = "app.waiting_for_you";
 pub(crate) const APPROVAL_WAITS: &str = "app.approval_waits";
 pub(crate) const QUESTION_WAITS: &str = "app.question_waits";
 pub(crate) const APPROVAL_REQUIRED: &str = "app.approval_required";
