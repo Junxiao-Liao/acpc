@@ -14,7 +14,7 @@ use crate::tui_app::editor::RenderedComposer;
 use crate::tui_app::render::popups::file_popup::render_file_popup;
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::render_popups::render_slash_popup;
-use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::{accent_color, accent_style, border_color, border_focus_color};
 use crate::tui_app::transcript_folds::line_count_label;
 use crate::tui_app::ui_chrome::{HitMap, HitTarget};
@@ -84,7 +84,7 @@ fn composer_placeholder(state: &TuiState) -> Cow<'static, str> {
     } else if !state.session.session_connected {
         t!(app::PLACEHOLDER_START)
     } else if state.approval_has_focus()
-        || state.streaming.workers_focus != WorkersFocus::None
+        || !state.composer_has_focus()
         || state.session.cancelling_turn
     {
         t!(app::PLACEHOLDER_WITHOUT_FOCUS)
@@ -114,7 +114,7 @@ pub(super) fn render_composer(
     let rendered = state.composer.editor.render(
         area.width as usize,
         area.height as usize,
-        is_open && state.streaming.workers_focus == WorkersFocus::None,
+        is_open && state.composer_has_focus(),
         composer_placeholder(state).as_ref(),
     );
     frame.render_widget(Paragraph::new(rendered.lines.clone()), area);

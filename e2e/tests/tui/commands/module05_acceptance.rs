@@ -133,22 +133,17 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     type_line(&pty, "detail test").await?;
     wait_screen(&pty, "detail done", 8).await?;
     settle(400).await;
-    assert_screen(&pty, "detail-output-visible-only-in-full-mode");
-    assert_screen(&pty, "out-end-01");
-    assert_screen(&pty, "$ echo detail-output");
-    let hidden_detail = (1..=8)
-        .map(|index| format!("DETAIL_OUTPUT_LINE_{index:02}"))
-        .find(|needle| !pty.screen_text().contains(needle))
-        .expect("concise tool output was not bounded");
+    assert_screen(&pty, "✓ $ echo detail-output  8 lines");
+    assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
     assert_screen_absent(&pty, "thinking deeply about the detail test");
     pty.write(b"\x0f")?;
     wait_screen(&pty, "thinking deeply about the detail test", 5).await?;
-    assert_screen(&pty, &hidden_detail);
+    assert_screen(&pty, "detail-output-visible-only-in-full-mode");
+    assert_screen(&pty, "DETAIL_OUTPUT_LINE_08");
     pty.write(b"\x0f")?;
     settle(500).await;
     assert_screen_absent(&pty, "thinking deeply about the detail test");
-    assert_screen_absent(&pty, &hidden_detail);
-    assert_screen(&pty, "detail-output-visible-only-in-full-mode");
+    assert_screen_absent(&pty, "detail-output-visible-only-in-full-mode");
 
     type_line(&pty, "markdown link").await?;
     wait_screen(&pty, "preserving @ on accept", 8).await?;

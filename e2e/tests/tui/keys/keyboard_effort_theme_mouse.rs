@@ -154,6 +154,7 @@ async fn assert_help_and_status_bar_omit_removed_shortcuts(
     pty: &PtySessionHandle,
 ) -> anyhow::Result<()> {
     pty.write(&mouse_click(COLS - 4, ROWS))?;
+    wait_screen(pty, "Esc close", 5).await?;
     let mut downs = Vec::new();
     for _ in 0..20 {
         downs.extend_from_slice(DOWN);

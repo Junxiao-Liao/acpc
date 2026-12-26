@@ -1,6 +1,6 @@
 use super::support::*;
 
-fn command_that_printed(call: &str, pieces: &[&str]) -> Vec<Value> {
+fn command_that_printed(call: &str, end: &str, pieces: &[&str]) -> Vec<Value> {
     let started = json!({
         "sessionUpdate": "tool_call",
         "toolCallId": call,
@@ -17,7 +17,7 @@ fn command_that_printed(call: &str, pieces: &[&str]) -> Vec<Value> {
     let ended = json!({
         "sessionUpdate": "tool_call_update",
         "toolCallId": call,
-        "status": "completed",
+        "status": end,
     });
     std::iter::once(started)
         .chain(printed)
@@ -43,8 +43,9 @@ async fn the_end_of_a_long_output_is_shown() -> anyhow::Result<()> {
         json!({"kind": "harness_bound", "harness_id": "main", "native_session_id": "sess-single", "cwd": cwd}),
         json!({"kind": "prompt_submitted", "text": "build it", "turn_id": turn_id}),
     ];
-    events.extend(command_that_printed("build", &[&build_log]));
-    events.extend(command_that_printed("endless", &pieces));
+    events.extend(command_that_printed("quiet", "completed", &[&build_log]));
+    events.extend(command_that_printed("build", "failed", &[&build_log]));
+    events.extend(command_that_printed("endless", "failed", &pieces));
     events.push(json!({"kind": "prompt_finished", "turn_id": turn_id}));
     insert_seed(
         &world.data_dir,
@@ -59,13 +60,16 @@ async fn the_end_of_a_long_output_is_shown() -> anyhow::Result<()> {
     wait_screen(&pty, "last line", 30).await?;
     let screen = pty.screen_text();
     for shown in [
-        "+19996 more lines",
+        "✓ quiet  20001 lines",
+        "+19998 more lines",
         "build failed at the end",
         "first line",
         "[3 lines not shown]",
     ] {
         assert!(screen.contains(shown), "{shown} is missing:\n{screen}");
     }
+    assert_eq!(screen.matches("more lines").count(), 1, "{screen}");
+    assert_eq!(screen.matches("build failed at the end").count(), 1);
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
     Ok(())

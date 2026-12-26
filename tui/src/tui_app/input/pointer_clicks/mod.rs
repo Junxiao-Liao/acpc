@@ -11,7 +11,6 @@ use super::completion_popup::{
 use crate::tui_app::composer_commands::dispatch_composer_line;
 use crate::tui_app::file_completion::matching_files;
 use crate::tui_app::input::UiAction;
-use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::input_overlays::handle_overlay_key;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::pointer_connect_clicks::{
@@ -28,7 +27,8 @@ use form_clicks::{
     click_form_action, click_form_field, click_form_note, click_form_option, click_form_tab,
 };
 use picker_clicks::{click_picker_effort, click_picker_row, click_picker_search_input};
-use transcript_clicks::{copy_code_block, open_worker_inspector, toggle_streaming_thought};
+pub(crate) use transcript_clicks::open_worker_inspector;
+use transcript_clicks::{copy_code_block, toggle_clicked_item};
 
 pub(crate) fn dispatch_click(
     state: &mut TuiState,
@@ -191,11 +191,13 @@ fn click_status_item(state: &mut TuiState, target: &HitTarget) -> UiAction {
 fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &RenderMetrics) {
     match target {
         HitTarget::TranscriptFold(key) => {
-            toggle_transcript_item(state, FocusedTranscriptItem::Thought(*key));
+            toggle_clicked_item(state, FocusedTranscriptItem::Thought(*key));
         }
-        HitTarget::StreamingThought => toggle_streaming_thought(state),
+        HitTarget::StreamingThought => {
+            toggle_clicked_item(state, FocusedTranscriptItem::StreamingThought);
+        }
         HitTarget::ToolCard(key) => {
-            toggle_transcript_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
+            toggle_clicked_item(state, FocusedTranscriptItem::ToolCard(key.clone()));
         }
         HitTarget::WorkerInspector(session_id) => open_worker_inspector(state, session_id),
         HitTarget::Research(turn_id) => open_research(state, *turn_id),

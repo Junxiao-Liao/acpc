@@ -1,16 +1,23 @@
 use crate::strings::app;
 use crate::tui_app::clipboard::copy_with_notice;
+use crate::tui_app::input::pointer_folds::toggle_transcript_item;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 
-pub(super) fn toggle_streaming_thought(state: &mut TuiState) {
-    state.streaming.streaming_thought_expanded = !state.streaming.streaming_thought_expanded;
-    state.bump_transcript();
+pub(super) fn toggle_clicked_item(state: &mut TuiState, item: FocusedTranscriptItem) {
+    toggle_transcript_item(state, &item);
+    match &mut state.overlay.overlay {
+        Some(Overlay::WorkerInspector { focused, .. }) => *focused = Some(item),
+        _ => {
+            state.unfocus_workers();
+            state.streaming.focused_transcript_item = Some(item);
+        }
+    }
 }
 
-pub(super) fn open_worker_inspector(state: &mut TuiState, session_id: &str) {
+pub(crate) fn open_worker_inspector(state: &mut TuiState, session_id: &str) {
     if let Some(worker) = state.worker_key_for_session(session_id) {
-        state.overlay.overlay = Some(Overlay::WorkerInspector { worker, scroll: 0 });
+        state.overlay.overlay = Some(Overlay::worker_inspector(worker));
     }
 }
 

@@ -12,4 +12,5 @@ pub(crate) const KEY_CANCEL_CLOSE: &str = "help.key_cancel_close";
 pub(crate) const KEY_CTRL_C: &str = "help.key_ctrl_c";
 pub(crate) const KEY_OPEN_RESEARCH: &str = "help.key_open_research";
 pub(crate) const KEY_SCROLL: &str = "help.key_scroll";
+pub(crate) const KEY_FOCUS_TRANSCRIPT: &str = "help.key_focus_transcript";
 pub(crate) const KEY_FOCUS_WORKERS: &str = "help.key_focus_workers";

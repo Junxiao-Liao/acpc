@@ -7,7 +7,7 @@ pub use acpc_e2e::fake_acp_spec::{
 pub use acpc_e2e::pty::{PtySession, PtySessionHandle};
 pub use acpc_e2e::resolve_acpc_bin;
 pub use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, UP, assert_screen, assert_screen_absent, exit_tui, mouse_click,
+    DOWN, ENTER, ESC, RIGHT, UP, assert_screen, assert_screen_absent, exit_tui, mouse_click,
     mouse_drag_rows, settle, wait_screen, wait_screen_clear,
 };
 pub use anyhow::{Context, ensure};
@@ -19,6 +19,8 @@ pub const ROWS: u16 = 32;
 pub const COMPOSER: &str = "Type a message · / commands · @ files";
 pub const PAGE_UP: &[u8] = b"\x1b[5~";
 pub const END: &[u8] = b"\x1b[F";
+pub const ALT_T: &[u8] = b"\x1bt";
+pub const CTRL_O: &[u8] = b"\x0f";
 pub const ALT_WORKERS: &[u8] = b"\x1bw";
 pub fn effort_options(values: &[&str]) -> Vec<FakeOptionSpec> {
     values

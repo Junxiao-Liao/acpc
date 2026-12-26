@@ -7,8 +7,8 @@ use crate::strings::app;
 use crate::tui_app::render_transcript::end_compact_rows;
 use crate::tui_app::research_card::research_card;
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
-use crate::tui_app::theme::{accent_style, text_muted_color, text_muted_style};
+use crate::tui_app::state::{TranscriptItem, TuiState};
+use crate::tui_app::theme::{text_muted_color, text_muted_style};
 use crate::tui_app::worker_display::worker_anchor_lines;
 
 pub(crate) fn append_transcript_items(
@@ -44,25 +44,14 @@ pub(crate) fn append_transcript_items(
             }
             [TranscriptItem::Thought { .. }, ..] if !full_detail => {
                 let key = range.start;
-                let expanded = range.clone().any(|item_index| {
+                let expanded = { range }.any(|item_index| {
                     state
                         .streaming
                         .expanded_transcript_folds
                         .contains(&item_index)
                 });
-                let focused = matches!(
-                    state.streaming.focused_transcript_item,
-                    Some(FocusedTranscriptItem::Thought(row)) if range.contains(&row)
-                );
                 let show_actor = state.delegates_work();
-                let style = if focused {
-                    accent_style().add_modifier(Modifier::BOLD)
-                } else {
-                    text_muted_style()
-                };
-                lines.push(thought_fold_summary(
-                    group, key, expanded, show_actor, style,
-                ));
+                lines.push(thought_fold_summary(group, key, expanded, show_actor));
                 if expanded {
                     for (block_lines, block_code) in blocks {
                         let body_lines = block_lines.get(1..).unwrap_or_default();
@@ -127,7 +116,6 @@ fn thought_fold_summary(
     key: usize,
     expanded: bool,
     show_actor: bool,
-    style: Style,
 ) -> RenderedLine {
     let disclosure = if expanded { "▾" } else { "▸" };
     let line_count: usize = items
@@ -160,7 +148,7 @@ fn thought_fold_summary(
                 format!("  {disclosure} "),
                 Style::default().fg(text_muted_color()),
             ),
-            Span::styled(summary, style.add_modifier(Modifier::ITALIC)),
+            Span::styled(summary, text_muted_style().add_modifier(Modifier::ITALIC)),
         ],
         None,
     )

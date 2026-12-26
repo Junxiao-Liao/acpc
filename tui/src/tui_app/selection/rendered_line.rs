@@ -113,7 +113,7 @@ impl RenderedLine {
         self
     }
 
-    pub(crate) fn as_streaming_thought(mut self) -> Self {
+    pub(crate) fn with_streaming_thought(mut self) -> Self {
         self.is_streaming_thought = true;
         self
     }

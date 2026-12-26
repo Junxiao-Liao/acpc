@@ -1,10 +1,7 @@
-pub(crate) use super::tool_detail_extract::{
+pub(crate) use super::fields::{
     append_shortened, append_shortened_bytes, shortened, tool_status_is_active,
-    tool_status_is_failure,
 };
-use super::tool_detail_extract::{
-    dedupe_diffs, dedupe_strings, format_input, primary_input_fields, tool_diffs, tool_locations,
-};
+use super::fields::{distinct, format_input, primary_input_fields, tool_diffs, tool_locations};
 use base64::Engine;
 use serde_json::Value;
 
@@ -108,9 +105,9 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         exit_code,
         command,
         target,
-        locations: dedupe_strings(locations),
-        diffs: dedupe_diffs(diffs),
-        terminals: dedupe_strings(terminals),
+        locations: distinct(locations),
+        diffs: distinct(diffs),
+        terminals: distinct(terminals),
         replace_locations: update.get("locations").is_some() || update.get("location").is_some(),
         replace_diffs: update.get("content").is_some()
             || update.get("rawOutput").is_some()
@@ -156,8 +153,8 @@ pub(crate) fn patch_from_chunk(update: &Value) -> ToolDetailPatch {
         output_append,
         output_replace,
         exit_code,
-        diffs: dedupe_diffs(diffs),
-        terminals: dedupe_strings(terminals),
+        diffs: distinct(diffs),
+        terminals: distinct(terminals),
         ..ToolDetailPatch::default()
     }
 }

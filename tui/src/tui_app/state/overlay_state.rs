@@ -12,6 +12,7 @@ pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 use crate::strings::{bridge, tiers};
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::research_view::ResearchView;
+use crate::tui_app::state::FocusedTranscriptItem;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
@@ -262,12 +263,21 @@ pub(crate) enum Overlay {
     WorkerInspector {
         worker: WorkerKey,
         scroll: usize,
+        focused: Option<FocusedTranscriptItem>,
     },
     Research(Box<ResearchView>),
     Tree(Box<crate::tui_app::tree_overlay::TreeState>),
 }
 
 impl Overlay {
+    pub(crate) fn worker_inspector(worker: WorkerKey) -> Self {
+        Self::WorkerInspector {
+            worker,
+            scroll: 0,
+            focused: None,
+        }
+    }
+
     pub(crate) fn sessions(sessions: Vec<LocalSessionSummary>, open_session: Option<Uuid>) -> Self {
         Self::Sessions {
             selected: suggested_session_row(&sessions, "", open_session),

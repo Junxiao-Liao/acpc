@@ -210,7 +210,7 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
 
     assert_export_ranks_above_effort_alias(&pty).await?;
     type_line(&pty, "/help").await?;
-    wait_screen(&pty, "Ctrl+C", 5).await?;
+    wait_screen(&pty, "Alt+T", 5).await?;
     assert_screen(&pty, "/connect");
     assert_screen(&pty, "/tiers");
     assert_screen_absent(&pty, "/setup");

@@ -88,7 +88,7 @@ impl TuiState {
                 FocusedTranscriptItem::Thought(row) => {
                     new_place(row).map(FocusedTranscriptItem::Thought)
                 }
-                tool_card @ FocusedTranscriptItem::ToolCard(_) => Some(tool_card),
+                other => Some(other),
             });
     }
 
@@ -99,6 +99,25 @@ impl TuiState {
         let text = std::mem::take(&mut self.streaming.streaming_thought);
         let actor = self.answering_actor();
         self.push_thought(text, actor);
+        if self.streaming.focused_transcript_item == Some(FocusedTranscriptItem::StreamingThought) {
+            let last = self.streaming.transcript.len().saturating_sub(1);
+            self.streaming.focused_transcript_item =
+                Some(FocusedTranscriptItem::Thought(self.first_of_thoughts(last)));
+        }
+    }
+
+    pub(crate) fn first_of_thoughts(&self, row: usize) -> usize {
+        let transcript = &self.streaming.transcript;
+        let Some(TranscriptItem::Thought { actor, .. }) = transcript.get(row) else {
+            return row;
+        };
+        let same_actor = |item: &&TranscriptItem| matches!(item, TranscriptItem::Thought { actor: other, .. } if other == actor);
+        row - transcript
+            .iter()
+            .take(row)
+            .rev()
+            .take_while(same_actor)
+            .count()
     }
 
     pub(crate) fn flush_streaming(&mut self) {

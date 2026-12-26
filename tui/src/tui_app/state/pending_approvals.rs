@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use acpc_protocol::approvals::PermissionCard;
 use uuid::Uuid;
 
-use super::{TuiState, WorkersFocus};
+use super::TuiState;
 
 const ANSWER_DELAY: Duration = Duration::from_millis(300);
 
@@ -58,7 +58,7 @@ impl TuiState {
     pub(crate) fn approval_has_focus(&self) -> bool {
         !self.overlay.approvals.cards.is_empty()
             && self.overlay.overlay.is_none()
-            && self.streaming.workers_focus == WorkersFocus::None
+            && self.composer_has_focus()
             && (self.composer.editor.is_empty() || self.overlay.approvals.focused_over_draft)
     }
 

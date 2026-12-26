@@ -23,7 +23,7 @@ use crate::tui_app::render_approval::{
     ApprovalCard, ApprovalInteraction, ApprovalSubject, WrappedApproval,
 };
 use crate::tui_app::render_transcript::render_body;
-use crate::tui_app::state::{RenderMetrics, TuiState, WorkersFocus};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::border_color;
 use crate::tui_app::ui_chrome::ScrollZone;
 use crate::tui_app::worker_display::{active_actor_label, worker_actor_label};
@@ -107,7 +107,7 @@ pub(super) fn render_main_screen(
         render_completion_popup(frame, composer_rule_area, state, &mut metrics.hit_map);
         if let Some(rendered) = rendered_composer
             && !interaction.has_focus
-            && state.streaming.workers_focus == WorkersFocus::None
+            && state.composer_has_focus()
         {
             place_composer_cursor(frame, composer_area, &rendered);
         }

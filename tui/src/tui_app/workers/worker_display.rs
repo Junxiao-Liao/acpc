@@ -240,15 +240,19 @@ impl TuiState {
         if !self.workers_pane_visible() {
             return;
         }
+        self.streaming.focused_transcript_item = None;
         self.streaming.workers_focus = crate::tui_app::state::WorkersFocus::List;
         let _ = self.selected_worker_key();
     }
 
     pub(crate) fn focus_composer(&mut self) {
         self.unfocus_workers();
-        if self.streaming.focused_transcript_item.take().is_some() {
-            self.bump_transcript();
-        }
+        self.streaming.focused_transcript_item = None;
+    }
+
+    pub(crate) fn composer_has_focus(&self) -> bool {
+        self.streaming.workers_focus == crate::tui_app::state::WorkersFocus::None
+            && self.streaming.focused_transcript_item.is_none()
     }
 
     pub(crate) fn unfocus_workers(&mut self) {

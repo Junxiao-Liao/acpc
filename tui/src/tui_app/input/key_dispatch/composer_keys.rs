@@ -1,15 +1,14 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use rust_i18n::t;
 
-use crate::strings::app;
+use super::focused_pane_keys::toggle_transcript_focus;
 use crate::tui_app::composer_commands::{dispatch_composer_line, record_prompt_history};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::research_view::open_lowest_visible_research;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::{RenderMetrics, TuiState};
 
 pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
     match key.code {
-        KeyCode::Char('o') => toggle_transcript_detail(state),
+        KeyCode::Char('o') => state.toggle_transcript_detail(),
         KeyCode::Char('f') => return UiAction::OpenFormOverlay,
         KeyCode::Left => state.composer.editor.move_word_left(),
         KeyCode::Right => state.composer.editor.move_word_right(),
@@ -28,8 +27,13 @@ pub(super) fn handle_control_key(state: &mut TuiState, key: KeyEvent) -> UiActio
     UiAction::None
 }
 
-pub(super) fn handle_alt_key(state: &mut TuiState, key: KeyEvent) -> UiAction {
+pub(super) fn handle_alt_key(
+    state: &mut TuiState,
+    key: KeyEvent,
+    metrics: &RenderMetrics,
+) -> UiAction {
     match key.code {
+        KeyCode::Char('t' | 'T') => toggle_transcript_focus(state, metrics),
         KeyCode::Char('w' | 'W') => state.toggle_workers_focus(),
         KeyCode::Left => state.composer.editor.move_word_left(),
         KeyCode::Right => state.composer.editor.move_word_right(),
@@ -79,17 +83,6 @@ pub(super) fn handle_composer_key(
     UiAction::None
 }
 
-fn toggle_transcript_detail(state: &mut TuiState) {
-    state.streaming.full_detail = !state.streaming.full_detail;
-    state.bump_transcript();
-    let detail = if state.streaming.full_detail {
-        app::TRANSCRIPT_FULL
-    } else {
-        app::TRANSCRIPT_CONCISE
-    };
-    state.set_toast(t!(detail), ToastKind::Info);
-}
-
 fn delete_word_back(state: &mut TuiState) {
     state.composer.editor.delete_word_back();
     state.composer.slash_selected = 0;
@@ -121,7 +114,7 @@ fn cancel_running_work(state: &mut TuiState) -> UiAction {
     }
 }
 
-fn page_transcript_up(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
+pub(super) fn page_transcript_up(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {
     state.scroll_transcript_by(metrics, -8);
     if !state.viewport.follow_tail
         && state.viewport.scroll_top == 0

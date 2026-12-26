@@ -4,11 +4,11 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use rust_i18n::t;
 
-use super::tool_card::{ToolDisplay, tool_lines};
+use super::tools::{ToolDisplay, tool_lines};
 use crate::strings::app;
 use crate::tui_app::markdown::{WrappedRow, render_markdown_wrapped, wrap_words};
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::{FocusedTranscriptItem, PlanStep, TranscriptItem, TuiState};
+use crate::tui_app::state::{PlanStep, TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::sanitize_terminal_text;
 use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
@@ -31,19 +31,10 @@ pub(crate) fn wrap_block(
         TranscriptItem::Assistant { text, actor } => {
             assistant_lines(text, actor.as_deref(), wrap_width)
         }
-        TranscriptItem::Tool(call) => {
-            let full_detail = state.streaming.full_detail;
-            let display = ToolDisplay {
-                focused: matches!(
-                    &state.streaming.focused_transcript_item,
-                    Some(FocusedTranscriptItem::ToolCard(id)) if *id == call.call_id
-                ),
-                expanded: full_detail
-                    || state.streaming.expanded_tool_cards.contains(&call.call_id),
-                collapsible: !full_detail,
-            };
-            (tool_lines(call, display, wrap_width), Vec::new())
-        }
+        TranscriptItem::Tool(call) => (
+            tool_lines(call, ToolDisplay::of(state, call), wrap_width),
+            Vec::new(),
+        ),
         TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::Plan(steps) => (plan_lines(steps, wrap_width), Vec::new()),
         TranscriptItem::System(text) => {
@@ -70,11 +61,11 @@ fn orchestrated_actor<'a>(state: &TuiState, actor: Option<&'a str>) -> Option<&'
     actor.filter(|actor| state.delegates_work() && !actor.is_empty())
 }
 
-pub(super) fn faint_style() -> Style {
+pub(crate) fn faint_style() -> Style {
     Style::default().fg(text_faint_color())
 }
 
-pub(super) fn gutter_line(
+pub(crate) fn gutter_line(
     gutter: impl Into<Cow<'static, str>>,
     content: Span<'static>,
     join_with_previous: Option<&'static str>,

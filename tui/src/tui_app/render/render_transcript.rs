@@ -1,4 +1,3 @@
-pub(crate) use super::tool_card::complete_tool_lines;
 use super::transcript_blocks::waiting_prompt_lines;
 pub(crate) use super::transcript_blocks::{end_compact_rows, plan_text, wrap_block};
 use super::transcript_live::append_streaming;
@@ -9,6 +8,7 @@ use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use unicode_width::UnicodeWidthStr;
 
+use crate::tui_app::line_focus::mark_focused;
 use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::research_runs::ResearchRun;
@@ -127,6 +127,8 @@ fn render_transcript(
     }
     let highlighted =
         apply_transcript_highlight(visible, start_line, state.viewport.drag_selection.as_ref());
+    let focused = state.streaming.focused_transcript_item.as_ref();
+    let highlighted = mark_focused(highlighted, visible, focused);
     frame.render_widget(Paragraph::new(highlighted), content_area);
     preserve_inner_spaces(frame, content_area);
 
@@ -155,7 +157,7 @@ fn transcript_is_empty(state: &TuiState) -> bool {
         && streaming.streaming_thought.is_empty()
 }
 
-fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_area: Rect) {
+pub(crate) fn push_line_targets(hit_map: &mut HitMap, line: &RenderedLine, row_area: Rect) {
     if let Some(fold_key) = line.fold_key {
         hit_map.push_target(row_area, HitTarget::TranscriptFold(fold_key));
     }
@@ -237,7 +239,7 @@ fn running_times(state: &TuiState) -> Vec<String> {
     workers.chain(research).collect()
 }
 
-pub(super) fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usize, usize) {
+fn shared_edge_lengths<T: PartialEq>(left: &[T], right: &[T]) -> (usize, usize) {
     let prefix = left.iter().zip(right).take_while(|(l, r)| l == r).count();
     let suffix = left
         .iter()
@@ -254,8 +256,7 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     let reusable = cache.wrap_width == wrap_width
         && cache.full_detail == state.streaming.full_detail
         && cache.shows_actors == state.delegates_work()
-        && cache.expanded_tool_cards == state.streaming.expanded_tool_cards
-        && cache.focused_transcript_item == state.streaming.focused_transcript_item;
+        && cache.expanded_tool_cards == state.streaming.expanded_tool_cards;
     let (prefix, suffix) = if reusable {
         shared_edge_lengths(transcript, &cache.items)
     } else {
@@ -281,9 +282,6 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
     cache
         .expanded_tool_cards
         .clone_from(&state.streaming.expanded_tool_cards);
-    cache
-        .focused_transcript_item
-        .clone_from(&state.streaming.focused_transcript_item);
     compose_cached_items(state, wrap_width, cache);
 }
 

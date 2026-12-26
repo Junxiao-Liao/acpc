@@ -1,6 +1,8 @@
 pub use crate::commands::support::*;
 pub use acpc_e2e::tui_support::{mouse_click, mouse_drag_rows};
 
+pub const ALT_T: &[u8] = b"\x1bt";
+
 pub fn screen_row(screen: &str, needle: &str) -> anyhow::Result<u16> {
     screen
         .lines()

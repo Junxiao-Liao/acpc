@@ -1,3 +1,4 @@
+use crossterm::event::KeyCode;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
@@ -7,9 +8,12 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::line_focus::{ShownLines, mark_focused};
 use crate::tui_app::markdown::{wrap_name, wrap_words};
-use crate::tui_app::render_transcript::complete_tool_lines;
-use crate::tui_app::selection::expand_line_tabs;
+use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::render::tools::{ToolDisplay, tool_lines};
+use crate::tui_app::render_transcript::push_line_targets;
+use crate::tui_app::selection::{RenderedLine, expand_line_tabs};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::{
     ThemeId, accent_style, active_theme, err_color, text_faint_color, text_muted_style, warn_color,
@@ -32,22 +36,42 @@ struct InspectedVersion {
 
 pub(crate) struct InspectedWorker {
     version: InspectedVersion,
-    lines: Vec<Line<'static>>,
+    header_height: usize,
+    lines: Vec<RenderedLine>,
+    height: usize,
+}
+
+impl InspectedWorker {
+    pub(crate) fn shown_lines(&self, top: usize) -> ShownLines<'_> {
+        ShownLines::new(&self.lines, top, self.height)
+    }
 }
 
 pub(crate) fn render_worker_inspector(
     frame: &mut Frame<'_>,
     area: Rect,
     state: &TuiState,
-    worker_key: &WorkerKey,
-    scroll: usize,
     metrics: &mut RenderMetrics,
 ) {
+    let Some(Overlay::WorkerInspector {
+        worker: worker_key,
+        scroll,
+        focused,
+    }) = &state.overlay.overlay
+    else {
+        return;
+    };
+    let focused = focused.as_ref();
     let hit_map = &mut metrics.hit_map;
-    let hints = [
-        ("↑↓", t!(app::HINT_SCROLL), None),
-        ("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay)),
-    ];
+    let toggles = focused.map(|_| {
+        let press = HitTarget::PressKey(KeyCode::Enter);
+        ("Enter", t!(app::HINT_SHOW), Some(press))
+    });
+    let hints = [("↑↓", t!(app::HINT_MOVE), None)]
+        .into_iter()
+        .chain(toggles)
+        .chain([("Esc", t!(app::HINT_BACK), Some(HitTarget::CloseOverlay))])
+        .collect::<Vec<_>>();
     let node = state.streaming.workers.get(worker_key);
     let name = node.map_or_else(
         || t!(app::WORKERS_TITLE).into_owned(),
@@ -78,37 +102,55 @@ pub(crate) fn render_worker_inspector(
         .inspected_worker
         .insert(known.unwrap_or_else(|| InspectedWorker {
             version,
-            lines: node.map_or_default(|node| work_lines(node, line_width)),
+            header_height: 0,
+            lines: node.map_or_default(|node| work_lines(state, node, line_width)),
+            height: 0,
         }));
-    let total = header.len() + work.lines.len();
-    let view_h = body.height as usize;
-    let max_scroll = total.saturating_sub(view_h);
-    let clamped = scroll.min(max_scroll);
-    let visible: Vec<Line<'static>> = header
+    let header: Vec<RenderedLine> = header.into_iter().map(unmarked).collect();
+    let header_height = header.len();
+    work.lines.splice(..work.header_height, header);
+    work.header_height = header_height;
+    work.height = body.height as usize;
+    let total = work.lines.len();
+    let shown = work.shown_lines(*scroll);
+    let visible: Vec<RenderedLine> = shown
+        .lines
         .iter()
-        .chain(&work.lines)
-        .skip(clamped)
-        .take(view_h)
+        .skip(shown.top)
+        .take(shown.height)
         .cloned()
-        .map(expand_line_tabs)
+        .collect();
+    for (line, y) in visible.iter().zip(body.y..) {
+        push_line_targets(hit_map, line, Rect::new(body.x, y, line_width as u16, 1));
+    }
+    let lines = visible
+        .iter()
+        .map(|line| expand_line_tabs(line.line.clone()))
         .collect();
     frame.render_widget(
-        Paragraph::new(visible),
+        Paragraph::new(mark_focused(lines, &visible, focused)),
         Rect::new(body.x, body.y, body.width.saturating_sub(1), body.height),
     );
     if let Some(sb) = render_scrollbar(
         frame,
         body,
         total,
-        view_h,
-        clamped,
+        shown.height,
+        shown.top,
         state.viewport.active_scrollbar_drag == Some(ScrollZone::OverlayList),
     ) {
         hit_map.push_scrollbar(ScrollZone::OverlayList, sb);
     }
 }
 
-fn work_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
+fn unmarked(line: Line<'static>) -> RenderedLine {
+    RenderedLine {
+        line,
+        ..RenderedLine::empty()
+    }
+}
+
+fn work_lines(state: &TuiState, node: &WorkerNode, width: usize) -> Vec<RenderedLine> {
     let mut lines = Vec::new();
     let error = worker_error_detail(node);
     if !error.is_empty() {
@@ -120,7 +162,8 @@ fn work_lines(node: &WorkerNode, width: usize) -> Vec<Line<'static>> {
     for message in &node.messages {
         push_message(&mut lines, node, message, &error, width);
     }
-    push_live_activity(&mut lines, node, width);
+    let mut lines: Vec<RenderedLine> = lines.into_iter().map(unmarked).collect();
+    push_live_activity(&mut lines, state, node, width);
     lines
 }
 
@@ -201,40 +244,51 @@ fn push_message(
     }
 }
 
-fn push_live_activity(lines: &mut Vec<Line<'static>>, node: &WorkerNode, width: usize) {
+fn push_live_activity(
+    lines: &mut Vec<RenderedLine>,
+    state: &TuiState,
+    node: &WorkerNode,
+    width: usize,
+) {
     let activity: Vec<&WorkerActivity> = node
         .activity
         .iter()
         .filter(|item| !is_shown_as_report(node, item))
         .collect();
+    let mut start = Vec::new();
     if !activity.is_empty() {
-        push_section(lines, t!(app::SECTION_ACTIVITY).as_ref());
+        push_section(&mut start, t!(app::SECTION_ACTIVITY).as_ref());
     }
     if node.earlier_activity > 0 {
         let note = t!(app::EARLIER_NOT_SHOWN, count = node.earlier_activity);
-        push_wrapped(lines, &note, width, "  ");
+        push_wrapped(&mut start, &note, width, "  ");
     }
+    lines.extend(start.into_iter().map(unmarked));
     for item in activity {
         match item {
-            WorkerActivity::Tool(call) => lines.extend(
-                complete_tool_lines(call, width)
-                    .into_iter()
-                    .map(|rendered| rendered.line),
-            ),
+            WorkerActivity::Tool(call) => {
+                lines.extend(tool_lines(call, ToolDisplay::of(state, call), width));
+            }
             WorkerActivity::Text { kind, text, .. } => {
-                let label = match kind {
-                    WorkerTextKind::Thought => app::THINKING,
-                    WorkerTextKind::Plan => app::PLAN,
-                    WorkerTextKind::Output => {
-                        push_wrapped(lines, text, width, "  ");
-                        continue;
-                    }
-                };
-                lines.push(Line::styled(format!("  {}", t!(label)), accent_style()));
-                push_wrapped(lines, text, width, "    ");
+                lines.extend(text_lines(*kind, text, width).into_iter().map(unmarked));
             }
         }
     }
+}
+
+fn text_lines(kind: WorkerTextKind, text: &str, width: usize) -> Vec<Line<'static>> {
+    let label = match kind {
+        WorkerTextKind::Thought => Some(app::THINKING),
+        WorkerTextKind::Plan => Some(app::PLAN),
+        WorkerTextKind::Output => None,
+    };
+    let mut lines: Vec<_> = label
+        .map(|label| Line::styled(format!("  {}", t!(label)), accent_style()))
+        .into_iter()
+        .collect();
+    let indent = if label.is_some() { "    " } else { "  " };
+    push_wrapped(&mut lines, text, width, indent);
+    lines
 }
 
 fn is_shown_as_report(node: &WorkerNode, item: &WorkerActivity) -> bool {

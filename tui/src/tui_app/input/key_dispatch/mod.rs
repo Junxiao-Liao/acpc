@@ -55,10 +55,10 @@ fn handle_main_screen_key(
         return handle_control_key(state, key);
     }
     if key.modifiers.contains(KeyModifiers::ALT) {
-        return handle_alt_key(state, key);
+        return handle_alt_key(state, key, metrics);
     }
-    handle_transcript_item_key(state, key)
-        .or_else(|| handle_workers_key(state, key))
+    handle_transcript_item_key(state, key, metrics)
+        .or_else(|| handle_workers_key(state, key, metrics))
         .or_else(|| handle_slash_popup_key(state, key))
         .or_else(|| handle_file_popup_key(state, key))
         .unwrap_or_else(|| handle_composer_key(state, key, metrics))

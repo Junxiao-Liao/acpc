@@ -2,10 +2,30 @@ use acpc_protocol::tool_call::{file_changes, locations};
 use rust_i18n::t;
 use serde_json::Value;
 
+use super::changes::tool_diff;
 use crate::strings::app;
 use crate::tui_app::state::ToolDiff;
 use crate::tui_app::transcript_folds::line_count_label;
 
+pub(super) const COMMAND_KEYS: [&str; 6] = [
+    "command",
+    "cmd",
+    "commandLine",
+    "command_line",
+    "shellCommand",
+    "shell_command",
+];
+pub(super) const TARGET_KEYS: [&str; 9] = [
+    "path",
+    "filePath",
+    "file_path",
+    "filepath",
+    "file",
+    "pattern",
+    "query",
+    "url",
+    "uri",
+];
 const KEPT_START: usize = 1024 * 1024;
 const KEPT_END: usize = 3 * 1024 * 1024;
 
@@ -19,29 +39,12 @@ pub(super) fn primary_input_fields(
     let Some(object) = input.as_object() else {
         return (None, None);
     };
-    let command = [
-        "command",
-        "cmd",
-        "commandLine",
-        "command_line",
-        "shellCommand",
-        "shell_command",
-    ]
-    .iter()
-    .find_map(|key| object.get(*key).and_then(input_value_text));
-    let target = [
-        "path",
-        "filePath",
-        "file_path",
-        "filepath",
-        "file",
-        "pattern",
-        "query",
-        "url",
-        "uri",
-    ]
-    .iter()
-    .find_map(|key| object.get(*key).and_then(input_value_text));
+    let first_of = |keys: &[&str]| {
+        keys.iter()
+            .find_map(|key| object.get(*key).and_then(input_value_text))
+    };
+    let command = first_of(&COMMAND_KEYS);
+    let target = first_of(&TARGET_KEYS);
     let fallback_command = if command.is_none() && kind.is_some_and(is_command_kind) {
         input_value_text(input)
     } else {
@@ -75,34 +78,18 @@ pub(super) fn tool_locations(value: Option<&Value>) -> Vec<String> {
 pub(super) fn tool_diffs(value: Option<&Value>) -> Vec<ToolDiff> {
     value
         .map_or_default(file_changes)
-        .into_iter()
-        .map(|change| ToolDiff {
-            path: change.paths.first().copied().unwrap_or_default().to_owned(),
-            old_text: shortened(change.old_text.to_owned()),
-            new_text: shortened(change.new_text.to_owned()),
-            patch: shortened(change.patch.to_owned()),
-        })
+        .iter()
+        .map(tool_diff)
         .collect()
 }
 
-pub(super) fn dedupe_strings(values: Vec<String>) -> Vec<String> {
-    let mut out = Vec::new();
-    for value in values {
-        if !out.contains(&value) {
-            out.push(value);
+pub(super) fn distinct<T: PartialEq>(values: Vec<T>) -> Vec<T> {
+    values.into_iter().fold(Vec::new(), |mut kept, value| {
+        if !kept.contains(&value) {
+            kept.push(value);
         }
-    }
-    out
-}
-
-pub(super) fn dedupe_diffs(values: Vec<ToolDiff>) -> Vec<ToolDiff> {
-    let mut out = Vec::new();
-    for value in values {
-        if !out.contains(&value) {
-            out.push(value);
-        }
-    }
-    out
+        kept
+    })
 }
 
 pub(super) fn format_input(input: &Value) -> Option<String> {

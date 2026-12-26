@@ -134,6 +134,11 @@ async fn long_words_move_to_the_next_line_whole() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "arrange").await?;
     wait_screen(&pty, "Everything is arranged.", 10).await?;
+    assert_screen(&pty, "✓ Rearrange the configuration");
+    assert_screen_absent(&pty, "synchronisation");
+    pty.write(ALT_T)?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "synchronisation", 5).await?;
     for word in title.split_whitespace() {
         assert_screen(&pty, word);
     }
@@ -312,7 +317,12 @@ async fn the_state_of_a_long_command_stands_after_the_command() -> anyhow::Resul
     wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
     type_line(&pty, "check it").await?;
     wait_screen(&pty, "● $ cargo test --package command-line", 10).await?;
+    wait_screen(&pty, "…  running", 5).await?;
+    pty.write(ALT_T)?;
+    pty.write(ENTER)?;
     wait_screen(&pty, "last_word  running", 5).await?;
+    pty.write(ESC)?;
+    settle(300).await;
     pty.write(ESC)?;
     wait_screen(&pty, "Turn cancelled", 10).await?;
     exit_success(pty, "long command TUI").await?;

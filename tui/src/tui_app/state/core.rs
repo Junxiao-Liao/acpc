@@ -20,16 +20,32 @@ use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::session::WaitingPrompt;
-use crate::tui_app::state::{FocusedTranscriptItem, ToastKind, Usage};
+use crate::tui_app::state::{ToastKind, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ToolDiff {
     pub path: String,
-    pub old_text: String,
-    pub new_text: String,
-    pub patch: String,
+    pub added: usize,
+    pub removed: usize,
+    pub lines: Vec<ChangedLine>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ChangedLine {
+    pub kind: ChangedLineKind,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChangedLineKind {
+    Added,
+    Removed,
+    Context,
+    Unchanged(usize),
+    Hunk,
+    File,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -77,7 +93,6 @@ pub(crate) struct TranscriptCache {
     pub theme_id: Option<crate::tui_app::theme::ThemeId>,
     pub lines: Vec<RenderedLine>,
     pub expanded_tool_cards: BTreeSet<String>,
-    pub focused_transcript_item: Option<FocusedTranscriptItem>,
     pub code_blocks: Vec<String>,
     pub items: Vec<TranscriptItem>,
     pub item_lines: Vec<Vec<RenderedLine>>,
@@ -188,6 +203,17 @@ impl TuiState {
             .total_lines
             .saturating_sub(metrics.transcript_area.height as usize);
         max_scroll.saturating_sub(self.viewport.scroll_top.min(max_scroll))
+    }
+
+    pub(crate) fn toggle_transcript_detail(&mut self) {
+        self.streaming.full_detail = !self.streaming.full_detail;
+        self.bump_transcript();
+        let detail = if self.streaming.full_detail {
+            app::TRANSCRIPT_FULL
+        } else {
+            app::TRANSCRIPT_CONCISE
+        };
+        self.set_toast(t!(detail), ToastKind::Info);
     }
 
     pub(crate) fn bump_transcript(&mut self) {

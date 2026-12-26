@@ -113,6 +113,7 @@ fn help_lines(width: usize) -> Vec<Line<'static>> {
         ("Ctrl+O", help::KEY_TOGGLE_TRANSCRIPT),
         ("PgUp PgDn", help::KEY_SCROLL),
         ("Enter", help::KEY_OPEN_RESEARCH),
+        ("Alt+T", help::KEY_FOCUS_TRANSCRIPT),
         ("Alt+W", help::KEY_FOCUS_WORKERS),
         ("Esc", help::KEY_CANCEL_CLOSE),
         ("Ctrl+C", help::KEY_CTRL_C),

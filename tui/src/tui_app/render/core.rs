@@ -39,9 +39,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         render_main_screen(frame, area, state, metrics);
     }
     if let Some(overlay) = &state.overlay.overlay {
-        if let Overlay::WorkerInspector { worker, scroll } = overlay {
-            render_worker_inspector(frame, area, state, worker, *scroll, metrics);
-        }
+        render_worker_inspector(frame, area, state, metrics);
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
         render_messages_over_a_screen(frame, area, state, overlay, &mut metrics.hit_map);
     }

@@ -132,6 +132,34 @@ async fn close_worker(pty: &PtySessionHandle) -> anyhow::Result<()> {
     wait_screen_clear(pty, &["▸ Workers"], 5).await
 }
 
+async fn assert_tool_opens_with_the_keyboard(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    assert_screen_absent(pty, "WORKER_TOOL_OUTPUT_");
+    pty.write(ENTER)?;
+    for shown in ["WORKER_TOOL_OUTPUT_01", "WORKER_TOOL_OUTPUT_08"] {
+        wait_screen(pty, shown, 5).await?;
+    }
+    pty.write(ENTER)?;
+    wait_screen_clear(pty, &["WORKER_TOOL_OUTPUT_01"], 5).await?;
+    pty.write(CTRL_O)?;
+    wait_screen(pty, "WORKER_TOOL_OUTPUT_01", 5).await?;
+    pty.write(CTRL_O)?;
+    wait_screen_clear(pty, &["WORKER_TOOL_OUTPUT_01"], 5).await?;
+    Ok(())
+}
+
+async fn assert_worker_opens_from_the_conversation(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    close_worker(pty).await?;
+    pty.write(ALT_T)?;
+    wait_screen(pty, "▸ ✓ Worker · helper", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(pty, "acpc › Worker · helper", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(pty, "▸ ✓ Worker · helper", 5).await?;
+    pty.write(RIGHT)?;
+    wait_screen(pty, "▸ Workers", 5).await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_progress_of_a_worker_is_shown_in_its_own_screen_only() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -207,14 +235,13 @@ async fn the_progress_of_a_worker_is_shown_in_its_own_screen_only() -> anyhow::R
     }
     pty.write(END)?;
     for shown in [
-        "$ cargo test WORKER_TOOL_COMMAND -- --exact",
-        "WORKER_TOOL_OUTPUT_08",
+        "▸ ✓ $ cargo test WORKER_TOOL_COMMAND -- --exact  8 lines",
         "parser.rs    42 lines",
     ] {
         wait_screen(&pty, shown, 5).await?;
     }
-    pty.write(ESC)?;
-    wait_screen(&pty, "▸ Workers", 5).await?;
+    assert_tool_opens_with_the_keyboard(&pty).await?;
+    assert_worker_opens_from_the_conversation(&pty).await?;
     exit_success(pty, "worker streaming tools TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())

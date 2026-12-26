@@ -14,6 +14,7 @@ use crate::tui_app::research_view::handle_research_view_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_input::handle_tiers_key;
 use crate::tui_app::tree_overlay::handle_tree_key;
+use crate::tui_app::worker_inspector_keys::handle_worker_inspector_key;
 use bridge_keys::handle_bridge_key;
 pub(super) use bridge_keys::submit_bridge;
 use overlay_escape::handle_overlay_escape;
@@ -94,8 +95,10 @@ fn handle_open_overlay_key(
             handle_sessions_key(&mut picker, state.open_session_id(), key)
         }
         Overlay::Tree(tree) => handle_tree_key(tree, key),
-        Overlay::WorkerInspector { scroll, .. } => {
-            scroll_text_overlay(scroll, key.code, metrics);
+        Overlay::WorkerInspector {
+            scroll, focused, ..
+        } => {
+            handle_worker_inspector_key(state, scroll, focused, key, metrics);
             UiAction::None
         }
         Overlay::Research(view) => {

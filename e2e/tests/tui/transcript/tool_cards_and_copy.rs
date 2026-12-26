@@ -2,8 +2,17 @@ use super::support::*;
 
 const ROWS_FOR_EXPANDED_CARDS: u16 = 44;
 
+fn file_with(changed: &str) -> String {
+    let rows = |start: usize| (start..start + 9).map(|row| format!("row {row}\n"));
+    std::iter::once(format!("{changed}_TOP\n"))
+        .chain(rows(1))
+        .chain([format!("{changed}\n")])
+        .chain(rows(11))
+        .collect()
+}
+
 fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
-    let command = "cargo test COPY_TOOL_COMMAND -- --exact";
+    let command = "bash -lc 'cargo test COPY_TOOL_COMMAND -- --exact'";
     let output = (1..=8)
         .map(|index| format!("COPY_TOOL_OUTPUT_{index:02} out-end-{index:02}"))
         .collect::<Vec<_>>()
@@ -31,7 +40,7 @@ fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
                     "title": "run shell",
                     "kind": "execute",
                     "status": "running",
-                    "rawInput": {"command": command, "shell": "sh"},
+                    "rawInput": {"command": command, "shell": "sh", "timeout_secs": 90},
                 }),
             },
             Step::Update {
@@ -52,13 +61,17 @@ fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
                     "title": "edit file",
                     "kind": "edit",
                     "status": "completed",
-                    "rawInput": {"path": "src/copy.rs"},
+                    "rawInput": {
+                        "path": "src/copy.rs",
+                        "old_string": "COPY_DIFF_OLD",
+                        "new_string": "COPY_DIFF_NEW",
+                    },
                     "content": [
                         {
                             "type": "diff",
                             "path": "src/copy.rs",
-                            "oldText": "COPY_DIFF_OLD",
-                            "newText": "COPY_DIFF_NEW",
+                            "oldText": file_with("COPY_DIFF_OLD"),
+                            "newText": file_with("COPY_DIFF_NEW"),
                         },
                     ],
                 }),
@@ -77,7 +90,7 @@ fn tool_copy_scenario(world: &AcpcWorld) -> Scenario {
     scenario
 }
 
-fn assert_copied_transcript_is_complete(copied: &str, hidden_output: &str) {
+fn assert_copied_transcript_is_complete(copied: &str) {
     assert!(
         copied.matches("Thought").count() >= 2 && copied.contains("(1 line)"),
         "copy dropped an expanded or collapsed thought header:\n{copied}"
@@ -110,10 +123,6 @@ fn assert_copied_transcript_is_complete(copied: &str, hidden_output: &str) {
         last_position = position;
     }
     assert!(
-        copied.contains(hidden_output),
-        "copied transcript dropped the expanded hidden output line {hidden_output:?}:\n{copied}"
-    );
-    assert!(
         copied.matches('\n').count() >= 8,
         "multi-line drag collapsed or dropped transcript rows:\n{copied}"
     );
@@ -131,46 +140,45 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     settle(400).await;
 
     let screen = pty.screen_text();
-    let command_line = screen
-        .lines()
-        .find(|line| line.contains("COPY_TOOL_COMMAND"))
-        .unwrap_or_else(|| panic!("exact tool command header missing:\n{screen}"));
-    assert!(
-        command_line.contains('✓')
-            && command_line.contains("$ cargo test COPY_TOOL_COMMAND -- --exact")
-            && command_line.contains("exit 0"),
-        "tool header did not render the exact command and exit status: {command_line:?}\n{screen}"
-    );
-    assert!(
-        screen.contains("COPY_TOOL_OUTPUT_01"),
-        "concise tool card omitted its bounded output preview:\n{screen}"
-    );
-    assert!(
-        screen.lines().any(|line| {
-            line.contains('▸') && line.contains('+') && line.contains("more lines")
-        }),
-        "concise tool card omitted its expansion affordance:\n{screen}"
-    );
-    assert!(
-        screen.contains("src/copy.rs")
-            && screen.contains("COPY_DIFF_OLD")
-            && screen.contains("COPY_DIFF_NEW"),
-        "concise edit card omitted its diff preview:\n{screen}"
-    );
-    let hidden_output = (1..=8)
-        .map(|index| format!("COPY_TOOL_OUTPUT_{index:02}"))
-        .find(|needle| !screen.contains(needle))
-        .unwrap_or_else(|| panic!("tool output was not bounded in concise mode:\n{screen}"));
+    for (heading, result) in [
+        ("$ cargo test COPY_TOOL_COMMAND -- --exact", "8 lines"),
+        ("edit file src/copy.rs", "+2 −2"),
+    ] {
+        let row = screen
+            .lines()
+            .find(|line| line.contains(heading))
+            .unwrap_or_else(|| panic!("{heading:?} is missing:\n{screen}"));
+        assert_eq!(row.trim(), format!("✓ {heading}  {result}"), "{screen}");
+    }
+    for hidden in ["COPY_TOOL_OUTPUT", "COPY_DIFF", "more lines", "bash -lc"] {
+        assert!(!screen.contains(hidden), "{hidden:?} is shown:\n{screen}");
+    }
 
-    let expand_row = screen_row(&screen, "more lines")?;
-    pty.write(&mouse_click(4, expand_row))?;
-    wait_screen(&pty, &hidden_output, 4).await?;
+    let command_row = screen_row(&screen, "COPY_TOOL_COMMAND")?;
+    pty.write(&mouse_click(4, command_row))?;
+    wait_screen(&pty, "COPY_TOOL_OUTPUT_08", 4).await?;
+    assert_screen(&pty, "$ bash -lc 'cargo test COPY_TOOL_COMMAND -- --exact'");
+    assert_screen(&pty, "timeout_secs: 90");
     pty.write(ENTER)?;
-    wait_screen_clear(&pty, &[hidden_output.as_str()], 3).await?;
+    wait_screen_clear(&pty, &["COPY_TOOL_OUTPUT_08"], 3).await?;
     pty.write(ENTER)?;
-    wait_screen(&pty, &hidden_output, 4).await?;
-
+    wait_screen(&pty, "COPY_TOOL_OUTPUT_08", 4).await?;
+    pty.write(DOWN)?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "+ COPY_DIFF_NEW", 4).await?;
     let screen = pty.screen_text();
+    for shown in [
+        "- COPY_DIFF_OLD_TOP",
+        "… (3 lines unchanged)",
+        "- COPY_DIFF_OLD",
+        "+ COPY_DIFF_NEW",
+    ] {
+        assert!(screen.contains(shown), "{shown:?} is missing:\n{screen}");
+    }
+    for hidden in ["old_string", "row 5", "row 18", "diff src/copy.rs"] {
+        assert!(!screen.contains(hidden), "{hidden:?} is shown:\n{screen}");
+    }
+
     let thought_row = screen_row(&screen, "▸ Thought")?;
     pty.write(&mouse_click(4, thought_row))?;
     wait_screen(&pty, "COPY_THOUGHT_ALPHA", 4).await?;
@@ -186,7 +194,7 @@ async fn tool_cards_show_exact_details_expand_and_copy_complete_lines() -> anyho
     let previous = pty.clipboard_decoded().len();
     pty.write(&mouse_drag_rows(1, start_row, COLS, end_row))?;
     let copied = pty.wait_for_clipboard(previous).await?;
-    assert_copied_transcript_is_complete(&copied, &hidden_output);
+    assert_copied_transcript_is_complete(&copied);
     exit_success(pty, "tool card transcript TUI").await?;
     world.assert_clean_fixture();
     Ok(())
@@ -208,7 +216,7 @@ async fn a_prompt_pasted_after_clicking_a_tool_card_is_sent_with_enter() -> anyh
     wait_screen(&pty, "WRAP_COPY_OMEGA", 8).await?;
     wait_screen(&pty, COMPOSER, 8).await?;
 
-    let expand_row = screen_row(&pty.screen_text(), "more lines")?;
+    let expand_row = screen_row(&pty.screen_text(), "COPY_TOOL_COMMAND")?;
     pty.write(&mouse_click(4, expand_row))?;
     wait_screen(&pty, "COPY_TOOL_OUTPUT_04", 4).await?;
     pty.write_str("\x1b[200~pasted request\x1b[201~")?;

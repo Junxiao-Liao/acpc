@@ -9,7 +9,10 @@ use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) enum FocusedTranscriptItem {
     Thought(usize),
+    StreamingThought,
     ToolCard(String),
+    Worker(String),
+    Research(Uuid),
 }
 
 #[derive(Default)]
