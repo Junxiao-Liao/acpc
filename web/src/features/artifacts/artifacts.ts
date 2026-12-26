@@ -14,7 +14,7 @@ const ENDINGS: Record<ArtifactKind, string> = {
   text: 'txt',
 }
 
-const MAX_BODY_BYTES = 64 * 1024
+export const LONGEST_SHOWN = 8 * 1024 * 1024
 
 const KINDS: Record<string, ArtifactKind> = {
   html: 'html',
@@ -27,8 +27,7 @@ const KINDS: Record<string, ArtifactKind> = {
   json: 'json',
 }
 
-const canBeShown = (body: string): boolean =>
-  body.trim() !== '' && new TextEncoder().encode(body).byteLength <= MAX_BODY_BYTES
+const canBeShown = (body: string): boolean => body.length <= LONGEST_SHOWN && body.trim() !== ''
 
 export function artifactOf(language: string, body: string): Artifact | null {
   const kind = KINDS[language.toLowerCase()]

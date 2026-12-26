@@ -269,6 +269,7 @@ export const CHAT_STRINGS = {
     arraySummary: (count: number) => `Array (${count})`,
     objectSummary: (count: number) => `Object (${count})`,
     labeledSummary: (label: string, count: number) => `${label} (${count})`,
+    moreInSource: (count: number) => `${count.toLocaleString('en-GB')} more in Source`,
   },
   usage: {
     sessionUsage: 'Session usage',
