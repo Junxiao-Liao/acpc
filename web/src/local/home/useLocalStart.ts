@@ -54,12 +54,10 @@ export function useLocalStart({
   api,
   target,
   onStarted,
-  report,
 }: {
   api: LocalApi | undefined
   target: ModelChoice | null
-  onStarted: (id: string) => void
-  report: (message: string) => void
+  onStarted: (id: string, firstMessage: string, problem: string | null) => void
 }) {
   const [draft, setDraft] = useDraft(START_DRAFT)
   const [sending, setSending] = useState(false)
@@ -92,8 +90,7 @@ export function useLocalStart({
     const problem = await firstMessageProblem(api, sessionId, target, text, research)
     moveStartDraft(sessionId, text, problem === null)
     if (!mountedRef.current) return false
-    if (problem !== null) report(problem)
-    onStarted(sessionId)
+    onStarted(sessionId, text, problem)
     return problem === null
   }
 

@@ -10,6 +10,7 @@ import { useLocalEntries } from './useLocalEntries'
 import { useLocalSessionActions } from './useLocalSessionActions'
 import { useLocalTheme } from './useLocalTheme'
 import { useLocalWorkspaceData } from './useLocalWorkspaceData'
+import { useStartedTitles } from './useStartedTitles'
 
 const openSession = (id: string) => goTo({ page: 'session', id })
 
@@ -34,7 +35,8 @@ export function useLocalWorkspace(route: Route) {
   const api = window.acpcLocal
   const report = useToast()
   const data = useLocalWorkspaceData(api, report)
-  const { sessions, activeIds, refresh, markActive } = data
+  const { activeIds, refresh, markActive } = data
+  const { sessions, nameStarted } = useStartedTitles(data.sessions)
   const problem = useMemo(
     () =>
       data.failed && sessions === null
@@ -58,17 +60,20 @@ export function useLocalWorkspace(route: Route) {
   const { entries, groups } = useLocalEntries(sessions, activeIds, attention.items)
 
   const started = useCallback(
-    (id: string) => {
+    (id: string, firstMessage: string, problem: string | null) => {
+      if (problem === null) nameStarted(id, firstMessage)
+      else report(problem)
       markActive(id, true)
       openSession(id)
       void refresh()
     },
-    [markActive, refresh],
+    [markActive, nameStarted, refresh, report],
   )
 
   return {
     api,
     ...data,
+    sessions,
     ...actions,
     problem,
     theme,

@@ -205,6 +205,25 @@ test('a draft stays while the computer of a session is offline', async ({ page }
   await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
 })
 
+test('a new session is named after its first message at once', async ({ page }) => {
+  const id = 'ffffffff-0000-4000-8000-000000000001'
+  await openDesktopPage(page)
+  const host = await watchLocalHost(page)
+  await host.replyWith('create', { id }, 201)
+  await host.replyWith('prompt', { turn_id: 'turn-1' }, 202)
+  await host.replyWith('sessions', [
+    { id, cwd: '/home/reader/import', created_at_ms: 0, active: true, harness: 'codex' },
+  ])
+  await message(page).fill('Sort the stations\nby their code')
+  await message(page).press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sort the stations')
+  await expect(
+    page
+      .getByRole('navigation', { name: 'Conversations' })
+      .getByRole('link', { name: 'Sort the stations' }),
+  ).toBeVisible()
+})
+
 for (const width of [1440, 390])
   test(`the result of a step ends where the messages end at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 })
