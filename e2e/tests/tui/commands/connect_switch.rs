@@ -74,7 +74,7 @@ async fn saving_an_unchanged_harness_keeps_its_command_and_variables() -> anyhow
         true,
     )?;
     let stored = async || -> anyhow::Result<_> {
-        Ok(open_store(&world.data_dir).await?.list_harnesses().await?)
+        open_store(&world.data_dir).await?.list_harnesses().await
     };
     let before = stored().await?;
     let pty = spawn_tui(&world)?;
