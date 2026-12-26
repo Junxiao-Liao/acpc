@@ -318,6 +318,15 @@ async fn warn_about_looser_mode(
     if !shared.first_warning_about(&opening.harness) {
         return;
     }
+    publish_notice(active, opening, "warning", &notice).await;
+}
+
+pub(crate) async fn publish_notice(
+    active: &ActiveContext,
+    opening: &OpeningProjection,
+    severity: &str,
+    message: &str,
+) {
     let _ = publish(
         &active.sender,
         scoped_with_meta(
@@ -325,8 +334,8 @@ async fn warn_about_looser_mode(
             &opening.meta,
             serde_json::json!({
                 "sessionUpdate": "notice",
-                "severity": "warning",
-                "message": notice,
+                "severity": severity,
+                "message": message,
             }),
         ),
     )

@@ -2,11 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::CountedAgent;
+use super::health::{CandidateHealth, CoolingDown};
 use super::queue::{QueuePlace, TurnQueue};
 use crate::local_events::LocalEventStore;
+use crate::orchestration::assignment::AssignmentFailure;
 use crate::registry::ConcurrencyLimit;
 
 const SAVED_LIMITS_CHECK: Duration = Duration::from_secs(2);
@@ -27,10 +30,25 @@ enum SlotMessage {
         id: u64,
     },
     SetLimits(Vec<ConcurrencyLimit>),
-    FreeSlots {
+    Availability {
         agents: Vec<CountedAgent>,
-        reply: oneshot::Sender<Vec<Option<u32>>>,
+        reply: oneshot::Sender<Vec<Availability>>,
     },
+    ReportOutcome {
+        agent: CountedAgent,
+        failure: Option<AssignmentFailure>,
+    },
+    ReportRateLimitPause {
+        id: u64,
+        wait: Duration,
+        reason: String,
+    },
+}
+
+#[derive(Default)]
+pub(crate) struct Availability {
+    pub free_slots: Option<u32>,
+    pub cooling_down: Option<CoolingDown>,
 }
 
 pub(crate) struct QueuedTurn {
@@ -65,6 +83,14 @@ impl SlotTicket {
 
     pub(crate) fn leave(&self) {
         let _ = self.messages.send(SlotMessage::Leave { id: self.id });
+    }
+
+    pub(crate) fn report_rate_limit_pause(&self, wait: Duration, reason: String) {
+        let _ = self.messages.send(SlotMessage::ReportRateLimitPause {
+            id: self.id,
+            wait,
+            reason,
+        });
     }
 
     pub(crate) async fn resume(&self) -> Option<QueuedTurn> {
@@ -121,10 +147,25 @@ impl AgentSlots {
         Ok(answer.await?)
     }
 
-    pub(crate) async fn free_slots(&self, agents: Vec<CountedAgent>) -> Vec<Option<u32>> {
+    pub(crate) async fn availability(&self, agents: Vec<CountedAgent>) -> Vec<Availability> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.messages.send(SlotMessage::FreeSlots { agents, reply });
+        let _ = self
+            .messages
+            .send(SlotMessage::Availability { agents, reply });
         answer.await.unwrap_or_default()
+    }
+
+    pub(crate) async fn availability_of(&self, agent: CountedAgent) -> Availability {
+        self.availability(vec![agent])
+            .await
+            .pop()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn report_outcome(&self, agent: CountedAgent, failure: Option<AssignmentFailure>) {
+        let _ = self
+            .messages
+            .send(SlotMessage::ReportOutcome { agent, failure });
     }
 }
 
@@ -134,6 +175,7 @@ async fn serve_slots(
     agents_present: watch::Sender<bool>,
 ) {
     let mut queue = TurnQueue::default();
+    let mut health = CandidateHealth::default();
     while let Some(message) = received.recv().await {
         match message {
             SlotMessage::Enter { agent, reply } => {
@@ -152,8 +194,22 @@ async fn serve_slots(
             SlotMessage::Pause { id } => queue.pause(id),
             SlotMessage::Leave { id } => queue.leave(id),
             SlotMessage::SetLimits(limits) => queue.set_limits(limits),
-            SlotMessage::FreeSlots { agents, reply } => {
-                let _ = reply.send(agents.iter().map(|agent| queue.free_slots(agent)).collect());
+            SlotMessage::Availability { agents, reply } => {
+                let now = Instant::now();
+                let availability = agents.iter().map(|agent| Availability {
+                    free_slots: queue.free_slots(agent),
+                    cooling_down: health.cooling_down(agent, now),
+                });
+                let _ = reply.send(availability.collect());
+            }
+            SlotMessage::ReportOutcome { agent, failure } => match failure {
+                Some(failure) => health.record_failure(agent, failure, Instant::now()),
+                None => health.record_success(&agent),
+            },
+            SlotMessage::ReportRateLimitPause { id, wait, reason } => {
+                if let Some(agent) = queue.agent(id).cloned() {
+                    health.record_rate_limit_pause(agent, wait, reason, Instant::now());
+                }
             }
         }
         let present = !queue.is_empty();

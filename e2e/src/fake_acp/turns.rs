@@ -263,6 +263,10 @@ pub(crate) async fn run_steps(
     for step in steps {
         if matches!(step, Step::Finish { .. }) {
             finish_turn(&shared, &outcome, &context, &step);
+        } else if let (Step::Refuse(error), AttachOutcome::Prompt { request_id, .. }) =
+            (&step, &outcome)
+        {
+            reject_prompt(&shared, request_id.clone(), error);
         } else {
             crate::fake_acp_steps::run_step(&shared, &step, &context, cancel_baseline).await;
         }

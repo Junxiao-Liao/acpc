@@ -1,9 +1,9 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::{
-    ActiveContext, Arc, AssignmentExecution, AssignmentLaunch, AssignmentOutcomeStatus,
-    AssignmentSpec, ControlShared, Duration, FinalizeAssignmentRequest, Instant,
-    NO_SIGN_OF_LIFE_MINUTES, OnceLock, StartupFailure, SubagentFailureClass, TimeLimits,
+    ActiveContext, Arc, AssignmentExecution, AssignmentFailure, AssignmentLaunch,
+    AssignmentOutcomeStatus, AssignmentSpec, ControlShared, Duration, FinalizeAssignmentRequest,
+    Instant, NO_SIGN_OF_LIFE_MINUTES, OnceLock, StartupFailure, SubagentFailureClass, TimeLimits,
     WorkingTurn, classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
     publish_state, publish_task, run_assignment,
 };
@@ -72,10 +72,12 @@ async fn start_assignment(
     });
     let time_is_over = format!("timed out after {} seconds", spec.timeout_secs);
     let mut time_limits = TimeLimits::new(cancellation.clone(), active.sender.cancellation.clone());
-    let was_queued = queued.is_some();
+    let waited_for_slot = queued.is_some();
     if let Some(queued) = queued {
         turn.wait_to_start(queued).await;
     }
+    let waited_for_candidate = turn.wait_for_candidate(&launch.counted_agent()).await;
+    let was_queued = waited_for_slot || waited_for_candidate;
     let started = Instant::now();
     if spec.timeout_secs > 0 {
         let limit = Duration::from_secs(spec.timeout_secs);
@@ -163,12 +165,12 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
     } else {
         AssignmentOutcomeStatus::Failed
     };
-    let failure_class = if time_is_over.is_some() {
-        Some(SubagentFailureClass::Timeout)
+    let failure = if time_is_over.is_some() {
+        AssignmentFailure::of_task(SubagentFailureClass::Timeout, &detail)
     } else if cancelled {
-        Some(SubagentFailureClass::Cancelled)
+        AssignmentFailure::of_task(SubagentFailureClass::Cancelled, &detail)
     } else {
-        Some(classify_subagent_error(&context.failure.error))
+        classify_subagent_error(&context.failure.error)
     };
     finalize_assignment(FinalizeAssignmentRequest {
         shared: context.shared,
@@ -182,7 +184,7 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         native_session_id: None,
         elapsed_ms,
         status,
-        failure_class,
+        failure: Some(failure),
         report: detail,
     })
     .await;

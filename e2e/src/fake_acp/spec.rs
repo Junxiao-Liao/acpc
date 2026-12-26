@@ -416,6 +416,7 @@ pub enum Step {
         #[serde(default)]
         stop_reason: Option<String>,
     },
+    Refuse(RpcErrorSpec),
     Record {
         kind: String,
         #[serde(default)]

@@ -1,15 +1,17 @@
 mod clock;
+mod health;
 mod queue;
 mod signs_of_life;
 mod slots;
 
 pub(crate) use clock::WorkClock;
+pub(crate) use health::CoolingDown;
 pub(crate) use signs_of_life::SignsOfLife;
-pub(crate) use slots::{AgentSlots, QueuedTurn, SlotTicket};
+pub(crate) use slots::{AgentSlots, Availability, QueuedTurn, SlotTicket};
 
 use crate::registry::ConcurrencyLimit;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct CountedAgent {
     pub harness_id: String,
     pub model_id: Option<String>,

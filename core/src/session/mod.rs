@@ -47,6 +47,7 @@ mod saved_choices;
 pub use saved_choices::SavedLeadChoices;
 mod steer;
 mod turn;
+pub(crate) use turn::failure_notice;
 mod updates;
 use updates::own_session_update;
 

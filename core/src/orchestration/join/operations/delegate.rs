@@ -4,7 +4,8 @@ use super::{
     STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms, output, sanitize_task,
 };
 use crate::orchestration::assignment::{
-    AssignmentStart, offered_candidates, resolve_downstream_assignment, spawn_assignment,
+    AssignmentStart, ResolvedLaunch, offered_candidates, resolve_downstream_assignment,
+    spawn_assignment,
 };
 use crate::orchestration::policy::queue_note;
 use crate::research::{ResearchHandle, time_nearly_up};
@@ -18,6 +19,7 @@ pub(crate) struct PreparedAssignment {
     native_resume: bool,
     timeout_secs: u64,
     launch: AssignmentLaunch,
+    note: Option<String>,
 }
 
 impl PreparedAssignment {
@@ -35,6 +37,7 @@ impl PreparedAssignment {
             native_resume: false,
             timeout_secs,
             launch,
+            note: None,
         }
     }
 }
@@ -83,6 +86,12 @@ pub(crate) async fn start_assignments(
     active: &ActiveContext,
     prepared: Vec<PreparedAssignment>,
 ) -> Result<DelegateOutput, String> {
+    let mut notes: Vec<String> = Vec::new();
+    for note in prepared.iter().filter_map(|item| item.note.as_ref()) {
+        if !notes.contains(note) {
+            notes.push(note.clone());
+        }
+    }
     let claimed = claim_assignments(shared, active, prepared).await?;
     let records = claimed
         .planned
@@ -100,7 +109,7 @@ pub(crate) async fn start_assignments(
             "subagent assignment ledger unavailable; delegation was not started: {error:#}"
         ));
     }
-    let started = start_or_queue(shared, active, claimed.planned).await?;
+    let started = start_or_queue(shared, active, claimed.planned, notes).await?;
     shared.notify_changed();
     Ok(started)
 }
@@ -109,6 +118,7 @@ async fn start_or_queue(
     shared: &Arc<ControlShared>,
     active: &ActiveContext,
     planned: Vec<PlannedAssignment>,
+    mut notes: Vec<String>,
 ) -> Result<DelegateOutput, String> {
     let mut delegated = Vec::with_capacity(planned.len());
     let mut full_limits = Vec::new();
@@ -152,12 +162,11 @@ async fn start_or_queue(
             },
         );
     }
-    let note = if full_limits.is_empty() {
-        None
-    } else {
+    if !full_limits.is_empty() {
         let offered = offered_candidates(active).await;
-        Some(queue_note(&full_limits, &offered).map_err(|error| format!("{error:#}"))?)
-    };
+        notes.push(queue_note(&full_limits, &offered).map_err(|error| format!("{error:#}"))?);
+    }
+    let note = (!notes.is_empty()).then(|| notes.join("\n"));
     Ok(DelegateOutput { delegated, note })
 }
 
@@ -224,7 +233,7 @@ async fn prepare_assignment(
         }
         None => None,
     };
-    let launch =
+    let ResolvedLaunch { launch, note } =
         resolve_downstream_assignment(active, item.candidate.as_deref(), resume_record.as_ref())
             .await?;
     let (task, stored_task) = match (resume_record.as_ref(), guidance) {
@@ -247,6 +256,7 @@ async fn prepare_assignment(
         native_resume: item.native_resume,
         timeout_secs,
         launch,
+        note,
     })
 }
 

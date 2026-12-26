@@ -1,10 +1,11 @@
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, ChildSession,
-    ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest, FutureExt, Instant,
-    JoinProgress, OnceLock, OpenedAssignment, ParentReviewRouter, ProjectionSender,
-    SubagentFailureClass, UnreadableDelegations, WorkingTurn, child_meta, classify_driver_error,
-    collect_answer, continuation_prompt, enrich_driver_error, error_prompt, finalize_assignment,
-    parse_fallback, redact_text, results_prompt, text_beside_operations,
+    ActiveContext, Arc, AssignmentFailure, AssignmentLaunch, AssignmentOutcomeStatus,
+    AssignmentSpec, ChildSession, ControlShared, FallbackDirective, FinalizeAssignmentRequest,
+    FutureExt, Instant, JoinProgress, OnceLock, OpenedAssignment, ParentReviewRouter,
+    ProjectionSender, SubagentFailureClass, UnreadableDelegations, WorkingTurn, child_meta,
+    classify_subagent_error, collect_answer, continuation_prompt, enrich_driver_error,
+    error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
+    text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::control::SubagentControl;
@@ -65,18 +66,16 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let time_is_over = timeout_hit.get();
     let cancelled = time_is_over.is_none()
         && (assignment_token.is_cancelled() || active.sender.cancellation.is_cancelled());
-    let (status, failure_class, report) = if let Some(report) = time_is_over {
-        (
-            AssignmentOutcomeStatus::Failed,
-            Some(SubagentFailureClass::Timeout),
-            report.clone(),
-        )
+    let failed = |class, report: String| {
+        let failure = AssignmentFailure::of_task(class, &report);
+        (AssignmentOutcomeStatus::Failed, Some(failure), report)
+    };
+    let (status, failure, report) = if let Some(report) = time_is_over {
+        failed(SubagentFailureClass::Timeout, report.clone())
     } else if cancelled {
-        (
-            AssignmentOutcomeStatus::Cancelled,
-            Some(SubagentFailureClass::Cancelled),
-            format!("worker '{worker}' cancelled"),
-        )
+        let report = format!("worker '{worker}' cancelled");
+        let failure = AssignmentFailure::of_task(SubagentFailureClass::Cancelled, &report);
+        (AssignmentOutcomeStatus::Cancelled, Some(failure), report)
     } else {
         match execution {
             Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, report),
@@ -85,9 +84,8 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
                 Some(classify_subagent_error(&error)),
                 format!("{error:#}"),
             ),
-            Err(_) => (
-                AssignmentOutcomeStatus::Failed,
-                Some(SubagentFailureClass::TransientCrash),
+            Err(_) => failed(
+                SubagentFailureClass::TransientCrash,
                 "assignment task panicked".to_owned(),
             ),
         }
@@ -104,52 +102,10 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         native_session_id: native_session_id.as_deref(),
         elapsed_ms,
         status,
-        failure_class,
+        failure,
         report,
     })
     .await;
-}
-
-pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> SubagentFailureClass {
-    if error.chain().any(|cause| {
-        cause.downcast_ref::<std::io::Error>().is_some_and(|io| {
-            matches!(
-                io.kind(),
-                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
-            )
-        })
-    }) {
-        return SubagentFailureClass::FatalError;
-    }
-    let rendered = format!("{error:#}").to_ascii_lowercase();
-    if rendered.contains("out of memory")
-        || rendered
-            .split(|character: char| !character.is_ascii_alphanumeric())
-            .any(|part| part == "oom")
-        || rendered.contains("memory allocation failed")
-        || rendered.contains("cannot allocate memory")
-    {
-        return SubagentFailureClass::Oom;
-    }
-    match classify_driver_error(error) {
-        Some(DriverError::HarnessDisconnected(_)) => SubagentFailureClass::TransportEof,
-        Some(DriverError::HarnessCrashed(_)) => SubagentFailureClass::TransientCrash,
-        Some(DriverError::TurnTimeout(_)) => SubagentFailureClass::Timeout,
-        Some(DriverError::Cancelled(_)) => SubagentFailureClass::Cancelled,
-        Some(
-            DriverError::ProtocolViolation(_)
-            | DriverError::HistoryWriteFailed(_)
-            | DriverError::QuotaOrCreditExhausted(_)
-            | DriverError::ContextLengthExceeded(_)
-            | DriverError::ModelNotFound(_),
-        ) => SubagentFailureClass::FatalError,
-        Some(
-            DriverError::LoginRequired(_)
-            | DriverError::RateLimited { .. }
-            | DriverError::Transient(_),
-        )
-        | None => SubagentFailureClass::TransientCrash,
-    }
 }
 
 struct ExecuteAssignmentRequest<'a> {

@@ -75,6 +75,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         fallback_enabled,
     )));
     let version = session.negotiated.version;
+    let working_turn = session.working_turn.clone();
     let scope_owned = scope.to_owned();
     let sender_owned = sender.clone();
     let collector_ref = std::sync::Arc::clone(&collector);
@@ -89,11 +90,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     let now_working = json!({"sessionUpdate":"state_update","state":"running"});
     publish_active(sender, scoped_with_meta(scope, &meta, now_working)).await?;
     let leads_research = matches!(research, Some((_, None)));
-    let origin = match meta.worker_name.as_deref() {
-        Some(name) if leads_research => name.to_owned(),
-        Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
-        _ => meta.tier.label().to_owned(),
-    };
+    let origin = answer_origin(&meta, leads_research);
     let scoped_broker = scoped_answer_broker(sender, session.scope, origin, review_router);
     let steering_channels = steering.map(|pipe| crate::session::SteeringChannels {
         rx: &mut pipe.requests,
@@ -108,6 +105,9 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
             let redacted = redact_update(&update, &collector_secrets);
             if let Some((research, worker)) = &research {
                 research.tool_event(worker.as_deref(), &redacted).await;
+            }
+            if let Some(turn) = &working_turn {
+                turn.follow_rate_limit(&redacted);
             }
             let usage = UsagePatch::parse(&redacted, version);
             if let Some(patch) = usage {
@@ -152,6 +152,14 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         secrets: &secrets,
     })
     .await
+}
+
+fn answer_origin(meta: &ProjectionMeta, leads_research: bool) -> String {
+    match meta.worker_name.as_deref() {
+        Some(name) if leads_research => name.to_owned(),
+        Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
+        _ => meta.tier.label().to_owned(),
+    }
 }
 
 fn scoped_answer_broker(

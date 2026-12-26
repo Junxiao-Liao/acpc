@@ -106,6 +106,7 @@ impl StartupFailure {
 
 mod candidate_choice;
 mod execute;
+mod failure;
 mod finalize;
 mod launch;
 mod open;
@@ -113,6 +114,7 @@ mod working_turn;
 
 pub(crate) use candidate_choice::*;
 pub(crate) use execute::*;
+pub(crate) use failure::*;
 pub(crate) use finalize::*;
 pub(crate) use launch::*;
 pub(crate) use open::*;

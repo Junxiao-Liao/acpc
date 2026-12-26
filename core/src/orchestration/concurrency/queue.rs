@@ -85,6 +85,10 @@ impl TurnQueue {
             .min()
     }
 
+    pub(super) fn agent(&self, id: u64) -> Option<&CountedAgent> {
+        self.turns.get(&id).map(|turn| &turn.agent)
+    }
+
     fn run_or_queue(&mut self, id: u64, precedence: Precedence) -> Option<QueuePlace> {
         let turn = self.turns.get(&id)?;
         if matches!(turn.state, TurnState::Running) {

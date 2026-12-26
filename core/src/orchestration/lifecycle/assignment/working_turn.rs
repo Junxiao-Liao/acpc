@@ -1,13 +1,20 @@
 use std::sync::atomic::AtomicUsize;
 
 use acpc_protocol::orchestration::AssignmentLifecycle;
+use rust_i18n::t;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, publish_state,
+    ActiveContext, Arc, ControlShared, DriverError, Duration, OpeningProjection, Ordering,
+    first_line, publish_notice, publish_state, rate_limit_cooldown,
 };
-use crate::orchestration::concurrency::{QueuedTurn, SignsOfLife, SlotTicket, WorkClock};
-use crate::orchestration::projection::queued_state;
+use crate::driver_error::classify_stop_or_notice;
+use crate::orchestration::concurrency::{
+    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock,
+};
+use crate::orchestration::projection::{cooling_state, queued_state};
+use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
+use crate::session::failure_notice;
 
 pub(crate) struct WorkingTurn {
     pub shared: Arc<ControlShared>,
@@ -24,6 +31,52 @@ impl WorkingTurn {
     pub(crate) async fn wait_to_start(&self, queued: QueuedTurn) {
         self.wait_in_queue(queued).await;
         self.set_state(AssignmentLifecycle::Starting).await;
+    }
+
+    pub(crate) async fn wait_for_candidate(&self, agent: &CountedAgent) -> bool {
+        let slots = &self.active.config.slots;
+        let mut waited = false;
+        while !self.cancellation.is_cancelled() {
+            let availability = slots.availability_of(agent.clone()).await;
+            let Some(cooling_down) = availability
+                .cooling_down
+                .filter(|cooling_down| cooling_down.passes_by_itself)
+            else {
+                break;
+            };
+            if !waited {
+                self.ticket.pause();
+                self.clock.set_paused(true);
+                self.set_state(AssignmentLifecycle::Queued).await;
+                publish_state(&self.active, &self.opening, cooling_state(&cooling_down)).await;
+                let notice = t!(
+                    WORKER_WAITS_FOR_CANDIDATE,
+                    seconds = cooling_down.seconds_left(),
+                    reason = cooling_down.reason
+                );
+                publish_notice(&self.active, &self.opening, "info", &notice).await;
+                waited = true;
+            }
+            tokio::select! {
+                _ = self.cancellation.cancelled() => {}
+                _ = tokio::time::sleep(cooling_down.left) => {}
+            }
+        }
+        if waited {
+            self.resume().await;
+            self.signs_of_life.show();
+        }
+        waited
+    }
+
+    pub(crate) fn follow_rate_limit(&self, update: &serde_json::Value) {
+        if let Some(notice) = failure_notice(update)
+            && let DriverError::RateLimited { retry_after, .. } =
+                classify_stop_or_notice(None, &notice)
+        {
+            self.ticket
+                .report_rate_limit_pause(rate_limit_cooldown(retry_after), first_line(&notice));
+        }
     }
 
     pub(crate) async fn resume(&self) {

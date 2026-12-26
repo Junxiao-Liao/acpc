@@ -1,8 +1,8 @@
 use super::{
-    ActiveContext, Arc, AssignmentEnding, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared,
-    ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED,
-    SubagentFailureClass, SubagentOutcome, await_delivery, bounded_report, publish, redact_text,
-    scoped_with_meta, session_message, subagent,
+    ActiveContext, Arc, AssignmentEnding, AssignmentFailure, AssignmentLaunch,
+    AssignmentOutcomeStatus, ControlShared, ProjectionMeta, ProjectionSender, STATUS_CANCELLED,
+    STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass, SubagentOutcome, await_delivery,
+    bounded_report, publish, redact_text, scoped_with_meta, session_message, subagent,
 };
 
 pub(crate) struct FinalizeAssignmentRequest<'a> {
@@ -17,8 +17,23 @@ pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub native_session_id: Option<&'a str>,
     pub elapsed_ms: u64,
     pub status: AssignmentOutcomeStatus,
-    pub failure_class: Option<SubagentFailureClass>,
+    pub failure: Option<AssignmentFailure>,
     pub report: String,
+}
+
+impl FinalizeAssignmentRequest<'_> {
+    fn failure_class(&self) -> Option<SubagentFailureClass> {
+        self.failure.as_ref().map(|failure| failure.class)
+    }
+
+    fn report_health(&self) {
+        if self.status != AssignmentOutcomeStatus::Cancelled {
+            self.active
+                .config
+                .slots
+                .report_outcome(self.launch.counted_agent(), self.failure.clone());
+        }
+    }
 }
 
 struct TerminalProjection {
@@ -27,6 +42,7 @@ struct TerminalProjection {
 }
 
 pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'_>) {
+    request.report_health();
     let secrets = [
         request.shared.token.clone(),
         request.shared.endpoint().location,
@@ -82,7 +98,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,
-                failure_class: request.failure_class,
+                failure_class: request.failure_class(),
                 resumable,
                 resume_instruction,
             },
@@ -179,7 +195,7 @@ async fn persist_terminal(request: &FinalizeAssignmentRequest<'_>, report: &str)
     };
     let ending = AssignmentEnding {
         status,
-        failure_class: request.failure_class.map(SubagentFailureClass::as_str),
+        failure_class: request.failure_class().map(SubagentFailureClass::as_str),
         last_summary: report,
         outcome_consumed: nobody_awaits_outcome(request.active, request.status),
         elapsed_ms: request.elapsed_ms,

@@ -25,6 +25,14 @@ pub(crate) const CANDIDATE_ARGUMENT_FALLBACK: &str =
 pub(crate) const CANDIDATE_LINE: &str = include_str!("../../prompts/delegation/candidate_line.md");
 pub(crate) const CANDIDATE_LINE_WITH_SLOTS: &str =
     include_str!("../../prompts/delegation/candidate_line_with_slots.md");
+pub(crate) const CANDIDATE_LINE_COOLING_DOWN: &str =
+    include_str!("../../prompts/delegation/candidate_line_cooling_down.md");
+pub(crate) const CANDIDATE_REPLACED: &str =
+    include_str!("../../prompts/delegation/candidate_replaced.md");
+pub(crate) const CANDIDATE_WAITS: &str =
+    include_str!("../../prompts/delegation/candidate_waits.md");
+pub(crate) const CANDIDATE_TRIED_ANYWAY: &str =
+    include_str!("../../prompts/delegation/candidate_tried_anyway.md");
 pub(crate) const QUEUED: &str = include_str!("../../prompts/delegation/queued.md");
 pub(crate) const QUEUED_ALTERNATIVES: &str =
     include_str!("../../prompts/delegation/queued_alternatives.md");

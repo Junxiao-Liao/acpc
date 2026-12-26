@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use std::time::Duration;
 
 use acpc_protocol::orchestration::{AssignmentOutcomeStatus, CheckingAgent, ResearchPassage};
 use futures_util::future::join_all;
@@ -242,27 +243,26 @@ impl ResearchLead<'_> {
     }
 
     async fn choose_checker(&self) -> Option<AssignmentLaunch> {
-        let candidates = join_all(
-            self.active
-                .config
-                .active
-                .worker
-                .iter()
-                .map(async |candidate| {
-                    let launch = launch_of(self.active, candidate).await.ok()?;
-                    Some((candidate.intelligence, launch))
-                }),
-        )
+        let config = &self.active.config;
+        let candidates = join_all(config.active.worker.iter().map(async |candidate| {
+            let launch = launch_of(self.active, candidate).await.ok()?;
+            let availability = config.slots.availability_of(launch.counted_agent()).await;
+            let unavailable_for = availability
+                .cooling_down
+                .map_or(Duration::ZERO, |cooling_down| cooling_down.left);
+            Some((unavailable_for, candidate.intelligence, launch))
+        }))
         .await;
         candidates
             .into_iter()
             .flatten()
-            .min_by_key(|(intelligence, launch)| {
+            .min_by_key(|(unavailable_for, intelligence, launch)| {
                 let other_harness = launch.harness_id != self.harness_id;
                 let other_model =
                     launch.model_id.is_some() && launch.model_id.as_deref() != self.model_id;
-                Reverse((other_harness, other_model, *intelligence))
+                let preference = Reverse((other_harness, other_model, *intelligence));
+                (*unavailable_for, preference)
             })
-            .map(|(_, launch)| launch)
+            .map(|(_, _, launch)| launch)
     }
 }

@@ -20,6 +20,7 @@ pub mod passed_up_reviews;
 pub mod posture;
 pub mod recovery;
 pub mod registry_failure;
+pub mod reliability;
 pub mod research;
 pub mod resume;
 pub mod reviews;

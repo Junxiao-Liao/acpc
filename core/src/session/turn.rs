@@ -205,7 +205,7 @@ pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> a
     Ok(())
 }
 
-fn failure_notice(update: &Value) -> Option<String> {
+pub(crate) fn failure_notice(update: &Value) -> Option<String> {
     if update.get("sessionUpdate").and_then(Value::as_str) != Some("notice") {
         return None;
     }

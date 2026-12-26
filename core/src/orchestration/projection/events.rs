@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 
-use crate::orchestration::concurrency::SignsOfLife;
+use crate::orchestration::concurrency::{CoolingDown, SignsOfLife};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
 use crate::registry::ConcurrencyLimit;
@@ -270,6 +270,16 @@ pub(crate) fn queued_state(limit: &ConcurrencyLimit) -> Value {
             "harnessId":limit.harness_id,
             "modelId":limit.model_id,
             "maxConcurrent":limit.max_concurrent,
+        },
+    })
+}
+
+pub(crate) fn cooling_state(cooling_down: &CoolingDown) -> Value {
+    json!({
+        "state":"queued",
+        "coolingDown":{
+            "seconds":cooling_down.seconds_left(),
+            "reason":cooling_down.reason,
         },
     })
 }
