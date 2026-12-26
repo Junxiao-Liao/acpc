@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult};
-use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel, filter_models};
+use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use rust_i18n::t;
 
 use super::bg_results_setup::show_setup_status;
@@ -231,14 +231,8 @@ fn replace_picker_models(picker: &mut ModelPickerState, models: &[SessionModel])
     let Some(highlighted) = highlighted else {
         return;
     };
-    let position = filter_models(
-        &picker.models,
-        picker.current_model.as_deref(),
-        picker.query.value(),
-    )
-    .matches
-    .iter()
-    .position(|model| model.id == highlighted);
+    let shown = picker.shown_models();
+    let position = shown.iter().position(|model| model.id == highlighted);
     if let Some(position) = position {
         picker.selected = position;
     }

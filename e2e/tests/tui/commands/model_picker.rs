@@ -60,3 +60,29 @@ async fn a_narrow_terminal_shows_the_whole_name_of_the_selected_model() -> anyho
     exit_success(pty, "narrow model picker TUI").await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn a_typed_model_id_can_be_chosen_as_it_was_typed() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let scenario = generic_echo_scenario(&world);
+    seed_fake_harness_with_options(&world, "main", &scenario, true, false, None)?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    focus_row_down(&pty, "Model", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Lead model · main", 5).await?;
+    wait_screen(&pty, "model-alpha", 10).await?;
+    pty.write_str("model-alph")?;
+    wait_screen(&pty, "model-alph  as typed", 5).await?;
+    focus_row_down(&pty, "model-alph  as typed", 8).await?;
+    pty.write(ENTER)?;
+    wait_screen_clear(&pty, &["Lead model"], 5).await?;
+    let screen = pty.screen_text();
+    let row = screen.lines().find(|line| line.contains('▸'));
+    let words: Vec<&str> = row.unwrap_or_default().split_whitespace().collect();
+    anyhow::ensure!(words.contains(&"model-alph"), "{screen}");
+    exit_success(pty, "typed model TUI").await?;
+    Ok(())
+}

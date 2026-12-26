@@ -15,9 +15,7 @@ use crate::tui_app::research_view::ResearchView;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
 
-pub(crate) use crate::tui_app::harness_form_state::{
-    HarnessForm, HarnessFormRow, RunnerConsent,
-};
+pub(crate) use crate::tui_app::harness_form_state::{HarnessForm, HarnessFormRow, RunnerConsent};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum ModelPickerTarget {
@@ -47,15 +45,28 @@ pub(crate) struct ModelPickerState {
 }
 
 impl ModelPickerState {
+    pub(crate) fn shown_models(&self) -> Vec<SessionModel> {
+        let typed = self.query.value().trim();
+        let current = self.current_model.as_deref();
+        let mut models = filter_models(&self.models, current, typed).matches;
+        if let Some(position) = models.iter().position(|model| model.id == typed) {
+            let named_exactly = models.remove(position);
+            models.insert(0, named_exactly);
+        } else if !typed.is_empty() {
+            models.push(SessionModel {
+                id: typed.to_owned(),
+                name: typed.to_owned(),
+                description: Some(t!(tiers::PICKER_AS_TYPED).into_owned()),
+            });
+        }
+        models
+    }
+
     pub(crate) fn highlighted_model_id(&self) -> Option<String> {
-        filter_models(
-            &self.models,
-            self.current_model.as_deref(),
-            self.query.value(),
-        )
-        .matches
-        .get(self.selected)
-        .map(|model| model.id.clone())
+        self.shown_models()
+            .into_iter()
+            .nth(self.selected)
+            .map(|model| model.id)
     }
 
     pub(crate) fn highlighted_model_probed(&self) -> bool {
