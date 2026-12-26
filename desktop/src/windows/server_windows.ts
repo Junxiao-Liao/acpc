@@ -7,39 +7,52 @@ import { createServerWindow } from './server_window'
 
 const TEXT = STRINGS.serverWindow
 
-type ServerWindows = {
-  connect: (address: unknown) => Promise<string | null>
-  window: () => BrowserWindow | null
-}
+type OpenServer = { window: BrowserWindow; opened: Promise<string | null>; shown: boolean }
 
-export function createServerWindows(onClosed: () => void): ServerWindows {
-  let open: { window: BrowserWindow; origin: string } | null = null
+export function createServerWindows(onClosed: () => void) {
+  const servers = new Map<string, OpenServer>()
 
-  const connect = async (address: unknown): Promise<string | null> => {
-    const origin = remoteOrigin(address)
-    if (origin === null) return TEXT.invalidAddress
-    if (open?.origin === origin) {
-      open.window.show()
-      return null
-    }
-    const window = createServerWindow(origin)
-    const previous = open?.window
-    open = { window, origin }
-    window.on('closed', () => {
-      if (open?.window === window) open = null
-      onClosed()
-    })
+  const load = async (window: BrowserWindow, origin: string): Promise<string | null> => {
     try {
       await window.loadURL(origin)
-      window.show()
-      previous?.close()
       remember({ servers: firstOf(origin, remembered().servers) })
       return null
     } catch {
-      if (!window.isDestroyed()) window.destroy()
+      if (window.isDestroyed()) return null
+      window.destroy()
       return TEXT.openFailed
     }
   }
 
-  return { connect, window: () => open?.window ?? null }
+  const start = (origin: string): OpenServer => {
+    const window = createServerWindow(origin, [...servers.values()].at(-1)?.window)
+    const server = { window, opened: load(window, origin), shown: false }
+    servers.set(origin, server)
+    window.on('closed', () => {
+      servers.delete(origin)
+      onClosed()
+    })
+    return server
+  }
+
+  return {
+    connect: async (address: unknown): Promise<string | null> => {
+      const origin = remoteOrigin(address)
+      if (origin === null) return TEXT.invalidAddress
+      const server = servers.get(origin) ?? start(origin)
+      const problem = await server.opened
+      if (problem === null && !server.window.isDestroyed()) {
+        server.shown = true
+        server.window.show()
+      }
+      return problem
+    },
+    cancel: () => {
+      for (const { window, shown } of [...servers.values()]) if (!shown) window.destroy()
+    },
+    windows: () =>
+      [...servers.values()].flatMap(({ window, shown }) =>
+        shown && !window.isDestroyed() ? [window] : [],
+      ),
+  }
 }

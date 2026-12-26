@@ -127,6 +127,7 @@ function readiness(
 }
 
 export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): Promise<Sidecar> {
+  signal.throwIfAborted()
   const token = randomBytes(32).toString('hex')
   const args = ['--workspace-root', paths.workspace, '--port', '0', '--shutdown-on-stdin-eof']
   if (paths.data !== null) {

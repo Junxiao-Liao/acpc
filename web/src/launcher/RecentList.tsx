@@ -23,6 +23,7 @@ export function RecentList({ recent, launcher }: { recent: Recent; launcher: Lau
       name: folderName(folder),
       detail: placeOf(folder),
       icon: Folder,
+      problem: launcher.problems[folder],
       open: () => void launcher.openFolder(folder),
     })),
     ...recent.servers.map((address) => ({
@@ -30,6 +31,7 @@ export function RecentList({ recent, launcher }: { recent: Recent; launcher: Lau
       name: new URL(address).host,
       detail: undefined,
       icon: Server,
+      problem: launcher.problems[address],
       open: () => void launcher.openServer(address),
     })),
   ]
@@ -38,14 +40,25 @@ export function RecentList({ recent, launcher }: { recent: Recent; launcher: Lau
     <section aria-label={TEXT.recent} className="mt-7">
       <h2 className="px-2.5 pb-1.5 text-note font-medium text-text-tertiary">{TEXT.recent}</h2>
       <ul>
-        {items.map(({ id, name, detail, icon, open }) => (
+        {items.map(({ id, name, detail, icon, problem, open }) => (
           <li key={id}>
             <ListRow
               title={name}
-              detail={detail}
+              detail={
+                problem === undefined ? (
+                  detail
+                ) : (
+                  <span role="alert" className="block text-danger whitespace-normal wrap-anywhere">
+                    {problem.text}
+                    {problem.detail !== undefined && (
+                      <span className="block">{problem.detail}</span>
+                    )}
+                  </span>
+                )
+              }
               hint={id}
               leading={
-                launcher.opening === id ? (
+                launcher.opening.includes(id) ? (
                   <Spinner />
                 ) : (
                   <Icon icon={icon} size="medium" className="text-text-tertiary" />

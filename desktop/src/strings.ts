@@ -6,7 +6,7 @@ export const STRINGS = {
   },
   launcher: {
     openFolder: 'Open Folder',
-    folderGone: 'This folder no longer exists.',
+    folderGone: 'This folder was not found.',
   },
   menu: {
     about: 'About acpc',
@@ -27,12 +27,10 @@ export const STRINGS = {
   },
   localMode: {
     openFailed: 'This folder did not open.',
-    alreadyOpening: 'A folder is already opening.',
     forbidden: 'This window may not do that.',
     invalidRequest: 'acpc did not understand this request.',
     localHostUnreachable: 'acpc did not answer.',
     invalidSession: 'This session does not exist.',
-    startupAborted: 'local startup aborted',
   },
   sidecar: {
     startupAborted: 'host startup aborted',

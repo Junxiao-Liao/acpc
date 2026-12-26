@@ -80,3 +80,5 @@ export function createLocalBridges(
     },
   }
 }
+
+export type LocalBridges = ReturnType<typeof createLocalBridges>

@@ -13,14 +13,24 @@ const USUAL: Record<WindowName, Size> = {
 
 const SMALLEST: Size = { width: 640, height: 480 }
 
+const STEP_BESIDE = 24
+
 const overlaps = (place: Rectangle, area: Rectangle): boolean =>
   place.x < area.x + area.width &&
   place.x + place.width > area.x &&
   place.y < area.y + area.height &&
   place.y + place.height > area.y
 
-export function windowPlace(name: WindowName): BrowserWindowConstructorOptions {
-  const place = remembered().windows[name]
+function placeBeside(window: BrowserWindow): Rectangle {
+  const { x, y, width, height } = window.getNormalBounds()
+  return { x: x + STEP_BESIDE, y: y + STEP_BESIDE, width, height }
+}
+
+export function windowPlace(
+  name: WindowName,
+  beside?: BrowserWindow,
+): BrowserWindowConstructorOptions {
+  const place = beside === undefined ? remembered().windows[name] : placeBeside(beside)
   const visible =
     place !== undefined && screen.getAllDisplays().some(({ workArea }) => overlaps(place, workArea))
   return {

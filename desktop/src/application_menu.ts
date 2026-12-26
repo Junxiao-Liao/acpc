@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { MenuItemConstructorOptions } from 'electron'
+import type { BaseWindow, MenuItemConstructorOptions } from 'electron'
 import { app, Menu, shell } from 'electron'
 
 import type { LocalCommand } from './local/local_mode'
@@ -12,8 +12,8 @@ const HOMEPAGE = 'https://github.com/Junxiao-Liao/acpc'
 
 export type MenuActions = {
   hasLocalPage: () => boolean
-  send: (command: LocalCommand) => void
-  chooseFolder: () => void
+  send: (command: LocalCommand, window: BaseWindow | undefined) => void
+  chooseFolder: (owner: BaseWindow | undefined) => void
   openFolder: (folder: string) => void
   askForServer: () => void
   connect: (address: string) => void
@@ -46,7 +46,7 @@ function template(actions: MenuActions): MenuItemConstructorOptions[] {
     label,
     accelerator,
     enabled: actions.hasLocalPage(),
-    click: () => actions.send(command),
+    click: (_item, window) => actions.send(command, window),
   })
   const recent = recentItems(actions)
   const settings = inPage(TEXT.settings, 'CommandOrControl+,', 'settings')
@@ -75,7 +75,11 @@ function template(actions: MenuActions): MenuItemConstructorOptions[] {
       submenu: [
         inPage(TEXT.newSession, 'CommandOrControl+N', 'new-session'),
         line,
-        { label: TEXT.openFolder, accelerator: 'CommandOrControl+O', click: actions.chooseFolder },
+        {
+          label: TEXT.openFolder,
+          accelerator: 'CommandOrControl+O',
+          click: (_item, window) => actions.chooseFolder(window),
+        },
         { label: TEXT.openRecent, enabled: recent.length > 0, submenu: recent },
         { label: TEXT.connect, click: actions.askForServer },
         line,

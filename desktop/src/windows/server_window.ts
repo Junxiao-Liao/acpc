@@ -11,12 +11,12 @@ type NavigationEvent = {
   preventDefault: () => void
 }
 
-export function createServerWindow(origin: string): BrowserWindow {
+export function createServerWindow(origin: string, beside?: BrowserWindow): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   allowCopyAndSave(remoteSession, origin)
   const cache = createCloudCache(remoteSession, origin)
   const window = new BrowserWindow({
-    ...windowPlace('server'),
+    ...windowPlace('server', beside),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {

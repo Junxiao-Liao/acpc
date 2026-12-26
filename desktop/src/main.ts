@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs'
-import type { BrowserWindow } from 'electron'
-import { app, dialog, ipcMain } from 'electron'
+import type { BaseWindow } from 'electron'
+import { app, dialog, ipcMain, nativeTheme } from 'electron'
 
 import { type MenuActions, showMenu } from './application_menu'
 import { sweepCloudCacheTempFiles } from './cloud_cache_store'
 import { registerLocalScheme } from './local/local_assets'
 import { installLocalMode } from './local/local_mode'
+import type { OpenProblem } from './local/open_folders'
 import { firstOf, remember, remembered, without } from './remembered'
 import { STRINGS } from './strings'
 import { createLauncher } from './windows/launcher_window'
@@ -14,21 +15,28 @@ import { applyTheme } from './windows/window_frame'
 
 const TEXT = STRINGS.launcher
 
+app.setMaxListeners(0)
+nativeTheme.setMaxListeners(0)
 registerLocalScheme()
 
 let quitting = false
 let readyToQuit = false
-let opening = false
+let choosing = false
+const openings = { running: 0, failed: false }
 
-const otherWindow = (): BrowserWindow | null => localMode.window() ?? servers.window()
+const nothingElseOpen = () => localMode.windows().length + servers.windows().length === 0
 
 const launcher = createLauncher({
-  mayClose: () => quitting || otherWindow() === null,
+  mayClose: () => quitting || nothingElseOpen(),
+  onHidden: () => {
+    localMode.cancel()
+    servers.cancel()
+  },
   onClosed: () => app.quit(),
 })
 
 const returnToLauncher = () => {
-  if (!quitting && !opening && otherWindow() === null) launcher.show()
+  if (!quitting && nothingElseOpen()) launcher.show()
 }
 
 const servers = createServerWindows(returnToLauncher)
@@ -37,65 +45,71 @@ const localMode = installLocalMode({
   onClosed: returnToLauncher,
 })
 
-async function chosenFolder(owner: BrowserWindow | null, start?: string): Promise<string | null> {
+async function chosenFolder(owner: BaseWindow | undefined, start?: string): Promise<string | null> {
+  if (choosing) return null
+  choosing = true
   const options: Electron.OpenDialogOptions = {
     title: TEXT.openFolder,
     properties: ['openDirectory', 'createDirectory'],
     ...(start === undefined ? {} : { defaultPath: start }),
   }
-  const { canceled, filePaths } = await (owner === null
-    ? dialog.showOpenDialog(options)
-    : dialog.showOpenDialog(owner, options))
-  return canceled ? null : filePaths[0]
+  try {
+    const { canceled, filePaths } = await (owner === undefined
+      ? dialog.showOpenDialog(options)
+      : dialog.showOpenDialog(owner, options))
+    return canceled ? null : filePaths[0]
+  } finally {
+    choosing = false
+  }
 }
 
-async function openWorkspace(workspace: string): Promise<string | null> {
-  if (!existsSync(workspace)) {
-    remember({ folders: without(workspace, remembered().folders) })
-    return TEXT.folderGone
-  }
-  opening = true
+async function whileOpening<T>(work: () => Promise<T | null>): Promise<T | null> {
+  if (openings.running === 0) openings.failed = false
+  openings.running += 1
+  let problem: T | null | undefined
   try {
-    const problem = await localMode.open({ data: remembered().dataFolder, workspace })
-    if (problem === null) {
-      remember({ folders: firstOf(workspace, remembered().folders) })
-      launcher.hide()
-    }
+    problem = await work()
     return problem
   } finally {
-    opening = false
-    returnToLauncher()
+    openings.running -= 1
+    openings.failed ||= problem !== null
+    if (openings.running === 0 && !openings.failed && !nothingElseOpen()) launcher.hide()
     showMenu(menuActions)
   }
 }
 
-async function chooseWorkspace(owner: BrowserWindow | null): Promise<string | null> {
+const openWorkspace = (workspace: string): Promise<OpenProblem | null> =>
+  whileOpening(async () => {
+    if (!existsSync(workspace)) return { text: TEXT.folderGone }
+    const outcome = await localMode.open({ data: remembered().dataFolder, workspace })
+    if (outcome === 'opened') remember({ folders: firstOf(workspace, remembered().folders) })
+    return typeof outcome === 'string' ? null : outcome
+  })
+
+async function chooseWorkspace(owner: BaseWindow | undefined): Promise<OpenProblem | null> {
   const folder = await chosenFolder(owner, remembered().folders[0])
   return folder === null ? null : openWorkspace(folder)
 }
 
-async function connect(address: unknown): Promise<string | null> {
-  const problem = await servers.connect(address)
-  if (problem === null) launcher.hide()
-  showMenu(menuActions)
-  return problem
-}
+const connect = (address: unknown): Promise<string | null> =>
+  whileOpening(() => servers.connect(address))
 
-const tell = (work: Promise<string | null>) => {
+const tell = (work: Promise<OpenProblem | null>) => {
   void work
-    .catch(() => STRINGS.localMode.openFailed)
+    .catch((): OpenProblem => ({ text: STRINGS.localMode.openFailed }))
     .then((problem) => {
-      if (problem !== null) dialog.showErrorBox(app.name, problem)
+      if (problem !== null)
+        dialog.showErrorBox(app.name, [problem.text, problem.detail ?? ''].join('\n').trim())
     })
 }
 
 const menuActions: MenuActions = {
-  hasLocalPage: () => localMode.window()?.isFocused() === true,
+  hasLocalPage: () => localMode.windows().some((window) => window.isFocused()),
   send: localMode.command,
-  chooseFolder: () => tell(chooseWorkspace(otherWindow())),
+  chooseFolder: (owner) => tell(chooseWorkspace(owner)),
   openFolder: (folder) => tell(openWorkspace(folder)),
   askForServer: launcher.askForServer,
-  connect: (address) => tell(connect(address)),
+  connect: (address) => tell(connect(address).then((text) => (text === null ? null : { text }))),
 }
 
 ipcMain.handle('launcher-recent', (event) => {
@@ -106,11 +120,11 @@ ipcMain.handle('launcher-recent', (event) => {
 
 ipcMain.handle('launcher-open-folder', async (event, folder: unknown) => {
   const owner = launcher.windowFor(event)
-  if (owner === null) return STRINGS.localMode.forbidden
+  if (owner === null) return { text: STRINGS.localMode.forbidden }
   if (folder === undefined) return chooseWorkspace(owner)
   return typeof folder === 'string' && remembered().folders.includes(folder)
     ? openWorkspace(folder)
-    : TEXT.folderGone
+    : { text: TEXT.folderGone }
 })
 
 ipcMain.handle('launcher-connect', async (event, address: unknown) =>
