@@ -18,12 +18,13 @@ import { useSubmitMessage } from './useSubmitMessage'
 
 export const COMPOSER_AREA_ID = 'composer-message'
 
-const MESSAGE_BYTES = 64 * 1024
+const MESSAGE_BYTES = 4 * 1024 * 1024
 
 const MAX_BYTES_OF_CHARACTER = 3
 
-const exceedsBytes = (text: string, limit: number): boolean =>
-  text.length * MAX_BYTES_OF_CHARACTER > limit && new TextEncoder().encode(text).byteLength > limit
+const isTooLong = (text: string): boolean =>
+  text.length * MAX_BYTES_OF_CHARACTER > MESSAGE_BYTES &&
+  new TextEncoder().encode(text).byteLength > MESSAGE_BYTES
 
 const BOX = {
   usual: 'border-border-strong bg-surface focus-within:border-text-tertiary',
@@ -51,7 +52,6 @@ export function Composer(props: ComposerProps) {
     sending,
     disabled = false,
     canSend = true,
-    maxBytes = MESSAGE_BYTES,
     placeholder = STRINGS.chat.composer.placeholder,
     research,
     tools,
@@ -80,7 +80,7 @@ export function Composer(props: ComposerProps) {
   })
   const { listId, selected, setSelected, completionKind, completionCount, slash, file } =
     completions
-  const tooLong = exceedsBytes(draft, maxBytes)
+  const tooLong = isTooLong(draft)
   const blocked = disabled || sending || tooLong || !canSend
   const { submit, problem, clearProblem } = useSubmitMessage({
     draft,

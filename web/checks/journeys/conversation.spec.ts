@@ -197,7 +197,7 @@ test('a failed reply says why and can be asked for again', async ({ page }) => {
 test('a message over the limit stays in the box and says why', async ({ page }) => {
   const host = await openSession(page, SESSION_IDS.repair)
   await host.replyWith('prompt', { turn_id: 'turn-9' })
-  await message(page).fill('x'.repeat(65 * 1024))
+  await message(page).fill('x'.repeat(4 * 1024 * 1024 + 1))
   await expect(page.getByText('This message is too long to send at once.')).toBeVisible()
   await message(page).press('Enter')
   expect(await host.callsOf('prompt')).toEqual([])

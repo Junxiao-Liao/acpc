@@ -40,6 +40,8 @@ use uuid::Uuid;
 use crate::auth::authorize;
 use crate::local_routes::login_routes::LoginAttempts;
 
+pub(crate) const MESSAGE_BODY_BYTES: usize = 8 * 1024 * 1024;
+
 type FileIndexCache = BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>;
 
 #[derive(Clone)]
@@ -154,7 +156,7 @@ pub fn router(state: HostState) -> Router {
         .merge(catalog_api())
         .merge(login_api())
         .route_layer(middleware::from_fn_with_state(state.clone(), authorize))
-        .layer(axum::extract::DefaultBodyLimit::max(80 * 1024))
+        .layer(axum::extract::DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
         .with_state(state)
 }
 

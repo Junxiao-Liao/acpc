@@ -40,7 +40,7 @@ _version = 1
 "native_connection.state_unavailable" = "native session state is unavailable"
 
 "turn_queue.queued_prompt_whitespace" = "queued prompt must not be whitespace"
-"turn_queue.queued_prompt_size_limit" = "queued prompt exceeds the local size limit"
+"turn_queue.message_too_long" = "the message is longer than %{mebibytes} MiB"
 "turn_queue.queued_prompt_limit" = "queued prompt limit reached"
 "turn_queue.turn_became_active" = "another turn became active"
 "turn_queue.queued_prompt_disappeared" = "queued prompt disappeared"
