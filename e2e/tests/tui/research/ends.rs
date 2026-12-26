@@ -65,6 +65,7 @@ async fn a_research_stopped_while_it_checks_keeps_its_report() -> anyhow::Result
     let pty = start_tui(&world, &agent).await?;
     send(&pty, COMMAND).await?;
     wait_screen(&pty, "Checking the citations", 20).await?;
+    wait_screen(&pty, "Type a message", 5).await?;
     pty.write(ESC)?;
     wait_screen(&pty, "✓ Height of the tower", 20).await?;
     for part in [

@@ -90,7 +90,7 @@ fn composer_placeholder(state: &TuiState) -> Cow<'static, str> {
         t!(app::PLACEHOLDER_WITHOUT_FOCUS)
     } else if state.research_takes_text() {
         t!(research::PLACEHOLDER_ADD)
-    } else if state.session.active_turn.is_some() {
+    } else if state.session.active_turn.is_some() && !state.researches() {
         if state.session.controls.takes_input_during_turn {
             t!(app::PLACEHOLDER_ADD_TO_TURN)
         } else {

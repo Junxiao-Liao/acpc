@@ -278,10 +278,17 @@ impl TuiState {
             .is_some_and(|turn| self.streaming.research_runs.contains_key(&turn))
     }
 
+    fn active_research(&self) -> Option<&ResearchRun> {
+        let turn = self.session.active_turn?;
+        self.streaming.research_runs.get(&turn)
+    }
+
+    pub(crate) fn researches(&self) -> bool {
+        self.active_research().is_some()
+    }
+
     pub(crate) fn research_takes_text(&self) -> bool {
-        self.session
-            .active_turn
-            .and_then(|turn| self.streaming.research_runs.get(&turn))
+        self.active_research()
             .is_some_and(|run| matches!(run.step, ResearchStep::Research | ResearchStep::Write))
     }
 
