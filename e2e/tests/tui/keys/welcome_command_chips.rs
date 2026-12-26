@@ -14,7 +14,7 @@ async fn clicking_a_welcome_command_runs_it() -> anyhow::Result<()> {
         click_text(&pty, command)?;
         wait_screen(&pty, opened, 5).await?;
         pty.write(ESC)?;
-        wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+        wait_screen_clear(&pty, &[opened], 5).await?;
     }
     exit_success(pty, "welcome commands TUI").await?;
     Ok(())

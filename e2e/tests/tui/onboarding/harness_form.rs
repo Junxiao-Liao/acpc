@@ -1,6 +1,6 @@
 use acpc_core::Harness;
 use acpc_e2e::db_fixtures::open_store;
-use acpc_e2e::tui_support::{CTRL_C, click_text, focused_row_text};
+use acpc_e2e::tui_support::{CTRL_C, HOME, click_text, focused_row_text};
 
 use super::support::*;
 
@@ -49,7 +49,8 @@ async fn leaving_the_harness_form_saves_valid_changes_only() -> anyhow::Result<(
     open_form_of_main(&pty).await?;
     assert_screen_absent(&pty, "Saved main");
     focus_row_down(&pty, "Environment", 6).await?;
-    pty.write_str(", nonsense")?;
+    pty.write(HOME)?;
+    pty.write_str("nonsense, ")?;
     pty.write(ESC)?;
     wait_screen(&pty, "'nonsense' is not KEY=VALUE", 5).await?;
     assert_screen(&pty, "Esc discard");
