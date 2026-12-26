@@ -3,6 +3,9 @@ use super::{
     StoredBinding, Uuid, absolute_wire_path, anyhow, bail, ensure, immediate_transaction,
     insert_events, now_ms, orm, session_exists, session_lease,
 };
+use crate::local_events::lineage::turns_in_forks;
+use crate::strings::saved_sessions::FORKED_TITLE;
+use rust_i18n::t;
 
 impl LocalEventStore {
     pub async fn try_claim(&self, id: Uuid) -> anyhow::Result<Option<SessionLease>> {
@@ -134,6 +137,7 @@ impl LocalEventStore {
     }
 
     pub async fn recent_sessions(&self) -> anyhow::Result<Vec<LocalSessionSummary>> {
+        let forks = turns_in_forks(self).await?;
         let mut db = self.db.clone();
         let rows = toasty::sql::query(include_str!("../recent_sessions.sql"))
             .exec(&mut db)
@@ -183,7 +187,12 @@ impl LocalEventStore {
                 cwd,
                 created_at_ms,
                 last_activity_ms,
-                title,
+                title: match (title, forks.get(&id)) {
+                    (Some(title), Some(turn)) => {
+                        Some(t!(FORKED_TITLE, turn = turn, title = title).into_owned())
+                    }
+                    (title, _) => title,
+                },
                 harness,
             });
         }

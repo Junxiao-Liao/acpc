@@ -74,3 +74,4 @@ _version = 1
 "live_session.idle_harness_disconnected" = "The harness disconnected; it starts again with your next message"
 
 "live_session.workspace_binding_mismatch" = "the saved folder of this session is not the folder of the harness"
+"saved_sessions.forked_title" = "Fork at turn %{turn} · %{title}"
