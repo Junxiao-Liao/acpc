@@ -25,8 +25,8 @@ async fn a_small_terminal_keeps_the_login_code_beside_a_long_address() -> anyhow
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "more rows need a taller window");
     assert_screen(&pty, "Esc cancel");
-    wait_screen(&pty, "Harness login completed", 6).await?;
-    close_overlay_with_esc(&pty, "Harness login completed").await?;
+    wait_screen(&pty, "Logged in", 6).await?;
+    close_overlay_with_esc(&pty, "Logged in").await?;
     close_overlay_with_esc(&pty, "Configured").await?;
     exit_success(pty, "small login TUI").await?;
     Ok(())
@@ -55,7 +55,7 @@ async fn connect_login_flow() -> anyhow::Result<()> {
     assert_screen(&pty, "https://auth.example.invalid/device?state=0123456789");
     assert_screen(&pty, "&end=yes");
     assert_screen_absent(&pty, "and enter code");
-    wait_screen(&pty, "Harness login completed", 6).await?;
+    wait_screen(&pty, "Logged in", 6).await?;
     pty.write(ESC)?;
     settle(300).await;
     pty.write(ESC)?;

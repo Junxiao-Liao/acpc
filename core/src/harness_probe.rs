@@ -16,7 +16,7 @@ use crate::registry::Harness;
 use crate::strings::harness_probe::{
     AUTO_PROBE_FAILED, MODEL_DISCOVERY_TIMED_OUT, MODEL_EFFORT_PROBE_FAILED, MODELS_UNAVAILABLE,
     SESSIONS_UNSUPPORTED, SUMMARY_ACP_AGENT, SUMMARY_CAPABILITIES, SUMMARY_MODEL_COUNT,
-    SUMMARY_PROTOCOL,
+    SUMMARY_ONE_MODEL, SUMMARY_PROTOCOL,
 };
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(12);
@@ -75,10 +75,11 @@ impl HarnessProbeResult {
         if !caps.is_empty() {
             parts.push(t!(SUMMARY_CAPABILITIES, capabilities = caps.join(", ")).to_string());
         }
-        if !self.models.is_empty() {
-            parts.push(t!(SUMMARY_MODEL_COUNT, count = self.models.len()).to_string());
-        } else if let Some(note) = &self.session_note {
-            parts.push(note.clone());
+        match (self.models.len(), &self.session_note) {
+            (0, Some(note)) => parts.push(note.clone()),
+            (0, None) => {}
+            (1, _) => parts.push(t!(SUMMARY_ONE_MODEL).to_string()),
+            (count, _) => parts.push(t!(SUMMARY_MODEL_COUNT, count = count).to_string()),
         }
         parts.join(" · ")
     }

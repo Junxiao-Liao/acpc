@@ -30,7 +30,7 @@ async fn a_single_harness_researches_with_its_own_workers_and_writes_the_report(
     );
     assert_eq!(completed.stdout, format!("{report}\n"));
     for line in [
-        "Warning: downstream harness(es) [lead] are marked consumer_subscription",
+        "automated use of a consumer subscription (lead)",
         "○ How is it measured?",
         "✓ How is it measured?",
         "The tower · https://example.com/tower",

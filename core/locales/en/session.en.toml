@@ -19,7 +19,8 @@ _version = 1
 "session_controls.thought_level_unavailable" = "thought level is not available for the active model"
 "session_controls.mode_id_empty" = "mode id must not be empty"
 "session_controls.mode_not_advertised" = "mode is not advertised by this harness"
-"session_controls.no_mode_as_strict" = "This harness has no mode as strict as %{chosen}. It works in its own '%{mode}' mode and may act without asking."
+"session_controls.nameless_mode_not_as_strict" = "This harness has no mode as strict as %{chosen} and may act without asking."
+"session_controls.no_mode_as_strict" = "This harness has no mode as strict as %{chosen}: in '%{mode}' it may act without asking."
 
 "native_connection.sessions_unsupported" = "agent does not support sessions"
 "native_connection.list_unsupported" = "agent does not support native session listing"

@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use crate::session::{ChosenMode, Session};
 use crate::strings::session_controls::{
     CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
-    NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY, THOUGHT_LEVEL_OPTION_MISSING,
-    THOUGHT_LEVEL_UNAVAILABLE,
+    NAMELESS_MODE_NOT_AS_STRICT, NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY,
+    THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
 };
 
 impl Session {
@@ -197,10 +197,13 @@ impl Session {
         let mode = self
             .native_modes()
             .iter()
-            .find(|choice| choice.value == chosen.in_effect)
-            .map_or(chosen.in_effect.as_str(), |choice| choice.name.as_str());
+            .find(|choice| choice.value == chosen.in_effect);
         let chosen = chosen.policy.label();
-        Some(t!(NO_MODE_AS_STRICT, chosen = chosen, mode = mode).to_string())
+        let notice = match mode {
+            Some(mode) => t!(NO_MODE_AS_STRICT, chosen = chosen, mode = mode.name),
+            None => t!(NAMELESS_MODE_NOT_AS_STRICT, chosen = chosen),
+        };
+        Some(notice.into_owned())
     }
 
     pub async fn set_mode_or_manual_fallback(&mut self, mode_id: &str) -> anyhow::Result<String> {
