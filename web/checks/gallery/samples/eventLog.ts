@@ -87,19 +87,20 @@ type Tool = {
   kind: 'read' | 'edit' | 'execute' | 'search' | 'fetch' | 'other'
   status?: 'pending' | 'in_progress' | 'completed' | 'failed'
   path?: string
+  line?: number
   input?: Record<string, unknown>
   output?: Record<string, unknown>
   content?: unknown[]
 }
 
-export const tool = ({ id, title, kind, status, path, input, output, content }: Tool) =>
+export const tool = ({ id, title, kind, status, path, line, input, output, content }: Tool) =>
   agentUpdate({
     sessionUpdate: 'tool_call',
     toolCallId: id,
     title,
     kind,
     status: status ?? 'completed',
-    ...(path === undefined ? {} : { locations: [{ path }] }),
+    ...(path === undefined ? {} : { locations: [{ path, line }] }),
     ...(input === undefined ? {} : { rawInput: input }),
     ...(output === undefined ? {} : { rawOutput: output }),
     content: content ?? [],

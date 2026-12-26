@@ -56,6 +56,7 @@ export function severalApprovals(sessionId: string): SampleEvent[] {
       kind: 'edit',
       status: 'pending',
       path: '/home/reader/import/src/stations.rs',
+      line: 31,
       content: [diffContent('/home/reader/import/src/stations.rs', OLD_PARSER, NEW_PARSER)],
     }),
     tool({

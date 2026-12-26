@@ -65,6 +65,7 @@ const repair = [
     title: 'Edit import/stations.rs',
     kind: 'edit',
     path: 'import/stations.rs',
+    line: 31,
     content: [diffContent('import/stations.rs', OLD_PARSER, NEW_PARSER)],
   }),
   tool({
