@@ -119,7 +119,7 @@ impl StatusBadge {
     }
 }
 
-fn mode_badge(state: &TuiState) -> StatusBadge {
+fn mode_badge(state: &TuiState, room: usize) -> StatusBadge {
     let (label, policy) = effective_mode_badge(state);
     let color = match policy {
         ApprovalPolicy::Bypass => err_color(),
@@ -128,7 +128,7 @@ fn mode_badge(state: &TuiState) -> StatusBadge {
         ApprovalPolicy::Manual => text_faint_color(),
     };
     StatusBadge::new(
-        t!(app::MODE_BADGE, label = label),
+        truncate_width(&t!(app::MODE_BADGE, label = label), room),
         color,
         Some(HitTarget::StatusMode),
     )
@@ -171,7 +171,7 @@ fn bridge_status_color(status: &BridgeStatus) -> Color {
     }
 }
 
-fn needed_badges(state: &TuiState) -> Vec<StatusBadge> {
+fn needed_badges(state: &TuiState, room: usize) -> Vec<StatusBadge> {
     let queued_prompts =
         state.session.waiting_prompts.len() + state.session.queued_launch_prompts.len();
     let queued = (queued_prompts > 0).then(|| {
@@ -188,10 +188,14 @@ fn needed_badges(state: &TuiState) -> Vec<StatusBadge> {
             Some(HitTarget::StatusWorkers),
         )
     });
-    std::iter::once(mode_badge(state))
-        .chain(pending_form_badge(state))
+    let counts = pending_form_badge(state)
+        .into_iter()
         .chain(queued)
         .chain(workers)
+        .collect::<Vec<_>>();
+    let mode_room = room.saturating_sub(badges_width(&counts) + BETWEEN_BADGES.width());
+    std::iter::once(mode_badge(state, mode_room))
+        .chain(counts)
         .collect()
 }
 
@@ -286,10 +290,15 @@ pub(super) fn render_status_bar(
     if area.width == 0 {
         return;
     }
-    let needed = needed_badges(state);
-    let needed_width = badges_width(&needed);
     let message = status_message(state);
-    let message_room = usize::from(area.width).saturating_sub(needed_width + 1);
+    let width = usize::from(area.width).saturating_sub(1);
+    let kept_for_message = if message.passing {
+        0
+    } else {
+        message.text.width().min(width / 3)
+    };
+    let needed = needed_badges(state, width.saturating_sub(kept_for_message));
+    let message_room = width.saturating_sub(badges_width(&needed));
     let above = message.passing && message.text.width() > message_room;
     if above {
         MessageRows {

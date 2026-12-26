@@ -144,3 +144,38 @@ async fn a_mode_picked_during_a_turn_is_shown_as_the_next_one() -> anyhow::Resul
     assert_eq!(mode_records(&world), ["plan"]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_long_mode_name_leaves_room_for_the_queue_and_the_working_time() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let long_mode = "Plan with a very long name that fills the whole bottom bar";
+    let mut scenario = mode_scenario(&world, &[("plan", long_mode)], "plan");
+    let finish_file = world.path("finish-turn");
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            text("still thinking"),
+            Step::WaitFile {
+                path: finish_file.display().to_string(),
+                timeout_ms: Some(20_000),
+            },
+            finish(),
+        ],
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_sized_tui(&world, &[], 60, 20)?;
+    wait_screen(&pty, "Type a message", 10).await?;
+    pty.write_str("begin\r")?;
+    wait_screen(&pty, "still thinking", 10).await?;
+    pty.write_str("/deep-research which parser is fastest\r")?;
+    wait_screen(&pty, "1 queued", 5).await?;
+    let screen = pty.screen_text();
+    let bottom = screen.lines().last().unwrap_or_default();
+    assert!(
+        bottom.contains("working") && bottom.contains("mode:Plan with a very long"),
+        "{screen}"
+    );
+    std::fs::write(&finish_file, "")?;
+    close(pty, &world).await
+}
