@@ -119,6 +119,8 @@ pub(crate) const RESEARCH_REPORT_CUT: &str = include_str!("../../prompts/researc
 
 pub(crate) const HANDOFF_PREFIX: &str = include_str!("../../prompts/handoff/handoff_prefix.md");
 pub(crate) const SUMMARIZE_PREFIX: &str = include_str!("../../prompts/handoff/summarize_prefix.md");
+pub(crate) const GIT_STATE_UNKNOWN: &str =
+    include_str!("../../prompts/handoff/git_state_unknown.md");
 pub(crate) const HANDOFF_NEXT_STEP: &str = include_str!("../../prompts/handoff/next_step.md");
 pub(crate) const HANDOFF_REPLAY_HEADER: &str =
     include_str!("../../prompts/handoff/replay_header.md");

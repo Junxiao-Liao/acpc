@@ -8,7 +8,9 @@ use uuid::Uuid;
 use super::database::LocalEventStore;
 use super::orm;
 
-pub const DEFAULT_PREFIX_BUDGET_CHARS: usize = 200_000;
+pub const DEFAULT_PREFIX_BUDGET_CHARS: usize = 400_000;
+const TOOL_OUTCOMES: &str = "\n\n### Tool outcomes\n";
+const TOOLS_OMITTED: &str = "\n\n[tool calls omitted]";
 
 #[derive(Debug, Clone)]
 pub struct LineageNode {
@@ -324,13 +326,13 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
             section.push_str("\n\n### Assistant\n");
             section.push_str(turn.assistant.trim_end());
         }
-        if !turn.tools.is_empty() {
-            section.push_str("\n\n### Tool outcomes\n");
-            section.push_str(&turn.tools.join("\n"));
-        }
         if !turn.answers.is_empty() {
             section.push_str("\n\n### Interactive answers\n");
             section.push_str(&turn.answers.join("\n"));
+        }
+        if !turn.tools.is_empty() {
+            section.push_str(TOOL_OUTCOMES);
+            section.push_str(&turn.tools.join("\n"));
         }
         sections.push(section);
     }
@@ -338,26 +340,80 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
         return String::new();
     }
     let header = crate::prompts::HANDOFF_VERBATIM_PREFIX;
-    let mut assembled = format!("{header}{}", sections.join("\n\n"));
-    while assembled.chars().count() > budget_chars && sections.len() > 1 {
-        if !shrink_oldest_tool_payload(&mut sections) {
-            sections.remove(0);
-        }
-        assembled = format!("{header}{}", sections.join("\n\n"));
-    }
-    assembled.truncate(assembled.floor_char_boundary(budget_chars * 2));
-    assembled
+    shorten_turns(
+        &mut sections,
+        budget_chars.saturating_sub(header.chars().count()),
+    );
+    format!("{header}{}", sections.join("\n\n"))
 }
 
-fn shrink_oldest_tool_payload(sections: &mut [String]) -> bool {
+fn shorten_turns(sections: &mut Vec<String>, room: usize) {
+    let mut size = characters_of(sections);
     for section in sections.iter_mut() {
-        if let Some(start) = section.find("### Tool outcomes") {
-            let keep = section[..start].trim_end().to_owned();
-            *section = format!("{keep}\n\n### Tool outcomes\n(tool outputs elided for budget)");
-            return true;
+        if size <= room {
+            return;
         }
+        size = size.saturating_sub(omit_tools(section));
     }
-    false
+    if size <= room {
+        return;
+    }
+    let omitted = turns_to_omit(sections, room);
+    if omitted > 0 {
+        sections.splice(1..=omitted, [format!("[{omitted} earlier turns omitted]")]);
+    }
+    for section in sections {
+        omit_middle(section, room / 2);
+    }
+}
+
+fn characters_of(sections: &[String]) -> usize {
+    sections
+        .iter()
+        .map(|section| section.chars().count() + 2)
+        .sum()
+}
+
+fn turns_to_omit(sections: &[String], room: usize) -> usize {
+    let Some((first, later)) = sections.split_first() else {
+        return 0;
+    };
+    let mut left = room.saturating_sub(first.chars().count().min(room / 2));
+    let kept = later
+        .iter()
+        .rev()
+        .take_while(|section| {
+            let size = section.chars().count() + 2;
+            let fits = size <= left;
+            left = left.saturating_sub(size);
+            fits
+        })
+        .count();
+    later.len() - kept.max(1).min(later.len())
+}
+
+fn omit_middle(text: &mut String, limit: usize) {
+    let count = text.chars().count();
+    if count <= limit {
+        return;
+    }
+    let half = limit / 2;
+    let start: String = text.chars().take(half).collect();
+    let end: String = text.chars().skip(count - half).collect();
+    let omitted = count - 2 * half;
+    *text = format!("{start}\n[{omitted} characters omitted]\n{end}");
+}
+
+fn omit_tools(section: &mut String) -> usize {
+    let Some(start) = section.find(TOOL_OUTCOMES) else {
+        return 0;
+    };
+    let tools = section.split_off(start);
+    section.push_str(TOOLS_OMITTED);
+    tools
+        .chars()
+        .count()
+        .saturating_sub(TOOLS_OMITTED.chars().count())
 }
 
 fn decision_label(decision: &acpc_protocol::approvals::PermissionDecision) -> &'static str {

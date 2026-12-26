@@ -10,14 +10,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::diagnostics::redact_secrets;
+use crate::handoff::shorten_characters;
+use crate::orchestration::answer_text::end_of_text;
 
-const RECENT_LIMIT: usize = 6;
-const ACTIVE_PLAN_LIMIT: usize = 12;
-const DECISION_LIMIT: usize = 8;
-const TOUCHED_FILE_LIMIT: usize = 32;
-const OPEN_ERROR_LIMIT: usize = 10;
-const VERIFICATION_LIMIT: usize = 8;
-const WORKER_OUTCOME_LIMIT: usize = 8;
+const RECENT_LIMIT: usize = 12;
+const ACTIVE_PLAN_LIMIT: usize = 50;
+const DECISION_LIMIT: usize = 24;
+const TOUCHED_FILE_LIMIT: usize = 100;
+const OPEN_ERROR_LIMIT: usize = 24;
+const VERIFICATION_LIMIT: usize = 24;
+const WORKER_OUTCOME_LIMIT: usize = 24;
+const REQUEST_CHARACTERS: usize = 16_000;
+const ANSWER_CHARACTERS: usize = 4_000;
 const ACTIVE_TOOL_LIMIT: usize = 32;
 const WORKER_REPORT_LIMIT: usize = 32;
 
@@ -79,16 +83,30 @@ fn push_bounded_item<T>(queue: &mut Vec<T>, limit: usize, value: T) {
 }
 
 pub(crate) fn clean(text: &str) -> String {
-    clean_limit(text, 800)
+    clean_limit(text, ANSWER_CHARACTERS)
 }
 
 fn clean_limit(text: &str, limit: usize) -> String {
-    let cleaned = redact_secrets(text)
+    let mut cleaned = redact_secrets(text)
         .chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-        .take(limit)
-        .collect::<String>();
-    cleaned.trim().to_owned()
+        .collect::<String>()
+        .trim()
+        .to_owned();
+    shorten_characters(&mut cleaned, limit);
+    cleaned
+}
+
+fn end_of_answer(text: &str) -> String {
+    let cleaned = clean_limit(text, usize::MAX);
+    end_of_text(&cleaned, ANSWER_CHARACTERS).into_owned()
+}
+
+fn keep_end(text: &mut String) {
+    if text.len() > 4 * ANSWER_CHARACTERS {
+        let start = text.ceil_char_boundary(text.len() - 2 * ANSWER_CHARACTERS);
+        text.drain(..start);
+    }
 }
 
 pub(crate) fn agent_text(update: &Value) -> Option<(String, bool)> {

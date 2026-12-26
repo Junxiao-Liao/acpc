@@ -9,7 +9,7 @@ use crate::local_events::history::facts::HandoffFacts;
 use crate::local_events::history::fold::SparseState;
 use crate::local_events::orm;
 
-const CHECKPOINT_VERSION: i64 = 1;
+const CHECKPOINT_VERSION: i64 = 2;
 pub(crate) const HISTORY_PAGE_VERSION: u32 = 1;
 const COMPLETE_TURNS: usize = 12;
 const CHECKPOINT_EVENT_INTERVAL: i64 = 256;

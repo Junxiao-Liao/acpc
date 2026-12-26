@@ -1,7 +1,8 @@
 use super::{
     ACTIVE_PLAN_LIMIT, DECISION_LIMIT, Event, FormOutcome, HandoffDecision, HandoffError,
-    HandoffFacts, HandoffPlanEntry, QuestionAnswerSummary, SessionEvent, Value, agent_text, clean,
-    clean_limit, compact_text, push_bounded_item, push_bounded_vec,
+    HandoffFacts, HandoffPlanEntry, QuestionAnswerSummary, REQUEST_CHARACTERS, SessionEvent, Value,
+    agent_text, clean_limit, compact_text, end_of_answer, keep_end, push_bounded_item,
+    push_bounded_vec,
 };
 
 impl HandoffFacts {
@@ -10,7 +11,7 @@ impl HandoffFacts {
         match &record.event {
             Event::PromptSubmitted { text, .. } => {
                 self.flush_agent();
-                let text = clean(text);
+                let text = clean_limit(text, REQUEST_CHARACTERS);
                 if self.objective.is_none() && !text.trim().is_empty() {
                     self.objective = Some(text.clone());
                 }
@@ -22,7 +23,7 @@ impl HandoffFacts {
                 self.apply_agent_update(update, tier);
             }
             Event::ElicitationRequested { card, .. } => {
-                let message = clean_limit(&card.message, 240);
+                let message = clean_limit(&card.message, 1_000);
                 if !message.is_empty() {
                     self.pending_elicitations
                         .insert(card.decision_id.to_string(), message);
@@ -73,7 +74,7 @@ impl HandoffFacts {
                     source: "prompt".to_owned(),
                     kind: Some("prompt".to_owned()),
                     paths: Vec::new(),
-                    error: compact_text(reason.as_deref().unwrap_or("failed"), 240),
+                    error: compact_text(reason.as_deref().unwrap_or("failed"), 1_000),
                     origin: None,
                 });
             }
@@ -91,7 +92,7 @@ impl HandoffFacts {
         if self.current_agent.is_empty() {
             return;
         }
-        let text = clean(&self.current_agent);
+        let text = end_of_answer(&self.current_agent);
         push_bounded_vec(&mut self.recent_agent_messages, text);
         self.current_agent.clear();
     }
@@ -101,11 +102,11 @@ impl HandoffFacts {
             match agent_text(update) {
                 Some((text, true)) => {
                     self.flush_agent();
-                    push_bounded_vec(&mut self.recent_agent_messages, clean(&text));
+                    push_bounded_vec(&mut self.recent_agent_messages, end_of_answer(&text));
                 }
                 Some((text, false)) => {
-                    let remaining = 800usize.saturating_sub(self.current_agent.len());
-                    self.current_agent.extend(text.chars().take(remaining));
+                    self.current_agent.push_str(&text);
+                    keep_end(&mut self.current_agent);
                 }
                 None => {}
             }
@@ -137,7 +138,7 @@ impl HandoffFacts {
                             .get("content")
                             .and_then(Value::as_str)
                             .or_else(|| item.get("text").and_then(Value::as_str))?;
-                        let content = clean_limit(content, 300);
+                        let content = clean_limit(content, 1_000);
                         if content.is_empty() {
                             return None;
                         }
@@ -155,7 +156,7 @@ impl HandoffFacts {
         if entries.is_empty()
             && let Some(content) = plan.get("content").and_then(Value::as_str)
         {
-            let content = clean_limit(content, 900);
+            let content = clean_limit(content, 4_000);
             if !content.is_empty() {
                 entries.push(HandoffPlanEntry {
                     status: "snapshot".to_owned(),
@@ -170,12 +171,12 @@ impl HandoffFacts {
 
 fn clean_answer(answer: &QuestionAnswerSummary) -> QuestionAnswerSummary {
     QuestionAnswerSummary {
-        question: clean_limit(&answer.question, 160),
-        answer: clean_limit(&answer.answer, 240),
+        question: clean_limit(&answer.question, 1_000),
+        answer: clean_limit(&answer.answer, 4_000),
         note: answer
             .note
             .as_deref()
-            .map(|note| clean_limit(note, 160))
+            .map(|note| clean_limit(note, 1_000))
             .filter(|note| !note.is_empty()),
     }
 }

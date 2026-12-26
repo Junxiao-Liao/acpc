@@ -2,9 +2,14 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{ChildStdout, Command};
 use tokio::time::timeout;
+
+use crate::prompts;
+
+const SHOWN_BYTES: usize = 32 * 1024;
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 pub(crate) async fn snapshot(local_cwd: &Path) -> (Option<String>, Option<String>) {
     let status = git_output(
@@ -40,23 +45,36 @@ async fn git_output(cwd: &Path, args: &[&str]) -> Option<String> {
         .stdout(Stdio::piped())
         .kill_on_drop(true);
     let mut child = command.spawn().ok()?;
-    let result = timeout(Duration::from_secs(3), async {
-        let stdout = child.stdout.take()?;
-        let mut bytes = Vec::new();
-        stdout.take(4097).read_to_end(&mut bytes).await.ok()?;
-        let success = child.wait().await.ok()?.success();
-        Some((bytes, success))
+    let stdout = child.stdout.take()?;
+    let answer = timeout(LONGEST_WAIT, async {
+        let shown = first_lines(stdout).await.ok()?;
+        child.wait().await.ok()?.success().then_some(shown)
     })
     .await;
-    match result {
-        Ok(Some((bytes, true))) if bytes.len() <= 4096 => String::from_utf8(bytes)
-            .ok()
-            .filter(|text| !text.is_empty()),
-        Ok(_) => None,
+    match answer {
+        Ok(shown) => shown.filter(|text| !text.is_empty()),
         Err(_) => {
             let _ = child.start_kill();
             let _ = child.wait().await;
-            None
+            Some(prompts::GIT_STATE_UNKNOWN.trim_end().to_owned())
         }
     }
+}
+
+async fn first_lines(stdout: ChildStdout) -> std::io::Result<String> {
+    let mut lines = BufReader::new(stdout).split(b'\n');
+    let mut shown = String::new();
+    let mut left_out = 0usize;
+    while let Some(line) = lines.next_segment().await? {
+        if left_out == 0 && shown.len() + line.len() < SHOWN_BYTES {
+            shown.push_str(&String::from_utf8_lossy(&line));
+            shown.push('\n');
+        } else {
+            left_out += 1;
+        }
+    }
+    if left_out > 0 {
+        shown.push_str(&format!("… {left_out} more lines\n"));
+    }
+    Ok(shown)
 }

@@ -138,7 +138,7 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
         .expect("handoff template prefix");
     let artifact: Value = serde_json::from_str(artifact_json)?;
     assert!(
-        serde_json::to_vec(&artifact)?.len() <= 16 * 1024,
+        serde_json::to_vec(&artifact)?.len() <= 128 * 1024,
         "handoff artifact exceeded its deterministic budget"
     );
     let evidence = &artifact["evidence"];
@@ -225,7 +225,7 @@ async fn handoff_carries_tool_errors_files_plan_and_decisions() -> anyhow::Resul
 }
 
 const LONG_HISTORY_TURNS: usize = 7;
-const LONG_PLAN_STEPS: usize = 20;
+const LONG_PLAN_STEPS: usize = 60;
 
 fn failed_edit(turn_marker: &str, index: usize) -> Step {
     let path = format!("src/{}/{index}.rs", "nested/".repeat(20));
@@ -280,8 +280,9 @@ async fn oversized_handoff_keeps_the_newest_history_and_unfinished_plan() -> any
     let mut terminal = CliSession::spawn_command(command)?;
     terminal.wait_stderr("Session: ", 1, 10).await?;
     for turn in 1..=LONG_HISTORY_TURNS {
-        let request = format!("request {turn} {}", "more context ".repeat(45));
-        terminal.send_line(request.trim()).await?;
+        let context = "more context ".repeat(1_200);
+        let request = format!("request {turn} {context}end of request {turn}");
+        terminal.send_line(&request).await?;
         terminal
             .wait_stdout(&format!("answer to request {turn} "), 1, 10)
             .await?;
@@ -300,7 +301,7 @@ async fn oversized_handoff_keeps_the_newest_history_and_unfinished_plan() -> any
         .to_owned();
     let artifact: Value = serde_json::from_str(&bootstrap)?;
     let evidence = &artifact["evidence"];
-    assert!(serde_json::to_vec(evidence)?.len() <= 16 * 1024);
+    assert!(serde_json::to_vec(evidence)?.len() <= 128 * 1024);
     let newest = |list: &str| {
         evidence[list]
             .as_array()
@@ -318,7 +319,7 @@ async fn oversized_handoff_keeps_the_newest_history_and_unfinished_plan() -> any
     assert!(
         newest("recent_agent_messages")
             .as_str()
-            .is_some_and(|text| text.starts_with(&format!("answer to {last_request}"))),
+            .is_some_and(|text| text.ends_with(&format!("end of request {LONG_HISTORY_TURNS}"))),
         "latest agent message was dropped: {evidence}"
     );
     let plan = evidence["active_plan"].as_array().expect("active plan");

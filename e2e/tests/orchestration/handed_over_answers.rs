@@ -55,7 +55,7 @@ fn separate_messages(speaker: &str, count: usize) -> Vec<Step> {
             message(
                 speaker,
                 index,
-                &format!("{speaker} step {index}. {}", "x".repeat(180)),
+                &format!("{speaker} step {index}. {}", "x".repeat(500)),
             )
         })
         .collect()
@@ -123,7 +123,7 @@ async fn an_agent_that_writes_many_messages_hands_over_its_last_ones() -> anyhow
 
 #[tokio::test]
 async fn an_agent_without_message_ids_hands_over_the_end_of_its_text() -> anyhow::Result<()> {
-    for step_length in [180, 2_000] {
+    for step_length in [500, 2_000] {
         let work = (0..100)
             .map(|index| {
                 text(format!(
@@ -141,7 +141,11 @@ async fn an_agent_without_message_ids_hands_over_the_end_of_its_text() -> anyhow
         assert!(report.starts_with("[earlier text omitted]"), "{report}");
         assert_eq!(report.matches("omitted]").count(), 1, "{report}");
         assert!(report.contains("worker step 99."), "{report}");
-        assert!((8_000..=8_192).contains(&report.len()), "{}", report.len());
+        assert!(
+            (32_000..=32_768).contains(&report.len()),
+            "{}",
+            report.len()
+        );
     }
     Ok(())
 }

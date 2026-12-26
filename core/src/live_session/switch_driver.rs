@@ -1,12 +1,8 @@
-use std::time::Duration;
-
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
-use tokio::time::timeout;
 
 use super::strings::{
     ACTION_HARNESS, INVALID_SWITCH_SOURCE_TARGET, SESSION_CLOSED_DURING_CHANGE, SWITCH_CANCELLED,
-    SWITCH_TIMED_OUT,
 };
 use crate::handoff::{HandoffSource, SwitchContext, record_switch, stage_switch};
 use crate::live_session::driver_turn::ModeOwner;
@@ -55,9 +51,7 @@ pub(super) async fn switch(
         _ = given_up => {
             return Err(anyhow!(t!(SWITCH_CANCELLED).to_string()));
         }
-        result = timeout(Duration::from_secs(90), prepared) => {
-            result.map_err(|_| anyhow!(t!(SWITCH_TIMED_OUT).to_string()))??
-        }
+        result = prepared => result?,
     };
     let replacement = record_switch(store, id, replacement, events).await?;
     *shared.controls.write().await = replacement.controls().clone();

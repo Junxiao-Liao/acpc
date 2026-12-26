@@ -1,6 +1,6 @@
 use super::{
     HandoffFacts, HandoffWorkerOutcome, Value, WORKER_OUTCOME_LIMIT, WORKER_REPORT_LIMIT, clean,
-    clean_limit, push_bounded_item, push_bounded_vec,
+    end_of_answer, push_bounded_item, push_bounded_vec,
 };
 
 impl HandoffFacts {
@@ -29,7 +29,7 @@ impl HandoffFacts {
                 clean(&format!("Worker {worker}: {}", first_line(&text))),
             );
             if !sender.is_empty() && self.worker_reports.len() < WORKER_REPORT_LIMIT {
-                self.worker_reports.insert(sender, clean_limit(&text, 800));
+                self.worker_reports.insert(sender, end_of_answer(&text));
             }
         }
     }

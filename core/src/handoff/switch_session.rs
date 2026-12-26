@@ -1,8 +1,10 @@
 use std::path::Path;
 
 use acpc_protocol::events::Event;
+use rust_i18n::t;
 use uuid::Uuid;
 
+use super::strings::SUMMARY_MISSING;
 use crate::handoff::HandoffSource;
 use crate::handoff::compile::{compile_handoff, format_handoff};
 use crate::handoff::summary::summarize;
@@ -11,6 +13,7 @@ use crate::native_connection::{NativeConnection, NewSession};
 use crate::orchestration::{SessionDelegation, open_lead_connection};
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::{SavedLeadChoices, Session};
+use crate::session_notice::session_notice;
 
 #[derive(Clone, Copy)]
 pub struct SwitchContext<'a> {
@@ -78,18 +81,20 @@ pub(crate) async fn start_from_history(
     } = context;
     let target = registry.harness(to_harness)?;
     let (artifact, event_count) = compile_handoff(store, logical_session_id, compile_cwd).await?;
-    let mut summarized = false;
-    let mut summary = None;
     let policy = registry
         .handoff
         .as_ref()
         .filter(|policy| event_count >= policy.minimum_events);
-    if let Some(policy) = policy
-        && let Ok(text) = summarize(registry, local_cwd, &policy.summarize_with, &artifact).await
-    {
-        summarized = true;
-        summary = Some(text);
-    }
+    let summary = match policy {
+        Some(policy) => {
+            Some(summarize(registry, local_cwd, &policy.summarize_with, &artifact).await)
+        }
+        None => None,
+    };
+    let (summary, missing) = match summary.transpose() {
+        Ok(summary) => (summary, None),
+        Err(error) => (None, Some(summary_missing(&error))),
+    };
     let handoff = format_handoff(&artifact, summary.as_deref())?;
     let wire_cwd = target.wire_cwd(local_cwd)?.to_owned();
     let (connection, delegation) =
@@ -116,13 +121,21 @@ pub(crate) async fn start_from_history(
         model_id,
     };
     let events = std::iter::once(binding)
+        .chain(missing)
         .chain(session.take_notice_events())
         .collect();
     Ok(StartedFromHistory {
         session,
         events,
-        summarized,
+        summarized: summary.is_some(),
     })
+}
+
+fn summary_missing(error: &anyhow::Error) -> Event {
+    let error = format!("{error:#}");
+    Event::AgentUpdate {
+        update: session_notice(t!(SUMMARY_MISSING, error = error)),
+    }
 }
 
 pub async fn start_handoff_session(

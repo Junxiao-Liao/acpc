@@ -1,5 +1,5 @@
 _version = 1
 
-"handoff.summary_collector_poisoned" = "handoff summary collector poisoned"
-"handoff.summary_empty" = "handoff summary was empty"
-"handoff.summary_timed_out" = "handoff summary timed out"
+"handoff.summary_empty" = "the answer was empty"
+"handoff.summary_missing" = "Handed over without a summary: %{error}"
+"handoff.summary_timed_out" = "no answer for a minute"

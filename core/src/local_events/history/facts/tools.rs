@@ -131,7 +131,7 @@ impl ToolCallState {
             .or_else(|| update.get("name").and_then(Value::as_str))
             .filter(|title| !title.trim().is_empty())
         {
-            self.title = Some(clean_limit(title, 120));
+            self.title = Some(clean_limit(title, 400));
         }
         if let Some(kind) = update
             .get("kind")
@@ -235,7 +235,7 @@ fn is_path_key(key: &str) -> bool {
 
 fn push_path(paths: &mut Vec<String>, path: &str) {
     let path = path.strip_prefix("file://").unwrap_or(path);
-    let path = clean_limit(path, 240);
+    let path = clean_limit(path, 1_000);
     if !path.is_empty() && !paths.contains(&path) {
         paths.push(path);
     }
@@ -245,7 +245,7 @@ fn extract_target(update: &Value) -> Option<String> {
     let input = update.get("rawInput").or_else(|| update.get("input"))?;
     for key in ["command", "cmd", "script"] {
         if let Some(command) = input.get(key).and_then(Value::as_str) {
-            let command = compact_text(command, 180);
+            let command = compact_text(command, 1_000);
             if !command.is_empty() {
                 return Some(command);
             }
@@ -322,7 +322,7 @@ fn error_text(update: &Value) -> Option<String> {
         if let Some(value) = update.get(field)
             && let Some(text) = keyed_text(value, &keys, 0)
         {
-            let text = compact_text(&text, 240);
+            let text = compact_text(&text, 1_000);
             if !text.is_empty() {
                 return Some(text);
             }

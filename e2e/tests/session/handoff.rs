@@ -298,6 +298,10 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         &evidence(),
     )?;
     assert_handoff_events(&events, use_system_prompt);
+    let without_summary = session_notices(&events)
+        .iter()
+        .any(|notice| notice.starts_with("Handed over without a summary: "));
+    assert_eq!(without_summary, !use_system_prompt, "{events:?}");
     let unmounted = world.workspace.join("unmounted");
     let notice = if use_system_prompt {
         let shared = shared.canonicalize()?;

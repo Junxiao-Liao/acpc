@@ -50,7 +50,7 @@ fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
             items.push(entry.content.clone());
         }
     }
-    items.truncate(8);
+    items.truncate(48);
     items
 }
 
