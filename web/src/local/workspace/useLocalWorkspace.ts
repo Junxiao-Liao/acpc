@@ -55,7 +55,7 @@ export function useLocalWorkspace(route: Route) {
     api,
     activeIds,
     selectedId,
-    onEvent: useCallback(() => void refreshAttention(), [refreshAttention]),
+    onDecision: useCallback(() => void refreshAttention(), [refreshAttention]),
     onFinished: useCallback(() => void refresh(), [refresh]),
   })
   const { entries, groups } = useLocalEntries(sessions, activeIds, attention.items)
