@@ -73,3 +73,11 @@ async fn wait_for_working_time(limit: Duration, mut reading: watch::Receiver<Clo
         }
     }
 }
+
+pub(crate) fn seconds_from_environment(name: &str) -> Option<Duration> {
+    std::env::var(name)
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .map(Duration::from_secs)
+}

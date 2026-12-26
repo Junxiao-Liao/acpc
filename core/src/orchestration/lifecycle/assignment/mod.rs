@@ -31,8 +31,6 @@ use crate::orchestration::projection::{
 };
 use crate::orchestration::worker_names::child_meta;
 
-const NO_SIGN_OF_LIFE_MINUTES: u64 = 60;
-
 pub(crate) struct AssignmentSpec {
     pub handle: String,
     pub worker: String,

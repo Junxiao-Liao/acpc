@@ -101,7 +101,6 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         scoped_broker.as_ref(),
         sender.cancellation.child_token(),
         async move |update| -> anyhow::Result<()> {
-            sender_owned.signs_of_life.show();
             let redacted = redact_update(&update, &collector_secrets);
             if let Some((research, worker)) = &research {
                 research.tool_event(worker.as_deref(), &redacted).await;
@@ -110,6 +109,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
                 turn.follow_rate_limit(&redacted);
             }
             let usage = UsagePatch::parse(&redacted, version);
+            sender_owned.signs_of_life.follow(&redacted);
             if let Some(patch) = usage {
                 publish_usage(&sender_owned, &scope_owned, patch).await?;
             } else if !matches!(

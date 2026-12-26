@@ -3,8 +3,8 @@ use std::sync::atomic::AtomicUsize;
 use super::{
     ActiveContext, Arc, AssignmentExecution, AssignmentFailure, AssignmentLaunch,
     AssignmentOutcomeStatus, AssignmentSpec, ControlShared, Duration, FinalizeAssignmentRequest,
-    Instant, NO_SIGN_OF_LIFE_MINUTES, OnceLock, StartupFailure, SubagentFailureClass, TimeLimits,
-    WorkingTurn, classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
+    Instant, OnceLock, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
+    classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
     publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
@@ -85,10 +85,7 @@ async fn start_assignment(
         let limit = Duration::from_secs(spec.timeout_secs);
         time_limits.end_assignment_after(turn.clock.time_used_up(limit), time_is_over);
     }
-    time_limits.end_assignment_after(
-        no_sign_of_life(Arc::clone(&turn)),
-        format!("no sign of life for {NO_SIGN_OF_LIFE_MINUTES} minutes"),
-    );
+    time_limits.end_assignment_after_silence();
     let timeout_hit = Arc::clone(&time_limits.hit);
     let opened = if was_queued && cancellation.is_cancelled() {
         Err(StartupFailure::cancelled())
@@ -136,11 +133,6 @@ async fn start_assignment(
             .await;
         }
     }
-}
-
-async fn no_sign_of_life(turn: Arc<WorkingTurn>) {
-    turn.no_sign_of_life_for(Duration::from_mins(NO_SIGN_OF_LIFE_MINUTES))
-        .await;
 }
 
 async fn finish_startup_failure(context: StartupFailureContext<'_>) {

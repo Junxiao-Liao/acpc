@@ -4,3 +4,5 @@ _version = 1
 "orchestration.orphaned_subagent_notice" = "Interrupted child '%{worker}' was marked orphaned. Resume it with delegate resume_handle %{handle}."
 "orchestration.worker_waits_for_candidate" = "Waits %{seconds} s before it starts: %{reason}"
 "orchestration.worker_review_unanswered" = "Stopped because nobody could answer its request"
+"orchestration.worker_silent_minutes" = "no sign of life for %{count} minutes"
+"orchestration.worker_silent_seconds" = "no sign of life for %{count} seconds"

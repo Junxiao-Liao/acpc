@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
@@ -46,6 +47,12 @@ impl SignsOfLife {
         }
     }
 
+    pub(crate) fn follow(&self, update: &Value) {
+        if is_progress_update(update) {
+            self.show();
+        }
+    }
+
     pub(crate) async fn missing_for(&self, limit: Duration, waits_for_others: impl Fn() -> bool) {
         loop {
             let left = limit.saturating_sub(self.last.borrow().elapsed());
@@ -58,5 +65,28 @@ impl SignsOfLife {
             }
             tokio::time::sleep(left).await;
         }
+    }
+}
+
+fn is_progress_update(update: &Value) -> bool {
+    let kind = update.get("sessionUpdate").and_then(Value::as_str);
+    match kind {
+        Some("agent_message_chunk" | "agent_thought_chunk") => update
+            .pointer("/content/text")
+            .and_then(Value::as_str)
+            .is_none_or(|text| !text.is_empty()),
+        Some(
+            "agent_message"
+            | "agent_thought"
+            | "tool_call"
+            | "tool_call_update"
+            | "tool_call_content_chunk"
+            | "terminal_update"
+            | "terminal_output_chunk"
+            | "plan_update"
+            | "plan_removed"
+            | "compaction_update",
+        ) => true,
+        _ => false,
     }
 }

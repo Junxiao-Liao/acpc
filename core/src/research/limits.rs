@@ -2,6 +2,8 @@ use std::time::Duration;
 
 use acpc_protocol::orchestration::ResearchDepth;
 
+use crate::orchestration::concurrency::seconds_from_environment;
+
 const NEW_WORK_SECS_ENV: &str = "ACPC_RESEARCH_NEW_WORK_SECS";
 const END_SECS_ENV: &str = "ACPC_RESEARCH_END_SECS";
 
@@ -44,12 +46,4 @@ impl ResearchLimits {
             ..limits
         }
     }
-}
-
-fn seconds_from_environment(name: &str) -> Option<Duration> {
-    std::env::var(name)
-        .ok()
-        .and_then(|value| value.parse::<u64>().ok())
-        .filter(|seconds| *seconds > 0)
-        .map(Duration::from_secs)
 }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::acpc_world::{AcpcWorld, run_capture};
 use acpc_e2e::fake_acp_spec::{FakeVersion, Step, finish, text};
 use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_e2e::interactive::wait_for_file;
@@ -9,7 +9,7 @@ use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 
 use crate::candidates::support::{
-    candidate, delegate, join_and_finish, row, save_candidates, script,
+    ROOT, candidate, delegate, join_and_finish, row, save_candidates, script,
 };
 use crate::recovery::assignment_rows;
 
@@ -133,4 +133,56 @@ async fn worker_of_a_cancelled_turn_is_reported_to_the_lead_in_the_next_turn() -
         reason: "the user stopped the turn",
     }))
     .await
+}
+
+#[tokio::test]
+async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    lead.prompts = vec![
+        script(vec![
+            delegate(json!({"label":"helper","task":"long task"}), "delegated"),
+            finish(),
+        ]),
+        join_and_finish(),
+    ];
+    world.seed_fake_harness_as("lead", &lead, true);
+    let (mut worker, _, _) = orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    let heartbeat = [
+        Step::Usage {
+            used: 10,
+            size: 100,
+            cost: None,
+        },
+        Step::Delay { ms: 500 },
+    ];
+    let mut steps = [&heartbeat[..]; 8].concat();
+    steps.extend([
+        Step::WaitCancel,
+        Step::Finish {
+            stop_reason: Some("cancelled".into()),
+        },
+    ]);
+    worker.prompts = vec![script(steps)];
+    world.seed_fake_harness_as("worker", &worker, false);
+    save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
+    let mut command = world.command();
+    command
+        .env("ACPC_WORKER_SILENCE_SECS", "2")
+        .current_dir(&world.workspace)
+        .args(["--harness", "lead", "--prompt", ROOT]);
+    let completed = run_capture(&mut command, 30).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert!(
+        completed.stderr.contains("no sign of life for 2 seconds"),
+        "{}",
+        completed.stderr
+    );
+    assert_logs_clean(&[lead_log]);
+    let rows = read_jsonl(&lead_records);
+    let outcome = &row(&rows, "join")["outcomes"][0];
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert_eq!(outcome["failure_class"], "timeout", "{outcome}");
+    Ok(())
 }
