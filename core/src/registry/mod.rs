@@ -23,6 +23,8 @@ pub use candidates::{
 pub use settings::{LocalSettings, StorageSettings, default_delegation_include_session_brief};
 pub use tiers::{ActiveOrchestration, DelegationPolicy, FusionProfile, TierMode};
 
+const PROFILE_NAME_CHARACTERS_AT_MOST: usize = 200;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Registry {
     pub harnesses: BTreeMap<String, Harness>,
@@ -112,13 +114,11 @@ pub fn validate_harness_id(id: &str) -> anyhow::Result<()> {
 pub fn validate_profile_name(name: &str) -> anyhow::Result<()> {
     let trimmed = name.trim();
     ensure!(
-        !trimmed.is_empty() && trimmed.len() <= 64,
-        t!(PROFILE_NAME_LENGTH).to_string()
+        !trimmed.is_empty() && trimmed.chars().count() <= PROFILE_NAME_CHARACTERS_AT_MOST,
+        t!(PROFILE_NAME_LENGTH, max = PROFILE_NAME_CHARACTERS_AT_MOST).to_string()
     );
     ensure!(
-        trimmed
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-' | ' ')),
+        trimmed.chars().all(|ch| !ch.is_control() && ch != '/'),
         t!(PROFILE_NAME_CHARACTERS).to_string()
     );
     Ok(())
