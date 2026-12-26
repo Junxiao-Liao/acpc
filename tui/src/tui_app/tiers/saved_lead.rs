@@ -1,7 +1,7 @@
 use acpc_core::TierPreferenceValues;
 use acpc_protocol::orchestration::Tier;
 
-use super::background::SetupSnapshot;
+use crate::tui_app::background::SetupSnapshot;
 
 impl SetupSnapshot {
     pub(crate) fn lead_model(&self, harness: &str) -> Option<&str> {
