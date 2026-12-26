@@ -1,9 +1,13 @@
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared,
-    OpenedAssignment, ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure,
-    SubagentFailureClass, Tier, WorkingTurn, publish, scoped_with_meta, session_message, subagent,
+    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared, ParentLink,
+    ProjectionMeta, STATUS_ORPHANED, StartupFailure, SubagentFailureClass, Tier, WorkingTurn,
+    publish, scoped_with_meta, session_message, subagent,
 };
+use crate::orchestration::child::control_with_seat;
+use crate::orchestration::usage_update::UsagePatch;
 use acpc_protocol::approval_mode::ApprovalPolicy;
+use acpc_protocol::events::Event;
+use acpc_protocol::negotiation::Version;
 
 const CANCELLED_START_GRACE: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -23,13 +27,13 @@ pub(crate) async fn open_assignment(
     spec: &AssignmentSpec,
     launch: &AssignmentLaunch,
     turn: &Arc<WorkingTurn>,
-) -> Result<OpenedAssignment, StartupFailure> {
+) -> Result<ChildSession, StartupFailure> {
     let opening_projection = &turn.opening;
     let assignment_token = &turn.cancellation;
     shared
         .wait_until_closed(&opening_projection.projection_id)
         .await;
-    let mut native_resume_session_id = native_resume_target(spec, launch);
+    let mut native_resume_session_id = native_resume_target(&active, spec, launch).await;
     let has_native_resume = native_resume_session_id.is_some();
     let mut recovery_context = if has_native_resume {
         None
@@ -106,12 +110,7 @@ pub(crate) async fn open_assignment(
             acpc_protocol::orchestration::AssignmentLifecycle::Running,
         )
         .await;
-    Ok(OpenedAssignment {
-        model_id: child.model_id.clone(),
-        effort: child.effort.clone(),
-        native_session_id,
-        child,
-    })
+    Ok(child)
 }
 
 pub(crate) fn opening_projection(
@@ -194,7 +193,7 @@ async fn open_child_with_resume(
                 effort: launch.effort.as_deref(),
                 projection_id: opening.projection_id.clone(),
                 tier: opening.tier,
-                research_seat: active.research_seat_for(opening.tier),
+                control: control_with_seat(active.research_seat_for(opening.tier)),
                 worker_name: opening.worker.clone(),
                 spawn_seq: spec.spawn_seq,
                 parent_scope: active.scope.clone(),
@@ -228,7 +227,7 @@ async fn open_child_with_resume(
     }
 }
 
-async fn persist_native_session(
+pub(super) async fn persist_native_session(
     active: &ActiveContext,
     opening: &OpeningProjection,
     native_session_id: Option<&str>,
@@ -284,7 +283,7 @@ fn log_worker_spawned(
     );
 }
 
-async fn apply_opening_mode(
+pub(super) async fn apply_opening_mode(
     child: &mut ChildSession,
     active: &ActiveContext,
 ) -> anyhow::Result<()> {
@@ -342,7 +341,7 @@ pub(crate) async fn publish_notice(
     .await;
 }
 
-async fn publish_current_model(
+pub(super) async fn publish_current_model(
     active: &ActiveContext,
     opening: &OpeningProjection,
     child: &ChildSession,
@@ -374,7 +373,11 @@ async fn publish_current_model(
     .await;
 }
 
-fn native_resume_target(spec: &AssignmentSpec, launch: &AssignmentLaunch) -> Option<String> {
+async fn native_resume_target(
+    active: &ActiveContext,
+    spec: &AssignmentSpec,
+    launch: &AssignmentLaunch,
+) -> Option<String> {
     if !spec.native_resume {
         return None;
     }
@@ -391,10 +394,30 @@ fn native_resume_target(spec: &AssignmentSpec, launch: &AssignmentLaunch) -> Opt
         Some(SubagentFailureClass::Oom | SubagentFailureClass::FatalError)
     ) || (record.status != STATUS_ORPHANED
         && failure_class == Some(SubagentFailureClass::TransientCrash))
+        || context_was_full(active, &spec.handle).await
     {
         return None;
     }
     record.native_session_id.clone()
+}
+
+async fn context_was_full(active: &ActiveContext, handle: &str) -> bool {
+    let config = &active.config;
+    let events = config
+        .store
+        .child_orchestration_events(&config.logical_session_id, handle)
+        .await
+        .unwrap_or_default();
+    events
+        .iter()
+        .rev()
+        .find_map(|event| match event {
+            Event::OrchestrationUpdate { session_id, update } if session_id == handle => {
+                UsagePatch::parse(update, Version::V1)
+            }
+            _ => None,
+        })
+        .is_some_and(|usage| usage.context.nearly_full())
 }
 
 async fn compile_spec_recovery_context(

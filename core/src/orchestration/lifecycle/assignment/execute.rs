@@ -1,13 +1,14 @@
 use super::{
     ActiveContext, Arc, AssignmentFailure, AssignmentLaunch, AssignmentOutcomeStatus,
-    AssignmentSpec, ChildSession, ControlShared, FallbackDirective, FinalizeAssignmentRequest,
-    FutureExt, Instant, JoinProgress, OnceLock, OpenedAssignment, ParentReviewRouter,
+    AssignmentSpec, ChildSession, ContextRelief, ControlShared, DriverError, FallbackDirective,
+    FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock, ParentReviewRouter,
     ProjectionSender, SubagentFailureClass, UnreadableDelegations, WorkingTurn, child_meta,
-    classify_subagent_error, collect_answer, continuation_prompt, enrich_driver_error,
-    error_prompt, finalize_assignment, parse_fallback, redact_text, results_prompt,
-    text_beside_operations,
+    classify_driver_error, classify_subagent_error, collect_answer, continuation_prompt,
+    enrich_driver_error, error_prompt, finalize_assignment, parse_fallback, redact_text,
+    results_prompt, text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
+use crate::orchestration::answer::{Answer, AnswerCollection};
 use crate::orchestration::control::SubagentControl;
 use crate::orchestration::policy::cancelled_report;
 use crate::research::{ResearchLead, ResearchRole};
@@ -20,7 +21,7 @@ pub(crate) struct AssignmentExecution {
     pub spec: AssignmentSpec,
     pub cancellation: Cancellation,
     pub launch: AssignmentLaunch,
-    pub opened: OpenedAssignment,
+    pub child: ChildSession,
     pub started: Instant,
     pub timeout_hit: Arc<OnceLock<String>>,
     pub turn: Arc<WorkingTurn>,
@@ -33,7 +34,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
         spec,
         cancellation,
         launch,
-        opened,
+        mut child,
         started,
         timeout_hit,
         turn,
@@ -41,10 +42,7 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let worker = spec.worker.clone();
     let spawn_seq = spec.spawn_seq;
     let projection_id = spec.handle.clone();
-    let model_id = opened.model_id.clone();
-    let effort = opened.effort.clone();
-    let native_session_id = opened.native_session_id.clone();
-    let mut child = opened.child;
+    let first_native_session_id = child.native_session_id().map(str::to_owned);
     let execution =
         std::panic::AssertUnwindSafe(Box::pin(execute_assignment(ExecuteAssignmentRequest {
             shared: Arc::clone(&shared),
@@ -55,9 +53,16 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
             cancellation: &cancellation,
             child: &mut child,
             turn: &turn,
+            launch: &launch,
         })))
         .catch_unwind()
         .await;
+    let model_id = child.model_id.clone();
+    let effort = child.effort.clone();
+    let native_session_id = child
+        .native_session_id()
+        .map(str::to_owned)
+        .or(first_native_session_id);
     child
         .control
         .cancel_children(CancellationOrigin::ParentTurnEnded)
@@ -121,7 +126,8 @@ struct ExecuteAssignmentRequest<'a> {
     task: &'a str,
     cancellation: &'a Cancellation,
     child: &'a mut ChildSession,
-    turn: &'a WorkingTurn,
+    turn: &'a Arc<WorkingTurn>,
+    launch: &'a AssignmentLaunch,
 }
 
 async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Result<String> {
@@ -134,12 +140,13 @@ async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Re
         cancellation,
         child,
         turn,
+        launch,
     } = request;
     let result = Box::pin(run_child_prompt(
         &mut *child,
         active,
         task,
-        turn,
+        (turn, launch),
         shared,
         projection_id,
     ))
@@ -148,10 +155,7 @@ async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Re
         Ok(answer) if !cancellation.is_cancelled() => Ok(answer),
         Ok(_) => anyhow::bail!("worker '{worker}' cancelled"),
         Err(error) => {
-            let secrets = vec![
-                child.control.token().to_owned(),
-                child.control.endpoint().location,
-            ];
+            let secrets = child_secrets(child);
             let detail = redact_text(&format!("{error:#}"), &secrets);
             match enrich_driver_error(&error, detail.clone()) {
                 Some(enriched) => Err(enriched),
@@ -165,7 +169,7 @@ pub(crate) async fn run_child_prompt(
     child: &mut ChildSession,
     active: &ActiveContext,
     task: &str,
-    turn: &WorkingTurn,
+    (turn, launch): (&Arc<WorkingTurn>, &AssignmentLaunch),
     parent_control: Arc<ControlShared>,
     assignment_handle: &str,
 ) -> anyhow::Result<String> {
@@ -194,6 +198,7 @@ pub(crate) async fn run_child_prompt(
         active,
         task,
         turn,
+        launch,
         parent_control,
         assignment_handle,
         assignment_sender: &assignment_sender,
@@ -208,7 +213,8 @@ struct ChildPromptContext<'a> {
     child: &'a mut ChildSession,
     active: &'a ActiveContext,
     task: &'a str,
-    turn: &'a WorkingTurn,
+    turn: &'a Arc<WorkingTurn>,
+    launch: &'a AssignmentLaunch,
     parent_control: Arc<ControlShared>,
     assignment_handle: &'a str,
     assignment_sender: &'a ProjectionSender,
@@ -221,78 +227,80 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         active,
         task,
         turn,
+        launch,
         parent_control,
         assignment_handle,
         assignment_sender,
         generation,
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
-    let meta = child_meta(child);
     let review_router = parent_review_router(
         active,
         child,
         Arc::clone(&parent_control),
         assignment_handle,
     );
-    let native = child
-        .native
-        .as_mut()
-        .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
     let seat = child.control.shared().research_seat().cloned();
     let lead_seat = seat.as_ref().filter(|seat| seat.role == ResearchRole::Lead);
     let watched_tools = seat
         .as_ref()
-        .and_then(|seat| seat.watching_tools_of(&child.worker_name));
+        .and_then(|seat| seat.watching_tools_of(&turn.opening.worker));
     let mut join_progress = JoinProgress::default();
-    let mut applied_policy = match assignment_sender.broker.as_ref() {
-        Some(broker) => Some(broker.policy().await),
-        None => None,
-    };
+    let mut applied_policy = current_policy(assignment_sender).await;
     let mut unreadable = UnreadableDelegations::default();
+    let mut relief = ContextRelief::new(active, launch, turn);
     loop {
         turn.resume().await;
+        let meta = child_meta(child);
+        let secrets = child_secrets(child);
+        let native = child
+            .native
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
         refresh_policy_mode(native, assignment_sender, &mut applied_policy).await?;
-        let secrets = vec![
-            child.control.token().to_owned(),
-            child.control.endpoint().location,
-        ];
-        let answer = Box::pin(collect_answer(
-            crate::orchestration::answer::AnswerCollection {
-                session: &mut *native,
+        let answer = answer_unless_stalled(
+            turn,
+            AnswerCollection {
+                session: native,
                 prompt: &prompt,
                 scope: &child.projection_id,
                 sender: assignment_sender,
+                cancellation: turn.cancellation.child_token(),
                 meta: &meta,
-                secrets: secrets.clone(),
+                secrets,
                 fallback_enabled: child.fallback_enabled,
                 review_router: review_router.clone(),
                 steering: None,
                 research: watched_tools.clone(),
             },
-        ))
+        )
         .await?;
+        let answer = match answer {
+            WorkerAnswer::Complete(answer) => answer,
+            WorkerAnswer::ContextIsFull(failure) => {
+                prompt = Box::pin(relief.after_overflow(child, &failure)).await?;
+                continue;
+            }
+        };
         if let Some(seat) = lead_seat {
             let draft = text_beside_operations(&answer.text);
             seat.handle.keep_draft(draft).await;
         }
-        if child.fallback_enabled
-            && let Some(results) =
-                answer_operations(&child.control, &answer.text, &mut unreadable).await?
-        {
-            prompt = results;
-            continue;
+        let operated_by_text = child.fallback_enabled.then_some(&child.control);
+        let mut next = answer_operations(operated_by_text, &answer.text, &mut unreadable).await?;
+        if next.is_none() {
+            next = Box::pin(continuation_prompt(
+                &child.control,
+                &child.projection_id,
+                generation,
+                &mut join_progress,
+                &turn.cancellation,
+                Some(turn),
+            ))
+            .await?;
         }
-        if let Some(join) = Box::pin(continuation_prompt(
-            &child.control,
-            &child.projection_id,
-            generation,
-            &mut join_progress,
-            &turn.cancellation,
-            Some(turn),
-        ))
-        .await?
-        {
-            prompt = join;
+        if let Some(next) = next {
+            prompt = Box::pin(relief.before_next_prompt(child, next)).await?;
             continue;
         }
         let Some(seat) = lead_seat else {
@@ -306,17 +314,75 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             model_id: child.model_id.as_deref(),
         };
         match Box::pin(lead.answered(&seat.handle, answer)).await? {
-            ControlFlow::Continue(next) => prompt = next,
+            ControlFlow::Continue(next) => {
+                prompt = Box::pin(relief.before_next_prompt(child, next)).await?;
+            }
             ControlFlow::Break(text) => return Ok(text),
         }
     }
 }
 
+fn child_secrets(child: &ChildSession) -> Vec<String> {
+    vec![
+        child.control.token().to_owned(),
+        child.control.endpoint().location,
+    ]
+}
+
+async fn current_policy(
+    sender: &ProjectionSender,
+) -> Option<acpc_protocol::approval_mode::ApprovalPolicy> {
+    match sender.broker.as_ref() {
+        Some(broker) => Some(broker.policy().await),
+        None => None,
+    }
+}
+
+enum WorkerAnswer {
+    Complete(Answer),
+    ContextIsFull(anyhow::Error),
+}
+
+async fn answer_unless_stalled(
+    turn: &WorkingTurn,
+    request: AnswerCollection<'_>,
+) -> anyhow::Result<WorkerAnswer> {
+    let stop = request.cancellation.clone();
+    let answering = Box::pin(collect_answer(request));
+    tokio::pin!(answering);
+    let (answer, stalled) = tokio::select! {
+        biased;
+        answer = &mut answering => (answer, false),
+        _ = turn.stalled_with_full_context() => {
+            stop.cancel();
+            (answering.await, true)
+        }
+    };
+    match answer {
+        Ok(answer) => Ok(WorkerAnswer::Complete(answer)),
+        Err(failure) if turn.cancellation.is_cancelled() => Err(failure),
+        Err(failure) if stalled || context_is_full(&failure) => {
+            Ok(WorkerAnswer::ContextIsFull(failure))
+        }
+        Err(failure) => Err(failure),
+    }
+}
+
+fn context_is_full(failure: &anyhow::Error) -> bool {
+    matches!(
+        classify_driver_error(failure),
+        Some(DriverError::ContextLengthExceeded(_))
+    )
+}
+
 async fn answer_operations(
-    control: &SubagentControl,
+    operated_by_text: Option<&SubagentControl>,
     answer: &str,
     unreadable: &mut UnreadableDelegations,
 ) -> anyhow::Result<Option<String>> {
+    let Some(control) = operated_by_text else {
+        return Ok(None);
+    };
     match unreadable.answer_to(parse_fallback(answer)) {
         FallbackDirective::None => Ok(None),
         FallbackDirective::Error(error) => error_prompt(&error).map(Some),

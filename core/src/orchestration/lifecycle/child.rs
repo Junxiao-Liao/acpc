@@ -35,7 +35,7 @@ pub(crate) struct ChildOpenRequest<'a> {
     pub effort: Option<&'a str>,
     pub projection_id: String,
     pub tier: Tier,
-    pub research_seat: Option<ResearchSeat>,
+    pub control: SubagentControl,
     pub worker_name: String,
     pub spawn_seq: u64,
     pub parent_scope: String,
@@ -52,7 +52,7 @@ impl ChildSession {
             effort,
             projection_id,
             tier,
-            research_seat,
+            control,
             worker_name,
             spawn_seq,
             parent_scope,
@@ -61,7 +61,6 @@ impl ChildSession {
         } = request;
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let control = control_with_seat(research_seat);
         let (connection, mut delegation) = open_connection_with_control(
             control.clone(),
             &harness,
@@ -178,7 +177,7 @@ impl ChildSession {
     }
 }
 
-fn control_with_seat(seat: Option<ResearchSeat>) -> SubagentControl {
+pub(crate) fn control_with_seat(seat: Option<ResearchSeat>) -> SubagentControl {
     let control = SubagentControl::new();
     if let Some(seat) = seat {
         control.shared().take_research_seat(seat);

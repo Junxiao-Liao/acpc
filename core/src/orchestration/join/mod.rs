@@ -1,4 +1,5 @@
 pub(crate) mod answer;
+pub(crate) mod compaction;
 mod coordinator;
 pub(crate) mod driver;
 pub(crate) mod operations;

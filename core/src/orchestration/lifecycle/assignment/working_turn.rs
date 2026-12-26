@@ -9,12 +9,15 @@ use super::{
 };
 use crate::driver_error::classify_stop_or_notice;
 use crate::orchestration::concurrency::{
-    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock,
+    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
 };
 use crate::orchestration::projection::{cooling_state, queued_state};
 use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
 use crate::session::failure_notice;
 use crate::turn_queue::Cancellation;
+
+const CONTEXT_STALL_SECS_ENV: &str = "ACPC_CONTEXT_STALL_SECS";
+const CONTEXT_STALL_LIMIT: Duration = Duration::from_mins(2);
 
 pub(crate) struct WorkingTurn {
     pub shared: Arc<ControlShared>,
@@ -110,11 +113,20 @@ impl WorkingTurn {
     }
 
     pub(crate) async fn no_sign_of_life_for(&self, limit: Duration) {
-        let waits_for_others =
-            || self.open_decisions.load(Ordering::SeqCst) > 0 || self.clock.is_paused();
         self.signs_of_life
-            .missing_for(limit, waits_for_others)
+            .missing_for(limit, || self.waits_for_others())
             .await;
+    }
+
+    pub(crate) async fn stalled_with_full_context(&self) {
+        let limit = seconds_from_environment(CONTEXT_STALL_SECS_ENV).unwrap_or(CONTEXT_STALL_LIMIT);
+        self.signs_of_life
+            .missing_with_full_context(limit, || self.waits_for_others())
+            .await;
+    }
+
+    fn waits_for_others(&self) -> bool {
+        self.open_decisions.load(Ordering::SeqCst) > 0 || self.clock.is_paused()
     }
 
     pub(crate) fn finish(&self) {

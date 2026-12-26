@@ -7,6 +7,24 @@ pub(crate) struct ContextUsage {
     pub size: u64,
 }
 
+impl ContextUsage {
+    pub(crate) fn needs_compaction(self) -> bool {
+        self.fills_percent(85)
+    }
+
+    pub(crate) fn has_room_again(self) -> bool {
+        !self.fills_percent(75)
+    }
+
+    pub(crate) fn nearly_full(self) -> bool {
+        self.fills_percent(95)
+    }
+
+    fn fills_percent(self, percent: u64) -> bool {
+        self.size > 0 && self.used.saturating_mul(100) >= self.size.saturating_mul(percent)
+    }
+}
+
 #[derive(Clone, PartialEq, serde::Serialize)]
 pub(crate) struct Cost {
     pub amount: f64,

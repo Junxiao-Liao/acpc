@@ -7,7 +7,7 @@ pub(crate) mod projection;
 pub(crate) mod strings;
 mod transport;
 
-pub(crate) use join::{answer, driver, operations, review_escalation, root_turn};
+pub(crate) use join::{answer, compaction, driver, operations, review_escalation, root_turn};
 pub(crate) use lifecycle::{assignment, child, delegated, recovery, temp_artifacts};
 pub(crate) use policy::{permission, redaction, shell_syntax};
 pub use projection::messages;

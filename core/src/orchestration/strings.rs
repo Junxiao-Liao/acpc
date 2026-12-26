@@ -5,3 +5,7 @@ pub(super) const WORKER_WAITS_FOR_CANDIDATE: &str = "orchestration.worker_waits_
 pub(super) const WORKER_REVIEW_UNANSWERED: &str = "orchestration.worker_review_unanswered";
 pub(super) const WORKER_SILENT_MINUTES: &str = "orchestration.worker_silent_minutes";
 pub(super) const WORKER_SILENT_SECONDS: &str = "orchestration.worker_silent_seconds";
+pub(super) const WORKER_CONTEXT_COMPACTED: &str = "orchestration.worker_context_compacted";
+pub(super) const WORKER_CONTEXT_EXHAUSTED: &str = "orchestration.worker_context_exhausted";
+pub(super) const WORKER_CONTEXT_ROTATED: &str = "orchestration.worker_context_rotated";
+pub(super) const LEAD_CONTEXT_NEARLY_FULL: &str = "orchestration.lead_context_nearly_full";

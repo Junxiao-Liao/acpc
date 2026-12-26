@@ -22,6 +22,7 @@ use crate::approvals::permission_request::{reply as permission_reply, requested_
 use crate::driver_error::DriverError;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
+use crate::orchestration::usage_update::{ContextUsage, UsagePatch};
 use crate::peer::{Peer, Received, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
 use crate::session_notice::session_notice;
@@ -91,6 +92,7 @@ pub struct Session {
     first_prompt_note: Option<&'static str>,
     pub(crate) working_turn: Option<Arc<WorkingTurn>>,
     opening_notices: OpeningNotices,
+    pub(crate) last_context_usage: Option<ContextUsage>,
 }
 
 impl Session {
@@ -111,6 +113,7 @@ impl Session {
             first_prompt_note: None,
             working_turn: None,
             opening_notices: OpeningNotices::default(),
+            last_context_usage: None,
         }
     }
 
@@ -146,7 +149,17 @@ impl Session {
             .or_else(|| self.controls.current_mode())
     }
 
+    pub(crate) fn supports_compact(&self) -> bool {
+        self.controls
+            .commands
+            .iter()
+            .any(|command| command.name.trim_start_matches('/') == "compact")
+    }
+
     pub(crate) fn follow_update(&mut self, update: &Value) {
+        if let Some(usage) = UsagePatch::parse(update, self.negotiated.version) {
+            self.last_context_usage = Some(usage.context);
+        }
         let before = self.controls.current_mode().map(str::to_owned);
         self.controls.apply_session_update(update);
         if let Some(entered) = self.controls.current_mode()

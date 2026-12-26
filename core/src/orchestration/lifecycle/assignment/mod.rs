@@ -41,13 +41,6 @@ pub(crate) struct AssignmentSpec {
     pub timeout_secs: u64,
 }
 
-pub(crate) struct OpenedAssignment {
-    pub child: ChildSession,
-    pub model_id: Option<String>,
-    pub effort: Option<String>,
-    pub native_session_id: Option<String>,
-}
-
 pub(crate) struct StartupFailure {
     pub error: anyhow::Error,
     pub cancelled: bool,
@@ -63,6 +56,7 @@ impl StartupFailure {
 }
 
 mod candidate_choice;
+mod context_relief;
 mod execute;
 mod failure;
 mod finalize;
@@ -72,6 +66,7 @@ mod time_limits;
 mod working_turn;
 
 pub(crate) use candidate_choice::*;
+use context_relief::ContextRelief;
 pub(crate) use execute::*;
 pub(crate) use failure::*;
 pub(crate) use finalize::*;

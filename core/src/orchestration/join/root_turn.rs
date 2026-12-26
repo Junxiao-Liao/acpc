@@ -5,6 +5,7 @@ use crate::local_events::subagent_assignments::{
     STATUS_CANCELLED, STATUS_COMPLETED, SubagentAssignmentRecord,
 };
 use crate::orchestration::answer::{collect_answer, redact_text};
+use crate::orchestration::compaction::LeadContextRelief;
 use crate::orchestration::control::{
     AssignmentEntry, RuntimeOrchestration, SubagentControl, WorkerInvocation,
 };
@@ -229,6 +230,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
     let mut prompt = first.to_owned();
     let mut join_progress = JoinProgress::default();
     let mut unreadable = UnreadableDelegations::default();
+    let mut relief = LeadContextRelief::new(root_scope, sender);
     loop {
         ensure!(
             !sender.cancellation.is_cancelled(),
@@ -241,6 +243,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
                 prompt: &prompt,
                 scope: root_scope,
                 sender,
+                cancellation: sender.cancellation.child_token(),
                 meta: &meta,
                 secrets,
                 fallback_enabled,
@@ -254,11 +257,13 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
             match unreadable.answer_to(parse_fallback(&answer.text)) {
                 FallbackDirective::Error(error) => {
                     prompt = error_prompt(&error)?;
+                    relief.before_next_prompt(lead).await?;
                     continue;
                 }
                 FallbackDirective::Delegate(actions) => {
                     let results = execute_fallback_actions(control, actions).await;
                     prompt = results_prompt(&results)?;
+                    relief.before_next_prompt(lead).await?;
                     continue;
                 }
                 FallbackDirective::None => {}
@@ -275,6 +280,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
         .await?
         {
             prompt = join;
+            relief.before_next_prompt(lead).await?;
             continue;
         }
         if fallback_enabled {

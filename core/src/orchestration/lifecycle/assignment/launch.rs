@@ -118,14 +118,14 @@ async fn start_assignment(
             })
             .await;
         }
-        Ok(opened) => {
+        Ok(child) => {
             Box::pin(run_assignment(AssignmentExecution {
                 shared,
                 active,
                 spec,
                 cancellation,
                 launch,
-                opened,
+                child,
                 started,
                 timeout_hit,
                 turn,

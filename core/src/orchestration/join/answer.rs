@@ -1,8 +1,10 @@
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 use crate::approvals::review_routing::DecisionReviewRouter;
+use crate::driver_error::DriverError;
 use crate::orchestration::answer_text::{AnswerCollector, end_of_text};
 use crate::orchestration::messages::REPORT_LIMIT_BYTES;
 use crate::orchestration::projection::{
@@ -22,6 +24,7 @@ pub(crate) struct AnswerCollection<'a> {
     pub prompt: &'a str,
     pub scope: &'a str,
     pub sender: &'a ProjectionSender,
+    pub cancellation: CancellationToken,
     pub meta: &'a ProjectionMeta,
     pub secrets: Vec<String>,
     pub fallback_enabled: bool,
@@ -60,6 +63,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         prompt,
         scope,
         sender,
+        cancellation,
         meta,
         secrets,
         fallback_enabled,
@@ -99,7 +103,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
     let outcome = Box::pin(session.prompt_controlled_with_steering(
         prompt,
         scoped_broker.as_ref(),
-        sender.cancellation.child_token(),
+        cancellation.clone(),
         async move |update| -> anyhow::Result<()> {
             let redacted = redact_update(&update, &collector_secrets);
             if let Some((research, worker)) = &research {
@@ -109,7 +113,9 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
                 turn.follow_rate_limit(&redacted);
             }
             let usage = UsagePatch::parse(&redacted, version);
-            sender_owned.signs_of_life.follow(&redacted);
+            sender_owned
+                .signs_of_life
+                .follow(&redacted, usage.as_ref().map(|patch| patch.context));
             if let Some(patch) = usage {
                 publish_usage(&sender_owned, &scope_owned, patch).await?;
             } else if !matches!(
@@ -138,10 +144,7 @@ pub(crate) async fn collect_answer(request: AnswerCollection<'_>) -> anyhow::Res
         steering_channels,
     ))
     .await?;
-    ensure!(
-        outcome == TurnOutcome::Finished,
-        "the agent's turn was cancelled"
-    );
+    ensure_finished(outcome, &cancellation)?;
     finish_answer(AnswerFinish {
         sender,
         scope,
@@ -160,6 +163,17 @@ fn answer_origin(meta: &ProjectionMeta, leads_research: bool) -> String {
         Some(worker) if meta.tier != Tier::Lead => format!("{} · {worker}", meta.tier.label()),
         _ => meta.tier.label().to_owned(),
     }
+}
+
+fn ensure_finished(outcome: TurnOutcome, cancellation: &CancellationToken) -> anyhow::Result<()> {
+    if outcome == TurnOutcome::Finished {
+        return Ok(());
+    }
+    let message = "the agent's turn was cancelled";
+    if outcome == TurnOutcome::Cancelled && cancellation.is_cancelled() {
+        return Err(DriverError::cancelled(message.to_owned()));
+    }
+    anyhow::bail!(message)
 }
 
 fn scoped_answer_broker(
