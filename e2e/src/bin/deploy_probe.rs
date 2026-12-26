@@ -18,6 +18,7 @@ async fn status(client: &Client, host: &str, origin: Option<&str>) -> anyhow::Re
 async fn probe() -> anyhow::Result<()> {
     let client = Client::builder()
         .no_proxy()
+        .tls_certs_only([])
         .timeout(Duration::from_secs(5))
         .build()?;
     let deadline = Instant::now() + Duration::from_secs(30);

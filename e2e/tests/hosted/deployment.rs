@@ -131,9 +131,11 @@ async fn tunnel_template_uses_isolated_unpublished_host() -> anyhow::Result<()> 
             .first()
             .is_some_and(|state| *state == "exited" || *state == "stopped")
         {
+            let logs = run_output(&mut podman_command(&["logs", &probe])).await?;
             ensure!(
                 parts.get(1) == Some(&"0"),
-                "tunnel probe failed with state {state:?}"
+                "tunnel probe failed with state {state:?}: {}",
+                String::from_utf8_lossy(&logs.stderr)
             );
             break;
         }
