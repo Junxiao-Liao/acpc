@@ -204,3 +204,15 @@ test('a draft stays while the computer of a session is offline', async ({ page }
   await expect(message(page)).toHaveValue('Keep this until it is back')
   await expect(page.getByRole('button', { name: 'Send' })).toBeDisabled()
 })
+
+for (const width of [1440, 390])
+  test(`the result of a step ends where the messages end at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await openDesktopPage(page, {}, `#/session/${SESSION_IDS.approval}`)
+    const row = transcript(page).getByRole('button', { name: /waiting$/ })
+    const rowBox = await row.boundingBox()
+    const textBox = await transcript(page).boundingBox()
+    if (rowBox === null || textBox === null) throw new Error('The row is not on the page')
+    expect(rowBox.x - textBox.x).toBeCloseTo(-8, 0)
+    expect(rowBox.x + rowBox.width - textBox.x - textBox.width).toBeCloseTo(8, 0)
+  })

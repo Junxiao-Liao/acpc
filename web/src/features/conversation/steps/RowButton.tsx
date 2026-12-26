@@ -43,8 +43,7 @@ export function RowButton({
       )}
     </>
   )
-  const style =
-    'flex min-h-8 w-full items-center gap-2.5 text-left text-text-secondary touch:min-h-11'
+  const style = 'flex min-h-8 items-center gap-2.5 text-left text-text-secondary touch:min-h-11'
   if (onToggle === undefined) return <div className={style}>{content}</div>
   return (
     <button

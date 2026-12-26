@@ -14,4 +14,6 @@
 .turn-earlier {
   content-visibility: auto;
   contain-intrinsic-size: auto 20rem;
+  margin-inline: -0.75rem;
+  padding-inline: 0.75rem;
 }
