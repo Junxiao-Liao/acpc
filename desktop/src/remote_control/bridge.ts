@@ -70,7 +70,7 @@ export function openLocalBridge({
   token,
   onState,
 }: OpenLocalBridgeOptions): { close: () => void } {
-  const wsUrl = `${origin.replace(/^https:/, 'wss:')}/api/remote-works/connect`
+  const wsUrl = `${origin.replace(/^http/, 'ws')}/api/remote-works/connect`
   let closed = false
   let cursor = 0
   let streamStop: (() => void) | null = null

@@ -35,7 +35,7 @@ export async function openLauncherPage(page: Page, state: LauncherState = {}) {
         acpcLauncher: {
           recent: () => Promise.resolve({ ...shown }),
           openFolder: asked('openFolder', fails ? notOpened : null),
-          connect: asked('connect', fails ? 'Enter an https address without a path.' : null),
+          connect: asked('connect', fails ? 'Enter an https address.' : null),
           forget: (item: string) => {
             shown.folders = shown.folders.filter((folder) => folder !== item)
             shown.servers = shown.servers.filter((address) => address !== item)

@@ -17,7 +17,7 @@ export const STRINGS = {
     homepage: 'acpc on GitHub',
   },
   serverWindow: {
-    invalidAddress: 'Enter an https address without a path.',
+    invalidAddress: 'Enter an https address.',
     openFailed: 'The server did not open. Check its address and certificate.',
   },
   localMode: {
@@ -32,7 +32,6 @@ export const STRINGS = {
     unexpectedStartupOutput: 'unexpected host startup output',
   },
   bridge: {
-    hostMustBeHttps: 'Enter an https address without a path.',
     signInFirst: 'Sign in to the server first.',
     wrongCode: 'This code is wrong or has expired.',
     problems: {

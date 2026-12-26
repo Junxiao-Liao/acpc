@@ -69,6 +69,6 @@ test('the launcher says why something did not open', async ({ page }) => {
   const dialog = page.getByRole('dialog', { name: 'Connect to a server' })
   await dialog.getByLabel('Server address').fill('http://other.example.com')
   await dialog.getByRole('button', { name: 'Connect' }).click()
-  await expect(dialog.getByText('Enter an https address without a path.')).toBeVisible()
+  await expect(dialog.getByText('Enter an https address.')).toBeVisible()
   await expect(dialog).toBeVisible()
 })

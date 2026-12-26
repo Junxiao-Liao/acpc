@@ -28,9 +28,9 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     const input = dialog.getByLabel('Server address')
     const connect = dialog.getByRole('button', { name: 'Connect' })
 
-    await input.fill('http://127.0.0.1:9')
+    await input.fill('http://example.test')
     await connect.click()
-    await expect(dialog.getByText('Enter an https address without a path.')).toBeVisible()
+    await expect(dialog.getByText('Enter an https address.')).toBeVisible()
 
     await input.fill(fixture.origin)
     await connect.click()

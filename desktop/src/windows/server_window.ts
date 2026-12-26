@@ -10,6 +10,12 @@ type NavigationEvent = {
   preventDefault: () => void
 }
 
+function staysOn(origin: string, address: string): boolean {
+  if (!URL.canParse(address)) return false
+  const target = new URL(address)
+  return target.origin === origin && target.username === '' && target.password === ''
+}
+
 export function createServerWindow(origin: string, beside?: BrowserWindow): BrowserWindow {
   const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
   allowCopyAndSave(remoteSession, origin)
@@ -28,17 +34,7 @@ export function createServerWindow(origin: string, beside?: BrowserWindow): Brow
   })
   const contents = window.webContents
   const guard = (event: NavigationEvent) => {
-    let target: URL | null = null
-    try {
-      target = new URL(event.url)
-    } catch {}
-    if (
-      target?.protocol !== 'https:' ||
-      target.origin !== origin ||
-      target.username !== '' ||
-      target.password !== ''
-    )
-      event.preventDefault()
+    if (!staysOn(origin, event.url)) event.preventDefault()
   }
   rememberPlace(window, 'server')
   openLinksInBrowser(window)
