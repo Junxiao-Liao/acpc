@@ -13,6 +13,12 @@ const turnsIn = (area: HTMLElement): HTMLElement[] => [
 const distanceToEnd = (area: HTMLElement): number =>
   area.scrollHeight - area.scrollTop - area.clientHeight
 
+function followsAfter(followed: boolean, moved: number, below: number): boolean {
+  if (below <= 1) return true
+  if (moved < -1) return false
+  return followed || (moved > 1 && below <= NEAR_END)
+}
+
 function firstVisible(turns: readonly HTMLElement[], top: number): HTMLElement | undefined {
   let low = 0
   let high = turns.length - 1
@@ -92,11 +98,12 @@ export function useConversationScroll(conversationKey: string, ready: boolean, r
   const onScroll = useCallback(() => {
     const area = areaRef.current
     if (area === null || !restored.current) return
-    if (distanceToEnd(area) <= NEAR_END) following.current = true
-    else if (area.scrollTop < lastTop.current - 1) following.current = false
-    lastTop.current = area.scrollTop
-    belowView.current = distanceToEnd(area)
-    setAway(!following.current)
+    const moved = area.scrollTop - lastTop.current
+    const below = distanceToEnd(area)
+    following.current = followsAfter(following.current, moved, below)
+    if (Math.abs(moved) > 1) lastTop.current = area.scrollTop
+    belowView.current = below
+    setAway(!following.current && below > NEAR_END)
     const place = following.current ? null : placeOf(area)
     if (place === null) places.delete(conversationKey)
     else places.set(conversationKey, place)

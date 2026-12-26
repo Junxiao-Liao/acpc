@@ -96,9 +96,31 @@ test('the conversation follows a running reply until the reader scrolls up', asy
   const before = await distanceToEnd(page)
   await host.send(events.slice(-1))
   await expect.poll(() => distanceToEnd(page)).toBeGreaterThan(before)
-  await jump.click()
+  await jump.press('Enter')
   await expect.poll(() => distanceToEnd(page)).toBeLessThan(2)
   await expect(jump).toHaveCount(0)
+  await expect(message(page)).toBeFocused()
+})
+
+test('a small scroll upwards is enough to stay in place while a reply grows', async ({ page }) => {
+  const id = SESSION_IDS.longCode
+  const host = await openSession(page, id)
+  const events = after(
+    longCodeConversation(id),
+    id,
+    Array.from({ length: 4 }, () => answered('message-9', `${'More text. '.repeat(400)}\n\n`)),
+  )
+  await host.send(events.slice(0, 1))
+  await expect.poll(() => distanceToEnd(page)).toBeLessThan(2)
+  await transcript(page).hover()
+  for (let step = 0; step < 5; step += 1) await page.mouse.wheel(0, -4)
+  await expect.poll(() => distanceToEnd(page)).toBeGreaterThan(18)
+  await host.send(events.slice(1, 3))
+  await expect.poll(() => distanceToEnd(page)).toBeGreaterThan(200)
+  await page.mouse.wheel(0, 100_000)
+  await expect.poll(() => distanceToEnd(page)).toBeLessThan(2)
+  await host.send(events.slice(3))
+  await expect.poll(() => distanceToEnd(page)).toBeLessThan(2)
 })
 
 test('text after a question or a report of a worker is a message of its own', async ({ page }) => {

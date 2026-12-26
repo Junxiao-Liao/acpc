@@ -1,8 +1,10 @@
 import { type ReactNode, useMemo } from 'react'
 
+import { usedKeyboard } from '../../interface/focus'
 import { STRINGS } from '../../strings'
 import { type ConversationActionsValue, ConversationContext } from './ConversationContext'
 import { ConversationFrame, type ConversationFrameProps } from './ConversationFrame'
+import { COMPOSER_AREA_ID } from './composer/Composer'
 import { LoadingConversation } from './LoadingConversation'
 import { ReportOfRoute } from './research/report/ReportOfRoute'
 import type { Row } from './timeline/rows'
@@ -52,6 +54,10 @@ export function ConversationShell({
     () => new Map(workers.map((worker) => [worker.id, worker])),
     [workers],
   )
+  const jumpToLatest = () => {
+    scroll.follow()
+    if (usedKeyboard()) document.getElementById(COMPOSER_AREA_ID)?.focus({ preventScroll: true })
+  }
   return (
     <ConversationContext value={context}>
       <WorkersContext value={workersById}>
@@ -60,9 +66,7 @@ export function ConversationShell({
           label={STRINGS.chat.conversation.conversation}
           scroll={scroll}
           jump={
-            scroll.away
-              ? { label: STRINGS.chat.history.jumpToLatest, go: scroll.follow }
-              : undefined
+            scroll.away ? { label: STRINGS.chat.history.jumpToLatest, go: jumpToLatest } : undefined
           }
         >
           <EarlierMessages history={history} area={scroll.areaRef} text={historyStart} />
