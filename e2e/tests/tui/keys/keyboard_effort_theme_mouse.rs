@@ -178,6 +178,7 @@ async fn assert_help_and_status_bar_omit_removed_shortcuts(
         pty.screen_text()
     );
     assert_screen_absent(pty, "copy:on");
+    wait_screen_clear(pty, &["Theme: light"], 10).await?;
     let before_ctrl_s = pty.screen_text();
     pty.write(b"\x13")?;
     settle(500).await;
