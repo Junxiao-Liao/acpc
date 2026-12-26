@@ -26,7 +26,6 @@ export function CloudModelMenu({
         options: targets?.effort_options ?? [],
         onChange: changeEffort,
       }}
-      confirmText={STRINGS.chat.modelSearch.switchKeepsTranscript}
       problem={problem ?? (idle ? undefined : STRINGS.chat.modelSearch.waitForTurn)}
       openSignal={openSignal}
       onOpen={() => void load()}

@@ -4,7 +4,7 @@ import { mockApi } from '../support/api'
 
 const CHAT_ID = '99999999-9999-4999-8999-999999999999'
 
-test('a saved chat changes its model after a confirmation and keeps the old one on failure', async ({
+test('a saved chat changes its model with one click and keeps the old one on failure', async ({
   page,
 }) => {
   const targets = [
@@ -34,8 +34,6 @@ test('a saved chat changes its model after a confirmation and keeps the old one 
   const chooseAlphaDeep = async () => {
     await page.getByLabel('Search models').fill('alph deep')
     await menu.getByRole('option', { name: 'Alpha Deep' }).click()
-    await expect(menu).toContainText('Switch to Alpha Deep?')
-    await menu.getByRole('button', { name: 'Switch' }).click()
   }
   const current = page.getByRole('button', { name: 'Model: Beta Deep' })
   await current.click()
