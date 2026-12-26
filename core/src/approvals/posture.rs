@@ -36,11 +36,15 @@ pub enum PostureDecision {
 impl HeadlessPosture {
     pub fn parse_exec_rule(spec: &str) -> Option<ExecGrantRule> {
         let spec = spec.trim();
-        if spec.is_empty() {
-            return None;
-        }
-        let (executable, subcommands) = match spec.split_once(':') {
+        let after_a_drive_letter = spec
+            .get(1..)
+            .is_some_and(|rest| rest.starts_with(":\\") || rest.starts_with(":/"));
+        let separator = spec
+            .rfind(':')
+            .filter(|position| *position != 1 || !after_a_drive_letter);
+        let (executable, subcommands) = match separator.and_then(|at| spec.split_at_checked(at)) {
             Some((executable, list)) => {
+                let list = list.trim_start_matches(':');
                 let subcommands = list
                     .split(',')
                     .map(str::trim)
@@ -51,11 +55,9 @@ impl HeadlessPosture {
             }
             None => (spec, None),
         };
-        if executable.is_empty()
-            || !executable
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | '/'))
-        {
+        let combines_commands = |ch: char| ch.is_control() || "*;&|<>`$()".contains(ch);
+        let could_hold_arguments = executable.contains(' ') && !executable.contains(['/', '\\']);
+        if executable.is_empty() || executable.contains(combines_commands) || could_hold_arguments {
             return None;
         }
         Some(ExecGrantRule {
@@ -120,13 +122,7 @@ impl HeadlessPosture {
 
 impl ExecGrantRule {
     pub fn matches(&self, executable: &str, subcommand: Option<&str>) -> bool {
-        let base = executable.rsplit('/').next().unwrap_or(executable);
-        let rule_base = self
-            .executable
-            .rsplit('/')
-            .next()
-            .unwrap_or(&self.executable);
-        if executable != self.executable && base != rule_base {
+        if file_name(executable) != file_name(&self.executable) {
             return false;
         }
         match &self.subcommands {
@@ -139,6 +135,11 @@ impl ExecGrantRule {
             }
         }
     }
+}
+
+fn file_name(executable: &str) -> &str {
+    let name = executable.rsplit(['/', '\\']).next();
+    name.unwrap_or(executable)
 }
 
 pub fn write_path_strings(tool_call: Option<&serde_json::Value>) -> Vec<String> {

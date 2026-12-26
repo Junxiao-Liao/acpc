@@ -372,32 +372,41 @@ async fn read_only_posture_denies_unlisted_command() {
 }
 
 #[tokio::test]
-async fn allow_exec_executable_grants_all_subcommands() {
+async fn allow_exec_takes_every_program_name_and_grants_all_subcommands() {
     let world = AcpcWorld::new();
-    let scenario = headless_scenario(
-        &world,
-        FakeVersion::V2,
-        vec![
-            headless_permission("permission-status", "git status", "once", None),
-            headless_permission("permission-commit", "git commit", "once", None),
-            Step::Text {
-                text: "exec finished".into(),
-            },
-            Step::Finish { stop_reason: None },
-        ],
-    );
-    let completed = run_headless(&scenario, &world, &["--allow-exec".into(), "git".into()]).await;
-    assert!(
-        completed.success(),
-        "executable grant failed: stderr={} fixture={}",
-        completed.stderr,
-        world.fixture_diagnostics()
-    );
-    assert_eq!(completed.stdout, "exec finished");
+    let windows_program = r"C:\Program Files\x\y.exe";
+    let allowed = [
+        "git status".to_owned(),
+        "git commit".to_owned(),
+        "g++ -c main.cpp".to_owned(),
+        "'/opt/my tools/build' all".to_owned(),
+        format!("'{windows_program}' run"),
+    ];
+    let mut steps: Vec<Step> = allowed
+        .iter()
+        .map(|command| headless_permission(command, command, "once", None))
+        .collect();
+    let not_listed = Some("not allowlisted by --allow-exec");
+    let other_subcommand = format!("'{windows_program}' stop");
+    steps.push(headless_permission(
+        "stop",
+        &other_subcommand,
+        "deny",
+        not_listed,
+    ));
+    steps.push(Step::Finish { stop_reason: None });
+    let scenario = headless_scenario(&world, FakeVersion::V2, steps);
+    let windows_rule = format!("{windows_program}:run");
+    let flags = ["git", "g++", "/opt/my tools/build", &windows_rule]
+        .map(|rule| ["--allow-exec".to_owned(), rule.to_owned()])
+        .concat();
+    let completed = run_headless(&scenario, &world, &flags).await;
+    assert!(completed.success(), "{}", completed.stderr);
     world.assert_clean_fixture();
     let session_id = completed.session_id().expect("session id");
     let events = world.replay_events(&session_id, None).await;
-    assert_eq!(permission_decisions(&events), vec!["approve", "approve"]);
+    let decisions = permission_decisions(&events);
+    assert_eq!(decisions, [vec!["approve"; 5], vec!["deny"]].concat());
 }
 
 #[tokio::test]
@@ -572,23 +581,18 @@ async fn invalid_allow_exec_rule_is_rejected_before_launch() {
             text: "unreached".into(),
         }],
     );
-    let completed = run_headless(
-        &scenario,
-        &world,
-        &["--allow-exec".into(), "git status".into()],
-    )
-    .await;
-    assert!(
-        !completed.success(),
-        "invalid allow-exec rule unexpectedly succeeded"
-    );
-    assert!(
-        completed
-            .stderr
-            .contains("is not a program for --allow-exec"),
-        "invalid rule diagnostic mismatch: {}",
-        completed.stderr
-    );
+    for rule in ["git status", "git;rm", "git *", "./run $(date)", ":status"] {
+        let completed =
+            run_headless(&scenario, &world, &["--allow-exec".into(), rule.into()]).await;
+        assert!(!completed.success(), "'{rule}' unexpectedly succeeded");
+        assert!(
+            completed
+                .stderr
+                .contains("is not a program for --allow-exec"),
+            "invalid rule diagnostic mismatch: {}",
+            completed.stderr
+        );
+    }
     assert!(
         world.fixture_diagnostics().is_empty(),
         "fixture launched for invalid rule"

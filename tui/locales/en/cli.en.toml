@@ -22,7 +22,7 @@ Examples:
 "cli.help_allow_automated_workers" = "Let agents start workers"
 "cli.help_allow_write" = "Write files in the folder of the session"
 "cli.help_allow_web" = "Search the web and read public pages"
-"cli.help_allow_exec" = "Run this program; git:status,diff allows only these subcommands"
+"cli.help_allow_exec" = "Run this program, as program[:subcommand,...]"
 "cli.help_dangerously_allow_all" = "Everything (dangerous)"
 "cli.help_delegation_policy" = "optional: the lead also works itself; required: it only delegates"
 "cli.help_list_native" = "Print the sessions the harness keeps itself, one JSON object per line"
