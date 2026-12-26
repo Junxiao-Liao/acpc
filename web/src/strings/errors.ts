@@ -17,7 +17,6 @@ export const ERROR_STRINGS = {
     createSecretChat: 'Could not start a temporary chat.',
     startHostedWork: 'Could not start a session.',
     updatePushNotifications: 'Could not change the notifications.',
-    remoteWorkDisconnected: 'The session was disconnected.',
     loadOlderHistory: 'Could not load the earlier messages.',
     approvalUnavailable: 'This was answered already or has expired.',
     approvalOptionRejected: 'This answer was not accepted.',

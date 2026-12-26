@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { Route } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
@@ -66,11 +66,8 @@ export function useWorkspaceShell(route: Route) {
     { loaded: works !== null, failed: worksFailed, reload: refreshWorks },
   )
   const push = useWorkspacePush({ lifetime, beginPending, endPending, toast, setCatalogNotice })
-  const { secrets, addSecret, refreshSecrets, conversationClosed } = useWorkspaceSecrets({
-    email: identity?.email,
-    lifetime,
-    setWorks,
-  })
+  const { secrets, addSecret, refreshSecrets, forgetConversation, conversationClosed } =
+    useWorkspaceSecrets({ email: identity?.email, lifetime, setWorks })
   useWorkspaceLiveUpdates(refreshWorks, refreshSecrets, attentionApi.refresh)
   const { signOut, startSecret, startHostedWork } = useWorkspaceConversationActions({
     identity,
@@ -84,7 +81,14 @@ export function useWorkspaceShell(route: Route) {
   })
   useStartOfTemporaryChat(route, secrets, () => void startSecret())
 
-  const routed = useRoutedConversation(route, { chats, works, secrets })
+  const { shown, setMissing } = useRoutedConversation(route, { chats, works, secrets })
+  const missingConversation = useCallback(
+    (id: string) => {
+      forgetConversation(id)
+      setMissing(id)
+    },
+    [forgetConversation, setMissing],
+  )
   const attention = useWorkspaceAttention({
     lifetime,
     attentionApi,
@@ -114,8 +118,8 @@ export function useWorkspaceShell(route: Route) {
 
   return {
     identity,
-    routed: routed.shown,
-    missingConversation: routed.setMissing,
+    routed: shown,
+    missingConversation,
     catalog,
     problems,
     works,

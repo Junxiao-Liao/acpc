@@ -66,11 +66,10 @@ export function useRoutedConversation(
   )
   const shown = useMemo<RoutedConversation>(() => {
     const gone = 'id' in route && route.id === missing
-    if (gone && route.page === 'chat') return { state: 'missing' }
+    if (gone && (found === null || route.page === 'chat')) return { state: 'missing' }
     if (found !== null) return open(found)
     const remembered = active !== null && 'id' in route && active.id === route.id
-    if (remembered) return open(active)
-    return gone ? { state: 'missing' } : unknownConversation(route, { chats, works, secrets })
+    return remembered ? open(active) : unknownConversation(route, { chats, works, secrets })
   }, [found, route, missing, active, chats, works, secrets])
 
   const conversation = shown.state === 'open' ? shown.conversation : null

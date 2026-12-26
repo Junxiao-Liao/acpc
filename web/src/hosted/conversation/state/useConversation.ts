@@ -69,8 +69,9 @@ export function useConversation(
   })
 
   const missing =
-    state.notice === STRINGS.chat.conversation.conversationUnavailable &&
-    state.snapshot.rows.length === 0
+    state.closed ||
+    (state.notice === STRINGS.chat.conversation.conversationUnavailable &&
+      state.snapshot.rows.length === 0)
   const reconnecting = state.notice === STRINGS.chat.conversation.reconnecting
 
   return {

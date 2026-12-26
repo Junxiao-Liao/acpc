@@ -1,8 +1,8 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { draftKey, purgeDrafts } from '../../features/conversation/useDraft'
+import { parseRoute } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
-import { useHosted } from '../auth/store'
 import { HostedError, listSecrets } from '../catalog/api'
 import type { RemoteWorkSummary, SecretSummary } from '../types'
 
@@ -44,19 +44,24 @@ export function useWorkspaceSecrets({ email, lifetime, setWorks }: WorkspaceSecr
     [refreshSecrets],
   )
 
-  const conversationClosed = useCallback(
+  const forgetConversation = useCallback(
     (id: string) => {
       purgeDrafts(draftKey(email ?? 'hosted', 'secret', id))
       setSecrets((known) => without(known, id))
       setWorks((known) => known?.filter((item) => item.id !== id) ?? null)
-      const current = useHosted.getState().active
-      if (current !== null && current.id === id) {
-        useHosted.getState().select(null)
-        goTo({ page: current.kind === 'work' ? 'sessions' : 'new' }, { replace: true })
-      }
     },
     [email, setWorks],
   )
 
-  return { secrets, addSecret, refreshSecrets, conversationClosed }
+  const conversationClosed = useCallback(
+    (id: string) => {
+      forgetConversation(id)
+      const shown = parseRoute(window.location.hash)
+      if ('id' in shown && shown.id === id)
+        goTo({ page: shown.page === 'session' ? 'sessions' : 'new' }, { replace: true })
+    },
+    [forgetConversation],
+  )
+
+  return { secrets, addSecret, refreshSecrets, forgetConversation, conversationClosed }
 }
