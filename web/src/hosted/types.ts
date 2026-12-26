@@ -67,8 +67,8 @@ export type RemoteWorkSummary = {
   last_activity_ms?: number
   controls?: SessionControls
   bridge_capabilities?: string[]
-  expires_at_ms?: number
 }
+export type SecretSummary = { id: string; title: string | null }
 export type Conversation = {
   kind: 'cloud' | 'secret' | 'work'
   id: string
@@ -79,7 +79,6 @@ export type Conversation = {
   cwd?: string
   controls?: SessionControls
   bridge_capabilities?: string[]
-  expires_at_ms?: number
   offline?: boolean
 }
 
@@ -122,7 +121,6 @@ export type AttentionItem = {
   decision_id: string
   type: string
   origin?: string | null
-  expires_at_ms?: number | null
 }
 
 export type BridgeSnapshot = {

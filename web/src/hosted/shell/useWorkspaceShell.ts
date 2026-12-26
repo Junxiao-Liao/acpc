@@ -6,6 +6,7 @@ import { useToast } from '../../interface/overlays/Toast'
 import { useHosted } from '../auth/store'
 import { useCatalog } from '../catalog/useCatalog'
 import { useAttention } from '../conversation/useAttention'
+import type { SecretSummary } from '../types'
 import { conversationRoute } from './conversationRoutes'
 import { useLeaveConversation } from './useLeaveConversation'
 import { useListOutage } from './useListOutage'
@@ -15,21 +16,22 @@ import { useWorkspaceConversationActions } from './useWorkspaceConversationActio
 import { useWorkspaceEntries } from './useWorkspaceEntries'
 import { useWorkspaceLiveUpdates } from './useWorkspaceLiveUpdates'
 import { useWorkspacePush } from './useWorkspacePush'
-import { useWorkspaceSecretLifecycle } from './useWorkspaceSecretLifecycle'
+import { useWorkspaceSecrets } from './useWorkspaceSecrets'
 import { useWorkspaceWorks } from './useWorkspaceWorks'
 
-function useStartOfTemporaryChat(route: Route, secretId: string | null, start: () => void) {
+function useStartOfTemporaryChat(route: Route, secrets: SecretSummary[] | null, start: () => void) {
   const starting = useRef(false)
   useEffect(() => {
     if (route.page !== 'newTemporary') {
       starting.current = false
       return
     }
-    if (secretId !== null) {
-      goTo(conversationRoute({ kind: 'secret', id: secretId }), { replace: true })
+    if (starting.current || secrets === null) return
+    const unused = secrets.find(({ title }) => title === null)
+    if (unused !== undefined) {
+      goTo(conversationRoute({ kind: 'secret', id: unused.id }), { replace: true })
       return
     }
-    if (starting.current) return
     starting.current = true
     start()
   })
@@ -68,34 +70,34 @@ export function useWorkspaceShell(route: Route) {
     { loaded: chats !== null, failed: catalog.failed, reload: catalog.reload },
     { loaded: works !== null, failed: worksFailed, reload: refreshWorks },
   )
-  useWorkspaceLiveUpdates(refreshWorks, attentionApi.refresh)
   const push = useWorkspacePush({ lifetime, beginPending, endPending, setCatalogNotice })
-  const { secret, setSecret, conversationClosed } = useWorkspaceSecretLifecycle({
+  const { secrets, addSecret, refreshSecrets, conversationClosed } = useWorkspaceSecrets({
     email: identity?.email,
+    lifetime,
     setWorks,
   })
+  useWorkspaceLiveUpdates(refreshWorks, refreshSecrets, attentionApi.refresh)
   const { signOut, startSecret, startHostedWork } = useWorkspaceConversationActions({
     identity,
     lifetime,
     setIdentity,
     setCatalogNotice,
-    secret,
-    setSecret,
+    addSecret,
     beginPending,
     endPending,
     refreshWorks,
   })
-  useStartOfTemporaryChat(route, secret?.id ?? null, () => void startSecret())
+  useStartOfTemporaryChat(route, secrets, () => void startSecret())
 
-  const routed = useRoutedConversation(route, { chats, works, secret, setSecret })
+  const routed = useRoutedConversation(route, { chats, works, secrets })
   const attention = useWorkspaceAttention({
     lifetime,
     attentionApi,
     chats,
     works,
+    secrets,
     refreshWorks,
     openConversation,
-    setSecret,
     setCatalogNotice,
   })
   const leaveConversation = useLeaveConversation({
@@ -110,7 +112,7 @@ export function useWorkspaceShell(route: Route) {
     chats,
     projects,
     works,
-    secret,
+    secrets,
     attention: attentionApi.items,
   })
 

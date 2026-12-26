@@ -19,6 +19,7 @@ use super::HostedAuth;
 use super::config::normalize_email;
 use super::delivery::OtpDelivery;
 use super::mail_allowance::TIME_BETWEEN_MAILS;
+use super::sign_ins::LeftSignIns;
 use super::state::AuthState;
 use super::strings::{RESPONSE_ENCODING_FAILED, TOO_MANY_TRIES};
 use super::token;
@@ -220,7 +221,10 @@ async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Result<Re
         auth.catalog
             .remember_ended_sign_in(identity.jti, identity.expires_at, now)
             .await?;
-        auth.state.lock().await.end_session(&identity);
+        let left = auth.state.lock().await.end_session(&identity);
+        if left == LeftSignIns::None {
+            auth.end_secret_chats_of(identity.subject);
+        }
     }
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::NO_CONTENT;
@@ -237,7 +241,7 @@ pub(crate) async fn authenticate_session(
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
-    if !auth.allowlist.contains(&record.subject) || !auth.state.lock().await.is_open(&record) {
+    if !auth.allowlist.contains(&record.subject) || !auth.state.lock().await.recognise(&record) {
         return Err(unauthorized());
     }
     Ok(record)

@@ -83,4 +83,5 @@ export const ERROR_STRINGS = {
     typedFormsUnavailable: 'This acpc cannot answer questions here.',
   },
   modelCatalogUnavailable: 'Could not load the models.',
+  because: (failure: string, reason: string) => `${failure.replace(/\.$/, '')}: ${reason}`,
 } as const

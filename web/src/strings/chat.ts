@@ -230,10 +230,7 @@ export const CHAT_STRINGS = {
     deleteChatTitle: (title: string) => `Delete ${quoted(title)}?`,
     deleteChatText: 'This cannot be undone.',
     deleteChatFailed: 'Could not delete the chat.',
-    temporaryUntil: (time: string | undefined) =>
-      time === undefined ? 'Not saved' : `Not saved, ends ${time}`,
-    temporaryUntilShort: (time: string | undefined) =>
-      time === undefined ? 'Not saved' : `Ends ${time}`,
+    notSaved: 'Not saved',
     modeLabel: (name: string) => `Approval mode: ${name}`,
     targetHarness: 'Harness',
     targetHarnessPlaceholder: 'codex',

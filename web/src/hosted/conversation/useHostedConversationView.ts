@@ -9,7 +9,6 @@ import { canResearch } from './canResearch'
 import { hostedQuestions } from './hostedQuestions'
 import { useConversation } from './state/useConversation'
 import { useHostedControlView } from './useHostedControlView'
-import { useHostedSecretExpiry } from './useHostedSecretExpiry'
 
 export function useHostedConversationView(selection: Selection, onClosed: (id: string) => void) {
   const view = useConversation(selection, onClosed)
@@ -26,7 +25,6 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
     rows,
   })
   const [modelControlSignal, setModelControlSignal] = useState(0)
-  const expiresAt = useHostedSecretExpiry({ selection, identityEmail: identity?.email, onClosed })
 
   const closePanel = parts.panel.close
   useEffect(() => {
@@ -52,7 +50,6 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
   return {
     view,
     conversationKey,
-    expiresAt,
     modelControlSignal,
     interactive,
     approvals,

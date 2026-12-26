@@ -95,7 +95,15 @@ impl HostedFixture {
     }
 
     pub async fn start(&self) -> anyhow::Result<HostedHost> {
-        let command = host_command(&self.config, &self.signing_key, &[], &[]);
+        self.start_with(&[]).await
+    }
+
+    pub async fn start_with_secret_chats(&self, runtime: &Path) -> anyhow::Result<HostedHost> {
+        self.start_with(&secret_chat_args(runtime)).await
+    }
+
+    async fn start_with(&self, extra_args: &[String]) -> anyhow::Result<HostedHost> {
+        let command = host_command(&self.config, &self.signing_key, extra_args, &[]);
         let (process, address) = spawn_host(command).await?;
         HostedHost::new(process, address)
     }
@@ -111,11 +119,7 @@ impl HostedHost {
         runtime_config: &Path,
         extra_env: &[(String, String)],
     ) -> anyhow::Result<(Self, String)> {
-        let args = vec![
-            "--secret-chat-runtime".to_owned(),
-            runtime_config.display().to_string(),
-        ];
-        Self::launch(root, &args, extra_env).await
+        Self::launch(root, &secret_chat_args(runtime_config), extra_env).await
     }
 
     fn new(process: CliSession, address: SocketAddr) -> anyhow::Result<Self> {
@@ -278,6 +282,13 @@ impl HostedHost {
             .send()
             .await?)
     }
+}
+
+fn secret_chat_args(runtime: &Path) -> [String; 2] {
+    [
+        "--secret-chat-runtime".to_owned(),
+        runtime.display().to_string(),
+    ]
 }
 
 const OTP_REQUEST_PATH: &str = "/api/auth/otp/request";

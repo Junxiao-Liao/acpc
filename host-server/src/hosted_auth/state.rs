@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::attempts::{AttemptLimit, network_of};
 use super::mail_allowance::{MailAllowance, MailDecision};
 use super::open_codes::OpenCodes;
-use super::sign_ins::SignIns;
+use super::sign_ins::{LeftSignIns, SignIns};
 
 pub(crate) struct SessionRecord {
     pub subject: String,
@@ -87,13 +87,18 @@ impl AuthState {
             .is_open(record, jsonwebtoken::get_current_timestamp())
     }
 
+    pub(super) fn recognise(&mut self, record: &SessionRecord) -> bool {
+        self.sign_ins
+            .recognise(record, jsonwebtoken::get_current_timestamp())
+    }
+
     pub(crate) fn watch_session(&mut self, record: &SessionRecord) -> Option<watch::Receiver<()>> {
         self.sign_ins
             .watch(record, jsonwebtoken::get_current_timestamp())
     }
 
-    pub(super) fn end_session(&mut self, record: &SessionRecord) {
+    pub(super) fn end_session(&mut self, record: &SessionRecord) -> LeftSignIns {
         self.sign_ins
-            .end(record, jsonwebtoken::get_current_timestamp());
+            .end(record, jsonwebtoken::get_current_timestamp())
     }
 }

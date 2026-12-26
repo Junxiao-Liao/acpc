@@ -17,15 +17,17 @@ use crate::mutation::commit;
 use crate::strings::{
     CANCELLATION_RECORDING_FAILED, DECISION_RECORDING_FAILED, ENCODING_FAILED, INVALID_MODE_ID,
     INVALID_MODEL_ID, INVALID_REPLAY_CURSOR, INVALID_THOUGHT_LEVEL, MODE_UPDATE_REJECTED,
-    MODEL_UPDATE_REJECTED, PROMPT_NOT_ACCEPTED, RESEARCH_NEEDS_WEB_ACCESS,
-    THOUGHT_LEVEL_UPDATE_REJECTED,
+    MODEL_UPDATE_REJECTED, RESEARCH_NEEDS_WEB_ACCESS, THOUGHT_LEVEL_UPDATE_REJECTED,
 };
-use crate::{ApiError, secret_chats::SecretChats};
+use crate::{ApiError, DetailedError, secret_chats::SecretChats};
 use crate::{hosted_stream, hosted_stream::StreamAccess};
 
 pub(crate) fn router() -> Router<HostedAuth> {
     Router::new()
-        .route("/api/secret-chats", axum::routing::post(create_chat))
+        .route(
+            "/api/secret-chats",
+            axum::routing::get(list_chats).post(create_chat),
+        )
         .route("/api/secret-chats/{id}", axum::routing::delete(close_chat))
         .route(
             "/api/secret-chats/{id}/status",
@@ -83,19 +85,23 @@ fn chats(auth: &HostedAuth) -> Result<SecretChats, ApiError> {
         .ok_or(ApiError(StatusCode::NOT_FOUND, SECRET_CHATS_UNAVAILABLE))
 }
 
+async fn list_chats(
+    State(auth): State<HostedAuth>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<Value>>, ApiError> {
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    Ok(Json(chats(&auth)?.list(&owner).await))
+}
+
 async fn create_chat(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let chats = chats(&auth)?;
     commit(async move {
-        let id = chats.create(owner.clone()).await?;
-        let expires_at_ms = chats.expires_at(id, &owner).await?;
-        Ok((
-            StatusCode::CREATED,
-            Json(json!({"id":id,"expires_at_ms":expires_at_ms})),
-        ))
+        let id = chats.create(owner).await?;
+        Ok((StatusCode::CREATED, Json(json!({"id":id}))))
     })
     .await
 }
@@ -108,8 +114,8 @@ async fn chat_status(
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let chats = chats(&auth)?;
-    let expires_at_ms = chats.expires_at(id, &owner).await?;
-    Ok(Json(json!({"id":id,"expires_at_ms":expires_at_ms})))
+    chats.find(id, &owner).await?;
+    Ok(Json(json!({"id":id})))
 }
 
 async fn close_chat(
@@ -141,11 +147,7 @@ async fn submit_prompt(
     }
     let chats = chats(&auth)?;
     commit(async move {
-        let (session, _) = chats.find(id, &owner).await?;
-        let turn = session
-            .submit(body.text)
-            .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
+        let turn = chats.submit(id, &owner, body.text).await?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
     })
     .await

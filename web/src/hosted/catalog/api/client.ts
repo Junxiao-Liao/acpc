@@ -5,6 +5,7 @@ export class HostedError extends Error {
   constructor(
     readonly status: number,
     readonly retryAfterSeconds: number | null = null,
+    readonly reason: string | null = null,
   ) {
     super(STRINGS.errors.hosted.requestFailed)
   }
@@ -13,6 +14,11 @@ export class HostedError extends Error {
 function secondsUntilRetry(response: Response): number | null {
   const seconds = Number(response.headers.get('Retry-After'))
   return seconds > 0 ? seconds : null
+}
+
+async function reasonOf(response: Response): Promise<string | null> {
+  const isPlainText = response.headers.get('Content-Type')?.startsWith('text/plain')
+  return isPlainText ? (await response.text()).trim() || null : null
 }
 
 export async function request<T>(
@@ -33,7 +39,8 @@ export async function request<T>(
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
-  if (!response.ok) throw new HostedError(response.status, secondsUntilRetry(response))
+  if (!response.ok)
+    throw new HostedError(response.status, secondsUntilRetry(response), await reasonOf(response))
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }

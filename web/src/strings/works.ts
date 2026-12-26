@@ -8,7 +8,6 @@ export const WORK_STRINGS = {
     pushAlertsEnabled: 'Notifications are on',
     notificationPermissionDenied: 'This browser does not allow notifications from acpc.',
     requestNoLongerPending: 'This was answered already or has expired.',
-    secretRequestExpired: 'This temporary chat has ended.',
     savedChat: 'Chat',
     sessionUnreachable: 'That session cannot be reached any more.',
   },

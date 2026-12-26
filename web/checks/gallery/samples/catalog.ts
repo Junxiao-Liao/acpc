@@ -265,7 +265,6 @@ export const ATTENTION = [
     decision_id: DECISION_ID,
     type: 'permission',
     origin: null,
-    expires_at_ms: null,
   },
   {
     kind: 'work',
@@ -273,7 +272,6 @@ export const ATTENTION = [
     decision_id: QUESTION_ID,
     type: 'form',
     origin: null,
-    expires_at_ms: null,
   },
 ]
 

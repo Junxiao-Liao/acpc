@@ -4,6 +4,7 @@ import type {
   Project,
   ProjectFile,
   RemoteWorkSummary,
+  SecretSummary,
   SessionEvent,
   TargetsResponse,
 } from '../../types'
@@ -138,21 +139,12 @@ export function deleteProject(id: string, signal?: AbortSignal): Promise<void> {
   })
 }
 
-export function createSecret(signal?: AbortSignal): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>('/api/secret-chats', {
-    method: 'POST',
-    signal,
-  })
+export function createSecret(signal?: AbortSignal): Promise<{ id: string }> {
+  return request<{ id: string }>('/api/secret-chats', { method: 'POST', signal })
 }
 
-export function fetchSecretStatus(
-  id: string,
-  signal?: AbortSignal,
-): Promise<{ id: string; expires_at_ms: number }> {
-  return request<{ id: string; expires_at_ms: number }>(
-    `/api/secret-chats/${encodeURIComponent(id)}/status`,
-    { signal },
-  )
+export function listSecrets(signal?: AbortSignal): Promise<SecretSummary[]> {
+  return request<SecretSummary[]>('/api/secret-chats', { signal })
 }
 
 export function listWorks(signal?: AbortSignal): Promise<RemoteWorkSummary[]> {

@@ -28,14 +28,6 @@ import { type HostedConversation, useHostedConversationView } from './useHostedC
 
 const SETTLED_PREVIEWS = new Set(['idle', 'saved', 'failed', 'unknown'])
 
-const shownEnd = (time: number | null): string | undefined =>
-  time === null
-    ? undefined
-    : new Date(time).toLocaleTimeString(STRINGS.common.locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-
 function conversationFacts(selection: Selection, { harness, model, givenName }: Agent): Fact[] {
   return [
     { label: STRINGS.chat.details.harness, value: harness && harnessName(harness) },
@@ -55,35 +47,19 @@ const lastAsked = (rows: readonly Row[]): string | undefined => {
   return prompt?.kind === 'prompt' ? prompt.text : undefined
 }
 
-function HeaderDetail({
-  selection,
-  starting,
-  expiresAt,
-}: {
-  selection: Selection
-  starting: boolean
-  expiresAt: number | null
-}) {
+function HeaderDetail({ selection, starting }: { selection: Selection; starting: boolean }) {
   if (selection.kind !== 'secret' || starting) return null
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-meta text-text-tertiary">
       <Icon icon={GhostIcon} />
-      <span className="max-md:hidden">
-        {STRINGS.chat.conversation.temporaryUntil(shownEnd(expiresAt))}
-      </span>
-      <span className="md:hidden">
-        {STRINGS.chat.conversation.temporaryUntilShort(shownEnd(expiresAt))}
-      </span>
+      {STRINGS.chat.conversation.notSaved}
     </span>
   )
 }
 
-function StartGreeting({ temporary, expiresAt }: { temporary: boolean; expiresAt: number | null }) {
+function StartGreeting({ temporary }: { temporary: boolean }) {
   return temporary ? (
-    <Greeting
-      title={STRINGS.home.temporaryGreeting}
-      note={STRINGS.home.temporaryNote(shownEnd(expiresAt))}
-    />
+    <Greeting title={STRINGS.home.temporaryGreeting} note={STRINGS.chat.conversation.notSaved} />
   ) : (
     <Greeting title={STRINGS.home.greeting} />
   )
@@ -176,9 +152,7 @@ export default function Conversation({
     <>
       <ConversationShell
         title={selection.title}
-        detail={
-          <HeaderDetail selection={selection} starting={starting} expiresAt={hosted.expiresAt} />
-        }
+        detail={<HeaderDetail selection={selection} starting={starting} />}
         place={placeOf(selection)}
         menu={
           <ConversationMenu
@@ -196,11 +170,7 @@ export default function Conversation({
             changes={hosted.changes}
           />
         }
-        intro={
-          starting ? (
-            <StartGreeting temporary={selection.kind === 'secret'} expiresAt={hosted.expiresAt} />
-          ) : undefined
-        }
+        intro={starting ? <StartGreeting temporary={selection.kind === 'secret'} /> : undefined}
         context={context}
         scroll={hosted.scroll}
         history={view}

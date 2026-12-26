@@ -11,7 +11,7 @@ export function StartingTemporaryChat() {
       intro={
         <Greeting
           title={STRINGS.home.temporaryGreeting}
-          note={STRINGS.home.temporaryNote(undefined)}
+          note={STRINGS.chat.conversation.notSaved}
         />
       }
       footer={

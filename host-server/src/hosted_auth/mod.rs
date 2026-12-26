@@ -104,6 +104,16 @@ impl HostedAuth {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) fn end_secret_chats_of(&self, owner: String) {
+        if let Some(secret_chats) = self.secret_chats.clone() {
+            tokio::spawn(async move { secret_chats.end_all_of(&owner).await });
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn end_secret_chats_of(&self, _owner: String) {}
+
+    #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
         let runtime = crate::hosted_runtime::HostedRuntime::open(runtime_path).await?;

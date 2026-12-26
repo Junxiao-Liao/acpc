@@ -1,5 +1,6 @@
 import type { Route } from '../../features/navigation/routes'
-import type { Conversation, RemoteWorkSummary } from '../types'
+import { STRINGS } from '../../strings'
+import type { Conversation, RemoteWorkSummary, SecretSummary } from '../types'
 
 const PAGES = { cloud: 'chat', secret: 'temporary', work: 'session' } as const
 
@@ -9,6 +10,12 @@ export const conversationRoute = ({
   kind,
   id,
 }: Pick<Conversation, 'kind' | 'id'>): ConversationRoute => ({ page: PAGES[kind], id })
+
+export const secretConversation = ({ id, title }: SecretSummary): Conversation => ({
+  kind: 'secret',
+  id,
+  title: title ?? STRINGS.frame.temporary,
+})
 
 export const workConversation = (work: RemoteWorkSummary): Conversation => ({
   kind: 'work',

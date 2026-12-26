@@ -1,13 +1,20 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::state::SessionRecord;
 
+#[derive(PartialEq, Eq)]
+pub(super) enum LeftSignIns {
+    None,
+    Others,
+}
+
 #[derive(Default)]
 pub(super) struct SignIns {
     ended: HashMap<Uuid, u64>,
+    seen: HashMap<String, BTreeSet<(Uuid, u64)>>,
     watched: HashMap<Uuid, watch::Sender<()>>,
 }
 
@@ -15,7 +22,7 @@ impl SignIns {
     pub(super) fn with_ended(ended: impl IntoIterator<Item = (Uuid, u64)>) -> Self {
         Self {
             ended: ended.into_iter().collect(),
-            watched: HashMap::new(),
+            ..Self::default()
         }
     }
 
@@ -23,10 +30,30 @@ impl SignIns {
         record.expires_at > now && !self.ended.contains_key(&record.jti)
     }
 
-    pub(super) fn end(&mut self, record: &SessionRecord, now: u64) {
+    pub(super) fn recognise(&mut self, record: &SessionRecord, now: u64) -> bool {
+        let open = self.is_open(record, now);
+        if open {
+            self.seen
+                .entry(record.subject.clone())
+                .or_default()
+                .insert((record.jti, record.expires_at));
+        }
+        open
+    }
+
+    pub(super) fn end(&mut self, record: &SessionRecord, now: u64) -> LeftSignIns {
         self.ended.retain(|_, expires_at| *expires_at > now);
         self.ended.insert(record.jti, record.expires_at);
         self.watched.remove(&record.jti);
+        self.seen.retain(|_, seen| {
+            seen.retain(|(jti, expires_at)| *jti != record.jti && *expires_at > now);
+            !seen.is_empty()
+        });
+        if self.seen.contains_key(&record.subject) {
+            LeftSignIns::Others
+        } else {
+            LeftSignIns::None
+        }
     }
 
     pub(super) fn watch(
