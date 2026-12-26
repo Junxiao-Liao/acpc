@@ -2,6 +2,7 @@ pub(crate) mod arguments;
 pub(crate) mod commands;
 pub(crate) mod harness_cmd;
 pub(crate) mod launch_session;
+pub(crate) mod piped_input;
 pub(crate) mod saved_sessions;
 pub(crate) mod session_tiers;
 pub(crate) mod terminal_output;

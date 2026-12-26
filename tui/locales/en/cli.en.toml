@@ -102,6 +102,7 @@ Examples:
 "cli.name_a_session" = "name a session: acpc -r <session>"
 "cli.choose_session" = "Session:"
 "cli.terminated" = "stopped from outside"
+"cli.no_piped_input" = "The input that is piped in stays empty; going on without it"
 "cli.permissions_only_with_prompt" = "The permission options count only with -p; this session asks you instead"
 "cli.session_active_elsewhere" = "the session is open in another acpc"
 "cli.saved_folder_missing" = "the folder %{folder} is gone; continue in another one with: acpc -r %{id} -C <folder>"

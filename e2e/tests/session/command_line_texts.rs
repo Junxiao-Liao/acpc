@@ -5,6 +5,7 @@ use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
     FakeVersion, ListPage, NativeSessionSpec, PromptScript, Step, finish, text,
 };
+use acpc_e2e::process::CliSession;
 use acpc_e2e::{resolve_acpc_bin, resolve_acpc_host_bin};
 use anyhow::Context;
 
@@ -189,6 +190,42 @@ async fn a_session_continues_with_the_harness_that_is_named() -> anyhow::Result<
     assert!(continued.success(), "{}", continued.stderr);
     assert_eq!(continued.session_id(), Some(id));
     assert_eq!(continued.stdout, "answer of other");
+    Ok(())
+}
+
+#[tokio::test]
+async fn piped_input_belongs_to_the_prompt() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = standard_scenario(&world, FakeVersion::V2);
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![text("got: {{prompt_text}}"), finish()],
+    }];
+    world.seed_fake_harness("main", &scenario);
+    let patch = world.path("change.diff");
+    std::fs::write(&patch, "+one line\n")?;
+    let mut command = world.command();
+    command
+        .args(["--prompt", "review this", "--cwd"])
+        .arg(&world.workspace)
+        .stdin(std::fs::File::open(&patch)?);
+    let answered = run_capture(&mut command, 15).await;
+    assert!(answered.success(), "{answered:?}");
+    assert!(
+        answered
+            .stdout
+            .contains("got: review this\n\n<stdin>\n+one line\n</stdin>"),
+        "{answered:?}"
+    );
+
+    let mut command = world.command();
+    command
+        .args(["--prompt", "nothing comes", "--cwd"])
+        .arg(&world.workspace);
+    let waiting = CliSession::spawn_command(command)?;
+    waiting.wait_stderr("going on without it", 1, 8).await?;
+    waiting.wait_stdout("got: nothing comes", 1, 8).await?;
     Ok(())
 }
 

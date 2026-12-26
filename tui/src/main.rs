@@ -45,6 +45,7 @@ use acpc_core::{NativeConnection, default_data_dir};
 use anyhow::{anyhow, ensure};
 use arguments::Arguments;
 use clap::Parser;
+use cli::piped_input::with_piped_input;
 use cli::saved_sessions::{choose_session, find_session};
 use cli::session_tiers::session_orchestration;
 use cli::terminal_output::{stdout_is_closed, write_stderr_line};
@@ -213,6 +214,10 @@ async fn local_main(
         Some(chosen)
     } else {
         resume_id
+    };
+    let prompt = match prompt {
+        Some(prompt) => Some(with_piped_input(prompt).await?),
+        None => None,
     };
     let session = Box::pin(plain::launch::run(
         &store,

@@ -117,7 +117,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 
 | Command | Purpose |
 |---|---|
-| `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
+| `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`). Piped input is added to the prompt: `git diff \| acpc -p "review this"` |
 | `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by the start of its ID or from a list. `-C <folder>` continues it in another folder and `--harness <id>` with another harness. When its harness no longer has the conversation or was removed, or the folder is another one, it goes on from the history that acpc saved |
 | `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
