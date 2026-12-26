@@ -268,6 +268,11 @@ impl TuiState {
             .is_some_and(PendingOpKind::blocks_launch)
     }
 
+    pub(crate) fn pending_op_saves_harness(&self) -> bool {
+        self.pending_op_kind()
+            .is_some_and(PendingOpKind::saves_harness)
+    }
+
     pub(crate) fn pending_op_holds_prompts(&self) -> bool {
         self.pending_op_kind()
             .is_some_and(|kind| kind.blocks_launch() || kind.changes_live_session())

@@ -7,6 +7,7 @@ pub(crate) enum PendingOpKind {
     LoadingSetup,
     SyncingRegistry,
     ProbingHarness(String),
+    TryingAndSavingHarness,
     SavingHarness,
     DeletingHarness,
     SavingTiers,
@@ -23,20 +24,25 @@ impl PendingOpKind {
             Self::LoadingSetup
                 | Self::SyncingRegistry
                 | Self::ProbingHarness(_)
+                | Self::TryingAndSavingHarness
                 | Self::SavingHarness
                 | Self::SavingTiers
         )
     }
 
     pub(crate) fn saves_settings(&self) -> bool {
-        matches!(
-            self,
-            Self::SavingHarness | Self::SavingTiers | Self::ApplyingFusion
-        )
+        self.saves_harness() || matches!(self, Self::SavingTiers | Self::ApplyingFusion)
+    }
+
+    pub(crate) fn saves_harness(&self) -> bool {
+        matches!(self, Self::TryingAndSavingHarness | Self::SavingHarness)
     }
 
     pub(crate) fn can_be_cancelled(&self) -> bool {
-        !matches!(self, Self::LoadingSetup | Self::SavingTiers)
+        !matches!(
+            self,
+            Self::LoadingSetup | Self::SavingHarness | Self::DeletingHarness | Self::SavingTiers
+        )
     }
 
     pub(crate) fn blocks_launch(&self) -> bool {

@@ -1,6 +1,6 @@
 use acpc_core::Harness;
 use acpc_e2e::db_fixtures::open_store;
-use acpc_e2e::tui_support::{click_text, focused_row_text};
+use acpc_e2e::tui_support::{CTRL_C, click_text, focused_row_text};
 
 use super::support::*;
 
@@ -56,6 +56,19 @@ async fn leaving_the_harness_form_saves_valid_changes_only() -> anyhow::Result<(
     pty.write(ESC)?;
     wait_screen(&pty, "Configured (1)", 5).await?;
     assert_eq!(saved_harness(&world).await?, before);
+
+    open_form_of_main(&pty).await?;
+    focus_row_down(&pty, "Login command", 6).await?;
+    pty.write_str(" --quiet")?;
+    pty.write(CTRL_C)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    wait_screen(&pty, "Saved main", 10).await?;
+    let login = saved_harness(&world).await?.login;
+    let arguments = login.map(|login| login.args);
+    let expected = vec!["--device".to_owned(), "--quiet".to_owned()];
+    assert_eq!(arguments, Some(expected));
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "Configured (1)", 5).await?;
 
     close_overlay_with_esc(&pty, "ACP Registry").await?;
     exit_tui(&pty).await?;

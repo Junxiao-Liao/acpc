@@ -41,7 +41,10 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
     } else if connect.pending_consent.is_some() {
         answer_runner_consent(&mut connect, key.code)
     } else if connect.form.is_some() {
-        return handle_connect_form_layer(state, connect, key);
+        if !state.pending_op_saves_harness() {
+            return handle_connect_form_layer(state, connect, key);
+        }
+        UiAction::None
     } else if connect.filtering {
         handle_registry_filter_key(&mut connect, key);
         UiAction::None
@@ -53,7 +56,14 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
 }
 
 fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Option<UiAction> {
-    if state.cancel_pending_op() || connect.pending_consent.take().is_some() {
+    let was_saving = state.pending_op_saves_harness();
+    if state.cancel_pending_op() {
+        if let Some(form) = connect.form.as_mut() {
+            form.refused |= was_saving;
+        }
+        return Some(UiAction::None);
+    }
+    if connect.pending_consent.take().is_some() {
         return Some(UiAction::None);
     }
     if connect.pending_delete.take().is_some() {
