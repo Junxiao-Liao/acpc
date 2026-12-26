@@ -50,10 +50,14 @@ async fn a_command_offers_the_values_it_takes() -> anyhow::Result<()> {
     for theme in ["auto", "light", "dark", "high-contrast"] {
         wait_screen(&pty, theme, 5).await?;
     }
+    assert_screen(&pty, "● /theme auto");
     pty.write_str("li")?;
     wait_screen_clear(&pty, &["high-contrast"], 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Theme: light", 5).await?;
+    pty.write_str("/theme ")?;
+    wait_screen(&pty, "● /theme light", 5).await?;
+    assert_screen_absent(&pty, "● /theme auto");
     exit_success(pty, "command values TUI").await?;
     Ok(())
 }

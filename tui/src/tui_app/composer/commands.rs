@@ -6,6 +6,7 @@ use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
 
 use crate::strings::commands;
+use crate::tui_app::theme::active_theme;
 
 #[derive(Clone, Copy)]
 pub(crate) struct SlashCommand {
@@ -22,6 +23,7 @@ pub(crate) struct SlashCommand {
 pub(crate) struct SlashMatch {
     pub unified: UnifiedSlashMatch,
     pub command: Option<&'static SlashCommand>,
+    pub is_current: bool,
 }
 
 impl SlashMatch {
@@ -212,7 +214,11 @@ pub(crate) fn match_slash_commands(
                 SlashCommandSource::BuiltIn { index } => SLASH_COMMANDS.get(*index),
                 SlashCommandSource::Harness { .. } => None,
             };
-            SlashMatch { unified, command }
+            SlashMatch {
+                unified,
+                command,
+                is_current: false,
+            }
         })
         .collect()
 }
@@ -264,6 +270,7 @@ fn command_choices(input: &str) -> Vec<SlashMatch> {
                     input_hint: None,
                 },
                 command: None,
+                is_current: name == "/theme" && *choice == active_theme().as_str(),
             }
         })
         .collect()
