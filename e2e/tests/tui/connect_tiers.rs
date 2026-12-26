@@ -106,7 +106,7 @@ async fn connect_and_tiers_aliases_share_the_canonical_commands() -> anyhow::Res
     pty.write_str("/effort")?;
     wait_compact_alias(&pty, "/tiers", "/effort").await?;
     pty.write_str("\r")?;
-    pty.wait_for_text("1-tier (Solo)", 5).await?;
+    pty.wait_for_text("1-tier (Lead)", 5).await?;
     pty.write_str("\x1b[C")?;
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     let editing = pty.screen_text();

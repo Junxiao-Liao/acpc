@@ -9,7 +9,6 @@ _version = 1
 "connect.breadcrumb" = "Connect"
 "connect.pane_configured" = "Configured"
 "connect.add_custom" = "+ Add custom harness"
-"connect.refresh_registry" = "⟳ Refresh ACP Registry"
 "connect.sync_registry" = "⟳ Sync ACP Registry"
 "connect.pane_registry_count" = "ACP Registry (%{count})"
 "connect.pane_registry" = "ACP Registry"

@@ -32,7 +32,7 @@ async fn a_resumed_session_still_shows_why_turns_failed() -> anyhow::Result<()> 
     wait_screen(&pty, "Turn failed: provider is overloaded", 5).await?;
     wait_screen(
         &pty,
-        "Turn interrupted: acpc stopped before it finished.",
+        "Turn interrupted: acpc stopped before it finished",
         5,
     )
     .await?;

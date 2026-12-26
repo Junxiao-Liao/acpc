@@ -154,15 +154,15 @@ pub(crate) async fn load_setup_snapshot(store: &LocalEventStore) -> SetupSnapsho
         Default::default()
     });
     let harness_effort_options = effort_options_res.unwrap_or_else(|error| {
-        errors.push(t!(app::LOAD_ERROR_EFFORT_OPTIONS, error = error).into_owned());
+        errors.push(t!(app::LOAD_ERROR_EFFORTS, error = error).into_owned());
         Default::default()
     });
     let harness_model_effort_options = model_effort_options_res.unwrap_or_else(|error| {
-        errors.push(t!(app::LOAD_ERROR_MODEL_EFFORT_OPTIONS, error = error).into_owned());
+        errors.push(t!(app::LOAD_ERROR_EFFORTS, error = error).into_owned());
         Default::default()
     });
     let harness_model_efforts = model_efforts_res.unwrap_or_else(|error| {
-        errors.push(t!(app::LOAD_ERROR_MODEL_EFFORTS, error = error).into_owned());
+        errors.push(t!(app::LOAD_ERROR_EFFORTS, error = error).into_owned());
         Default::default()
     });
     let tier_preferences = load_tier_preferences(store, harnesses.keys()).await;
@@ -188,7 +188,7 @@ pub(crate) fn spawn_sync_registry(
 ) {
     tokio::spawn(async move {
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err(t!(app::REGISTRY_SYNC_CANCELLED).into_owned()),
+            _ = cancel.cancelled() => Err(t!(app::WORKER_STATUS_CANCELLED).into_owned()),
             res = sync_official_registry(&store) => match res {
                 Ok(catalog) => {
                     let snapshot = Box::pin(load_setup_snapshot(&store)).await;
@@ -228,7 +228,7 @@ pub(crate) fn spawn_probe_harness(
     } = req;
     tokio::spawn(async move {
         let outcome = tokio::select! {
-            _ = cancel.cancelled() => Err(t!(app::PROBE_CANCELLED).into_owned()),
+            _ = cancel.cancelled() => Err(t!(app::WORKER_STATUS_CANCELLED).into_owned()),
             res = probe_harness_auto_for_model(&harness, &local_cwd, model_id.as_deref()) => match res {
                 Ok((mut resolved, result)) => {
                     if let Some(id) = harness_id.as_deref() {

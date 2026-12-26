@@ -12,7 +12,6 @@ pub(crate) const DAYS_AGO: &str = "overlays.days_ago";
 pub(crate) const NO_MATCHING_SESSIONS: &str = "overlays.no_matching_sessions";
 pub(crate) const MODE_TITLE: &str = "overlays.mode_title";
 pub(crate) const MODE_HINT: &str = "overlays.mode_hint";
-pub(crate) const TREE_CONNECT_FIRST: &str = "overlays.tree_connect_first";
 pub(crate) const TREE_UNAVAILABLE: &str = "overlays.tree_unavailable";
 pub(crate) const TREE_TITLE: &str = "overlays.tree_title";
 pub(crate) const NO_TURNS: &str = "overlays.no_turns";

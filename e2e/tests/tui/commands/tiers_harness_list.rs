@@ -25,7 +25,7 @@ async fn a_long_harness_list_stays_usable_in_a_small_terminal() -> anyhow::Resul
 
     pty.write(ENTER)?;
     wait_screen(&pty, "● agent-00", 4).await?;
-    assert_screen(&pty, "↑↓ move · Enter pick · Esc close");
+    assert_screen(&pty, "↑↓ move · Enter select · Esc close");
     pty.write(RIGHT)?;
     settle(150).await;
     assert_screen(&pty, "● agent-00");

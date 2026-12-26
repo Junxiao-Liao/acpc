@@ -14,7 +14,6 @@ _version = 1
 "overlays.no_matching_sessions" = "  No session matches"
 "overlays.mode_title" = "Mode"
 "overlays.mode_hint" = "Enter select · Esc close"
-"overlays.tree_connect_first" = "No turns yet"
 "overlays.tree_unavailable" = "The turns could not be read: %{error}"
 "overlays.tree_title" = "Conversation tree"
 "overlays.tree_title_branches" = "Conversation tree · %{branches}"

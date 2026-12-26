@@ -3,12 +3,12 @@ use std::borrow::Cow;
 use super::tiers_assignments_render::render_assignments_section;
 use super::tiers_defaults_render::render_defaults_section;
 use super::tiers_rows::{FieldValue, RowHit, TiersRows, ValuePart};
-use crate::strings::tiers;
+use crate::strings::{app, tiers};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{
     accent_color, err_color, filled_style, ok_color, spinner_frame, surface_bg, text_muted_style,
-    tool_color, warn_color,
+    tool_color,
 };
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{
@@ -80,15 +80,15 @@ fn render_tiers_chrome(
         ));
     }
     let picks_harness = screen.dropdown.is_some();
-    let mut hints = vec![("↑↓", t!(tiers::HINT_MOVE), None)];
+    let mut hints = vec![("↑↓", t!(app::HINT_MOVE), None)];
     if screen.focus_has_steps() && !picks_harness {
-        hints.push(("←→", t!(tiers::HINT_CHANGE), None));
+        hints.push(("←→", t!(app::HINT_CHANGE), None));
     }
     hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
     let leave = if picks_harness || !screen.dirty() {
-        t!(tiers::HINT_CLOSE)
+        t!(app::HINT_CLOSE)
     } else if !screen.has_edits_to_apply() {
-        t!(tiers::HINT_DISCARD)
+        t!(app::HINT_DISCARD)
     } else {
         t!(tiers::HINT_APPLY_CLOSE)
     };
@@ -98,20 +98,20 @@ fn render_tiers_chrome(
 
 fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
     let hint = match screen.focused {
-        _ if screen.dropdown.is_some() => tiers::HINT_PICK_ACTION,
+        _ if screen.dropdown.is_some() => app::HINT_SELECT,
         TiersRow::TierHarness(_) | TiersRow::TierModel(_) | TiersRow::DefaultModel(_) => {
-            tiers::HINT_PICK_ACTION
+            app::HINT_SELECT
         }
         row @ (TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_)) => {
             if screen.opened == Some(row) {
                 tiers::HINT_FOLD
             } else {
-                tiers::HINT_EDIT
+                app::HINT_EDIT
             }
         }
-        TiersRow::AddCandidate(_) => tiers::HINT_ADD,
+        TiersRow::AddCandidate(_) => app::HINT_ADD,
         TiersRow::RemoveCandidate(_) => tiers::HINT_REMOVE,
-        TiersRow::ProbeModels(_) => tiers::HINT_LOAD,
+        TiersRow::ProbeModels(_) => app::HINT_LOAD,
         _ => return None,
     };
     Some(t!(hint))
@@ -120,11 +120,7 @@ fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
 fn render_missing_harnesses(rows: &mut TiersRows<'_>) {
     rows.push_blank();
     rows.push_text(
-        t!(tiers::NO_HARNESSES).into_owned(),
-        Style::default().fg(warn_color()),
-    );
-    rows.push_text(
-        t!(tiers::OPEN_CONNECT_FIRST).into_owned(),
+        format!("  {}", t!(app::PLACEHOLDER_CONNECT)),
         text_muted_style(),
     );
 }

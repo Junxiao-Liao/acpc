@@ -19,7 +19,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
     pty.write_str("/tiers\r")?;
     wait_screen(&pty, TIERS_SCREEN, 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
-    assert_screen(&pty, "1-tier (Solo)");
+    assert_screen(&pty, "1-tier (Lead)");
     assert_screen(&pty, "2-tier (Lead + Workers)");
 
     pty.write(RIGHT)?;
@@ -72,7 +72,7 @@ async fn fullscreen_zero_arg_and_fusion() -> anyhow::Result<()> {
         "missing echoed response"
     );
     assert!(
-        out.contains("1-tier (Solo)") && out.contains("2-tier (Lead + Workers)"),
+        out.contains("1-tier (Lead)") && out.contains("2-tier (Lead + Workers)"),
         "missing /tiers mode row"
     );
     assert!(

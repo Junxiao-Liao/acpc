@@ -7,7 +7,6 @@ pub(crate) const CONFIRM_DELETE: &str = "connect.confirm_delete";
 pub(crate) const BREADCRUMB: &str = "connect.breadcrumb";
 pub(crate) const PANE_CONFIGURED: &str = "connect.pane_configured";
 pub(crate) const ADD_CUSTOM: &str = "connect.add_custom";
-pub(crate) const REFRESH_REGISTRY: &str = "connect.refresh_registry";
 pub(crate) const SYNC_REGISTRY: &str = "connect.sync_registry";
 pub(crate) const PANE_REGISTRY_COUNT: &str = "connect.pane_registry_count";
 pub(crate) const PANE_REGISTRY: &str = "connect.pane_registry";

@@ -175,7 +175,7 @@ fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
 fn form_key_hints(form: &HarnessForm) -> Vec<KeyHint> {
     let adds = form.saved.is_none();
     let enter = match form.focused {
-        HarnessFormRow::DefaultModel if !form.probed_models.is_empty() => app::HINT_PICK,
+        HarnessFormRow::DefaultModel if !form.probed_models.is_empty() => app::HINT_SELECT,
         HarnessFormRow::LoadModels => app::HINT_LOAD,
         _ if adds => app::HINT_ADD,
         _ => app::HINT_SAVE,

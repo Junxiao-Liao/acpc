@@ -37,7 +37,7 @@ fn render_harness_defaults(rows: &mut TiersRows<'_>, index: usize, id: &str) {
     rows.push_text_field(
         TiersRow::DefaultModel(index),
         &nested_label(&t!(tiers::FIELD_MODEL), 2),
-        &FieldValue::or_fallback(model, t!(tiers::AGENT_DEFAULT)),
+        &FieldValue::or_fallback(model, t!(tiers::EFFORT_DEFAULT)),
     );
     rows.push_text_field(
         TiersRow::DefaultEffort(index),

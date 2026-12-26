@@ -66,13 +66,13 @@ async fn structured_form() -> anyhow::Result<()> {
         );
     }
     pty.write_str("\r")?;
-    wait_screen(&pty, "Field 'Service' is required.", 5).await?;
+    wait_screen(&pty, "Service needs an answer", 5).await?;
     pty.write_str("ab")?;
     wait_screen(&pty, "Service*   ab", 5).await?;
     pty.write_str("\r")?;
     wait_screen(
         &pty,
-        "That answer does not match the requested form; the form is still open.",
+        "The answer does not fit the question, which is still open",
         5,
     )
     .await?;

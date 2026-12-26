@@ -119,11 +119,6 @@ fn configured_pane_rows(
         );
         (line, target)
     };
-    let sync_label = if connect.registry_synced_at_ms.is_some() {
-        connect::REFRESH_REGISTRY
-    } else {
-        connect::SYNC_REGISTRY
-    };
     let names_width = connect
         .configured
         .iter()
@@ -154,7 +149,7 @@ fn configured_pane_rows(
         });
     [
         action_row(0, connect::ADD_CUSTOM, HitTarget::ConnectAddCustom),
-        action_row(1, sync_label, HitTarget::ConnectSyncRegistry),
+        action_row(1, connect::SYNC_REGISTRY, HitTarget::ConnectSyncRegistry),
     ]
     .into_iter()
     .chain(harness_rows)

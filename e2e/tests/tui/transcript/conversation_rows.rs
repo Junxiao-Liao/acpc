@@ -231,7 +231,7 @@ async fn text_after_a_form_is_a_message_of_its_own() -> anyhow::Result<()> {
         form,
         "Which engine?",
         &[ESC, ENTER],
-        "· Form cancelled",
+        "· Cancelled · ",
     )
     .await
 }
@@ -287,7 +287,7 @@ async fn a_cancelled_turn_leaves_no_tool_running() -> anyhow::Result<()> {
     type_line(&pty, "check it").await?;
     wait_screen(&pty, "● Run the tests  running", 10).await?;
     pty.write(ESC)?;
-    wait_screen(&pty, "Turn cancelled.", 10).await?;
+    wait_screen(&pty, "Turn cancelled", 10).await?;
     assert_screen(&pty, "⊘ Run the tests  cancelled");
     exit_success(pty, "cancelled tool TUI").await?;
     world.assert_clean_fixture();
