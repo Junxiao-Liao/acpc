@@ -185,13 +185,15 @@ fn state_counts(state: &TuiState) -> Vec<String> {
 
 fn display_rows(state: &TuiState, width: usize, compact: bool) -> Vec<DisplayRow> {
     let lead_right = active_actor_label(state).unwrap_or_else(|| state.session.harness.clone());
+    let lead_left = t!(app::LEAD_LABEL).into_owned();
+    let lead_room = width.saturating_sub(lead_left.width() + 7);
     let lead = (!compact).then(|| DisplayRow {
         session_id: None,
         depth: 0,
         glyph: None,
         bold: false,
-        left: t!(app::LEAD_LABEL).into_owned(),
-        right: compact_label(&lead_right, 30),
+        right: compact_label(&lead_right, lead_room),
+        left: lead_left,
         color: text_muted_color(),
         selected: false,
     });
