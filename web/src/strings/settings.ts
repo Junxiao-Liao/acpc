@@ -25,11 +25,11 @@ export const SETTINGS_STRINGS = {
   signedIn: 'Signed in',
   approvalModes: {
     manual: {
-      name: 'Ask',
+      name: 'Manual',
       description: 'Ask before every tool',
     },
     allow_edits: {
-      name: 'Auto-edits',
+      name: 'Allow edits',
       description: 'Edit files, ask for commands',
     },
     auto: {

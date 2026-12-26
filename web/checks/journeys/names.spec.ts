@@ -70,9 +70,9 @@ test('the effort choices are never cut', async ({ page }) => {
 test('the approval modes have the same names in a session and in the settings', async ({
   page,
 }) => {
-  const names = [/^Ask/, /^Auto-edits/, /^Auto/, /^Bypass/]
+  const names = [/^Manual/, /^Allow edits/, /^Auto/, /^Bypass/]
   await openDesktopPage(page, {}, `#/session/${SESSION_IDS.repair}`)
-  await page.getByRole('button', { name: 'Approval mode: Ask' }).click()
+  await page.getByRole('button', { name: 'Approval mode: Manual' }).click()
   const inSession = page.getByRole('menuitemradio')
   await expect(inSession).toHaveText(names)
   const sessionTexts = await inSession.allInnerTexts()
