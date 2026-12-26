@@ -1,5 +1,4 @@
 use std::io::{self, BufRead, IsTerminal};
-use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use anyhow::{anyhow, ensure};
@@ -71,7 +70,10 @@ pub(crate) async fn run_remote_cloud(
     existing_token: Option<String>,
 ) -> anyhow::Result<()> {
     let origin = validate_origin(origin)?;
-    let client = Client::builder().timeout(Duration::from_secs(30)).build()?;
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .build()?;
     let token = match existing_token {
         Some(token) if !token.trim().is_empty() => token,
         _ => sign_in_otp(&client, &origin).await?,
@@ -291,7 +293,12 @@ pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
 fn is_trusted_origin(url: &Url) -> bool {
     let protected = match url.scheme() {
         "https" => url.host().is_some(),
-        "http" => url.host() == Some(Host::Ipv4(Ipv4Addr::LOCALHOST)),
+        "http" => match url.host() {
+            Some(Host::Ipv4(address)) => address.is_loopback(),
+            Some(Host::Ipv6(address)) => address.is_loopback(),
+            Some(Host::Domain(name)) => name == "localhost",
+            None => false,
+        },
         _ => false,
     };
     let origin_only = url.username().is_empty()
