@@ -167,7 +167,8 @@ impl DecisionBroker {
         prepared: PreparedForm,
         rpc_id: Value,
     ) -> anyhow::Result<ApprovalOpening> {
-        let event = self
+        let mut state = self.state.lock().await;
+        let saved = self
             .store
             .append(
                 self.logical_session_id,
@@ -176,21 +177,10 @@ impl DecisionBroker {
                 },
             )
             .await;
-        let event = match event {
-            Ok(event) => event,
-            Err(error) => {
-                self.state
-                    .lock()
-                    .await
-                    .opening_rpc
-                    .remove(&(self.scope, prepared.rpc_key));
-                return Err(error);
-            }
-        };
+        state.opening_rpc.remove(&(self.scope, prepared.rpc_key));
+        let event = saved?;
         let decision_id = prepared.card.decision_id;
         let (sender, response) = oneshot::channel();
-        let mut state = self.state.lock().await;
-        state.opening_rpc.remove(&(self.scope, prepared.rpc_key));
         let sequence = next_sequence(&mut state);
         state.forms.insert(
             decision_id,
