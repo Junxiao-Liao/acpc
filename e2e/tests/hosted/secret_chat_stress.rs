@@ -359,18 +359,9 @@ async fn wait_for_released_slot(host: &HostedHost, token: &str) -> anyhow::Resul
 }
 
 async fn assert_every_slot_refills(host: &HostedHost, token: &str) -> anyhow::Result<()> {
-    let created =
-        futures_util::future::join_all((0..LIMIT).map(|_| create_chat(host, token))).await;
-    let mut refilled = Vec::new();
-    for outcome in created {
-        let (status, body) = outcome?;
-        assert_eq!(
-            status,
-            StatusCode::CREATED,
-            "slot refill failed; the expired chat permit must have leaked: {body}"
-        );
-        refilled.push(body["id"].as_str().context("missing chat id")?.to_owned());
-    }
+    let refilled =
+        futures_util::future::try_join_all((0..LIMIT).map(|_| wait_for_released_slot(host, token)))
+            .await?;
     assert_eq!(
         refilled.iter().collect::<BTreeSet<_>>().len(),
         LIMIT,
@@ -382,6 +373,13 @@ async fn assert_every_slot_refills(host: &HostedHost, token: &str) -> anyhow::Re
         StatusCode::CONFLICT,
         "ninth chat accepted after refilling every slot: {body}"
     );
+    for id in &refilled {
+        assert_eq!(
+            chat_status(host, token, id).await?,
+            StatusCode::OK,
+            "a slot was only free after another chat had expired; the permit of the first chat must have leaked"
+        );
+    }
     Ok(())
 }
 
