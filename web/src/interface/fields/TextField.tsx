@@ -1,8 +1,11 @@
 import { Field } from '@base-ui/react/field'
-import type { ComponentProps } from 'react'
+import { type ComponentProps, type FormEvent, useState } from 'react'
 
+import { STRINGS } from '../../strings'
 import { classNames } from '../classNames'
 import { FIELD_CONTROL, FieldFrame } from './FieldFrame'
+
+const TEXT = STRINGS.common.fields
 
 export function TextField({
   label,
@@ -10,6 +13,7 @@ export function TextField({
   detail,
   error,
   className,
+  onChange,
   ...rest
 }: Omit<ComponentProps<'input'>, 'style'> & {
   label: string
@@ -17,9 +21,24 @@ export function TextField({
   detail?: string
   error?: string
 }) {
+  const [refusal, setRefusal] = useState<string | undefined>(undefined)
+  const refuse = (event: FormEvent<HTMLInputElement>) => {
+    event.preventDefault()
+    const { form, validity, value } = event.currentTarget
+    setRefusal(validity.valueMissing ? TEXT.missing(label) : TEXT.notAnEmailAddress(value))
+    if (form?.querySelector('input:invalid') === event.currentTarget) event.currentTarget.focus()
+  }
   return (
-    <FieldFrame label={label} hideLabel={hideLabel} detail={detail} error={error}>
-      <Field.Control {...rest} className={classNames(FIELD_CONTROL, 'h-9 touch:h-11', className)} />
+    <FieldFrame label={label} hideLabel={hideLabel} detail={detail} error={refusal ?? error}>
+      <Field.Control
+        {...rest}
+        onInvalid={refuse}
+        onChange={(event) => {
+          setRefusal(undefined)
+          onChange?.(event)
+        }}
+        className={classNames(FIELD_CONTROL, 'h-9 touch:h-11', className)}
+      />
     </FieldFrame>
   )
 }

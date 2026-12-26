@@ -38,3 +38,18 @@ test('too many tries say when to try again', async ({ page }) => {
   await page.getByLabel(/code/i).first().fill('123456')
   await expect(page.getByRole('alert')).toHaveText('Try again in 7 s')
 })
+
+test('an address that is missing or incomplete is explained below its field', async ({ page }) => {
+  await openHostedPage(page, { signedIn: false })
+  const email = page.getByLabel(/email/i)
+  await page.getByRole('button', { name: 'Send code' }).click()
+  await expect(page.getByText('Enter the email address.')).toBeVisible()
+  await expect(email).toBeFocused()
+  await page.keyboard.type('abc')
+  await expect(page.getByText('Enter the email address.')).toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('“abc” is not an email address.')).toBeVisible()
+  await answer(page, 'request', 202, 42)
+  await askForCode(page)
+  await expect(page.getByRole('button', { name: 'Send again in 42s' })).toBeVisible()
+})
