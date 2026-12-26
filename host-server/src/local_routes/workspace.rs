@@ -21,8 +21,8 @@ pub(crate) async fn workspace_path(root: &Path, workspace: &str) -> Option<PathB
     } else {
         root.join(selected)
     };
-    let canonical_root = tokio::fs::canonicalize(root).await.ok()?;
-    let canonical = tokio::fs::canonicalize(candidate).await.ok()?;
+    let canonical_root = acpc_core::real_path::real_path(root).await.ok()?;
+    let canonical = acpc_core::real_path::real_path(candidate).await.ok()?;
     let metadata = tokio::fs::metadata(&canonical).await.ok()?;
     if !metadata.is_dir() || !canonical.starts_with(&canonical_root) {
         return None;
@@ -31,8 +31,8 @@ pub(crate) async fn workspace_path(root: &Path, workspace: &str) -> Option<PathB
 }
 
 pub(crate) async fn stored_workspace_path(root: &Path, stored: &str) -> Option<PathBuf> {
-    let canonical_root = tokio::fs::canonicalize(root).await.ok()?;
-    let stored = tokio::fs::canonicalize(stored).await.ok()?;
+    let canonical_root = acpc_core::real_path::real_path(root).await.ok()?;
+    let stored = acpc_core::real_path::real_path(stored).await.ok()?;
     let relative = stored.strip_prefix(&canonical_root).ok()?;
     let relative = if relative.as_os_str().is_empty() {
         "."

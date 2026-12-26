@@ -3,6 +3,7 @@ use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 mod event_statistics;
 mod no_default_limits;
 mod tier_candidates;
+mod windows_folders;
 
 use event_statistics::MIGRATE_V7_TO_V8;
 use no_default_limits::MIGRATE_V8_TO_V9;

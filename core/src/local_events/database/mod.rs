@@ -54,7 +54,7 @@ impl LocalEventStore {
         let dir = data_dir.to_path_buf();
         let (database_path, canonical) = tokio::task::spawn_blocking(move || {
             let database_path = prepare_database_path(&dir, "acpc.db")?;
-            let canonical = std::fs::canonicalize(&dir)?;
+            let canonical = dunce::canonicalize(&dir)?;
             Ok::<_, anyhow::Error>((database_path, canonical))
         })
         .await

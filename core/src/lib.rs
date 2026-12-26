@@ -16,6 +16,7 @@ pub mod orchestration;
 pub mod peer;
 pub mod private_fs;
 pub mod prompts;
+pub mod real_path;
 pub mod registry;
 pub mod research;
 pub mod session;

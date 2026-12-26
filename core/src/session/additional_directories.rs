@@ -39,7 +39,7 @@ impl AdditionalDirectories {
 }
 
 async fn existing_directory(path: &Path) -> Option<String> {
-    let path = tokio::fs::canonicalize(path).await.ok()?;
+    let path = crate::real_path::real_path(path).await.ok()?;
     let is_directory = tokio::fs::metadata(&path).await.ok()?.is_dir();
     path.to_str().filter(|_| is_directory).map(str::to_owned)
 }

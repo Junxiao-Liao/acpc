@@ -59,6 +59,7 @@ unicode-width = "0.2"
 windows = { version = "0.62", features = ["Win32_System_Threading"] }
 interprocess = { version = "2", features = ["tokio"] }
 which = "4"
+dunce = "1"
 tempfile = "3"
 unicode-segmentation = "1.13"
 tiktoken-rs = "0.7"

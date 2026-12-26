@@ -13,7 +13,7 @@ use crate::strings::cli;
 
 pub(crate) fn run(data_dir: &Path, purge: bool, yes: bool) -> anyhow::Result<()> {
     let current_exe = env::current_exe().context(t!(cli::EXE_PATH_UNRESOLVED).to_string())?;
-    let target_exe = fs::canonicalize(&current_exe).unwrap_or(current_exe);
+    let target_exe = dunce::canonicalize(&current_exe).unwrap_or(current_exe);
     let install_dir = target_exe
         .parent()
         .ok_or_else(|| anyhow!(t!(cli::EXE_NO_PARENT_DIRECTORY).to_string()))?

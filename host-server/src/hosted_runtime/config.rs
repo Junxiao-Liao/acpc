@@ -115,7 +115,7 @@ impl RuntimeConfig {
 async fn program(path: &Path) -> anyhow::Result<PathBuf> {
     let not_a_program = || invalid("podman", NOT_A_PROGRAM);
     ensure!(path.is_absolute(), not_a_program());
-    let program = tokio::fs::canonicalize(path)
+    let program = acpc_core::real_path::real_path(path)
         .await
         .map_err(|_| not_a_program())?;
     let metadata = tokio::fs::metadata(&program)

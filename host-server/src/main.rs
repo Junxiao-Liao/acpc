@@ -260,7 +260,7 @@ fn read_operator_token() -> anyhow::Result<String> {
 }
 
 async fn canonical_directory(path: &std::path::Path) -> anyhow::Result<PathBuf> {
-    let path = tokio::fs::canonicalize(path).await?;
+    let path = acpc_core::real_path::real_path(path).await?;
     ensure!(
         tokio::fs::metadata(&path).await?.is_dir(),
         t!(INVALID_WORKSPACE_ROOT).to_string()

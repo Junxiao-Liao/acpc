@@ -35,7 +35,7 @@ pub fn discover_skills(root: &Path) -> Vec<SkillSummary> {
         .filter_map(|folder| {
             let listed = folder.join("SKILL.md");
             std::fs::symlink_metadata(&listed).ok()?;
-            let path = std::fs::canonicalize(&listed).unwrap_or(listed);
+            let path = dunce::canonicalize(&listed).unwrap_or(listed);
             let folder_name = folder.file_name()?.to_string_lossy().into_owned();
             visited
                 .insert(path.clone())

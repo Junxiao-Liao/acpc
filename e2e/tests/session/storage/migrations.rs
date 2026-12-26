@@ -219,6 +219,34 @@ async fn version_8_loses_only_the_limits_nobody_chose() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn version_8_saves_windows_folders_the_way_programs_understand_them() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let store = db::open_store(&world.data_dir).await?;
+    for folder in [r"\\?\C:\work", r"\\?\UNC\server\share", "/work"] {
+        store.create(uuid::Uuid::new_v4(), folder).await?;
+        store.append_prompt_history(folder, "hello").await?;
+    }
+    drop(store);
+    db::connect(&world.data_dir)
+        .await?
+        .execute_batch("PRAGMA user_version = 8;")
+        .await?;
+    drop(db::open_store(&world.data_dir).await?);
+    for table in ["sessions", "prompt_history"] {
+        let kept = format!(
+            r"SELECT COUNT(DISTINCT cwd) FROM {table}
+            WHERE cwd IN ('C:\work', '\\?\UNC\server\share', '/work')"
+        );
+        assert_eq!(
+            db::scalar_count(&world.data_dir, &kept).await?,
+            3,
+            "{table}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn future_and_corrupt_databases_are_not_reinitialized() -> anyhow::Result<()> {
     let future = AcpcWorld::new();
     db::seed_future_version(&future.data_dir).await?;

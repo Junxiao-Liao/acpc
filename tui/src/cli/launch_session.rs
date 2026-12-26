@@ -313,6 +313,6 @@ async fn apply_choices_or_shut_down(
 
 pub(crate) fn canonical_cwd(cwd: Option<&Path>) -> anyhow::Result<PathBuf> {
     let cwd = cwd.unwrap_or_else(|| Path::new("."));
-    std::fs::canonicalize(cwd)
+    dunce::canonicalize(cwd)
         .with_context(|| t!(cli::CWD_RESOLVE_FAILED, path = cwd.display()).into_owned())
 }

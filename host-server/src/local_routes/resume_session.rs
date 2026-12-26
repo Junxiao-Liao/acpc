@@ -127,7 +127,7 @@ async fn resume_session_inner(
 
 async fn folder_to_continue_in(workspace_root: &FilePath, saved: &str) -> Option<PathBuf> {
     match tokio::fs::try_exists(saved).await {
-        Ok(false) => tokio::fs::canonicalize(workspace_root).await.ok(),
+        Ok(false) => acpc_core::real_path::real_path(workspace_root).await.ok(),
         _ => stored_workspace_path(workspace_root, saved).await,
     }
 }

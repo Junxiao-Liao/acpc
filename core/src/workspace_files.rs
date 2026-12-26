@@ -91,7 +91,7 @@ pub fn find_workspace_files(
     cancellation: &CancellationToken,
     mut found: impl FnMut(WorkspaceFileEntry),
 ) -> std::io::Result<WorkspaceScanEnd> {
-    let root = root.canonicalize()?;
+    let root = dunce::canonicalize(root)?;
     let mut normal = VecDeque::new();
     let mut low_priority = VecDeque::new();
     normal.push_back(ScanDirectory {

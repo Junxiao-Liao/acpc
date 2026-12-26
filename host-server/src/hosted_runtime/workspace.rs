@@ -23,7 +23,7 @@ pub(super) async fn validate_root(root: &Path) -> anyhow::Result<()> {
 
 async fn is_private_folder(root: &Path) -> std::io::Result<bool> {
     let metadata = tokio::fs::symlink_metadata(root).await?;
-    let canonical = tokio::fs::canonicalize(root).await?;
+    let canonical = acpc_core::real_path::real_path(root).await?;
     Ok(root.is_absolute()
         && canonical.as_os_str() == root.as_os_str()
         && metadata.is_dir()

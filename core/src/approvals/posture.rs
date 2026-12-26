@@ -187,8 +187,7 @@ fn resolve_symlinks(path: &std::path::Path) -> std::path::PathBuf {
     let mut cursor = path;
     loop {
         if cursor.exists() {
-            let mut resolved =
-                std::fs::canonicalize(cursor).unwrap_or_else(|_| cursor.to_path_buf());
+            let mut resolved = dunce::canonicalize(cursor).unwrap_or_else(|_| cursor.to_path_buf());
             for component in missing.iter().rev() {
                 resolved.push(component);
             }

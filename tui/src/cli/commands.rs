@@ -73,7 +73,7 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
 }
 
 fn absolute_folder(path: &str) -> anyhow::Result<String> {
-    let folder = std::fs::canonicalize(path).or_else(|_| std::path::absolute(path))?;
+    let folder = dunce::canonicalize(path).or_else(|_| std::path::absolute(path))?;
     Ok(folder.to_string_lossy().into_owned())
 }
 
