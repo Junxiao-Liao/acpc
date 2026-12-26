@@ -26,7 +26,7 @@ pub(super) fn make_room(works: &mut BTreeMap<Uuid, WorkEntry>, owner: &str) {
     }
     let mut oldest_first: Vec<(bool, i64, Uuid)> = works
         .iter()
-        .filter(|(_, entry)| entry.owner == owner)
+        .filter(|(_, entry)| entry.owner == owner && entry.backend.bridged().is_some())
         .map(|(id, entry)| (entry.summary.active, entry.summary.last_activity_ms, *id))
         .collect();
     oldest_first.sort_unstable();
