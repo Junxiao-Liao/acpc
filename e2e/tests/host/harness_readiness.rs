@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{RpcErrorSpec, Scenario};
 use acpc_e2e::host_client::{HostClient, launch_host};
@@ -5,6 +7,7 @@ use acpc_e2e::process::wait_for_pid_exit;
 use acpc_e2e::resolve_fake_acp_bin;
 use anyhow::Context;
 use serde_json::{Value, json};
+use tokio::time::sleep;
 
 fn listed<'a>(harnesses: &'a Value, id: &str) -> anyhow::Result<&'a Value> {
     harnesses
@@ -62,6 +65,22 @@ async fn start_login(client: &HostClient, id: &str) -> anyhow::Result<String> {
     Ok(format!("/api/harnesses/{id}/login/{attempt}"))
 }
 
+async fn wait_for_login_state(
+    client: &HostClient,
+    path: &str,
+    expected: &str,
+) -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let login = client.get(path).await?;
+        if login.body["status"]["state"] == expected {
+            return Ok(());
+        }
+        anyhow::ensure!(Instant::now() < deadline, "{expected}: {login:?}");
+        sleep(Duration::from_millis(25)).await;
+    }
+}
+
 #[tokio::test]
 async fn a_new_sign_in_replaces_only_the_earlier_one_of_the_same_harness() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -85,8 +104,7 @@ async fn a_new_sign_in_replaces_only_the_earlier_one_of_the_same_harness() -> an
 
     assert_eq!(client.delete(&current).await?.status, 204);
     assert!(wait_for_pid_exit(current_process, 5).await);
-    let cancelled = client.get(&current).await?;
-    assert_eq!(cancelled.body["status"]["state"], "failed", "{cancelled:?}");
+    wait_for_login_state(&client, &current, "failed").await?;
     assert!(!wait_for_pid_exit(untouched_process, 0).await);
     Ok(())
 }
