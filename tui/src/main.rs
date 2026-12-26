@@ -45,7 +45,7 @@ use arguments::Arguments;
 use clap::Parser;
 use cli::saved_sessions::{choose_session, find_session};
 use cli::session_tiers::session_orchestration;
-use cli::terminal_output::write_stderr_line;
+use cli::terminal_output::{stdout_is_closed, write_stderr_line};
 use launch_session::canonical_cwd;
 use plain::launch::PlainLaunch;
 use rust_i18n::t;
@@ -57,6 +57,7 @@ use crate::strings::cli as cli_strings;
 async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
+        Err(_) if stdout_is_closed() => ExitCode::SUCCESS,
         Err(error) => {
             write_stderr_line(t!(cli_strings::ERROR_LINE, error = format!("{error:#}")));
             ExitCode::FAILURE

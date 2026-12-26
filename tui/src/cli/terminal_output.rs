@@ -6,9 +6,26 @@ use acpc_protocol::hidden_characters::remove_hidden_characters;
 use unicode_width::UnicodeWidthStr;
 
 static ANSWER_ENDS_MID_LINE: AtomicBool = AtomicBool::new(false);
+static STDOUT_CLOSED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn stdout_is_closed() -> bool {
+    STDOUT_CLOSED.load(Ordering::Relaxed)
+}
+
+fn write_stdout(text: std::fmt::Arguments<'_>) -> io::Result<()> {
+    let mut stdout = io::stdout().lock();
+    stdout
+        .write_fmt(text)
+        .and_then(|()| stdout.flush())
+        .inspect_err(|error| {
+            if error.kind() == io::ErrorKind::BrokenPipe {
+                STDOUT_CLOSED.store(true, Ordering::Relaxed);
+            }
+        })
+}
 
 pub(crate) fn write_stdout_line(line: impl Display) -> io::Result<()> {
-    writeln!(io::stdout().lock(), "{line}")
+    write_stdout(format_args!("{line}\n"))
 }
 
 pub(crate) fn write_stdout_table<const COLUMNS: usize>(
@@ -52,9 +69,7 @@ pub(crate) fn table_lines<const COLUMNS: usize>(
 }
 
 pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {
-    let mut stdout = io::stdout().lock();
-    write!(stdout, "{text}")?;
-    stdout.flush()
+    write_stdout(format_args!("{text}"))
 }
 
 pub(crate) fn write_answer_text(text: &str) -> io::Result<()> {
