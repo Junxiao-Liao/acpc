@@ -17,6 +17,7 @@ use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::research::prompt_with_reports;
 use crate::session::{PromptSteering, Session, SteerOutcome};
+use crate::session_recovery::harness_was_lost;
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
 mod errors;
@@ -86,10 +87,16 @@ pub(super) async fn execute_turn(
     let (outcome, error) = match execution {
         Ok(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
         Ok(outcome) => (outcome, None),
-        Err(_) if turn.cancellation.is_cancelled() => (TurnOutcome::Cancelled, None),
+        Err(error) if turn.cancellation.is_cancelled() => {
+            let lost = input.local_cwd.is_some() && harness_was_lost(&error);
+            (TurnOutcome::Cancelled, lost.then_some(error))
+        }
         Err(error) => (TurnOutcome::Failed, Some(error)),
     };
-    let failure_reason = error.as_ref().map(|err| format!("{err:#}"));
+    let failure_reason = error
+        .as_ref()
+        .filter(|_| outcome == TurnOutcome::Failed)
+        .map(|err| format!("{err:#}"));
     input
         .queue
         .finish_with_reason(turn.id, outcome, failure_reason)

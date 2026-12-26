@@ -26,9 +26,7 @@ use crate::model_effort::{
 use crate::orchestration::OrchestrationSession;
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
-use crate::session_recovery::{
-    SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
-};
+use crate::session_recovery::{SavedSession, record_harness_loss, reopen_saved_session};
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
 #[derive(Clone)]
@@ -125,25 +123,15 @@ async fn drive(
             break;
         }
         if let Some(turn) = input.queue.begin_next().await? {
-            let ready = Box::pin(prepare_harness(harness, input, forms, &turn)).await;
-            if let Err(error) = ready {
-                if matches!(
-                    classify_driver_error(&error),
-                    Some(DriverError::HistoryWriteFailed(_))
-                ) {
-                    return Err(error);
-                }
-                let reason = format!("{error:#}");
-                input
-                    .queue
-                    .finish_with_reason(turn.id, TurnOutcome::Failed, Some(reason))
-                    .await?;
-                continue;
-            }
-            let Some(session) = harness.connected_mut() else {
-                return Err(anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string()));
-            };
-            Box::pin(execute_turn(session, input, turn, orch_session, last_orch)).await?;
+            Box::pin(run_turn(
+                harness,
+                input,
+                forms,
+                turn,
+                orch_session,
+                last_orch,
+            ))
+            .await?;
             continue;
         }
         tokio::select! {
@@ -170,17 +158,45 @@ async fn drive(
     Ok(())
 }
 
+async fn run_turn(
+    harness: &mut HarnessState,
+    input: &mut DriverInput,
+    forms: bool,
+    turn: QueuedTurn,
+    orch_session: &mut Option<OrchestrationSession>,
+    last_orch: &mut Option<ActiveOrchestration>,
+) -> anyhow::Result<()> {
+    let ready = Box::pin(prepare_harness(harness, input, forms, &turn)).await;
+    if let Err(error) = ready {
+        if matches!(
+            classify_driver_error(&error),
+            Some(DriverError::HistoryWriteFailed(_))
+        ) {
+            return Err(error);
+        }
+        let reason = format!("{error:#}");
+        return input
+            .queue
+            .finish_with_reason(turn.id, TurnOutcome::Failed, Some(reason))
+            .await;
+    }
+    let Some(session) = harness.connected_mut() else {
+        return Err(anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string()));
+    };
+    match Box::pin(execute_turn(session, input, turn, orch_session, last_orch)).await {
+        Ok(()) => Ok(()),
+        Err(error) => go_on_without_harness(harness, input, error).await,
+    }
+}
+
 async fn handle_idle_update(
     harness: &mut HarnessState,
     input: &mut DriverInput,
     idle: anyhow::Result<Option<serde_json::Value>>,
 ) -> anyhow::Result<()> {
     let update = match idle {
-        Err(error) if input.local_cwd.is_some() && harness_was_lost(&error) => {
-            disconnect_harness(harness, input, error).await;
-            return Ok(());
-        }
-        result => result?,
+        Err(error) => return go_on_without_harness(harness, input, error).await,
+        Ok(update) => update,
     };
     if let Some(update) = update {
         let control_changed = matches!(
@@ -341,12 +357,30 @@ async fn record_model_config_applied(
     }
 }
 
-async fn disconnect_harness(harness: &mut HarnessState, input: &DriverInput, error: anyhow::Error) {
+async fn go_on_without_harness(
+    harness: &mut HarnessState,
+    input: &DriverInput,
+    error: anyhow::Error,
+) -> anyhow::Result<()> {
+    let can_start_again = input.local_cwd.is_some()
+        && matches!(
+            classify_driver_error(&error),
+            Some(
+                DriverError::HarnessDisconnected(_)
+                    | DriverError::HarnessCrashed(_)
+                    | DriverError::ProtocolViolation(_)
+                    | DriverError::TurnTimeout(_)
+            )
+        );
+    if !can_start_again {
+        return Err(error);
+    }
     let previous = mem::replace(harness, HarnessState::Disconnected);
     if let HarnessState::Connected(session) = previous {
         session.shutdown().await;
     }
     record_harness_loss(&input.store, input.logical_session_id, &error).await;
+    Ok(())
 }
 
 fn thought_level(controls: &SessionControls) -> Option<&str> {
