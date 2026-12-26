@@ -22,7 +22,8 @@ use crate::orchestration::control::{
     ActiveContext, AssignmentLaunch, ControlShared, ParentLink, ParentReviewRouter,
 };
 use crate::orchestration::fallback::{
-    FallbackDirective, error_prompt, parse_fallback, results_prompt, text_beside_operations,
+    FallbackDirective, UnreadableDelegations, error_prompt, parse_fallback, results_prompt,
+    text_beside_operations,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::messages::bounded_report;
@@ -32,7 +33,6 @@ use crate::orchestration::projection::{
 };
 use crate::orchestration::worker_names::child_meta;
 
-const MAX_CHILD_FALLBACK_ROUNDS: usize = 12;
 const NO_SIGN_OF_LIFE_MINUTES: u64 = 60;
 
 pub(crate) struct AssignmentSpec {

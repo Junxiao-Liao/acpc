@@ -351,3 +351,56 @@ async fn the_last_character_of_a_message_stands_before_the_next_tool_call() -> a
     assert_logs_clean(&[lead_log, worker_log]);
     Ok(())
 }
+
+fn says_delegation(payload: &str) -> Vec<Step> {
+    vec![text(format!("```acpc-delegate\n{payload}\n```")), finish()]
+}
+
+fn next_prompt(steps: Vec<Step>) -> PromptScript {
+    PromptScript {
+        expect_text: None,
+        ack: None,
+        steps,
+    }
+}
+
+async fn answer_of_lead(rounds: Vec<Vec<Step>>) -> acpc_e2e::acpc_world::Completed {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, _) =
+        orchestration_capability_scenario(&world, "lead", FakeVersion::V1, true, false, false);
+    lead.expect_delegation_env = None;
+    lead.prompts = rounds.into_iter().map(next_prompt).collect();
+    let (worker, ..) = orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let completed = world
+        .prompt_extra("lead", "root task", &["--worker", "worker"])
+        .await;
+    assert_logs_clean(&[lead_log]);
+    completed
+}
+
+#[tokio::test]
+async fn any_number_of_readable_delegations_is_carried_out() {
+    let unknown_handle = r#"{"action":"cancel","handle":"nobody"}"#;
+    let rounds = std::iter::repeat_with(|| says_delegation(unknown_handle))
+        .take(20)
+        .chain([vec![text("after twenty rounds"), finish()]])
+        .collect();
+    let completed = answer_of_lead(rounds).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, "after twenty rounds");
+}
+
+#[tokio::test]
+async fn the_third_unreadable_delegation_in_a_row_ends_the_turn_with_its_text() {
+    let unreadable = |said: &str| {
+        let mut steps = vec![text(said)];
+        steps.extend(says_delegation("{not json"));
+        steps
+    };
+    let rounds = vec![unreadable("one "), unreadable("two "), unreadable("three ")];
+    let completed = answer_of_lead(rounds).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert!(completed.stdout.contains("three"), "{}", completed.stdout);
+}

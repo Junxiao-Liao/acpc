@@ -9,14 +9,12 @@ use crate::orchestration::control::{
     AssignmentEntry, RuntimeOrchestration, SubagentControl, WorkerInvocation,
 };
 use crate::orchestration::fallback::{
-    FallbackDirective, error_prompt, parse_fallback, results_prompt,
+    FallbackDirective, UnreadableDelegations, error_prompt, parse_fallback, results_prompt,
 };
 use crate::orchestration::join::{JoinProgress, continuation_prompt};
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
 use crate::registry::{TierCandidate, candidate_that_ran};
 use crate::session::{PromptSteering, Session};
-
-const MAX_FALLBACK_ROUNDS: usize = 12;
 
 pub(crate) struct PreparedRoot {
     pub control: SubagentControl,
@@ -226,7 +224,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
     let meta = ProjectionMeta::root(root_scope);
     let mut prompt = first.to_owned();
     let mut join_progress = JoinProgress::default();
-    let mut round = 0usize;
+    let mut unreadable = UnreadableDelegations::default();
     loop {
         ensure!(
             !sender.cancellation.is_cancelled(),
@@ -249,22 +247,12 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
         ))
         .await?;
         if fallback_enabled {
-            match parse_fallback(&answer.text) {
+            match unreadable.answer_to(parse_fallback(&answer.text)) {
                 FallbackDirective::Error(error) => {
-                    round += 1;
-                    ensure!(
-                        round <= MAX_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
                     prompt = error_prompt(&error)?;
                     continue;
                 }
                 FallbackDirective::Delegate(actions) => {
-                    round += 1;
-                    ensure!(
-                        round <= MAX_FALLBACK_ROUNDS,
-                        "orchestration fallback round limit"
-                    );
                     let results = execute_fallback_actions(control, actions).await;
                     prompt = results_prompt(&results)?;
                     continue;

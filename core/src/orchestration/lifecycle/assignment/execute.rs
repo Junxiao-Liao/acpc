@@ -1,8 +1,8 @@
 use super::{
     ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, ChildSession,
     ControlShared, DriverError, FallbackDirective, FinalizeAssignmentRequest, FutureExt, Instant,
-    JoinProgress, MAX_CHILD_FALLBACK_ROUNDS, OnceLock, OpenedAssignment, ParentReviewRouter,
-    ProjectionSender, SubagentFailureClass, WorkingTurn, child_meta, classify_driver_error,
+    JoinProgress, OnceLock, OpenedAssignment, ParentReviewRouter, ProjectionSender,
+    SubagentFailureClass, UnreadableDelegations, WorkingTurn, child_meta, classify_driver_error,
     collect_answer, continuation_prompt, enrich_driver_error, error_prompt, finalize_assignment,
     parse_fallback, redact_text, results_prompt, text_beside_operations,
 };
@@ -280,13 +280,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         Some(broker) => Some(broker.policy().await),
         None => None,
     };
-    let round_limit = seat.as_ref().map_or(MAX_CHILD_FALLBACK_ROUNDS, |seat| {
-        seat.handle.limits.passages
-    });
-    let mut round = 0usize;
+    let mut unreadable = UnreadableDelegations::default();
     loop {
         turn.resume().await;
-        refresh_policy_mode(native, assignment_sender, &mut applied_policy, round).await?;
+        refresh_policy_mode(native, assignment_sender, &mut applied_policy).await?;
         let secrets = vec![
             child.control.token().to_owned(),
             child.control.endpoint().location,
@@ -312,7 +309,7 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         }
         if child.fallback_enabled
             && let Some(results) =
-                answer_operations(&child.control, &answer.text, &mut round, round_limit).await?
+                answer_operations(&child.control, &answer.text, &mut unreadable).await?
         {
             prompt = results;
             continue;
@@ -350,15 +347,9 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
 async fn answer_operations(
     control: &SubagentControl,
     answer: &str,
-    round: &mut usize,
-    round_limit: usize,
+    unreadable: &mut UnreadableDelegations,
 ) -> anyhow::Result<Option<String>> {
-    let directive = parse_fallback(answer);
-    if !matches!(directive, FallbackDirective::None) {
-        *round += 1;
-        anyhow::ensure!(*round <= round_limit, "orchestration fallback round limit");
-    }
-    match directive {
+    match unreadable.answer_to(parse_fallback(answer)) {
         FallbackDirective::None => Ok(None),
         FallbackDirective::Error(error) => error_prompt(&error).map(Some),
         FallbackDirective::Delegate(actions) => {
@@ -391,11 +382,7 @@ async fn refresh_policy_mode(
     native: &mut crate::session::Session,
     assignment_sender: &ProjectionSender,
     applied_policy: &mut Option<acpc_protocol::approval_mode::ApprovalPolicy>,
-    round: usize,
 ) -> anyhow::Result<()> {
-    if round == 0 {
-        return Ok(());
-    }
     let Some(broker) = assignment_sender.broker.as_ref() else {
         return Ok(());
     };

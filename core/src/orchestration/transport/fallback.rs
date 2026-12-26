@@ -2,11 +2,32 @@ use crate::orchestration::control::WorkerInvocation;
 use crate::prompts;
 
 const FENCE: &str = "```acpc-delegate";
+const UNREADABLE_IN_A_ROW: usize = 3;
 
 pub(crate) enum FallbackDirective {
     None,
     Delegate(Vec<WorkerInvocation>),
     Error(String),
+}
+
+#[derive(Default)]
+pub(crate) struct UnreadableDelegations {
+    in_a_row: usize,
+}
+
+impl UnreadableDelegations {
+    pub(crate) fn answer_to(&mut self, directive: FallbackDirective) -> FallbackDirective {
+        if !matches!(directive, FallbackDirective::Error(_)) {
+            self.in_a_row = 0;
+            return directive;
+        }
+        self.in_a_row += 1;
+        if self.in_a_row == UNREADABLE_IN_A_ROW {
+            FallbackDirective::None
+        } else {
+            directive
+        }
+    }
 }
 
 pub(crate) fn parse_fallback(text: &str) -> FallbackDirective {
