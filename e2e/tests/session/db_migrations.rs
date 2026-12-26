@@ -3,7 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -25,6 +25,7 @@ async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Resul
     assert_eq!(settings.storage.max_session_age_days, 90);
     assert_eq!(settings.storage.max_db_bytes, 512 * 1024 * 1024);
     assert_assignment_schema(&world).await?;
+    assert_events_are_found_by_index(&world).await?;
     Ok(())
 }
 
@@ -57,6 +58,24 @@ async fn assert_assignment_schema(world: &AcpcWorld) -> anyhow::Result<()> {
             columns.iter().any(|candidate| candidate == column),
             "missing subagent_assignments.{column}: {columns:?}"
         );
+    }
+    Ok(())
+}
+
+async fn assert_events_are_found_by_index(world: &AcpcWorld) -> anyhow::Result<()> {
+    let events = "FROM session_events WHERE logical_session_id = 'a'";
+    for (query, search) in [
+        (
+            format!("SELECT payload {events} AND seq > 9 ORDER BY seq LIMIT 256"),
+            "(logical_session_id=? AND seq>?)",
+        ),
+        (
+            format!("SELECT payload {events} AND kind = 'b' ORDER BY seq DESC LIMIT 1"),
+            "(logical_session_id=? AND kind=?)",
+        ),
+    ] {
+        let plan = db::query_plan(&world.data_dir, &query).await?;
+        assert!(plan.ends_with(search), "{query}: {plan}");
     }
     Ok(())
 }
@@ -104,6 +123,7 @@ async fn assert_legacy_preserved(world: &AcpcWorld) -> anyhow::Result<()> {
     );
     assert_legacy_settings(world, &store).await?;
     assert_assignment_schema(world).await?;
+    assert_events_are_found_by_index(world).await?;
     assert_eq!(
         db::scalar_count(
             &world.data_dir,
@@ -155,6 +175,7 @@ async fn version_6_assignments_are_kept() -> anyhow::Result<()> {
     assert!(output.success(), "{}", output.stderr);
     assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
     assert_assignment_schema(&world).await?;
+    assert_events_are_found_by_index(&world).await?;
     let kept = "SELECT COUNT(*) FROM subagent_assignments WHERE handle = 'old-handle' \
                 AND model_id = 'large' AND status = 'failed' AND ended_at_ms = 5000 \
                 AND candidate IS NULL AND elapsed_ms IS NULL";

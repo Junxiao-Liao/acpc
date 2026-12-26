@@ -1,10 +1,12 @@
 use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
+mod event_statistics;
 mod tier_candidates;
 
+use event_statistics::MIGRATE_V7_TO_V8;
 use tier_candidates::MIGRATE_V5_TO_V6;
 
-pub(crate) const SCHEMA_VERSION: i64 = 7;
+pub(crate) const SCHEMA_VERSION: i64 = 8;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -461,5 +463,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V4_TO_V5,
         MIGRATE_V5_TO_V6,
         MIGRATE_V6_TO_V7,
+        MIGRATE_V7_TO_V8,
     ],
 };

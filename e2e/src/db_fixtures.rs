@@ -38,6 +38,18 @@ pub async fn table_names(data_dir: &Path) -> anyhow::Result<Vec<String>> {
     Ok(names)
 }
 
+pub async fn query_plan(data_dir: &Path, query: &str) -> anyhow::Result<String> {
+    let connection = connect(data_dir).await?;
+    let mut rows = connection
+        .query(format!("EXPLAIN QUERY PLAN {query}"), ())
+        .await?;
+    let mut steps = Vec::new();
+    while let Some(row) = rows.next().await? {
+        steps.push(row.get::<String>(3)?);
+    }
+    Ok(steps.join("; "))
+}
+
 pub async fn table_columns(data_dir: &Path, table: &str) -> anyhow::Result<Vec<String>> {
     let connection = connect(data_dir).await?;
     let mut rows = connection
