@@ -13,7 +13,6 @@ use crate::tui_app::bg_results_harness::{apply_harness_deleted, apply_harness_sa
 use crate::tui_app::overlay_state::{
     Overlay, row_of_session, session_at_row, suggested_session_row,
 };
-use crate::tui_app::state::composer::ComposerState;
 use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
@@ -22,7 +21,7 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             scan_id,
             index,
             is_complete,
-        } => apply_file_index_loaded(&mut state.composer, scan_id, index, is_complete),
+        } => apply_file_index_loaded(state, scan_id, index, is_complete),
         BgResult::RegistrySynced { op_id, outcome } => {
             if state.finish_pending_op(op_id) {
                 apply_registry_synced(state, outcome);
@@ -75,11 +74,12 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
 }
 
 fn apply_file_index_loaded(
-    composer: &mut ComposerState,
+    state: &mut TuiState,
     scan_id: u64,
-    index: Option<WorkspaceFileIndex>,
+    index: Result<WorkspaceFileIndex, String>,
     is_complete: bool,
 ) {
+    let composer = &mut state.composer;
     let has_all_files = composer.file_index_loaded_at.is_some();
     if scan_id != composer.file_scan_generation || (has_all_files && !is_complete) {
         return;
@@ -89,9 +89,15 @@ fn apply_file_index_loaded(
         composer.file_scan_cancel = None;
         composer.file_index_loaded_at = Some(Instant::now());
     }
-    if index.is_some() {
-        composer.file_index = index;
-        composer.file_matches = None;
+    match index {
+        Ok(index) => {
+            composer.file_index = Some(index);
+            composer.file_matches = None;
+        }
+        Err(error) => state.set_toast(
+            t!(app::FILES_NOT_READ, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }
 

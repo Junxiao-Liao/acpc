@@ -107,8 +107,10 @@ pub fn find_workspace_files(
             break;
         }
         let ignores = load_ignore_file(&directory.path, directory.ignores.clone());
-        let Ok(read_dir) = fs::read_dir(&directory.path) else {
-            continue;
+        let read_dir = match fs::read_dir(&directory.path) {
+            Ok(read_dir) => read_dir,
+            Err(error) if directory.path == root => return Err(error),
+            Err(_) => continue,
         };
         let mut children = read_dir.flatten().collect::<Vec<_>>();
         children.sort_by_key(|child| child.file_name());

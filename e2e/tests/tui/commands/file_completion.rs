@@ -45,6 +45,19 @@ async fn every_match_can_be_reached_with_the_arrow_keys() -> anyhow::Result<()> 
     Ok(())
 }
 
+#[tokio::test]
+async fn a_folder_that_cannot_be_read_is_named() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    std::fs::remove_dir_all(&world.workspace)?;
+    type_text(&pty, "@mod").await?;
+    wait_screen(&pty, "The files of this folder could not be read", 5).await?;
+    exit_success(pty, "file completion TUI").await?;
+    Ok(())
+}
+
 fn line_position(screen: &str, needle: &str) -> Option<usize> {
     screen.lines().position(|line| line.contains(needle))
 }

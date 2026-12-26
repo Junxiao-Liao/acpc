@@ -41,7 +41,7 @@ pub(crate) struct SetupSnapshot {
 pub(crate) enum BgResult {
     FileIndexLoaded {
         scan_id: u64,
-        index: Option<WorkspaceFileIndex>,
+        index: Result<WorkspaceFileIndex, String>,
         is_complete: bool,
     },
     RegistrySynced {
@@ -328,7 +328,7 @@ pub(crate) fn spawn_save_harness(
         quitting,
     } = req;
     tokio::spawn(async move {
-        let mut note = None;
+        let mut notes = Vec::new();
         if auto_detect {
             let detected = tokio::select! {
                 _ = cancel.cancelled() => None,
@@ -337,7 +337,7 @@ pub(crate) fn spawn_save_harness(
             };
             if let Some(Ok((resolved, probe))) = detected {
                 if resolved.args != harness.args {
-                    note = Some(
+                    notes.push(
                         t!(
                             app::DETECTED_COMMAND_NOTE,
                             command = resolved.command,
@@ -390,10 +390,13 @@ pub(crate) fn spawn_save_harness(
                         .default_model
                         .as_deref()
                         .unwrap_or(DEFAULT_MODEL_EFFORT_KEY);
-                    if effort.trim().is_empty() {
-                        let _ = store.clear_model_effort(&id, model_id).await;
+                    let saved = if effort.trim().is_empty() {
+                        store.clear_model_effort(&id, model_id).await
                     } else {
-                        let _ = store.set_model_effort(&id, model_id, effort).await;
+                        store.set_model_effort(&id, model_id, effort).await
+                    };
+                    if let Err(error) = saved {
+                        notes.push(t!(app::EFFORT_NOT_SAVED, error = error).into_owned());
                     }
                 }
                 None
@@ -406,7 +409,7 @@ pub(crate) fn spawn_save_harness(
             renamed_from: original_id.filter(|original_id| *original_id != id),
             id,
             snapshot,
-            note,
+            note: (!notes.is_empty()).then(|| notes.join(" · ")),
             error,
         });
     });
@@ -470,15 +473,17 @@ pub(crate) fn spawn_file_index_scan(
         let end = find_workspace_files(&root, &cancellation, |entry| {
             found.entries.push(entry);
             if sent_at.elapsed() > FILES_SO_FAR_EVERY {
-                send(Some(found.clone()), false);
+                send(Ok(found.clone()), false);
                 sent_at = Instant::now();
             }
         });
-        let index = end.ok().map(|end| WorkspaceFileIndex {
-            entries: found.entries,
-            truncated: end.truncated,
-            visited: end.visited,
-        });
+        let index = end
+            .map(|end| WorkspaceFileIndex {
+                entries: found.entries,
+                truncated: end.truncated,
+                visited: end.visited,
+            })
+            .map_err(|error| error.to_string());
         send(index, true);
     });
 }
