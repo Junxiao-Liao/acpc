@@ -21,8 +21,8 @@ use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
 use super::runner_support::{
-    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, next_bridge_activity,
-    next_decision_event, next_history_batch, poll_login,
+    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, driver_failure,
+    next_bridge_activity, next_decision_event, next_history_batch, poll_login,
 };
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
@@ -191,7 +191,7 @@ impl AppEventLoop {
         let Some(live) = self.active.as_ref() else {
             return;
         };
-        let Some(error) = live.live.driver_error().await else {
+        let Some(error) = live.live.driver_error() else {
             return;
         };
         if let Some(old) = self.active.take() {
@@ -274,6 +274,7 @@ impl AppEventLoop {
             decision_event = next_decision_event(&mut self.decision_subscription) => {
                 self.apply_decision_event(&decision_event);
             }
+            _ = driver_failure(self.active.as_ref()) => {}
             Some(result) = self.bg_rx.recv() => {
                 self.apply_background_results(result);
             }
