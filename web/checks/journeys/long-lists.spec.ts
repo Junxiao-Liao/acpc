@@ -76,3 +76,36 @@ test('a change keeps the loaded part of the list and leaves no hole', async ({ p
     .poll(() => titles(page))
     .toEqual(catalog.chats.map(({ title }) => expect.stringContaining(title)))
 })
+
+test('the search finds the oldest chat and project and shows every result', async ({ page }) => {
+  const chats = itemsOf('Chat', 1260, 5000)
+  chats[1255].title = 'Budget of the harbour'
+  const projects = itemsOf('Project', 60, 3000)
+  projects[58].title = 'Budget of the airport'
+  const catalog = await openCatalog(page, chats, projects)
+  catalog.failNext = 1
+  await expect(older(page)).toBeVisible()
+  await page.keyboard.press('Control+k')
+  const search = page.getByRole('dialog', { name: 'Search' })
+  await expect(search.getByRole('option').first()).toBeVisible()
+  expect(catalog.asked).toEqual([])
+  await page.keyboard.type('budget of')
+  await expect(search.getByRole('option')).toHaveText([
+    /Budget of the harbour/,
+    /Budget of the airport/,
+  ])
+  await expect.poll(() => catalog.asked.length).toBe(26)
+  await search.getByRole('combobox').fill('nowhere')
+  await expect(search.getByText('Nothing found')).toBeVisible()
+
+  await search.getByRole('combobox').fill('chat')
+  const results = search.getByRole('option')
+  await expect.poll(() => results.count()).toBeGreaterThan(100)
+  const drawn = await results.count()
+  expect(drawn).toBeLessThan(500)
+  const last = search.getByRole('option', { name: /^Chat 1$/ })
+  await expect(async () => {
+    await results.last().scrollIntoViewIfNeeded()
+    await expect(last).toBeVisible({ timeout: 100 })
+  }).toPass()
+})

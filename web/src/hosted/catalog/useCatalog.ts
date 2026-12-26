@@ -223,6 +223,11 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     setListedChats(wanted)
   }, [listedChats, loadedChats, loadOlderChats])
 
+  const loadOlderItems = useCallback(async (): Promise<boolean> => {
+    const answers = await Promise.all([loadOlderChats(), loadOlderProjects()])
+    return answers.every(Boolean)
+  }, [loadOlderChats, loadOlderProjects])
+
   const loadProjectChats = useCallback(
     async (projectId: string, newest = false) => {
       const signal = lifetime.current?.signal
@@ -276,6 +281,8 @@ export function useCatalog(setIdentity: (identity: Identity | null) => void) {
     hasMoreProjectChats: (projectId: string) => projectChats[projectId]?.more === true,
     loadMoreProjects,
     listMoreChats,
+    hasOlderItems: loaded.projects.more || loaded.chats.more,
+    loadOlderItems,
     loadProjectChats,
   }
 }
