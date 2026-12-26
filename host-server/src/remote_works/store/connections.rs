@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::events::SessionEvent;
-use acpc_protocol::remote_work::{BridgeServerMessage, RemoteWorkOrigin, RemoteWorkSummary};
+use acpc_protocol::remote_work::{
+    BRIDGE_MESSAGE_BYTES, BridgeServerMessage, RemoteWorkOrigin, RemoteWorkSummary,
+};
 use axum::http::StatusCode;
 use rust_i18n::t;
 use serde_json::Value;
@@ -11,15 +12,16 @@ use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
 use crate::remote_works::history::{BridgeEventRejection, BridgeHistory};
-use crate::remote_works::notifications::maybe_push_event;
+use crate::remote_works::notifications::push_decision;
+use crate::remote_works::store::room::make_room;
 use crate::remote_works::store::{
-    BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry, bridged_state_of,
-    now_ms, reclaim_bridge_history, retire_previous, sanitize_title,
+    Bridged, BridgedRegistration, BridgedState, RemoteWorks, WorkBackend, WorkEntry, close_bridged,
+    folder_name, now_ms, reject_pending, short_name,
 };
-use crate::remote_works::store::{MAX_BUFFERED_EVENTS, MAX_WORKS_PER_OWNER};
+use crate::remote_works::stored_event::BridgedEvent;
 use crate::remote_works::strings::{
-    FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_COMMAND_REJECTED, REMOTE_WORK_LIMIT_REACHED,
-    REMOTE_WORK_REGISTRATION_FAILED, WORK_IDENTIFIER_UNAVAILABLE,
+    FALLBACK_LOCAL_SESSION_TITLE, REMOTE_WORK_COMMAND_REJECTED, REMOTE_WORK_DISCONNECTED,
+    REMOTE_WORK_REGISTRATION_FAILED, REMOTE_WORK_REPLACED, WORK_IDENTIFIER_UNAVAILABLE,
 };
 use crate::web_push::WebPushService;
 use crate::{ApiError, DetailedError};
@@ -28,94 +30,73 @@ impl RemoteWorks {
     pub(crate) async fn register_bridged(
         &self,
         registration: BridgedRegistration,
-    ) -> Result<Arc<BridgedState>, ApiError> {
-        let BridgedRegistration {
-            owner,
-            id,
-            title,
-            harness,
-            computer,
-            cwd,
-            controls,
-            capabilities,
-            outbound,
-        } = registration;
-        let owner_key = owner.clone();
+    ) -> Result<(Arc<BridgedState>, i64), ApiError> {
+        let id = registration.id;
+        let owner = registration.owner.clone();
+        let outbound = registration.outbound.clone();
+        let controls_bytes = registration.controls_bytes;
         let mut works = self.inner.works.lock().await;
-        let mut history = BridgeHistory::default();
-        let mut unnamed = title.trim().is_empty();
-        let now = now_ms();
-        let mut summary = RemoteWorkSummary {
-            id,
-            title: sanitize_title(&title, &t!(FALLBACK_LOCAL_SESSION_TITLE)),
-            harness: sanitize_title(&harness, "local"),
-            computer: computer
-                .map(|name| sanitize_title(&name, ""))
-                .filter(|name| !name.is_empty()),
-            cwd: sanitize_title(&cwd, "."),
-            origin: RemoteWorkOrigin::Local,
-            active: true,
-            working: false,
-            created_at_ms: now,
-            last_activity_ms: now,
-            controls,
-            bridge_capabilities: capabilities,
+        let unavailable = || ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE);
+        let resume_seq = match works.get(&id) {
+            None => 0,
+            Some(existing) if existing.owner == owner => existing
+                .backend
+                .bridged()
+                .ok_or_else(unavailable)?
+                .history
+                .head(),
+            Some(_) => return Err(unavailable()),
         };
-        if let Some(existing) = works.get(&id) {
-            if existing.owner != owner {
-                return Err(ApiError(StatusCode::CONFLICT, WORK_IDENTIFIER_UNAVAILABLE));
-            }
-            history = reclaim_bridge_history(existing).await?;
-            if unnamed {
-                summary.title.clone_from(&existing.summary.title);
-                unnamed = existing.unnamed;
-            }
-            summary.working = existing.summary.working;
-            summary.created_at_ms = existing.summary.created_at_ms;
-            summary.last_activity_ms = existing.summary.last_activity_ms;
-        }
-        let owner_count = works.values().filter(|entry| entry.owner == owner).count();
-        if !works.contains_key(&id) && owner_count >= MAX_WORKS_PER_OWNER {
-            return Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_LIMIT_REACHED));
-        }
-        let resume_seq = history.head();
-        if outbound
+        outbound
             .try_send(BridgeServerMessage::Registered {
                 work_id: id,
                 resume_seq,
+                max_message_bytes: BRIDGE_MESSAGE_BYTES,
             })
-            .is_err()
-        {
-            return Err(ApiError(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                REMOTE_WORK_REGISTRATION_FAILED,
-            ));
-        }
+            .map_err(|_| {
+                ApiError(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    REMOTE_WORK_REGISTRATION_FAILED,
+                )
+            })?;
+        let mut previous = works.remove(&id);
         let state = Arc::new(BridgedState {
-            history: Mutex::new(history),
             outbound,
             pending: Mutex::new(HashMap::new()),
         });
-        let (changes, _) = watch::channel(());
-        let (closed, _) = watch::channel(false);
-        let previous = works.insert(
+        let history = previous
+            .as_mut()
+            .and_then(|entry| entry.backend.bridged_mut())
+            .map_or_else(BridgeHistory::default, |bridged| {
+                std::mem::take(&mut bridged.history)
+            });
+        let unnamed = registration.title.trim().is_empty()
+            && previous.as_ref().is_none_or(|entry| entry.unnamed);
+        works.insert(
             id,
             WorkEntry {
-                owner,
-                summary,
+                owner: owner.clone(),
+                summary: summary_of(registration, previous.as_ref().map(|entry| &entry.summary)),
                 unnamed,
-                changes,
-                closed,
-                backend: WorkBackend::Bridged(Arc::clone(&state)),
+                changes: watch::channel(()).0,
+                closed: watch::channel(false).0,
+                backend: WorkBackend::Bridged(Bridged {
+                    state: Arc::clone(&state),
+                    history,
+                    controls_bytes,
+                }),
             },
         );
+        make_room(&mut works, &owner);
         drop(works);
         if let Some(previous) = previous {
             previous.closed.send_replace(true);
-            retire_previous(&previous).await;
+            if let Some(bridged) = previous.backend.bridged() {
+                close_bridged(&bridged.state, StatusCode::CONFLICT, REMOTE_WORK_REPLACED).await;
+            }
         }
-        self.notify_live(&owner_key);
-        Ok(state)
+        self.notify_live(&owner);
+        Ok((state, resume_seq))
     }
 
     pub(crate) async fn push_bridged_event(
@@ -123,32 +104,48 @@ impl RemoteWorks {
         owner: &str,
         id: Uuid,
         state: &Arc<BridgedState>,
-        event: SessionEvent,
+        event: BridgedEvent,
+    ) -> Result<i64, BridgeEventRejection> {
+        let mut works = self.inner.works.lock().await;
+        let entry = connected_entry(&mut works, owner, id, state)?;
+        let head = {
+            let bridged = entry
+                .backend
+                .bridged_mut()
+                .ok_or(BridgeEventRejection::Replaced)?;
+            bridged.history.push(&event, id)?;
+            bridged.history.head()
+        };
+        entry.summary.last_activity_ms = now_ms();
+        if let Some(known) = &event.known {
+            entry.follow(id, known);
+        }
+        entry.changes.send_replace(());
+        make_room(&mut works, owner);
+        drop(works);
+        self.notify_live(owner);
+        Ok(head)
+    }
+
+    pub(crate) async fn push_open_decisions(
+        &self,
+        owner: &str,
+        id: Uuid,
         push: Option<&WebPushService>,
-    ) -> Result<(), BridgeEventRejection> {
-        let changes = {
+    ) {
+        let waiting = {
             let mut works = self.inner.works.lock().await;
-            let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
-                return Err(BridgeEventRejection::Replaced);
-            };
-            if !matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state))
-            {
-                return Err(BridgeEventRejection::Replaced);
-            }
-            state
-                .history
-                .lock()
-                .await
-                .push(event.clone(), id, MAX_BUFFERED_EVENTS)?;
-            entry.follow(id, &event);
-            entry.changes.clone()
+            works
+                .get_mut(&id)
+                .filter(|entry| entry.owner == owner)
+                .and_then(|entry| entry.backend.bridged_mut())
+                .map(|bridged| bridged.history.decisions_to_push())
         };
         if let Some(push) = push {
-            maybe_push_event(push, owner, id, &event.event);
+            for decision in waiting.unwrap_or_default() {
+                push_decision(push, owner, &decision);
+            }
         }
-        changes.send_replace(());
-        self.notify_live(owner);
-        Ok(())
     }
 
     pub(crate) async fn update_bridged_controls(
@@ -157,38 +154,27 @@ impl RemoteWorks {
         id: Uuid,
         state: &Arc<BridgedState>,
         controls: SessionControls,
+        controls_bytes: usize,
     ) -> Result<(), BridgeEventRejection> {
         let mut works = self.inner.works.lock().await;
-        let Some(entry) = works.get_mut(&id).filter(|entry| entry.owner == owner) else {
-            return Err(BridgeEventRejection::Replaced);
-        };
-        if !matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state)) {
-            return Err(BridgeEventRejection::Replaced);
-        }
+        let entry = connected_entry(&mut works, owner, id, state)?;
         entry.summary.controls = controls;
+        if let Some(bridged) = entry.backend.bridged_mut() {
+            bridged.controls_bytes = controls_bytes;
+        }
         entry.changes.send_replace(());
+        make_room(&mut works, owner);
+        drop(works);
         self.notify_live(owner);
         Ok(())
     }
 
     pub(crate) async fn complete_bridged_response(
-        &self,
-        owner: &str,
-        id: Uuid,
+        state: &BridgedState,
         request_id: Uuid,
         ok: bool,
         payload: Value,
     ) {
-        let state = {
-            let works = self.inner.works.lock().await;
-            let Some(entry) = works.get(&id).filter(|entry| entry.owner == owner) else {
-                return;
-            };
-            bridged_state_of(entry)
-        };
-        let Some(state) = state else {
-            return;
-        };
         if let Some(reply) = state.pending.lock().await.remove(&request_id) {
             let result = if ok {
                 Ok(payload)
@@ -210,26 +196,15 @@ impl RemoteWorks {
         id: Uuid,
         state: &Arc<BridgedState>,
     ) {
-        let disconnected = {
+        {
             let mut works = self.inner.works.lock().await;
-            let matches = works.get_mut(&id).is_some_and(|entry| {
-                entry.owner == owner
-                    && matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state))
-            });
-            if matches {
-                let entry = works.get_mut(&id);
-                if let Some(entry) = entry {
-                    entry.summary.active = false;
-                    entry.changes.send_replace(());
-                }
-                true
-            } else {
-                false
+            if let Ok(entry) = connected_entry(&mut works, owner, id, state) {
+                entry.summary.active = false;
+                entry.changes.send_replace(());
             }
-        };
-        if disconnected {
-            self.notify_live(owner);
         }
+        reject_pending(state, StatusCode::GONE, REMOTE_WORK_DISCONNECTED).await;
+        self.notify_live(owner);
     }
 
     pub(crate) async fn unregister_bridged(
@@ -240,15 +215,59 @@ impl RemoteWorks {
     ) {
         let removed = {
             let mut works = self.inner.works.lock().await;
-            let matches = works.get(&id).is_some_and(|entry| {
-                entry.owner == owner
-                    && matches!(&entry.backend, WorkBackend::Bridged(current) if Arc::ptr_eq(current, state))
-            });
-            if matches { works.remove(&id) } else { None }
+            connected_entry(&mut works, owner, id, state)
+                .is_ok()
+                .then(|| works.remove(&id))
+                .flatten()
         };
         if let Some(entry) = removed {
             entry.stop().await;
             self.notify_live(owner);
         }
+        reject_pending(state, StatusCode::GONE, REMOTE_WORK_DISCONNECTED).await;
+    }
+}
+
+fn connected_entry<'works>(
+    works: &'works mut BTreeMap<Uuid, WorkEntry>,
+    owner: &str,
+    id: Uuid,
+    state: &Arc<BridgedState>,
+) -> Result<&'works mut WorkEntry, BridgeEventRejection> {
+    works
+        .get_mut(&id)
+        .filter(|entry| entry.owner == owner)
+        .filter(|entry| {
+            let current = entry.backend.bridged();
+            current.is_some_and(|bridged| Arc::ptr_eq(&bridged.state, state))
+        })
+        .ok_or(BridgeEventRejection::Replaced)
+}
+
+fn summary_of(
+    registration: BridgedRegistration,
+    previous: Option<&RemoteWorkSummary>,
+) -> RemoteWorkSummary {
+    let now = now_ms();
+    let title = match previous {
+        Some(previous) if registration.title.trim().is_empty() => previous.title.clone(),
+        _ => short_name(&registration.title, &t!(FALLBACK_LOCAL_SESSION_TITLE)),
+    };
+    RemoteWorkSummary {
+        id: registration.id,
+        title,
+        harness: short_name(&registration.harness, "local"),
+        computer: registration
+            .computer
+            .map(|name| short_name(&name, ""))
+            .filter(|name| !name.is_empty()),
+        cwd: folder_name(&registration.cwd),
+        origin: RemoteWorkOrigin::Local,
+        active: true,
+        working: previous.is_some_and(|previous| previous.working),
+        created_at_ms: previous.map_or(now, |previous| previous.created_at_ms),
+        last_activity_ms: previous.map_or(now, |previous| previous.last_activity_ms),
+        controls: registration.controls,
+        bridge_capabilities: registration.capabilities,
     }
 }

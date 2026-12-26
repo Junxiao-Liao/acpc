@@ -7,6 +7,7 @@ import {
   executeBridgeCommand,
   fetchBridgeControls,
 } from './bridge_commands'
+import { encodeRegistration, encodeWithin, mostBytesOf } from './bridge_messages'
 import { checkToken } from './server_requests'
 
 type BridgeWebSocket = {
@@ -15,7 +16,8 @@ type BridgeWebSocket = {
   send: (data: string) => void
   close: () => void
   addEventListener: {
-    (type: 'open' | 'close' | 'error', listener: () => void): void
+    (type: 'open' | 'error', listener: () => void): void
+    (type: 'close', listener: (event: { reason: string }) => void): void
     (type: 'message', listener: (event: { data: unknown }) => void): void
   }
 }
@@ -32,6 +34,7 @@ export type BridgeState = 'connecting' | 'on' | 'reconnecting' | 'ended' | Bridg
 type RegisteredMessage = {
   work_id?: unknown
   resume_seq?: unknown
+  max_message_bytes?: unknown
 }
 
 function parseSocketMessage(rawData: unknown): (BridgeCommand & RegisteredMessage) | null {
@@ -56,7 +59,7 @@ type OpenLocalBridgeOptions = {
   cwd: string
   origin: string
   token: string
-  onState: (state: BridgeState) => void
+  onState: (state: BridgeState, reason: string) => void
 }
 
 const KEEPS_TRYING: readonly BridgeState[] = ['connecting', 'on', 'reconnecting']
@@ -81,15 +84,17 @@ export function openLocalBridge({
   let reconnectAttempts = 0
   let socketGeneration = 0
   let state: BridgeState = 'connecting'
+  let mostBytes = mostBytesOf(undefined)
+  let controlsFollow = false
 
-  const enter = (next: BridgeState) => {
+  const enter = (next: BridgeState, reason = '') => {
     if (closed || next === state) return
     state = next
-    onState(next)
+    onState(next, reason)
     if (!KEEPS_TRYING.includes(next)) close()
   }
 
-  const sendJson = (payload: unknown) => {
+  const sendText = (text: string) => {
     const socket = ws
     if (closed || socket === null || socket.readyState !== NodeWebSocket.OPEN) return
     if (socket.bufferedAmount > 4 * 1024 * 1024) {
@@ -98,12 +103,14 @@ export function openLocalBridge({
       } catch {}
       return
     }
-    socket.send(JSON.stringify(payload))
+    socket.send(text)
   }
 
   const publishControls = async () => {
     const controls = await fetchBridgeControls(sidecar, sessionId)
-    if (controls !== null) sendJson({ type: 'controls', controls })
+    if (controls === null) return
+    const text = encodeWithin(mostBytes, { type: 'controls', controls })
+    if (text !== null) sendText(text)
   }
 
   const stopStream = () => {
@@ -138,7 +145,7 @@ export function openLocalBridge({
       return
     }
     cursor = event.seq
-    sendJson({ type: 'event', event: value })
+    sendText(JSON.stringify({ type: 'event', event: value }))
   }
 
   const startStream = () => {
@@ -154,7 +161,7 @@ export function openLocalBridge({
         if (closed || generation !== socketGeneration) return
         scheduleStreamRetry()
       },
-      true,
+      mostBytes,
     )
     streamStop = stop
   }
@@ -177,7 +184,7 @@ export function openLocalBridge({
     }, base + jitter)
   }
 
-  const dropSocket = (socket: BridgeWebSocket) => {
+  const dropSocket = (socket: BridgeWebSocket, reason = '') => {
     if (closed || ws !== socket) return
     ws = null
     socketGeneration += 1
@@ -186,15 +193,15 @@ export function openLocalBridge({
     try {
       socket.close()
     } catch {}
-    void explainDrop()
+    void explainDrop(reason)
   }
 
-  const explainDrop = async () => {
+  const explainDrop = async (reason: string) => {
     const answer = await checkToken(origin, token)
     const problem: BridgeProblem = answer === 'valid' ? 'not_accepted' : answer
     if (closed) return
     if (problem === 'refused' || state === 'connecting') {
-      enter(problem)
+      enter(problem, problem === 'not_accepted' ? reason : '')
       return
     }
     enter('reconnecting')
@@ -204,6 +211,7 @@ export function openLocalBridge({
   const handleRegistered = (message: RegisteredMessage) => {
     if (message.work_id !== sessionId) return
     reconnectAttempts = 0
+    mostBytes = mostBytesOf(message.max_message_bytes)
     enter('on')
     cursor =
       typeof message.resume_seq === 'number' &&
@@ -214,10 +222,17 @@ export function openLocalBridge({
     stopStream()
     if (heartbeatTimer === null) {
       heartbeatTimer = setInterval(() => {
-        sendJson({ type: 'heartbeat' })
+        sendText(JSON.stringify({ type: 'heartbeat' }))
       }, 20_000)
     }
+    if (controlsFollow) void publishControls()
     startStream()
+  }
+
+  const answer = (requestId: unknown, ok: boolean, payload: unknown) => {
+    const response = { type: 'response', request_id: requestId, ok, payload }
+    const tooLarge = { ...response, ok: false, payload: { error: STRINGS.bridge.answerTooLarge } }
+    sendText(encodeWithin(mostBytes, response) ?? JSON.stringify(tooLarge))
   }
 
   const handleCommand = (message: BridgeCommand) => {
@@ -234,14 +249,10 @@ export function openLocalBridge({
         ) {
           await publishControls()
         }
-        sendJson({ type: 'response', request_id: requestId, ok, payload: reply.data ?? {} })
+        const reason = reply.error ?? STRINGS.bridge.requestFailed
+        answer(requestId, ok, ok ? (reply.data ?? {}) : { error: reason })
       } catch {
-        sendJson({
-          type: 'response',
-          request_id: requestId,
-          ok: false,
-          payload: { error: STRINGS.bridge.requestFailed },
-        })
+        answer(requestId, false, { error: STRINGS.bridge.requestFailed })
       }
     })()
   }
@@ -253,7 +264,7 @@ export function openLocalBridge({
         commands: [],
       }
       if (closed || ws !== socket || generation !== socketGeneration) return
-      sendJson({
+      const registration = encodeRegistration({
         type: 'register',
         id: sessionId,
         title: '',
@@ -263,6 +274,8 @@ export function openLocalBridge({
         controls,
         capabilities: ['set_mode', 'tiered_controls', 'file_search', 'deep_research'],
       })
+      controlsFollow = registration.controlsFollow
+      sendText(registration.text)
     })()
   }
 
@@ -297,7 +310,7 @@ export function openLocalBridge({
 
     socket.addEventListener('open', () => handleSocketOpen(socket, generation))
     socket.addEventListener('message', (event) => handleSocketMessage(socket, event.data))
-    socket.addEventListener('close', () => dropSocket(socket))
+    socket.addEventListener('close', (event) => dropSocket(socket, event.reason))
     socket.addEventListener('error', () => dropSocket(socket))
   }
 

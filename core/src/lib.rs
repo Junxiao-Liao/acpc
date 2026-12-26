@@ -39,7 +39,9 @@ pub use acp_registry::{
     RegistryCatalogSnapshot, RegistryResolution, cached_registry_catalog,
     commands_on_this_computer, sync_official_registry,
 };
-pub use bridge_messages::{encode_bridge_event, encode_bridge_message};
+pub use bridge_messages::{
+    EncodedRegistration, encode_bridge_event, encode_bridge_message, encode_bridge_registration,
+};
 pub use driver_error::login_required;
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,

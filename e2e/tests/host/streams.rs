@@ -5,7 +5,7 @@ use acpc_e2e::{
     fake_acp_spec::{PermissionStep, PromptScript, Scenario, Step, finish, text},
     host_client::{HostClient, SseStream, launch_host},
 };
-use acpc_protocol::remote_work::MAX_BRIDGE_MESSAGE_BYTES;
+use acpc_protocol::remote_work::BRIDGE_REGISTRATION_BYTES;
 use anyhow::Context;
 use serde_json::{Value, json};
 use tokio::{sync::Barrier, time::timeout};
@@ -264,7 +264,8 @@ async fn a_huge_answer_is_shortened_only_for_the_bridge() -> anyhow::Result<()> 
     let turn = submit(&client, &id, "hello").await?;
     let path = format!("/api/sessions/{id}/stream?after_seq=0");
     let mut answers = Vec::new();
-    for path in [path.clone(), format!("{path}&for_bridge=true")] {
+    let for_bridge = format!("{path}&bridge_message_bytes={BRIDGE_REGISTRATION_BYTES}");
+    for path in [path, for_bridge] {
         let mut stream = SseStream::connect(&client.base_url, &path, Some(&token)).await?;
         let mut received = Vec::new();
         receive_until_finished(&mut stream, &turn, &mut received).await?;
@@ -280,7 +281,7 @@ async fn a_huge_answer_is_shortened_only_for_the_bridge() -> anyhow::Result<()> 
         anyhow::bail!("two streams were read");
     };
     assert_eq!(*whole, answer);
-    assert!(*largest < MAX_BRIDGE_MESSAGE_BYTES, "{largest}");
+    assert!(*largest < BRIDGE_REGISTRATION_BYTES, "{largest}");
     assert!(
         shortened.starts_with("every word counts every word")
             && shortened.ends_with("[The rest is only on the computer that runs this session.]"),

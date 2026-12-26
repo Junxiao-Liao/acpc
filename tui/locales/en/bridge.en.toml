@@ -65,6 +65,7 @@ _version = 1
 "bridge.closed_by_host" = "The host closed the bridge. /bridge reconnects."
 "bridge.connect_timed_out" = "no answer within %{seconds} seconds"
 "bridge.session_not_accepted" = "the host did not accept this session"
+"bridge.session_not_accepted_because" = "the host did not accept this session: %{reason}"
 "bridge.enabled_connecting" = "Bridge enabled; connecting the session..."
 "bridge.enabled_deferred" = "Bridge enabled; it attaches once a session starts."
 "bridge.disabled_toast" = "Remote-control bridge disabled."

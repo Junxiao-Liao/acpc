@@ -167,7 +167,8 @@ async fn a_session_the_host_does_not_accept_is_never_called_connected() -> anyho
         .args(["--bridge-token", "refused-token"]);
     let mut run = InteractiveRun::spawn(command)?;
     for _ in 0..3 {
-        drop(host.receive_registration().await?);
+        let work = host.receive_registration().await?;
+        work.refuse("work identifier unavailable").await?;
     }
     let work = host.register_work().await?;
     run.wait_stderr_count("Bridge: connected", 1, 5).await?;
@@ -175,7 +176,7 @@ async fn a_session_the_host_does_not_accept_is_never_called_connected() -> anyho
     ensure!(!shown.contains("Bridge: reconnecting"), "{shown}");
     ensure!(
         shown
-            .matches("the host did not accept this session")
+            .matches("the host did not accept this session: work identifier unavailable")
             .count()
             == 1,
         "{shown}"

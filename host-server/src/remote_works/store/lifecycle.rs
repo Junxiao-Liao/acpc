@@ -12,14 +12,13 @@ use uuid::Uuid;
 
 use crate::hosted_runtime::HostedRuntime;
 use crate::local_routes::live_changes::LiveChanges;
-use crate::remote_works::notifications::maybe_push_event;
+use crate::remote_works::notifications::push_request;
 use crate::remote_works::store::{
-    HOSTED_DEATH_POLL_INTERVAL, Inner, MAX_WORKS_PER_OWNER, RemoteWorks, WorkBackend, WorkEntry,
-    now_ms, sanitize_title,
+    HOSTED_DEATH_POLL_INTERVAL, Inner, RemoteWorks, WorkBackend, WorkEntry, now_ms, short_name,
 };
 use crate::remote_works::strings::{
     FALLBACK_HOSTED_WORK_TITLE, HOSTED_WORK_LAUNCH_FAILED, HOSTED_WORK_RECORDING_FAILED,
-    REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND,
+    REMOTE_WORK_NOT_FOUND,
 };
 use crate::web_push::WebPushService;
 use crate::{ApiError, DetailedError};
@@ -33,13 +32,6 @@ impl RemoteWorks {
         push: Option<WebPushService>,
     ) -> Result<RemoteWorkSummary, DetailedError> {
         let owner_key = owner.clone();
-        {
-            let works = self.inner.works.lock().await;
-            let owner_count = works.values().filter(|entry| entry.owner == owner).count();
-            if owner_count >= MAX_WORKS_PER_OWNER {
-                return Err(ApiError(StatusCode::CONFLICT, REMOTE_WORK_LIMIT_REACHED));
-            }
-        }
         let id = Uuid::new_v4();
         let store = LocalEventStore::open_ephemeral().await.map_err(|_| {
             ApiError(
@@ -79,7 +71,7 @@ impl RemoteWorks {
         let now = now_ms();
         let summary = RemoteWorkSummary {
             id,
-            title: sanitize_title(&title, &t!(FALLBACK_HOSTED_WORK_TITLE)),
+            title: short_name(&title, &t!(FALLBACK_HOSTED_WORK_TITLE)),
             harness: "hosted".to_owned(),
             computer: None,
             cwd: "/workspace".to_owned(),
@@ -191,7 +183,7 @@ fn spawn_hosted_watcher(watcher: HostedWatcher) {
                     }
                     for event in batch.iter() {
                         if let Some(push) = &push {
-                            maybe_push_event(push, &owner, id, &event.event);
+                            push_request(push, &owner, &event.event);
                         }
                         changes.send_replace(());
                         if matches!(event.event, Event::PermissionRequested { .. } | Event::ElicitationRequested { .. } | Event::PermissionResolved { .. } | Event::PermissionWithdrawn { .. } | Event::ElicitationResolved { .. }) {

@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 #[cfg(target_os = "linux")]
 use acpc_core::LiveSession;
@@ -15,7 +14,6 @@ use serde_json::Value;
 #[cfg(target_os = "linux")]
 use serde_json::json;
 use tokio::sync::oneshot;
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::store::{BridgedState, RemoteWorks, WorkBackend, WorkEntry};
@@ -28,14 +26,12 @@ use super::strings::{
 };
 use super::strings::{
     INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_RESEARCH, REMOTE_WORK_DISCONNECTED,
-    REMOTE_WORK_NOT_FOUND, REMOTE_WORK_TIMED_OUT,
+    REMOTE_WORK_NOT_FOUND,
 };
 use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 #[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
 use crate::{ApiError, DetailedError};
-
-const BRIDGE_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 enum Target {
     Bridged(
@@ -132,10 +128,10 @@ async fn resolve_target(
     if let Some(session) = resolve_target_sync(entry) {
         return Ok(Target::Hosted(session));
     }
-    let WorkBackend::Bridged(state) = &entry.backend else {
+    let WorkBackend::Bridged(bridged) = &entry.backend else {
         return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
     };
-    bridged_target(state, command).await
+    bridged_target(&bridged.state, command).await
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -143,8 +139,8 @@ async fn resolve_target(
     entry: &WorkEntry,
     command: &BridgeServerMessage,
 ) -> Result<Target, ApiError> {
-    let WorkBackend::Bridged(state) = &entry.backend;
-    bridged_target(state, command).await
+    let WorkBackend::Bridged(bridged) = &entry.backend;
+    bridged_target(&bridged.state, command).await
 }
 
 async fn bridged_target(
@@ -155,7 +151,9 @@ async fn bridged_target(
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REMOTE_COMMAND));
     };
     let (tx, rx) = oneshot::channel();
-    state.pending.lock().await.insert(request_id, tx);
+    let mut pending = state.pending.lock().await;
+    pending.retain(|_, reply| !reply.is_closed());
+    pending.insert(request_id, tx);
     Ok(Target::Bridged(Arc::clone(state), request_id, rx))
 }
 
@@ -169,14 +167,8 @@ async fn bridge_rpc(
         state.pending.lock().await.remove(&request_id);
         return Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into());
     }
-    match timeout(BRIDGE_RPC_TIMEOUT, rx).await {
-        Ok(Ok(result)) => result,
-        Ok(Err(_)) => Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into()),
-        Err(_) => {
-            state.pending.lock().await.remove(&request_id);
-            Err(ApiError(StatusCode::GATEWAY_TIMEOUT, REMOTE_WORK_TIMED_OUT).into())
-        }
-    }
+    rx.await
+        .unwrap_or_else(|_| Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into()))
 }
 
 fn bridge_command_request_id(command: &BridgeServerMessage) -> Option<Uuid> {

@@ -249,9 +249,10 @@ fn assert_snapshot_window(snapshot: &Value, work_id: Uuid) -> anyhow::Result<()>
     );
     ensure!(
         snapshot["floor"] == 2
+            && snapshot["oldest"] == 1
             && snapshot["events"]
                 .as_array()
-                .is_some_and(|rows| rows.len() == 4096),
+                .is_some_and(|rows| rows.len() == 1000),
         "unexpected snapshot window: floor={} len={}",
         snapshot["floor"],
         snapshot["events"].as_array().map_or(0, Vec::len)
@@ -271,7 +272,7 @@ fn assert_snapshot_window(snapshot: &Value, work_id: Uuid) -> anyhow::Result<()>
         .take(3)
         .filter_map(|row| row["seq"].as_i64())
         .collect();
-    assert_eq!(last_seqs, [4097, 4096, 4095]);
+    assert_eq!(last_seqs, [1001, 1000, 999]);
     let floor = snapshot["floor"]
         .as_i64()
         .context("missing snapshot floor")?;
@@ -304,33 +305,33 @@ async fn assert_duplicate_event_is_ignored(
     bridge
         .send_json(&work_event(
             work_id,
-            4097,
+            1001,
             "agent_update",
             &json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"duplicate"}}}),
         ))
         .await?;
     sleep(Duration::from_millis(250)).await;
-    let snapshot = snapshot_at_head(host, token, work_id, 4097).await?;
+    let snapshot = snapshot_at_head(host, token, work_id, 1001).await?;
     ensure!(
         !snapshot["events"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|row| {
-                row["seq"] == 4097
+                row["seq"] == 1001
                     && serde_json::to_string(row).is_ok_and(|text| text.contains("duplicate"))
             })),
         "duplicate sequence entered the snapshot"
     );
 
     bridge
-        .send_json(&agent_update_event(work_id, 4098, "after duplicate"))
+        .send_json(&agent_update_event(work_id, 1002, "after duplicate"))
         .await?;
-    let snapshot = snapshot_at_head(host, token, work_id, 4098).await?;
+    let snapshot = snapshot_at_head(host, token, work_id, 1002).await?;
     ensure!(
         snapshot["floor"] == 3
             && snapshot["events"]
                 .as_array()
                 .and_then(|rows| rows.last())
-                .is_some_and(|row| row["seq"] == 4098),
+                .is_some_and(|row| row["seq"] == 1002),
         "unexpected snapshot after head advance: floor={}",
         snapshot["floor"]
     );
@@ -342,7 +343,7 @@ async fn assert_event_tail(host: &HostedHost, token: &str, work_id: Uuid) -> any
     let (status, tail) = host
         .api_json(
             Method::GET,
-            &format!("/api/works/{work_id}/events?after_seq=4097"),
+            &format!("/api/works/{work_id}/events?after_seq=1001"),
             token,
             None,
         )
@@ -351,13 +352,13 @@ async fn assert_event_tail(host: &HostedHost, token: &str, work_id: Uuid) -> any
         .as_array()
         .map(|rows| rows.iter().filter_map(|row| row["seq"].as_i64()).collect());
     ensure!(
-        status == StatusCode::OK && tail_seqs == Some(vec![4098]),
+        status == StatusCode::OK && tail_seqs == Some(vec![1002]),
         "unexpected events tail: {status} {tail}"
     );
     let (status, empty) = host
         .api_json(
             Method::GET,
-            &format!("/api/works/{work_id}/events?after_seq=4098"),
+            &format!("/api/works/{work_id}/events?after_seq=1002"),
             token,
             None,
         )
@@ -397,7 +398,7 @@ pub async fn run_bridge_scenario(
         "unexpected events: {status} {events}"
     );
 
-    for seq in 2..4098 {
+    for seq in 2..1002 {
         bridge
             .send_json(&work_event(
                 work_id,
@@ -412,18 +413,18 @@ pub async fn run_bridge_scenario(
             .await?;
     }
 
-    let snapshot = snapshot_at_head(host, token, work_id, 4097).await?;
+    let snapshot = snapshot_at_head(host, token, work_id, 1001).await?;
     assert_snapshot_window(&snapshot, work_id)?;
     assert_duplicate_event_is_ignored(host, token, &bridge, work_id).await?;
     assert_event_tail(host, token, work_id).await?;
     bridge
-        .send_json(&agent_update_event(work_id, 4100, "gap"))
+        .send_json(&agent_update_event(work_id, 1004, "gap"))
         .await?;
     bridge.wait_closed().await?;
     let (status, after_gap) = host
         .api_json(
             Method::GET,
-            &format!("/api/works/{work_id}/events?after_seq=4098"),
+            &format!("/api/works/{work_id}/events?after_seq=1002"),
             token,
             None,
         )

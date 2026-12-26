@@ -116,6 +116,10 @@ impl SparseState {
         }
     }
 
+    pub fn contains(&self, seq: i64) -> bool {
+        self.events.contains_key(&seq)
+    }
+
     pub fn events(&self) -> Vec<SessionEvent> {
         self.events.values().cloned().collect()
     }

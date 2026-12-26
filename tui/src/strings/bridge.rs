@@ -63,6 +63,7 @@ pub(crate) const NOT_CONNECTED_YET: &str = "bridge.not_connected_yet";
 pub(crate) const TOKEN_REFUSED: &str = "bridge.token_refused";
 pub(crate) const CLOSED_BY_HOST: &str = "bridge.closed_by_host";
 pub(crate) const CONNECT_TIMED_OUT: &str = "bridge.connect_timed_out";
+pub(crate) const SESSION_NOT_ACCEPTED_BECAUSE: &str = "bridge.session_not_accepted_because";
 pub(crate) const SESSION_NOT_ACCEPTED: &str = "bridge.session_not_accepted";
 pub(crate) const ENABLED_CONNECTING: &str = "bridge.enabled_connecting";
 pub(crate) const ENABLED_DEFERRED: &str = "bridge.enabled_deferred";

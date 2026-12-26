@@ -5,7 +5,7 @@ use acpc_protocol::orchestration::{
     ResearchPassage, ResearchQuestion, ResearchStep, ResearchUpdate,
 };
 
-use super::bridge_long_history::{EVENTS_KEPT_BY_THE_HOST, finished_worker, workers_in};
+use super::bridge_long_history::{NEWEST_PAGE, finished_worker, workers_in};
 use super::hosted_bridge_push_and_projects::{snapshot_at_head, spawn_post, work_event};
 use super::support::*;
 
@@ -143,7 +143,7 @@ async fn a_long_research_keeps_its_plan_and_passages_until_it_ends() -> anyhow::
     };
     let answer =
         json!({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"."}});
-    let window = vec![("agent_update", json!({"update":answer})); EVENTS_KEPT_BY_THE_HOST];
+    let window = vec![("agent_update", json!({"update":answer})); NEWEST_PAGE];
 
     send(vec![
         (
@@ -225,7 +225,7 @@ async fn many_passages_do_not_push_finished_workers_out() -> anyhow::Result<()> 
     let events: Vec<Value> = std::iter::once(submitted)
         .chain((0..WORKERS_OF_A_DEEP_RUN).flat_map(finished_worker))
         .chain(passages)
-        .chain(std::iter::repeat_n(window, EVENTS_KEPT_BY_THE_HOST))
+        .chain(std::iter::repeat_n(window, NEWEST_PAGE))
         .collect();
     let head = i64::try_from(events.len())?;
     for (seq, mut event) in (1..).zip(events) {

@@ -4,7 +4,13 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import { ECHO, startSession, transcript } from './echo_session'
 import { type LocalApp, withLocalApp } from './local_app'
-import { CODE, EMAIL, openRemoteControlServer, TOKEN } from './remote_control_fixture'
+import {
+  CODE,
+  EMAIL,
+  MESSAGE_BYTES,
+  openRemoteControlServer,
+  TOKEN,
+} from './remote_control_fixture'
 
 test.setTimeout(120_000)
 
@@ -63,6 +69,25 @@ test('a local session is shared, steered from the server and stopped again', asy
       .poll(() => server.received('response').at(0))
       .toMatchObject({ request_id: 'request-1', ok: true })
 
+    server.send({
+      type: 'submit_prompt',
+      request_id: 'request-2',
+      text: 'a long log '.repeat(MESSAGE_BYTES / 8),
+    })
+    await expect
+      .poll(() => JSON.stringify(server.received('event')))
+      .toContain('The rest is only on the computer that runs this session.')
+    for (const event of server.received('event'))
+      expect(JSON.stringify(event).length).toBeLessThanOrEqual(MESSAGE_BYTES)
+    server.send({ type: 'submit_prompt', request_id: 'request-3', text: ' ' })
+    await expect
+      .poll(() => server.received('response').at(-1))
+      .toMatchObject({
+        request_id: 'request-3',
+        ok: false,
+        payload: { error: 'prompt not accepted: queued prompt must not be whitespace' },
+      })
+
     server.drop()
     await expect.poll(() => server.received('register').length, { timeout: 15_000 }).toBe(2)
     await expect(on).toBeVisible()
@@ -70,6 +95,10 @@ test('a local session is shared, steered from the server and stopped again', asy
     await local.getByRole('button', { name: 'Stop remote control' }).click()
     await expect(open).toBeVisible()
 
+    server.refuseNextSession('work identifier unavailable')
+    await open.click()
+    await expect(dialog.getByText('work identifier unavailable')).toBeVisible()
+    await local.keyboard.press('Escape')
     await open.click()
     await expect(on).toBeVisible()
     await expect(dialog).toHaveCount(0)

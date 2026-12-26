@@ -1,4 +1,5 @@
-use acpc_protocol::events::SessionEvent;
+use std::collections::BTreeMap;
+
 use acpc_protocol::remote_work::RemoteWorkSummary;
 use axum::http::StatusCode;
 use tokio::sync::watch;
@@ -6,10 +7,9 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::remote_works::history::BridgeSnapshot;
-use crate::remote_works::store::{
-    RemoteWorks, replay_events, replay_source_of, snapshot_bridged_state,
-};
-use crate::remote_works::strings::REMOTE_WORK_NOT_FOUND;
+use crate::remote_works::store::{RemoteWorks, Replay, WorkEntry};
+use crate::remote_works::stored_event::StoredEvent;
+use crate::remote_works::strings::{BRIDGE_SNAPSHOT_UNAVAILABLE, REMOTE_WORK_NOT_FOUND};
 
 impl RemoteWorks {
     pub(crate) async fn list(&self, owner: &str) -> Vec<RemoteWorkSummary> {
@@ -29,11 +29,7 @@ impl RemoteWorks {
         id: Uuid,
     ) -> Result<RemoteWorkSummary, ApiError> {
         let works = self.inner.works.lock().await;
-        works
-            .get(&id)
-            .filter(|entry| entry.owner == owner)
-            .map(|entry| entry.summary.clone())
-            .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))
+        Ok(owned_entry(&works, owner, id)?.summary.clone())
     }
 
     pub(crate) async fn replay(
@@ -41,29 +37,26 @@ impl RemoteWorks {
         owner: &str,
         id: Uuid,
         after_seq: i64,
-    ) -> Result<Vec<SessionEvent>, ApiError> {
-        let source = {
+    ) -> Result<Vec<StoredEvent>, ApiError> {
+        let replay = {
             let works = self.inner.works.lock().await;
-            let entry = works
-                .get(&id)
-                .filter(|entry| entry.owner == owner)
-                .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
-            replay_source_of(entry)
+            Replay::of(owned_entry(&works, owner, id)?, after_seq)
         };
-        replay_events(source, id, after_seq).await
+        replay.events(id, after_seq).await
     }
 
-    pub(crate) async fn snapshot(&self, owner: &str, id: Uuid) -> Result<BridgeSnapshot, ApiError> {
-        let state = {
-            let works = self.inner.works.lock().await;
-            let entry = works
-                .get(&id)
-                .filter(|entry| entry.owner == owner)
-                .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
-            snapshot_bridged_state(entry)?
-        };
-        let history = state.history.lock().await;
-        Ok(history.snapshot(id))
+    pub(crate) async fn snapshot(
+        &self,
+        owner: &str,
+        id: Uuid,
+        before: Option<i64>,
+    ) -> Result<BridgeSnapshot, ApiError> {
+        let works = self.inner.works.lock().await;
+        owned_entry(&works, owner, id)?
+            .backend
+            .bridged()
+            .map(|bridged| bridged.history.page(id, before))
+            .ok_or(ApiError(StatusCode::NOT_FOUND, BRIDGE_SNAPSHOT_UNAVAILABLE))
     }
 
     pub(crate) async fn stream_handles(
@@ -72,10 +65,7 @@ impl RemoteWorks {
         id: Uuid,
     ) -> Result<(watch::Receiver<()>, watch::Receiver<bool>), ApiError> {
         let works = self.inner.works.lock().await;
-        let entry = works
-            .get(&id)
-            .filter(|entry| entry.owner == owner)
-            .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))?;
+        let entry = owned_entry(&works, owner, id)?;
         Ok((entry.changes.subscribe(), entry.closed.subscribe()))
     }
 
@@ -95,4 +85,15 @@ impl RemoteWorks {
         self.notify_live(owner);
         Ok(())
     }
+}
+
+fn owned_entry<'works>(
+    works: &'works BTreeMap<Uuid, WorkEntry>,
+    owner: &str,
+    id: Uuid,
+) -> Result<&'works WorkEntry, ApiError> {
+    works
+        .get(&id)
+        .filter(|entry| entry.owner == owner)
+        .ok_or(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND))
 }

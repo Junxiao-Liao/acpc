@@ -10,7 +10,12 @@ use crate::orchestration::ResearchRequest;
 
 pub const DEEP_RESEARCH_CAPABILITY: &str = "deep_research";
 
-pub const MAX_BRIDGE_MESSAGE_BYTES: usize = 512 * 1024;
+pub const BRIDGE_REGISTRATION_BYTES: usize = 512 * 1024;
+pub const BRIDGE_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+
+const fn registration_bytes() -> usize {
+    BRIDGE_REGISTRATION_BYTES
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,6 +67,8 @@ pub enum BridgeClientMessage {
         controls: SessionControls,
         #[serde(default)]
         capabilities: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        head: Option<i64>,
     },
     Event {
         event: SessionEvent,
@@ -85,6 +92,8 @@ pub enum BridgeServerMessage {
         work_id: Uuid,
         #[serde(default)]
         resume_seq: i64,
+        #[serde(default = "registration_bytes")]
+        max_message_bytes: usize,
     },
     SubmitPrompt {
         request_id: Uuid,

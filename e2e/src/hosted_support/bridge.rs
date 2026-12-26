@@ -85,7 +85,7 @@ type BridgeSink = futures_util::stream::SplitSink<HostedSocket, Message>;
 
 pub enum BridgeIncoming {
     Message(Value),
-    Closed,
+    Closed(String),
 }
 
 pub struct BridgeSocket {
@@ -137,8 +137,12 @@ impl BridgeSocket {
                             return;
                         }
                     }
-                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => {
-                        let _ = sender.send(BridgeIncoming::Closed);
+                    Some(Ok(Message::Close(Some(frame)))) => {
+                        let _ = sender.send(BridgeIncoming::Closed(frame.reason.to_string()));
+                        return;
+                    }
+                    Some(Ok(Message::Close(None)) | Err(_)) | None => {
+                        let _ = sender.send(BridgeIncoming::Closed(String::new()));
                         return;
                     }
                     Some(Ok(_)) => {}
@@ -173,13 +177,15 @@ impl BridgeSocket {
     pub async fn next_message(&mut self) -> anyhow::Result<Value> {
         match self.next_incoming().await? {
             BridgeIncoming::Message(value) => Ok(value),
-            BridgeIncoming::Closed => anyhow::bail!("bridge websocket closed unexpectedly"),
+            BridgeIncoming::Closed(reason) => {
+                anyhow::bail!("bridge websocket closed unexpectedly {reason}")
+            }
         }
     }
 
-    pub async fn wait_closed(&mut self) -> anyhow::Result<()> {
+    pub async fn wait_closed(&mut self) -> anyhow::Result<String> {
         match self.next_incoming().await? {
-            BridgeIncoming::Closed => Ok(()),
+            BridgeIncoming::Closed(reason) => Ok(reason),
             BridgeIncoming::Message(value) => {
                 anyhow::bail!("unexpected bridge message before close: {value}")
             }
