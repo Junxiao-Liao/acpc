@@ -74,13 +74,19 @@ pub(crate) fn render_file_popup(
         .file_popup_selected
         .min(matches.len().saturating_sub(1));
     let detail_capacity = (anchor.y as usize).saturating_sub(5);
-    let detail_rows = matches.get(focused).map_or_default(|candidate| {
-        detail_lines(
-            std::slice::from_ref(&candidate.path),
-            row_width,
-            detail_capacity,
-        )
-    });
+    let shortens_paths = matches
+        .iter()
+        .any(|candidate| candidate.path.width() > path_width(row_width));
+    let detail_rows = matches
+        .get(focused)
+        .filter(|_| shortens_paths)
+        .map_or_default(|candidate| {
+            detail_lines(
+                std::slice::from_ref(&candidate.path),
+                row_width,
+                detail_capacity,
+            )
+        });
     let note_rows = usize::from(note.is_some() && !matches.is_empty());
     let window = popup_window(
         anchor.y,
@@ -135,6 +141,10 @@ pub(crate) fn render_file_popup(
     render_popup_lines(frame, popup, title, lines, &shown);
 }
 
+fn path_width(row_width: usize) -> usize {
+    row_width.saturating_sub(2)
+}
+
 fn file_row(candidate: &WorkspaceFileMatch, selected: bool, row_width: usize) -> Line<'static> {
     let style = CompletionRowStyle::new(selected);
     let color = if selected {
@@ -152,7 +162,7 @@ fn file_row(candidate: &WorkspaceFileMatch, selected: bool, row_width: usize) ->
     let spans = vec![
         style.marker_span(),
         Span::styled(
-            truncate_path_start(&candidate.path, row_width.saturating_sub(2)),
+            truncate_path_start(&candidate.path, path_width(row_width)),
             Style::default()
                 .fg(color)
                 .bg(style.background)

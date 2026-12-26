@@ -46,6 +46,32 @@ async fn every_match_can_be_reached_with_the_arrow_keys() -> anyhow::Result<()> 
 }
 
 #[tokio::test]
+async fn a_path_is_repeated_in_full_only_when_its_row_shortens_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    create_workspace_file(&world, LONG_PATH);
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    for (columns, rows_with_the_whole_path) in [(120, 1), (60, 0)] {
+        let pty = spawn_sized_tui(&world, columns, 30)?;
+        wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+        type_text(&pty, "@long_file").await?;
+        wait_screen(&pty, "long_file_name_target.rs", 8).await?;
+        let screen = pty.screen_text();
+        assert_eq!(
+            screen.matches(LONG_PATH).count(),
+            rows_with_the_whole_path,
+            "{screen}"
+        );
+        assert_eq!(
+            screen.matches("deeply/nested/directories/").count(),
+            1,
+            "{screen}"
+        );
+        exit_success(pty, "file completion TUI").await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_folder_that_cannot_be_read_is_named() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_python_trio(&world, &generic_echo_scenario(&world))?;
