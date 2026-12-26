@@ -2,7 +2,9 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { QUESTION_ID } from '../../gallery/samples/catalog'
+import { severalApprovals } from '../../gallery/samples/decisions'
 import { RESEARCH_SESSION, SESSION_IDS } from '../../gallery/samples/desktop'
+import { eventLog, permissionResolved } from '../../gallery/samples/eventLog'
 import { watchLocalHost } from '../../support/localHost'
 import { expectNoSidewaysScroll } from '../../support/pageChecks'
 
@@ -25,6 +27,35 @@ test('a page is asked for in one short question with its whole address below', a
   await expect(card.getByRole('heading')).toHaveText('Open this page?')
   await expect(card.getByRole('region', { name: 'Address' })).toHaveText(/^https:\/\/\S+$/)
   await expect(card.getByText('research', { exact: true })).toHaveCount(0)
+})
+
+test('the keyboard is in the message box once every request is answered', async ({ page }) => {
+  const id = SESSION_IDS.several
+  await openDesktopPage(page, {}, '#/sessions')
+  const host = await watchLocalHost(page)
+  await host.replyWith('resolvePermission', { status: 'resolved' })
+  await page.evaluate((hash) => {
+    location.hash = hash
+  }, `#/session/${id}`)
+  const card = waiting(page)
+  await card.getByRole('button', { name: 'Allow once' }).focus()
+  const answers = eventLog(
+    id,
+    ['edit-approval', 'send-approval', 'push-approval'].map((request) =>
+      permissionResolved(request, 'approve'),
+    ),
+  )
+  const known = severalApprovals(id).length
+  for (const [index, answer] of answers.entries()) {
+    await page.waitForTimeout(REVIEW_GUARD_MS)
+    await card.getByRole('button', { name: 'Allow once' }).press('Enter')
+    await host.send([{ ...answer, seq: answer.seq + known }])
+    if (index === 0) await expect(card.getByText('1 of 2')).toBeVisible()
+    if (index === 1) await expect(card.getByText(' of ')).toHaveCount(0)
+  }
+  await expect(card).toHaveCount(0)
+  await expect(page.getByLabel('Message', { exact: true })).toBeFocused()
+  await expect(page.getByText('Allowed: Edit src/stations.rs', { exact: true })).toBeVisible()
 })
 
 for (const size of [

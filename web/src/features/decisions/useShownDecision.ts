@@ -1,7 +1,6 @@
 import { type RefObject, useEffect, useState } from 'react'
 
-const focusIsLost = (): boolean =>
-  document.activeElement === null || document.activeElement === document.body
+import { focusIsLost } from '../../interface/focus'
 
 export function useShownDecision({
   ids,

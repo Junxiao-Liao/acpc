@@ -29,6 +29,9 @@ export const movedByTab = (): boolean => lastKey === 'Tab'
 
 export const usedKeyboard = (): boolean => lastKey !== ''
 
+export const focusIsLost = (): boolean =>
+  document.activeElement === null || document.activeElement === document.body
+
 export const expectsTyping = (): boolean => !coarsePointer() || usedKeyboard()
 
 export function useFocusOnMount<Target extends HTMLElement>(): RefObject<Target | null> {
