@@ -1,5 +1,5 @@
 import { ChevronDown, X } from 'lucide-react'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { IconButton } from '../../interface/actions/IconButton'
 import { Icon } from '../../interface/Icon'
@@ -7,7 +7,7 @@ import { Drawer } from '../../interface/overlays/Drawer'
 import { Menu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
 import { useFrame } from './frameContext'
-import { PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
+import { mostPanelWidth, PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
 import { rememberedPanelWidth, rememberPanelWidth } from './rememberedLayout'
 import { NO_ROOM_FOR_PANEL, useMediaQuery } from './useMediaQuery'
 import { focusIsLost, useBackCloses, usePanelFocus } from './usePanelDismiss'
@@ -65,6 +65,20 @@ export function PanelPage({
   )
 }
 
+function useMostWidth(panel: RefObject<HTMLElement | null>, overlay: boolean): number {
+  const [most, setMost] = useState(Number.POSITIVE_INFINITY)
+  useLayoutEffect(() => {
+    const place = panel.current?.parentElement
+    if (overlay || place === null || place === undefined) return
+    const measure = () => setMost(mostPanelWidth(place.clientWidth))
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(place)
+    return () => observer.disconnect()
+  }, [panel, overlay])
+  return most
+}
+
 export function SidePanel({
   label,
   onClose,
@@ -77,9 +91,9 @@ export function SidePanel({
   const overlay = useMediaQuery(NO_ROOM_FOR_PANEL)
   const { phone, setPanelOpen } = useFrame()
   const panel = useRef<HTMLElement>(null)
-  const [width, setWidth] = useState(() =>
-    panelWidthWithin(rememberedPanelWidth() ?? PANEL_WIDTH.usual),
-  )
+  const [wanted, setWanted] = useState(() => rememberedPanelWidth() ?? PANEL_WIDTH.usual)
+  const most = useMostWidth(panel, overlay)
+  const width = panelWidthWithin(wanted, most)
   useBackCloses(onClose, phone)
   usePanelFocus(panel, onClose, !overlay)
   useEffect(() => {
@@ -102,9 +116,9 @@ export function SidePanel({
       aria-label={label}
       tabIndex={-1}
       style={{ width }}
-      className="window-column relative flex max-w-[50%] shrink-0 flex-col bg-canvas outline-none"
+      className="window-column relative flex shrink-0 flex-col bg-canvas outline-none"
     >
-      <PanelResizer width={width} onChange={setWidth} onEnd={rememberPanelWidth} />
+      <PanelResizer width={width} most={most} onChange={setWanted} onEnd={rememberPanelWidth} />
       {children}
     </aside>
   )
