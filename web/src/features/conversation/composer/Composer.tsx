@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react'
 import { classNames } from '../../../interface/classNames'
 import { expectsTyping } from '../../../interface/focus'
 import { STRINGS } from '../../../strings'
+import { ReplyCards } from '../../quotes/ReplyCards'
+import { useQuotedReplies } from '../../quotes/useQuotedReplies'
 import { AddMenu } from './AddMenu'
 import type { ComposerProps } from './composerTypes'
 import { FileMentionPopup } from './FileMentionPopup'
@@ -44,10 +46,13 @@ const completingAttributes = (listId: string, selected: number, count: number) =
 const separated = (before: string): string =>
   before === '' || /\s$/.test(before) ? before : `${before} `
 
+const problemShown = (found: string | undefined, tooLong: boolean, given: string | undefined) =>
+  found ?? (tooLong ? STRINGS.chat.composer.tooLong : given)
+
 export function Composer(props: ComposerProps) {
   const {
-    draft,
-    setDraft,
+    draft: message,
+    setDraft: setMessage,
     onSend,
     sending,
     disabled = false,
@@ -65,7 +70,12 @@ export function Composer(props: ComposerProps) {
     searchFiles,
   } = props
   const asked = useResearchCommand(research, props.commands)
-  const { commands } = asked
+  const quotes = useQuotedReplies(message, setMessage, {
+    fieldId: COMPOSER_AREA_ID,
+    open: !disabled,
+  })
+  const { text: draft, setText: setDraft } = quotes
+  const commands = quotes.replies.length > 0 ? undefined : asked.commands
   const [composing, setComposing] = useState(false)
   const [wanted, setWanted] = useState(false)
   const { areaRef, cursor, setDraftAtCursor, updateCursor } = useComposerCursor(draft, setDraft)
@@ -80,7 +90,7 @@ export function Composer(props: ComposerProps) {
   })
   const { listId, selected, setSelected, completionKind, completionCount, slash, file } =
     completions
-  const tooLong = isTooLong(draft)
+  const tooLong = isTooLong(message)
   const blocked = disabled || sending || tooLong || !canSend
   const { submit, problem, clearProblem } = useSubmitMessage({
     draft,
@@ -92,8 +102,8 @@ export function Composer(props: ComposerProps) {
   })
   const keyDown = useComposerKeyDown({ ...completions, composing })
   const empty = draft.trim() === ''
-  const rests = resting && empty && !wanted
-  const note = problem ?? (tooLong ? STRINGS.chat.composer.tooLong : props.problem)
+  const rests = resting && message.trim() === '' && !wanted
+  const note = problemShown(problem, tooLong, props.problem)
 
   useFocusWhenOpened(areaRef, { opened: focusOnOpen, resting })
 
@@ -142,6 +152,7 @@ export function Composer(props: ComposerProps) {
             acceptFile={file.acceptFile}
           />
         )}
+        <ReplyCards {...quotes} />
         <textarea
           ref={areaRef}
           id={COMPOSER_AREA_ID}

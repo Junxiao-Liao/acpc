@@ -87,7 +87,7 @@ export function DiffFigure({
 }) {
   const path = shortPath(diff.path, folder)
   return (
-    <figure className={CODE_BLOCK}>
+    <figure className={CODE_BLOCK} data-quote-from={path}>
       <figcaption className="flex items-center gap-3 border-b border-border bg-surface-hover/60 px-3 py-2 text-note">
         <span className="min-w-0 flex-1 font-mono wrap-anywhere">{path}</span>
         <LineCounts added={diff.added} removed={diff.removed} />

@@ -27,6 +27,7 @@ import {
   openWorkerMenu,
   type Prepare,
   press,
+  quoteOfAnswer,
   refuseRemoteControl,
   search,
   searchModels,
@@ -180,6 +181,7 @@ const DESKTOP: GalleryState[] = [
     inTurn(openWorker('parser'), openWorkerMenu),
   ),
   desktop('changes', session(SESSION_IDS.repair), press(/^Changes/)),
+  desktop('reply', session(SESSION_IDS.repair), quoteOfAnswer),
   desktop('question', session(SESSION_IDS.question)),
   desktop('failed', session(SESSION_IDS.failed)),
   desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/), {

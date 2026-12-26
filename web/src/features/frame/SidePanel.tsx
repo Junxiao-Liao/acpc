@@ -6,6 +6,7 @@ import { Icon } from '../../interface/Icon'
 import { Drawer } from '../../interface/overlays/Drawer'
 import { Menu } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
+import { ReplyToSelection } from '../quotes/ReplyToSelection'
 import { useFrame } from './frameContext'
 import { mostPanelWidth, PANEL_WIDTH, PanelResizer, panelWidthWithin } from './PanelResizer'
 import { rememberedPanelWidth, rememberPanelWidth } from './rememberedLayout'
@@ -48,6 +49,8 @@ export function PanelPage({
   onClose: () => void
   children: ReactNode
 }) {
+  const body = useRef<HTMLDivElement>(null)
+  const covers = useMediaQuery(NO_ROOM_FOR_PANEL)
   return (
     <>
       <header className="window-bar flex min-h-13 shrink-0 items-center gap-1 border-b border-border py-1.5">
@@ -60,7 +63,10 @@ export function PanelPage({
         {actions}
         <IconButton icon={X} label={STRINGS.common.actions.close} onClick={onClose} />
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto">
+        {children}
+        <ReplyToSelection area={body} onReply={covers ? onClose : undefined} />
+      </div>
     </>
   )
 }

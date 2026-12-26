@@ -108,6 +108,12 @@ export const CHAT_STRINGS = {
     permissionOriginSuffix: (part: string) => ` · ${part}`,
     permissionTierPrefix: (tier: string) => `${tier} ·`,
   },
+  quotes: {
+    reply: 'Reply',
+    excerpts: 'Selected text',
+    note: 'Your reply to it',
+    remove: 'Remove this text',
+  },
   composer: {
     placeholder: 'Reply',
     message: 'Message',
