@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useEffect, useId, useState } from 'react'
 
-import type { ComposerCommands, ComposerFileMatch } from './composerTypes'
+import type { ComposerCommands, SearchFiles } from './composerTypes'
 import { useFileCompletions } from './useFileCompletions'
 import { useSlashCompletions } from './useSlashCompletions'
 
@@ -12,7 +12,7 @@ type ComposerCompletionParams = {
   setDraftAtCursor: (value: string, position: number) => void
   onSend: (text?: string) => Promise<boolean>
   commands?: ComposerCommands
-  searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
+  searchFiles?: SearchFiles
 }
 
 export function useComposerCompletions(params: ComposerCompletionParams) {

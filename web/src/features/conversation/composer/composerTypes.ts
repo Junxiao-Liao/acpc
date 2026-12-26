@@ -7,6 +7,9 @@ import type { AddedThing } from './AddMenu'
 import type { ChosenThing } from './pills/ChosenPill'
 
 export type ComposerFileMatch = { path: string; deprioritized?: boolean }
+export type SearchFiles = (
+  query: string,
+) => Promise<{ files: readonly ComposerFileMatch[]; scanning?: boolean }>
 
 export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge' | 'deep-research'
 
@@ -37,5 +40,5 @@ export type ComposerProps = {
   focusOnOpen?: boolean
   turn?: StopTurn
   commands?: ComposerCommands
-  searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
+  searchFiles?: SearchFiles
 }

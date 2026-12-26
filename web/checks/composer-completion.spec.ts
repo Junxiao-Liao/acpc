@@ -25,7 +25,11 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   }
   const promptTexts: string[] = []
   const fileQueries: string[] = []
+  const asked = (query: string) => fileQueries.filter((earlier) => earlier === query).length
   const files = (query: string) => {
+    if (query === 'slow') {
+      return asked(query) > 1 ? ['slow/first.rs', 'slow/found_later.rs'] : ['slow/first.rs']
+    }
     if (query === 'cst') return ['core/src/alpha_story.rs']
     if (query === 'alpha') {
       return [
@@ -59,6 +63,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
       fileQueries.push(query)
       return route.fulfill({
         json: {
+          scanning: query === 'slow' && asked(query) < 2,
           files: files(query).map((path) => ({
             path,
             deprioritized: path.startsWith('target/') || path.startsWith('ignored/'),
@@ -150,6 +155,11 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
   await page.keyboard.press('Escape')
   await expect(fileMenu).toBeHidden()
   await expect(composer).toHaveValue('@long')
+
+  await typeComposer('@slow')
+  await expect(fileMenu.getByRole('option', { name: /slow\/first\.rs/ })).toBeVisible()
+  await expect(fileMenu.getByRole('option', { name: /slow\/found_later\.rs/ })).toBeVisible()
+  expect(asked('slow')).toBe(2)
 
   await typeComposer('@cst')
   await expect(fileMenu.getByRole('option', { name: /core\/src\/alpha_story\.rs/ })).toBeVisible()

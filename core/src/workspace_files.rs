@@ -7,6 +7,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use tokio_util::sync::CancellationToken;
 
 pub const MAX_WORKSPACE_SCAN_ENTRIES: usize = 40_000;
+const LONGEST_QUERY: usize = 1024;
 
 const HEAVY_DIRECTORIES: &[&str] = &["target", "node_modules", "dist", "build", "__pycache__"];
 const PRUNED_DIRECTORIES: &[&str] = &[".git", ".hg", ".svn"];
@@ -17,9 +18,14 @@ pub struct WorkspaceFileEntry {
     pub deprioritized: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorkspaceFileIndex {
     pub entries: Vec<WorkspaceFileEntry>,
+    pub truncated: bool,
+    pub visited: usize,
+}
+
+pub struct WorkspaceScanEnd {
     pub truncated: bool,
     pub visited: usize,
 }
@@ -84,6 +90,20 @@ pub fn scan_workspace_files(
     root: &Path,
     cancellation: &CancellationToken,
 ) -> std::io::Result<WorkspaceFileIndex> {
+    let mut entries = Vec::new();
+    let end = find_workspace_files(root, cancellation, |entry| entries.push(entry))?;
+    Ok(WorkspaceFileIndex {
+        entries,
+        truncated: end.truncated,
+        visited: end.visited,
+    })
+}
+
+pub fn find_workspace_files(
+    root: &Path,
+    cancellation: &CancellationToken,
+    mut found: impl FnMut(WorkspaceFileEntry),
+) -> std::io::Result<WorkspaceScanEnd> {
     let root = root.canonicalize()?;
     let mut normal = VecDeque::new();
     let mut low_priority = VecDeque::new();
@@ -92,7 +112,6 @@ pub fn scan_workspace_files(
         deprioritized: false,
         ignores: None,
     });
-    let mut entries = Vec::new();
     let mut visited = 0usize;
     let mut truncated = false;
     'scan: while let Some(directory) = normal.pop_front().or_else(|| low_priority.pop_front()) {
@@ -137,7 +156,7 @@ pub fn scan_workspace_files(
             let deprioritized = directory.deprioritized || ignored || heavy;
             if is_file {
                 if let Some(relative) = normalized_relative_path(&root, &path) {
-                    entries.push(WorkspaceFileEntry {
+                    found(WorkspaceFileEntry {
                         path: relative,
                         deprioritized,
                     });
@@ -159,11 +178,7 @@ pub fn scan_workspace_files(
     if !normal.is_empty() || !low_priority.is_empty() {
         truncated = true;
     }
-    Ok(WorkspaceFileIndex {
-        entries,
-        truncated,
-        visited,
-    })
+    Ok(WorkspaceScanEnd { truncated, visited })
 }
 
 fn path_boundary(chars: &[char], index: usize) -> bool {
@@ -270,9 +285,13 @@ pub fn search_workspace_files(
     query: &str,
     limit: usize,
 ) -> Vec<WorkspaceFileMatch> {
-    if limit == 0 {
+    if limit == 0 || query.chars().nth(LONGEST_QUERY).is_some() {
         return Vec::new();
     }
+    let query = query
+        .strip_prefix("./")
+        .or_else(|| query.strip_prefix('/'))
+        .unwrap_or(query);
     let probe = workspace_probe_seed(query);
     let mut matches = Vec::new();
     for entry in &index.entries {

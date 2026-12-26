@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { atTokenAtCursor } from './composerCompletionUtils'
-import type { ComposerFileMatch } from './composerTypes'
+import type { ComposerFileMatch, SearchFiles } from './composerTypes'
+
+const ASK_AFTER_MS = 120
+const ASK_AGAIN_AFTER_MS = 300
 
 type FileCompletionParams = {
   draft: string
   cursor: number
   slashActive: boolean
-  searchFiles?: (query: string) => Promise<ComposerFileMatch[]>
+  searchFiles?: SearchFiles
   setDraftAtCursor: (value: string, position: number) => void
 }
 
@@ -20,7 +23,7 @@ export function useFileCompletions({
   const [fileDismissed, setFileDismissed] = useState<{ start: number; query: string } | undefined>(
     undefined,
   )
-  const [fileMatches, setFileMatches] = useState<ComposerFileMatch[]>([])
+  const [fileMatches, setFileMatches] = useState<readonly ComposerFileMatch[]>([])
   const [filesLoading, setFilesLoading] = useState(false)
   const atToken = useMemo(() => atTokenAtCursor(draft, cursor), [cursor, draft])
   const fileDismissedCurrent =
@@ -47,19 +50,20 @@ export function useFileCompletions({
     let cancelled = false
     setFileMatches([])
     setFilesLoading(true)
-    const timer = window.setTimeout(() => {
+    let timer = 0
+    const ask = () => {
       void searchFiles(atQuery)
-        .then((matches) => {
+        .then(({ files, scanning = false }) => {
           if (cancelled) return
-          setFileMatches(matches)
-          setFilesLoading(false)
+          setFileMatches(files)
+          setFilesLoading(scanning)
+          if (scanning) timer = window.setTimeout(ask, ASK_AGAIN_AFTER_MS)
         })
         .catch(() => {
-          if (cancelled) return
-          setFileMatches([])
-          setFilesLoading(false)
+          if (!cancelled) setFilesLoading(false)
         })
-    }, 120)
+    }
+    timer = window.setTimeout(ask, ASK_AFTER_MS)
     return () => {
       cancelled = true
       window.clearTimeout(timer)

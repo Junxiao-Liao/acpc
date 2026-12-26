@@ -21,7 +21,6 @@ use crate::event_cursor::{EventsQuery, parse_cursor};
 use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
-use crate::local_routes::files::invalid_file_query;
 use crate::local_routes::routes::PromptBody;
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
@@ -425,9 +424,6 @@ async fn search_files(
     let id = path_value(id)?;
     let query = query_value(query)?;
     let q = query.q.unwrap_or_default();
-    if invalid_file_query(&q) {
-        return Err(ApiError(StatusCode::BAD_REQUEST, crate::strings::INVALID_FILE_QUERY).into());
-    }
     let summary = auth.remote_works.summary(&owner, id).await?;
     if summary.origin != acpc_protocol::remote_work::RemoteWorkOrigin::Local
         || !summary.offers("file_search")

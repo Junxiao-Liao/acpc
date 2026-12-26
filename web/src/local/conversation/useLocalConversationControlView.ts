@@ -44,14 +44,9 @@ export function useLocalConversationControlView({
   const searchSessionFiles = useCallback(
     async (query: string) => {
       const searchFiles = window.acpcLocal?.searchFiles
-      if (searchFiles === undefined || !active) return []
-      try {
-        const reply = await searchFiles(id, query)
-        if (reply.status === 200 && reply.data !== null) return reply.data.files
-      } catch {
-        return []
-      }
-      return []
+      if (searchFiles === undefined || !active) return { files: [] }
+      const reply = await searchFiles(id, query)
+      return reply.status === 200 && reply.data !== null ? reply.data : { files: [] }
     },
     [active, id],
   )

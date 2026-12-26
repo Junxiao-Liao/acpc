@@ -46,6 +46,7 @@ type WorkspaceFileMatch = { path: string; deprioritized?: boolean }
 export type WorkspaceFilesResult = {
   files: WorkspaceFileMatch[]
   truncated?: boolean
+  scanning?: boolean
   visited?: number
 }
 
