@@ -160,7 +160,7 @@ export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): P
     const closePromise = (async () => {
       closed.abort()
       child.stdin.end()
-      const fallback = setTimeout(() => child.kill(), 90_000)
+      const fallback = setTimeout(() => child.kill('SIGKILL'), 90_000)
       try {
         await exited
       } finally {
