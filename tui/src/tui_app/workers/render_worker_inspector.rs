@@ -104,7 +104,11 @@ fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> 
     let (glyph, color) = worker_mark(state, node);
     let in_state = Style::default().fg(color);
     let title = format!("{} · {}", tier_label(&node.tier), node.name);
-    let composition = [worker_configuration(node, state), node.usage.label()];
+    let composition = vec![
+        worker_configuration(node, state),
+        node.usage.exact_context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ];
     let rows = [
         ("", title, text_strong_style().add_modifier(Modifier::BOLD)),
         (
@@ -112,7 +116,7 @@ fn inspector_header_lines(state: &TuiState, node: &WorkerNode, width: usize) -> 
             state_label(state, node),
             in_state.add_modifier(Modifier::BOLD),
         ),
-        ("", join_nonempty(composition.to_vec()), text_muted_style()),
+        ("", join_nonempty(composition), text_muted_style()),
         ("", node.cwd.clone(), text_muted_style()),
     ];
     rows.into_iter()

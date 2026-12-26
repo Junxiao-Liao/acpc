@@ -28,7 +28,7 @@ pub(crate) fn apply_agent_update(state: &mut TuiState, update: &Value) {
         "tool_call_content_chunk" => apply_tool_call_content_chunk(state, update),
         "plan_update" => apply_plan(state, update),
         "state_update" => state.flush_streaming(),
-        "usage_update" => state.update_usage_summary(update),
+        "usage_update" => state.update_usage(update),
         "current_mode_update" => {
             if let Some(mode) = current_mode_id(update) {
                 state.session.enter_mode(mode.to_owned());
@@ -109,7 +109,7 @@ pub(crate) fn apply_orchestration_update(
         }
         "usage_update" => {
             if is_lead_scoped(state, session_id) {
-                state.update_usage_summary(update);
+                state.update_usage(update);
             } else {
                 apply_worker_usage(state, session_id, update);
             }

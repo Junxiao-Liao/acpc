@@ -240,13 +240,14 @@ async fn verify_reopened_effort(world: &AcpcWorld, records_file: &Path) -> anyho
     type_line(&reopened, "effort probe").await?;
     wait_screen(&reopened, "effort(low)", 8).await?;
     let reopen_screen = reopened.screen_text();
+    let header = reopen_screen.lines().next().unwrap_or_default();
+    assert!(
+        header.contains("main/model-alpha/low"),
+        "harness, model and effort are missing in the header: {header:?}\n{reopen_screen}"
+    );
     let bottom = reopen_screen.lines().last().unwrap_or_default();
     assert!(
-        bottom.contains("main:model-alpha") && bottom.contains("low"),
-        "compact bottom topology missing harness/model and effort: {bottom:?}\n{reopen_screen}"
-    );
-    assert!(
-        !bottom.contains("main/model-alpha")
+        !bottom.contains("model-alpha")
             && !bottom.contains('·')
             && !bottom.contains("[offline]"),
         "bottom bar retained legacy separators or offline noise: {bottom:?}"

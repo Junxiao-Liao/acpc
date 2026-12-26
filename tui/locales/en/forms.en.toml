@@ -1,7 +1,8 @@
 _version = 1
 
 "forms.open_hint" = "Ctrl+F answer · %{message}"
-"forms.badge" = "[form %{count}]"
+"forms.badge" = "Ctrl+F answer"
+"forms.badge_many" = "Ctrl+F answer %{count}"
 "forms.hide" = "Ctrl+F hide"
 "forms.record.answered" = "Q&A · %{message}"
 "forms.record.declined" = "Form declined · %{message}"

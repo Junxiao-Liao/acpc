@@ -4,6 +4,7 @@ use std::time::Instant;
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::state::Usage;
 use crate::worker_status::WorkerStatus;
 
 pub(crate) type WorkerKey = (String, u64, String);
@@ -18,55 +19,6 @@ pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &s
         spawn_seq,
         session_id.to_owned(),
     )
-}
-
-#[derive(Clone, Default)]
-pub(crate) struct WorkerUsage {
-    pub used: Option<u64>,
-    pub size: Option<u64>,
-    pub cost_amount: Option<f64>,
-    pub cost_currency: String,
-    pub partial_cost: bool,
-}
-
-impl WorkerUsage {
-    pub(crate) fn label(&self) -> String {
-        let mut parts = Vec::new();
-        if let (Some(used), Some(size)) = (self.used, self.size) {
-            parts.push(t!(app::USAGE_CTX_RATIO, used = used, size = size).into_owned());
-        } else if let Some(used) = self.used {
-            parts.push(t!(app::USAGE_CTX, used = used).into_owned());
-        }
-        if let Some(amount) = self.cost_amount {
-            let currency = if self.cost_currency.is_empty() {
-                "USD"
-            } else {
-                self.cost_currency.as_str()
-            };
-            let partial = if self.partial_cost { "~" } else { "" };
-            parts.push(format!("{partial}{amount:.4} {currency}"));
-        }
-        parts.join(" · ")
-    }
-
-    pub(crate) fn compact_label(&self) -> String {
-        let mut parts = Vec::new();
-        if let (Some(used), Some(size)) = (self.used, self.size) {
-            parts.push(format!("{used}/{size}"));
-        } else if let Some(used) = self.used {
-            parts.push(t!(app::USAGE_CTX, used = used).into_owned());
-        }
-        if let Some(amount) = self.cost_amount {
-            let currency = if self.cost_currency.is_empty() {
-                "USD"
-            } else {
-                self.cost_currency.as_str()
-            };
-            let partial = if self.partial_cost { "~" } else { "" };
-            parts.push(format!("{partial}{amount:.3} {currency}"));
-        }
-        parts.join(" · ")
-    }
 }
 
 #[derive(Clone)]
@@ -120,7 +72,7 @@ pub(crate) struct WorkerNode {
     pub activity: VecDeque<WorkerActivity>,
     pub current_tool: String,
     pub tool_count: usize,
-    pub usage: WorkerUsage,
+    pub usage: Usage,
     pub elapsed_ms: Option<u64>,
     pub started_at: Option<Instant>,
     pub finished_at: Option<Instant>,
@@ -151,7 +103,7 @@ impl WorkerNode {
             activity: VecDeque::new(),
             current_tool: String::new(),
             tool_count: 0,
-            usage: WorkerUsage::default(),
+            usage: Usage::default(),
             elapsed_ms: None,
             started_at: None,
             finished_at: None,

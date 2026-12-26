@@ -6,8 +6,8 @@ use anyhow::ensure;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::state::TuiState;
 use crate::tui_app::state::pending_approvals::PendingApprovals;
+use crate::tui_app::state::{TuiState, Usage};
 
 const DISPLAYED_PAGE_LIMIT: usize = 4;
 
@@ -111,7 +111,7 @@ pub(crate) fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> any
 pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let live = state.session.session_connected;
     let workers = state.streaming.workers.clone();
-    let usage_summary = state.notifications.usage_summary.clone();
+    let usage = state.notifications.usage.clone();
     let events = state.session.session_history.events();
     let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.session.local_cwd.clone());
@@ -147,10 +147,10 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     state.streaming.message_positions = projection.streaming.message_positions;
     state.streaming.binding_start_index = projection.streaming.binding_start_index;
     state.streaming.workers = projection.streaming.workers;
-    state.notifications.usage_summary = projection.notifications.usage_summary;
+    state.notifications.usage = projection.notifications.usage;
     if live {
         state.streaming.workers = workers;
-        state.notifications.usage_summary = usage_summary;
+        state.notifications.usage = usage;
     }
     state.session.last_seq = state.session.last_seq.max(max_seq);
     state.bump_transcript();
@@ -165,7 +165,7 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.streaming.streaming_assistant.clear();
     state.streaming.streaming_thought.clear();
     state.clear_worker_tree();
-    state.notifications.usage_summary.clear();
+    state.notifications.usage = Usage::default();
     state.session.active_turn = None;
     state.session.turn_started_at = None;
     state.session.cancelling_turn = false;

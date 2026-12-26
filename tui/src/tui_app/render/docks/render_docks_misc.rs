@@ -11,12 +11,12 @@ use unicode_width::UnicodeWidthStr;
 
 use rust_i18n::t;
 
-use super::super::chrome_bars::bridge_status_color;
 use super::super::{pad_width, truncate_width};
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::{bridge, overlays};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::{BridgeOverlay, matching_sessions};
+use crate::tui_app::render::bridge_status_color;
 use crate::tui_app::state::{TuiState, on_one_line};
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{

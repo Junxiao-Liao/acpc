@@ -45,6 +45,7 @@ _version = 1
 "app.login_failed" = "Login failed: %{error}"
 "app.no_login_command_configured" = "'%{id}' has no configured login command; edit it in /connect."
 "app.op_cancelled" = "Cancelled: %{label}"
+"app.usage_ctx_percent" = "ctx %{percent}%"
 "app.usage_ctx_ratio" = "ctx %{used}/%{size}"
 "app.usage_ctx" = "ctx %{used}"
 "app.handoff_switched" = "Switched %{from} → %{to} (%{kind} handoff)"

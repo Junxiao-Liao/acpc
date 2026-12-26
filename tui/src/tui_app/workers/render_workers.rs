@@ -212,7 +212,11 @@ fn worker_activity_text(state: &TuiState, node: &WorkerNode) -> String {
 }
 
 fn compact_worker_row(state: &TuiState, node: &WorkerNode, selected: bool) -> DisplayRow {
-    let right = join_nonempty(vec![time_or_state(node), node.usage.compact_label()]);
+    let right = join_nonempty(vec![
+        time_or_state(node),
+        node.usage.context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ]);
     let (glyph, color) = worker_mark(state, node);
     DisplayRow {
         session_id: Some(node.session_id.clone()),
@@ -263,7 +267,11 @@ fn worker_rows(
     let actor = worker_actor_label(node, state);
     let slot = node.awaited_slot.as_deref().unwrap_or_default();
     let actor = Some(actor).filter(|actor| !slot.starts_with(actor.as_str()));
-    let composition = join_nonempty(vec![actor.unwrap_or_default(), node.usage.compact_label()]);
+    let composition = join_nonempty(vec![
+        actor.unwrap_or_default(),
+        node.usage.context_label().unwrap_or_default(),
+        node.usage.cost_label().unwrap_or_default(),
+    ]);
     let activity = worker_activity_text(state, node);
     let activity = match node.status {
         WorkerStatus::Done | WorkerStatus::Cancelled => Vec::new(),

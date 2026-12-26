@@ -44,6 +44,7 @@ pub(crate) const LOGIN_DB_UNAVAILABLE: &str = "app.login_db_unavailable";
 pub(crate) const LOGIN_FAILED: &str = "app.login_failed";
 pub(crate) const NO_LOGIN_COMMAND_CONFIGURED: &str = "app.no_login_command_configured";
 pub(crate) const OP_CANCELLED: &str = "app.op_cancelled";
+pub(crate) const USAGE_CTX_PERCENT: &str = "app.usage_ctx_percent";
 pub(crate) const USAGE_CTX_RATIO: &str = "app.usage_ctx_ratio";
 pub(crate) const USAGE_CTX: &str = "app.usage_ctx";
 pub(crate) const HANDOFF_SWITCHED: &str = "app.handoff_switched";

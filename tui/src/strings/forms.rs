@@ -1,5 +1,6 @@
 pub(crate) const OPEN_HINT: &str = "forms.open_hint";
 pub(crate) const BADGE: &str = "forms.badge";
+pub(crate) const BADGE_MANY: &str = "forms.badge_many";
 pub(crate) const HIDE: &str = "forms.hide";
 pub(crate) const RECORD_ANSWERED: &str = "forms.record.answered";
 pub(crate) const RECORD_DECLINED: &str = "forms.record.declined";

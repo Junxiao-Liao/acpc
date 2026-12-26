@@ -93,14 +93,14 @@ async fn a_new_default_harness_starts_with_its_own_model() -> anyhow::Result<()>
     remember_lead_models(&world).await?;
 
     let pty = spawn_tui(&world)?;
-    wait_screen(&pty, "main:model-beta", 10).await?;
+    wait_screen(&pty, "main/model-beta", 10).await?;
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "3 client(s)", 5).await?;
     focus_row_down(&pty, "lead", 4).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "● lead", 6).await?;
     close_overlay_with_esc(&pty, "Configured").await?;
-    wait_screen(&pty, "lead:model-alpha", 5).await?;
+    wait_screen(&pty, "lead/model-alpha", 5).await?;
     exit_success(pty, "default harness TUI").await?;
     assert_lead_models_remembered(&world, "lead", "model-alpha").await
 }

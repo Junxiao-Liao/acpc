@@ -5,7 +5,7 @@ use rust_i18n::t;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
 use crate::tui_app::background::PendingOp;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{TuiState, Usage};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToastKind {
@@ -28,7 +28,7 @@ pub(crate) struct NotificationState {
     pub next_op_id: u64,
     pub last_ctrl_c: Option<Instant>,
     pub bridge: Option<BridgeStatus>,
-    pub usage_summary: String,
+    pub usage: Usage,
 }
 
 impl Default for NotificationState {
@@ -40,7 +40,7 @@ impl Default for NotificationState {
             next_op_id: 1,
             last_ctrl_c: None,
             bridge: None,
-            usage_summary: String::new(),
+            usage: Usage::default(),
         }
     }
 }

@@ -40,16 +40,12 @@ fn assert_tree_and_hud(pty: &PtySessionHandle) {
         "right workers HUD row missing:\n{screen}"
     );
     assert!(
-        right.iter().any(|part| part.contains("128/1000")),
+        right.iter().any(|part| part.contains("ctx 13%")),
         "worker scoped usage missing from HUD:\n{screen}"
     );
     assert!(
-        screen.contains("ctx 256/2000"),
+        screen.contains("ctx 13%  0.0120 USD") && !screen.contains("256/2000"),
         "lead context usage missing from footer:\n{screen}"
-    );
-    assert!(
-        screen.contains("0.0120 USD"),
-        "rolled-up tree cost missing from footer:\n{screen}"
     );
 }
 

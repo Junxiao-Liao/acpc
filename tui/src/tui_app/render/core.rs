@@ -195,23 +195,10 @@ pub(super) fn configured_lead_effort<'a>(state: &'a TuiState, harness: &str) -> 
         .filter(|effort| !effort.is_empty())
 }
 
-fn short_model_id(model: &str) -> &str {
+pub(super) fn short_model_id(model: &str) -> &str {
     model
         .rsplit('/')
         .next()
         .filter(|part| !part.is_empty())
         .unwrap_or(model)
-}
-
-pub(super) fn compact_endpoint(harness: &str, model: Option<&str>, effort: Option<&str>) -> String {
-    let mut out = harness.to_owned();
-    if let Some(model) = model.filter(|value| !value.is_empty()) {
-        out.push(':');
-        out.push_str(short_model_id(model));
-    }
-    if let Some(effort) = effort.filter(|value| !value.is_empty()) {
-        out.push('/');
-        out.push_str(effort);
-    }
-    out
 }

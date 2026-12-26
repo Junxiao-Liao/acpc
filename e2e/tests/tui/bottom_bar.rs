@@ -46,6 +46,10 @@ fn scenario() -> Scenario {
 }
 
 fn spawn_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
+    spawn_sized_tui(world, COLS, ROWS)
+}
+
+fn spawn_sized_tui(world: &AcpcWorld, cols: u16, rows: u16) -> anyhow::Result<PtySessionHandle> {
     PtySession::spawn_sized(
         acpc_e2e::resolve_acpc_bin().to_str().expect("UTF-8 binary"),
         &[
@@ -56,9 +60,17 @@ fn spawn_tui(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
         ],
         &[],
         &world.workspace,
-        COLS,
-        ROWS,
+        cols,
+        rows,
     )
+}
+
+fn header(pty: &PtySessionHandle) -> String {
+    pty.screen_text()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn bottom_line(pty: &PtySessionHandle) -> String {
@@ -70,7 +82,7 @@ fn bottom_line(pty: &PtySessionHandle) -> String {
 }
 
 #[tokio::test]
-async fn bottom_bar_compact_topology_has_no_offline_or_dot_noise() -> anyhow::Result<()> {
+async fn the_header_alone_names_the_harness_and_model_of_every_tier() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut scenario = scenario();
     scenario.log_file = Some(world.fixture_log.display().to_string());
@@ -106,33 +118,33 @@ async fn bottom_bar_compact_topology_has_no_offline_or_dot_noise() -> anyhow::Re
     pty.wait_for_text("Type a message to start the session", 10)
         .await?;
     settle(400).await;
-    let bottom = bottom_line(&pty);
-    let expected = format!("lead:{SHORT_MODEL}→worker:model-beta");
+    let header = header(&pty);
+    let expected = format!("lead/{SHORT_MODEL} → worker/model-beta");
     assert!(
-        bottom.contains(&expected),
-        "compact topology missing from bottom bar; expected {expected:?}: {bottom:?}\n{}",
+        header.contains(&expected),
+        "expected {expected:?} in the header: {header:?}\n{}",
         pty.screen_text()
     );
-    for forbidden in [LONG_MODEL, "lead/", "[offline]", "[2-tier]", "Tiers", "·"] {
+    let bottom = bottom_line(&pty);
+    for forbidden in ["lead", "worker", "[offline]", "[2-tier]", "Tiers", "·"] {
         assert!(
             !bottom.contains(forbidden),
-            "bottom bar contains obsolete noise {forbidden:?}: {bottom:?}"
+            "the bottom bar repeats {forbidden:?}: {bottom:?}"
         );
     }
     let screen = pty.screen_text();
-    assert!(
-        !screen
-            .lines()
-            .any(|line| line.trim_start().starts_with("Tiers"))
-            && !screen.contains("[2-tier]"),
-        "topology remains duplicated in the welcome screen or header:\n{screen}"
-    );
+    for once in [SHORT_MODEL, "model-beta"] {
+        assert_eq!(screen.matches(once).count(), 1, "{once:?}:\n{screen}");
+    }
 
-    let column = bottom
-        .find("lead:")
-        .map(|index| index as u16 + 1)
-        .expect("topology click target");
-    pty.write(&mouse_click(column, ROWS))?;
+    let column = header
+        .chars()
+        .collect::<String>()
+        .split("worker/")
+        .next()
+        .map(|before| before.chars().count() as u16 + 1)
+        .expect("worker tier in the header");
+    pty.write(&mouse_click(column, 1))?;
     pty.wait_for_text("1-tier", 5).await?;
     assert!(
         !pty.screen_text().contains("[Save]"),
@@ -153,7 +165,7 @@ async fn bottom_bar_compact_topology_has_no_offline_or_dot_noise() -> anyhow::Re
 }
 
 #[tokio::test]
-async fn bottom_bar_three_tier_topology_preserves_lead_middle_worker_order() -> anyhow::Result<()> {
+async fn the_header_keeps_the_order_lead_middle_worker() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut scenario = scenario();
     scenario.log_file = Some(world.fixture_log.display().to_string());
@@ -194,19 +206,13 @@ async fn bottom_bar_three_tier_topology_preserves_lead_middle_worker_order() -> 
     pty.wait_for_text("Type a message to start the session", 10)
         .await?;
     settle(400).await;
-    let bottom = bottom_line(&pty);
-    let expected = "lead:model-alpha→middle:model-beta→worker:model-gamma";
+    let header = header(&pty);
+    let expected = "lead/model-alpha → middle/model-beta → worker/model-gamma";
     assert!(
-        bottom.contains(expected),
-        "three-tier compact topology mismatch; expected {expected:?}: {bottom:?}\n{}",
+        header.contains(expected),
+        "expected {expected:?} in the header: {header:?}\n{}",
         pty.screen_text()
     );
-    for forbidden in ["[offline]", "[3-tier]", "Tiers", "·"] {
-        assert!(
-            !bottom.contains(forbidden),
-            "three-tier bottom bar contains obsolete noise {forbidden:?}: {bottom:?}"
-        );
-    }
     exit_tui(&pty).await?;
     let outcome = pty.wait_exit(8).await?;
     assert!(
@@ -245,15 +251,66 @@ async fn bottom_bar_separates_usage_and_cost_without_dots() -> anyhow::Result<()
         .await?;
     pty.write_str("how much is it")?;
     pty.write(ENTER)?;
-    pty.wait_for_text("0.4200 USD", 10).await?;
+    pty.wait_for_text("0.42 USD", 10).await?;
     let bottom = bottom_line(&pty);
     assert!(
-        bottom.contains("ctx 1200/200000  0.4200 USD") && !bottom.contains('·'),
+        bottom.contains("ctx 1%  0.42 USD") && !bottom.contains('·'),
         "usage and cost are not separated by plain space: {bottom:?}\n{}",
         pty.screen_text()
     );
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_long_message_hides_nothing_that_needs_attention() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let finish_file = world.workspace.join("finish");
+    let mut scenario = scenario();
+    scenario.log_file = Some(world.fixture_log.display().to_string());
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            text("first words"),
+            Step::WaitFile {
+                path: finish_file.display().to_string(),
+                timeout_ms: Some(20_000),
+            },
+            finish(),
+        ],
+    }];
+    scenario.repeat_last_prompt = true;
+    world.seed_fake_harness("lead", &scenario);
+    let pty = spawn_sized_tui(&world, 60, 20)?;
+    pty.wait_for_text("Type a message to start the session", 10)
+        .await?;
+    pty.write_str("begin\r")?;
+    pty.wait_for_text("first words", 10).await?;
+    pty.write_str("/deep-research which parser is fastest\r")?;
+    pty.wait_for_text("1 queued", 5).await?;
+    pty.write_str("/theme rainbow\r")?;
+    pty.wait_for_text("No theme 'rainbow'", 5).await?;
+    let bottom = bottom_line(&pty);
+    assert!(
+        bottom.contains("mode:Manual") && bottom.contains("1 queued"),
+        "{}",
+        pty.screen_text()
+    );
+    let words = pty
+        .screen_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        words.contains("No theme 'rainbow' · auto, light, dark, 16-color, high-contrast"),
+        "{}",
+        pty.screen_text()
+    );
+    std::fs::write(&finish_file, "")?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(8).await?.status.success());
     Ok(())
 }
