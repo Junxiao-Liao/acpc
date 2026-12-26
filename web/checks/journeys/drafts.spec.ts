@@ -2,12 +2,15 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../gallery/desktopPage'
 import { openHostedPage } from '../gallery/hostedPage'
-import { WORK_IDS } from '../gallery/samples/catalog'
+import { CHAT_IDS, WORK_IDS } from '../gallery/samples/catalog'
 import { SESSION_IDS } from '../gallery/samples/desktop'
-import { chooseFromAccountMenu } from '../support/actions'
+import { chooseFromAccountMenu, chooseFromTitleMenu } from '../support/actions'
 
 const DRAFT = 'Keep this until I am back'
 const message = (page: Page) => page.getByLabel('Message', { exact: true })
+
+const storedDrafts = (page: Page) =>
+  page.evaluate(() => Object.keys(localStorage).filter((name) => name.startsWith('acpc-draft')))
 
 async function signIn(page: Page, email: string) {
   await page.route('**/api/auth/session', (route) => route.fulfill({ json: { email } }))
@@ -35,7 +38,7 @@ test('somebody else who signs in does not see the message', async ({ page }) => 
   await sendAfterTheSignInEnded(page)
   await signIn(page, 'other@example.test')
   await expect(message(page)).toHaveValue('')
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  expect(await storedDrafts(page)).toEqual([])
 })
 
 test('a message that was not sent survives a reload until its writer signs out', async ({
@@ -47,14 +50,38 @@ test('a message that was not sent survives a reload until its writer signs out',
   await expect(message(page)).toHaveValue(DRAFT)
   await chooseFromAccountMenu(page, 'Sign out')
   await expect(page.getByLabel(/email/i)).toBeVisible()
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  expect(await storedDrafts(page)).toEqual([])
+})
+
+test('two pages keep their messages apart', async ({ page, context }) => {
+  const other = await context.newPage()
+  await openHostedPage(page, {}, `/#/session/${WORK_IDS.running}`)
+  await openHostedPage(other)
+  await message(page).fill(DRAFT)
+  await message(other).fill('Something else')
+  await page.reload()
+  await expect(message(page)).toHaveValue(DRAFT)
+  await other.reload()
+  await expect(message(other)).toHaveValue('Something else')
+})
+
+test('the message of a deleted chat is deleted too', async ({ page }) => {
+  await openHostedPage(page, {}, `/#/chat/${CHAT_IDS.repair}`)
+  await message(page).fill(DRAFT)
+  await expect.poll(() => storedDrafts(page)).toHaveLength(1)
+  await page.route('**/api/cloud/chats/*', (route) =>
+    route.request().method() === 'DELETE' ? route.fulfill({ status: 204 }) : route.fallback(),
+  )
+  await chooseFromTitleMenu(page, 'Delete chat')
+  await page.getByRole('dialog').getByRole('button', { name: /^Delete/ }).click()
+  await expect.poll(() => storedDrafts(page)).toEqual([])
 })
 
 test('a message to a temporary chat is never stored', async ({ page }) => {
   await openHostedPage(page)
   await page.getByRole('button', { name: 'Temporary' }).click()
   await message(page).fill(DRAFT)
-  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  expect(await storedDrafts(page)).toEqual([])
 })
 
 test('a message in the desktop app survives a reload', async ({ page }) => {

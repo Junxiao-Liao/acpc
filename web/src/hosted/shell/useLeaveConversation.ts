@@ -1,11 +1,23 @@
 import { type RefObject, useCallback } from 'react'
 
+import { purgeDraftsOf } from '../../features/conversation/useDraft'
 import { useToast } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import { closeSecret, closeWork, deleteChat, HostedError } from '../catalog/api'
 import type { Conversation } from '../types'
 
-const LEAVE = { cloud: deleteChat, secret: closeSecret, work: closeWork }
+const withItsDraft =
+  (leave: (id: string, signal?: AbortSignal) => Promise<unknown>) =>
+  async (id: string, signal?: AbortSignal) => {
+    await leave(id, signal)
+    purgeDraftsOf([id])
+  }
+
+const LEAVE = {
+  cloud: withItsDraft(deleteChat),
+  secret: withItsDraft(closeSecret),
+  work: withItsDraft(closeWork),
+}
 
 const LEAVE_FAILED = {
   cloud: STRINGS.chat.conversation.deleteChatFailed,

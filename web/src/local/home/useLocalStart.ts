@@ -13,20 +13,25 @@ import type { ModelChoice } from '../../features/models/modelChoices'
 import { STRINGS } from '../../strings'
 import { errorMessage, type LocalApi, replyError, requireData, requireSuccess } from '../api'
 
-const START_DRAFT = draftKey('local', 'session', 'new')
+const startDraftIn = (folder: string | null): string => draftKey('local', 'start', folder ?? '')
 
-function moveStartDraft(sessionId: string, sent: string, accepted: boolean): void {
+function moveStartDraft(
+  startDraft: string,
+  sessionId: string,
+  sent: string,
+  accepted: boolean,
+): void {
   const sessionDraft = draftKey('local', 'session', sessionId)
-  const current = getDraft(START_DRAFT)
+  const current = getDraft(startDraft)
   if (accepted && current === sent) {
-    clearDraftIfUnchanged(START_DRAFT, sent)
+    clearDraftIfUnchanged(startDraft, sent)
     return
   }
   if (current === '') {
     if (!accepted) writeDraft(sessionDraft, sent)
     return
   }
-  moveDraft(START_DRAFT, sessionDraft)
+  moveDraft(startDraft, sessionDraft)
 }
 
 async function firstMessageProblem(
@@ -52,14 +57,17 @@ async function firstMessageProblem(
 
 export function useLocalStart({
   api,
+  folder,
   target,
   onStarted,
 }: {
   api: LocalApi | undefined
+  folder: string | null
   target: ModelChoice | null
   onStarted: (id: string, firstMessage: string, problem: string | null) => void
 }) {
-  const [draft, setDraft] = useDraft(START_DRAFT)
+  const startDraft = startDraftIn(folder)
+  const [draft, setDraft] = useDraft(startDraft)
   const [sending, setSending] = useState(false)
   const [notice, setNotice] = useState('')
   const mountedRef = useRef(true)
@@ -88,7 +96,7 @@ export function useLocalStart({
     }
     if (!mountedRef.current) return false
     const problem = await firstMessageProblem(api, sessionId, target, text, research)
-    moveStartDraft(sessionId, text, problem === null)
+    moveStartDraft(startDraft, sessionId, text, problem === null)
     if (!mountedRef.current) return false
     onStarted(sessionId, text, problem)
     return problem === null

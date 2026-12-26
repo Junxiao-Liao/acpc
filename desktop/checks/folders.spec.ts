@@ -31,9 +31,12 @@ test('several folders stay open and work beside each other', async () => {
 
       await mockDirectoryChooser(app, [other, workspace, other])
       const opened = app.waitForEvent('window', { timeout: 30_000 })
+      await local.getByRole('link', { name: 'New session' }).click()
+      await local.getByLabel('Message').fill('only for workspace')
       await openAnotherFolder(local, 'workspace')
       const second = await opened
       await expect(second.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
+      await expect(second.getByLabel('Message')).toHaveValue('')
       await startSession(second)
       expect(await visibleWindows(app)).toBe(2)
 

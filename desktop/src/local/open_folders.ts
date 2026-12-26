@@ -66,7 +66,7 @@ function createPageSession(): () => Session {
   let pages: Session | null = null
   return () => {
     if (pages === null) {
-      pages = session.fromPartition('acpc-local', { cache: false })
+      pages = session.fromPartition('persist:acpc-local', { cache: false })
       serveLocalAssets(pages)
       allowCopyAndSave(pages, ORIGIN)
     }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ARTIFACT_PARTS, ArtifactPane } from '../../features/artifacts/ArtifactPane'
 import { fileArtifact } from '../../features/artifacts/artifacts'
 import { Composer } from '../../features/conversation/composer/Composer'
+import { purgeDraftsOf } from '../../features/conversation/useDraft'
 import { type ConversationEntry, shownTime } from '../../features/frame/conversationEntry'
 import { Page } from '../../features/frame/Page'
 import { SidePanel } from '../../features/frame/SidePanel'
@@ -56,12 +57,16 @@ function ProjectChats({
   )
 }
 
+const newChatDraft = ({ id }: Project): string => `new-${id}`
+
 function DeleteProjectDialog({
   project,
+  chatIds,
   onDeleted,
   onClose,
 }: {
   project: Project
+  chatIds: readonly string[]
   onDeleted: () => void
   onClose: () => void
 }) {
@@ -71,6 +76,7 @@ function DeleteProjectDialog({
     setWorking(true)
     try {
       await deleteProject(project.id)
+      purgeDraftsOf([newChatDraft(project), ...chatIds])
       onDeleted()
     } catch {
       toast(STRINGS.projects.removeFailed, 'error')
@@ -118,7 +124,7 @@ export default function ProjectPage({
   )
   const { chat, modelMenu } = useNewChatComposer({
     identity,
-    draftName: `new-${project.id}`,
+    draftName: newChatDraft(project),
     project,
     onCreated,
   })
@@ -171,6 +177,7 @@ export default function ProjectPage({
       {deleting && (
         <DeleteProjectDialog
           project={project}
+          chatIds={entries.map(({ id }) => id)}
           onClose={() => setDeleting(false)}
           onDeleted={() => {
             onDeleted()
