@@ -20,9 +20,10 @@ function summaryOf(research: Research): string {
   const count = sourcesOf(research).length
   const sources = count === 0 ? '' : TEXT.sources(count)
   const lasting = lastingText(research.end?.seconds)
-  return research.end?.reason === 'time_limit'
-    ? joinParts([TEXT.ends.time_limit, TEXT.sourcesIn(sources, lasting)])
-    : TEXT.researched(sources, lasting)
+  const reason = research.end?.reason ?? 'completed'
+  return reason === 'completed'
+    ? TEXT.researched(sources, lasting)
+    : joinParts([TEXT.ends[reason], TEXT.sourcesIn(sources, lasting)])
 }
 
 export function FinishedResearch({

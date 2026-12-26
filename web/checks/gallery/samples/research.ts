@@ -212,6 +212,14 @@ export const RESEARCH_ENDINGS = {
     ...ended(session, update, 'time_limit', 1200),
     finished(TURN),
   ],
+  stoppedWithReport: (session, update) => [
+    ...reading(session, update),
+    ...passages(update, 3, 7),
+    ...report(update, CHECKED),
+    worker(session, 'worker-1', 'worker', 2, 'idle'),
+    ...ended(session, update, 'stopped', 600),
+    { kind: 'prompt_cancelled', turn_id: TURN },
+  ],
   stopped: (session, update) => [
     ...reading(session, update),
     worker(session, 'worker-1', 'worker', 2, 'idle'),

@@ -117,6 +117,13 @@ test('text added to a run stands above its card, which can still be continued', 
     .toEqual({ depth: 'standard', continues: 'turn-research' })
 })
 
+test('a stopped run says so above the report it already had', async ({ page }) => {
+  await openResearch(page, 'stoppedWithReport')
+  const card = page.getByRole('region', { name: `Deep research: ${RESEARCH_QUESTION}` })
+  await expect(card.getByRole('button', { name: /^Research stopped/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: /^Open report/ })).toBeVisible()
+})
+
 test('the message field offers to add to a run until its citations are checked', async ({
   page,
 }) => {
