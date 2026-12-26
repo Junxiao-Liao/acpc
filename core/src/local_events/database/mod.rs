@@ -7,7 +7,7 @@ use acpc_protocol::events::{Event, SessionEvent};
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::session_path::absolute_wire_path;
 use anyhow::{anyhow, bail, ensure};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
@@ -39,6 +39,7 @@ pub struct LocalEventStore {
     pub(super) history_cache_lock: Arc<Mutex<()>>,
     checkpoint_schedules: Arc<StdMutex<HashMap<Uuid, CheckpointSchedule>>>,
     history_checkpoints: TaskTracker,
+    abandon_history_checkpoints: Arc<Notify>,
     data_dir: Option<PathBuf>,
 }
 
@@ -92,6 +93,7 @@ impl LocalEventStore {
             history_cache_lock: Arc::new(Mutex::new(())),
             checkpoint_schedules: Arc::new(StdMutex::new(HashMap::new())),
             history_checkpoints: TaskTracker::new(),
+            abandon_history_checkpoints: Arc::new(Notify::new()),
             data_dir,
         }
     }
@@ -172,8 +174,14 @@ impl LocalEventStore {
 
     async fn finish_history_checkpoints(&self) {
         self.history_checkpoints.close();
-        let _ =
-            tokio::time::timeout(HISTORY_CHECKPOINT_GRACE, self.history_checkpoints.wait()).await;
+        let finished = self.history_checkpoints.wait();
+        if tokio::time::timeout(HISTORY_CHECKPOINT_GRACE, finished)
+            .await
+            .is_err()
+        {
+            self.abandon_history_checkpoints.notify_waiters();
+            self.history_checkpoints.wait().await;
+        }
     }
 
     pub(super) async fn write_exclusively<Output, Operation, Running>(

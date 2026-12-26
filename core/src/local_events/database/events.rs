@@ -58,28 +58,27 @@ impl LocalEventStore {
         }
         let store = self.clone();
         self.history_checkpoints.spawn(async move {
-            loop {
-                let _ = store.advance_checkpoint(logical_session_id).await;
-                let rerun = {
-                    let mut schedules = store
-                        .checkpoint_schedules
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if schedules
-                        .get_mut(&logical_session_id)
-                        .is_some_and(|schedule| std::mem::take(&mut schedule.pending))
-                    {
-                        true
-                    } else {
-                        schedules.remove(&logical_session_id);
-                        false
-                    }
-                };
-                if !rerun {
-                    break;
-                }
-            }
+            while store.advance_scheduled_checkpoint(logical_session_id).await {}
         });
+    }
+
+    async fn advance_scheduled_checkpoint(&self, logical_session_id: Uuid) -> bool {
+        let abandoned = tokio::select! {
+            _ = self.advance_checkpoint(logical_session_id) => false,
+            () = self.abandon_history_checkpoints.notified() => true,
+        };
+        let mut schedules = self
+            .checkpoint_schedules
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let runs_again = !abandoned
+            && schedules
+                .get_mut(&logical_session_id)
+                .is_some_and(|schedule| std::mem::take(&mut schedule.pending));
+        if !runs_again {
+            schedules.remove(&logical_session_id);
+        }
+        runs_again
     }
 
     pub(crate) fn writer_failure_watch(
