@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { STRINGS } from '../../strings'
+import { STRINGS } from '../../../strings'
 import type { FormDecision } from './questionAnswers'
 import type { FormField } from './questionFields'
 

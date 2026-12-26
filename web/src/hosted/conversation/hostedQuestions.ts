@@ -2,7 +2,7 @@ import type {
   LoadedForm,
   QuestionSource,
   SentAnswer,
-} from '../../features/decisions/useQuestionForm'
+} from '../../features/decisions/questions/useQuestionForm'
 import { STRINGS } from '../../strings'
 import {
   fetchSecretForm,

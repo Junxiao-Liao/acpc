@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react'
 
-import { Button } from '../../interface/actions/Button'
-import { STRINGS } from '../../strings'
-import { useConversationContext } from '../conversation/ConversationContext'
+import { Button } from '../../../interface/actions/Button'
+import { STRINGS } from '../../../strings'
+import { useConversationContext } from '../../conversation/ConversationContext'
 import { lastingChoice } from './approvalText'
 import type { PermissionCard, PermissionDecision } from './permissions'
 

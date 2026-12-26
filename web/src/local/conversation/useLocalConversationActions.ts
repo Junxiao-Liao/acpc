@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import { getDraft } from '../../features/conversation/useDraft'
-import type { PermissionDecision } from '../../features/decisions/permissions'
+import type { PermissionDecision } from '../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../strings'
 import { replyError } from '../api'
 

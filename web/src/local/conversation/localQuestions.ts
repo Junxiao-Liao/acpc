@@ -1,4 +1,4 @@
-import type { QuestionSource } from '../../features/decisions/useQuestionForm'
+import type { QuestionSource } from '../../features/decisions/questions/useQuestionForm'
 import { STRINGS } from '../../strings'
 import { replyError } from '../api'
 

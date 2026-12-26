@@ -1,7 +1,10 @@
 import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
-import type { PermissionDecision, PermissionStatus } from '../../../features/decisions/permissions'
-import type { FormDecision } from '../../../features/decisions/questionAnswers'
-import type { FormView } from '../../../features/decisions/questionFields'
+import type {
+  PermissionDecision,
+  PermissionStatus,
+} from '../../../features/decisions/approvals/permissions'
+import type { FormDecision } from '../../../features/decisions/questions/questionAnswers'
+import type { FormView } from '../../../features/decisions/questions/questionFields'
 import type {
   AttemptPreview,
   ModelSearchResult,

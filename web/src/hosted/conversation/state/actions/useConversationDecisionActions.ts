@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import type { PermissionDecision } from '../../../../features/decisions/permissions'
+import type { PermissionDecision } from '../../../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
 import {

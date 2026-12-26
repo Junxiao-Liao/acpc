@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { pendingPermissions } from '../../features/decisions/permissions'
-import { pendingForms } from '../../features/decisions/questionFields'
+import { pendingPermissions } from '../../features/decisions/approvals/permissions'
+import { pendingForms } from '../../features/decisions/questions/questionFields'
 import { STRINGS } from '../../strings'
 import type { SessionEvent } from '../api'
 

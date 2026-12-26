@@ -1,6 +1,6 @@
 import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import type { TimelineSnapshot } from '../../../features/conversation/timeline/timeline'
-import type { PermissionDecision } from '../../../features/decisions/permissions'
+import type { PermissionDecision } from '../../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../../strings'
 import { useHosted } from '../../auth/store'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'

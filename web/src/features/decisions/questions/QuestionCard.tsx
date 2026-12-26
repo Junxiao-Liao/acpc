@@ -1,10 +1,10 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 
-import { Button } from '../../interface/actions/Button'
-import { classNames } from '../../interface/classNames'
-import { coarsePointer } from '../../interface/focus'
-import { STRINGS } from '../../strings'
-import { DECISION_BODY, DecisionCard, type DecisionPlace } from './DecisionCard'
+import { Button } from '../../../interface/actions/Button'
+import { classNames } from '../../../interface/classNames'
+import { coarsePointer } from '../../../interface/focus'
+import { STRINGS } from '../../../strings'
+import { DECISION_BODY, DecisionCard, type DecisionPlace } from '../DecisionCard'
 import { QuestionField } from './QuestionField'
 import {
   type Answers,

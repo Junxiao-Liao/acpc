@@ -1,10 +1,10 @@
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
-import { Button } from '../../interface/actions/Button'
-import { TextArea } from '../../interface/fields/TextArea'
-import { useFocusOnMount } from '../../interface/focus'
-import { STRINGS } from '../../strings'
+import { Button } from '../../../interface/actions/Button'
+import { TextArea } from '../../../interface/fields/TextArea'
+import { useFocusOnMount } from '../../../interface/focus'
+import { STRINGS } from '../../../strings'
 
 const TEXT = STRINGS.chat.forms
 

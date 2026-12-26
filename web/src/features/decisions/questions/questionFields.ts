@@ -1,5 +1,5 @@
-import { record } from '../conversation/timeline/values'
-import type { SessionEvent } from '../conversation/types'
+import { record } from '../../conversation/timeline/values'
+import type { SessionEvent } from '../../conversation/types'
 
 type FieldKind = 'string' | 'integer' | 'number' | 'boolean' | 'array'
 type FormChoice = { value: string; label: string; description?: string | null }

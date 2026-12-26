@@ -1,7 +1,7 @@
-import type { ToolCall } from '../conversation/timeline/toolCall'
-import { type Fields, firstText, identifier, record } from '../conversation/timeline/values'
-import type { SessionEvent } from '../conversation/types'
-import { askerName } from '../conversation/workers/workerName'
+import type { ToolCall } from '../../conversation/timeline/toolCall'
+import { type Fields, firstText, identifier, record } from '../../conversation/timeline/values'
+import type { SessionEvent } from '../../conversation/types'
+import { askerName } from '../../conversation/workers/workerName'
 import { approvalCall } from './approvalCall'
 
 export type PermissionDecision = 'approve' | 'deny' | 'always_this_session' | 'cancel'

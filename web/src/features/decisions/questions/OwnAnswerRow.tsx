@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactElement, useRef } from 'react'
 
-import { classNames } from '../../interface/classNames'
-import { STRINGS } from '../../strings'
+import { classNames } from '../../../interface/classNames'
+import { STRINGS } from '../../../strings'
 import { CHOICE_ROW } from './choiceRowStyle'
 
 const LABEL = STRINGS.chat.forms.somethingElse

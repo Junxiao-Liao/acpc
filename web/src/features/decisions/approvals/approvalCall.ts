@@ -1,6 +1,6 @@
-import { settled, type ToolCall, toolCallAfter } from '../conversation/timeline/toolCall'
-import { type Fields, firstText, identifier, record } from '../conversation/timeline/values'
-import type { SessionEvent } from '../conversation/types'
+import { settled, type ToolCall, toolCallAfter } from '../../conversation/timeline/toolCall'
+import { type Fields, firstText, identifier, record } from '../../conversation/timeline/values'
+import type { SessionEvent } from '../../conversation/types'
 
 const TITLE_LIMIT = 200
 

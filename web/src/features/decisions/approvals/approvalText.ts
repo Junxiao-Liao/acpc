@@ -1,8 +1,14 @@
-import { STRINGS } from '../../strings'
-import { commandOf, pathsOf, queryOf, shortPath, stepKind } from '../conversation/steps/callDetails'
-import { shownTool, toolName } from '../conversation/steps/toolNames'
-import type { ToolCall } from '../conversation/timeline/toolCall'
-import { firstText, record } from '../conversation/timeline/values'
+import { STRINGS } from '../../../strings'
+import {
+  commandOf,
+  pathsOf,
+  queryOf,
+  shortPath,
+  stepKind,
+} from '../../conversation/steps/callDetails'
+import { shownTool, toolName } from '../../conversation/steps/toolNames'
+import type { ToolCall } from '../../conversation/timeline/toolCall'
+import { firstText, record } from '../../conversation/timeline/values'
 import type { PermissionCard } from './permissions'
 
 const TEXT = STRINGS.chat.permission
