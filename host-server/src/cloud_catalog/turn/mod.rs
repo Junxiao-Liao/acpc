@@ -18,6 +18,7 @@ use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 mod activities;
 mod execute;
 mod prepare;
+mod project_notes;
 mod prompt_run;
 mod stop;
 

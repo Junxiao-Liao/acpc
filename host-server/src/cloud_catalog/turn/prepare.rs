@@ -8,6 +8,7 @@ use crate::cloud_catalog::strings::{
     HOSTED_COMPACTION_NO_PROGRESS,
 };
 use crate::cloud_catalog::turn::TurnStop;
+use crate::cloud_catalog::turn::project_notes::{FittedNotes, Note, fit_notes, may_fit_whole};
 use crate::cloud_catalog::turn_payload;
 use crate::hosted_runtime::HostedRuntime;
 use crate::{ApiError, DetailedError};
@@ -16,6 +17,7 @@ const COMPACTION_BATCH: usize = 4;
 
 pub(super) struct PromptPlan {
     pub prompt: String,
+    pub notice: Option<String>,
     pub summary: Option<SummaryCommit>,
 }
 
@@ -24,25 +26,22 @@ struct CompactionContext<'a> {
     target: &'a crate::hosted_runtime::Target,
     model_budget: &'a crate::hosted_runtime::ModelBudget,
     snapshot: &'a context::TurnSnapshot,
+    notes: &'a [Note],
+    user_text: &'a str,
     stop: &'a TurnStop,
 }
 
 impl CompactionContext<'_> {
-    fn build_prompt(
-        &self,
-        summary: Option<&str>,
-        start: usize,
-        user_text: &str,
-    ) -> Result<String, ApiError> {
+    fn build_prompt(&self, summary: Option<&str>, start: usize) -> Result<String, ApiError> {
         turn_payload::build(
             &self.snapshot.instructions,
-            &self.snapshot.notes,
+            self.notes,
             summary,
             self.snapshot
                 .exchanges
                 .get(start.min(self.snapshot.exchanges.len())..)
                 .unwrap_or(&[]),
-            user_text,
+            self.user_text,
         )
     }
 
@@ -88,90 +87,112 @@ pub(super) async fn prepare_prompt(
         user_text,
         live,
     } = request;
-    let request_only = turn_payload::build(
-        &snapshot.instructions,
-        &snapshot.notes,
-        None,
-        &[],
-        user_text,
-    )?;
-    if let Err(error) = budget::ensure_fits(model_budget, &request_only) {
-        if error.0 == StatusCode::PAYLOAD_TOO_LARGE {
-            return Err(ApiError(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
-            )
-            .into());
-        }
-        return Err(error.into());
-    }
-    let ctx = CompactionContext {
+    let whole = CompactionContext {
         runtime,
         target,
         model_budget,
         snapshot,
+        notes: &snapshot.notes,
+        user_text,
         stop: &live.stop,
     };
-    let mut summary = snapshot
-        .summary
-        .as_ref()
-        .map(|record| record.summary.clone());
-    let initial = ctx.build_prompt(summary.as_deref(), 0, user_text)?;
-    if budget::fits(model_budget, &initial)? {
+    let stored = snapshot.summary.as_ref().map(|it| it.summary.as_str());
+    if may_fit_whole(model_budget, &snapshot.notes)
+        && let Some(prompt) = fitting_prompt(&whole, stored).await?
+    {
         return Ok(PromptPlan {
-            prompt: initial,
+            prompt,
+            notice: None,
+            summary: None,
+        });
+    }
+    let FittedNotes { notes, notice } = fit_notes(model_budget, &snapshot.notes, |notes| {
+        turn_payload::build(&snapshot.instructions, notes, None, &[], user_text)
+    })
+    .await?;
+    let ctx = CompactionContext {
+        notes: &notes,
+        ..whole
+    };
+    ensure_message_fits(&ctx).await?;
+    if notice.is_some()
+        && let Some(prompt) = fitting_prompt(&ctx, stored).await?
+    {
+        return Ok(PromptPlan {
+            prompt,
+            notice,
             summary: None,
         });
     }
     if snapshot.exchanges.is_empty() {
-        return Err(ApiError(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
-        )
-        .into());
+        return Err(message_too_long().into());
     }
     live.status("compacting");
-    let (prompt, covered) = Box::pin(compaction_loop(&ctx, user_text, &mut summary)).await?;
-    if covered == 0 {
-        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, HOSTED_COMPACTION_NO_PROGRESS).into());
-    }
-    budget::ensure_fits(model_budget, &prompt)?;
-    let summary_text = summary.ok_or(ApiError(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        HOSTED_COMPACTION_NO_PROGRESS,
-    ))?;
+    let mut summary = stored.map(str::to_owned);
+    let (prompt, covered) = Box::pin(compaction_loop(&ctx, &mut summary)).await?;
+    budget::ensure_fits(model_budget, &prompt).await?;
+    let summary = summary
+        .and_then(|summary| summary_commit(snapshot, covered, summary))
+        .ok_or(ApiError(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            HOSTED_COMPACTION_NO_PROGRESS,
+        ))?;
     Ok(PromptPlan {
         prompt,
-        summary: Some({
-            let covered_seq = snapshot
-                .exchanges
-                .get(covered.saturating_sub(1))
-                .ok_or(ApiError(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    HOSTED_COMPACTION_NO_PROGRESS,
-                ))?
-                .end_seq;
-            SummaryCommit {
-                harness: snapshot.choice.harness.clone(),
-                model: snapshot.choice.model.clone(),
-                covered_seq,
-                content_revision_hash: derived::content_revision_hash(
-                    &snapshot.instructions,
-                    &snapshot.notes,
-                    covered_seq,
-                ),
-                budget_profile_hash: snapshot.budget_profile_hash.clone(),
-                budget_context_tokens: snapshot.budget.context_tokens,
-                budget_reserve_tokens: snapshot.budget.reserve_tokens,
-                summary: summary_text,
-            }
-        }),
+        notice,
+        summary: Some(summary),
+    })
+}
+
+async fn fitting_prompt(
+    ctx: &CompactionContext<'_>,
+    summary: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let prompt = ctx.build_prompt(summary, 0)?;
+    let fits = budget::fits(ctx.model_budget, &prompt).await?;
+    Ok(fits.then_some(prompt))
+}
+
+async fn ensure_message_fits(ctx: &CompactionContext<'_>) -> Result<(), ApiError> {
+    let request = ctx.build_prompt(None, ctx.snapshot.exchanges.len())?;
+    if budget::fits(ctx.model_budget, &request).await? {
+        Ok(())
+    } else {
+        Err(message_too_long())
+    }
+}
+
+fn message_too_long() -> ApiError {
+    ApiError(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        HOSTED_CHAT_INPUT_EXCEEDS_CAPACITY,
+    )
+}
+
+fn summary_commit(
+    snapshot: &context::TurnSnapshot,
+    covered: usize,
+    summary: String,
+) -> Option<SummaryCommit> {
+    let covered_seq = snapshot.exchanges.get(covered.checked_sub(1)?)?.end_seq;
+    Some(SummaryCommit {
+        harness: snapshot.choice.harness.clone(),
+        model: snapshot.choice.model.clone(),
+        covered_seq,
+        content_revision_hash: derived::content_revision_hash(
+            &snapshot.instructions,
+            &snapshot.notes,
+            covered_seq,
+        ),
+        budget_profile_hash: snapshot.budget_profile_hash.clone(),
+        budget_context_tokens: snapshot.budget.context_tokens,
+        budget_reserve_tokens: snapshot.budget.reserve_tokens,
+        summary,
     })
 }
 
 async fn compaction_loop(
     ctx: &CompactionContext<'_>,
-    user_text: &str,
     summary: &mut Option<String>,
 ) -> Result<(String, usize), DetailedError> {
     let model = &ctx.snapshot.choice.model;
@@ -186,15 +207,14 @@ async fn compaction_loop(
             )
             .into());
         }
-        let end = compaction_end(&ctx.snapshot.exchanges, covered, batch, ctx.model_budget)?;
+        let end = compaction_end(&ctx.snapshot.exchanges, covered, batch, ctx.model_budget).await?;
         let prior = summary.clone();
         match Box::pin(ctx.summarize(model, prior.as_deref(), covered, end, effort)).await {
             Ok(next) => {
                 let mut selected_summary = next.clone();
                 let mut selected_end = end;
-                let mut candidate =
-                    ctx.build_prompt(Some(&selected_summary), selected_end, user_text)?;
-                if budget::fits(ctx.model_budget, &candidate)? {
+                let mut candidate = ctx.build_prompt(Some(&selected_summary), selected_end)?;
+                if budget::fits(ctx.model_budget, &candidate).await? {
                     for width in 1..(end - covered) {
                         let refined_end = covered + width;
                         let refined = Box::pin(ctx.summarize(
@@ -205,9 +225,8 @@ async fn compaction_loop(
                             effort,
                         ))
                         .await?;
-                        let refined_candidate =
-                            ctx.build_prompt(Some(&refined), refined_end, user_text)?;
-                        if budget::fits(ctx.model_budget, &refined_candidate)? {
+                        let refined_candidate = ctx.build_prompt(Some(&refined), refined_end)?;
+                        if budget::fits(ctx.model_budget, &refined_candidate).await? {
                             selected_summary = refined;
                             selected_end = refined_end;
                             candidate = refined_candidate;
@@ -235,16 +254,13 @@ async fn compaction_loop(
     Ok((prompt, covered))
 }
 
-fn compaction_end(
+async fn compaction_end(
     exchanges: &[context::Exchange],
     covered: usize,
     batch: usize,
-    budget: &crate::hosted_runtime::ModelBudget,
+    model_budget: &crate::hosted_runtime::ModelBudget,
 ) -> Result<usize, ApiError> {
-    let available = budget
-        .context_tokens
-        .saturating_sub(budget.reserve_tokens)
-        .max(1);
+    let available = budget::token_room(model_budget).max(1);
     let mut end = covered;
     let mut tokens = 0usize;
     while end < exchanges.len() && end - covered < batch {
@@ -252,7 +268,7 @@ fn compaction_end(
             break;
         };
         let encoded = exchange.as_quotation().to_string();
-        let cost = budget::count_tokens(&budget.tokenizer, &encoded)?;
+        let cost = budget::count_tokens(model_budget, &encoded).await?;
         if end != covered && tokens.saturating_add(cost) > available {
             break;
         }

@@ -8,5 +8,6 @@ pub mod cloud_secret_chat_controls_are_live_and_owner_scoped;
 pub mod cloud_targets_turns_and_history;
 pub mod cloud_work_form_live_notifications_are_owner_scoped;
 pub mod hosted_runtime_probe_reports_ready;
+mod large_project_files_are_shortened_for_the_model;
 pub mod support;
 mod turns;

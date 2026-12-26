@@ -212,9 +212,12 @@ async fn answer(request: &TurnRequest, live: &LiveTurn) -> Result<Answered, Deta
     .await;
     session.shutdown().await;
     let end = live.stop.end().unwrap_or_else(|| end_of_reply(&reply));
+    let notice = plan
+        .notice
+        .map(|text| json!({"sessionUpdate": "notice", "message": text}));
     Ok(Answered {
         text: reply.text,
-        activities: reply.activities,
+        activities: notice.into_iter().chain(reply.activities).collect(),
         end,
         binding: Some(binding),
         summary: plan.summary,

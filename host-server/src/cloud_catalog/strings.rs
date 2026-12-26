@@ -83,6 +83,8 @@ pub(super) const REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET: &str =
 pub(super) const HOSTED_TARGET_LAUNCH_OR_MODEL_VALIDATION_FAILED: &str =
     "cloud.hosted_target_launch_or_model_validation_failed";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+pub(super) const HOSTED_FILES_SHORTENED: &str = "cloud.hosted_files_shortened";
+#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_PROMPT_TEMPLATE_INVALID: &str = "cloud.hosted_prompt_template_invalid";
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 pub(super) const HOSTED_COMPACTION_NO_PROGRESS: &str = "cloud.hosted_compaction_no_progress";

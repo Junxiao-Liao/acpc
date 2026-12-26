@@ -6,45 +6,43 @@ use crate::cloud_catalog::strings::{
 };
 use crate::hosted_runtime::ModelBudget;
 
-pub(crate) fn count_tokens(tokenizer: &str, text: &str) -> Result<usize, ApiError> {
-    let tokens = match tokenizer {
-        "cl100k_base" => tiktoken_rs::cl100k_base_singleton()
-            .encode_ordinary(text)
-            .len(),
-        "o200k_base" => tiktoken_rs::o200k_base_singleton()
-            .encode_ordinary(text)
-            .len(),
+const LONGEST_TOKEN_BYTES: usize = 128;
+
+pub(crate) fn token_room(budget: &ModelBudget) -> usize {
+    budget.context_tokens.saturating_sub(budget.reserve_tokens)
+}
+
+pub(crate) async fn count_tokens(budget: &ModelBudget, text: &str) -> Result<usize, ApiError> {
+    let tokenizer = match budget.tokenizer.as_str() {
+        "cl100k_base" => tiktoken_rs::cl100k_base_singleton,
+        "o200k_base" => tiktoken_rs::o200k_base_singleton,
         _ => return Err(tokenizer_error()),
     };
-    Ok(tokens)
+    let text = text.to_owned();
+    tokio::task::spawn_blocking(move || tokenizer().encode_ordinary(&text).len())
+        .await
+        .map_err(|_| crate::cloud_catalog::store::unavailable())
 }
 
-pub(crate) fn ensure_fits(budget: &ModelBudget, text: &str) -> Result<usize, ApiError> {
-    let tokens = count_tokens(&budget.tokenizer, text)?;
-    let total = tokens
-        .checked_add(budget.reserve_tokens)
-        .ok_or_else(capacity_error)?;
-    if total > budget.context_tokens {
-        return Err(capacity_error());
+pub(crate) async fn fits(budget: &ModelBudget, text: &str) -> Result<bool, ApiError> {
+    let room = token_room(budget);
+    if text.len() <= room {
+        return Ok(true);
     }
-    Ok(tokens)
+    let is_surely_longer = text.len() > room.saturating_mul(LONGEST_TOKEN_BYTES);
+    Ok(!is_surely_longer && count_tokens(budget, text).await? <= room)
 }
 
-pub(crate) fn fits(budget: &ModelBudget, text: &str) -> Result<bool, ApiError> {
-    let tokens = count_tokens(&budget.tokenizer, text)?;
-    let total = tokens
-        .checked_add(budget.reserve_tokens)
-        .ok_or_else(capacity_error)?;
-    Ok(total <= budget.context_tokens)
+pub(crate) async fn ensure_fits(budget: &ModelBudget, text: &str) -> Result<(), ApiError> {
+    if fits(budget, text).await? {
+        return Ok(());
+    }
+    Err(ApiError(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
+    ))
 }
 
 fn tokenizer_error() -> ApiError {
     ApiError(StatusCode::CONFLICT, CONFIGURED_MODEL_TOKENIZER_UNSUPPORTED)
-}
-
-fn capacity_error() -> ApiError {
-    ApiError(
-        StatusCode::PAYLOAD_TOO_LARGE,
-        HOSTED_CHAT_CONTEXT_EXCEEDS_CAPACITY,
-    )
 }

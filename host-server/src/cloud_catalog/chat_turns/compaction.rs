@@ -59,7 +59,7 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
             HOSTED_PROMPT_TEMPLATE_INVALID,
         )
     })?;
-    crate::cloud_catalog::chat_turns::budget::ensure_fits(budget, &prompt)?;
+    crate::cloud_catalog::chat_turns::budget::ensure_fits(budget, &prompt).await?;
     let start = runtime.start_target(target, model, None, false);
     let mut session = stop
         .or_done(Box::pin(start))
