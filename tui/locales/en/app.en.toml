@@ -156,6 +156,7 @@ _version = 1
 "app.worker_status_cancelled" = "cancelled"
 "app.beginning_of_text_not_shown" = "[the beginning is not shown]"
 "app.end_of_text_not_shown" = "[the rest is not shown]"
+"app.lines_not_shown" = "[%{lines} not shown]"
 "app.tier_fallback" = "Worker"
 "app.config_auto" = "auto"
 "app.worker_unavailable" = "worker unavailable"

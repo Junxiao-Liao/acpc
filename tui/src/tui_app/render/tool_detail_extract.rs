@@ -1,8 +1,13 @@
 use acpc_protocol::tool_call::{file_changes, locations};
+use rust_i18n::t;
 use serde_json::Value;
 
-use super::tool_detail::TOOL_OUTPUT_CAP;
+use crate::strings::app;
 use crate::tui_app::state::ToolDiff;
+use crate::tui_app::transcript_folds::line_count_label;
+
+const KEPT_START: usize = 1024 * 1024;
+const KEPT_END: usize = 3 * 1024 * 1024;
 
 pub(super) fn primary_input_fields(
     input: &Value,
@@ -73,9 +78,9 @@ pub(super) fn tool_diffs(value: Option<&Value>) -> Vec<ToolDiff> {
         .into_iter()
         .map(|change| ToolDiff {
             path: change.paths.first().copied().unwrap_or_default().to_owned(),
-            old_text: bounded_copy(change.old_text),
-            new_text: bounded_copy(change.new_text),
-            patch: bounded_copy(change.patch),
+            old_text: shortened(change.old_text.to_owned()),
+            new_text: shortened(change.new_text.to_owned()),
+            patch: shortened(change.patch.to_owned()),
         })
         .collect()
 }
@@ -105,47 +110,66 @@ pub(super) fn format_input(input: &Value) -> Option<String> {
         return None;
     }
     if let Some(text) = input.as_str() {
-        return Some(bounded_copy(text));
+        return Some(shortened(text.to_owned()));
     }
     let compact = serde_json::to_string(input).unwrap_or_default();
     if compact.is_empty() || compact == "{}" || compact == "null" {
         return None;
     }
-    Some(bounded_copy(&pretty_json(input)))
+    Some(shortened(pretty_json(input)))
 }
 
 fn pretty_json(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| String::new())
 }
 
-pub(crate) fn append_bounded(output: &mut String, addition: &str) {
-    if addition.is_empty() {
+pub(crate) fn append_shortened(text: &mut String, addition: &str) {
+    text.push_str(addition);
+    if text.len() <= 2 * (KEPT_START + KEPT_END) {
         return;
     }
-    if output.len() >= TOOL_OUTPUT_CAP {
-        return;
-    }
-    let remaining = TOOL_OUTPUT_CAP - output.len();
-    if addition.len() <= remaining {
-        output.push_str(addition);
+    let (start, left_out_before) = earlier_note(text).unwrap_or_else(|| {
+        let start = text.floor_char_boundary(KEPT_START);
+        (text[..start].rfind('\n').map_or(start, |at| at + 1), 0)
+    });
+    let end = text.ceil_char_boundary(text.len() - KEPT_END);
+    let end = text[end..].find('\n').map_or(end, |at| end + at + 1);
+    let count = left_out_before + text[start..end].lines().count();
+    let line_break = if text[..start].ends_with('\n') {
+        ""
     } else {
-        let mut end = remaining;
-        while end > 0 && !addition.is_char_boundary(end) {
-            end -= 1;
-        }
-        output.push_str(&addition[..end]);
+        "\n"
+    };
+    let note = format!("{line_break}{}\n", lines_not_shown(count));
+    text.replace_range(start..end, &note);
+}
+
+pub(crate) fn append_shortened_bytes(output: &mut Vec<u8>, addition: &[u8]) {
+    output.extend_from_slice(addition);
+    if output.len() > 2 * (KEPT_START + KEPT_END) {
+        *output = shortened(String::from_utf8_lossy(output).into_owned()).into_bytes();
     }
 }
 
-pub(crate) fn replace_bounded(output: &mut String, replacement: &str) {
-    output.clear();
-    append_bounded(output, replacement);
+pub(crate) fn shortened(mut text: String) -> String {
+    append_shortened(&mut text, "");
+    text
 }
 
-fn bounded_copy(text: &str) -> String {
-    let mut out = String::new();
-    append_bounded(&mut out, text);
-    out
+fn earlier_note(text: &str) -> Option<(usize, usize)> {
+    let longest_note = lines_not_shown(usize::MAX).len();
+    let beginning = &text[..text.floor_char_boundary(KEPT_START + longest_note + 1)];
+    beginning.rmatch_indices('[').find_map(|(start, _)| {
+        let line = beginning[start..].lines().next()?;
+        let count = line
+            .split(|ch: char| !ch.is_ascii_digit())
+            .find_map(|number| number.parse().ok())?;
+        (lines_not_shown(count) == line).then_some((start, count - 1))
+    })
+}
+
+fn lines_not_shown(count: usize) -> String {
+    t!(app::LINES_NOT_SHOWN, lines = line_count_label(count)).into_owned()
 }
 
 pub(crate) fn tool_status_is_active(status: &str) -> bool {

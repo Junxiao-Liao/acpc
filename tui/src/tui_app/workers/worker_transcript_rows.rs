@@ -5,7 +5,7 @@ use crate::tui_app::state_updates::{
 };
 use crate::tui_app::tool_detail::{
     ToolDetailPatch, apply_patch, chunk_call_id, patch_from_chunk, patch_from_update,
-    patch_text_field, replace_bounded,
+    patch_text_field, shortened,
 };
 
 use acpc_core::orchestration::OMISSION_MARKER;
@@ -265,10 +265,7 @@ fn new_tool_row(
     actor: Option<String>,
     patch: ToolDetailPatch,
 ) -> TranscriptItem {
-    let mut output = String::new();
-    if let Some(text) = patch.output_replace.as_deref() {
-        replace_bounded(&mut output, text);
-    }
+    let output = patch.output_replace.map(shortened).unwrap_or_default();
     TranscriptItem::Tool {
         call_id,
         title,

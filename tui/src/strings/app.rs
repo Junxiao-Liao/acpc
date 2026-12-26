@@ -138,6 +138,7 @@ pub(crate) const WORKER_STATUS_FAILED: &str = "app.worker_status_failed";
 pub(crate) const WORKER_STATUS_CANCELLED: &str = "app.worker_status_cancelled";
 pub(crate) const BEGINNING_OF_TEXT_NOT_SHOWN: &str = "app.beginning_of_text_not_shown";
 pub(crate) const END_OF_TEXT_NOT_SHOWN: &str = "app.end_of_text_not_shown";
+pub(crate) const LINES_NOT_SHOWN: &str = "app.lines_not_shown";
 pub(crate) const TIER_FALLBACK: &str = "app.tier_fallback";
 pub(crate) const CONFIG_AUTO: &str = "app.config_auto";
 pub(crate) const WORKER_UNAVAILABLE: &str = "app.worker_unavailable";

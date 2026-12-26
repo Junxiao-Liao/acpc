@@ -3,8 +3,8 @@ use serde_json::Value;
 use super::tool_calls::find_tool_call_in_current_binding;
 use crate::tui_app::state::{TerminalStream, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
-    TOOL_OUTPUT_CAP, TerminalEventPatch, ToolDetailPatch, apply_patch, patch_from_terminal_event,
-    tool_status_is_active,
+    TerminalEventPatch, ToolDetailPatch, append_shortened_bytes, apply_patch,
+    patch_from_terminal_event, tool_status_is_active,
 };
 
 struct TerminalSnapshot {
@@ -75,11 +75,11 @@ fn merge_terminal_patch(stream: &mut TerminalStream, patch: TerminalEventPatch) 
     }
     if let Some(bytes) = patch.output_replace {
         stream.output.clear();
-        append_bounded_bytes(&mut stream.output, &bytes);
+        append_shortened_bytes(&mut stream.output, &bytes);
         stream.has_output = true;
     }
     if let Some(bytes) = patch.output_append {
-        append_bounded_bytes(&mut stream.output, &bytes);
+        append_shortened_bytes(&mut stream.output, &bytes);
         stream.has_output = true;
     }
     if patch.exit_code.is_some() {
@@ -137,9 +137,4 @@ fn apply_terminal_snapshot_to_tool(
         status,
     );
     true
-}
-
-fn append_bounded_bytes(output: &mut Vec<u8>, addition: &[u8]) {
-    let remaining = TOOL_OUTPUT_CAP.saturating_sub(output.len());
-    output.extend_from_slice(addition.get(..remaining).unwrap_or(addition));
 }
