@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::diagnostics::redact_secrets;
 use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, LocalEventStore, TierCandidate};
 use acpc_protocol::approval_mode::match_requested_mode;
 use acpc_protocol::approvals::PermissionDecision;
@@ -98,7 +99,7 @@ impl BridgeResponse {
         }
     }
 
-    fn accepted_with_controls(payload: Value, controls: SessionControls) -> Self {
+    pub(crate) fn accepted_with_controls(payload: Value, controls: SessionControls) -> Self {
         Self {
             controls: Some(controls),
             ok: true,
@@ -114,10 +115,14 @@ impl BridgeResponse {
         }
     }
 
+    pub(crate) fn failed(error: &anyhow::Error) -> Self {
+        Self::rejected(&redact_secrets(&format!("{error:#}")))
+    }
+
     fn from_result(result: anyhow::Result<Value>) -> Self {
         match result {
             Ok(payload) => Self::accepted(payload),
-            Err(error) => Self::rejected(&error.to_string()),
+            Err(error) => Self::failed(&error),
         }
     }
 }
@@ -321,7 +326,7 @@ async fn set_session_model<F: BridgeFrontEnd>(front_end: &mut F, model_id: &str)
         Ok(controls) => {
             BridgeResponse::accepted_with_controls(json!({"model": model_id}), controls)
         }
-        Err(error) => BridgeResponse::rejected(&error.to_string()),
+        Err(error) => BridgeResponse::failed(&error),
     }
 }
 
@@ -368,7 +373,7 @@ async fn set_session_thought_level<F: BridgeFrontEnd>(
             json!({"thought_level": thought_level}),
             controls,
         ),
-        Err(error) => BridgeResponse::rejected(&error.to_string()),
+        Err(error) => BridgeResponse::failed(&error),
     }
 }
 
@@ -421,7 +426,7 @@ async fn set_mode<F: BridgeFrontEnd>(front_end: &mut F, mode_id: &str) -> Bridge
                 controls,
             )
         }
-        Err(error) => BridgeResponse::rejected(&error.to_string()),
+        Err(error) => BridgeResponse::failed(&error),
     }
 }
 

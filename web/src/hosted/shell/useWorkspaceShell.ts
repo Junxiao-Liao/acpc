@@ -41,20 +41,15 @@ export function useWorkspaceShell(route: Route) {
   const openConversation = useOpenConversation()
   const toast = useToast()
   const catalog = useCatalog(setIdentity)
-  const { chats, projects, catalogNotice, setCatalogNotice, lifetime } = catalog
+  const { chats, projects, setCatalogNotice, lifetime } = catalog
   const attentionApi = useAttention()
   const [pending, setPending] = useState(false)
   const pendingRef = useRef(false)
 
-  useEffect(() => {
-    if (catalogNotice === null) return
-    toast(catalogNotice, 'error')
-    setCatalogNotice(null)
-  }, [catalogNotice, setCatalogNotice, toast])
-
   const beginPending = (): boolean => {
     if (pendingRef.current) return false
     pendingRef.current = true
+    setCatalogNotice(null)
     setPending(true)
     return true
   }
@@ -69,7 +64,7 @@ export function useWorkspaceShell(route: Route) {
     { loaded: works !== null, failed: worksFailed, reload: refreshWorks },
   )
   useWorkspaceLiveUpdates(refreshWorks, attentionApi.refresh)
-  const push = useWorkspacePush({ lifetime, beginPending, endPending, toast })
+  const push = useWorkspacePush({ lifetime, beginPending, endPending, toast, setCatalogNotice })
   const { secret, setSecret, conversationClosed } = useWorkspaceSecretLifecycle({
     email: identity?.email,
     setWorks,
@@ -97,6 +92,7 @@ export function useWorkspaceShell(route: Route) {
     openConversation,
     setSecret,
     toast,
+    setCatalogNotice,
   })
   const leaveConversation = useLeaveConversation({
     lifetime,

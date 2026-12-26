@@ -104,14 +104,10 @@ impl WebPushService {
         encrypt_aes128gcm(b"probe", &subscription.keys.p256dh, &subscription.keys.auth)
             .map_err(|_| ApiError(StatusCode::BAD_REQUEST, INVALID_PUSH_SUBSCRIPTION_KEYS))?;
         let mut all = self.subscriptions.lock().await;
-        let list = all.entry(owner.to_owned()).or_default();
-        if let Some(existing) = list
-            .iter_mut()
-            .find(|item| item.endpoint == subscription.endpoint)
-        {
-            *existing = subscription;
-            return Ok(());
+        for list in all.values_mut() {
+            list.retain(|item| item.endpoint != subscription.endpoint);
         }
+        let list = all.entry(owner.to_owned()).or_default();
         if list.len() >= MAX_SUBSCRIPTIONS_PER_OWNER {
             list.remove(0);
         }

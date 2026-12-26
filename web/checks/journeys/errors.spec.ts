@@ -37,6 +37,30 @@ test('an error stays until it is closed or the action works', async ({ page }) =
   await expect(problem).toHaveCount(0)
 })
 
+test('the error of a list goes away once the rest of the list is loaded', async ({ page }) => {
+  const chats = Array.from({ length: 51 }, (_, index) => ({
+    id: `77777777-7777-4777-8777-7777777777${String(index).padStart(2, '0')}`,
+    title: `Notes ${index}`,
+    project_id: null,
+    created_at_ms: 100 - index,
+  }))
+  let failing = true
+  await mockApi(page, (url, route) => {
+    if (url.pathname !== '/api/cloud/chats') return undefined
+    if (!url.searchParams.has('before')) return route.fulfill({ json: chats.slice(0, 50) })
+    return failing ? route.fulfill({ status: 500 }) : route.fulfill({ json: chats.slice(50) })
+  })
+  await page.goto('/')
+  const older = page.getByRole('button', { name: 'Older conversations' })
+  const problem = page.getByText('Could not load more chats.')
+  await older.click()
+  await expect(problem).toBeVisible()
+  failing = false
+  await older.click()
+  await expect(page.getByRole('link', { name: 'Notes 50' })).toBeVisible()
+  await expect(problem).toHaveCount(0)
+})
+
 test('the whole reason of the host is shown', async ({ page }) => {
   const trace = Array.from({ length: 40 }, (_, line) => `line ${line} of the output`)
   await mockTemporaryChat(page, CHAT_ID, () => [])

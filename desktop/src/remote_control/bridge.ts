@@ -240,7 +240,6 @@ export function openLocalBridge({
       const requestId = message.request_id
       try {
         const reply = await executeBridgeCommand(sidecar, sessionId, message)
-        if (reply === null) return
         const ok = isBridgeSuccess(reply.status)
         if (
           ok &&

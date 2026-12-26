@@ -1,4 +1,5 @@
 import type { Sidecar, SidecarReply } from '../local/local_sidecar'
+import { STRINGS } from '../strings'
 
 export type BridgeCommand = {
   type?: unknown
@@ -114,9 +115,9 @@ export async function executeBridgeCommand(
   sidecar: Sidecar,
   sessionId: string,
   message: BridgeCommand,
-): Promise<SidecarReply | null> {
+): Promise<SidecarReply> {
   if (typeof message.type !== 'string' || !Object.hasOwn(BRIDGE_COMMAND_HANDLERS, message.type)) {
-    return null
+    return { status: 501, data: null, error: STRINGS.bridge.unknownCommand }
   }
   return BRIDGE_COMMAND_HANDLERS[message.type](sidecar, sessionId, message)
 }

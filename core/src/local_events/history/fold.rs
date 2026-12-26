@@ -116,8 +116,12 @@ impl SparseState {
         }
     }
 
-    pub fn contains(&self, seq: i64) -> bool {
-        self.events.contains_key(&seq)
+    pub fn get(&self, seq: i64) -> Option<&SessionEvent> {
+        self.events.get(&seq)
+    }
+
+    pub fn count(&self) -> usize {
+        self.events.len()
     }
 
     pub fn events(&self) -> Vec<SessionEvent> {

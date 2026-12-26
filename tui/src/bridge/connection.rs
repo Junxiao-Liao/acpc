@@ -13,11 +13,14 @@ use anyhow::anyhow;
 use futures_util::stream::SplitSink;
 use futures_util::{SinkExt, StreamExt};
 use rust_i18n::t;
+use serde::Deserialize;
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
-use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
+use tokio_tungstenite::tungstenite::protocol::frame::Frame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
+use tokio_tungstenite::tungstenite::{Bytes, Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -30,6 +33,7 @@ use crate::strings::bridge;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STALLED_SEND: Duration = Duration::from_secs(120);
 const CLOSING_SEND: Duration = Duration::from_secs(5);
+const PIECE_BYTES: usize = 256 * 1024;
 
 type BridgeStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -59,6 +63,11 @@ pub(super) struct BridgeConnection {
     pub outgoing: mpsc::Receiver<BridgeClientMessage>,
     pub status: watch::Sender<BridgeStatus>,
     pub cancel: CancellationToken,
+}
+
+#[derive(Deserialize)]
+struct UnknownCommand {
+    request_id: Uuid,
 }
 
 enum ConnectionEnd {
@@ -237,7 +246,10 @@ impl BridgeConnection {
             Some(Ok(Message::Text(text))) => {
                 match serde_json::from_str::<BridgeServerMessage>(&text) {
                     Ok(message) => self.receive_message(message),
-                    Err(_) => ControlFlow::Continue(()),
+                    Err(_) => {
+                        self.refuse_unknown_command(&text);
+                        ControlFlow::Continue(())
+                    }
                 }
             }
             Some(Ok(Message::Ping(payload))) => send_frame(sink, Message::Pong(payload)).await,
@@ -266,17 +278,30 @@ impl BridgeConnection {
         match self.commands.try_send(command) {
             Ok(()) => ControlFlow::Continue(()),
             Err(mpsc::error::TrySendError::Full(command)) => {
-                let _ = self.replies.try_send(BridgeClientMessage::Response {
-                    request_id: command.reply.request_id,
-                    ok: false,
-                    payload: error_payload(&t!(bridge::ERROR_COMMAND_QUEUE_FULL)),
-                });
+                self.refuse(
+                    command.reply.request_id,
+                    &t!(bridge::ERROR_COMMAND_QUEUE_FULL),
+                );
                 ControlFlow::Continue(())
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
                 ControlFlow::Break(ConnectionEnd::Cancelled)
             }
         }
+    }
+
+    fn refuse_unknown_command(&self, text: &str) {
+        if let Ok(UnknownCommand { request_id }) = serde_json::from_str(text) {
+            self.refuse(request_id, &t!(bridge::ERROR_UNKNOWN_COMMAND));
+        }
+    }
+
+    fn refuse(&self, request_id: Uuid, reason: &str) {
+        let _ = self.replies.try_send(BridgeClientMessage::Response {
+            request_id,
+            ok: false,
+            payload: error_payload(reason),
+        });
     }
 }
 
@@ -431,9 +456,21 @@ async fn send_packet(
     packet: &BridgeClientMessage,
 ) -> ControlFlow<ConnectionEnd> {
     match encode_bridge_message(packet, sink.most_bytes) {
-        Ok(text) => send_frame(sink, Message::Text(text.into())).await,
+        Ok(text) => send_in_pieces(sink, text.into()).await,
         Err(_) => ControlFlow::Break(ConnectionEnd::Lost),
     }
+}
+
+async fn send_in_pieces(sink: &mut BridgeSink<'_>, mut rest: Bytes) -> ControlFlow<ConnectionEnd> {
+    let mut kind = Data::Text;
+    while rest.len() > PIECE_BYTES {
+        let piece = Frame::message(rest.split_to(PIECE_BYTES), OpCode::Data(kind), false);
+        send_frame(sink, Message::Frame(piece)).await?;
+        send_frame(sink, Message::Ping(Bytes::new())).await?;
+        kind = Data::Continue;
+    }
+    let last = Frame::message(rest, OpCode::Data(kind), true);
+    send_frame(sink, Message::Frame(last)).await
 }
 
 async fn send_frame(sink: &mut BridgeSink<'_>, frame: Message) -> ControlFlow<ConnectionEnd> {

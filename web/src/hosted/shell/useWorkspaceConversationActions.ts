@@ -15,7 +15,7 @@ type WorkspaceConversationActionsOptions = {
   identity: Identity | null
   lifetime: RefObject<AbortController | null>
   setIdentity: (identity: Identity | null) => void
-  setCatalogNotice: Dispatch<SetStateAction<string | null>>
+  setCatalogNotice: (problem: string | null) => void
   secret: Conversation | null
   setSecret: Dispatch<SetStateAction<Conversation | null>>
   beginPending: () => boolean
@@ -52,6 +52,7 @@ export function useWorkspaceConversationActions({
   const signOut = async () => {
     if (signingOut) return
     setSigningOut(true)
+    setCatalogNotice(null)
     const signal = lifetime.current?.signal
     try {
       await logout(signal)
