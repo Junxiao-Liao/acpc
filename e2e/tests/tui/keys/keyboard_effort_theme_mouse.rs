@@ -164,6 +164,7 @@ async fn assert_help_and_status_bar_omit_removed_shortcuts(
     assert_screen_absent(pty, "Alt+.");
     assert_screen_absent(pty, "Ctrl+S");
     pty.write(ESC)?;
+    wait_screen_clear(pty, &["Esc close"], 5).await?;
     wait_screen(pty, COMPOSER, 5).await?;
     let first_line = pty
         .screen_text()
