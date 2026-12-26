@@ -36,6 +36,7 @@ jsonwebtoken = { workspace = true, optional = true }
 lettre = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true }
 rustls = { workspace = true, optional = true }
+serde_path_to_error = { workspace = true, optional = true }
 toasty = { workspace = true, optional = true }
 toasty-core = { workspace = true, optional = true }
 
@@ -53,5 +54,6 @@ hosted = [
   "dep:lettre",
   "dep:p256",
   "dep:rustls",
+  "dep:serde_path_to_error",
 ]
 cloud-catalog = ["hosted", "dep:toasty", "dep:toasty-core", "dep:tiktoken-rs"]

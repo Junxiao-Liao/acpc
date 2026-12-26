@@ -1,17 +1,20 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, ensure};
+#[cfg(feature = "cloud-catalog")]
+use anyhow::anyhow;
+use anyhow::ensure;
+#[cfg(feature = "cloud-catalog")]
 use rust_i18n::t;
 use serde::Deserialize;
-use tokio::io::AsyncReadExt;
 
-use super::strings::INVALID_CONFIGURATION;
+use super::strings::{
+    NAME, NOT_A_COMMAND, NOT_A_PROGRAM, NOT_AN_IMAGE_DIGEST, NUL_CHARACTER, RESERVE_TOKENS,
+    TOKENIZER, UNKNOWN_MODEL, UNKNOWN_TARGET,
+};
 #[cfg(feature = "cloud-catalog")]
 use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
-
-const CONFIG_LIMIT: u64 = 64 * 1024;
-const ARGS_LIMIT: usize = 32 * 1024;
+use crate::config_file::{self, invalid};
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -49,29 +52,20 @@ pub(crate) struct ModelBudget {
 }
 
 pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
-    let file = tokio::fs::File::open(path)
-        .await
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
-    let metadata = file
-        .metadata()
-        .await
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
+    let mut config: RuntimeConfig = config_file::read(path).await?;
+    config.podman = program(&config.podman).await?;
+    validate_launch("", &config.image, &config.command, &config.args)?;
+    for (name, target) in &config.targets {
+        validate_target(name, target)?;
+    }
     ensure!(
-        metadata.is_file() && metadata.len() <= CONFIG_LIMIT,
-        t!(INVALID_CONFIGURATION).to_string()
+        config
+            .default_target
+            .as_ref()
+            .is_none_or(|default| config.targets.contains_key(default)),
+        invalid("default_target", UNKNOWN_TARGET)
     );
-    let mut bytes = Vec::new();
-    file.take(CONFIG_LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .await
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
-    ensure!(
-        bytes.len() as u64 <= CONFIG_LIMIT,
-        t!(INVALID_CONFIGURATION).to_string()
-    );
-    let mut config: RuntimeConfig = serde_json::from_slice(&bytes)
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
-    validate(&mut config).await?;
+    validate_workspace_root(&config).await?;
     Ok(config)
 }
 
@@ -118,55 +112,75 @@ impl RuntimeConfig {
     }
 }
 
-async fn validate(config: &mut RuntimeConfig) -> anyhow::Result<()> {
-    ensure!(
-        config.podman.is_absolute(),
-        t!(INVALID_CONFIGURATION).to_string()
-    );
-    config.podman = tokio::fs::canonicalize(&config.podman)
+async fn program(path: &Path) -> anyhow::Result<PathBuf> {
+    let not_a_program = || invalid("podman", NOT_A_PROGRAM);
+    ensure!(path.is_absolute(), not_a_program());
+    let program = tokio::fs::canonicalize(path)
         .await
-        .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?;
+        .map_err(|_| not_a_program())?;
+    let metadata = tokio::fs::metadata(&program)
+        .await
+        .map_err(|_| not_a_program())?;
+    ensure!(metadata.is_file(), not_a_program());
+    Ok(program)
+}
+
+fn validate_target(name: &str, target: &Target) -> anyhow::Result<()> {
+    let field = format!("targets.{name}.");
+    ensure!(is_name(name), invalid("targets", NAME));
+    validate_launch(&field, &target.image, &target.command, &target.args)?;
     ensure!(
-        tokio::fs::metadata(&config.podman)
-            .await
-            .map_err(|_| anyhow!(t!(INVALID_CONFIGURATION).to_string()))?
-            .is_file(),
-        t!(INVALID_CONFIGURATION).to_string()
+        target.models.contains_key(&target.default_model),
+        invalid(&format!("{field}default_model"), UNKNOWN_MODEL)
     );
-    validate_image(&config.image)?;
-    validate_command(&config.command)?;
-    validate_args(&config.args)?;
-    for (name, target) in &config.targets {
+    for (model, budget) in &target.models {
+        ensure!(is_name(model), invalid(&format!("{field}models"), NAME));
+        let field = format!("{field}models.{model}.");
         ensure!(
-            !name.trim().is_empty() && name.len() <= 120 && !name.chars().any(char::is_control),
-            t!(INVALID_CONFIGURATION).to_string()
+            budget.context_tokens > budget.reserve_tokens,
+            invalid(&format!("{field}reserve_tokens"), RESERVE_TOKENS)
         );
-        validate_image(&target.image)?;
-        validate_command(&target.command)?;
-        validate_args(&target.args)?;
         ensure!(
-            target.models.contains_key(&target.default_model),
-            t!(INVALID_CONFIGURATION).to_string()
-        );
-        for (model, budget) in &target.models {
-            ensure!(
-                !model.trim().is_empty()
-                    && model.len() <= 120
-                    && !model.chars().any(char::is_control)
-                    && budget.context_tokens > budget.reserve_tokens
-                    && matches!(budget.tokenizer.as_str(), "cl100k_base" | "o200k_base"),
-                t!(INVALID_CONFIGURATION).to_string()
-            );
-        }
-    }
-    if let Some(default) = &config.default_target {
-        ensure!(
-            config.targets.contains_key(default),
-            t!(INVALID_CONFIGURATION).to_string()
+            matches!(budget.tokenizer.as_str(), "cl100k_base" | "o200k_base"),
+            invalid(&format!("{field}tokenizer"), TOKENIZER)
         );
     }
-    validate_workspace_root(config).await?;
     Ok(())
+}
+
+fn is_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.chars().any(char::is_control)
+}
+
+fn validate_launch(field: &str, image: &str, command: &str, args: &[String]) -> anyhow::Result<()> {
+    ensure!(
+        is_image_digest(image),
+        invalid(&format!("{field}image"), NOT_AN_IMAGE_DIGEST)
+    );
+    ensure!(
+        is_command(command),
+        invalid(&format!("{field}command"), NOT_A_COMMAND)
+    );
+    match args.iter().position(|arg| arg.contains('\0')) {
+        Some(index) => Err(invalid(&format!("{field}args[{index}]"), NUL_CHARACTER)),
+        None => Ok(()),
+    }
+}
+
+fn is_image_digest(image: &str) -> bool {
+    image.strip_prefix("sha256:").is_some_and(|digest| {
+        digest.len() == 64
+            && digest
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    })
+}
+
+fn is_command(command: &str) -> bool {
+    command.starts_with('/')
+        && !command.ends_with('/')
+        && Path::new(command).file_name().is_some()
+        && !command.chars().any(char::is_control)
 }
 
 #[cfg(feature = "cloud-catalog")]
@@ -179,46 +193,5 @@ async fn validate_workspace_root(config: &RuntimeConfig) -> anyhow::Result<()> {
 
 #[cfg(not(feature = "cloud-catalog"))]
 async fn validate_workspace_root(_: &RuntimeConfig) -> anyhow::Result<()> {
-    Ok(())
-}
-
-fn validate_image(image: &str) -> anyhow::Result<()> {
-    let Some(digest) = image.strip_prefix("sha256:") else {
-        return Err(anyhow!(t!(INVALID_CONFIGURATION).to_string()));
-    };
-    ensure!(
-        digest.len() == 64
-            && digest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-        t!(INVALID_CONFIGURATION).to_string()
-    );
-    Ok(())
-}
-
-fn validate_command(command: &str) -> anyhow::Result<()> {
-    let path = Path::new(command);
-    ensure!(
-        command.starts_with('/')
-            && !command.ends_with('/')
-            && path.file_name().is_some()
-            && !command.chars().any(char::is_control),
-        t!(INVALID_CONFIGURATION).to_string()
-    );
-    Ok(())
-}
-
-fn validate_args(args: &[String]) -> anyhow::Result<()> {
-    let total = args.iter().try_fold(0_usize, |total, arg| {
-        if arg.contains('\0') {
-            None
-        } else {
-            Some(total + arg.len())
-        }
-    });
-    ensure!(
-        total.is_some_and(|total| total <= ARGS_LIMIT),
-        t!(INVALID_CONFIGURATION).to_string()
-    );
     Ok(())
 }

@@ -1,14 +1,18 @@
 use std::path::Path;
 
+use anyhow::ensure;
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
-use rust_i18n::t;
 
+use super::config::read_variable;
 use super::delivery::TIME_PER_TRY;
-use super::strings::{INVALID_SMTP_CA_CERTIFICATE, INVALID_SMTP_CONFIGURATION};
+use super::strings::{EMPTY, NOT_A_CERTIFICATE, UNREADABLE, ZERO};
+use crate::config_file::invalid;
+
+const CA_CERTIFICATE: &str = "delivery.ca_certificate";
 
 pub(crate) type SmtpDelivery = AsyncSmtpTransport<Tokio1Executor>;
 
@@ -20,12 +24,10 @@ pub(crate) async fn build(
     ca_certificate: Option<&Path>,
     config_dir: &Path,
 ) -> anyhow::Result<SmtpDelivery> {
-    anyhow::ensure!(
-        !hostname.is_empty() && port > 0,
-        t!(INVALID_SMTP_CONFIGURATION).to_string()
-    );
-    let username = read_secret(username_env)?;
-    let password = read_secret(password_env)?;
+    ensure!(!hostname.is_empty(), invalid("delivery.hostname", EMPTY));
+    ensure!(port > 0, invalid("delivery.port", ZERO));
+    let username = read_variable("delivery.username_env", username_env)?;
+    let password = read_variable("delivery.password_env", password_env)?;
     let mut tls = TlsParameters::builder(hostname.to_owned());
     if let Some(path) = ca_certificate {
         let path = if path.is_absolute() {
@@ -33,9 +35,11 @@ pub(crate) async fn build(
         } else {
             config_dir.join(path)
         };
-        let pem = tokio::fs::read(path).await?;
-        let certificate = Certificate::from_pem(&pem)
-            .map_err(|_| anyhow::anyhow!(t!(INVALID_SMTP_CA_CERTIFICATE).to_string()))?;
+        let pem = tokio::fs::read(path)
+            .await
+            .map_err(|_| invalid(CA_CERTIFICATE, UNREADABLE))?;
+        let certificate =
+            Certificate::from_pem(&pem).map_err(|_| invalid(CA_CERTIFICATE, NOT_A_CERTIFICATE))?;
         tls = tls.add_root_certificate(certificate);
     }
     let tls = tls.build_rustls()?;
@@ -64,14 +68,4 @@ pub(crate) async fn send(
         .body(text.to_owned())?;
     tokio::time::timeout(TIME_PER_TRY, transport.send(message)).await??;
     Ok(())
-}
-
-fn read_secret(environment_name: &str) -> anyhow::Result<String> {
-    let value = std::env::var(environment_name)
-        .map_err(|_| anyhow::anyhow!(t!(INVALID_SMTP_CONFIGURATION).to_string()))?;
-    anyhow::ensure!(
-        !value.is_empty(),
-        t!(INVALID_SMTP_CONFIGURATION).to_string()
-    );
-    Ok(value)
 }

@@ -3,6 +3,8 @@ rust_i18n::i18n!("locales");
 mod auth;
 #[cfg(feature = "hosted")]
 pub(crate) mod cloud_catalog;
+#[cfg(feature = "hosted")]
+mod config_file;
 mod event_cursor;
 mod extract;
 #[cfg(feature = "hosted")]
