@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["protocol", "core", "tui", "host-server", "e2e"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -126,3 +127,6 @@ opt-level = 1
 lto = "thin"
 codegen-units = 1
 strip = "symbols"
+
+[patch.crates-io]
+toasty-driver-turso = { path = "vendor/toasty-driver-turso" }

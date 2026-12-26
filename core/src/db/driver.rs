@@ -17,13 +17,11 @@ pub(super) struct PragmaTurso {
 
 impl PragmaTurso {
     pub(super) fn file(path: &std::path::Path) -> Self {
-        let multiprocess_wal = !cfg!(windows);
         Self {
-            inner: toasty_driver_turso::Turso::file(path)
-                .experimental_multiprocess_wal(multiprocess_wal),
+            inner: toasty_driver_turso::Turso::file(path).experimental_multiprocess_wal(true),
             degraded: Arc::new(StdMutex::new(None)),
             journal_wal: true,
-            multiprocess_wal,
+            multiprocess_wal: true,
         }
     }
 

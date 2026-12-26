@@ -5,8 +5,7 @@ pub async fn connect(data_dir: &Path) -> anyhow::Result<turso::Connection> {
     let text = path
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("db path is not valid UTF-8"))?;
-    let database = turso::Builder::new_local(text)
-        .experimental_multiprocess_wal(!cfg!(windows))
+    let database = acpc_core::db::database_shared_by_programs(text)
         .build()
         .await?;
     let connection = database.connect()?;

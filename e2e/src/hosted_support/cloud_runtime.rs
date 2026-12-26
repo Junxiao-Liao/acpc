@@ -493,8 +493,7 @@ pub async fn connect_cloud_database(path: &Path) -> anyhow::Result<turso::Connec
     let text = path
         .to_str()
         .context("cloud database path is not valid UTF-8")?;
-    let database = turso::Builder::new_local(text)
-        .experimental_multiprocess_wal(!cfg!(windows))
+    let database = acpc_core::db::database_shared_by_programs(text)
         .build()
         .await?;
     let connection = database.connect()?;

@@ -5229,8 +5229,6 @@ dependencies = [
 [[package]]
 name = "toasty-driver-turso"
 version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ee34265e13bbee1f68cca95e908d8f8a0601cf1175d27e09252937d827e88a7"
 dependencies = [
  "async-trait",
  "serde",

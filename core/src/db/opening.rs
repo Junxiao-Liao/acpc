@@ -54,8 +54,12 @@ fn is_used_by_a_program(coordination: &File) -> io::Result<bool> {
 }
 
 #[cfg(not(unix))]
-fn is_used_by_a_program(_coordination: &File) -> io::Result<bool> {
-    Ok(false)
+fn is_used_by_a_program(coordination: &File) -> io::Result<bool> {
+    match coordination.try_lock() {
+        Ok(()) => Ok(false),
+        Err(TryLockError::WouldBlock) => Ok(true),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
 }
 
 fn beside(database: &Path, suffix: &str) -> PathBuf {

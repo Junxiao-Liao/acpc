@@ -13,15 +13,19 @@ pub(crate) fn unsupported_multiprocess_wal(error: impl std::fmt::Display) -> boo
         .contains("experimental multiprocess WAL is not supported")
 }
 
+pub fn database_shared_by_programs(path_text: &str) -> turso::Builder {
+    let builder = turso::Builder::new_local(path_text).experimental_multiprocess_wal(true);
+    if cfg!(windows) {
+        builder.with_io(turso::IoBackend::IOCP)
+    } else {
+        builder
+    }
+}
+
 pub(crate) async fn open_local_database(path_text: &str) -> anyhow::Result<turso::Database> {
-    let multiprocess_wal = !cfg!(windows);
-    match turso::Builder::new_local(path_text)
-        .experimental_multiprocess_wal(multiprocess_wal)
-        .build()
-        .await
-    {
+    match database_shared_by_programs(path_text).build().await {
         Ok(database) => Ok(database),
-        Err(error) if multiprocess_wal && unsupported_multiprocess_wal(&error) => {
+        Err(error) if unsupported_multiprocess_wal(&error) => {
             Ok(turso::Builder::new_local(path_text).build().await?)
         }
         Err(error) => Err(error.into()),
