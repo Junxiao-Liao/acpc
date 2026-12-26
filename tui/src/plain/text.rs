@@ -22,7 +22,7 @@ pub(crate) struct TerminalText {
 impl TerminalText {
     pub(crate) fn show(&mut self, update: &Value) -> io::Result<()> {
         if let Some(message) = notice_of_update(update) {
-            write_stderr_line(t!(cli::WARNING_LINE, message = visible_text(&message)));
+            write_stderr_line(t!(cli::WARNING_LINE, message = message));
         }
         write_answer_text(&self.push(update))
     }
@@ -57,7 +57,7 @@ impl TerminalText {
         };
         let Some(id) = message_id(update) else {
             return match kind {
-                "agent_message_chunk" | "agent_message" => visible_text(&content_text(content)),
+                "agent_message_chunk" | "agent_message" => content_text(content),
                 _ => String::new(),
             };
         };
@@ -71,7 +71,7 @@ impl TerminalText {
                     let message = self.messages.entry(id.to_owned()).or_default();
                     append_bounded(message, &text);
                 }
-                visible_text(&text)
+                text
             }
             "agent_message" => {
                 if content.is_null() {
@@ -90,11 +90,11 @@ impl TerminalText {
                 if replacement == prior {
                     String::new()
                 } else if prior.is_empty() {
-                    visible_text(&replacement)
+                    replacement
                 } else if let Some(suffix) = replacement.strip_prefix(&prior) {
-                    visible_text(suffix)
+                    suffix.to_owned()
                 } else {
-                    visible_text(&t!(cli::PLAIN_MESSAGE_REPLACED, text = replacement))
+                    t!(cli::PLAIN_MESSAGE_REPLACED, text = replacement).into_owned()
                 }
             }
             _ => String::new(),
@@ -133,12 +133,4 @@ fn text(block: &Value) -> Option<&str> {
         return None;
     }
     block.get("text").and_then(Value::as_str)
-}
-
-pub(crate) fn visible_text(text: &str) -> String {
-    text.chars().filter(|c| visible(*c)).collect()
-}
-
-fn visible(character: char) -> bool {
-    !character.is_control() || character == '\t' || character == '\n'
 }

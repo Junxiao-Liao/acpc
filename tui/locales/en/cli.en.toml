@@ -101,6 +101,7 @@ Examples:
 "cli.help_storage_max_age_days" = "Delete sessions older than this many days (0 for no limit)"
 "cli.help_storage_max_db_mib" = "Delete the oldest sessions while history takes more than this many MiB (0 for no limit)"
 
+"cli.error_line" = "Error: %{error}"
 "cli.no_harness_configured" = "no harness configured; run `acpc harness add ...`"
 "cli.no_harnesses_configured" = "no harnesses configured yet; run `acpc` in a terminal to set up interactively, or run `acpc harness sync` / `acpc harness add <id> <command>`"
 "cli.no_harness_configured_setup" = "no harness configured; run `acpc` to set up"

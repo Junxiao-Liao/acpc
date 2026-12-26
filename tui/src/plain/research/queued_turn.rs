@@ -14,7 +14,6 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::plain::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
 use crate::strings::{cli, research as strings};
 use crate::terminal_session::TerminalSessionContext;
-use crate::terminal_text::visible_text;
 
 pub(in crate::plain) async fn queue_research(
     store: &LocalEventStore,
@@ -100,10 +99,10 @@ impl QueuedResearch<'_> {
         match result {
             Ok(end) => {
                 if let Some(reason) = shown_report(end)? {
-                    write_stderr_line(visible_text(&reason));
+                    write_stderr_line(reason);
                 }
             }
-            Err(error) => write_stderr_line(visible_text(&format!("{error:#}"))),
+            Err(error) => write_stderr_line(format_args!("{error:#}")),
         }
         recorded
     }

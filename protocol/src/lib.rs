@@ -6,6 +6,7 @@ mod capabilities_parse;
 pub mod elicitation;
 pub mod events;
 pub mod handoff;
+pub mod hidden_characters;
 pub mod history;
 pub mod local_sessions;
 pub mod native_sessions;

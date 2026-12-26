@@ -16,7 +16,7 @@ use super::session_output::record_prompt_outcome;
 use crate::cli::terminal_output::write_stderr_line;
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
-use crate::terminal_text::{TerminalText, visible_text};
+use crate::terminal_text::TerminalText;
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
 pub(crate) async fn prompt(
@@ -138,7 +138,7 @@ impl WorkerOutput {
             Some(line) => line.text + "\n",
             None => String::new(),
         };
-        let written = begun + &visible_text(text);
+        let written = begun + text;
         let (lines, rest) = written.rsplit_once('\n').unwrap_or(("", &written));
         write_worker_text(name, lines);
         let unfinished = UnfinishedLine {
@@ -197,7 +197,7 @@ pub(crate) fn worker_line(update: &Value) -> Option<String> {
 }
 
 fn worker_warning_line(update: &Value) -> Option<String> {
-    let message = visible_text(&notice_of_update(update)?);
+    let message = notice_of_update(update)?;
     let name = worker_name(update);
     Some(t!(cli::WORKER_WARNING_LINE, name = name, message = message).into_owned())
 }

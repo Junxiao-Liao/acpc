@@ -2,6 +2,8 @@ use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use acpc_protocol::hidden_characters::remove_hidden_characters;
+
 static ANSWER_ENDS_MID_LINE: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn write_stdout_line(line: impl Display) -> io::Result<()> {
@@ -15,6 +17,7 @@ pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {
 }
 
 pub(crate) fn write_answer_text(text: &str) -> io::Result<()> {
+    let text = remove_hidden_characters(text);
     if text.is_empty() {
         return Ok(());
     }
@@ -48,5 +51,7 @@ pub(crate) fn write_stderr_line(line: impl Display) {
         && io::stdout().is_terminal()
         && ANSWER_ENDS_MID_LINE.swap(false, Ordering::Relaxed);
     let line_end = if continues_answer { "\n" } else { "" };
+    let line = line.to_string();
+    let line = remove_hidden_characters(&line);
     let _ = writeln!(stderr, "{line_end}{line}");
 }

@@ -35,6 +35,7 @@ pub(crate) use update::self_uninstall;
 pub(crate) use update::self_update;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
@@ -43,6 +44,7 @@ use anyhow::anyhow;
 use arguments::Arguments;
 use clap::Parser;
 use cli::session_tiers::session_orchestration;
+use cli::terminal_output::write_stderr_line;
 use launch_session::canonical_cwd;
 use plain::launch::PlainLaunch;
 use rust_i18n::t;
@@ -51,7 +53,17 @@ use uuid::Uuid;
 use crate::strings::cli as cli_strings;
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            write_stderr_line(t!(cli_strings::ERROR_LINE, error = format!("{error:#}")));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
     if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
         return outcome;

@@ -12,7 +12,6 @@ use crate::cli::terminal_output::write_answer_text;
 use crate::orchestration_output::worker_state_line;
 use crate::research_text::{question_mark, run_time, source_count};
 use crate::strings::research as strings;
-use crate::terminal_text::visible_text;
 
 const LEAD_TIER: &str = "middle";
 
@@ -76,7 +75,7 @@ fn worker_progress(update: &Value) -> Option<String> {
 
 pub(super) fn shown_report(end: ResearchEnd) -> anyhow::Result<Option<String>> {
     if let Some(report) = end.report {
-        write_answer_text(&visible_text(&format!("{report}\n")))?;
+        write_answer_text(&format!("{report}\n"))?;
         if end.reason != ResearchEndReason::Stopped {
             return Ok(None);
         }

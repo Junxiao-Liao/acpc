@@ -3,16 +3,15 @@ mod arguments;
 mod changed_lines;
 mod size_limit;
 mod tool_call_content;
-mod visible_text;
 
 use acpc_protocol::approval_content::{ApprovalContent, ApprovalText};
+use acpc_protocol::hidden_characters::spell_out_hidden_characters;
 use acpc_protocol::negotiation::Version;
 use serde_json::Value;
 
 pub(super) use always_scope::always_applies_to;
 use size_limit::{limited_content, limited_line};
 use tool_call_content::{ToolCallParts, tool_call_content};
-use visible_text::{visible_line, visible_text};
 
 const TITLE_CHARACTERS: usize = 200;
 
@@ -85,9 +84,13 @@ fn text_item(text: &str) -> ApprovalContent {
 
 fn full_text(text: &str) -> ApprovalText {
     ApprovalText {
-        text: visible_text(text.trim_end_matches(['\r', '\n'])),
+        text: spell_out_hidden_characters(text.trim_end_matches(['\r', '\n'])),
         omitted_characters: 0,
     }
+}
+
+fn visible_line(text: &str) -> String {
+    spell_out_hidden_characters(text).replace('\n', "\\n")
 }
 
 fn is_named(text: &str, title: &str, effects: &[ApprovalContent]) -> bool {
@@ -96,7 +99,7 @@ fn is_named(text: &str, title: &str, effects: &[ApprovalContent]) -> bool {
         || text == title.trim()
         || effects.iter().any(|effect| match effect {
             ApprovalContent::Command { command, .. } => {
-                command.text.trim() == visible_text(text.trim_matches('`')).trim()
+                command.text.trim() == spell_out_hidden_characters(text.trim_matches('`')).trim()
             }
             _ => false,
         })

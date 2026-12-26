@@ -1,5 +1,7 @@
+use acpc_protocol::hidden_characters::remove_hidden_characters;
 use acpc_protocol::orchestration::Tier;
 use ratatui::Frame;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::Span;
@@ -39,6 +41,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
     }
 
+    remove_hidden_characters_from_screen(frame.buffer_mut());
     metrics.frame_buffer = Some(frame.buffer_mut().clone());
     if state.viewport.screen_selection.is_some() {
         apply_screen_highlight(frame.buffer_mut(), state.viewport.screen_selection.as_ref());
@@ -48,6 +51,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         &metrics.hit_map,
         state.viewport.hover_target.as_ref(),
     );
+}
+
+fn remove_hidden_characters_from_screen(buffer: &mut Buffer) {
+    for cell in &mut buffer.content {
+        if !cell.symbol().is_ascii() {
+            let visible = remove_hidden_characters(cell.symbol()).into_owned();
+            cell.set_symbol(if visible.is_empty() { " " } else { &visible });
+        }
+    }
 }
 
 fn hides_main_screen(overlay: &Overlay) -> bool {

@@ -1,6 +1,6 @@
 use acpc_protocol::approval_content::{ApprovalContent, ApprovalText};
 
-use super::visible_text::visible_line;
+use super::visible_line;
 
 const TEXT_CHARACTERS: usize = 16_384;
 const ALL_CHARACTERS: usize = 32_768;
