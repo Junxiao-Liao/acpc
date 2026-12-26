@@ -362,6 +362,25 @@ async fn host_names_the_folder_of_a_session_of_another_folder() -> anyhow::Resul
 }
 
 #[tokio::test]
+async fn a_folder_keeps_every_session_that_was_started_or_continued() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(&world)?;
+    let (host, client, _) = launch_host(&world, true).await?;
+    let first = create(&client).await?;
+    let release = format!("/api/sessions/{first}/release");
+    require(client.post_json(&release, json!({})).await?, 204);
+    let started = futures_util::future::try_join_all((0..18).map(|_| create(&client))).await?;
+    let resume = format!("/api/sessions/{first}/resume");
+    require(client.post_json(&resume, json!({})).await?, 201);
+    for id in started.iter().chain([&first]) {
+        controls(&client, id).await?;
+    }
+    assert!(host.wait_exit(15).await?.success());
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
 async fn host_releases_session_lease_without_rewriting_replay_and_remembers_effort()
 -> anyhow::Result<()> {
     let world = AcpcWorld::new();

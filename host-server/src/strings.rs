@@ -25,7 +25,6 @@ pub(crate) const REGISTRY_UNAVAILABLE: &str = "api.registry_unavailable";
 pub(crate) const SETTINGS_UNAVAILABLE: &str = "api.settings_unavailable";
 pub(crate) const UNKNOWN_OR_UNSUPPORTED_HARNESS: &str = "api.unknown_or_unsupported_harness";
 pub(crate) const HARNESS_SWITCH_NOT_COMPLETED: &str = "api.harness_switch_not_completed";
-pub(crate) const SESSION_LIMIT_REACHED: &str = "api.session_limit_reached";
 pub(crate) const NO_HARNESS_CONFIGURED: &str = "api.no_harness_configured";
 pub(crate) const UNKNOWN_HARNESS: &str = "api.unknown_harness";
 pub(crate) const SESSION_LAUNCH_FAILED: &str = "api.session_launch_failed";

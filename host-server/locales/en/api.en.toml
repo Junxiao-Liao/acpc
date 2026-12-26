@@ -26,7 +26,6 @@ _version = 1
 "api.settings_unavailable" = "settings unavailable"
 "api.unknown_or_unsupported_harness" = "unknown or unsupported harness"
 "api.harness_switch_not_completed" = "harness switch not completed"
-"api.session_limit_reached" = "session limit reached"
 "api.no_harness_configured" = "no harness configured"
 "api.unknown_harness" = "unknown harness"
 "api.session_launch_failed" = "session launch failed"

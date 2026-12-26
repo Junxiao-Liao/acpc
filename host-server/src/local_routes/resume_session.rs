@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::extract::path_value;
-use crate::local_routes::sessions::SESSION_LIMIT;
 use crate::local_routes::workspace::stored_workspace_path;
 use crate::mutation::commit;
 use crate::strings::{
@@ -31,11 +30,8 @@ async fn resume_session_inner(
     id: Uuid,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let _operation = state.local_session_operation().await?;
-    {
-        let sessions = state.sessions.lock().await;
-        if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {
-            return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
-        }
+    if state.sessions.lock().await.contains_key(&id) {
+        return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
     if !state.store.exists(id).await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SESSION_LOOKUP_FAILED)
@@ -95,7 +91,7 @@ async fn resume_session_inner(
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     let inserted = {
         let mut sessions = state.sessions.lock().await;
-        if sessions.contains_key(&id) || sessions.len() >= SESSION_LIMIT {
+        if sessions.contains_key(&id) {
             false
         } else {
             sessions.insert(id, live.clone());

@@ -16,12 +16,9 @@ use crate::mutation::commit;
 use crate::strings::{
     INVALID_WORKSPACE, NO_HARNESS_CONFIGURED, REGISTRY_UNAVAILABLE, SESSION_ACTIVE_ELSEWHERE,
     SESSION_DELETION_FAILED, SESSION_LAUNCH_FAILED, SESSION_LAUNCH_FAILED_WITH_ERROR,
-    SESSION_LIMIT_REACHED, SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS,
-    UNKNOWN_SESSION,
+    SESSION_RECORDING_FAILED, SETTINGS_UNAVAILABLE, UNKNOWN_HARNESS, UNKNOWN_SESSION,
 };
 use crate::{ApiError, DetailedError, HostState};
-
-pub(crate) const SESSION_LIMIT: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,15 +44,6 @@ async fn create_session_inner(
     let workspace = workspace_path(&state.workspace_root, &body.workspace)
         .await
         .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
-    {
-        let sessions = state.sessions.lock().await;
-        if sessions.len() >= SESSION_LIMIT {
-            return Err(DetailedError::message(
-                StatusCode::CONFLICT,
-                SESSION_LIMIT_REACHED,
-            ));
-        }
-    }
     let settings = state.store.load_settings().await.map_err(|_| {
         DetailedError::message(StatusCode::INTERNAL_SERVER_ERROR, SETTINGS_UNAVAILABLE)
     })?;
@@ -119,22 +107,7 @@ async fn create_session_inner(
         lease,
         workspace,
     );
-    let inserted = {
-        let mut sessions = state.sessions.lock().await;
-        if sessions.len() >= SESSION_LIMIT {
-            false
-        } else {
-            sessions.insert(logical_session_id, live.clone());
-            true
-        }
-    };
-    if !inserted {
-        live.stop().await;
-        return Err(DetailedError::message(
-            StatusCode::CONFLICT,
-            SESSION_LIMIT_REACHED,
-        ));
-    }
+    state.sessions.lock().await.insert(logical_session_id, live);
     Ok((StatusCode::CREATED, Json(json!({"id":logical_session_id}))))
 }
 
