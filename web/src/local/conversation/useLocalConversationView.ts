@@ -28,7 +28,6 @@ export function useLocalConversationView({
   const events = useLocalEvents(id)
   const draftId = draftKey('local', 'session', id)
   const parts = useConversationParts({ ...events, conversationKey: draftId, id })
-  const { draft, setDraft } = parts
   const [notice, setNotice] = useState('')
   const [modelControlSignal, setModelControlSignal] = useState(0)
   const decisions = useLocalConversationDecisions(active, id, events.liveEvents)
@@ -40,9 +39,6 @@ export function useLocalConversationView({
     id,
     active,
     busy,
-    draft,
-    draftId,
-    setDraft,
     setNotice,
     onResume,
     refreshControls: controlsState.refreshControls,

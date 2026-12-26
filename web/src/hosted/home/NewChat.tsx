@@ -51,6 +51,7 @@ export function NewChat({
       }
       intro={waiting ? undefined : <Greeting title={STRINGS.home.greeting} />}
       below={
+        !waiting &&
         draft === '' && (
           <Suggestions
             suggestions={STRINGS.home.hostedSuggestions}
@@ -63,7 +64,7 @@ export function NewChat({
       }
       footer={
         <Composer
-          draft={draft.trim() === sentText ? '' : draft}
+          draft={draft}
           setDraft={setDraft}
           onSend={send}
           sending={waiting}

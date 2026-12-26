@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react'
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
-import { draftWithoutSent } from '../../features/conversation/useDraft'
 import type { PermissionDecision } from '../../features/decisions/approvals/permissions'
 import { STRINGS } from '../../strings'
 import { type Continued, replyError } from '../api'
@@ -9,9 +8,6 @@ type LocalConversationActionsOptions = {
   id: string
   active: boolean
   busy: boolean
-  draft: string
-  draftId: string
-  setDraft: (value: string) => void
   setNotice: (value: string) => void
   onResume: () => Promise<Continued>
   refreshControls: () => Promise<void>
@@ -32,18 +28,15 @@ function canSendLocalMessage(
   api: typeof window.acpcLocal,
   sending: boolean,
   busy: boolean,
-  original: string,
+  text: string,
 ): api is NonNullable<typeof window.acpcLocal> {
-  return api !== undefined && !sending && !busy && original.trim() !== ''
+  return api !== undefined && !sending && !busy && text.trim() !== ''
 }
 
 export function useLocalConversationActions({
   id,
   active,
   busy,
-  draft,
-  draftId,
-  setDraft,
   setNotice,
   onResume,
   refreshControls,
@@ -51,16 +44,14 @@ export function useLocalConversationActions({
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
 
-  const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
+  const send = async (text: string, research?: ResearchRequest): Promise<boolean> => {
     const api = window.acpcLocal
-    const original = textOverride ?? draft
-    if (!canSendLocalMessage(api, sending, busy, original)) return false
+    if (!canSendLocalMessage(api, sending, busy, text)) return false
     setSending(true)
     try {
       if (!(await ensureSessionActive(active, onResume, setNotice))) return false
-      const reply = await api.prompt(id, original, research)
+      const reply = await api.prompt(id, text, research)
       if (reply.status === 202) {
-        setDraft(draftWithoutSent(draftId, original))
         setNotice('')
         return true
       }

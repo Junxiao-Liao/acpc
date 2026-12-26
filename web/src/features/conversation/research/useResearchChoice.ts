@@ -26,8 +26,9 @@ export function useResearchChoice(offered: boolean): {
   }, [offered, chosen])
   const sendWith = useCallback(
     async (deliver: Deliver) => {
+      restore(null)
       const sent = await deliver(chosen ?? undefined)
-      if (sent) restore(null)
+      if (!sent) restore((chosenSince) => chosenSince ?? chosen)
       return sent
     },
     [chosen],

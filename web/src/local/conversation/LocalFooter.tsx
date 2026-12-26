@@ -56,10 +56,8 @@ export function LocalFooter({
       composer={{
         draft: view.draft,
         setDraft: view.setDraft,
-        onSend: (text) => {
-          view.scroll.follow()
-          return sendWith((research) => actions.send(text, research))
-        },
+        onSend: (given) =>
+          view.sendDraft(given, (text) => sendWith((research) => actions.send(text, research))),
         sending: actions.sending,
         canSend: view.ready && !busy,
         control,

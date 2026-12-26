@@ -149,7 +149,7 @@ export default function ProjectPage({
               </div>
             )}
             <Composer
-              draft={chat.draft.trim() === chat.sentText ? '' : chat.draft}
+              draft={chat.draft}
               setDraft={chat.setDraft}
               onSend={chat.send}
               sending={chat.sentText !== null}

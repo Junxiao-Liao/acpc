@@ -1,4 +1,3 @@
-import { draftKey, getDraft, moveDraft } from '../../features/conversation/useDraft'
 import { STRINGS } from '../../strings'
 import { createChat } from '../catalog/api'
 
@@ -46,16 +45,4 @@ export async function ensureCreatedChat(params: {
   } finally {
     params.creatingRef.current = false
   }
-}
-
-export function moveLaterDraft(
-  identity: string,
-  draftId: string,
-  chatId: string,
-  sent: string,
-): void {
-  const targetKey = draftKey(identity, 'cloud', chatId)
-  const current = getDraft(draftId)
-  if (current !== sent && current.trim() !== '' && getDraft(targetKey) === '')
-    moveDraft(draftId, targetKey)
 }

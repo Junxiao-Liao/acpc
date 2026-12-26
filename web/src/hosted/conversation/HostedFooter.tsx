@@ -4,7 +4,6 @@ import { ConversationFooter } from '../../features/conversation/ConversationFoot
 import { researchTakesText } from '../../features/conversation/research/researchRows'
 import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
-import { getDraft } from '../../features/conversation/useDraft'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
 import { STRINGS } from '../../strings'
 import type { Conversation as Selection } from '../types'
@@ -30,19 +29,11 @@ export function HostedFooter({
   focusDecisionId?: string | null
   onDecisionFocusConsumed?: () => void
 }) {
-  const { view, draft, setDraft, turns, interactive } = hosted
+  const { view, draft, setDraft, sendDraft, turns, interactive } = hosted
   const { choice, sendWith } = useResearchChoice(hosted.canResearch)
   const running = interactive && turns.active !== null && researchTakesText(view.rows)
   const connectionLost = useConnectionLost(view.reconnecting)
   const hostOffline = selection.kind === 'work' && selection.offline === true
-  const send = async (given?: string) => {
-    const original = given ?? draft
-    if (original.trim() === '') return false
-    hosted.scroll.follow()
-    const accepted = await sendWith((research) => view.send(original.trim(), research))
-    if (accepted && getDraft(hosted.conversationKey) === original) setDraft('')
-    return accepted
-  }
   return (
     <ConversationFooter
       decisions={{
@@ -61,7 +52,8 @@ export function HostedFooter({
       composer={{
         draft,
         setDraft,
-        onSend: send,
+        onSend: (given) =>
+          sendDraft(given, (text) => sendWith((research) => view.send(text.trim(), research))),
         sending: view.sending,
         disabled: view.closed,
         canSend: view.ready && !hostOffline && (interactive || turn === undefined),

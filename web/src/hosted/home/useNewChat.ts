@@ -1,6 +1,12 @@
 import { useRef } from 'react'
 
-import { draftKey, getDraft, moveDraft, useDraft } from '../../features/conversation/useDraft'
+import {
+  draftKey,
+  getDraft,
+  moveDraft,
+  takeDraft,
+  useDraft,
+} from '../../features/conversation/useDraft'
 import {
   problemOfMessage,
   setFirstMessage,
@@ -18,7 +24,7 @@ import {
   sendFailure,
 } from '../conversation/state/cloudMessages'
 import type { Conversation } from '../types'
-import { type CreatedChat, ensureCreatedChat, moveLaterDraft } from './newChatCreation'
+import { type CreatedChat, ensureCreatedChat } from './newChatCreation'
 
 export function useNewChat({
   identity,
@@ -57,7 +63,7 @@ export function useNewChat({
     appliedTargetRef.current = target
   }
 
-  const startChat = async (original: string, text: string, signal: AbortSignal) => {
+  const startChat = async (text: string, signal: AbortSignal): Promise<Conversation | null> => {
     const created = await ensureCreatedChat({
       createdRef,
       createIdRef,
@@ -66,17 +72,23 @@ export function useNewChat({
       projectId,
       signal,
     })
-    if (created === null) return false
+    if (created === null) return null
     await applyTarget(created.id, signal)
     const message = { text, afterSeq: 0, requestId: created.requestId }
     const attempt = await sendCloudMessage(created.id, message, signal)
-    if (signal.aborted) return false
+    if (signal.aborted) return null
     keepFirstMessage(created.id, { attempt, text })
-    moveLaterDraft(identity, draftId, created.id, original)
-    setDraft('')
-    const chat: Conversation = { kind: 'cloud', id: created.id, title: created.title }
+    return { kind: 'cloud', id: created.id, title: created.title }
+  }
+
+  const started = (chat: Conversation) => {
+    moveDraft(draftId, draftKey(identity, 'cloud', chat.id))
     onCreated(chat, startPageIsShown(draftId))
-    return true
+  }
+
+  const notStarted = (original: string, error: unknown) => {
+    if (failureStatus(error) === 401) setIdentity(null)
+    else tellProblem(original, sendFailure(error))
   }
 
   const send = async (textOverride?: string): Promise<boolean> => {
@@ -85,12 +97,15 @@ export function useNewChat({
     if (text === '' || sentText !== null) return false
     const { signal, release } = whileSignedIn()
     setFirstMessage(draftId, { sentText: text, notice: '' })
+    const settle = takeDraft(draftId, original)
     try {
-      return await startChat(original, text, signal)
+      const chat = await startChat(text, signal)
+      settle(chat !== null)
+      if (chat !== null) started(chat)
+      return chat !== null
     } catch (error) {
-      if (signal.aborted) return false
-      if (failureStatus(error) === 401) setIdentity(null)
-      else tellProblem(original, sendFailure(error))
+      settle(false)
+      if (!signal.aborted) notStarted(original, error)
       return false
     } finally {
       release()

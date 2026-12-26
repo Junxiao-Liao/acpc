@@ -1,12 +1,5 @@
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
-import {
-  clearDraftIfUnchanged,
-  draftKey,
-  getDraft,
-  moveDraft,
-  useDraft,
-  writeDraft,
-} from '../../features/conversation/useDraft'
+import { draftKey, moveDraft, takeDraft, useDraft } from '../../features/conversation/useDraft'
 import {
   setFirstMessage,
   startPageIsShown,
@@ -17,25 +10,6 @@ import { STRINGS } from '../../strings'
 import { errorMessage, type LocalApi, replyError, requireData, requireSuccess } from '../api'
 
 const startDraftIn = (folder: string | null): string => draftKey('local', 'start', folder ?? '')
-
-function moveStartDraft(
-  startDraft: string,
-  sessionId: string,
-  sent: string,
-  accepted: boolean,
-): void {
-  const sessionDraft = draftKey('local', 'session', sessionId)
-  const current = getDraft(startDraft)
-  if (accepted && current === sent) {
-    clearDraftIfUnchanged(startDraft, sent)
-    return
-  }
-  if (current === '') {
-    if (!accepted) writeDraft(sessionDraft, sent)
-    return
-  }
-  moveDraft(startDraft, sessionDraft)
-}
 
 async function firstMessageProblem(
   api: LocalApi,
@@ -74,27 +48,29 @@ export function useLocalStart({
   const startDraft = startDraftIn(folder)
   const [draft, setDraft] = useDraft(startDraft)
   const { sentText, notice } = useFirstMessage(startDraft)
-  const sending = sentText !== null
-
   const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
     const text = textOverride ?? draft
-    if (api === undefined || target === null || sending || text.trim() === '') return false
+    if (api === undefined || target === null || sentText !== null || text.trim() === '')
+      return false
     setFirstMessage(startDraft, { sentText: text, notice: '' })
+    const settle = takeDraft(startDraft, text)
     let sessionId: string
     try {
       sessionId = requireData(requireSuccess(await api.create(target.harness))).id
     } catch (error) {
       const problem = errorMessage(error, STRINGS.errors.local.startSessionDraftPreserved)
+      settle(false)
       setFirstMessage(startDraft, { sentText: null, notice: problem })
       if (!startPageIsShown(startDraft)) onFailed(text, problem)
       return false
     }
     const problem = await firstMessageProblem(api, sessionId, target, text, research)
-    moveStartDraft(startDraft, sessionId, text, problem === null)
+    settle(problem === null)
+    moveDraft(startDraft, draftKey('local', 'session', sessionId))
     setFirstMessage(startDraft, { sentText: null })
     onStarted(sessionId, text, problem, startPageIsShown(startDraft))
     return problem === null
   }
 
-  return { draft, setDraft, sending, notice, send }
+  return { draft, setDraft, sentText, notice, send }
 }
