@@ -49,7 +49,7 @@ async fn leaving_the_harness_form_saves_valid_changes_only() -> anyhow::Result<(
     open_form_of_main(&pty).await?;
     assert_screen_absent(&pty, "Saved main");
     focus_row_down(&pty, "Environment", 6).await?;
-    pty.write_str(", nonsense")?;
+    pty.write_str(", \"nonsense\"")?;
     pty.write(ESC)?;
     wait_screen(&pty, "'nonsense' is not KEY=VALUE", 5).await?;
     assert_screen(&pty, "Esc discard");
