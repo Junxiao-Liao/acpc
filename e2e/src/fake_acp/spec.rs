@@ -59,6 +59,7 @@ pub struct FakeOptionSpec {
 #[serde(default, deny_unknown_fields)]
 pub struct FakeControlSpec {
     pub models: Vec<FakeModelSpec>,
+    pub takes_unlisted_models: bool,
     pub effort_options: Vec<FakeOptionSpec>,
     pub model_effort_options: BTreeMap<String, Vec<FakeOptionSpec>>,
     pub current_model: String,

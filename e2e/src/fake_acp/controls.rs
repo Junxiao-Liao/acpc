@@ -144,8 +144,8 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
 }
 
 fn refuse_unknown_model(shared: &Arc<Shared>, id: Option<&Value>, model: &str) -> bool {
-    let models = &shared.scenario.controls.models;
-    if models.iter().any(|entry| entry.id == model) {
+    let controls = &shared.scenario.controls;
+    if controls.takes_unlisted_models || controls.models.iter().any(|entry| entry.id == model) {
         return false;
     }
     shared.violation(format!("unknown model requested: {model}"));

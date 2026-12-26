@@ -407,7 +407,9 @@ async fn plain_mode_sends_the_commands_of_the_harness_and_paths() -> anyhow::Res
 #[tokio::test]
 async fn plain_model_takes_an_id_that_the_harness_does_not_list() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    world.seed_fake_harness("main", &recorded_scenario(&world, "main"));
+    let mut scenario = recorded_scenario(&world, "main");
+    scenario.controls.takes_unlisted_models = true;
+    world.seed_fake_harness("main", &scenario);
     let mut session = plain_session(&world, &[])?;
     session.wait_stderr("Session: ", 1, 10).await?;
     session.send_line("/model brand-new-model").await?;

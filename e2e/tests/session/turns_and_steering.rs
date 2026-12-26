@@ -252,39 +252,37 @@ async fn many_messages_wait_and_run_in_their_order() {
 }
 
 #[tokio::test]
-async fn transport_loss_discards_waiting_prompts() {
+async fn a_waiting_prompt_goes_to_the_restarted_harness() {
     let world = AcpcWorld::new();
     let release = world.path("close-now");
-    let prompt_count_path = world.path("prompt-count");
     let mut scenario = turns_scenario(&world, FakeVersion::V1);
-    scenario.prompt_count_file = Some(prompt_count_path.display().to_string());
-    scenario.prompts = vec![
-        PromptScript {
-            expect_text: Some("first".into()),
-            ack: None,
-            steps: vec![
-                Step::WriteFile {
-                    path: world.path("first-dispatched").display().to_string(),
-                    content: "dispatched".into(),
-                },
-                Step::WaitFile {
-                    path: release.display().to_string(),
-                    timeout_ms: Some(30_000),
-                },
-                Step::Exit { code: 0 },
-            ],
-        },
-        PromptScript {
-            expect_text: Some("second".into()),
-            ack: None,
-            steps: vec![
-                Step::Text {
-                    text: "second answer".into(),
-                },
-                Step::Finish { stop_reason: None },
-            ],
-        },
-    ];
+    let ends_during_the_turn = PromptScript {
+        expect_text: Some("first".into()),
+        ack: None,
+        steps: vec![
+            Step::WriteFile {
+                path: world.path("first-dispatched").display().to_string(),
+                content: "dispatched".into(),
+            },
+            Step::WaitFile {
+                path: release.display().to_string(),
+                timeout_ms: Some(30_000),
+            },
+            Step::Exit { code: 0 },
+        ],
+    };
+    scenario.prompts_by_task = [("first".to_owned(), vec![ends_during_the_turn])].into();
+    scenario.repeat_last_prompt = true;
+    scenario.prompts = vec![PromptScript {
+        expect_text: None,
+        ack: None,
+        steps: vec![
+            Step::Text {
+                text: "second answer".into(),
+            },
+            Step::Finish { stop_reason: None },
+        ],
+    }];
     world.seed_fake_harness("turns", &scenario);
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
@@ -299,52 +297,33 @@ async fn transport_loss_discards_waiting_prompts() {
         .await
         .expect("second prompt queued");
     std::fs::write(&release, b"close").expect("release marker");
-    run.wait_stderr_count("exited with code 0", 1, 15)
-        .await
-        .expect("transport-loss error surfaced");
+    let answered = run.wait_stdout_text("second answer", 15).await;
+    assert!(answered.is_ok(), "{answered:?}: {}", run.stderr_text());
     run.close_stdin();
     let code = run.wait_exit(15).await.expect("exit");
-    assert_ne!(code, Some(0), "transport-loss run unexpectedly succeeded");
+    assert_ne!(code, Some(0), "a lost answer was reported as success");
     let stderr = run.stderr_text();
-    assert!(
-        stderr.contains("exited with code 0"),
-        "transport-loss error missing: {stderr}"
-    );
+    assert!(stderr.contains("exited with code 0"), "{stderr}");
     world.assert_clean_fixture();
-    let prompt_count = std::fs::read_to_string(&prompt_count_path).unwrap_or_default();
-    assert_eq!(
-        prompt_count, "1",
-        "waiting prompt was dispatched after transport loss"
-    );
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).expect("session id");
     let events = world.replay_events(&session_id, None).await;
-    let turn_events: Vec<&serde_json::Value> = events
+    let about_prompts = events
         .iter()
-        .filter(|event| {
-            !matches!(
-                event["kind"].as_str(),
-                Some("session_created") | Some("harness_bound") | Some("agent_update")
-            )
-        })
-        .collect();
-    let kinds: Vec<&str> = turn_events
-        .iter()
-        .filter_map(|event| event["kind"].as_str())
-        .collect();
+        .filter_map(|event| Some((event["kind"].as_str()?, event["turn_id"].as_str()?)))
+        .collect::<Vec<_>>();
+    let [(_, first), .., (_, second)] = about_prompts[..] else {
+        panic!("{events:?}");
+    };
     assert_eq!(
-        kinds,
-        vec![
-            "prompt_queued",
-            "prompt_submitted",
-            "prompt_queued",
-            "prompt_failed",
-            "queued_prompt_discarded",
+        about_prompts,
+        [
+            ("prompt_queued", first),
+            ("prompt_submitted", first),
+            ("prompt_queued", second),
+            ("prompt_failed", first),
+            ("prompt_submitted", second),
+            ("prompt_finished", second),
         ],
-        "transport-loss queue event order mismatch: {events:?}"
-    );
-    assert_eq!(
-        turn_events[2]["turn_id"].as_str(),
-        turn_events[4]["turn_id"].as_str(),
-        "discarded turn id mismatch"
+        "{events:?}"
     );
 }
