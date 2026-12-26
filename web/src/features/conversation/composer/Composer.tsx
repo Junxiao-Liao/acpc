@@ -147,6 +147,7 @@ export function Composer(props: ComposerProps) {
             listId={listId}
             matches={file.fileMatches}
             loading={file.filesLoading}
+            notAllSearched={file.notAllSearched}
             selected={selected}
             setSelected={setSelected}
             acceptFile={file.acceptFile}

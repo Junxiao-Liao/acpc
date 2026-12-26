@@ -9,7 +9,7 @@ import type { ChosenThing } from './pills/ChosenPill'
 export type ComposerFileMatch = { path: string; deprioritized?: boolean }
 export type SearchFiles = (
   query: string,
-) => Promise<{ files: readonly ComposerFileMatch[]; scanning?: boolean }>
+) => Promise<{ files: readonly ComposerFileMatch[]; scanning?: boolean; truncated?: boolean }>
 
 export type ComposerBuiltinCommand = 'connect' | 'tiers' | 'bridge' | 'deep-research'
 

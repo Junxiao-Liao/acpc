@@ -8,6 +8,7 @@ type FileMentionPopupProps = {
   listId: string
   matches: readonly ComposerFileMatch[]
   loading: boolean
+  notAllSearched: boolean
   selected: number
   setSelected: (index: number) => void
   acceptFile: (path: string) => void
@@ -17,6 +18,7 @@ export function FileMentionPopup({
   listId,
   matches,
   loading,
+  notAllSearched,
   selected,
   setSelected,
   acceptFile,
@@ -47,6 +49,11 @@ export function FileMentionPopup({
           </CompletionOption>
         )
       })}
+      {notAllSearched && (
+        <p className={classNames(POPUP_LABEL, 'py-2')}>
+          {STRINGS.chat.composer.notAllFilesSearched}
+        </p>
+      )}
     </CompletionList>
   )
 }

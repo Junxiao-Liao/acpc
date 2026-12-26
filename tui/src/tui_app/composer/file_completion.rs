@@ -1,4 +1,13 @@
-use acpc_core::workspace_files::{WorkspaceFileIndex, WorkspaceFileMatch, search_workspace_files};
+use acpc_core::workspace_files::{WorkspaceFileMatch, search_workspace_files};
+
+use crate::tui_app::state::composer::ComposerState;
+
+pub(crate) const MOST_FILE_MATCHES: usize = 200;
+
+pub(crate) struct FileMatches {
+    query: String,
+    files: Vec<WorkspaceFileMatch>,
+}
 
 #[derive(Clone, Debug)]
 pub(crate) struct AtToken {
@@ -34,12 +43,40 @@ pub(crate) fn at_token_at_cursor(text: &str, cursor: usize) -> Option<AtToken> {
     })
 }
 
-pub(crate) fn match_files(
+pub(crate) fn refresh_file_matches(composer: &mut ComposerState) {
+    let token = at_token_at_cursor(composer.editor.text(), composer.editor.cursor());
+    let Some((AtToken { query, .. }, index)) = token.zip(composer.file_index.as_ref()) else {
+        composer.file_matches = None;
+        return;
+    };
+    if composer
+        .file_matches
+        .as_ref()
+        .is_none_or(|found| found.query != query)
+    {
+        let files = search_workspace_files(index, &query, MOST_FILE_MATCHES);
+        composer.file_matches = Some(FileMatches { query, files });
+    }
+}
+
+pub(crate) fn matching_files<'a>(
+    composer: &'a ComposerState,
     query: &str,
-    index: &WorkspaceFileIndex,
-    limit: usize,
-) -> Vec<WorkspaceFileMatch> {
-    search_workspace_files(index, query, limit)
+) -> &'a [WorkspaceFileMatch] {
+    composer
+        .file_matches
+        .as_ref()
+        .filter(|found| found.query == query)
+        .map_or(&[], |found| &found.files)
+}
+
+pub(crate) fn reading_file_names(composer: &ComposerState) -> bool {
+    composer.file_index_loading && composer.file_index_loaded_at.is_none()
+}
+
+pub(crate) fn searches_only_some_files(composer: &ComposerState) -> bool {
+    let index = composer.file_index.as_ref();
+    composer.file_index_loaded_at.is_some() && index.is_some_and(|index| index.truncated)
 }
 
 pub(crate) fn accept_completion(text: &str, cursor: usize, path: &str) -> Option<(String, usize)> {

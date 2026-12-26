@@ -1,11 +1,13 @@
 use acpc_core::workspace_files::WorkspaceFileMatch;
 use crossterm::event::{KeyCode, KeyEvent};
 
-use crate::tui_app::file_completion::AtToken;
+use crate::tui_app::file_completion::{
+    AtToken, matching_files, reading_file_names, searches_only_some_files,
+};
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, fill_slash_match,
-    insert_file_completion, matching_files, step_popup_selection,
+    insert_file_completion, step_popup_selection,
 };
 use crate::tui_app::state::TuiState;
 
@@ -50,28 +52,27 @@ pub(super) fn handle_file_popup_key(state: &mut TuiState, key: KeyEvent) -> Opti
         return None;
     }
     state.composer.file_popup_dismissed = None;
-    let candidates = matching_files(state, &token.query);
+    let candidates = matching_files(&state.composer, &token.query).to_vec();
     if candidates.is_empty() {
-        return if state.composer.file_index_loading {
-            handle_loading_file_popup_key(state, key, token)
-        } else {
-            None
-        };
+        return handle_empty_file_popup_key(state, key, token);
     }
     handle_file_candidates_key(state, key, token, &candidates)
 }
 
-fn handle_loading_file_popup_key(
+fn handle_empty_file_popup_key(
     state: &mut TuiState,
     key: KeyEvent,
     token: AtToken,
 ) -> Option<UiAction> {
+    let reading = reading_file_names(&state.composer);
     match key.code {
-        KeyCode::Esc => {
+        KeyCode::Esc if reading || searches_only_some_files(&state.composer) => {
             state.composer.file_popup_dismissed = Some((token.start, token.query));
             Some(UiAction::None)
         }
-        KeyCode::Enter | KeyCode::Tab if key.modifiers.is_empty() => Some(UiAction::None),
+        KeyCode::Enter | KeyCode::Tab if reading && key.modifiers.is_empty() => {
+            Some(UiAction::None)
+        }
         _ => None,
     }
 }

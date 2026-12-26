@@ -442,9 +442,6 @@ async fn save_approval_mode(store: &LocalEventStore, mode_id: &str) -> anyhow::R
 }
 
 async fn search_files(root: PathBuf, query: String, limit: usize, reply: BridgeReplyChannel) {
-    let response = match workspace_files_payload(&root, &query, limit).await {
-        Ok(payload) => BridgeResponse::accepted(payload),
-        Err(error) => BridgeResponse::rejected(&error),
-    };
-    reply.send(response).await;
+    let found = workspace_files_payload(&root, &query, limit).await;
+    reply.send(BridgeResponse::accepted(found)).await;
 }

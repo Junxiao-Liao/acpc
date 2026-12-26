@@ -1,6 +1,4 @@
-use super::completion_popup::{
-    current_file_token, current_slash_matches, matching_files, step_popup_selection,
-};
+use super::completion_popup::{current_file_token, current_slash_matches, step_popup_selection};
 use super::pointer_scroll::{
     point_in_transcript, scroll_zone_by, set_zone_scroll, transcript_pos, update_selection,
 };
@@ -10,6 +8,7 @@ use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
 use crate::strings::app;
 use crate::tui_app::clipboard::copy_with_notice;
+use crate::tui_app::file_completion::matching_files;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::pointer_clicks::dispatch_click;
 use crate::tui_app::screen_selection::{ScreenSelection, extract_screen_text};
@@ -342,8 +341,9 @@ fn scroll_completion_popup(
             true
         }
         HitTarget::FileCompletion(_) => {
-            let count = current_file_token(state)
-                .map_or(0, |token| matching_files(state, &token.query).len());
+            let count = current_file_token(state).map_or(0, |token| {
+                matching_files(&state.composer, &token.query).len()
+            });
             if count == 0 {
                 return false;
             }

@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
+use acpc_core::workspace_files::{WorkspaceFileIndex, find_workspace_files};
 use acpc_core::{
     DEFAULT_MODEL_EFFORT_KEY, Harness, HarnessProbeResult, LocalEventStore, LocalSettings,
     RegistryCatalogSnapshot, TierPreferenceValues, cached_registry_catalog, probe_harness_auto,
@@ -14,6 +16,8 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::strings::app;
+
+const FILES_SO_FAR_EVERY: Duration = Duration::from_secs(1);
 
 pub(crate) use super::pending_op::{PendingOp, PendingOpKind};
 pub(crate) use crate::tui_app::background_fusion::{
@@ -37,7 +41,8 @@ pub(crate) struct SetupSnapshot {
 pub(crate) enum BgResult {
     FileIndexLoaded {
         scan_id: u64,
-        outcome: Result<acpc_core::workspace_files::WorkspaceFileIndex, String>,
+        index: Option<WorkspaceFileIndex>,
+        is_complete: bool,
     },
     RegistrySynced {
         op_id: u64,
@@ -439,14 +444,28 @@ pub(crate) fn spawn_file_index_scan(
     cancellation: CancellationToken,
     tx: mpsc::UnboundedSender<BgResult>,
 ) {
-    tokio::spawn(async move {
-        let outcome = tokio::task::spawn_blocking(move || {
-            acpc_core::workspace_files::scan_workspace_files(&root, &cancellation)
-                .map_err(|error| error.to_string())
-        })
-        .await
-        .map_err(|error| error.to_string())
-        .and_then(|outcome| outcome);
-        let _ = tx.send(BgResult::FileIndexLoaded { scan_id, outcome });
+    tokio::task::spawn_blocking(move || {
+        let send = |index, is_complete| {
+            let _ = tx.send(BgResult::FileIndexLoaded {
+                scan_id,
+                index,
+                is_complete,
+            });
+        };
+        let mut found = WorkspaceFileIndex::default();
+        let mut sent_at = Instant::now();
+        let end = find_workspace_files(&root, &cancellation, |entry| {
+            found.entries.push(entry);
+            if sent_at.elapsed() > FILES_SO_FAR_EVERY {
+                send(Some(found.clone()), false);
+                sent_at = Instant::now();
+            }
+        });
+        let index = end.ok().map(|end| WorkspaceFileIndex {
+            entries: found.entries,
+            truncated: end.truncated,
+            visited: end.visited,
+        });
+        send(index, true);
     });
 }

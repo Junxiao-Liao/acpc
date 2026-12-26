@@ -32,6 +32,7 @@ use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
 use crate::tui_app::bridge::handle_idle_command;
 use crate::tui_app::clipboard::hand_over_os_clipboard;
+use crate::tui_app::file_completion::refresh_file_matches;
 use crate::tui_app::frame_scheduler::FrameScheduler;
 use crate::tui_app::input::{UiAction, handle_key};
 use crate::tui_app::input_clipboard::handle_paste;
@@ -238,6 +239,7 @@ impl AppEventLoop {
 
     fn redraw_if_needed(&mut self, terminal: &mut AppTerminal) -> anyhow::Result<()> {
         if self.dirty || self.force_full_redraw {
+            refresh_file_matches(&mut self.state.composer);
             draw_synchronized(terminal, self.force_full_redraw, |frame| {
                 render::draw(frame, &self.state, &mut self.metrics);
             })?;

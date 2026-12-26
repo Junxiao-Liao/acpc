@@ -132,6 +132,7 @@ export const CHAT_STRINGS = {
     filesLabel: 'Files',
     loadingFiles: 'Loading files',
     noFiles: 'No matching files',
+    notAllFilesSearched: 'Only the first 500,000 files are searched',
     takesNoArgs: (command: string) => `${command} does not take arguments`,
     builtinDescriptions: {
       connect: 'Continue this session',

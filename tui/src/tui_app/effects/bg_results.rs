@@ -1,4 +1,3 @@
-use std::sync::Arc;
 use std::time::Instant;
 
 use acpc_core::workspace_files::WorkspaceFileIndex;
@@ -14,13 +13,16 @@ use crate::tui_app::bg_results_harness::{apply_harness_deleted, apply_harness_sa
 use crate::tui_app::overlay_state::{
     Overlay, row_of_session, session_at_row, suggested_session_row,
 };
+use crate::tui_app::state::composer::ComposerState;
 use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
-        BgResult::FileIndexLoaded { scan_id, outcome } => {
-            apply_file_index_loaded(state, scan_id, outcome);
-        }
+        BgResult::FileIndexLoaded {
+            scan_id,
+            index,
+            is_complete,
+        } => apply_file_index_loaded(&mut state.composer, scan_id, index, is_complete),
         BgResult::RegistrySynced { op_id, outcome } => {
             if state.finish_pending_op(op_id) {
                 apply_registry_synced(state, outcome);
@@ -73,18 +75,23 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
 }
 
 fn apply_file_index_loaded(
-    state: &mut TuiState,
+    composer: &mut ComposerState,
     scan_id: u64,
-    outcome: Result<WorkspaceFileIndex, String>,
+    index: Option<WorkspaceFileIndex>,
+    is_complete: bool,
 ) {
-    if scan_id != state.composer.file_scan_generation {
+    let has_all_files = composer.file_index_loaded_at.is_some();
+    if scan_id != composer.file_scan_generation || (has_all_files && !is_complete) {
         return;
     }
-    state.composer.file_index_loading = false;
-    state.composer.file_scan_cancel = None;
-    state.composer.file_index_loaded_at = Some(Instant::now());
-    if let Ok(index) = outcome {
-        state.composer.file_index = Some(Arc::new(index));
+    if is_complete {
+        composer.file_index_loading = false;
+        composer.file_scan_cancel = None;
+        composer.file_index_loaded_at = Some(Instant::now());
+    }
+    if index.is_some() {
+        composer.file_index = index;
+        composer.file_matches = None;
     }
 }
 

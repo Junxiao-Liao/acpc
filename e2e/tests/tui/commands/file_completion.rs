@@ -23,6 +23,28 @@ fn seed_completion_workspace(world: &AcpcWorld) {
     std::fs::write(world.workspace.join(".gitignore"), "ignored/\n").expect("gitignore");
 }
 
+#[tokio::test]
+async fn every_match_can_be_reached_with_the_arrow_keys() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    for number in 10..40 {
+        create_workspace_file(&world, &format!("part-{number}/mod.rs"));
+    }
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_text(&pty, "@mod").await?;
+    wait_screen(&pty, "part-10/mod.rs", 8).await?;
+    assert_screen_absent(&pty, "part-18/mod.rs");
+    for _ in 0..29 {
+        pty.write(DOWN)?;
+    }
+    wait_screen(&pty, "▸ part-39/mod.rs", 5).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "@part-39/mod.rs", 5).await?;
+    exit_success(pty, "file completion TUI").await?;
+    Ok(())
+}
+
 fn line_position(screen: &str, needle: &str) -> Option<usize> {
     screen.lines().position(|line| line.contains(needle))
 }

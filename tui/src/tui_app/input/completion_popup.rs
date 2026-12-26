@@ -1,14 +1,8 @@
-use acpc_core::workspace_files::WorkspaceFileMatch;
-
 use super::core::UiAction;
 use crate::tui_app::commands::{SlashMatch, visible_slash_matches};
 use crate::tui_app::composer_commands::dispatch_slash_selection;
-use crate::tui_app::file_completion::{
-    AtToken, accept_completion, at_token_at_cursor, match_files,
-};
+use crate::tui_app::file_completion::{AtToken, accept_completion, at_token_at_cursor};
 use crate::tui_app::state::TuiState;
-
-const FILE_COMPLETION_LIMIT: usize = 8;
 
 pub(super) fn current_slash_matches(state: &TuiState) -> Vec<SlashMatch> {
     visible_slash_matches(
@@ -38,14 +32,6 @@ pub(super) fn fill_slash_match(state: &mut TuiState, chosen: &SlashMatch) {
 
 pub(super) fn current_file_token(state: &TuiState) -> Option<AtToken> {
     at_token_at_cursor(state.composer.editor.text(), state.composer.editor.cursor())
-}
-
-pub(super) fn matching_files(state: &TuiState, query: &str) -> Vec<WorkspaceFileMatch> {
-    state
-        .composer
-        .file_index
-        .as_ref()
-        .map_or_default(|index| match_files(query, index, FILE_COMPLETION_LIMIT))
 }
 
 pub(super) fn insert_file_completion(state: &mut TuiState, path: &str) {

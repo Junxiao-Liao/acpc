@@ -10,7 +10,6 @@ _version = 1
 "bridge.error_form_unavailable" = "this question is no longer open"
 "bridge.error_command_queue_full" = "too many commands are waiting"
 "bridge.error_unknown_command" = "this acpc does not know the command; update it"
-"bridge.error_file_scan_timeout" = "file scan timed out"
 
 "cloud.connected" = "Connected to %{origin}"
 "cloud.commands_hint" = "/projects  /chats  /new-project <title>  /new-chat <title>  /open <chat-id>  Ctrl+D ends"
