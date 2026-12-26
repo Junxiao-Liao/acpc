@@ -1,5 +1,6 @@
 use acpc_core::{ConcurrencyLimit, TierCandidate, TierMode, TierSetup};
 use acpc_e2e::db_fixtures::open_store;
+use acpc_e2e::fake_acp_spec::{AttachScript, Step};
 
 use super::support::*;
 
@@ -47,6 +48,17 @@ async fn open_connect_of_two_harnesses(
         steps: vec![text("still at work"), finish()],
         ..PromptScript::default()
     }];
+    scenario.repeat_last_prompt = true;
+    scenario.attach = Some(AttachScript {
+        steps: vec![
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            finish(),
+        ],
+        ..AttachScript::default()
+    });
     world.seed_fake_harness("main", &scenario);
     world.seed_fake_harness("other", &scenario);
     let setup = setup_with_main_in_every_tier(world).await?;
@@ -61,6 +73,8 @@ async fn open_connect_of_two_harnesses(
 async fn a_renamed_harness_keeps_its_place_in_the_tiers() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let (pty, setup) = Box::pin(open_connect_of_two_harnesses(&world)).await?;
+    let earlier = world.prompt("main", "earlier question").await;
+    let earlier = earlier.session_id().expect("earlier session");
 
     edit_name_of_main(&pty, "-2").await?;
     wait_screen(&pty, "Saved main-2", 10).await?;
@@ -79,6 +93,19 @@ async fn a_renamed_harness_keeps_its_place_in_the_tiers() -> anyhow::Result<()> 
     wait_screen(&pty, "still at work", 10).await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(10).await?.status.success());
+
+    let continued = world
+        .run(&["--resume", &earlier, "--prompt", "next question"], 15)
+        .await;
+    assert!(continued.success(), "{continued:?}");
+    assert_eq!(continued.stdout.trim(), "still at work");
+    let events = world.replay_events(&earlier, None).await;
+    let harnesses: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "harness_bound")
+        .filter_map(|event| event["harness_id"].as_str())
+        .collect();
+    assert_eq!(harnesses[..2], ["main", "main-2"], "{events:?}");
     Ok(())
 }
 
