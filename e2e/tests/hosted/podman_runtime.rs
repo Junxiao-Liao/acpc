@@ -123,7 +123,7 @@ async fn build_agent_image(root: &Path) -> anyhow::Result<(String, ImageGuard)> 
         "hosted fixture image inspect",
     )
     .await?;
-    let id = id.trim().to_owned();
+    let id = format!("sha256:{}", id.trim().trim_start_matches("sha256:"));
     ensure!(
         id.strip_prefix("sha256:")
             .is_some_and(|digest| digest.len() == 64
