@@ -82,7 +82,7 @@ async fn interactive_orchestration_with_worker_model() -> anyhow::Result<()> {
     )?;
     ensure!(code == 0, "interactive orchestration failed: {stderr}");
     ensure!(
-        stderr.contains("consumer_subscription"),
+        stderr.contains("automated use of a consumer subscription (worker)"),
         "missing consumer ToS warning: {stderr}"
     );
     ensure!(
