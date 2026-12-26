@@ -24,15 +24,20 @@ pub fn remove_hidden_characters(text: &str) -> Cow<'_, str> {
     if text.is_ascii() && text.chars().all(is_plain) {
         return Cow::Borrowed(text);
     }
-    let mut after_ascii = false;
+    let mut previous = None;
     text.chars()
         .filter(|character| {
-            let stays = matches!(character, '\n' | '\t') || !is_hidden(*character, after_ascii);
-            after_ascii = character.is_ascii();
-            stays
+            let before = previous.replace(*character);
+            matches!(character, '\n' | '\t')
+                || is_part_of_keycap(before, *character)
+                || !is_hidden(*character, before.is_some_and(|before| before.is_ascii()))
         })
         .collect::<String>()
         .into()
+}
+
+fn is_part_of_keycap(before: Option<char>, character: char) -> bool {
+    character == '\u{fe0f}' && matches!(before, Some('0'..='9' | '#' | '*'))
 }
 
 fn is_hidden(character: char, after_ascii: bool) -> bool {
