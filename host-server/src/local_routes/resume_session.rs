@@ -1,3 +1,5 @@
+use std::collections::btree_map::Entry;
+
 use acpc_core::{LiveSession, SavedLeadChoices, SavedSession, reopen_saved_session};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
@@ -89,14 +91,12 @@ async fn resume_session_inner(
         return Err(resume_failed(&error));
     }
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
-    let inserted = {
-        let mut sessions = state.sessions.lock().await;
-        if sessions.contains_key(&id) {
-            false
-        } else {
-            sessions.insert(id, live.clone());
+    let inserted = match state.sessions.lock().await.entry(id) {
+        Entry::Vacant(place) => {
+            place.insert(live.clone());
             true
         }
+        Entry::Occupied(_) => false,
     };
     if !inserted {
         live.stop().await;
