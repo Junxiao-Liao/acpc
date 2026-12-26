@@ -56,7 +56,11 @@ pub(crate) fn render_workers(
         area.height.saturating_sub(1),
     );
     frame.render_widget(
-        Paragraph::new(title_line(state, area.width as usize)),
+        Paragraph::new(title_line(
+            state,
+            area.width as usize,
+            list_area.height == 0,
+        )),
         header,
     );
     let row_width = area.width.saturating_sub(1) as usize;
@@ -110,16 +114,26 @@ fn scroll_showing_selection(state: &TuiState, rows: &[DisplayRow], view_h: usize
     }
 }
 
-fn title_line(state: &TuiState, width: usize) -> Line<'static> {
+fn title_line(state: &TuiState, width: usize, list_is_hidden: bool) -> Line<'static> {
     let focused = state.streaming.workers_focus == WorkersFocus::List;
-    let (gutter, style, details) = if focused {
-        let hints = [t!(app::WORKERS_ENTER_HINT), t!(app::WORKERS_ESC_HINT)];
-        (" ▸ ", accent_style(), hints.map(Cow::into_owned).to_vec())
+    let (gutter, style) = if focused {
+        (" ▸ ", accent_style())
     } else {
-        (" ", text_muted_style(), state_counts(state))
+        (" ", text_muted_style())
     };
     let title = format!("{gutter}{}", t!(app::WORKERS_TITLE));
     let room = width.saturating_sub(title.width());
+    let details = if focused {
+        let hints = [t!(app::WORKERS_ENTER_HINT), t!(app::WORKERS_ESC_HINT)];
+        selected_worker_name(state)
+            .filter(|_| list_is_hidden)
+            .map(|name| truncate_width(name, room.saturating_sub(2)))
+            .into_iter()
+            .chain(hints.map(Cow::into_owned))
+            .collect()
+    } else {
+        state_counts(state)
+    };
     let details = details.into_iter().fold(String::new(), |line, detail| {
         let separator = if line.is_empty() { "  " } else { " · " };
         if line.width() + separator.width() + detail.width() <= room {
@@ -132,6 +146,15 @@ fn title_line(state: &TuiState, width: usize) -> Line<'static> {
         Span::styled(title, style.add_modifier(Modifier::BOLD)),
         Span::styled(details, Style::default().fg(text_faint_color())),
     ])
+}
+
+fn selected_worker_name(state: &TuiState) -> Option<&str> {
+    let key = state.streaming.worker_selected.as_ref()?;
+    state
+        .streaming
+        .workers
+        .get(key)
+        .map(|node| node.name.as_str())
 }
 
 fn state_counts(state: &TuiState) -> Vec<String> {

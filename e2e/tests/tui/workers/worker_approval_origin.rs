@@ -15,8 +15,7 @@ async fn look_at_the_worker_without_answering(pty: &PtySessionHandle) -> anyhow:
     Ok(())
 }
 
-#[tokio::test]
-async fn worker_approval_origin() -> anyhow::Result<()> {
+async fn world_with_an_asking_worker() -> anyhow::Result<AcpcWorld> {
     let world = AcpcWorld::new();
     let lead = lead_scenario(
         &world,
@@ -53,17 +52,21 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
         ],
     );
     mark_worker_consumer(&world).await?;
-    let pty = spawn_tui(
-        &world,
-        &[
-            "--harness",
-            "lead",
-            "--worker",
-            "worker",
-            "--allow-automated-workers",
-        ],
-        COLS,
-    )?;
+    Ok(world)
+}
+
+const LEAD_AND_WORKER: [&str; 5] = [
+    "--harness",
+    "lead",
+    "--worker",
+    "worker",
+    "--allow-automated-workers",
+];
+
+#[tokio::test]
+async fn worker_approval_origin() -> anyhow::Result<()> {
+    let world = world_with_an_asking_worker().await?;
+    let pty = spawn_tui(&world, &LEAD_AND_WORKER, COLS)?;
     type_prompt(&pty, "a5 approval").await?;
     wait_screen(&pty, "Approval needed · Worker · helper", 8).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "worker mutating tool");
@@ -98,6 +101,25 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     }
     acpc_e2e::tui_support::close_overlay_with_esc(&pty, "acpc › Worker · helper").await?;
     exit_success(pty, "A5 approval TUI").await?;
+    assert_logs_clean(&world, &["lead", "worker"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_selected_worker_is_named_when_its_row_has_no_room() -> anyhow::Result<()> {
+    let world = world_with_an_asking_worker().await?;
+    let pty = spawn_sized_tui(&world, &LEAD_AND_WORKER, 60, 16)?;
+    type_prompt(&pty, "a5 approval").await?;
+    wait_screen(&pty, "Workers  1 to approve", 8).await?;
+    pty.write(ALT_WORKERS)?;
+    wait_screen(&pty, "▸ Workers  helper · Enter details", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Workers  1 to approve", 5).await?;
+    settle(350).await;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "lead-final:", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
+    exit_success(pty, "narrow approval TUI").await?;
     assert_logs_clean(&world, &["lead", "worker"]);
     Ok(())
 }
