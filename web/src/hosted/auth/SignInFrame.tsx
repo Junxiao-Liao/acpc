@@ -17,7 +17,9 @@ export function SignInFrame({
         <div className="mb-8 flex flex-col items-center text-center">
           <BrandMark size={52} />
           {title !== undefined && (
-            <h1 className="mt-6 text-[1.625rem]/8 font-semibold tracking-tight">{title}</h1>
+            <h1 className="mt-6 text-[1.625rem]/8 font-semibold tracking-tight text-balance">
+              {title}
+            </h1>
           )}
           {detail !== undefined && (
             <p className="mt-2 text-text-secondary wrap-anywhere">{detail}</p>
