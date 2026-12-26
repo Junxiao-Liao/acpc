@@ -2,7 +2,12 @@ import type { Page } from '@playwright/test'
 
 export const LAUNCHER_PAGE = 'http://localhost:4174/desktop-launcher.html'
 
-export type LauncherState = { nothingRecent?: boolean; fails?: boolean }
+export type LauncherState = {
+  nothingRecent?: boolean
+  manyRecent?: boolean
+  fails?: boolean
+  waits?: boolean
+}
 
 const RECENT = {
   folders: ['/home/reader/work/orders', '/home/reader/import', '/srv/www/import'],
@@ -10,21 +15,40 @@ const RECENT = {
   dataFolder: null as string | null,
 }
 
+const MANY = {
+  ...RECENT,
+  folders: Array.from({ length: 50 }, (_, index) => `/home/reader/work/project-${index + 1}`),
+}
+
+const recentIn = ({ nothingRecent, manyRecent }: LauncherState) =>
+  nothingRecent === true ? { ...RECENT, folders: [], servers: [] } : manyRecent ? MANY : RECENT
+
 export async function openLauncherPage(page: Page, state: LauncherState = {}) {
   await page.addInitScript(
-    ({ recent, fails }) => {
+    ({ recent, fails, waits }) => {
       const calls: unknown[][] = []
-      const asked = (name: string, answer: string | null) => (value?: unknown) => {
-        calls.push([name, value])
-        return Promise.resolve(answer)
+      const waiting: Array<() => void> = []
+      const asked =
+        <T>(name: string, answer: T | null) =>
+        (value?: unknown) => {
+          calls.push([name, value])
+          return new Promise<T | null>((resolve) => {
+            if (waits) waiting.push(() => resolve(answer))
+            else resolve(answer)
+          })
+        }
+      const notOpened = {
+        text: 'This folder did not open.',
+        detail: 'database is newer than this version of acpc',
       }
       const shown = { ...recent }
       Object.assign(window, {
         launcherCalls: calls,
+        answerFirst: () => waiting.shift()?.(),
         acpcLauncher: {
           recent: () => Promise.resolve({ ...shown }),
-          openFolder: asked('openFolder', fails ? 'This folder no longer exists.' : null),
-          connect: asked('connect', fails ? 'Enter an https address without a path.' : null),
+          openFolder: asked('openFolder', fails ? notOpened : null),
+          connect: asked('connect', fails ? 'Enter an https address.' : null),
           forget: (item: string) => {
             shown.folders = shown.folders.filter((folder) => folder !== item)
             shown.servers = shown.servers.filter((address) => address !== item)
@@ -44,8 +68,9 @@ export async function openLauncherPage(page: Page, state: LauncherState = {}) {
       })
     },
     {
-      recent: state.nothingRecent === true ? { ...RECENT, folders: [], servers: [] } : RECENT,
+      recent: recentIn(state),
       fails: state.fails === true,
+      waits: state.waits === true,
     },
   )
   await page.goto(LAUNCHER_PAGE)

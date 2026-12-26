@@ -1,38 +1,42 @@
 import { useEffect, useState } from 'react'
 
-const STORAGE_KEY = 'acpc-drafts'
+const STORED = 'acpc-draft\n'
 const TEMPORARY = 'secret'
 
-const isDraft = (entry: unknown): entry is [string, string] =>
-  Array.isArray(entry) && entry.length === 2 && entry.every((part) => typeof part === 'string')
+const unstored = new Map<string, string>()
 
-function draftsOfThisTab(): [string, string][] {
+const isTemporary = (key: string): boolean => key.split('\n')[1] === TEMPORARY
+
+function fromStorage<T>(read: (storage: Storage) => T, otherwise: T): T {
   try {
-    const stored: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) ?? '[]')
-    return Array.isArray(stored) ? stored.filter(isDraft) : []
+    return read(window.localStorage)
   } catch {
-    return []
+    return otherwise
   }
 }
 
-const drafts = new Map<string, string>(draftsOfThisTab())
+const store = (key: string, value: string): boolean =>
+  fromStorage((storage) => {
+    storage.setItem(STORED + key, value)
+    return true
+  }, false)
 
-function storeDrafts(): void {
-  const lasting = [...drafts].filter(([key]) => key.split('\n')[1] !== TEMPORARY)
-  try {
-    if (lasting.length === 0) window.sessionStorage.removeItem(STORAGE_KEY)
-    else window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(lasting))
-  } catch {}
-}
+const removeStored = (key: string): void =>
+  fromStorage((storage) => storage.removeItem(STORED + key), undefined)
+
+const storedKeys = (): string[] =>
+  fromStorage((storage) => Object.keys(storage), [])
+    .filter((name) => name.startsWith(STORED))
+    .map((name) => name.slice(STORED.length))
 
 export function draftKey(identity: string, kind: string, id: string): string {
   return `${identity}\n${kind}\n${id}`
 }
 
 export function useDraft(key: string): [string, (value: string) => void] {
-  const [draft, setDraftState] = useState(() => drafts.get(key) ?? '')
+  const [draft, setDraftState] = useState(() => getDraft(key))
   useEffect(() => {
-    setDraftState(drafts.get(key) ?? '')
+    setDraftState(getDraft(key))
   }, [key])
   const setDraft = (value: string) => {
     writeDraft(key, value)
@@ -42,31 +46,37 @@ export function useDraft(key: string): [string, (value: string) => void] {
 }
 
 export function getDraft(key: string): string {
-  return drafts.get(key) ?? ''
+  return unstored.get(key) ?? fromStorage((storage) => storage.getItem(STORED + key), null) ?? ''
 }
 
 export function clearDraftIfUnchanged(key: string, value: string): void {
-  if (drafts.get(key) === value) writeDraft(key, '')
+  if (getDraft(key) === value) writeDraft(key, '')
 }
 
 export function writeDraft(key: string, value: string): void {
-  if (value === '') drafts.delete(key)
-  else drafts.set(key, value)
-  storeDrafts()
+  unstored.delete(key)
+  if (value !== '' && !isTemporary(key) && store(key, value)) return
+  removeStored(key)
+  if (value !== '') unstored.set(key, value)
 }
 
 export function moveDraft(from: string, to: string): void {
-  const value = drafts.get(from)
-  if (value !== undefined) writeDraft(to, value)
+  const value = getDraft(from)
+  if (value === '') return
+  writeDraft(to, value)
+  writeDraft(from, '')
 }
 
 const deleteDrafts = (matches: (key: string) => boolean): void => {
-  for (const key of [...drafts.keys()]) if (matches(key)) drafts.delete(key)
-  storeDrafts()
+  for (const key of [...unstored.keys(), ...storedKeys()]) if (matches(key)) writeDraft(key, '')
 }
 
 export function purgeDrafts(prefix: string): void {
   deleteDrafts((key) => key.startsWith(prefix))
+}
+
+export function purgeDraftsOf(ids: readonly string[]): void {
+  deleteDrafts((key) => ids.some((id) => key.endsWith(`\n${id}`)))
 }
 
 export function keepOnlyDraftsOf(identity: string): void {

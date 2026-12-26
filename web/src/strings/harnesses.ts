@@ -39,7 +39,7 @@ export const HARNESS_STRINGS = {
     commandExample: 'codex-acp',
     more: 'More options',
     environment: 'Environment',
-    environmentExample: 'API_KEY=…',
+    environmentExample: 'API_KEY=…\nNO_PROXY=localhost,127.0.0.1',
     loginCommand: 'Sign-in command',
     loginCommandExample: 'codex login',
     subscription: 'Runs on a personal subscription',

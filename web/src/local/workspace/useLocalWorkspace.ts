@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { problemOfMessage } from '../../features/home/firstMessage'
 import type { Route } from '../../features/navigation/routes'
 import { goTo } from '../../features/navigation/useRoute'
 import { useToast } from '../../interface/overlays/Toast'
@@ -54,20 +55,26 @@ export function useLocalWorkspace(route: Route) {
     api,
     activeIds,
     selectedId,
-    onEvent: useCallback(() => void refreshAttention(), [refreshAttention]),
+    onDecision: useCallback(() => void refreshAttention(), [refreshAttention]),
     onFinished: useCallback(() => void refresh(), [refresh]),
   })
   const { entries, groups } = useLocalEntries(sessions, activeIds, attention.items)
 
+  const startFailed = useCallback(
+    (firstMessage: string, problem: string) =>
+      report(problemOfMessage(firstMessage, problem), 'error'),
+    [report],
+  )
   const started = useCallback(
-    (id: string, firstMessage: string, problem: string | null) => {
-      if (problem === null) nameStarted(id, firstMessage)
-      else report(problem, 'error')
+    (id: string, firstMessage: string, problem: string | null, shown: boolean) => {
+      if (problem === null || !shown) nameStarted(id, firstMessage)
+      if (problem !== null && shown) report(problem, 'error')
+      if (problem !== null && !shown) startFailed(firstMessage, problem)
       markActive(id, true)
-      openSession(id)
+      if (shown) openSession(id)
       void refresh()
     },
-    [markActive, nameStarted, refresh, report],
+    [markActive, nameStarted, refresh, report, startFailed],
   )
 
   return {
@@ -85,6 +92,7 @@ export function useLocalWorkspace(route: Route) {
     selectedId,
     report,
     started,
+    startFailed,
   }
 }
 

@@ -129,6 +129,12 @@ pub enum HarnessLoginStatus {
     },
 }
 
+impl HarnessLoginStatus {
+    pub fn finished(&self) -> bool {
+        matches!(self, Self::Succeeded { .. } | Self::Failed { .. })
+    }
+}
+
 impl SessionControls {
     pub fn apply_session_response(&mut self, value: &Value) {
         if let Some(models) = value.get("models") {

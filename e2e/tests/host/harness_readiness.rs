@@ -1,6 +1,7 @@
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{RpcErrorSpec, Scenario};
-use acpc_e2e::host_client::launch_host;
+use acpc_e2e::host_client::{HostClient, launch_host};
+use acpc_e2e::process::wait_for_pid_exit;
 use acpc_e2e::resolve_fake_acp_bin;
 use anyhow::Context;
 use serde_json::{Value, json};
@@ -49,5 +50,43 @@ async fn the_host_says_which_harnesses_are_installed_and_which_need_a_sign_in() 
         assert_eq!(probe.body["ok"], true, "{probe:?}");
         assert_eq!(probe.body["sign_in_required"], needed, "{probe:?}");
     }
+    Ok(())
+}
+
+async fn start_login(client: &HostClient, id: &str) -> anyhow::Result<String> {
+    let started = client
+        .post_json(&format!("/api/harnesses/{id}/login"), json!({}))
+        .await?;
+    assert_eq!(started.status, 202, "{started:?}");
+    let attempt = started.body["attempt_id"].as_str().context("attempt id")?;
+    Ok(format!("/api/harnesses/{id}/login/{attempt}"))
+}
+
+#[tokio::test]
+async fn a_new_sign_in_replaces_only_the_earlier_one_of_the_same_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let first = world.seed_waiting_login("first", &Scenario::v1()).await;
+    let second = world.seed_waiting_login("second", &Scenario::v1()).await;
+    let (_host, client, _token) = launch_host(&world, true).await?;
+
+    let replaced = start_login(&client, "first").await?;
+    let replaced_process = first.take_process_id().await?;
+    let untouched = start_login(&client, "second").await?;
+    let untouched_process = second.take_process_id().await?;
+    let current = start_login(&client, "first").await?;
+    let current_process = first.take_process_id().await?;
+
+    assert!(wait_for_pid_exit(replaced_process, 5).await);
+    assert_eq!(client.get(&replaced).await?.status, 404);
+    for running in [&untouched, &current] {
+        let status = client.get(running).await?;
+        assert_eq!(status.body["status"]["code"], "ABCD-1234", "{status:?}");
+    }
+
+    assert_eq!(client.delete(&current).await?.status, 204);
+    assert!(wait_for_pid_exit(current_process, 5).await);
+    let cancelled = client.get(&current).await?;
+    assert_eq!(cancelled.body["status"]["state"], "failed", "{cancelled:?}");
+    assert!(!wait_for_pid_exit(untouched_process, 0).await);
     Ok(())
 }

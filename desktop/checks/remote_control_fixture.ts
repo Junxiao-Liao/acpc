@@ -76,6 +76,8 @@ export async function openRemoteControlServer() {
     refuseNextSession: (reason: string) => {
       refusal = reason
     },
+    stopReading: () => connection?.stopReading(),
+    readOn: () => connection?.readOn(),
     drop: () => connection?.drop(),
     refuseFromNow: () => {
       accepting = false

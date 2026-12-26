@@ -138,7 +138,7 @@ export const connectToServer: Prepare = async (page) => {
   await press('Connect to a server')(page)
   await page.getByLabel('Server address').fill('http://acpc.example.com')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await page.getByText('Enter an https address without a path.').waitFor()
+  await page.getByText('Enter an https address.').waitFor()
 }
 
 export const threeTiers: Prepare = async (page) => {

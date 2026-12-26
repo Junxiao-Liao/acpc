@@ -27,7 +27,8 @@ function readFrame(data: Buffer): Frame | null {
   const end = start + 4 + size
   if (data.length < end) return null
   const mask = data.subarray(start, start + 4)
-  const content = Buffer.from(data.subarray(start + 4, end).map((byte, at) => byte ^ mask[at % 4]))
+  const content = Buffer.from(data.subarray(start + 4, end))
+  for (let at = 0; at < size; at += 1) content[at] ^= mask[at % 4]
   return { kind: data[0] & 0x0f, last: data[0] >= 0x80, content, rest: data.subarray(end) }
 }
 
@@ -44,7 +45,13 @@ export function acceptTextSocket(
   request: IncomingMessage,
   socket: Duplex,
   onText: (text: string) => void,
-): { send: (text: string) => void; refuse: (reason: string) => void; drop: () => void } {
+): {
+  send: (text: string) => void
+  refuse: (reason: string) => void
+  stopReading: () => void
+  readOn: () => void
+  drop: () => void
+} {
   const accept = createHash('sha1')
     .update(`${request.headers['sec-websocket-key']}${ACCEPT_SUFFIX}`)
     .digest('base64')
@@ -76,6 +83,8 @@ export function acceptTextSocket(
       content.writeUInt16BE(REFUSED)
       socket.write(Buffer.concat([Buffer.from([CLOSE_FRAME, content.length]), content]))
     },
+    stopReading: () => socket.pause(),
+    readOn: () => socket.resume(),
     drop: () => socket.destroy(),
   }
 }

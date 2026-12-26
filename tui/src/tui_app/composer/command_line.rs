@@ -1,27 +1,43 @@
 use std::collections::BTreeMap;
+use std::iter::Peekable;
+use std::str::Chars;
 
 pub(crate) fn split_tokens(input: &str) -> Vec<String> {
-    split_outside_quotes(input, char::is_whitespace)
+    let mut chars = input.chars().peekable();
+    std::iter::from_fn(|| next_token(&mut chars)).collect()
 }
 
-fn split_outside_quotes(input: &str, separates: impl Fn(char) -> bool) -> Vec<String> {
-    let mut parts = Vec::new();
-    let mut current: Option<String> = None;
-    let mut quote: Option<char> = None;
-    for ch in input.chars() {
-        match quote {
-            Some(open) if ch == open => quote = None,
-            Some(_) => current.get_or_insert_default().push(ch),
-            None if ch == '"' || ch == '\'' => {
-                quote = Some(ch);
-                current.get_or_insert_default();
-            }
-            None if separates(ch) => parts.extend(current.take()),
-            None => current.get_or_insert_default().push(ch),
+fn next_token(chars: &mut Peekable<Chars<'_>>) -> Option<String> {
+    while chars.next_if(|ch| ch.is_whitespace()).is_some() {}
+    chars.peek()?;
+    let mut token = String::new();
+    while let Some(ch) = chars.next_if(|ch| !ch.is_whitespace()) {
+        match ch {
+            '"' => token.push_str(&rest_of_double_quoted(chars)),
+            '\'' => token.extend(chars.by_ref().take_while(|ch| *ch != '\'')),
+            '\\' => token.push(
+                chars
+                    .next_if(|next| matches!(next, ' ' | '\t' | '"' | '\''))
+                    .unwrap_or('\\'),
+            ),
+            _ => token.push(ch),
         }
     }
-    parts.extend(current);
-    parts
+    Some(token)
+}
+
+fn rest_of_double_quoted(chars: &mut Peekable<Chars<'_>>) -> String {
+    let mut text = String::new();
+    while let Some(ch) = chars.next_if(|ch| *ch != '"') {
+        text.push(match ch {
+            '\\' => chars
+                .next_if(|next| matches!(next, '\\' | '"'))
+                .unwrap_or('\\'),
+            _ => ch,
+        });
+    }
+    chars.next();
+    text
 }
 
 pub(crate) fn format_cmd_line(command: &str, args: &[String]) -> String {
@@ -30,48 +46,82 @@ pub(crate) fn format_cmd_line(command: &str, args: &[String]) -> String {
     }
     std::iter::once(command)
         .chain(args.iter().map(String::as_str))
-        .map(|token| {
-            quote_when(
-                token,
-                token.is_empty() || token.contains(char::is_whitespace),
-            )
-        })
+        .map(quote_if_needed)
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-fn quote_when(text: &str, needs_quotes: bool) -> String {
-    match (text.contains('"'), text.contains('\'')) {
-        (false, false) if !needs_quotes => text.to_owned(),
-        (false, _) => format!("\"{text}\""),
-        (true, false) => format!("'{text}'"),
-        (true, true) => text
-            .split('"')
-            .map(|part| format!("\"{part}\""))
-            .collect::<Vec<_>>()
-            .join("'\"'"),
+fn quote_if_needed(token: &str) -> String {
+    let needed = token.is_empty()
+        || token.ends_with('\\')
+        || token.contains(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\''));
+    if needed {
+        double_quoted(token)
+    } else {
+        token.to_owned()
     }
 }
 
-pub(crate) fn format_env(env: &BTreeMap<String, String>) -> String {
-    env.iter()
-        .map(|(name, value)| {
-            let value = quote_when(value, value.contains([',', ';']));
-            format!("{name}={value}")
+fn double_quoted(text: &str) -> String {
+    let mut quoted = String::from('"');
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        let read_as_escape = chars.peek().is_none_or(|next| matches!(next, '\\' | '"'));
+        if ch == '"' || (ch == '\\' && read_as_escape) {
+            quoted.push('\\');
+        }
+        quoted.push(ch);
+    }
+    quoted.push('"');
+    quoted
+}
+
+pub(crate) fn split_environment(input: &str) -> Vec<String> {
+    let mut chars = input.chars().peekable();
+    let mut entries: Vec<String> = Vec::new();
+    while chars.peek().is_some() {
+        let mut between = String::new();
+        while let Some(ch) = chars.next_if(|ch| ch.is_whitespace() || separates_variables(*ch)) {
+            between.push(ch);
+        }
+        if chars.next_if_eq(&'"').is_some() {
+            entries.push(rest_of_double_quoted(&mut chars));
+            continue;
+        }
+        let mut entry = String::new();
+        while let Some(ch) = chars.next_if(|ch| !separates_variables(*ch)) {
+            entry.push(ch);
+        }
+        let entry = entry.trim_end();
+        match entries.last_mut() {
+            _ if entry.is_empty() => {}
+            Some(earlier) if !entry.contains('=') => {
+                earlier.push_str(&between);
+                earlier.push_str(entry);
+            }
+            _ => entries.push(entry.to_owned()),
+        }
+    }
+    entries
+}
+
+pub(crate) fn format_environment(variables: &BTreeMap<String, String>) -> String {
+    variables
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .map(|entry| {
+            if entry.contains(separates_variables) || entry.trim() != entry {
+                double_quoted(&entry)
+            } else {
+                entry
+            }
         })
         .collect::<Vec<_>>()
         .join(", ")
 }
 
-pub(crate) fn split_env(text: &str) -> Result<Vec<(String, String)>, String> {
-    split_outside_quotes(text, |ch| matches!(ch, ',' | ';'))
-        .into_iter()
-        .filter(|entry| !entry.trim().is_empty())
-        .map(|entry| match entry.split_once('=') {
-            Some((name, value)) => Ok((name.trim().to_owned(), value.trim().to_owned())),
-            None => Err(entry.trim().to_owned()),
-        })
-        .collect()
+fn separates_variables(ch: char) -> bool {
+    matches!(ch, ',' | ';')
 }
 
 pub(crate) fn derive_id_from_command(cmd_line: &str) -> String {

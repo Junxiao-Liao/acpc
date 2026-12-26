@@ -3,6 +3,8 @@ use acpc_e2e::fake_acp_spec::{PromptScript, Scenario, finish, text};
 use acpc_e2e::host_client::{HostClient, launch_host};
 use serde_json::{Value, json};
 
+const SLOW_DIRECTORIES: usize = 12;
+
 fn write_project_file(world: &AcpcWorld, relative: &str) {
     let path = world.workspace.join("project").join(relative);
     if let Some(parent) = path.parent() {
@@ -69,12 +71,24 @@ fn response_strings(value: &Value) -> Vec<String> {
     rows
 }
 
-async fn search(client: &HostClient, session: &str, query: &str) -> anyhow::Result<Vec<String>> {
+async fn answer(client: &HostClient, session: &str, query: &str) -> anyhow::Result<Value> {
     let response = client
         .get(&format!("/api/sessions/{session}/files?q={query}&limit=30"))
         .await?;
     assert_eq!(response.status, 200, "{response:?}");
-    Ok(response_strings(&response.body))
+    Ok(response.body)
+}
+
+async fn search(client: &HostClient, session: &str, query: &str) -> anyhow::Result<Vec<String>> {
+    Ok(response_strings(&answer(client, session, query).await?))
+}
+
+async fn start(client: &HostClient) -> anyhow::Result<String> {
+    let created = client
+        .create_session(json!({"harness":"fixture","workspace":"project"}))
+        .await?;
+    assert_eq!(created.status, 201, "{created:?}");
+    Ok(created.body["id"].as_str().expect("session id").to_owned())
 }
 
 #[tokio::test]
@@ -83,11 +97,7 @@ async fn host_file_search_is_fuzzy_ranked_and_workspace_confined() -> anyhow::Re
     seed(&world)?;
     let (mut host, client, _) = launch_host(&world, true).await?;
     let unauthenticated = HostClient::new(&client.base_url)?;
-    let created = client
-        .create_session(json!({"harness":"fixture","workspace":"project"}))
-        .await?;
-    assert_eq!(created.status, 201, "{created:?}");
-    let session = created.body["id"].as_str().expect("session id");
+    let session = &start(&client).await?;
     assert_eq!(
         unauthenticated
             .get(&format!("/api/sessions/{session}/files?q=alpha"))
@@ -109,6 +119,18 @@ async fn host_file_search_is_fuzzy_ranked_and_workspace_confined() -> anyhow::Re
         "fuzzy file search missed core/src/alpha_story.rs: {fuzzy:?}"
     );
     let alpha = search(&client, session, "alpha").await?;
+    for leading in ["/", "./"] {
+        assert_eq!(
+            search(&client, session, &format!("{leading}alpha")).await?,
+            alpha
+        );
+    }
+    for nowhere in ["../alpha", "C:", &"a".repeat(1025)] {
+        assert_eq!(
+            search(&client, session, nowhere).await?,
+            Vec::<String>::new()
+        );
+    }
     for expected in [
         "core/src/alpha_rank.rs",
         "target/generated/alpha_target.rs",
@@ -158,5 +180,45 @@ async fn host_file_search_is_fuzzy_ranked_and_workspace_confined() -> anyhow::Re
     let stopped = host.wait_exit(10).await?;
     assert!(stopped.success(), "host exit failed: {}", stopped.stderr);
     world.assert_clean_fixture();
+    Ok(())
+}
+
+fn write_directories_that_are_slow_to_scan(world: &AcpcWorld) -> anyhow::Result<()> {
+    let ignore_rules: String = (0..4000)
+        .map(|rule| format!("*{rule}*[a-z]?{rule}*\n"))
+        .collect();
+    for directory in 0..SLOW_DIRECTORIES {
+        let directory = format!("slow/{directory}");
+        write_project_file(world, &format!("{directory}/omega.rs"));
+        let rules_file = world
+            .workspace
+            .join("project")
+            .join(directory)
+            .join(".gitignore");
+        std::fs::write(rules_file, &ignore_rules)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_slow_folder_answers_with_the_files_found_so_far() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed(&world)?;
+    write_directories_that_are_slow_to_scan(&world)?;
+    let (_host, client, _) = launch_host(&world, true).await?;
+    let session = start(&client).await?;
+    let early = answer(&client, &session, "alpha_story").await?;
+    assert_eq!(early["scanning"], true, "{early}");
+    assert_eq!(early["truncated"], true, "{early}");
+    assert_eq!(early["files"][0]["path"], "core/src/alpha_story.rs");
+    let all = loop {
+        let found = answer(&client, &session, "omega").await?;
+        if found["scanning"] == false {
+            break found;
+        }
+    };
+    assert_eq!(all["truncated"], false, "{all}");
+    let files = all["files"].as_array().expect("found files");
+    assert_eq!(files.len(), SLOW_DIRECTORIES, "{all}");
     Ok(())
 }

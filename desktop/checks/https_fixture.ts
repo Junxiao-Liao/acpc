@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import http, { type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import https from 'node:https'
 import path from 'node:path'
 
@@ -59,7 +59,6 @@ type FixtureCounters = {
   redirectRequests: number
   blockedConnections: number
   logoutStarted: boolean
-  cacheTransients: number
 }
 
 type FixtureResponseHelpers = {
@@ -126,27 +125,12 @@ async function handleAuthRoute(
       200,
       { email: body.email },
       {
-        'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax`,
+        'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600`,
       },
     )
     return true
   }
   return false
-}
-
-function shouldInjectCacheTransient(
-  url: URL,
-  method: string | undefined,
-  counters: FixtureCounters,
-): boolean {
-  const isCatalogPath =
-    url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats'
-  return (
-    isCatalogPath &&
-    method === 'GET' &&
-    url.searchParams.has('desktop_cache') &&
-    counters.cacheTransients === 0
-  )
 }
 
 function handleAuthenticatedApiRoute(
@@ -170,11 +154,6 @@ function handleAuthenticatedApiRoute(
       })
       response.end()
     }, 700)
-    return
-  }
-  if (shouldInjectCacheTransient(url, request.method, counters)) {
-    counters.cacheTransients += 1
-    helpers.fail(503, 'transient fixture cache failure')
     return
   }
   if (url.pathname === '/api/cloud/projects' && request.method === 'GET') {
@@ -250,6 +229,18 @@ async function handleFixtureRequest(
   serveStaticAsset(response, context.dist, url.pathname, helpers)
 }
 
+function listen(server: Server): Promise<number> {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address()
+      if (address === null || typeof address === 'string')
+        reject(new Error('fixture server did not bind a port'))
+      else resolve(address.port)
+    })
+  })
+}
+
 export async function openFixture() {
   const { key, cert, fingerprint, remove } = createCertificate()
   const dist = path.join(__dirname, '..', '..', 'web', 'dist')
@@ -257,7 +248,6 @@ export async function openFixture() {
     redirectRequests: 0,
     blockedConnections: 0,
     logoutStarted: false,
-    cacheTransients: 0,
   }
   const pendingOtps = new Set<AccountEmail>()
 
@@ -275,43 +265,26 @@ export async function openFixture() {
     counters,
     pendingOtps,
   }
-  const server = https.createServer({ key, cert }, (request, response) => {
+  const answer = (request: IncomingMessage, response: ServerResponse) => {
     void handleFixtureRequest(request, response, context).catch((error: unknown) => {
       response.writeHead(500, { 'content-type': 'text/plain' })
       response.end(String(error))
     })
-  })
-
-  await new Promise<void>((resolve, reject) => {
-    blocked.once('error', reject)
-    blocked.listen(0, '127.0.0.1', () => resolve())
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', () => resolve())
-  })
-  const serverAddress = server.address()
-  const blockedAddress = blocked.address()
-  if (
-    serverAddress === null ||
-    typeof serverAddress === 'string' ||
-    blockedAddress === null ||
-    typeof blockedAddress === 'string'
-  ) {
-    throw new Error('fixture server did not bind a port')
   }
-  const origin = `https://127.0.0.1:${serverAddress.port}`
-  const blockedUrl = `https://127.0.0.1:${blockedAddress.port}`
+  const server = https.createServer({ key, cert }, answer)
+  const plain = http.createServer(answer)
+  const servers = [server, plain, blocked]
+  const [port, plainPort, blockedPort] = await Promise.all(servers.map(listen))
+  const blockedUrl = `https://127.0.0.1:${blockedPort}`
   return {
-    origin,
+    origin: `https://127.0.0.1:${port}`,
+    plainOrigin: `http://localhost:${plainPort}`,
     blockedUrl,
     fingerprint,
     counters,
     close: async () => {
-      server.closeAllConnections()
-      blocked.closeAllConnections()
-      await new Promise<void>((resolve) => server.close(() => resolve()))
-      await new Promise<void>((resolve) => blocked.close(() => resolve()))
+      for (const each of servers) each.closeAllConnections()
+      await Promise.all(servers.map((each) => new Promise((resolve) => each.close(resolve))))
       remove()
     },
   }

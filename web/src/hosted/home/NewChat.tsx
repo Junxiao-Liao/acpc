@@ -22,7 +22,7 @@ export function NewChat({
 }: {
   identity: string
   projects: readonly Project[]
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const [projectId, setProjectId] = useState<string | null>(null)
   const project = projects.find(({ id }) => id === projectId) ?? null

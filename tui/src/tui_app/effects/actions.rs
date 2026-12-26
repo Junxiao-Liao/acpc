@@ -9,7 +9,8 @@ use tokio::sync::mpsc;
 
 use super::fusion_actions::apply_fusion;
 use super::harness_actions::{
-    delete_harness, probe_harness, save_harness, select_default_harness, start_login, sync_registry,
+    cancel_login, delete_harness, probe_harness, save_harness, select_default_harness, start_login,
+    sync_registry,
 };
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
@@ -57,6 +58,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::OpenModePicker => return open_mode_picker(ctx.state),
         UiAction::OpenSessionsOverlay => return open_sessions_overlay(&mut ctx),
         UiAction::SyncRegistry => return sync_registry(&mut ctx),
+        UiAction::CancelLogin => return cancel_login(ctx.login_attempt),
         UiAction::DeleteHarness(id) => return delete_harness(&mut ctx, id),
         UiAction::ApplyFusion(apply) => return apply_fusion(&mut ctx, apply),
         UiAction::ProbeHarness {

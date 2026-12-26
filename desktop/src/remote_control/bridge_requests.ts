@@ -1,25 +1,19 @@
 import type { IpcMainInvokeEvent } from 'electron'
 import { ipcMain } from 'electron'
 
-import type { LocalEntry } from '../local/local_mode'
+import type { LocalEntry } from '../local/open_folders'
 import { STRINGS } from '../strings'
-import { type BridgeStatus, createLocalBridges } from './bridges'
-import { createRemoteAccount } from './remote_account'
+import type { RemoteAccounts } from './remote_account'
+import { forgetAllShared } from './shared_sessions'
 import { createSignIn } from './sign_in'
-
-type BridgeChange = { sessionId: string; status: BridgeStatus | null }
 
 const FORBIDDEN = { ok: false, error: STRINGS.localMode.forbidden }
 
 export function installBridgeRequests(
   entryFor: (event: IpcMainInvokeEvent) => LocalEntry | null,
-  onChange: (change: BridgeChange) => void,
-): () => void {
-  const account = createRemoteAccount()
+  account: RemoteAccounts,
+): void {
   const signIn = createSignIn(account)
-  const bridges = createLocalBridges(account, (sessionId, status) =>
-    onChange({ sessionId, status }),
-  )
 
   ipcMain.handle('local-acpc-bridge-account', async (event) =>
     entryFor(event) === null ? null : account.shown(),
@@ -38,6 +32,7 @@ export function installBridgeRequests(
   ipcMain.handle('local-acpc-bridge-sign-out', async (event) => {
     if (entryFor(event) === null) return false
     account.forget()
+    forgetAllShared()
     return true
   })
   ipcMain.handle(
@@ -47,18 +42,16 @@ export function installBridgeRequests(
       if (entry === null) return FORBIDDEN
       if (typeof sessionId !== 'string')
         return { ok: false, error: STRINGS.localMode.invalidSession }
-      const { sidecar, workspace } = entry
-      return bridges.connect({ sidecar, workspace, sessionId, harness })
+      const { sidecar, paths, bridges } = entry
+      return bridges.connect({ sidecar, workspace: paths.workspace, sessionId, harness })
     },
   )
   ipcMain.handle('local-acpc-bridge-status', async (event, sessionId: unknown) =>
-    entryFor(event) === null || typeof sessionId !== 'string' ? null : bridges.status(sessionId),
+    typeof sessionId === 'string' ? (entryFor(event)?.bridges.status(sessionId) ?? null) : null,
   )
   ipcMain.handle(
     'local-acpc-bridge-disconnect',
     async (event, sessionId: unknown) =>
-      entryFor(event) !== null && typeof sessionId === 'string' && bridges.disconnect(sessionId),
+      typeof sessionId === 'string' && entryFor(event)?.bridges.stop(sessionId) === true,
   )
-
-  return bridges.closeAll
 }

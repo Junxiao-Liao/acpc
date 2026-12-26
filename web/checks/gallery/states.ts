@@ -146,6 +146,7 @@ const HOSTED: GalleryState[] = [
 const DESKTOP: GalleryState[] = [
   launcher(''),
   launcher('-first', nothing, { nothingRecent: true }),
+  launcher('-many', nothing, { manyRecent: true }),
   launcher('-problem', press('orders'), { fails: true }),
   launcher('-server', connectToServer, { fails: true }),
   launcher('-data', openMenu(/^Data/)),

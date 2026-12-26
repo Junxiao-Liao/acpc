@@ -1,142 +1,35 @@
-import { randomUUID } from 'node:crypto'
-import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
-import { ipcMain, Menu, Notification, session } from 'electron'
+import type { BaseWindow, IpcMainInvokeEvent } from 'electron'
+import { ipcMain, Menu, Notification } from 'electron'
+
 import { themeChoice } from '../remembered'
 import { installBridgeRequests } from '../remote_control/bridge_requests'
+import { createLocalBridges } from '../remote_control/bridges'
+import { createRemoteAccount } from '../remote_control/remote_account'
 import { STRINGS } from '../strings'
-import { allowCopyAndSave } from '../windows/page_permissions'
 import { changeTheme } from '../windows/window_frame'
-import { LOCAL_PAGE, ORIGIN, serveLocalAssets } from './local_assets'
 import { localRequest } from './local_requests'
-import type { Sidecar, SidecarPaths } from './local_sidecar'
-import { launchSidecar } from './local_sidecar'
 import { installLocalStreams } from './local_streams'
-import { createLocalWindow } from './local_window'
+import { createOpenFolders, type LocalEntry, type OpenProblem, problemText } from './open_folders'
 
 const TEXT = STRINGS.localMode
 
-export type LocalEntry = {
-  window: BrowserWindow
-  sidecar: Sidecar
-  workspace: string
-  stopping: Promise<void> | null
-}
-
 export type LocalCommand = 'new-session' | 'search' | 'settings' | 'sidebar'
 
-type LocalMode = {
-  open: (paths: SidecarPaths) => Promise<string | null>
-  window: () => BrowserWindow | null
-  command: (command: LocalCommand) => void
-  close: () => Promise<void>
-}
+type OpenFolder = (
+  folder: string,
+  data: string | null,
+  sessionId: string,
+) => Promise<OpenProblem | null>
 
-const withoutHash = (address: string): string => address.split('#', 1)[0]
+const CREATED = 201
 
 const refused = (status: number, error: string) => ({ status, data: null, error })
 
-export function installLocalMode({
-  chooseFolder,
-  onClosed,
-}: {
-  chooseFolder: (owner: BrowserWindow) => void
-  onClosed: () => void
-}): LocalMode {
-  let closing = false
-  let startup: AbortController | null = null
-  let pending: Promise<string | null> | null = null
-  let local: LocalEntry | null = null
-
-  const entryFor = (event: IpcMainInvokeEvent): LocalEntry | null => {
-    const entry = local
-    if (entry === null || closing || entry.window.isDestroyed() || entry.stopping !== null)
-      return null
-    const { webContents } = entry.window
-    return event.sender === webContents &&
-      event.senderFrame !== null &&
-      event.senderFrame === webContents.mainFrame &&
-      withoutHash(event.senderFrame.url) === LOCAL_PAGE
-      ? entry
-      : null
-  }
-
-  const closeStreams = installLocalStreams(entryFor)
-  const closeBridges = installBridgeRequests(entryFor, (message) => {
-    if (local !== null && !local.window.isDestroyed())
-      local.window.webContents.send('local-acpc-bridge-change', message)
-  })
-  const closeConnections = () => {
-    closeBridges()
-    closeStreams()
-  }
-
-  function start(paths: SidecarPaths, sidecar: Sidecar, signal: AbortSignal): LocalEntry {
-    if (signal.aborted) throw new Error(TEXT.startupAborted)
-    const localSession = session.fromPartition(`acpc-local-${randomUUID()}`, { cache: false })
-    const releaseAssets = serveLocalAssets(localSession)
-    allowCopyAndSave(localSession, ORIGIN)
-    const window = createLocalWindow(localSession)
-    const entry: LocalEntry = { window, sidecar, workspace: paths.workspace, stopping: null }
-    const forget = () => {
-      if (local === entry) local = null
-    }
-    local = entry
-    window.once('closed', () => {
-      closeConnections()
-      releaseAssets()
-      entry.stopping = sidecar.close()
-      void entry.stopping.then(forget, forget)
-      onClosed()
-    })
-    return entry
-  }
-
-  async function launch(paths: SidecarPaths, signal: AbortSignal): Promise<string | null> {
-    let sidecar: Sidecar
-    try {
-      sidecar = await launchSidecar(paths, signal)
-    } catch {
-      return TEXT.openFailed
-    }
-    let entry: LocalEntry | null = null
-    try {
-      entry = start(paths, sidecar, signal)
-      await entry.window.loadURL(LOCAL_PAGE)
-      if (signal.aborted || closing || entry.window.isDestroyed())
-        throw new Error(TEXT.startupAborted)
-      entry.window.show()
-      return null
-    } catch {
-      if (entry !== null && !entry.window.isDestroyed()) entry.window.destroy()
-      await sidecar.close()
-      return TEXT.openFailed
-    }
-  }
-
-  async function closeOpenWindow(entry: LocalEntry): Promise<void> {
-    if (!entry.window.isDestroyed()) {
-      const closed = new Promise<void>((resolve) => entry.window.once('closed', () => resolve()))
-      entry.window.close()
-      await closed
-    }
-    await entry.stopping?.catch(() => {})
-  }
-
-  async function open(paths: SidecarPaths): Promise<string | null> {
-    if (closing || pending !== null) return TEXT.alreadyOpening
-    const controller = new AbortController()
-    startup = controller
-    const previous = local
-    pending = (previous === null ? Promise.resolve() : closeOpenWindow(previous))
-      .then(() => launch(paths, controller.signal))
-      .finally(() => {
-        pending = null
-        startup = null
-      })
-    return pending
-  }
-
-  ipcMain.handle('local-acpc-folder', async (event) => entryFor(event)?.workspace ?? null)
+function installWindowRequests(
+  entryFor: (event: IpcMainInvokeEvent) => LocalEntry | null,
+  chooseFolder: (owner: BaseWindow) => void,
+): void {
+  ipcMain.handle('local-acpc-folder', async (event) => entryFor(event)?.paths.workspace ?? null)
 
   ipcMain.handle('local-acpc-open-folder', (event) => {
     const entry = entryFor(event)
@@ -153,18 +46,6 @@ export function installLocalMode({
     if (entryFor(event) === null) return false
     changeTheme(themeChoice(theme))
     return true
-  })
-
-  ipcMain.handle('local-acpc-request', async (event, action: unknown, args: unknown) => {
-    const entry = entryFor(event)
-    if (entry === null) return refused(403, TEXT.forbidden)
-    const built = localRequest(action, args)
-    if (built === null) return refused(400, TEXT.invalidRequest)
-    try {
-      return await entry.sidecar.request(built[0], built[1], built[2], built[3])
-    } catch (error) {
-      return refused(503, error instanceof Error ? error.message : TEXT.localHostUnreachable)
-    }
   })
 
   ipcMain.handle('local-acpc-notify', async (event, title: unknown, body: unknown) => {
@@ -185,23 +66,81 @@ export function installLocalMode({
       return false
     }
   })
+}
+
+type StoredSession = { id: unknown; cwd: unknown; harness?: unknown }
+
+async function storedSession({ sidecar }: LocalEntry, sessionId: unknown) {
+  const { data } = await sidecar.request('GET', '/api/sessions')
+  const sessions = Array.isArray(data) ? (data as StoredSession[]) : []
+  return sessions.find(({ id }) => id === sessionId)
+}
+
+async function shareAgain(entry: LocalEntry, sessionId: string): Promise<void> {
+  const harness = (await storedSession(entry, sessionId))?.harness
+  if (entry.window.isDestroyed()) return
+  const { sidecar, paths, bridges } = entry
+  bridges.connectAgain({ sidecar, workspace: paths.workspace, sessionId, harness })
+}
+
+export function installLocalMode({
+  chooseFolder,
+  openFolder,
+  onClosed,
+}: {
+  chooseFolder: (owner: BaseWindow) => void
+  openFolder: OpenFolder
+  onClosed: () => void
+}) {
+  const account = createRemoteAccount()
+  const folders = createOpenFolders({
+    bridgesOf: (window) =>
+      createLocalBridges(account, (sessionId, status) => {
+        if (!window.isDestroyed())
+          window.webContents.send('local-acpc-bridge-change', { sessionId, status })
+      }),
+    onClosed,
+  })
+  const { entryFor } = folders
+
+  installLocalStreams(entryFor)
+  installBridgeRequests(entryFor, account)
+  installWindowRequests(entryFor, chooseFolder)
+
+  ipcMain.handle('local-acpc-request', async (event, action: unknown, args: unknown) => {
+    const entry = entryFor(event)
+    if (entry === null) return refused(403, TEXT.forbidden)
+    const built = localRequest(action, args)
+    if (built === null) return refused(400, TEXT.invalidRequest)
+    try {
+      const reply = await entry.sidecar.request(...built)
+      if (action === 'resume' && reply.status === CREATED)
+        void shareAgain(entry, (args as [string])[0]).catch(() => {})
+      return reply
+    } catch (error) {
+      return refused(503, error instanceof Error ? error.message : TEXT.localHostUnreachable)
+    }
+  })
+
+  ipcMain.handle('local-acpc-open-session-folder', async (event, sessionId: unknown) => {
+    const entry = entryFor(event)
+    if (entry === null || typeof sessionId !== 'string') return TEXT.forbidden
+    try {
+      const folder = (await storedSession(entry, sessionId))?.cwd
+      if (typeof folder !== 'string') return STRINGS.launcher.folderGone
+      const problem = await openFolder(folder, entry.paths.data, sessionId)
+      return problem === null ? null : problemText(problem)
+    } catch {
+      return TEXT.openFailed
+    }
+  })
 
   return {
-    open,
-    window: () => (local === null || local.window.isDestroyed() ? null : local.window),
-    command: (command) => {
-      if (local !== null && !local.window.isDestroyed())
-        local.window.webContents.send('local-acpc-command', command)
-    },
-    close: async () => {
-      closing = true
-      closeConnections()
-      startup?.abort()
-      if (pending !== null) await pending.catch(() => {})
-      const entry = local
-      if (entry === null) return
-      if (!entry.window.isDestroyed()) entry.window.destroy()
-      await (entry.stopping ?? entry.sidecar.close()).catch(() => {})
-    },
+    open: folders.open,
+    cancel: folders.cancel,
+    windows: folders.windows,
+    close: folders.close,
+    command: (command: LocalCommand, window: BaseWindow | undefined) =>
+      folders.entryOf(window)?.window.webContents.send('local-acpc-command', command),
   }
 }

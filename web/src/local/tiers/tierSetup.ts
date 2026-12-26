@@ -8,7 +8,7 @@ const DEFAULT_INTELLIGENCE = 5
 const CANDIDATES_OF = { middle: 'middle_candidates', worker: 'worker_candidates' } as const
 
 export const INTELLIGENCE_LEVELS = [10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
-export const LIMIT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16]
+export const LIMIT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 20, 24, 32, 48, 64]
 
 export function activeTiers(mode: TierMode): DownstreamTier[] {
   if (mode === 'solo') return []

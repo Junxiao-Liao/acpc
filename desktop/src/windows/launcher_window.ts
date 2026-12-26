@@ -17,9 +17,11 @@ type Launcher = {
 
 export function createLauncher({
   mayClose,
+  onHidden,
   onClosed,
 }: {
   mayClose: () => boolean
+  onHidden: () => void
   onClosed: () => void
 }): Launcher {
   let window: BrowserWindow | null = null
@@ -51,6 +53,7 @@ export function createLauncher({
       if (mayClose()) return
       event.preventDefault()
       launcher.hide()
+      onHidden()
     })
     launcher.on('closed', () => {
       window = null
@@ -60,7 +63,7 @@ export function createLauncher({
   }
 
   const show = () => {
-    window?.webContents.send('launcher-shown')
+    if (window?.isVisible() === false) window.webContents.send('launcher-shown')
     window?.show()
   }
 

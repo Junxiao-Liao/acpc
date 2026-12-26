@@ -31,9 +31,8 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 
-use acpc_core::workspace_files::WorkspaceFileIndex;
+use acpc_core::workspace_file_scans::WorkspaceFileScans;
 use acpc_core::{LiveSession, LocalEventStore};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -46,8 +45,6 @@ use crate::local_routes::login_routes::LoginAttempts;
 
 pub(crate) const MESSAGE_BODY_BYTES: usize = 8 * 1024 * 1024;
 
-type FileIndexCache = BTreeMap<PathBuf, (Instant, Arc<WorkspaceFileIndex>)>;
-
 #[derive(Clone)]
 pub struct HostState {
     store: LocalEventStore,
@@ -55,8 +52,7 @@ pub struct HostState {
     skills_root: Option<PathBuf>,
     pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
-    pub(crate) file_indexes: Arc<Mutex<FileIndexCache>>,
-    pub(crate) file_index_locks: Arc<Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>>>,
+    file_scans: WorkspaceFileScans,
     local_lifecycle: Arc<RwLock<bool>>,
     token: Arc<str>,
     authority: Arc<str>,
@@ -76,8 +72,7 @@ impl HostState {
             skills_root,
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             login_attempts: LoginAttempts::default(),
-            file_indexes: Arc::new(Mutex::new(BTreeMap::new())),
-            file_index_locks: Arc::new(Mutex::new(BTreeMap::new())),
+            file_scans: WorkspaceFileScans::default(),
             local_lifecycle: Arc::new(RwLock::new(false)),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),

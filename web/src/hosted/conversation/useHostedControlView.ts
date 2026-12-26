@@ -112,13 +112,9 @@ export function useHostedControlView({
   const canSearchFiles = canSearchSelectionFiles(selection)
   const searchSessionFiles = useCallback(
     async (query: string) => {
-      if (!canSearchFiles) return []
-      try {
-        const result = await fetchWorkFiles(selection.id, query)
-        return Array.isArray(result.files) ? result.files : []
-      } catch {
-        return []
-      }
+      if (!canSearchFiles) return { files: [] }
+      const found = await fetchWorkFiles(selection.id, query)
+      return Array.isArray(found.files) ? found : { files: [] }
     },
     [canSearchFiles, selection.id],
   )

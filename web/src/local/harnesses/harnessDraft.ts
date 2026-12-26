@@ -3,58 +3,28 @@ import type { Harness, HarnessInput } from '../api'
 
 const TEXT = STRINGS.harnesses.form
 
-type SplitState = {
-  out: string[]
-  current: string
-  quote: '"' | "'" | null
-  escaped: boolean
-}
+const DOUBLE_QUOTED = /"((?:\\["\\]|[^"\\]|\\(?!["\\]))*)"?/.source
+const SINGLE_QUOTED = /'([^']*)'?/.source
+const ESCAPED = /\\([ \t"'])/.source
+const QUOTING = new RegExp(`${ESCAPED}|${DOUBLE_QUOTED}|${SINGLE_QUOTED}`, 'g')
+const TOKEN = new RegExp(`(?:${QUOTING.source}|[^\\s"'])+`, 'g')
 
-function advanceSplitState(state: SplitState, ch: string) {
-  if (state.escaped) {
-    state.current += ch
-    state.escaped = false
-    return
-  }
-  if (ch === '\\' && state.quote !== "'") {
-    state.escaped = true
-    return
-  }
-  if (state.quote !== null) {
-    if (ch === state.quote) state.quote = null
-    else state.current += ch
-    return
-  }
-  if (ch === '"' || ch === "'") {
-    state.quote = ch
-    return
-  }
-  if (!/\s/.test(ch)) {
-    state.current += ch
-    return
-  }
-  if (state.current.length > 0) {
-    state.out.push(state.current)
-    state.current = ''
-  }
-}
+const unquoted = (token: string): string =>
+  token.replace(
+    QUOTING,
+    (_, escaped?: string, double?: string, single?: string) =>
+      escaped ?? double?.replace(/\\(["\\])/g, '$1') ?? single ?? '',
+  )
 
-function splitCommandLine(text: string): string[] {
-  const state: SplitState = { out: [], current: '', quote: null, escaped: false }
-  for (const ch of text) advanceSplitState(state, ch)
-  if (state.escaped) state.current += '\\'
-  if (state.current.length > 0) state.out.push(state.current)
-  return state.out
-}
+const splitCommandLine = (text: string): string[] => (text.match(TOKEN) ?? []).map(unquoted)
 
-export function formatCommandLine(command: string, args: string[]): string {
-  const quoteArg = (token: string) =>
-    /[\s"'\\]/.test(token) ? `"${token.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : token
-  return [command, ...args]
-    .filter((t) => t.length > 0)
-    .map(quoteArg)
-    .join(' ')
-}
+const quoted = (token: string): string =>
+  token === '' || /[\s"']|\\$/.test(token)
+    ? `"${token.replace(/\\(?=[\\"]|$)/g, '\\\\').replace(/"/g, '\\"')}"`
+    : token
+
+export const formatCommandLine = (command: string, args: string[]): string =>
+  (command === '' ? args : [command, ...args]).map(quoted).join(' ')
 
 export function deriveHarnessId(commandLine: string): string {
   const tokens = splitCommandLine(commandLine)
@@ -117,17 +87,14 @@ export const hasMoreOptions = (draft: HarnessDraft): boolean =>
 type Environment = { values: Record<string, string>; invalid?: string }
 
 function environmentOf(text: string): Environment {
-  const entries = text
-    .split(/[\n,]/)
-    .map((entry) => entry.trim())
-    .filter(Boolean)
-  const pairs = entries.map((entry) => {
-    const [name = '', ...value] = entry.split('=')
-    return [name.trim(), value.join('=').trim()] as const
+  const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '')
+  const pairs = lines.map((line) => {
+    const [name = '', ...value] = line.split('=')
+    return [name.trim(), value.join('=')] as const
   })
   return {
     values: Object.fromEntries(pairs),
-    invalid: entries.find((entry) => entry.indexOf('=') <= 0),
+    invalid: lines.find((line) => !/^\s*[^\s=][^=]*=/.test(line)),
   }
 }
 
@@ -142,7 +109,7 @@ export function harnessOfDraft(
   const id = nameOfDraft(draft)
   const environment = environmentOf(draft.environment)
   const [loginCommand, ...loginArgs] = splitCommandLine(draft.loginLine)
-  if (command === undefined)
+  if (command === undefined || command === '')
     return { ok: false, field: 'commandLine', problem: TEXT.commandMissing }
   if (id === '') return { ok: false, field: 'name', problem: TEXT.nameMissing }
   if (environment.invalid !== undefined)
@@ -158,7 +125,7 @@ export function harnessOfDraft(
       command,
       args,
       env: environment.values,
-      login: loginCommand === undefined ? null : { command: loginCommand, args: loginArgs },
+      login: loginCommand ? { command: loginCommand, args: loginArgs } : null,
       consumer_subscription: draft.subscription,
       default_model: draft.defaultModel,
     },

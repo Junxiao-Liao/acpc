@@ -6,9 +6,9 @@ import { openLinksInBrowser } from '../windows/outside_links'
 import { followTheme, pageAsFrame } from '../windows/window_frame'
 import { rememberPlace, windowPlace } from '../windows/window_place'
 
-export function createLocalWindow(localSession: Session): BrowserWindow {
+export function createLocalWindow(localSession: Session, beside?: BrowserWindow): BrowserWindow {
   const window = new BrowserWindow({
-    ...windowPlace('local'),
+    ...windowPlace('local', beside),
     ...pageAsFrame(),
     show: false,
     webPreferences: {
@@ -23,7 +23,7 @@ export function createLocalWindow(localSession: Session): BrowserWindow {
   })
   followTheme(window)
   rememberPlace(window, 'local')
-  openLinksInBrowser(window, { askFirst: false })
+  openLinksInBrowser(window)
   window.webContents.on('will-navigate', (event) => event.preventDefault())
   window.webContents.on('will-redirect', (event) => event.preventDefault())
   window.webContents.on('will-attach-webview', (event) => event.preventDefault())

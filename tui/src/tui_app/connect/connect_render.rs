@@ -15,7 +15,6 @@ use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::{
     render_connect_login_view, render_consent_view, render_harness_form_view,
 };
-use crate::tui_app::connect_input::login_finished;
 use crate::tui_app::connect_state::{ConnectPane, ConnectScreen};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::{HarnessForm, HarnessFormRow};
@@ -142,7 +141,7 @@ fn key_hints(state: &TuiState, connect: &ConnectScreen) -> Vec<KeyHint> {
         return vec![enter(app::HINT_ADD), escape_hint(app::HINT_CANCEL)];
     }
     if let Some((_, status)) = &connect.login {
-        let leave = if login_finished(status) {
+        let leave = if status.finished() {
             app::HINT_CLOSE
         } else {
             app::HINT_CANCEL

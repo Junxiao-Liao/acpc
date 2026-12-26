@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto'
-import { BrowserWindow, session } from 'electron'
-import { createCloudCache } from '../cloud_cache_sync'
+import { createHash } from 'node:crypto'
+import { BrowserWindow, type Session, session } from 'electron'
 import { openLinksInBrowser } from './outside_links'
 import { allowCopyAndSave } from './page_permissions'
 import { rememberPlace, windowPlace } from './window_place'
@@ -11,16 +10,33 @@ type NavigationEvent = {
   preventDefault: () => void
 }
 
-export function createServerWindow(origin: string): BrowserWindow {
-  const remoteSession = session.fromPartition(`acpc-remote-${randomUUID()}`, { cache: false })
-  allowCopyAndSave(remoteSession, origin)
-  const cache = createCloudCache(remoteSession, origin)
+const partitionOf = (origin: string): string =>
+  `persist:acpc-remote-${createHash('sha256').update(origin).digest('hex')}`
+
+const prepared = new Map<string, Session>()
+
+export function serverSession(origin: string): Session {
+  const known = prepared.get(origin)
+  if (known !== undefined) return known
+  const pages = session.fromPartition(partitionOf(origin), { cache: false })
+  allowCopyAndSave(pages, origin)
+  prepared.set(origin, pages)
+  return pages
+}
+
+function staysOn(origin: string, address: string): boolean {
+  if (!URL.canParse(address)) return false
+  const target = new URL(address)
+  return target.origin === origin && target.username === '' && target.password === ''
+}
+
+export function createServerWindow(origin: string, beside?: BrowserWindow): BrowserWindow {
   const window = new BrowserWindow({
-    ...windowPlace('server'),
+    ...windowPlace('server', beside),
     show: false,
     autoHideMenuBar: true,
     webPreferences: {
-      session: remoteSession,
+      session: serverSession(origin),
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -30,29 +46,15 @@ export function createServerWindow(origin: string): BrowserWindow {
   })
   const contents = window.webContents
   const guard = (event: NavigationEvent) => {
-    let target: URL | null = null
-    try {
-      target = new URL(event.url)
-    } catch {}
-    if (
-      target?.protocol !== 'https:' ||
-      target.origin !== origin ||
-      target.username !== '' ||
-      target.password !== ''
-    )
-      event.preventDefault()
+    if (!staysOn(origin, event.url)) event.preventDefault()
   }
   rememberPlace(window, 'server')
-  openLinksInBrowser(window, { askFirst: true })
+  openLinksInBrowser(window)
   contents.on('will-navigate', (event) => guard(event as unknown as NavigationEvent))
   contents.on('will-redirect', (event) => {
     const navigation = event as unknown as NavigationEvent
     if (navigation.isMainFrame === true) guard(navigation)
   })
   contents.on('will-attach-webview', (event) => event.preventDefault())
-  window.once('closed', () => {
-    cache.invalidate()
-    void remoteSession.clearStorageData().catch(() => {})
-  })
   return window
 }

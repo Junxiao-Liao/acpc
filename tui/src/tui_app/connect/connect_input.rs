@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 
 use acpc_core::{DEFAULT_MODEL_EFFORT_KEY, Harness, RegistryResolution};
-use acpc_protocol::capabilities::HarnessLoginStatus;
 use crossterm::event::{KeyCode, KeyEvent};
 
 use rust_i18n::t;
@@ -32,7 +31,7 @@ pub(crate) fn handle_connect_key(state: &mut TuiState, key: KeyEvent) -> UiActio
         move_in_connect_lists(&mut connect, key.code);
         UiAction::None
     } else if let Some((_, status)) = &connect.login {
-        if key.code == KeyCode::Enter && login_finished(status) {
+        if key.code == KeyCode::Enter && status.finished() {
             connect.login = None;
         }
         UiAction::None
@@ -70,7 +69,7 @@ fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Opt
         return Some(UiAction::None);
     }
     if connect.login.take().is_some() {
-        return Some(UiAction::None);
+        return Some(UiAction::CancelLogin);
     }
     if let Some(action) = leave_form(connect) {
         return Some(action);
@@ -83,13 +82,6 @@ fn close_connect_layer(state: &mut TuiState, connect: &mut ConnectScreen) -> Opt
         return Some(UiAction::None);
     }
     (connect.first_run && connect.configured.is_empty()).then_some(UiAction::Quit)
-}
-
-pub(crate) fn login_finished(status: &HarnessLoginStatus) -> bool {
-    matches!(
-        status,
-        HarnessLoginStatus::Succeeded { .. } | HarnessLoginStatus::Failed { .. }
-    )
 }
 
 fn confirmation_answer(code: KeyCode) -> Option<bool> {

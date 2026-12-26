@@ -1,10 +1,25 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { ShowMessage } from '../../interface/overlays/Toast'
 import { STRINGS } from '../../strings'
 import type { LocalApi, Summary } from '../api'
 
 export type LocalAttentionItem = { type: string; kind?: string; id?: string; decision_id?: string }
+
+const TEXT = STRINGS.works.localConversation
+
+function notifyOfNew(
+  api: LocalApi,
+  items: readonly LocalAttentionItem[],
+  known: Set<string>,
+): void {
+  for (const { type, decision_id: decision } of items) {
+    if (decision === undefined || known.has(decision)) continue
+    known.add(decision)
+    const title = type === 'form' ? TEXT.formNotificationTitle : TEXT.approvalNotificationTitle
+    if (!document.hasFocus()) void api.notify(title, TEXT.notificationBody)
+  }
+}
 
 export function useLocalAttention({
   api,
@@ -20,13 +35,16 @@ export function useLocalAttention({
   const [items, setItems] = useState<LocalAttentionItem[]>([])
   const [focus, setFocus] = useState<{ sessionId: string; decisionId: string } | null>(null)
 
+  const notified = useRef(new Set<string>())
+
   const refreshAttention = useCallback(async (): Promise<LocalAttentionItem[]> => {
     const attention = api?.attention
-    if (attention === undefined) return []
+    if (api === undefined || attention === undefined) return []
     try {
       const reply = await attention()
       if (reply.status === 200 && Array.isArray(reply.data)) {
         setItems(reply.data)
+        notifyOfNew(api, reply.data, notified.current)
         return reply.data
       }
     } catch {}

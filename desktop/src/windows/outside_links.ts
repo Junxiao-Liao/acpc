@@ -1,45 +1,26 @@
-import { type BrowserWindow, dialog, shell } from 'electron'
+import { type BrowserWindow, type InputEvent, shell } from 'electron'
 
-import { STRINGS } from '../strings'
+const PROTOCOLS: readonly string[] = ['https:', 'http:', 'mailto:']
+const ACTS: readonly InputEvent['type'][] = ['mouseUp', 'rawKeyDown', 'keyDown', 'gestureTap']
+const ACT_LASTS_MS = 5_000
 
-const TEXT = STRINGS.outsideLinks
-
-const OPEN = 0
-const CANCEL = 1
-
-function webAddress(address: string): string | null {
+function outsideAddress(address: string): string | null {
   if (!URL.canParse(address)) return null
-  const target = new URL(address)
-  const isWeb = target.protocol === 'https:' || target.protocol === 'http:'
-  return isWeb && target.username === '' && target.password === '' ? target.href : null
+  const { protocol, username, password, href } = new URL(address)
+  return PROTOCOLS.includes(protocol) && username === '' && password === '' ? href : null
 }
 
-async function agrees(window: BrowserWindow, address: string): Promise<boolean> {
-  const { response } = await dialog.showMessageBox(window, {
-    type: 'question',
-    message: TEXT.question,
-    detail: address,
-    buttons: [TEXT.open, TEXT.cancel],
-    defaultId: OPEN,
-    cancelId: CANCEL,
+export function openLinksInBrowser({ webContents }: BrowserWindow): void {
+  let actedAt = Number.NEGATIVE_INFINITY
+  webContents.on('input-event', (_event, { type }) => {
+    if (ACTS.includes(type)) actedAt = performance.now()
   })
-  return response === OPEN
-}
-
-export function openLinksInBrowser(window: BrowserWindow, { askFirst }: { askFirst: boolean }) {
-  let asking = false
-  const open = async (address: string) => {
-    if (asking) return
-    asking = true
-    try {
-      if (!askFirst || (await agrees(window, address))) await shell.openExternal(address)
-    } finally {
-      asking = false
+  webContents.setWindowOpenHandler(({ url }) => {
+    const address = outsideAddress(url)
+    if (address !== null && performance.now() - actedAt < ACT_LASTS_MS) {
+      actedAt = Number.NEGATIVE_INFINITY
+      void shell.openExternal(address).catch(() => {})
     }
-  }
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    const address = webAddress(url)
-    if (address !== null) void open(address).catch(() => {})
     return { action: 'deny' }
   })
 }

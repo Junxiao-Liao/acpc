@@ -16,7 +16,7 @@ export function useNewChatComposer({
   identity: string
   draftName: string
   project: Project | null
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const [target, setTarget] = useState<ModelChoice | null>(null)
   const { targets, problem } = useCloudTargets()

@@ -8,24 +8,8 @@ import {
   fetchBridgeControls,
 } from './bridge_commands'
 import { encodeRegistration, encodeWithin, mostBytesOf } from './bridge_messages'
+import { type BridgeWebSocket, NodeWebSocket, roomToSend } from './bridge_socket'
 import { checkToken } from './server_requests'
-
-type BridgeWebSocket = {
-  readonly readyState: number
-  readonly bufferedAmount: number
-  send: (data: string) => void
-  close: () => void
-  addEventListener: {
-    (type: 'open' | 'error', listener: () => void): void
-    (type: 'close', listener: (event: { reason: string }) => void): void
-    (type: 'message', listener: (event: { data: unknown }) => void): void
-  }
-}
-
-const NodeWebSocket = WebSocket as unknown as {
-  new (url: string, options?: { headers?: Record<string, string> }): BridgeWebSocket
-  OPEN: number
-}
 
 type BridgeProblem = 'refused' | 'not_accepted' | 'unreachable'
 
@@ -59,6 +43,7 @@ type OpenLocalBridgeOptions = {
   cwd: string
   origin: string
   token: string
+  first: 'connecting' | 'reconnecting'
   onState: (state: BridgeState, reason: string) => void
 }
 
@@ -71,9 +56,10 @@ export function openLocalBridge({
   cwd,
   origin,
   token,
+  first,
   onState,
 }: OpenLocalBridgeOptions): { close: () => void } {
-  const wsUrl = `${origin.replace(/^https:/, 'wss:')}/api/remote-works/connect`
+  const wsUrl = `${origin.replace(/^http/, 'ws')}/api/remote-works/connect`
   let closed = false
   let cursor = 0
   let streamStop: (() => void) | null = null
@@ -83,7 +69,7 @@ export function openLocalBridge({
   let ws: BridgeWebSocket | null = null
   let reconnectAttempts = 0
   let socketGeneration = 0
-  let state: BridgeState = 'connecting'
+  let state: BridgeState = first
   let mostBytes = mostBytesOf(undefined)
   let controlsFollow = false
 
@@ -97,12 +83,6 @@ export function openLocalBridge({
   const sendText = (text: string) => {
     const socket = ws
     if (closed || socket === null || socket.readyState !== NodeWebSocket.OPEN) return
-    if (socket.bufferedAmount > 4 * 1024 * 1024) {
-      try {
-        socket.close()
-      } catch {}
-      return
-    }
     socket.send(text)
   }
 
@@ -129,7 +109,7 @@ export function openLocalBridge({
     }, 1000)
   }
 
-  const handleStreamEvent = (generation: number, value: unknown) => {
+  const handleStreamEvent = async (generation: number, value: unknown) => {
     if (closed || generation !== socketGeneration || value === null || typeof value !== 'object')
       return
     const event = value as { logical_session_id?: unknown; seq?: unknown }
@@ -145,7 +125,9 @@ export function openLocalBridge({
       return
     }
     cursor = event.seq
+    const socket = ws
     sendText(JSON.stringify({ type: 'event', event: value }))
+    await roomToSend(socket, () => closed || ws !== socket)
   }
 
   const startStream = () => {

@@ -5,7 +5,7 @@ use acpc_e2e::fake_acp_spec::{
     Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::read_jsonl;
-use acpc_e2e::process::CliSession;
+use acpc_e2e::process::{CliSession, wait_for_pid_exit};
 use acpc_protocol::orchestration::Tier;
 
 fn options(values: &[&str]) -> Vec<FakeOptionSpec> {
@@ -230,6 +230,26 @@ async fn plain_answers_begin_on_their_own_line() -> anyhow::Result<()> {
     assert!(outcome.success(), "{}", outcome.stderr);
     assert_eq!(outcome.stdout, "fixture answer\nfixture answer");
     world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_interrupt_ends_a_plain_login_and_the_session_goes_on() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let login = world
+        .seed_waiting_login("main", &recorded_scenario(&world, "main"))
+        .await;
+    let mut session = plain_session(&world, &[])?;
+    session.send_line("/login").await?;
+    session.wait_stderr("ABCD-1234", 1, 10).await?;
+    let process = login.take_process_id().await?;
+    session.interrupt();
+    session.wait_stderr("Harness login", 1, 10).await?;
+    assert!(wait_for_pid_exit(process, 5).await);
+    session.send_line("after the login").await?;
+    session.wait_stdout("fixture answer", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.status.success(), "{}", outcome.stderr);
     Ok(())
 }
 

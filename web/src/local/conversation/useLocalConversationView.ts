@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useConversationParts } from '../../features/conversation/useConversationParts'
 import { draftKey } from '../../features/conversation/useDraft'
+import type { Continued } from '../api'
 import { useRemoteControl } from '../remoteControl/useRemoteControl'
 import { localQuestions } from './localQuestions'
 import { useLocalConversationActions } from './useLocalConversationActions'
@@ -14,7 +15,7 @@ type LocalConversationViewOptions = {
   active: boolean
   busy: boolean
   harnessSlug?: string
-  onResume: () => Promise<boolean>
+  onResume: () => Promise<Continued>
 }
 
 export function useLocalConversationView({

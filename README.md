@@ -70,7 +70,7 @@ Download an installer from [GitHub Releases](https://github.com/Junxiao-Liao/acp
 - **Windows (x64)**: `acpc-desktop-windows-x64-setup.exe`
 - **Linux (x64)**: `acpc-desktop-linux-x86_64.AppImage` or `acpc-desktop-linux-amd64.deb`
 
-The app starts with the choice between a folder of this computer and a server, below it the recent ones. A new folder needs one harness: the app offers those it finds installed and helps with the sign-in. Sessions, harnesses and tiers are the same as in the terminal, unless you choose another data folder at the bottom of the start page.
+The app starts with the choice between a folder of this computer and a server, below it the recent ones. Several folders and servers can be open at the same time, each in its own window. A server stays signed in as in a browser, until you sign out or remove it from the list. A new folder needs one harness: the app offers those it finds installed and helps with the sign-in. Sessions, harnesses and tiers are the same as in the terminal, unless you choose another data folder at the bottom of the start page.
 
 ### Host server & Web PWA
 
@@ -93,11 +93,11 @@ Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` 
 | `/tree` (`/rewind`) | Go back to an earlier turn: after a question, the conversation up to that turn continues in a new session. The old session and the files stay as they are |
 | `/help` | Commands and keys |
 
-The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login.
+The full-screen TUI has no `/setup`, `/switch`, or standalone `/login` command. `/login` is an alias of `/connect`, while `/model` and `/effort` are pure aliases of `/tiers` with no quick-argument forms. In `--plain` mode, compatibility commands remain available for harness switching, model/effort selection, detail control, and login, which `Ctrl+C` ends.
 
 The `/` menu in the TUI, Web, and Desktop composers merges built-in commands with the commands the active lead harness exposes. The TUI labels those with the name of the harness and also offers the values of `/theme` and `/copy`; Web and Desktop list them below the built-in ones. An unknown command is not sent to the agent. Matching is fuzzy, so `/mod` finds `/mode`, and also `/tiers` through its `/model` alias. When a harness command has the same name as a built-in, type `/<harness>:<command>` to reach it.
 
-In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts; `Down` comes back to the text you had begun.
+In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. In Desktop, the list of a large folder fills while the folder is still being read. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the last 200 prompts of the workspace across restarts; `Down` comes back to the text you had begun.
 
 In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
 
@@ -106,6 +106,8 @@ In Web and Desktop, deep research starts from the `+` menu or with `/deep-resear
 `Remote control` in the header of a desktop session shares it with a hosted server, shows whether the connection is up, and stops it. The first time you sign in to the server with an email code or an access token; after that one click is enough. A sign-in lasts 30 days, or until you sign out. `Settings` lists the server and signs out. The desktop app remembers the address, and the sign-in only where the operating system can encrypt it. The hosted sessions page lists each session with its computer, folder, harness and state.
 
 To answer one passage in Web and Desktop, select it and choose `Reply`. This works anywhere in the conversation, in changes, outputs, previews and reports, and as far back as the conversation goes: scrolling up reads earlier messages. The passage stands above your words as a quote, and further passages can follow, each with its own answer. The agent receives all of it as one message with Markdown quotes; a passage of a change names its file.
+
+A session shared from the desktop app is shared again whenever you continue it there, until you stop the sharing, sign out or the server closes it.
 
 While an answer runs in the TUI, the input line says what `Enter` does. With harnesses that take a message into the running turn the message is added to it, with the others the answer is stopped and the message is sent next. Messages that still wait stand below the answer. What you write while a session starts is sent as one message when it is ready.
 

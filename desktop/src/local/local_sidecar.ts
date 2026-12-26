@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import http from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { app } from 'electron'
 
@@ -10,6 +11,7 @@ import { STRINGS } from '../strings'
 
 const MAX_ERROR_BYTES = 64 * 1024
 const MAX_STDERR_TAIL_BYTES = 4096
+const EXIT_NOTICE_MS = 1_000
 
 export type SidecarReply = {
   status: number
@@ -17,17 +19,14 @@ export type SidecarReply = {
   error?: string | null
 }
 
+type TakeEvent = (event: unknown) => Promise<void>
+
 export type Sidecar = {
-  request: (
-    method: string,
-    pathname: string,
-    body?: unknown,
-    timeoutMs?: number,
-  ) => Promise<SidecarReply>
+  request: (method: string, pathname: string, body?: unknown) => Promise<SidecarReply>
   streamEvents: (
     sessionId: string,
     afterSeq: number,
-    onEvent: (event: unknown) => void,
+    onEvent: TakeEvent,
     onEnd: (status: number) => void,
     bridgeMessageBytes?: number,
   ) => () => void
@@ -37,6 +36,16 @@ export type Sidecar = {
 export type SidecarPaths = {
   workspace: string
   data: string | null
+}
+
+const ERROR_START = 'Error: '
+
+function reasonIn(output: string): string {
+  const lines = output.split('\n').flatMap((line) => line.trim() || [])
+  const start = lines.map((line) => line.startsWith(ERROR_START)).lastIndexOf(true)
+  return start === -1
+    ? (lines.at(-1) ?? '')
+    : lines.slice(start).join(' ').slice(ERROR_START.length)
 }
 
 function parseReadinessLine(line: string): string | null {
@@ -65,44 +74,39 @@ function settleHttpResponse(
   }
 }
 
-function emitSseFrame(frame: string, onEvent: (event: unknown) => void): void {
-  for (const line of frame.split('\n')) {
-    if (!line.startsWith('data:')) continue
-    const payload = line.slice(5).trim()
-    if (payload === '') continue
+function eventsIn(frame: string): unknown[] {
+  return frame.split('\n').flatMap((line) => {
+    if (!line.startsWith('data:')) return []
     try {
-      onEvent(JSON.parse(payload))
-    } catch {}
-  }
+      return [JSON.parse(line.slice('data:'.length))]
+    } catch {
+      return []
+    }
+  })
 }
 
-function consumeSseFrames(buffer: string, onEvent: (event: unknown) => void): string {
-  let remaining = buffer
-  let index = remaining.indexOf('\n\n')
-  while (index !== -1) {
-    emitSseFrame(remaining.slice(0, index), onEvent)
-    remaining = remaining.slice(index + 2)
-    index = remaining.indexOf('\n\n')
+async function readEvents(response: AsyncIterable<string>, onEvent: TakeEvent): Promise<void> {
+  let begun = ''
+  for await (const text of response) {
+    const frames = (begun + text).split('\n\n')
+    begun = frames.pop() ?? ''
+    for (const event of frames.flatMap(eventsIn)) await onEvent(event)
   }
-  return remaining
 }
 
 function readiness(
   child: ChildProcessWithoutNullStreams,
-  signal: AbortSignal | undefined,
-  exited: Promise<unknown>,
+  signal: AbortSignal,
+  exited: Promise<string>,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let buffer = ''
     let settled = false
-    const timeout = setTimeout(() => finish(new Error(STRINGS.sidecar.startupTimedOut)), 15_000)
     const onAbort = () => finish(new Error(STRINGS.sidecar.startupAborted))
-    const onExit = () => finish(new Error(STRINGS.sidecar.exitedBeforeReadiness))
     const cleanup = () => {
-      clearTimeout(timeout)
       child.stdout.off('data', onData)
       child.stdout.resume()
-      signal?.removeEventListener('abort', onAbort)
+      signal.removeEventListener('abort', onAbort)
     }
     const finish = (error: Error | null, value?: string) => {
       if (settled) return
@@ -125,12 +129,13 @@ function readiness(
       else finish(null, origin)
     }
     child.stdout.on('data', onData)
-    signal?.addEventListener('abort', onAbort, { once: true })
-    void exited.then(onExit)
+    signal.addEventListener('abort', onAbort, { once: true })
+    void exited.then((reason) => finish(new Error(reason)))
   })
 }
 
-export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): Promise<Sidecar> {
+export async function launchSidecar(paths: SidecarPaths, signal: AbortSignal): Promise<Sidecar> {
+  signal.throwIfAborted()
   const token = randomBytes(32).toString('hex')
   const args = ['--workspace-root', paths.workspace, '--port', '0', '--shutdown-on-stdin-eof']
   if (paths.data !== null) {
@@ -142,16 +147,18 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
     stderrTail = (stderrTail + chunk.toString('utf8')).slice(-MAX_STDERR_TAIL_BYTES)
   })
   child.stderr.on('error', () => {})
-  const exited = new Promise((resolve) => {
-    child.once('error', resolve)
-    child.once('close', resolve)
+  const exited = new Promise<string>((resolve) => {
+    child.once('error', ({ message }) => resolve(message))
+    child.once('close', () => resolve(reasonIn(stderrTail)))
   })
   child.stdin.on('error', () => {})
 
+  const closed = new AbortController()
   let closing: Promise<void> | null = null
   const close = (): Promise<void> => {
     if (closing !== null) return closing
     const closePromise = (async () => {
+      closed.abort()
       child.stdin.end()
       const fallback = setTimeout(() => child.kill(), 90_000)
       try {
@@ -171,24 +178,21 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
     origin = await ready
   } catch (error) {
     await close()
-    const tail = stderrTail.trim()
-    if (error instanceof Error) {
-      if (tail !== '' && !error.message.includes(tail))
-        error.message = `${error.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
-      throw error
-    }
-    const failure = new Error(STRINGS.sidecar.startupAborted)
-    if (tail !== '')
-      failure.message = `${failure.message}${STRINGS.sidecar.stderrTailSeparator}${tail}`
-    throw failure
+    throw error
   }
-  if (signal?.aborted) {
+  if (signal.aborted) {
     await close()
     throw new Error(STRINGS.sidecar.startupAborted)
   }
 
-  const request = (method: string, pathname: string, body?: unknown, timeoutMs = 20_000) =>
+  const unanswered = async (): Promise<Error> => {
+    const reason = await Promise.race([exited, delay(EXIT_NOTICE_MS, '', { ref: false })])
+    return new Error(reason === '' ? STRINGS.localMode.localHostUnreachable : reason)
+  }
+
+  const request = (method: string, pathname: string, body?: unknown) =>
     new Promise<SidecarReply>((resolve, reject) => {
+      const fail = () => void unanswered().then(reject)
       const headers: Record<string, string | number> = { Authorization: `Bearer ${token}` }
       const payload = body === undefined ? undefined : JSON.stringify(body)
       if (payload !== undefined) {
@@ -201,7 +205,7 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
           method,
           headers,
           agent: false,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: closed.signal,
         },
         (response) => {
           const status = response.statusCode ?? 503
@@ -222,25 +226,27 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
             }
             chunks.push(chunk)
           })
-          response.on('error', reject)
+          response.on('error', fail)
           response.on('end', () => settleHttpResponse(status, chunks, resolve, reject))
         },
       )
-      call.on('error', reject)
+      call.on('error', fail)
       call.end(payload)
     })
 
   const streamEvents = (
     sessionId: string,
     afterSeq: number,
-    onEvent: (event: unknown) => void,
+    onEvent: TakeEvent,
     onEnd: (status: number) => void,
     bridgeMessageBytes?: number,
   ) => {
     let closed = false
-    let buffer = ''
     const forBridge =
       bridgeMessageBytes === undefined ? '' : `&bridge_message_bytes=${bridgeMessageBytes}`
+    const end = (status: number) => {
+      if (!closed) onEnd(status)
+    }
     const call = http.request(
       `${origin}/api/sessions/${sessionId}/stream?after_seq=${afterSeq}${forBridge}`,
       {
@@ -255,25 +261,20 @@ export async function launchSidecar(paths: SidecarPaths, signal?: AbortSignal): 
         const status = response.statusCode ?? 503
         if (status < 200 || status >= 300) {
           response.resume()
-          if (!closed) onEnd(status)
+          end(status)
           return
         }
         response.setEncoding('utf8')
-        response.on('data', (chunk: string) => {
-          if (closed) return
-          buffer = consumeSseFrames(buffer + chunk, onEvent)
-        })
-        response.on('end', () => {
-          if (!closed) onEnd(200)
-        })
-        response.on('error', () => {
-          if (!closed) onEnd(503)
-        })
+        const take = async (event: unknown) => {
+          if (!closed) await onEvent(event)
+        }
+        void readEvents(response, take).then(
+          () => end(200),
+          () => end(503),
+        )
       },
     )
-    call.on('error', () => {
-      if (!closed) onEnd(503)
-    })
+    call.on('error', () => end(503))
     call.end()
     return () => {
       closed = true

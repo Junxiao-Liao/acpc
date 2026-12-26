@@ -24,7 +24,13 @@ export function LocalStart({ workspace }: { workspace: LocalWorkspaceState }) {
   const groups = useMemo(() => modelGroups(harnesses), [harnesses])
   const known = harnesses?.some(({ id }) => id === chosen?.harness) === true
   const target = known ? chosen : usualTarget(harnesses ?? [], settings)
-  const start = useLocalStart({ api, target, onStarted: workspace.started })
+  const start = useLocalStart({
+    api,
+    folder,
+    target,
+    onStarted: workspace.started,
+    onFailed: workspace.startFailed,
+  })
   const { choice, sendWith } = useResearchChoice(true)
   const suggested = ({ text, research = false }: Suggestion) => {
     if (research) choice?.choose('standard')

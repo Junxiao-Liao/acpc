@@ -103,8 +103,8 @@ function RoutedProject({ id, workspace }: { id: string; workspace: WorkspaceShel
       loadChats={catalog.loadProjectChats}
       onChanged={() => void catalog.reload()}
       onDeleted={() => catalog.forgetProject(id)}
-      onCreated={(chat) => {
-        workspace.openConversation(chat)
+      onCreated={(chat, shown) => {
+        if (shown) workspace.openConversation(chat)
         void catalog.reload()
       }}
     />
@@ -146,8 +146,8 @@ export function WorkspacePage({
         <NewChat
           identity={identity?.email ?? 'hosted'}
           projects={catalog.projects ?? []}
-          onCreated={(chat) => {
-            workspace.openConversation(chat)
+          onCreated={(chat, shown) => {
+            if (shown) workspace.openConversation(chat)
             void catalog.reload()
           }}
         />

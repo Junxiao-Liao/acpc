@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { pendingPermissions } from '../../features/decisions/approvals/permissions'
 import { pendingForms } from '../../features/decisions/questions/questionFields'
-import { STRINGS } from '../../strings'
 import type { SessionEvent } from '../api'
 
 function extractDecisionIds(
@@ -17,26 +16,11 @@ function extractDecisionIds(
   return ids
 }
 
-function notifyPendingItems(
-  api: NonNullable<typeof window.acpcLocal>,
-  notifiedIds: Set<string>,
-  items: ReadonlyArray<{ id: string }>,
-  title: string,
-) {
-  for (const item of items) {
-    if (notifiedIds.has(item.id)) continue
-    notifiedIds.add(item.id)
-    if (!document.hasFocus())
-      void api.notify(title, STRINGS.works.localConversation.notificationBody)
-  }
-}
-
 export function useLocalConversationDecisions(
   active: boolean,
   id: string,
   liveEvents: readonly SessionEvent[],
 ) {
-  const notifiedIds = useRef<Set<string>>(new Set())
   const projectedApprovals = useMemo(
     () => (active ? pendingPermissions(liveEvents) : []),
     [active, liveEvents],
@@ -92,23 +76,6 @@ export function useLocalConversationDecisions(
   const ids = live?.ids
   const approvals = projectedApprovals.filter((card) => ids?.has(card.id))
   const forms = projectedForms.filter((form) => ids?.has(form.id))
-
-  useEffect(() => {
-    const api = window.acpcLocal
-    if (api === undefined || !active) return
-    notifyPendingItems(
-      api,
-      notifiedIds.current,
-      approvals,
-      STRINGS.works.localConversation.approvalNotificationTitle,
-    )
-    notifyPendingItems(
-      api,
-      notifiedIds.current,
-      forms,
-      STRINGS.works.localConversation.formNotificationTitle,
-    )
-  }, [active, approvals, forms])
 
   return { approvals, forms, decisionsKnown: live?.key === decisionKey }
 }

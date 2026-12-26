@@ -92,6 +92,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'bridgeConnect',
       'bridgeDisconnect',
       'bridgeStatus',
+      'cancelLogin',
       'cancelTurn',
       'controls',
       'create',
@@ -105,6 +106,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'notify',
       'openMenu',
       'openOtherFolder',
+      'openSessionFolder',
       'pollLogin',
       'probeHarness',
       'prompt',
@@ -143,6 +145,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
 
     const pid = Number(fs.readFileSync(path.join(workspace, 'fixture-pid'), 'utf8').trim())
     expect(alive(pid)).toBe(true)
+    await local.getByLabel('Message').fill('not sent yet')
     await local.close()
     await expect.poll(() => alive(pid), { timeout: 20_000 }).toBe(false)
     await expect
@@ -163,6 +166,7 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     await expect(transcriptOf(local)).toContainText('held prompt', { timeout: 15_000 })
     await expect(transcriptOf(local)).toContainText('fixture running')
     await expect(local.getByLabel('Message')).toBeEnabled({ timeout: 10_000 })
+    await expect(local.getByLabel('Message')).toHaveValue('not sent yet')
     await local.getByLabel('Message').fill('second check')
     await local.getByRole('button', { name: 'Send' }).click()
     await expect(transcriptOf(local)).toContainText('second check', { timeout: 15_000 })
@@ -185,6 +189,8 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
     const other = await reopened
     await expect(other.getByText('What should we do in other?')).toBeVisible({ timeout: 15_000 })
     await expect(sidebarOf(other).getByRole('link', { name: 'held prompt' })).toBeVisible()
-    expect(local.isClosed()).toBe(true)
+    await expect(transcriptOf(local)).toHaveCount(0)
+    await sidebarOf(local).getByRole('link', { name: 'held prompt' }).click()
+    await expect(transcriptOf(local)).toContainText('second check', { timeout: 15_000 })
   })
 })

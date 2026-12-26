@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import { ARTIFACT_PARTS } from '../../features/artifacts/ArtifactPane'
 import { Composer } from '../../features/conversation/composer/Composer'
+import { purgeDraftsOf } from '../../features/conversation/useDraft'
 import { type ConversationEntry, shownTime } from '../../features/frame/conversationEntry'
 import { Page } from '../../features/frame/Page'
 import { useLoadAhead } from '../../features/navigation/loadAhead'
@@ -56,12 +57,16 @@ function ProjectChats({
   )
 }
 
+const newChatDraft = ({ id }: Project): string => `new-${id}`
+
 function DeleteProjectDialog({
   project,
+  chatIds,
   onDeleted,
   onClose,
 }: {
   project: Project
+  chatIds: readonly string[]
   onDeleted: () => void
   onClose: () => void
 }) {
@@ -72,6 +77,7 @@ function DeleteProjectDialog({
     tell(null)
     try {
       await deleteProject(project.id)
+      purgeDraftsOf([newChatDraft(project), ...chatIds])
       onDeleted()
     } catch {
       tell(STRINGS.projects.removeFailed)
@@ -109,14 +115,14 @@ export default function ProjectPage({
   loadChats: (projectId: string, reset: boolean) => Promise<void>
   onChanged: () => void
   onDeleted: () => void
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const [deleting, setDeleting] = useState(false)
   const [shownFile, setShownFile] = useState<ProjectFileEntry | null>(null)
   const closeFile = useCallback(() => setShownFile(null), [])
   const { chat, modelMenu } = useNewChatComposer({
     identity,
-    draftName: `new-${project.id}`,
+    draftName: newChatDraft(project),
     project,
     onCreated,
   })
@@ -167,6 +173,7 @@ export default function ProjectPage({
       {deleting && (
         <DeleteProjectDialog
           project={project}
+          chatIds={entries.map(({ id }) => id)}
           onClose={() => setDeleting(false)}
           onDeleted={() => {
             onDeleted()

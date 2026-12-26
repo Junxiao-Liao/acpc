@@ -1,12 +1,7 @@
 export const STRINGS = {
-  outsideLinks: {
-    question: 'Open this address in your browser?',
-    open: 'Open',
-    cancel: 'Cancel',
-  },
   launcher: {
     openFolder: 'Open Folder',
-    folderGone: 'This folder no longer exists.',
+    folderGone: 'This folder was not found.',
   },
   menu: {
     about: 'About acpc',
@@ -22,30 +17,21 @@ export const STRINGS = {
     homepage: 'acpc on GitHub',
   },
   serverWindow: {
-    invalidAddress: 'Enter an https address without a path.',
+    invalidAddress: 'Enter an https address.',
     openFailed: 'The server did not open. Check its address and certificate.',
   },
   localMode: {
     openFailed: 'This folder did not open.',
-    alreadyOpening: 'A folder is already opening.',
     forbidden: 'This window may not do that.',
     invalidRequest: 'acpc did not understand this request.',
     localHostUnreachable: 'acpc did not answer.',
     invalidSession: 'This session does not exist.',
-    startupAborted: 'local startup aborted',
   },
   sidecar: {
-    startupTimedOut: 'host startup timed out',
     startupAborted: 'host startup aborted',
-    exitedBeforeReadiness: 'host exited before readiness',
     unexpectedStartupOutput: 'unexpected host startup output',
-    stderrTailSeparator: '\nhost stderr tail:\n',
-  },
-  cloudCache: {
-    unexpectedRedirect: 'unexpected redirect',
   },
   bridge: {
-    hostMustBeHttps: 'Enter an https address without a path.',
     signInFirst: 'Sign in to the server first.',
     wrongCode: 'This code is wrong or has expired.',
     problems: {

@@ -63,7 +63,7 @@ function resolveLocalAsset(pathname: string): { file: string; contentType: strin
   }
 }
 
-export function serveLocalAssets(localSession: Session): () => void {
+export function serveLocalAssets(localSession: Session): void {
   localSession.protocol.handle(SCHEME, async (request) => {
     const url = new URL(request.url)
     if (!isValidLocalAssetRequest(request, url)) return new Response(null, { status: 404 })
@@ -77,5 +77,4 @@ export function serveLocalAssets(localSession: Session): () => void {
       return new Response(null, { status: 404 })
     }
   })
-  return () => localSession.protocol.unhandle(SCHEME)
 }

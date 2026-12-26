@@ -45,3 +45,51 @@ async fn a_harness_that_cannot_take_over_does_not_become_the_default() -> anyhow
     exit_success(pty, "failed switch TUI").await?;
     Ok(())
 }
+
+#[tokio::test]
+async fn saving_an_unchanged_harness_keeps_its_command_and_variables() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let echo = generic_echo_scenario(&world);
+    let scenario_file = world.write_harness_scenario("main", &echo);
+    let arguments = [
+        r"\\server\share\",
+        r#"it's "so""#,
+        "",
+        r"a\\b c",
+        r"C:\Tools",
+    ];
+    let variables = [
+        ("ACPC_FAKE_SCENARIO_FILE", scenario_file.to_str()),
+        ("JSON", Some(r#"{"a": 1, "b=c": 2}"#)),
+        ("NO_PROXY", Some("localhost,127.0.0.1")),
+        ("SPACES", Some("  two  ")),
+    ]
+    .map(|(name, value)| (name.to_owned(), value.unwrap_or_default().to_owned()));
+    acpc_e2e::seed_harness(
+        &world.data_dir,
+        "main",
+        &acpc_e2e::resolve_fake_acp_bin(),
+        &arguments.map(String::from),
+        &variables,
+        true,
+    )?;
+    let stored =
+        async || -> anyhow::Result<_> { open_store(&world.data_dir).await?.list_harnesses().await };
+    let before = stored().await?;
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "/connect").await?;
+    wait_screen(&pty, "1 client(s)", 5).await?;
+    focus_row_down(&pty, "main  model", 4).await?;
+    pty.write_str("e")?;
+    wait_screen(&pty, "Environment", 5).await?;
+    for _ in 0..8 {
+        pty.write(DOWN)?;
+        settle(60).await;
+    }
+    pty.write(ENTER)?;
+    wait_screen(&pty, "Saved 'main'", 10).await?;
+    exit_success(pty, "unchanged harness TUI").await?;
+    assert_eq!(stored().await?, before);
+    Ok(())
+}

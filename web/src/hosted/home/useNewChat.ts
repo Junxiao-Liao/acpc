@@ -1,8 +1,16 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 
-import { draftKey, useDraft } from '../../features/conversation/useDraft'
+import { draftKey, getDraft, moveDraft, useDraft } from '../../features/conversation/useDraft'
+import {
+  problemOfMessage,
+  setFirstMessage,
+  startPageIsShown,
+  useFirstMessage,
+} from '../../features/home/firstMessage'
 import type { ModelChoice } from '../../features/models/modelChoices'
+import { useToast } from '../../interface/overlays/Toast'
 import { useHosted } from '../auth/store'
+import { whileSignedIn } from '../auth/whileSignedIn'
 import { failureStatus, switchCloudChat } from '../catalog/api'
 import {
   keepFirstMessage,
@@ -11,7 +19,6 @@ import {
 } from '../conversation/state/cloudMessages'
 import type { Conversation } from '../types'
 import { type CreatedChat, ensureCreatedChat, moveLaterDraft } from './newChatCreation'
-import { useNewChatCreationLifetime } from './useNewChatCreationLifetime'
 
 export function useNewChat({
   identity,
@@ -24,20 +31,25 @@ export function useNewChat({
   draftName: string
   projectId: string | null
   target: ModelChoice | null
-  onCreated: (chat: Conversation) => void
+  onCreated: (chat: Conversation, shown: boolean) => void
 }) {
   const draftId = draftKey(identity, 'cloud', draftName)
   const [draft, setDraft] = useDraft(draftId)
-  const [sentText, setSentText] = useState<string | null>(null)
-  const [notice, setNotice] = useState('')
+  const { sentText, notice } = useFirstMessage(draftId)
   const createdRef = useRef<CreatedChat | null>(null)
   const createIdRef = useRef<string | null>(null)
   const creatingRef = useRef(false)
-  const lifetimeRef = useRef<AbortController | null>(null)
   const appliedTargetRef = useRef<ModelChoice | null>(null)
   const setIdentity = useHosted((state) => state.setIdentity)
+  const toast = useToast()
 
-  useNewChatCreationLifetime({ createdRef, createIdRef, creatingRef, lifetimeRef })
+  const tellProblem = (original: string, problem: string) => {
+    if (startPageIsShown(draftId)) return setFirstMessage(draftId, { notice: problem })
+    toast(problemOfMessage(original, problem), 'error')
+    const chatId = createdRef.current?.id
+    if (chatId !== undefined && getDraft(draftId) === original)
+      moveDraft(draftId, draftKey(identity, 'cloud', chatId))
+  }
 
   const applyTarget = async (chatId: string, signal: AbortSignal) => {
     if (target === null || appliedTargetRef.current === target) return
@@ -62,26 +74,27 @@ export function useNewChat({
     keepFirstMessage(created.id, { attempt, text })
     moveLaterDraft(identity, draftId, created.id, original)
     setDraft('')
-    onCreated({ kind: 'cloud', id: created.id, title: created.title })
+    const chat: Conversation = { kind: 'cloud', id: created.id, title: created.title }
+    onCreated(chat, startPageIsShown(draftId))
     return true
   }
 
   const send = async (textOverride?: string): Promise<boolean> => {
     const original = textOverride ?? draft
     const text = original.trim()
-    const signal = lifetimeRef.current?.signal
-    if (text === '' || sentText !== null || signal === undefined || signal.aborted) return false
-    setSentText(text)
-    setNotice('')
+    if (text === '' || sentText !== null) return false
+    const { signal, release } = whileSignedIn()
+    setFirstMessage(draftId, { sentText: text, notice: '' })
     try {
       return await startChat(original, text, signal)
     } catch (error) {
       if (signal.aborted) return false
       if (failureStatus(error) === 401) setIdentity(null)
-      else setNotice(sendFailure(error))
+      else tellProblem(original, sendFailure(error))
       return false
     } finally {
-      if (!signal.aborted) setSentText(null)
+      release()
+      setFirstMessage(draftId, { sentText: null })
     }
   }
 

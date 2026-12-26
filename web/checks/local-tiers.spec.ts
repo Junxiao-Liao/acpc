@@ -147,7 +147,7 @@ test('candidates, intelligence and limits are saved as they are changed', async 
   await chooseModel(page, 'Worker 2', 'alpha large')
   await choose(page, 'Worker 2 effort', 'Alpha Low')
   await choose(page, 'Worker 2 intelligence', '9/10')
-  await choose(page, 'Worker 1 at once', '2')
+  await choose(page, 'Worker 1 at once', '64')
   await expect(page.getByText('A subscription has a rate limit')).toHaveCount(0)
   await choose(page, 'Worker 2 at once', '1')
   await page.getByRole('radio', { name: 'Always' }).click()
@@ -167,7 +167,7 @@ test('candidates, intelligence and limits are saved as they are changed', async 
       ]),
       delegation_policy: 'coordinator',
       concurrency_limits: [
-        { harness_id: 'beta', model_id: null, max_concurrent: 2 },
+        { harness_id: 'beta', model_id: null, max_concurrent: 64 },
         { harness_id: 'alpha', model_id: 'alpha-large', max_concurrent: 1 },
       ],
     })

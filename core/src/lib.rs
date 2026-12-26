@@ -29,6 +29,7 @@ pub mod tier_preferences;
 pub mod transport;
 pub mod turn_queue;
 pub mod worker_process;
+pub mod workspace_file_scans;
 pub mod workspace_files;
 
 mod native_connection;

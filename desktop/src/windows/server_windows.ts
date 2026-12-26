@@ -1,45 +1,64 @@
 import type { BrowserWindow } from 'electron'
 
-import { firstOf, remember, remembered } from '../remembered'
+import { remembered, rememberServer } from '../remembered'
 import { remoteOrigin } from '../remote_origin'
 import { STRINGS } from '../strings'
-import { createServerWindow } from './server_window'
+import { createServerWindow, serverSession } from './server_window'
 
 const TEXT = STRINGS.serverWindow
 
-type ServerWindows = {
-  connect: (address: unknown) => Promise<string | null>
-  window: () => BrowserWindow | null
-}
+const forgetPages = (origin: string): Promise<void> => serverSession(origin).clearStorageData()
 
-export function createServerWindows(onClosed: () => void): ServerWindows {
-  let open: { window: BrowserWindow; origin: string } | null = null
+type OpenServer = { window: BrowserWindow; opened: Promise<string | null>; shown: boolean }
 
-  const connect = async (address: unknown): Promise<string | null> => {
-    const origin = remoteOrigin(address)
-    if (origin === null) return TEXT.invalidAddress
-    if (open?.origin === origin) {
-      open.window.show()
-      return null
-    }
-    const window = createServerWindow(origin)
-    const previous = open?.window
-    open = { window, origin }
-    window.on('closed', () => {
-      if (open?.window === window) open = null
-      onClosed()
-    })
+export function createServerWindows(onClosed: () => void) {
+  const servers = new Map<string, OpenServer>()
+
+  const load = async (window: BrowserWindow, origin: string): Promise<string | null> => {
     try {
       await window.loadURL(origin)
-      window.show()
-      previous?.close()
-      remember({ servers: firstOf(origin, remembered().servers) })
+      rememberServer(origin)
       return null
     } catch {
-      if (!window.isDestroyed()) window.destroy()
+      if (window.isDestroyed()) return null
+      window.destroy()
       return TEXT.openFailed
     }
   }
 
-  return { connect, window: () => open?.window ?? null }
+  const start = (origin: string): OpenServer => {
+    const window = createServerWindow(origin, [...servers.values()].at(-1)?.window)
+    const server = { window, opened: load(window, origin), shown: false }
+    servers.set(origin, server)
+    window.on('closed', () => {
+      servers.delete(origin)
+      if (!remembered().servers.includes(origin)) void forgetPages(origin).catch(() => {})
+      onClosed()
+    })
+    return server
+  }
+
+  return {
+    connect: async (address: unknown): Promise<string | null> => {
+      const origin = remoteOrigin(address)
+      if (origin === null) return TEXT.invalidAddress
+      const server = servers.get(origin) ?? start(origin)
+      const problem = await server.opened
+      if (problem === null && !server.window.isDestroyed()) {
+        server.shown = true
+        server.window.show()
+      }
+      return problem
+    },
+    forget: async (origin: string): Promise<void> => {
+      if (!servers.has(origin)) await forgetPages(origin)
+    },
+    cancel: () => {
+      for (const { window, shown } of [...servers.values()]) if (!shown) window.destroy()
+    },
+    windows: () =>
+      [...servers.values()].flatMap(({ window, shown }) =>
+        shown && !window.isDestroyed() ? [window] : [],
+      ),
+  }
 }

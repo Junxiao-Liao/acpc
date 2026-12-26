@@ -17,8 +17,8 @@ export function Launcher({ api }: { api: LauncherApi }) {
   const launcher = useLauncher(api)
   const [connecting, setConnecting] = useState(false)
   useEffect(() => api.watchServerQuestion(() => setConnecting(true)), [api])
-  const { recent, opening, problem } = launcher
-  const busy = opening !== null
+  const { recent, opening, problems } = launcher
+  const problem = problems[CHOOSER]
   return (
     <div className="flex h-dvh flex-col bg-canvas">
       <div className="window-bar h-13 shrink-0" />
@@ -31,19 +31,18 @@ export function Launcher({ api }: { api: LauncherApi }) {
           <div className="grid grid-cols-2 gap-3">
             <ActionCard
               icon={FolderOpen}
-              working={opening === CHOOSER}
-              disabled={busy}
+              working={opening.includes(CHOOSER)}
               onClick={() => void launcher.openFolder()}
             >
               {TEXT.openFolder}
             </ActionCard>
-            <ActionCard icon={Server} disabled={busy} onClick={() => setConnecting(true)}>
+            <ActionCard icon={Server} onClick={() => setConnecting(true)}>
               {TEXT.connect}
             </ActionCard>
           </div>
-          {problem !== null && (
+          {problem !== undefined && (
             <div className="mt-4">
-              <ErrorNotice title={problem} />
+              <ErrorNotice title={problem.text} detail={problem.detail} />
             </div>
           )}
           {recent !== null && <RecentList recent={recent} launcher={launcher} />}

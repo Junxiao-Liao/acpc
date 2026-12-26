@@ -11,13 +11,15 @@ type LocalWindow = {
   saved: Record<string, SavedHarness>
   probed: string[]
   signedIn?: boolean
+  loginAnswers: Array<'waiting' | 'lost' | 'succeeded'>
+  cancelled: string[][]
 }
 
 const harness = (id: string, installed = true) => ({
   id,
   command: id,
-  args: [],
-  env: {},
+  args: [] as string[],
+  env: {} as Record<string, string>,
   login: { command: id, args: ['login'] },
   consumer_subscription: id === 'beta',
   default_model: null,
@@ -52,13 +54,22 @@ const AGENTS = [
   }),
 ]
 
-async function openHarnesses(page: Page, ids: string[], address = '#/settings/harnesses') {
+async function openHarnesses(
+  page: Page,
+  stored: Array<string | ReturnType<typeof harness>>,
+  address = '#/settings/harnesses',
+) {
   await page.addInitScript(
     ({ stored, agents }) => {
       const ok = (data: unknown) => Promise.resolve({ status: 200, data })
       const local = window as unknown as LocalWindow
-      Object.assign(window, { saved: {}, probed: [] })
+      Object.assign(window, { saved: {}, probed: [], loginAnswers: [], cancelled: [] })
       const harnesses = [...stored] as Array<Record<string, unknown>>
+      const waiting = {
+        state: 'awaiting_user',
+        url: 'https://example.test/device',
+        message: 'Go',
+      }
       const known: Record<string, (...args: never[]) => unknown> = {
         harnesses: () => ok([...harnesses]),
         settings: () => ok({ tier_mode: 'solo', lead_harness: null, theme: 'light' }),
@@ -86,14 +97,18 @@ async function openHarnesses(page: Page, ids: string[], address = '#/settings/ha
           const signIn = input.command === 'beta' && local.signedIn !== true
           return ok({ ok: true, summary: '', models: [], sign_in_required: signIn })
         },
-        startLogin: () =>
-          ok({
-            attempt_id: 'one',
-            status: { state: 'awaiting_user', url: 'https://example.test/device', message: 'Go' },
-          }),
+        startLogin: () => ok({ attempt_id: 'one', status: waiting }),
         pollLogin: () => {
+          const answer = local.loginAnswers.shift() ?? 'succeeded'
+          if (answer === 'waiting') return ok({ attempt_id: 'one', status: waiting })
+          if (answer === 'lost')
+            return Promise.resolve({ status: 404, data: null, error: 'The sign-in is gone' })
           local.signedIn = true
           return ok({ attempt_id: 'one', status: { state: 'succeeded', message: 'Done' } })
+        },
+        cancelLogin: (...attempt: string[]) => {
+          local.cancelled.push(attempt)
+          return Promise.resolve({ status: 204, data: null })
         },
       }
       Object.assign(window, {
@@ -102,7 +117,12 @@ async function openHarnesses(page: Page, ids: string[], address = '#/settings/ha
         }),
       })
     },
-    { stored: ids.map((id) => harness(id, id !== 'absent')), agents: AGENTS },
+    {
+      stored: stored.map((item) =>
+        typeof item === 'string' ? harness(item, item !== 'absent') : item,
+      ),
+      agents: AGENTS,
+    },
   )
   await page.goto(`${LOCAL_PAGE}${address}`)
 }
@@ -135,6 +155,41 @@ test('every harness says how it is and offers the next step', async ({ page }) =
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoSidewaysScroll(page)
+})
+
+async function signInToBeta(page: Page, answers: LocalWindow['loginAnswers']) {
+  await page.evaluate((next) => {
+    ;(window as unknown as LocalWindow).loginAnswers = next
+  }, answers)
+  await row(page, 'beta').getByRole('button', { name: 'Sign in' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Sign in to beta' })
+  await expect(dialog).toContainText('Go')
+  return dialog
+}
+
+test('a sign-in is followed until it ends or the dialog is closed', async ({ page }) => {
+  await page.clock.install()
+  await openHarnesses(page, ['beta'])
+  const minutes = Array.from({ length: 200 }, (_, at) => (at % 3 === 0 ? 'waiting' : 'lost'))
+  const slow = await signInToBeta(page, minutes as LocalWindow['loginAnswers'])
+  await page.clock.runFor(199_000)
+  await expect(slow).toContainText('Go')
+  await page.clock.runFor(2_000)
+  await expect(slow).toHaveCount(0)
+  await expect(row(page, 'beta')).toContainText('Ready')
+
+  await page.reload()
+  const lost = await signInToBeta(page, ['waiting', 'lost', 'lost', 'lost'])
+  await page.clock.runFor(4_000)
+  await expect(lost).toContainText('The sign-in is gone')
+  await lost.getByRole('button', { name: 'Close' }).click()
+
+  const left = await signInToBeta(page, ['waiting', 'waiting'])
+  await page.keyboard.press('Escape')
+  await expect(left).toHaveCount(0)
+  const cancelled = () =>
+    page.evaluate(() => (window as unknown as LocalWindow).cancelled.map(String))
+  expect(await cancelled()).toEqual(['beta,one', 'beta,one'])
 })
 
 test('a harness is added from the registry and removed after a question', async ({ page }) => {
@@ -190,6 +245,40 @@ test('an own command is tried before it is saved', async ({ page }) => {
     env: { KEY: '1' },
   })
   await expect(row(page, 'silent')).toContainText('Does not start')
+})
+
+test('commands and variables are saved as they were written', async ({ page }) => {
+  const kept = {
+    command: 'C:\\Program Files\\agent.exe',
+    args: ['\\\\server\\share\\', '--say', `it's "so"`, '', 'a\\\\b c'],
+    env: { NO_PROXY: 'localhost,127.0.0.1', JSON: '{"a": 1, "b=c": 2}', SPACES: '  two  ' },
+    login: { command: 'sh', args: ['-c', 'echo "\\$HOME\\"'] },
+  }
+  await openHarnesses(page, [{ ...harness('kept'), ...kept }])
+  const edit = async () => {
+    await row(page, 'kept')
+      .getByRole('button', { name: /^More for/ })
+      .click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    return page.getByRole('dialog', { name: 'Edit kept' })
+  }
+  const dialog = await edit()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await savedHarness(page, 'kept')).toMatchObject(kept)
+
+  await edit()
+  await dialog
+    .getByLabel('Command', { exact: true })
+    .fill(String.raw`C:\Tools\agent.exe --root "C:\My Files" two\ words 'a\b'`)
+  await dialog.getByLabel('Environment').fill('A=1,B=2\n\n C = 3 ')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await savedHarness(page, 'kept')).toMatchObject({
+    command: String.raw`C:\Tools\agent.exe`,
+    args: ['--root', String.raw`C:\My Files`, 'two words', String.raw`a\b`],
+    env: { A: '1,B=2', C: ' 3 ' },
+  })
 })
 
 test('the first start leads from a found agent to the first message', async ({ page }) => {

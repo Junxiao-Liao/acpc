@@ -186,6 +186,7 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
           },
         }),
       pollLogin: () => new Promise(() => {}),
+      cancelLogin: () => reply(null),
       workspaceFolder: () => Promise.resolve('/home/reader/import'),
       openOtherFolder: () => Promise.resolve(),
     }

@@ -31,7 +31,6 @@ _version = 1
 "harness_login.completed" = "Logged in"
 "harness_login.exited_with_error" = "Login failed"
 "harness_login.process_failed" = "Login failed: the login program stopped"
-"harness_login.timed_out" = "Login failed: it took too long"
 
 "harness_probe.summary_acp_agent" = "ACP agent"
 "harness_probe.summary_protocol" = "ACP %{proto} \u00B7 %{identity}"

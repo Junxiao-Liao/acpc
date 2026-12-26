@@ -1,5 +1,3 @@
-import { useEffect, useRef, useState } from 'react'
-
 import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import {
   clearDraftIfUnchanged,
@@ -9,24 +7,34 @@ import {
   useDraft,
   writeDraft,
 } from '../../features/conversation/useDraft'
+import {
+  setFirstMessage,
+  startPageIsShown,
+  useFirstMessage,
+} from '../../features/home/firstMessage'
 import type { ModelChoice } from '../../features/models/modelChoices'
 import { STRINGS } from '../../strings'
 import { errorMessage, type LocalApi, replyError, requireData, requireSuccess } from '../api'
 
-const START_DRAFT = draftKey('local', 'session', 'new')
+const startDraftIn = (folder: string | null): string => draftKey('local', 'start', folder ?? '')
 
-function moveStartDraft(sessionId: string, sent: string, accepted: boolean): void {
+function moveStartDraft(
+  startDraft: string,
+  sessionId: string,
+  sent: string,
+  accepted: boolean,
+): void {
   const sessionDraft = draftKey('local', 'session', sessionId)
-  const current = getDraft(START_DRAFT)
+  const current = getDraft(startDraft)
   if (accepted && current === sent) {
-    clearDraftIfUnchanged(START_DRAFT, sent)
+    clearDraftIfUnchanged(startDraft, sent)
     return
   }
   if (current === '') {
     if (!accepted) writeDraft(sessionDraft, sent)
     return
   }
-  moveDraft(START_DRAFT, sessionDraft)
+  moveDraft(startDraft, sessionDraft)
 }
 
 async function firstMessageProblem(
@@ -52,45 +60,39 @@ async function firstMessageProblem(
 
 export function useLocalStart({
   api,
+  folder,
   target,
   onStarted,
+  onFailed,
 }: {
   api: LocalApi | undefined
+  folder: string | null
   target: ModelChoice | null
-  onStarted: (id: string, firstMessage: string, problem: string | null) => void
+  onStarted: (id: string, firstMessage: string, problem: string | null, shown: boolean) => void
+  onFailed: (firstMessage: string, problem: string) => void
 }) {
-  const [draft, setDraft] = useDraft(START_DRAFT)
-  const [sending, setSending] = useState(false)
-  const [notice, setNotice] = useState('')
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
+  const startDraft = startDraftIn(folder)
+  const [draft, setDraft] = useDraft(startDraft)
+  const { sentText, notice } = useFirstMessage(startDraft)
+  const sending = sentText !== null
 
   const send = async (textOverride?: string, research?: ResearchRequest): Promise<boolean> => {
     const text = textOverride ?? draft
     if (api === undefined || target === null || sending || text.trim() === '') return false
-    setSending(true)
-    setNotice('')
+    setFirstMessage(startDraft, { sentText: text, notice: '' })
     let sessionId: string
     try {
       sessionId = requireData(requireSuccess(await api.create(target.harness))).id
     } catch (error) {
-      if (mountedRef.current) {
-        setNotice(errorMessage(error, STRINGS.errors.local.startSessionDraftPreserved))
-        setSending(false)
-      }
+      const problem = errorMessage(error, STRINGS.errors.local.startSessionDraftPreserved)
+      setFirstMessage(startDraft, { sentText: null, notice: problem })
+      if (!startPageIsShown(startDraft)) onFailed(text, problem)
       return false
     }
-    if (!mountedRef.current) return false
     const problem = await firstMessageProblem(api, sessionId, target, text, research)
-    moveStartDraft(sessionId, text, problem === null)
-    if (!mountedRef.current) return false
-    onStarted(sessionId, text, problem)
+    moveStartDraft(startDraft, sessionId, text, problem === null)
+    setFirstMessage(startDraft, { sentText: null })
+    onStarted(sessionId, text, problem, startPageIsShown(startDraft))
     return problem === null
   }
 

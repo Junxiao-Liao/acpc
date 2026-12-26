@@ -139,6 +139,12 @@ pub(super) async fn keep_as_default(
     }
 }
 
+pub(super) fn cancel_login(attempt: &mut Option<HarnessLoginAttempt>) {
+    if let Some(attempt) = attempt.take() {
+        attempt.cancel();
+    }
+}
+
 pub(super) async fn start_login(ctx: &mut IdleActionContext<'_>, harness_name: String) {
     let Ok(registry) = ctx.store.load_registry().await else {
         ctx.state
@@ -154,6 +160,7 @@ pub(super) async fn start_login(ctx: &mut IdleActionContext<'_>, harness_name: S
     match started {
         Ok(Some(attempt)) => {
             let status = attempt.status().await;
+            cancel_login(ctx.login_attempt);
             *ctx.login_attempt = Some(attempt);
             if let Some(Overlay::Connect(connect)) = ctx.state.overlay.overlay.as_mut() {
                 connect.login = Some((harness_name, status));
