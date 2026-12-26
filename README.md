@@ -170,10 +170,10 @@ Every finding is saved with its page and a quotation, and `acpc` itself writes t
 
 When nothing could be checked, the marks carry no sign and one line at the top says so instead. A check covers "the passage says this", not "this is true". `acpc` does not load pages itself. When a harness shows the text of a page, `acpc` finds the passage in it, otherwise it only knows that the page was opened. A harness that hides both, such as Antigravity, therefore gets a report without checked citations.
 
-| | Workers at once | Workers in total | Passages | Checking agents | Workers stop after | Run ends after |
-|---|---|---|---|---|---|---|
-| default | 3 | 8 | 60 | 2, after a correction up to 4 | 12 min | 20 min |
-| `--deep` | 6 | 24 | 120 | 4, after a correction up to 8 | 40 min | 60 min |
+| | Questions | Workers at once | Workers in total | Passages | Checking agents | No new workers after | Run ends after |
+|---|---|---|---|---|---|---|---|
+| default | 12 | 3 | 8 | 60 | 2, after a correction up to 4 | 12 min | 1 h |
+| `--deep` | 24 | 6 | 24 | 120 | 4, after a correction up to 8 | 40 min | 3 h |
 
 `acpc -p "/deep-research <question>" --allow-web` prints the report to stdout and the progress to stderr. The exit code is 0 when there is a report and nobody stopped the run. `Ctrl+C` stops the run, and a second one quits at once. `--continue` works there together with `-c` or `-r`.
 

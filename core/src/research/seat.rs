@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use acpc_protocol::orchestration::{CheckingAgent, ResearchOperation};
 use serde_json::Value;
@@ -149,15 +148,10 @@ impl ResearchHandle {
     }
 
     pub(crate) fn seconds_left_for_new_work(&self) -> u64 {
-        self.left_for_new_work().as_secs()
-    }
-
-    pub(crate) fn new_work_over(&self) -> impl Future<Output = ()> + use<> {
-        self.clock.time_used_up(self.left_for_new_work())
-    }
-
-    fn left_for_new_work(&self) -> Duration {
-        self.limits.new_work.saturating_sub(self.clock.worked())
+        self.limits
+            .new_work
+            .saturating_sub(self.clock.worked())
+            .as_secs()
     }
 
     async fn send(&self, message: ResearchMessage) {

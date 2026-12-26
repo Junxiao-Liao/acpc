@@ -147,7 +147,7 @@ async fn over_mcp(mcp_http: bool) {
         ]
     );
     let lead = told(&rows, "You lead one research run.");
-    assert!(lead.contains("3 to 6 questions"), "{lead}");
+    assert!(lead.contains("3 to 12 questions"), "{lead}");
     assert!(
         lead.contains("at most 3 at a time and 8 in total"),
         "{lead}"

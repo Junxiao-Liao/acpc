@@ -72,9 +72,6 @@ async fn start_assignment(
     });
     let time_is_over = format!("timed out after {} seconds", spec.timeout_secs);
     let mut time_limits = TimeLimits::new(cancellation.clone(), active.sender.cancellation.clone());
-    if let Some(research) = active.led_research() {
-        time_limits.end_assignment_after(research.new_work_over(), time_is_over.clone());
-    }
     let was_queued = queued.is_some();
     if let Some(queued) = queued {
         turn.wait_to_start(queued).await;

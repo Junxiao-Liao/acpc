@@ -12,8 +12,8 @@ use super::statements::{CitedText, MarkContent, Statement, plain_text};
 use super::strings::QUOTE_NOT_IN_PASSAGE;
 
 const REFUSAL_LIMIT: usize = 3;
-const SOURCE_LIMIT: usize = 60;
-pub(super) const CITATION_LIMIT: usize = 200;
+const SOURCE_LIMIT: usize = 300;
+pub(super) const CITATION_LIMIT: usize = 1000;
 const LISTED_PROBLEMS: usize = 20;
 const PLACE_LIMIT_BYTES: usize = 200;
 const SHORTEST_CHECKED_QUOTE: usize = 8;

@@ -40,7 +40,7 @@ fn says(answer: &str) -> Vec<Step> {
 }
 
 fn answer_cut_into(before: &str, after: &str) -> String {
-    let kept = 8 * 1024 - "[earlier text omitted]\n".len();
+    let kept = 32 * 1024 - "[earlier text omitted]\n".len();
     format!(
         "{}\n{before}{after}{}",
         "thinking ".repeat(100),

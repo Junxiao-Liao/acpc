@@ -6,9 +6,9 @@ use serde_json::Value;
 use crate::approvals::addresses_in;
 use crate::orchestration::permission::{is_delegation_mcp_tool_call, tool_command_text};
 
-const TEXT_LIMIT_BYTES: usize = 4 * 1024 * 1024;
-const URL_LIMIT: usize = 2000;
-const ACTIVITY_LIMIT: usize = 300;
+const TEXT_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+const URL_LIMIT: usize = 20_000;
+const ACTIVITY_LIMIT: usize = 3000;
 const ACTIVITY_TEXT_LIMIT_BYTES: usize = 200;
 const SEARCHED_WORDS: [&str; 2] = ["query", "pattern"];
 const SAVING_TOOL: &str = "save_passage";

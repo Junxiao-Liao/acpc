@@ -20,22 +20,22 @@ impl ResearchLimits {
     pub(super) fn of(depth: ResearchDepth) -> Self {
         let limits = match depth {
             ResearchDepth::Standard => Self {
-                questions: 6,
+                questions: 12,
                 workers_at_once: 3,
                 workers_in_total: 8,
                 passages: 60,
                 checks_at_once: 2,
                 new_work: Duration::from_mins(12),
-                end: Duration::from_mins(20),
+                end: Duration::from_hours(1),
             },
             ResearchDepth::Deep => Self {
-                questions: 12,
+                questions: 24,
                 workers_at_once: 6,
                 workers_in_total: 24,
                 passages: 120,
                 checks_at_once: 4,
                 new_work: Duration::from_mins(40),
-                end: Duration::from_hours(1),
+                end: Duration::from_hours(3),
             },
         };
         Self {

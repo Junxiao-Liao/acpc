@@ -288,7 +288,7 @@ async fn a_draft_with_problems_is_refused_three_times_and_then_marked() {
 
 #[tokio::test]
 async fn a_report_keeps_no_more_citations_than_it_may_have() {
-    let body = format!("It is 330 metres tall {}.", "[p1]".repeat(500));
+    let body = format!("It is 330 metres tall {}.", "[p1]".repeat(1_200));
     let (world, completed) = lead_alone(vec![
         page_opened("open", PAGE, FACT),
         save(PAGE, FACT),
@@ -300,12 +300,12 @@ async fn a_report_keeps_no_more_citations_than_it_may_have() {
     ])
     .await;
     assert!(completed.success(), "{}", completed.stderr);
-    let problem = "- 500 citations; a report has at most 200";
+    let problem = "- 1200 citations; a report has at most 1000";
     let refusal = prompt_file("research/report_refused.md").replace("{{problems}}", problem);
     let refused = answers(&records(&world, "lead"), "refused");
     assert_eq!(refused, [refusal.as_str(); 3]);
-    assert_eq!(citations(&events(&world, &completed).await).len(), 200);
-    let kept = format!("It is 330 metres tall {}.\n", "[1]".repeat(200));
+    assert_eq!(citations(&events(&world, &completed).await).len(), 1_000);
+    let kept = format!("It is 330 metres tall {}.\n", "[1]".repeat(1_000));
     assert!(completed.stdout.contains(&kept), "{}", completed.stdout);
 }
 

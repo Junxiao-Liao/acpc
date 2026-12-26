@@ -4,12 +4,12 @@ use uuid::Uuid;
 
 use super::requests::{operation_object, reject_unknown_keys, required_string, valid_text};
 
-pub const RESEARCH_QUESTION_LIMIT: usize = 12;
-pub const RESEARCH_QUESTION_LIMIT_BYTES: usize = 300;
-pub const RESEARCH_URL_LIMIT_BYTES: usize = 1024;
-pub const RESEARCH_TITLE_LIMIT_BYTES: usize = 200;
+pub const RESEARCH_QUESTION_LIMIT: usize = 24;
+pub const RESEARCH_QUESTION_LIMIT_BYTES: usize = 1000;
+pub const RESEARCH_URL_LIMIT_BYTES: usize = 8 * 1024;
+pub const RESEARCH_TITLE_LIMIT_BYTES: usize = 1000;
 pub const RESEARCH_EXCERPT_LIMIT_BYTES: usize = 1200;
-pub const RESEARCH_REPORT_LIMIT_BYTES: usize = 48 * 1024;
+pub const RESEARCH_REPORT_LIMIT_BYTES: usize = 256 * 1024;
 pub const NO_WEB_ACCESS_LIMIT_BYTES: usize = 300;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -83,10 +83,10 @@ async fn a_run_has_three_workers_at_once_and_eight_in_total() {
 }
 
 #[tokio::test]
-async fn a_plan_has_six_questions_and_a_run_sixty_passages() {
+async fn a_plan_has_twelve_questions_and_a_run_sixty_passages() {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
-    let questions: Vec<_> = (1..=7)
+    let questions: Vec<_> = (1..=13)
         .map(|number| json!({"text":format!("Question {number}?"),"state":"open"}))
         .collect();
     let numbered = |number: usize| passage(PAGE, &format!("Fact number {number}."));
@@ -112,7 +112,7 @@ async fn a_plan_has_six_questions_and_a_run_sixty_passages() {
     assert_eq!(
         answers(&rows, "refused"),
         [
-            "a plan has at most 6 questions (got 7)",
+            "a plan has at most 12 questions (got 13)",
             "all 60 passages of this research are saved; write the report from them",
         ]
     );
@@ -248,7 +248,7 @@ async fn a_limit_of_one_agent_does_not_block_a_run() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_worker_that_had_to_wait_stops_with_the_others() -> anyhow::Result<()> {
+async fn a_worker_that_had_to_wait_still_gets_its_whole_time() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let mut agent = harness(&world, "lead");
     let tasks = ["first question", "second question", "last question"].map(str::to_owned);
@@ -262,16 +262,22 @@ async fn a_worker_that_had_to_wait_stops_with_the_others() -> anyhow::Result<()>
                 finish(),
             ]),
             script(vec![finish()]),
-            script(vec![publish("It is 330 metres tall [p1]."), finish()]),
+            script(vec![
+                Step::ExpectPromptContains {
+                    text: "the late answer".into(),
+                },
+                publish("It is 330 metres tall [p1]."),
+                finish(),
+            ]),
         ],
     );
     let [first, second, last] = &tasks;
     for task in [first, second] {
-        let steps = vec![Step::Delay { ms: 5_000 }, text("no answer"), finish()];
+        let steps = vec![Step::Delay { ms: 3_000 }, text("no answer"), finish()];
         researcher(&mut agent, task, vec![script(steps)]);
     }
-    let hangs = script(vec![Step::WaitCancel, finish()]);
-    researcher(&mut agent, last, vec![hangs]);
+    let late = vec![Step::Delay { ms: 3_000 }, text("the late answer"), finish()];
+    researcher(&mut agent, last, vec![script(late)]);
     world.seed_fake_harness_as("lead", &agent, true);
     save_limits(&world, vec![limit("lead", None, 2)]).await?;
 
@@ -279,8 +285,8 @@ async fn a_worker_that_had_to_wait_stops_with_the_others() -> anyhow::Result<()>
         &world,
         &["--allow-web"],
         &[
-            ("ACPC_RESEARCH_NEW_WORK_SECS", "7"),
-            ("ACPC_RESEARCH_END_SECS", "10"),
+            ("ACPC_RESEARCH_NEW_WORK_SECS", "5"),
+            ("ACPC_RESEARCH_END_SECS", "30"),
         ],
     )
     .await;

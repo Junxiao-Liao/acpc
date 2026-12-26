@@ -10,8 +10,8 @@ export const RESEARCH_STRINGS = {
   description: 'Research on the web and write a report with sources',
   depth: (name: string) => `Depth: ${name}`,
   depths: {
-    standard: { name: 'Standard', limits: 'Up to 6 questions, 20 minutes' },
-    deep: { name: 'Deep', limits: 'Up to 12 questions, 60 minutes' },
+    standard: { name: 'Standard', limits: 'Up to 12 questions, about 12 minutes' },
+    deep: { name: 'Deep', limits: 'Up to 24 questions, about 40 minutes' },
   },
   planning: 'Planning',
   steps: {

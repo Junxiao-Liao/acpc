@@ -17,7 +17,7 @@ use crate::orchestration::control::{ActiveContext, AssignmentLaunch, ControlShar
 use crate::orchestration::messages::complete_lines;
 use crate::orchestration::operations::{PreparedAssignment, start_assignments};
 
-const CHECK_LIMIT_SECS: u64 = 600;
+const CHECK_LIMIT_SECS: u64 = 1800;
 const TASK_LIMIT_BYTES: usize = 96 * 1024;
 const FEWEST_STATEMENTS_FOR_A_TASK: usize = 10;
 const REASON_LIMIT_BYTES: usize = 200;
