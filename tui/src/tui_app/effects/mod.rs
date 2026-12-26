@@ -10,7 +10,6 @@ pub(crate) mod frame_scheduler;
 mod harness_actions;
 mod pending_op;
 pub(crate) mod preference_actions;
-mod saved_lead;
 pub(crate) mod session_bg_results;
 pub(crate) mod session_ops;
 pub(crate) mod terminal_events;
