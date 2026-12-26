@@ -144,7 +144,7 @@ impl AppEventLoop {
             }
             self.refresh_bridge_status();
             self.redraw_if_needed(terminal)?;
-            self.handle_next_event(terminal_events).await;
+            Box::pin(self.handle_next_event(terminal_events)).await;
         }
         Ok(())
     }
