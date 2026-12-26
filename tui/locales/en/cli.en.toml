@@ -7,7 +7,7 @@ Examples:
   acpc "explain this repository"      Answer this and exit
   acpc -c                             Continue the latest session of this folder
   acpc harness add codex codex-acp    Add a harness
-  acpc tiers set --mode 2-tier --lead claude --worker codex --allow-automated-workers true"""
+  acpc tiers set --mode 2-tier --lead claude --worker codex"""
 "cli.help_positional_prompt" = "Answer this and exit; without it, a session opens"
 "cli.help_prompt" = "Same as [PROMPT]"
 "cli.help_harness" = "Lead harness, instead of the saved one"
@@ -87,7 +87,6 @@ Examples:
 
 "cli.error_line" = "Error: %{error}"
 "cli.no_harnesses_configured" = "no harness yet; `acpc` or `acpc harness add <NAME> <PROGRAM>` adds one"
-"cli.automated_workers_terms_warning" = "Check that the providers of your workers allow automated use."
 "cli.not_sent" = "Not sent: %{text}"
 "cli.saving_history" = "Saving the conversation…"
 "cli.history_end_not_saved" = "The end of conversation %{id} was not saved: %{error}"
@@ -95,7 +94,6 @@ Examples:
 "cli.history_saved_again" = "The conversation is saved again"
 "cli.session_label" = "Session: %{id}"
 "cli.invalid_allow_exec_rule" = "'%{spec}' is not a program for --allow-exec; write git or git:status,diff"
-"cli.automated_workers_require_flag" = "workers need --allow-automated-workers"
 "cli.invalid_delegation_policy" = "'%{value}' is not a delegation policy; use optional or required"
 "cli.workspace_not_utf8" = "the name of the folder is not valid UTF-8"
 "cli.no_saved_session" = "this folder has no session yet"

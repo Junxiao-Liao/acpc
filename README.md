@@ -119,7 +119,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 |---|---|
 | `acpc [<prompt>]` | Start the interactive TUI (opening `/connect` on first run), or run a one-shot prompt (`-p`/`--prompt`, `--harness`, `-m`/`--model`, `-C`/`--cwd`, `--plain`) |
 | `acpc -c` / `acpc -r [session]` | Open the latest session of this folder, or a session by its ID or from a list. `acpc -r <session> -C <folder>` continues it in another folder. When its harness no longer has the conversation or was removed, or the folder is another one, it goes on from the history that acpc saved |
-| `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--allow-automated-workers`, `--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
+| `acpc --worker <id> [--middle <id>]` | Run one session with [2 or 3 tiers](#tiers) (`--delegation-policy`); repeat `--worker-candidate` or `--middle-candidate` to offer several agents |
 | `acpc -p "/deep-research [--deep] <question>" --allow-web` | Research a question on the web and print a [cited report](#deep-research) |
 | `acpc --list-native` | Print the sessions the harness keeps itself, one JSON object per line |
 | `acpc --replay <session> [--after-seq <n>]` | Print the stored events of a session, one JSON object per line |
@@ -140,13 +140,13 @@ With 1 tier the lead harness works alone. With 2 tiers the lead hands tasks to w
 A middle or worker tier can hold several candidates. A candidate is a harness, optionally with a model and an effort, and an intelligence from 1 to 10, where 10 is the smartest and several candidates may share a value. The agent above sees the candidates with their intelligence and names one for every task; if it names none, `acpc` refuses the task and lists them with their free places. A tier with one candidate needs no choice. A worker that is resumed keeps its candidate unless the agent above names another one, which it must do when that candidate was removed.
 
 ```sh
-acpc tiers set --mode 2-tier --lead lh --allow-automated-workers true \
+acpc tiers set --mode 2-tier --lead lh \
   --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
   --worker-candidate harness=devin,intelligence=6 \
   --limit harness=codex,max=2
 ```
 
-A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and the time in the queue does not count toward a task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count. A changed limit reaches running sessions within a few seconds, also when another window or `acpc tiers set` saved it.
+A limit says how many middle agents and workers of one harness, or of one model of a harness, work at the same time in one session. A task over the limit is queued, the agent above is told so together with the candidates that are free, and neither the time in the queue nor the time an agent waits for an answer of yours counts toward a task timeout. An agent that waits for its own workers or for an answer gives its place to others meanwhile. The lead does not count. A changed limit reaches running sessions within a few seconds, also when another window or `acpc tiers set` saved it.
 
 Agents delegate only through `acpc`. In every mode, including 1 tier, `acpc` switches off the subagent and workflow tools of the harnesses that have a switch for it: Claude, Codex, Copilot, Devin, Gemini, Grok, Kimi, `lh`, OpenCode and Qwen. A harness without a switch, or whose switch leaves a way around, is told not to use them.
 

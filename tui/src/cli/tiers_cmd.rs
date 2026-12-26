@@ -152,6 +152,7 @@ async fn set_tiers(store: &LocalEventStore, arguments: SetTiersArguments) -> any
             if let Some(mode) = &arguments.mode {
                 settings.tier_mode = TierMode::parse(mode)
                     .ok_or_else(|| anyhow!(t!(cli::TIERS_INVALID_MODE, mode = mode).to_string()))?;
+                settings.allow_automated_workers = settings.tier_mode != TierMode::Solo;
             }
             if let Some(lead) = lead {
                 settings.lead_harness = Some(lead.harness_id);

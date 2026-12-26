@@ -2,7 +2,7 @@ use acpc_core::registry::validate_tier_candidates;
 use acpc_core::tier_preferences::remembered_candidate;
 use acpc_core::{ActiveOrchestration, DelegationPolicy, LocalEventStore, Registry, TierCandidate};
 use acpc_protocol::orchestration::Tier;
-use anyhow::{anyhow, bail};
+use anyhow::anyhow;
 use rust_i18n::t;
 
 use crate::arguments::SessionTierArguments;
@@ -21,9 +21,6 @@ pub(crate) async fn session_orchestration(
     .await;
     if worker.is_empty() {
         return Ok(None);
-    }
-    if !arguments.allow_automated_workers {
-        bail!(t!(cli::AUTOMATED_WORKERS_REQUIRE_FLAG).to_string());
     }
     let middle = named_or_listed(
         store,

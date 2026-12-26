@@ -19,7 +19,7 @@ const TASK: &str = "bounded fixture work";
 const ANSWER: &str = "worker fixture report";
 const FINAL: &str = "lead fixture answer";
 const NATIVE: &str = "resumable-orchestrated-lead";
-const WORKER_FLAGS: [&str; 3] = ["--worker", "worker", "--allow-automated-workers"];
+const WORKER_FLAGS: [&str; 2] = ["--worker", "worker"];
 
 fn rows_of<'a>(rows: &'a [Value], kind: &'a str) -> impl Iterator<Item = &'a Value> {
     rows.iter().filter(move |row| row["kind"] == kind)
@@ -102,23 +102,6 @@ fn ipc_lead_prompts(version: FakeVersion) -> Vec<PromptScript> {
             ],
         },
     ]
-}
-
-async fn assert_workers_need_opt_in(world: &AcpcWorld) {
-    let rejected = world
-        .prompt_extra("lead", FIRST, &["--worker", "worker"])
-        .await;
-    assert!(!rejected.success());
-    assert!(
-        rejected.stderr.contains("allow-automated-workers"),
-        "{rejected:?}"
-    );
-    for role in ["lead", "worker"] {
-        assert!(
-            !role_paths(world, role).2.exists(),
-            "{role} launched before opt-in"
-        );
-    }
 }
 
 fn assert_native_attach(
@@ -209,9 +192,6 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
     }];
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
-    if version == FakeVersion::V1 {
-        assert_workers_need_opt_in(&world).await;
-    }
     let first = world.prompt_extra("lead", FIRST, &WORKER_FLAGS).await;
     assert!(first.success(), "initial turn: {first:?}");
     assert_eq!(first.stdout.trim(), FINAL);
@@ -227,7 +207,6 @@ async fn resume(version: FakeVersion) -> anyhow::Result<()> {
                 NEXT,
                 WORKER_FLAGS[0],
                 WORKER_FLAGS[1],
-                WORKER_FLAGS[2],
             ],
             &world.workspace,
             15,

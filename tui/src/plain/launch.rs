@@ -113,9 +113,9 @@ fn check_worker_harnesses_and_warn(
     active: &ActiveOrchestration,
 ) -> anyhow::Result<()> {
     let active = active.with_registered_harnesses(registry)?;
-    let warning = consumer_subscription_warning(registry, &active)
-        .unwrap_or_else(|| t!(cli::AUTOMATED_WORKERS_TERMS_WARNING).into_owned());
-    write_stderr_line(warning);
+    if let Some(warning) = consumer_subscription_warning(registry, &active) {
+        write_stderr_line(warning);
+    }
     Ok(())
 }
 

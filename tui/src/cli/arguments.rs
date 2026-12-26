@@ -228,10 +228,7 @@ pub(crate) struct SessionTierArguments {
     )]
     pub middle_candidate: Vec<TierCandidate>,
 
-    #[arg(
-        long,
-        help = t!(cli::HELP_ALLOW_AUTOMATED_WORKERS).into_owned()
-    )]
+    #[arg(long, hide = true)]
     pub allow_automated_workers: bool,
 
     #[arg(

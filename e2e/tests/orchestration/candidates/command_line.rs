@@ -54,6 +54,8 @@ async fn candidates_and_limits_are_set_and_shown() -> anyhow::Result<()> {
             &limited_large,
             "--delegation-policy",
             "required",
+            "--allow-automated-workers",
+            "false",
         ],
     )
     .await;
@@ -108,8 +110,8 @@ session brief:     yes
             "harness=worker,max=none",
             "--limit",
             "harness=other,max=2",
-            "--allow-automated-workers",
-            "true",
+            "--mode",
+            "2-tier",
         ],
     )
     .await;
@@ -218,7 +220,6 @@ async fn candidates_can_be_given_for_one_session() -> anyhow::Result<()> {
                 "harness=worker,model=large,intelligence=9",
                 "--worker-candidate",
                 "harness=other,intelligence=4",
-                "--allow-automated-workers",
             ],
         )
         .await;

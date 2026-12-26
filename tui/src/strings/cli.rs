@@ -77,7 +77,6 @@ pub(crate) const HELP_STORAGE_MAX_AGE_DAYS: &str = "cli.help_storage_max_age_day
 pub(crate) const HELP_STORAGE_MAX_DB_MIB: &str = "cli.help_storage_max_db_mib";
 
 pub(crate) const NO_HARNESSES_CONFIGURED: &str = "cli.no_harnesses_configured";
-pub(crate) const AUTOMATED_WORKERS_TERMS_WARNING: &str = "cli.automated_workers_terms_warning";
 pub(crate) const NOT_SENT: &str = "cli.not_sent";
 pub(crate) const SAVING_HISTORY: &str = "cli.saving_history";
 pub(crate) const HISTORY_END_NOT_SAVED: &str = "cli.history_end_not_saved";
@@ -85,7 +84,6 @@ pub(crate) const HISTORY_NOT_SAVED_NOW: &str = "cli.history_not_saved_now";
 pub(crate) const HISTORY_SAVED_AGAIN: &str = "cli.history_saved_again";
 pub(crate) const SESSION_LABEL: &str = "cli.session_label";
 pub(crate) const INVALID_ALLOW_EXEC_RULE: &str = "cli.invalid_allow_exec_rule";
-pub(crate) const AUTOMATED_WORKERS_REQUIRE_FLAG: &str = "cli.automated_workers_require_flag";
 pub(crate) const INVALID_DELEGATION_POLICY: &str = "cli.invalid_delegation_policy";
 pub(crate) const WORKSPACE_NOT_UTF8: &str = "cli.workspace_not_utf8";
 pub(crate) const NO_SAVED_SESSION: &str = "cli.no_saved_session";
