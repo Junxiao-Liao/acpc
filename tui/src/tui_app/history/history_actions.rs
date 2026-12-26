@@ -1,33 +1,32 @@
-use acpc_core::LocalEventStore;
+use std::time::Duration;
 
+use acpc_core::LocalEventStore;
 use rust_i18n::t;
+use tokio::time::timeout;
 
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
 use crate::tui_app::history_view::{clear_to_disconnected_draft, prepend_older_page};
 use crate::tui_app::session_ops::ActiveSession;
-use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
+use crate::tui_app::state::session::NextSession;
+use crate::tui_app::state::{RenderMetrics, ToastKind, TranscriptItem, TuiState};
+
+const STOPPING_IS_AWAITED_FOR: Duration = Duration::from_secs(1);
+const TASK_CHARACTERS: usize = 50;
 
 pub(crate) async fn replace_with_disconnected_new(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
     state: &mut TuiState,
-) -> bool {
-    if busy_active(active).await {
-        busy_toast(state);
-        return false;
-    }
+) {
     if state.pending_op_blocks_launch() {
         state.cancel_pending_op();
     }
     state.return_queued_prompts();
-    shutdown_replacement(active, bridge).await;
+    let stopped = leave_session(active, bridge, state).await;
     clear_to_disconnected_draft(state);
-    state.set_toast(
-        t!(app::NEW_LOCAL_CONVERSATION).into_owned(),
-        ToastKind::Info,
-    );
-    true
+    let notice = with_stopped_task(t!(app::NEW_LOCAL_CONVERSATION).into_owned(), stopped);
+    state.set_toast(notice, ToastKind::Info);
 }
 
 pub(crate) async fn load_older_history(
@@ -76,22 +75,66 @@ pub(crate) async fn load_older_history(
     state.session.session_history.loading_older = false;
 }
 
-pub(crate) async fn busy_active(active: &Option<ActiveSession>) -> bool {
-    match active.as_ref() {
+pub(crate) async fn may_leave(
+    active: Option<&ActiveSession>,
+    state: &mut TuiState,
+    next: NextSession,
+) -> bool {
+    let confirmed = state.session.asked_to_leave_for.take() == Some(next);
+    if confirmed || !is_busy(active).await {
+        return true;
+    }
+    state.session.asked_to_leave_for = Some(next);
+    state.set_toast(
+        t!(app::STILL_WORKING, task = running_task(state)),
+        ToastKind::RefusedInput,
+    );
+    false
+}
+
+pub(crate) async fn leave_session(
+    active: &mut Option<ActiveSession>,
+    bridge: &mut Option<LiveBridge>,
+    state: &mut TuiState,
+) -> Option<String> {
+    if let Some(old_bridge) = bridge.take() {
+        old_bridge.cancel.cancel();
+    }
+    let was_busy = is_busy(active.as_ref()).await;
+    let stopping = tokio::spawn(active.take()?.shutdown());
+    let _ = timeout(STOPPING_IS_AWAITED_FOR, stopping).await;
+    state.return_waiting_prompts();
+    was_busy.then(|| running_task(state))
+}
+
+pub(crate) fn with_stopped_task(notice: String, stopped: Option<String>) -> String {
+    match stopped {
+        Some(task) => t!(app::TASK_STOPPED, notice = notice, task = task).into_owned(),
+        None => notice,
+    }
+}
+
+async fn is_busy(active: Option<&ActiveSession>) -> bool {
+    match active {
         Some(live) => !live.live.is_idle().await,
         None => false,
     }
 }
 
-pub(crate) fn busy_toast(state: &mut TuiState) {
-    state.set_toast(t!(app::WAIT_FOR_TURNS).into_owned(), ToastKind::Info);
-}
-
-async fn shutdown_replacement(active: &mut Option<ActiveSession>, bridge: &mut Option<LiveBridge>) {
-    if let Some(old) = active.take() {
-        old.shutdown().await;
-    }
-    if let Some(old_bridge) = bridge.take() {
-        old_bridge.cancel.cancel();
-    }
+fn running_task(state: &TuiState) -> String {
+    let latest = state.streaming.transcript.iter().rev();
+    let text = latest
+        .filter_map(|row| match row {
+            TranscriptItem::User(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_default();
+    let line = text.lines().next().unwrap_or_default();
+    let Some((end, _)) = line.char_indices().nth(TASK_CHARACTERS) else {
+        return line.to_owned();
+    };
+    let start = line.get(..end).unwrap_or(line);
+    let words = start.rsplit_once(char::is_whitespace);
+    format!("{}…", words.map_or(start, |(words, _)| words))
 }

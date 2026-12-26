@@ -32,14 +32,12 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             scroll,
             query,
         }) => {
-            if selected == idx || is_double {
-                if idx == 0 {
-                    return UiAction::NewSession;
-                }
-                if let Some(id) = session_at_row(&sessions, query.value(), idx) {
-                    return UiAction::ResumeSession(id);
-                }
-            }
+            let action = match session_at_row(&sessions, query.value(), idx) {
+                _ if selected != idx && !is_double => UiAction::None,
+                _ if idx == 0 => UiAction::NewSession,
+                Some(id) => UiAction::ResumeSession(id),
+                None => UiAction::None,
+            };
             let selected = idx.min(matching_sessions(&sessions, query.value()).count());
             state.overlay.overlay = Some(Overlay::Sessions {
                 sessions,
@@ -47,12 +45,11 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
                 scroll,
                 query,
             });
-            UiAction::None
+            action
         }
         Some(Overlay::Tree(mut tree)) => {
-            let mut keep_overlay = true;
             let action = if (tree.selected == idx || is_double) && !tree.confirming {
-                choose_turn(&mut tree, &mut keep_overlay)
+                choose_turn(&mut tree)
             } else {
                 UiAction::None
             };

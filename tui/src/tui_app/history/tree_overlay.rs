@@ -84,13 +84,9 @@ fn branches_between(family: &[LineageNode], source: Uuid, first: i64, last: i64)
         .count()
 }
 
-pub(crate) fn handle_tree_key(
-    tree: &mut TreeState,
-    key: KeyEvent,
-    keep_overlay: &mut bool,
-) -> UiAction {
+pub(crate) fn handle_tree_key(tree: &mut TreeState, key: KeyEvent) -> UiAction {
     if key.code == KeyCode::Enter {
-        return choose_turn(tree, keep_overlay);
+        return choose_turn(tree);
     }
     if tree.confirming {
         return UiAction::None;
@@ -109,7 +105,7 @@ pub(crate) fn handle_tree_key(
     UiAction::None
 }
 
-pub(crate) fn choose_turn(tree: &mut TreeState, keep_overlay: &mut bool) -> UiAction {
+pub(crate) fn choose_turn(tree: &mut TreeState) -> UiAction {
     if !tree.confirming {
         tree.confirming = true;
         return UiAction::None;
@@ -117,7 +113,6 @@ pub(crate) fn choose_turn(tree: &mut TreeState, keep_overlay: &mut bool) -> UiAc
     let Some(turn) = tree.turns.get(tree.selected) else {
         return UiAction::None;
     };
-    *keep_overlay = false;
     UiAction::ForkSession {
         up_to_seq: Some(turn.end_seq),
     }

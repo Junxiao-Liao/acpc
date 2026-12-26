@@ -12,6 +12,13 @@ use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::history_view::SessionHistoryView;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NextSession {
+    New,
+    Saved(Uuid),
+    Fork(Option<i64>),
+}
+
 pub(crate) struct WaitingPrompt {
     pub turn_id: Uuid,
     pub text: String,
@@ -48,6 +55,7 @@ pub(crate) struct SessionState {
     pub waiting_prompts: Vec<WaitingPrompt>,
     pub queued_launch_prompts: Vec<SubmittedPrompt>,
     pub commands_expected_until: Option<Instant>,
+    pub asked_to_leave_for: Option<NextSession>,
 }
 
 impl SessionState {

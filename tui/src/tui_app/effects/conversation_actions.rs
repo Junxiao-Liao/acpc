@@ -8,10 +8,11 @@ use crate::strings::{app, commands};
 use crate::tui_app::background::{PendingOpKind, spawn_load_sessions};
 use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::connect_actions::spawn_connect_current;
-use crate::tui_app::history_actions::{busy_active, busy_toast, replace_with_disconnected_new};
+use crate::tui_app::history_actions::{may_leave, replace_with_disconnected_new};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
-use crate::tui_app::state::ToastKind;
+use crate::tui_app::state::session::NextSession;
+use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::stored_conversation::stored_conversation;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::tree_overlay::open_tree_overlay;
@@ -79,10 +80,10 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
         ctx.state.overlay.overlay = None;
         return;
     }
-    if busy_active(ctx.active).await {
-        busy_toast(ctx.state);
+    if !may_leave(ctx.active.as_ref(), ctx.state, NextSession::Saved(id)).await {
         return;
     }
+    ctx.state.overlay.overlay = None;
     ctx.state.return_queued_prompts();
     let op = ctx.state.start_launch(
         PendingOpKind::ResumingSession,
@@ -94,10 +95,21 @@ pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
 }
 
 pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {
-    if replace_with_disconnected_new(ctx.active, ctx.bridge, ctx.state).await
-        && ctx.bridge_config.is_some()
-    {
+    if !may_leave(ctx.active.as_ref(), ctx.state, NextSession::New).await {
+        keep_command(ctx.state, "/new");
+        return;
+    }
+    ctx.state.overlay.overlay = None;
+    replace_with_disconnected_new(ctx.active, ctx.bridge, ctx.state).await;
+    if ctx.bridge_config.is_some() {
         spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
+    }
+}
+
+fn keep_command(state: &mut TuiState, command: &str) {
+    if state.overlay.overlay.is_none() && state.composer.editor.is_empty() {
+        state.composer.editor.set_text(command.to_owned());
+        state.composer.slash_popup_dismissed = Some(command.to_owned());
     }
 }
 
@@ -107,10 +119,13 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
             .set_toast(t!(app::NOTHING_TO_FORK).into_owned(), ToastKind::Info);
         return;
     };
-    if busy_active(ctx.active).await {
-        busy_toast(ctx.state);
+    let next = NextSession::Fork(up_to_seq);
+    if !may_leave(ctx.active.as_ref(), ctx.state, next).await {
+        keep_command(ctx.state, "/fork");
         return;
     }
+    ctx.state.overlay.overlay = None;
+    let turn_is_running = ctx.state.session.active_turn.is_some();
     let cwd = ctx.state.session.local_cwd.clone();
     let op = ctx.state.start_launch(
         PendingOpKind::ResumingSession,
@@ -118,7 +133,7 @@ pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Opt
         ctx.store,
         ctx.sess_tx,
     );
-    spawn_fork_session(op, source, up_to_seq, cwd);
+    spawn_fork_session(op, source, up_to_seq, turn_is_running, cwd);
 }
 
 pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {

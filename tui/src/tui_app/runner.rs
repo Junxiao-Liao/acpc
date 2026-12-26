@@ -8,7 +8,7 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{Event as TermEvent, KeyEventKind};
+use crossterm::event::{Event as TermEvent, KeyCode, KeyEventKind};
 use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
@@ -383,6 +383,9 @@ impl AppEventLoop {
             }
             TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
                 self.state.close_refusal();
+                if key.code != KeyCode::Enter {
+                    self.state.session.asked_to_leave_for = None;
+                }
                 (handle_key(&mut self.state, key, &self.metrics), true)
             }
             _ => (UiAction::None, false),
