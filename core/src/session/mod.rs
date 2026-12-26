@@ -17,17 +17,19 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 use crate::approvals::broker::ApprovalOpening;
-use crate::approvals::elicitation_request::{cancel_reply, invalid_params, parse_form};
+use crate::approvals::elicitation_request::{cancel_reply, form_title, invalid_params, parse_form};
+use crate::approvals::permission_request::requested_title;
 use crate::driver_error::DriverError;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
-use crate::peer::{Peer, reject_agent_request};
+use crate::peer::{Peer, Received, reject_agent_request};
 use crate::session_delegation::{delegation_permission_reply, redacted_delegation_params};
+use crate::session_notice::session_notice;
 use crate::turn_queue::TurnOutcome;
 use strings::{
     AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR,
     CANCELLED_PROMPT_UNFINISHED, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT,
-    PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, UNSUPPORTED_CLIENT_RPC,
+    PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, REFUSED_WHILE_IDLE, UNSUPPORTED_CLIENT_RPC,
 };
 
 mod strings;
@@ -158,7 +160,11 @@ impl Session {
     }
 
     pub async fn receive_idle_update(&mut self) -> anyhow::Result<Option<Value>> {
-        match self.peer.receive().await? {
+        let message = match self.peer.receive().await? {
+            Received::Rpc(message) => message,
+            Received::Notice(notice) => return Ok(Some(session_notice(notice))),
+        };
+        match message {
             RpcMessage::Notification { method, params } if method == "session/update" => {
                 let update = own_session_update(&params, &self.native_id);
                 if let Some(update) = update.as_ref() {
@@ -166,12 +172,28 @@ impl Session {
                 }
                 Ok(update)
             }
-            RpcMessage::Request { id, method, .. } => {
+            RpcMessage::Request { id, method, params } => {
                 reject_agent_request(&self.peer, id, &method).await?;
-                Ok(None)
+                Ok(Some(session_notice(
+                    self.refused_while_idle(&method, &params),
+                )))
             }
             _ => Ok(None),
         }
+    }
+
+    fn refused_while_idle(&self, method: &str, params: &Value) -> String {
+        let title = match method {
+            "session/request_permission" => Some(requested_title(params, self.negotiated.version)),
+            "elicitation/create" => form_title(params, &self.native_id),
+            _ => None,
+        };
+        title
+            .map_or_else(
+                || t!(UNSUPPORTED_CLIENT_RPC, method = method),
+                |title| t!(REFUSED_WHILE_IDLE, title = title),
+            )
+            .into_owned()
     }
 
     pub(crate) fn delegation_control(&self) -> Option<SubagentControl> {

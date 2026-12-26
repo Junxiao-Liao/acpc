@@ -4,24 +4,21 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::Context;
-use futures_util::{SinkExt, StreamExt};
 use process_wrap::tokio::{ChildWrapper, CommandWrap, KillOnDrop};
 use rust_i18n::t;
-use serde_json::Value;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
-use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
 
+use super::incoming_lines::{IncomingLine, read_lines};
 use super::process_tree::{own_process_tree, request_termination};
-use super::{CHANNEL_CAPACITY, MAX_FRAME_BYTES, WireTransport};
+use super::{CHANNEL_CAPACITY, WireTransport};
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
 use crate::driver_error::DriverError;
 use crate::native_delegation::{NativeDelegation, PreparedLaunch};
 use crate::strings::stdio::{
-    INVALID_OUTPUT_FRAME, MALFORMED_JSON, OUTGOING_FRAME_LIMIT, OUTPUT_FRAME_LIMIT, PROCESS_EXITED,
-    PROCESS_LOST_BECAUSE, PROCESS_OUTPUT_CLOSED, SERIALIZE_OUTGOING_FAILED, SPAWN_FAILED,
+    PROCESS_EXITED, PROCESS_LOST_BECAUSE, PROCESS_OUTPUT_CLOSED, SPAWN_FAILED,
     STDERR_CAPTURE_TIMED_OUT, STDERR_UNAVAILABLE, STDIN_UNAVAILABLE, STDOUT_UNAVAILABLE,
     WRITE_INPUT_FAILED,
 };
@@ -144,34 +141,31 @@ struct Supervision {
     child: Box<dyn ChildWrapper>,
     stdin: ChildStdin,
     stdout: ChildStdout,
-    outgoing: mpsc::Receiver<Value>,
-    incoming: mpsc::Sender<anyhow::Result<Value>>,
+    outgoing: mpsc::Receiver<String>,
+    incoming: mpsc::Sender<anyhow::Result<IncomingLine>>,
     stderr_capture: StderrCapture,
     command_label: String,
     drain: tokio::task::JoinHandle<()>,
 }
 
 enum SupervisionEnd {
-    Reader(anyhow::Result<()>),
+    Reader,
     Writer(anyhow::Result<()>),
     OwnerClosed,
 }
 
 impl SupervisionEnd {
     fn failed(&self) -> bool {
-        match self {
-            Self::Reader(result) | Self::Writer(result) => result.is_err(),
-            Self::OwnerClosed => false,
-        }
+        matches!(self, Self::Writer(Err(_)))
     }
 
     fn output_closed(&self) -> bool {
-        matches!(self, Self::Reader(Ok(())))
+        matches!(self, Self::Reader)
     }
 
     fn into_error(self) -> Option<anyhow::Error> {
         match self {
-            Self::Reader(Err(error)) | Self::Writer(Err(error)) => Some(error),
+            Self::Writer(Err(error)) => Some(error),
             _ => None,
         }
     }
@@ -189,16 +183,19 @@ async fn supervise_process(parts: Supervision) {
         mut drain,
     } = parts;
     let end = {
-        let reader = read_frames(&mut stdout, &incoming, &stderr_capture);
-        let writer = write_frames(stdin, outgoing);
+        let reader = read_lines(&mut stdout, &incoming);
+        let writer = write_lines(stdin, outgoing);
         tokio::pin!(reader, writer);
         tokio::select! {
-            result = &mut reader => SupervisionEnd::Reader(result),
+            () = &mut reader => SupervisionEnd::Reader,
             result = &mut writer => match result {
                 Ok(()) => SupervisionEnd::Writer(Ok(())),
                 Err(error) => timeout(UNREAD_OUTPUT_GRACE, &mut reader)
                     .await
-                    .map_or_else(|_| SupervisionEnd::Writer(Err(error)), SupervisionEnd::Reader),
+                    .map_or_else(
+                        |_| SupervisionEnd::Writer(Err(error)),
+                        |()| SupervisionEnd::Reader,
+                    ),
             },
             _ = incoming.closed() => SupervisionEnd::OwnerClosed,
         }
@@ -325,60 +322,15 @@ fn lost_process_message(exit: &str, stderr_tail: &str) -> String {
         .join("\n")
 }
 
-async fn write_frames(
-    stdin: ChildStdin,
-    mut outgoing: mpsc::Receiver<Value>,
+async fn write_lines(
+    mut stdin: ChildStdin,
+    mut outgoing: mpsc::Receiver<String>,
 ) -> anyhow::Result<()> {
-    let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
-    let mut frames = FramedWrite::new(stdin, codec);
-    while let Some(value) = outgoing.recv().await {
-        let line = serde_json::to_string(&value).map_err(|_| {
-            DriverError::protocol_violation(t!(SERIALIZE_OUTGOING_FAILED).to_string())
-        })?;
-        if line.len() > MAX_FRAME_BYTES {
-            return Err(DriverError::protocol_violation(
-                t!(OUTGOING_FRAME_LIMIT).to_string(),
-            ));
-        }
-        frames.send(line).await.map_err(|error| {
+    while let Some(mut line) = outgoing.recv().await {
+        line.push('\n');
+        stdin.write_all(line.as_bytes()).await.map_err(|error| {
             DriverError::harness_disconnected(t!(WRITE_INPUT_FAILED, error = error).to_string())
         })?;
-    }
-    Ok(())
-}
-
-async fn read_frames(
-    stdout: &mut ChildStdout,
-    incoming: &mpsc::Sender<anyhow::Result<Value>>,
-    stderr_capture: &StderrCapture,
-) -> anyhow::Result<()> {
-    let codec = LinesCodec::new_with_max_length(MAX_FRAME_BYTES);
-    let mut frames = FramedRead::new(stdout, codec);
-    while let Some(frame) = frames.next().await {
-        let line = frame
-            .map_err(|_| DriverError::protocol_violation(t!(INVALID_OUTPUT_FRAME).to_string()))?;
-        if line.len() > MAX_FRAME_BYTES {
-            return Err(DriverError::protocol_violation(
-                t!(OUTPUT_FRAME_LIMIT).to_string(),
-            ));
-        }
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            let preview: String = line.chars().take(200).collect();
-            let message = t!(MALFORMED_JSON).to_string();
-            log_error(
-                "acp",
-                "malformed_frame",
-                message.clone(),
-                &LogFields::new().details(serde_json::json!({
-                    "preview": preview,
-                    "stderr_tail": stderr_capture.tail(crate::diagnostics::REPORT_TAIL_LINES),
-                })),
-            );
-            return Err(DriverError::protocol_violation(message));
-        };
-        if incoming.send(Ok(message)).await.is_err() {
-            return Ok(());
-        }
     }
     Ok(())
 }

@@ -3,10 +3,9 @@ use super::turn::{AgentRequest, TurnContext, TurnIo, TurnRuntime};
 use super::{
     ApprovalOpening, Session, UNSUPPORTED_CLIENT_RPC, Value, cancel_reply,
     delegation_permission_reply, invalid_params, parse_form, redacted_delegation_params,
-    reject_agent_request, t,
+    reject_agent_request, session_notice, t,
 };
 use crate::orchestration::assignment::WorkingTurn;
-use crate::session_notice::session_notice;
 
 impl Session {
     pub(super) async fn handle_agent_request<F>(

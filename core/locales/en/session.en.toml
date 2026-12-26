@@ -9,6 +9,7 @@ _version = 1
 "session.agent_stopped_with_error" = "the agent stopped with an error"
 "session.agent_refused_prompt" = "the agent refused the message"
 "session.agent_prompt_error" = "the agent reported an error"
+"session.refused_while_idle" = "Refused, because no answer was running: %{title}"
 "session.unsupported_client_rpc" = "Unsupported client RPC '%{method}' rejected (acpc relies on harness-native tools)"
 
 "bridge_messages.rest_left_out" = "\n[The rest is only on the computer that runs this session.]"

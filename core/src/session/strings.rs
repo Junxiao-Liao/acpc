@@ -7,4 +7,5 @@ pub(super) const CANCELLED_PROMPT_UNFINISHED: &str = "session.cancelled_prompt_u
 pub(super) const AGENT_STOPPED_WITH_ERROR: &str = "session.agent_stopped_with_error";
 pub(super) const AGENT_REFUSED_PROMPT: &str = "session.agent_refused_prompt";
 pub(super) const AGENT_PROMPT_ERROR: &str = "session.agent_prompt_error";
+pub(super) const REFUSED_WHILE_IDLE: &str = "session.refused_while_idle";
 pub(super) const UNSUPPORTED_CLIENT_RPC: &str = "session.unsupported_client_rpc";

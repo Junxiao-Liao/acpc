@@ -14,6 +14,7 @@ pub mod file_search;
 pub mod harness_readiness;
 pub mod local_process;
 pub mod native_modes;
+pub mod odd_harnesses;
 pub mod questions;
 pub mod released_harnesses;
 pub mod settings;

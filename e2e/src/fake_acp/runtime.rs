@@ -170,9 +170,14 @@ pub(crate) struct ControlRuntime {
     pub(crate) current_mode: String,
 }
 
+pub(crate) enum Frame {
+    Message(Value),
+    RawLine(String),
+}
+
 pub(crate) struct Shared {
     pub(crate) scenario: Scenario,
-    pub(crate) outgoing: mpsc::UnboundedSender<Value>,
+    pub(crate) outgoing: mpsc::UnboundedSender<Frame>,
     pub(crate) pending: Mutex<HashMap<String, oneshot::Sender<Value>>>,
     pub(crate) cancel_watch: watch::Sender<u64>,
     pub(crate) active_session: Mutex<Option<String>>,
@@ -223,7 +228,11 @@ impl Shared {
     }
 
     pub(crate) fn send(&self, message: Value) {
-        if self.outgoing.send(message).is_err() {
+        self.write(Frame::Message(message));
+    }
+
+    pub(crate) fn write(&self, frame: Frame) {
+        if self.outgoing.send(frame).is_err() {
             std::process::exit(0);
         }
     }
@@ -273,15 +282,18 @@ pub(crate) fn id_key(id: &Value) -> String {
     reason = "a scripted exit code or a closed stdout ends the simulated harness process"
 )]
 async fn write_frames(
-    mut frames: mpsc::UnboundedReceiver<Value>,
+    mut frames: mpsc::UnboundedReceiver<Frame>,
     mut exit_code: watch::Receiver<Option<i32>>,
 ) {
     let mut stdout = tokio::io::stdout();
     loop {
         tokio::select! {
             received = frames.recv() => {
-                let Some(message) = received else { return };
-                let mut line = serde_json::to_string(&message).unwrap_or_default();
+                let mut line = match received {
+                    Some(Frame::Message(message)) => message.to_string(),
+                    Some(Frame::RawLine(line)) => line,
+                    None => return,
+                };
                 line.push('\n');
                 if stdout.write_all(line.as_bytes()).await.is_err()
                     || stdout.flush().await.is_err()
@@ -306,7 +318,7 @@ pub async fn run(scenario: Scenario) {
     for step in scenario.startup.clone() {
         run_startup_step(step).await;
     }
-    let (tx, rx) = mpsc::unbounded_channel::<Value>();
+    let (tx, rx) = mpsc::unbounded_channel::<Frame>();
     let exit_watch = watch::channel(None::<i32>).0;
     let control_runtime = ControlRuntime {
         current_model: scenario.controls.current_model.clone(),
@@ -378,6 +390,9 @@ async fn run_startup_step(step: Step) {
         }
         Step::CloseStdout => {
             close_stdout();
+        }
+        Step::StdoutLine { text } => {
+            let _ = writeln!(std::io::stdout(), "{text}");
         }
         Step::Delay { ms } => {
             tokio::time::sleep(std::time::Duration::from_millis(ms)).await;

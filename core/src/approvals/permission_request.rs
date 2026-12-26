@@ -246,7 +246,7 @@ fn shown_title(raw_title: &str) -> String {
         .unwrap_or_else(|| t!(PERMISSION_REQUESTED).to_string())
 }
 
-pub(super) fn requested_title(params: &Value, version: Version) -> String {
+pub(crate) fn requested_title(params: &Value, version: Version) -> String {
     let (_, raw_title) = request_subject(params, version);
     shown_title(raw_title.unwrap_or_default())
 }

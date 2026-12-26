@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use acpc_protocol::rpc::{self, RpcError, RpcMessage};
@@ -12,10 +13,11 @@ use crate::diagnostics::{
 use crate::driver_error::{DriverError, enrich_driver_error};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
-    CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, RPC_ERROR,
-    RPC_ERROR_DATA, UNSERIALIZABLE_DATA,
+    CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
+    REQUEST_ID_OVERFLOW, REQUEST_TIMED_OUT, REQUEST_TOO_LARGE, RPC_ERROR, RPC_ERROR_DATA,
+    UNSERIALIZABLE_DATA,
 };
-use crate::transport::WireTransport;
+use crate::transport::{IncomingLine, LargeMessage, WireTransport, start_of};
 
 const AUTHENTICATION_REQUIRED: i64 = -32000;
 const UNUSABLE_MESSAGE: i64 = -32603;
@@ -29,6 +31,13 @@ pub struct Peer {
     io: WireTransport,
     next_id: u64,
     trace: Option<WireTracer>,
+    untold: VecDeque<String>,
+    told_of_an_odd_line: bool,
+}
+
+pub enum Received {
+    Rpc(RpcMessage),
+    Notice(String),
 }
 
 impl Peer {
@@ -37,6 +46,8 @@ impl Peer {
             io,
             next_id: 0,
             trace: WireTracer::new(),
+            untold: VecDeque::new(),
+            told_of_an_odd_line: false,
         }
     }
 
@@ -82,14 +93,32 @@ impl Peer {
         Ok(id)
     }
 
-    pub async fn receive(&mut self) -> anyhow::Result<RpcMessage> {
+    pub async fn receive(&mut self) -> anyhow::Result<Received> {
+        if let Some(notice) = self.untold.pop_front() {
+            return Ok(Received::Notice(notice));
+        }
+        loop {
+            if let Some(received) = self.next_line().await? {
+                return Ok(received);
+            }
+        }
+    }
+
+    async fn next_line(&mut self) -> anyhow::Result<Option<Received>> {
         match self.io.incoming.recv().await {
-            Some(Ok(value)) => {
+            Some(Ok(IncomingLine::Message(value))) => {
                 if let Some(trace) = self.trace.as_ref() {
                     trace.log_frame("in", &value);
                 }
-                rpc::parse(&value).map_err(DriverError::protocol_violation)
+                Ok(rpc::parse(&value).map_or_else(
+                    |problem| self.unusable(&value, problem),
+                    |message| Some(Received::Rpc(message)),
+                ))
             }
+            Some(Ok(IncomingLine::NoMessage { start })) => {
+                Ok(self.skip(&start, "no JSON").map(Received::Notice))
+            }
+            Some(Ok(IncomingLine::TooLarge { request })) => Ok(Some(self.too_large(request))),
             Some(Err(error)) => Err(self.enrich(error)),
             None => Err(self.enrich(DriverError::harness_disconnected(
                 t!(CONNECTION_CLOSED).to_string(),
@@ -97,11 +126,53 @@ impl Peer {
         }
     }
 
+    fn unusable(&mut self, value: &Value, problem: &str) -> Option<Received> {
+        let answered = value
+            .get("id")
+            .filter(|id| !id.is_null() && value.get("method").is_none());
+        let start = start_of(&redact_json_value(value).to_string());
+        match answered {
+            Some(id) => {
+                log_skipped_line(&start, problem);
+                Some(failed_answer(id.clone(), problem.to_owned()))
+            }
+            None => self.skip(&start, problem).map(Received::Notice),
+        }
+    }
+
+    fn skip(&mut self, start: &str, problem: &str) -> Option<String> {
+        log_skipped_line(start, problem);
+        let is_first = !std::mem::replace(&mut self.told_of_an_odd_line, true);
+        is_first.then(|| t!(LINE_WITHOUT_MESSAGE, start = redact_secrets(start)).into_owned())
+    }
+
+    fn too_large(&self, message: Option<LargeMessage>) -> Received {
+        let notice = t!(MESSAGE_TOO_LARGE).into_owned();
+        log_skipped_line("", &notice);
+        match message {
+            Some(LargeMessage { id, asks: false }) => failed_answer(id, notice),
+            Some(LargeMessage { id, asks: true }) => {
+                let refusal = rpc::error(&id, UNUSABLE_MESSAGE, "Message too large").to_string();
+                let _ = self.io.outgoing.try_send(refusal);
+                Received::Notice(notice)
+            }
+            None => Received::Notice(notice),
+        }
+    }
+
     pub async fn send(&self, message: Value) -> anyhow::Result<()> {
         if let Some(trace) = self.trace.as_ref() {
             trace.log_frame("out", &message);
         }
-        self.io.outgoing.send(message).await.map_err(|_| {
+        let line = message.to_string();
+        if line.len() > MOST_BYTES_OF_A_REQUEST {
+            return Err(DriverError::transient(t!(
+                REQUEST_TOO_LARGE,
+                size = line.len().div_ceil(MEGABYTE),
+                most = MOST_BYTES_OF_A_REQUEST / MEGABYTE
+            )));
+        }
+        self.io.outgoing.send(line).await.map_err(|_| {
             self.enrich(DriverError::harness_disconnected(
                 t!(CONNECTION_CLOSED).to_string(),
             ))
@@ -117,7 +188,7 @@ impl Peer {
         &mut self,
         method: &str,
         params: Value,
-        mut update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
+        update: impl FnMut(&str, &Value) -> anyhow::Result<()>,
     ) -> anyhow::Result<Value> {
         match self.answer_to(method, params, update).await {
             Ok(answer) => Ok(answer),
@@ -184,45 +255,6 @@ impl Peer {
     }
 }
 
-fn asks_for_login(error: &RpcError) -> bool {
-    let message = error.message.to_ascii_lowercase();
-    error.code == AUTHENTICATION_REQUIRED
-        && ["auth", "login", "log in", "sign in"]
-            .iter()
-            .any(|word| message.contains(word))
-}
-
-pub fn format_rpc_error(error: &RpcError) -> String {
-    let message = redact_secrets(&error.message);
-    let base = t!(RPC_ERROR, code = error.code, message = message.as_str()).to_string();
-    let Some(data) = error.data.as_ref().filter(|data| !data.is_null()) else {
-        return base;
-    };
-    let rendered = serde_json::to_string(&redact_json_value(data))
-        .unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
-    let bounded: String = rendered.chars().take(400).collect();
-    let suffix = if rendered.chars().count() > 400 {
-        "…"
-    } else {
-        ""
-    };
-    t!(
-        RPC_ERROR_DATA,
-        base = base,
-        bounded = bounded,
-        suffix = suffix
-    )
-    .to_string()
-}
-
-pub async fn reject_agent_request(peer: &Peer, id: Value, method: &str) -> anyhow::Result<()> {
-    let reply = if method == "session/request_permission" {
-        acpc_protocol::rpc::result(&id, &serde_json::json!({"outcome":{"outcome":"cancelled"}}))
-    } else {
-        acpc_protocol::rpc::error(&id, -32601, "Method not supported")
-    };
-    peer.send(reply).await
-}
 fn longest_silence(method: &str) -> Duration {
     match method {
         "initialize" | "session/new" | "session/load" | "session/resume" => {
@@ -275,3 +307,42 @@ fn refused_call(method: &str, error: &RpcError) -> anyhow::Error {
     }
 }
 
+fn asks_for_login(error: &RpcError) -> bool {
+    let message = error.message.to_ascii_lowercase();
+    error.code == AUTHENTICATION_REQUIRED
+        && ["auth", "login", "log in", "sign in"]
+            .iter()
+            .any(|word| message.contains(word))
+}
+
+pub fn format_rpc_error(error: &RpcError) -> String {
+    let message = redact_secrets(&error.message);
+    let base = t!(RPC_ERROR, code = error.code, message = message.as_str()).to_string();
+    let Some(data) = error.data.as_ref().filter(|data| !data.is_null()) else {
+        return base;
+    };
+    let rendered = serde_json::to_string(&redact_json_value(data))
+        .unwrap_or_else(|_| t!(UNSERIALIZABLE_DATA).to_string());
+    let bounded: String = rendered.chars().take(400).collect();
+    let suffix = if rendered.chars().count() > 400 {
+        "…"
+    } else {
+        ""
+    };
+    t!(
+        RPC_ERROR_DATA,
+        base = base,
+        bounded = bounded,
+        suffix = suffix
+    )
+    .to_string()
+}
+
+pub async fn reject_agent_request(peer: &Peer, id: Value, method: &str) -> anyhow::Result<()> {
+    let reply = if method == "session/request_permission" {
+        acpc_protocol::rpc::result(&id, &serde_json::json!({"outcome":{"outcome":"cancelled"}}))
+    } else {
+        acpc_protocol::rpc::error(&id, -32601, "Method not supported")
+    };
+    peer.send(reply).await
+}

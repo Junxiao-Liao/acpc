@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::fake_acp_runtime::{
-    Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
+    Frame, Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
     json_pointer,
 };
 use crate::fake_acp_spec::{ExtractPromptStep, Step};
@@ -65,6 +65,16 @@ pub(crate) async fn run_step(
         Step::Record { kind, data } => {
             shared.record(kind, &expand_value_with_vars(shared, data, context));
         }
+        Step::StdoutLine { text } => {
+            shared.write(Frame::RawLine(expand_with_vars(shared, text, context)));
+        }
+        Step::LargeUpdate { megabytes } => shared.notify(
+            &context.session_id,
+            &serde_json::json!({
+                "sessionUpdate": "agent_message_chunk",
+                "content": {"type": "text", "text": "x".repeat(megabytes * 1024 * 1024)},
+            }),
+        ),
         Step::Exit { code } => shared.request_exit(*code),
         Step::CloseStdout => crate::fake_acp_runtime::close_stdout_now(),
         Step::Finish { .. } => {}

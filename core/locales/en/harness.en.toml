@@ -51,12 +51,7 @@ _version = 1
 "stdio.process_output_closed" = "harness closed its output before shutdown"
 "stdio.process_exited" = "harness exited with code %{code}"
 "stdio.process_lost_because" = "%{reason} (%{exit})"
-"stdio.serialize_outgoing_failed" = "failed to serialize outgoing message"
-"stdio.outgoing_frame_limit" = "outgoing message exceeds the frame limit"
 "stdio.write_input_failed" = "failed to write harness input: %{error}"
-"stdio.invalid_output_frame" = "invalid harness output frame"
-"stdio.output_frame_limit" = "harness output exceeded the frame limit"
-"stdio.malformed_json" = "harness emitted malformed JSON"
 
 "peer.error_with_stderr_tail" = "%{error}\nharness wrote:\n%{tail}"
 "peer.request_id_overflow" = "request id overflow"

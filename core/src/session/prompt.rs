@@ -7,7 +7,7 @@ use super::{
     CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError, Duration,
     FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage, Session,
     SteerOutcome, StreamExt, TurnOutcome, Value, Version, ensure, json, mpsc, own_session_update,
-    t, timeout,
+    session_notice, t, timeout,
 };
 
 use super::turn::{
@@ -182,6 +182,7 @@ impl Session {
                         return Ok(outcome);
                     }
                 }
+                PromptEvent::Notice(notice) => (io.on_update)(session_notice(notice)).await?,
                 PromptEvent::Ignored => {}
                 PromptEvent::Steer(text) => {
                     runtime

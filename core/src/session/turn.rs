@@ -4,8 +4,8 @@ use super::announced_tools::AnnouncedTools;
 use super::steer::SteerState;
 use super::{
     AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR, CancellationToken,
-    DecisionBroker, DriverError, FuturesUnordered, Instant, RpcMessage, Session, SteerOutcome,
-    StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
+    DecisionBroker, DriverError, FuturesUnordered, Instant, Received, RpcMessage, Session,
+    SteerOutcome, StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
 };
 
 pub(super) type PendingDecision =
@@ -41,6 +41,7 @@ where
 
 pub(super) enum PromptEvent {
     Message(RpcMessage),
+    Notice(String),
     Ignored,
     Steer(String),
     SteerClosed,
@@ -64,7 +65,10 @@ impl Session {
         runtime: &TurnRuntime,
     ) -> anyhow::Result<PromptEvent> {
         let event = tokio::select! {
-            message = self.peer.receive() => PromptEvent::Message(message?),
+            received = self.peer.receive() => match received? {
+                Received::Rpc(message) => PromptEvent::Message(message),
+                Received::Notice(notice) => PromptEvent::Notice(notice),
+            },
             reply = pending_replies.next(), if !pending_replies.is_empty() => {
                 if let Some(reply) = reply.transpose()?.flatten() {
                     self.peer.send(reply).await?;
