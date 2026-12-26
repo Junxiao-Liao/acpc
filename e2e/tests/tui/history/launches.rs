@@ -3,6 +3,30 @@ use acpc_e2e::fake_acp_spec::RpcErrorSpec;
 
 const OPEN_ELSEWHERE: &str = "open in another acpc";
 
+async fn seed_session_of_stopped_harness(world: &AcpcWorld) -> anyhow::Result<()> {
+    acpc_e2e::seed_harness(
+        &world.data_dir,
+        "gone",
+        Path::new("/bin/sh"),
+        &["-c".to_owned(), "sleep 2; exit 7".to_owned()],
+        &[],
+        false,
+    )?;
+    let events = vec![
+        json!({"kind": "session_created"}),
+        json!({
+            "kind": "harness_bound",
+            "harness_id": "gone",
+            "native_session_id": "sess-gone",
+            "cwd": canonical_workspace(world),
+        }),
+        json!({"kind": "prompt_submitted", "text": "work of another agent"}),
+    ];
+    let id = Uuid::new_v4().to_string();
+    let workspace = canonical_workspace(world);
+    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await
+}
+
 fn gated(world: &AcpcWorld) -> (Scenario, std::path::PathBuf) {
     let gate = world.path("answer-the-resume");
     let mut scenario = resume_scenario(world);
@@ -61,27 +85,7 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     let mut scenario = echo_scenario(&world);
     scenario.prompts.extend(scenario.prompts.clone());
     world.seed_fake_harness("main", &scenario);
-    acpc_e2e::seed_harness(
-        &world.data_dir,
-        "gone",
-        Path::new("/bin/sh"),
-        &["-c".to_owned(), "exit 7".to_owned()],
-        &[],
-        false,
-    )?;
-    let events = vec![
-        json!({"kind": "session_created"}),
-        json!({
-            "kind": "harness_bound",
-            "harness_id": "gone",
-            "native_session_id": "sess-gone",
-            "cwd": canonical_workspace(&world),
-        }),
-        json!({"kind": "prompt_submitted", "text": "work of another agent"}),
-    ];
-    let id = Uuid::new_v4().to_string();
-    let workspace = canonical_workspace(&world);
-    insert_seed(&world.data_dir, &id, &workspace, now_ms(), events).await?;
+    seed_session_of_stopped_harness(&world).await?;
     let pty = spawn_tui(&world, &[])?;
     wait_screen(&pty, "Type a message", 10).await?;
     pty.write_str("before\r")?;
@@ -97,6 +101,41 @@ async fn a_failed_resume_keeps_the_open_conversation() -> anyhow::Result<()> {
     assert_screen(&pty, "echo(model-alpha): before");
     pty.write_str("after\r")?;
     wait_screen(&pty, "echo(model-alpha): after", 10).await?;
+    close(pty).await
+}
+
+#[tokio::test]
+async fn a_saved_conversation_is_shown_before_and_without_its_harness() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = echo_scenario(&world);
+    scenario.prompts.extend(scenario.prompts.clone());
+    world.seed_fake_harness("main", &scenario);
+    seed_session_of_stopped_harness(&world).await?;
+    let pty = spawn_tui(&world, &["-c"])?;
+    wait_screen(&pty, "› work of another agent", 10).await?;
+    assert_screen(&pty, "Opening the session");
+    let header = |screen: String| screen.lines().next().unwrap_or_default().to_owned();
+    assert!(header(pty.screen_text()).contains("gone"));
+    wait_screen(&pty, "The session could not start", 15).await?;
+    assert_screen(&pty, "› work of another agent");
+    assert!(header(pty.screen_text()).contains("gone"));
+
+    pty.write_str("try again\r")?;
+    wait_screen(&pty, "◌ try again", 5).await?;
+    wait_screen_clear(&pty, &["◌ try again"], 10).await?;
+    assert_screen(&pty, "▸ try again");
+
+    pty.write(CTRL_C)?;
+    pty.write_str("/connect\r")?;
+    wait_screen(&pty, "Configured (2)", 5).await?;
+    focus_row_down(&pty, "main", 4).await?;
+    pty.write(ENTER)?;
+    wait_screen(&pty, "● main", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Type a message", 5).await?;
+    pty.write_str("go on elsewhere\r")?;
+    wait_screen(&pty, "echo(model-alpha): go on elsewhere", 15).await?;
+    assert_screen(&pty, "› work of another agent");
     close(pty).await
 }
 

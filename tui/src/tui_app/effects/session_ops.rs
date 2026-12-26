@@ -18,6 +18,7 @@ use crate::launch_session::{self, LaunchInput};
 use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::strings::app;
 use crate::tui_app::form_state::FormState;
+use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
 
@@ -60,7 +61,18 @@ pub(crate) enum LaunchEnd {
     Cancelled,
 }
 
+pub(crate) struct SavedConversation {
+    pub id: Uuid,
+    pub harness: String,
+    pub folder: PathBuf,
+    pub history: Result<HistoryPage, String>,
+}
+
 pub(crate) enum SessionBgResult {
+    SavedConversation {
+        op_id: u64,
+        conversation: Box<SavedConversation>,
+    },
     Launch {
         op_id: u64,
         end: LaunchEnd,
@@ -146,7 +158,16 @@ pub(crate) fn spawn_resume_session(
     model_override: Option<String>,
     harness_override: Option<String>,
 ) {
+    let (op_id, results) = (op.op_id, op.results.clone());
     spawn_launch(op, async move |store, orchestration| {
+        let harness = harness_override.clone();
+        if let Ok(conversation) = saved_conversation(&store, logical_session_id, harness).await {
+            let conversation = Box::new(conversation);
+            let _ = results.send(SessionBgResult::SavedConversation {
+                op_id,
+                conversation,
+            });
+        }
         let launched = resume_existing_raw(
             &store,
             logical_session_id,
@@ -158,6 +179,21 @@ pub(crate) fn spawn_resume_session(
         let notice = t!(app::RESUMED_NOTICE, short = short_id(logical_session_id));
         Ok((launched, notice.into_owned()))
     });
+}
+
+async fn saved_conversation(
+    store: &LocalEventStore,
+    id: Uuid,
+    harness_override: Option<String>,
+) -> anyhow::Result<SavedConversation> {
+    let binding = store.latest_binding(id).await?;
+    let history = store.history_page(id, None).await;
+    Ok(SavedConversation {
+        id,
+        harness: harness_override.unwrap_or(binding.harness_id),
+        folder: PathBuf::from(binding.cwd),
+        history: history.map_err(|error| error.to_string()),
+    })
 }
 
 pub(crate) fn spawn_fork_session(
@@ -331,6 +367,7 @@ pub(crate) async fn finalize_active(
     state: &mut TuiState,
 ) -> ActiveSession {
     let StartedOutcome { launched, history } = started;
+    let folder = launched.local_cwd.clone();
     let named_on_command_line = launched
         .orchestration
         .clone()
@@ -341,13 +378,13 @@ pub(crate) async fn finalize_active(
         state.follow_saved_tiers(&settings);
     }
     let controls = launched.session.controls().clone();
-    state.session.local_cwd = launched.local_cwd.clone();
-    state.reset_for_session(logical_session_id, launched.harness_id, controls);
-    match history {
-        Ok(page) => crate::tui_app::history_view::apply_latest_page(state, page),
-        Err(error) => {
-            state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned();
-        }
+    if state.shows_conversation(logical_session_id) {
+        state.session.harness = launched.harness_id;
+        state.session.controls = controls;
+        state.session.local_cwd = folder;
+    } else {
+        state.reset_for_session(logical_session_id, launched.harness_id, controls);
+        show_history(state, folder, history);
     }
     state.session.session_connected = true;
     state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);
@@ -367,6 +404,20 @@ pub(crate) async fn finalize_active(
         live,
         logical_session_id,
         decision_events: Some(decision_events),
+    }
+}
+
+pub(crate) fn show_history(
+    state: &mut TuiState,
+    folder: PathBuf,
+    history: Result<HistoryPage, String>,
+) {
+    state.session.local_cwd = folder;
+    match history {
+        Ok(page) => apply_latest_page(state, page),
+        Err(error) => {
+            state.notifications.notice = t!(app::HISTORY_LOAD_FAILED, error = error).into_owned();
+        }
     }
 }
 

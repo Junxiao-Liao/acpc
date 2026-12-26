@@ -225,6 +225,9 @@ impl TuiState {
     }
 
     fn new_pending_op(&mut self, kind: PendingOpKind, label: impl Into<String>) -> PendingOp {
+        if !kind.uses_scoped_indicator() {
+            self.notifications.toast = None;
+        }
         let id = self.notifications.next_op_id;
         self.notifications.next_op_id = self.notifications.next_op_id.wrapping_add(1).max(1);
         PendingOp {
@@ -270,7 +273,7 @@ impl TuiState {
     pub(crate) fn open_session_id(&self) -> Option<Uuid> {
         self.session
             .logical_session_id
-            .filter(|_| self.session.session_connected)
+            .filter(|_| self.session.session_connected || self.session_is_starting())
     }
 
     pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {
@@ -279,6 +282,21 @@ impl TuiState {
 
     pub(crate) fn session_is_starting(&self) -> bool {
         self.notifications.launch.is_some()
+    }
+
+    pub(crate) fn is_starting(&self, op_id: u64) -> bool {
+        let launch = self.notifications.launch.as_ref();
+        launch.is_some_and(|op| op.id == op_id)
+    }
+
+    pub(crate) fn name_starting_harness(&mut self, harness: &str) {
+        if let Some(launch) = self.notifications.launch.as_mut() {
+            launch.kind = PendingOpKind::StartingSession(Some(harness.to_owned()));
+        }
+    }
+
+    pub(crate) fn shows_conversation(&self, id: Uuid) -> bool {
+        self.session.logical_session_id == Some(id) && self.session.last_seq > 0
     }
 
     pub(crate) fn starting_harness(&self) -> Option<&str> {
@@ -313,9 +331,15 @@ impl TuiState {
         }
     }
 
+    pub(crate) fn hold_prompt(&mut self, prompt: SubmittedPrompt) {
+        self.session.queued_launch_prompts.push(prompt);
+        self.bump_transcript();
+    }
+
     pub(crate) fn return_queued_prompts(&mut self) {
         let queued = std::mem::take(&mut self.session.queued_launch_prompts);
         self.return_prompts_to_composer(queued);
+        self.bump_transcript();
     }
 
     pub(crate) fn return_waiting_prompts(&mut self) {

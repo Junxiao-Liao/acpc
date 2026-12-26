@@ -11,7 +11,6 @@ pub(crate) const HINT_SEARCH: &str = "app.hint.search";
 pub(crate) const HINT_SCROLL: &str = "app.hint.scroll";
 pub(crate) const HINT_BACK: &str = "app.hint.back";
 pub(crate) const PROMPT_ERROR: &str = "app.prompt_error";
-pub(crate) const PROMPT_QUEUED: &str = "app.prompt_queued";
 pub(crate) const OP_SYNCING_REGISTRY: &str = "app.op_syncing_registry";
 pub(crate) const OP_PROBING: &str = "app.op_probing";
 pub(crate) const OP_DETECTING_SAVING: &str = "app.op_detecting_saving";

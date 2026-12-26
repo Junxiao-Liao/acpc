@@ -65,11 +65,11 @@ pub(crate) fn pending_op_status(state: &TuiState, op: &PendingOp) -> String {
 }
 
 fn status_message(state: &TuiState) -> StatusMessage {
-    if let Some(op) = unscoped_pending_op(state) {
-        return StatusMessage::new(pending_op_status(state, op), accent_color()).passing();
-    }
     if let Some(toast) = state.toast_beside_transcript() {
         return StatusMessage::new(toast.message.clone(), toast_color(toast.kind)).passing();
+    }
+    if let Some(op) = unscoped_pending_op(state) {
+        return StatusMessage::new(pending_op_status(state, op), accent_color()).passing();
     }
     if state.overlay.form_waits_for_the_user()
         && let Some(form) = state.overlay.pending_forms.first()
