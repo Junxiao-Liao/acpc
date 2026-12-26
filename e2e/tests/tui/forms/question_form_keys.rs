@@ -273,6 +273,35 @@ async fn a_number_marks_an_answer_and_enter_sends_it() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn typing_on_the_row_of_the_own_answer_writes_it() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let schema = json!({
+        "type": "object",
+        "required": ["question_1"],
+        "properties": {
+            "question_1": {"type": "string", "title": "Which database?", "enum": ["sqlite", "postgres"]},
+            "question_1_other": {"type": "string", "title": "Other"},
+            "question_1_note": {"type": "string", "title": "Note"},
+        },
+    });
+    let answer = json!({"question_1_other": "2nd node"});
+    seed_form(
+        &world,
+        Vec::new(),
+        elicit_step("own", "Storage", schema, "accept", Some(answer)),
+    );
+    let pty = ask(&world, NARROW).await?;
+    wait_screen(&pty, "Which database?", 10).await?;
+    settle(300).await;
+    press(&pty, DOWN, "▸ 2 ○ postgres").await?;
+    press(&pty, DOWN, "▸ 3 ○ Other: ").await?;
+    pty.write_str("2nd node")?;
+    wait_screen(&pty, "Other: 2nd node", 5).await?;
+    pty.write(ENTER)?;
+    finish_session(pty, &world).await
+}
+
+#[tokio::test]
 async fn a_form_without_fields_is_accepted_or_declined() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     seed_form(

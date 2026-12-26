@@ -1,11 +1,14 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::form_input::edit_number;
-use crate::tui_app::question_form::{FormAction, QuestionFocus, QuestionForm};
+use crate::tui_app::question_form::{FormAction, QuestionFocus, QuestionForm, QuestionRow};
 
 pub(super) fn handle_question_key(form: &mut QuestionForm, key: KeyEvent) -> Option<FormAction> {
     if form.is_in_review() {
         return handle_review_key(form, key.code);
+    }
+    if types_an_own_answer(form, key) {
+        form.focus = QuestionFocus::Other;
     }
     match key.code {
         KeyCode::Tab | KeyCode::BackTab if form.focus != QuestionFocus::Options => {}
@@ -27,6 +30,19 @@ pub(super) fn handle_question_key(form: &mut QuestionForm, key: KeyEvent) -> Opt
         },
     }
     None
+}
+
+fn types_an_own_answer(form: &QuestionForm, key: KeyEvent) -> bool {
+    let is_command = key
+        .modifiers
+        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+    let is_on_own_answer = form
+        .current_item()
+        .is_some_and(|item| item.row(item.cursor) == Some(QuestionRow::Other));
+    form.focus == QuestionFocus::Options
+        && is_on_own_answer
+        && !is_command
+        && matches!(key.code, KeyCode::Char(character) if !character.is_whitespace())
 }
 
 fn handle_option_key(form: &mut QuestionForm, key: KeyEvent) {
