@@ -176,6 +176,26 @@ test('candidates, intelligence and limits are saved as they are changed', async 
   expect(new Set(revisions.slice(1))).toEqual(new Set(['saved']))
 })
 
+test('Tab reaches the fields of a candidate before the button that removes it', async ({
+  page,
+}) => {
+  await openTiers(page, [candidate('beta'), candidate('alpha')])
+  await page.getByRole('combobox', { name: 'Lead effort' }).focus()
+  const reached: string[] = []
+  for (let step = 0; step < 5; step += 1) {
+    await page.keyboard.press('Tab')
+    reached.push(
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''),
+    )
+  }
+  expect(reached.slice(1)).toEqual([
+    'Worker 1 effort',
+    'Worker 1 intelligence',
+    'Worker 1 at once',
+    'Remove Worker 1',
+  ])
+})
+
 test('a model that is not in the list can be typed', async ({ page }) => {
   await openTiers(page, [candidate('beta')])
   await model(page, 'Worker 1').click()

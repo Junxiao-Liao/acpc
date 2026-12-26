@@ -101,11 +101,6 @@ export function CandidateRow({
             }}
           />
         </div>
-        {standing?.onRemove !== undefined && (
-          <div className="col-start-2 row-start-1 @2xl:col-start-5">
-            <IconButton icon={X} label={TEXT.remove(name)} onClick={standing.onRemove} />
-          </div>
-        )}
         <div className={FIELDS}>
           <Column title={TEXT.columns.effort}>
             <Select
@@ -136,6 +131,11 @@ export function CandidateRow({
             </>
           )}
         </div>
+        {standing?.onRemove !== undefined && (
+          <div className="col-start-2 row-start-1 @2xl:col-start-5">
+            <IconButton icon={X} label={TEXT.remove(name)} onClick={standing.onRemove} />
+          </div>
+        )}
       </div>
       {note !== undefined && <p className="mt-2 text-meta text-warning">{note}</p>}
     </div>
