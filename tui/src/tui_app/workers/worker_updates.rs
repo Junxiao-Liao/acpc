@@ -60,6 +60,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         .and_then(|value| value.get("stopReason"))
         .or_else(|| update.get("stopReason"))
         .and_then(Value::as_str);
+    let was_running = node.status == WorkerStatus::Running;
     let was_finished = node.status.terminal() || node.finished_at.is_some();
     node.status = WorkerStatus::from_state(state_name, stop_reason);
     node.stop_reason = stop_reason.map(str::to_owned);
@@ -76,6 +77,9 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         if node.status == WorkerStatus::Running && (node.started_at.is_none() || was_finished) {
             node.started_at = Some(Instant::now());
             node.finished_at = None;
+        }
+        if node.status == WorkerStatus::Running && !was_running {
+            node.last_progress_at = Some(Instant::now());
         }
         if node.status.terminal() && node.finished_at.is_none() {
             node.finished_at = Some(Instant::now());
@@ -289,6 +293,9 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
         .to_owned();
     if let Some(node) = state.streaming.workers.get_mut(&key) {
         apply_worker_metadata(node, update);
+        if !matches!(kind.as_str(), "state_update" | "notice" | "session_notice") {
+            node.last_progress_at = Some(Instant::now());
+        }
         match kind.as_str() {
             "agent_thought_chunk" | "agent_thought" => {
                 if let Some(text) = update.get("content").and_then(message_text) {

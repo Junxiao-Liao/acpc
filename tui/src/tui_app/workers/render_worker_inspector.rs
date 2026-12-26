@@ -177,6 +177,7 @@ fn state_label(state: &TuiState, node: &WorkerNode) -> String {
             unusual_stop.map(str::to_owned),
             node.awaited_slot.clone(),
             Some(node.elapsed_label()),
+            node.idle_label(),
         ]
         .into_iter()
         .flatten()

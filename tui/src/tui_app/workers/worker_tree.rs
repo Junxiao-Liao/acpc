@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rust_i18n::t;
 
@@ -46,6 +46,8 @@ pub(crate) enum WorkerActivity {
     },
 }
 
+const SHORTEST_SHOWN_IDLE_TIME: Duration = Duration::from_secs(30);
+
 #[derive(Clone)]
 pub(crate) struct WorkerNode {
     pub session_id: String,
@@ -75,6 +77,7 @@ pub(crate) struct WorkerNode {
     pub elapsed_ms: Option<u64>,
     pub started_at: Option<Instant>,
     pub finished_at: Option<Instant>,
+    pub last_progress_at: Option<Instant>,
 }
 
 impl WorkerNode {
@@ -107,6 +110,7 @@ impl WorkerNode {
             elapsed_ms: None,
             started_at: None,
             finished_at: None,
+            last_progress_at: None,
         }
     }
 
@@ -238,6 +242,25 @@ impl WorkerNode {
             return first_nonempty_line(&self.summary);
         }
         first_nonempty_line(&self.task)
+    }
+
+    pub(crate) fn idle_label(&self) -> Option<String> {
+        let idle = self
+            .last_progress_at
+            .filter(|_| self.status == WorkerStatus::Running)?
+            .elapsed();
+        (idle >= SHORTEST_SHOWN_IDLE_TIME).then(|| {
+            let seconds = idle.as_secs();
+            match seconds / 60 {
+                0 => t!(app::WORKER_IDLE_SECONDS, seconds = seconds),
+                minutes => t!(
+                    app::WORKER_IDLE_MINUTES,
+                    minutes = minutes,
+                    seconds = seconds % 60
+                ),
+            }
+            .into_owned()
+        })
     }
 
     pub(crate) fn elapsed_label(&self) -> String {

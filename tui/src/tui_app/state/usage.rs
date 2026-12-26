@@ -66,7 +66,12 @@ impl Usage {
 
     fn context_percent(&self) -> Option<u64> {
         let (used, size) = self.used.zip(self.size)?;
-        Some(used.saturating_mul(100).div_ceil(size))
+        let percent = used.saturating_mul(100).div_ceil(size);
+        Some(if used < size {
+            percent.min(99)
+        } else {
+            percent
+        })
     }
 }
 
