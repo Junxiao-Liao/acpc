@@ -45,7 +45,7 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
         return removed_profiles;
     };
     let canonical_install =
-        fs::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
+        dunce::canonicalize(install_dir).unwrap_or_else(|_| install_dir.to_path_buf());
     let exact_line = format!("export PATH=\"{dir_str}:$PATH\"");
     let refers_to_install = |line: &str| {
         let trimmed = line.trim();
@@ -58,7 +58,7 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
         else {
             return false;
         };
-        fs::canonicalize(dir).is_ok_and(|resolved| resolved == canonical_install)
+        dunce::canonicalize(dir).is_ok_and(|resolved| resolved == canonical_install)
     };
     for name in [".zshrc", ".bashrc", ".profile"] {
         let profile = home.join(name);
@@ -87,6 +87,7 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
 pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
     use winreg::RegKey;
     use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+    use winreg::types::ToRegValue;
 
     let Some(dir_str) = install_dir.to_str() else {
         return Vec::new();
@@ -97,17 +98,20 @@ pub(crate) fn remove_path_entries(install_dir: &Path) -> Vec<PathBuf> {
     else {
         return Vec::new();
     };
-    let Ok(current_path) = environment.get_value::<String, _>("Path") else {
+    let (Ok(current_path), Ok(saved)) = (
+        environment.get_value::<String, _>("Path"),
+        environment.get_raw_value("Path"),
+    ) else {
         return Vec::new();
     };
     let retained = current_path
         .split(';')
-        .filter(|entry| {
-            !entry.is_empty() && !entry.trim_end_matches('\\').eq_ignore_ascii_case(target)
-        })
+        .filter(|entry| !entry.trim_end_matches('\\').eq_ignore_ascii_case(target))
         .collect::<Vec<_>>()
         .join(";");
-    if retained != current_path && environment.set_value("Path", &retained).is_ok() {
+    let mut changed = retained.to_reg_value();
+    changed.vtype = saved.vtype;
+    if retained != current_path && environment.set_raw_value("Path", &changed).is_ok() {
         return vec![install_dir.to_path_buf()];
     }
     Vec::new()

@@ -291,9 +291,10 @@ try {
     $destBin = Join-Path $InstallDir "acpc.exe"
     Copy-Item -LiteralPath $extractedBin -Destination $destBin -Force
 
-    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $userEnvironment = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+    $userPath = [string]$userEnvironment.GetValue("Path", "", [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
     $segments = if ($userPath) { $userPath.Split(";") | Where-Object { $_ } } else { @() }
-    $inPath = $segments | Where-Object { $_.TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
+    $inPath = $segments | Where-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd("\") -ieq $InstallDir.TrimEnd("\") }
     if (-not $inPath -and -not $NoModifyPath) {
         $shouldAdd = $ModifyPath.IsPresent
         if (-not $shouldAdd -and -not $isNonInteractive) {
@@ -301,8 +302,10 @@ try {
             $shouldAdd = $reply -match '^(y|yes)$'
         }
         if ($shouldAdd) {
-            $newPath = if ([string]::IsNullOrWhiteSpace($userPath)) { $InstallDir } else { "$userPath;$InstallDir" }
-            [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+            $pathKind = if ($userEnvironment.GetValueNames() -contains "Path") { $userEnvironment.GetValueKind("Path") } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+            $newPath = if ([string]::IsNullOrWhiteSpace($userPath)) { $InstallDir } else { "$($userPath.TrimEnd(';'));$InstallDir" }
+            $userEnvironment.SetValue("Path", $newPath, $pathKind)
+            [Environment]::SetEnvironmentVariable("ACPC_PATH_CHANGED", $null, "User")
             Write-Host "Updated user PATH. Open a new terminal to run acpc."
         } else {
             Write-Host "Add $InstallDir to your PATH to run acpc."
