@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::local_events::lineage::ForkPoint;
-use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore};
+use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
@@ -68,7 +68,7 @@ pub(crate) enum SessionBgResult {
         op_id: u64,
         target: String,
         becomes_default: bool,
-        outcome: Result<(), String>,
+        outcome: Result<SettingChange, String>,
     },
 }
 
@@ -227,7 +227,7 @@ pub(crate) async fn switch_live_harness(
     local_cwd: PathBuf,
     target: &str,
     cancel: &CancellationToken,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<SettingChange> {
     let registry = std::sync::Arc::new(store.load_registry().await?);
     let switch = live.switch_local_harness(registry, local_cwd, target.to_owned());
     cancel
@@ -263,7 +263,7 @@ pub(crate) fn spawn_switch_harness(
                     .await;
             }
             let (ok, payload) = match &outcome {
-                Ok(()) => (true, serde_json::json!({"harness": target})),
+                Ok(_) => (true, serde_json::json!({"harness": target})),
                 Err(error) => (false, error_payload(error)),
             };
             reply_bridge(&reply, request_id, ok, payload).await;

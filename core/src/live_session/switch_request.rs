@@ -1,14 +1,9 @@
-use std::path::PathBuf;
-use std::sync::Arc;
-
 use tokio::sync::oneshot;
 
-use crate::registry::Registry;
+use super::waiting_changes::HarnessChange;
 
 pub(super) struct SwitchRequest {
-    pub registry: Arc<Registry>,
-    pub cwd: PathBuf,
-    pub target: String,
+    pub change: HarnessChange,
     pub reply: oneshot::Sender<anyhow::Result<()>>,
 }
 

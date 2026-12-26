@@ -14,6 +14,8 @@ use acpc_e2e::{
 use anyhow::Context;
 use serde_json::{Value, json};
 
+mod while_working;
+
 const MODEL: &str = "fixture-model";
 const NATIVE: &str = "host-fixture-session";
 

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use acpc_core::{LiveSession, LocalEventStore, LocalSettings, TierSetup};
+use acpc_core::{LiveSession, LocalEventStore, LocalSettings, SettingChange, TierSetup};
 use acpc_protocol::capabilities::SessionControls;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -27,6 +27,7 @@ pub(crate) struct FusionOutcome {
     pub switched_to: Option<String>,
     pub controls: Option<SessionControls>,
     pub model_error: Option<String>,
+    pub applies_next_turn: bool,
 }
 
 pub(crate) fn spawn_apply_fusion(
@@ -71,6 +72,7 @@ async fn save_and_apply(
                     switched_to: live_change.switched_to,
                     controls: live_change.controls,
                     model_error: live_change.model_error,
+                    applies_next_turn: live_change.applies_next_turn,
                 })
             })
             .map_err(|error| error.to_string()),
@@ -128,6 +130,7 @@ struct LiveSessionChange {
     switched_to: Option<String>,
     controls: Option<SessionControls>,
     model_error: Option<String>,
+    applies_next_turn: bool,
 }
 
 async fn apply_to_live_session(
@@ -141,10 +144,12 @@ async fn apply_to_live_session(
         .lead_harness
         .as_deref()
         .filter(|lead| !lead.is_empty() && *lead != request.current_harness);
+    let mut changes = Vec::new();
     if let Some(target) = switching_to {
         let cwd = request.local_cwd.clone();
-        switch_live_harness(store, live, cwd, target, cancel).await?;
+        changes.push(switch_live_harness(store, live, cwd, target, cancel).await?);
     }
+    let switched_to = switching_to.filter(|_| changes == [SettingChange::InEffect]);
     let edited_default = request
         .apply
         .harness_defaults
@@ -161,19 +166,26 @@ async fn apply_to_live_session(
     let mut model_error = None;
     if let Some(model_id) = lead_model
         && (switching_to.is_some() || request.current_model.as_deref() != Some(model_id))
-        && let Err(error) = live.set_model(model_id.to_owned()).await
     {
-        model_error = Some(error.to_string());
+        match live.set_model(model_id.to_owned()).await {
+            Ok(change) => changes.push(change),
+            Err(error) => model_error = Some(error.to_string()),
+        }
     }
     if model_error.is_none()
         && let Some(effort) = lead_effort
-        && let Err(error) = live.set_thought_level(effort.to_owned()).await
     {
-        model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());
+        match live.set_thought_level(effort.to_owned()).await {
+            Ok(change) => changes.push(change),
+            Err(error) => {
+                model_error = Some(t!(app::EFFORT_APPLY_FAILED, error = error).into_owned());
+            }
+        }
     }
     Ok(LiveSessionChange {
-        switched_to: switching_to.map(str::to_owned),
+        switched_to: switched_to.map(str::to_owned),
         controls: Some(live.controls().await),
         model_error,
+        applies_next_turn: changes.contains(&SettingChange::AfterThisTurn),
     })
 }

@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
 use acpc_protocol::elicitation::{ElicitationCard, FormOutcome, QuestionAnswerSummary};
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::{Event, NextTurnSettings, SessionEvent};
 use acpc_protocol::orchestration::ResearchEndReason;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -63,6 +63,9 @@ pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live
         }
         Event::AgentUpdate { update } => {
             state.session.controls.apply_session_update(update);
+            if let Some(next_turn) = NextTurnSettings::from_update(update) {
+                state.session.next_turn = next_turn;
+            }
             if !apply_report_message(state, update) {
                 apply_agent_update(state, update);
             }

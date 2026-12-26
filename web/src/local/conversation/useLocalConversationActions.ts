@@ -115,7 +115,7 @@ export function useLocalConversationActions({
       if (reply.status >= 200 && reply.status < 300) {
         await refreshControls()
       } else {
-        setNotice(replyError(reply, STRINGS.errors.local.switchHarnessTurnOrTarget))
+        setNotice(replyError(reply, STRINGS.errors.local.switchHarness))
       }
     } catch {
       setNotice(STRINGS.errors.local.switchHarness)

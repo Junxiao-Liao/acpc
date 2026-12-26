@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use acpc_protocol::elicitation::FormOutcome;
-use acpc_protocol::events::{Event, SessionEvent};
+use acpc_protocol::events::{Event, NextTurnSettings, SessionEvent};
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
 use serde_json::{Value, json};
@@ -16,6 +16,8 @@ use crate::local_events::subagent_assignments::{
 use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
 const RECONCILIATION_SQL: &str = "SELECT seq, kind, payload FROM session_events WHERE logical_session_id = ?1 AND (kind IN ('prompt_submitted','prompt_cancelled','prompt_finished','prompt_failed','permission_requested','permission_resolved','permission_withdrawn','elicitation_requested','elicitation_resolved') OR (kind = 'orchestration_update' AND payload LIKE '%\"sessionUpdate\":\"subagent_update\"%')) ORDER BY seq ASC";
+
+const WAITING_CHANGES_SQL: &str = "SELECT payload FROM session_events WHERE logical_session_id = ?1 AND kind = 'agent_update' AND payload LIKE '%\"sessionUpdate\":\"next_turn_update\"%' ORDER BY seq DESC LIMIT 1";
 
 #[derive(Default)]
 struct OrderedIds {
@@ -237,6 +239,27 @@ impl LocalEventStore {
     }
 }
 
+async fn changes_were_waiting(
+    transaction: &mut toasty::Transaction<'_>,
+    key: &str,
+) -> anyhow::Result<bool> {
+    let rows = toasty::sql::query(WAITING_CHANGES_SQL)
+        .bind(key)
+        .exec(transaction)
+        .await?;
+    let latest = rows
+        .first()
+        .and_then(|row| row.as_record())
+        .and_then(|row| row.fields.first())
+        .and_then(crate::db::value_as_string)
+        .and_then(|payload| serde_json::from_str::<Event>(&payload).ok());
+    Ok(match latest {
+        Some(Event::AgentUpdate { update }) => NextTurnSettings::from_update(&update)
+            .is_some_and(|settings| settings != NextTurnSettings::default()),
+        _ => false,
+    })
+}
+
 async fn reconcile_session(
     mut db: toasty::Db,
     logical_session_id: Uuid,
@@ -276,7 +299,12 @@ async fn reconcile_session(
     })
     .await?;
     let research = settle_research_assignments_tx(&mut transaction, &key).await?;
-    let events = pending.events(&orphaned, &research);
+    let turn_was_running = !pending.submitted_prompts.ids.is_empty();
+    let mut events = pending.events(&orphaned, &research);
+    if turn_was_running && changes_were_waiting(&mut transaction, &key).await? {
+        let update = NextTurnSettings::default().to_update();
+        events.push(Event::AgentUpdate { update });
+    }
     if events.is_empty() {
         transaction.commit().await?;
         return Ok(Arc::default());

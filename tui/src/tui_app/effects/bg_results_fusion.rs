@@ -29,6 +29,7 @@ pub(super) fn apply_fusion_applied(
         switched_to,
         controls,
         model_error,
+        applies_next_turn,
     } = *outcome;
     let orchestration = apply.setup.active_orchestration();
     if let Some(cached) = state.session.cached_setup.as_mut() {
@@ -56,7 +57,10 @@ pub(super) fn apply_fusion_applied(
     mark_tiers_saved(state, &apply);
     match model_error {
         Some(error) => show_tiers_error(state, model_error_message(switched_to, &error)),
-        None => state.set_toast(applied_message(switched_to), ToastKind::Success),
+        None => {
+            let message = applied_message(switched_to, applies_next_turn);
+            state.set_toast(message, ToastKind::Success);
+        }
     }
 }
 
@@ -68,11 +72,13 @@ fn model_error_message(switched_to: Option<String>, error: &str) -> String {
     .into_owned()
 }
 
-fn applied_message(switched_to: Option<String>) -> String {
+fn applied_message(switched_to: Option<String>, applies_next_turn: bool) -> String {
     match switched_to {
-        Some(target) => t!(app::SWITCHED_TO, target = target).into_owned(),
-        None => t!(app::TIERS_UPDATED).into_owned(),
+        Some(target) => t!(app::SWITCHED_TO, target = target),
+        None if applies_next_turn => t!(app::TIERS_UPDATED_NEXT_TURN),
+        None => t!(app::TIERS_UPDATED),
     }
+    .into_owned()
 }
 
 fn show_refused_tiers(state: &mut TuiState, message: String) {

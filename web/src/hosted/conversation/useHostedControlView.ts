@@ -63,8 +63,9 @@ export function useHostedControlView({
     () => liveControlValues(liveEvents, selection.id),
     [liveEvents, selection.id],
   )
-  const effortKey = `${selection.id}\0${liveControls.effort ?? ''}\0${thoughtControl.current ?? ''}`
-  const modelKey = `${selection.id}\0${liveControls.model ?? ''}\0${effectiveControls?.current_model ?? ''}`
+  const nextTurn = liveControls.nextTurn?.seq ?? ''
+  const effortKey = `${selection.id}\0${nextTurn}\0${liveControls.effort ?? ''}\0${thoughtControl.current ?? ''}`
+  const modelKey = `${selection.id}\0${nextTurn}\0${liveControls.model ?? ''}\0${effectiveControls?.current_model ?? ''}`
   const [optimisticEffort, setOptimisticEffort] = useKeyedOptimisticValue(effortKey)
   const [optimisticModel, setOptimisticModel] = useKeyedOptimisticValue(modelKey)
   const modelId = optimisticModel ?? liveControls.model ?? effectiveControls?.current_model

@@ -79,5 +79,6 @@ export const COMMON_STRINGS = {
   separators: {
     colon: ': ',
     dot: ' · ',
+    change: ' → ',
   },
 } as const

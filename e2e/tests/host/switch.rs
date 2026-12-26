@@ -169,10 +169,9 @@ fn finished(row: &Value, turn: &str) -> bool {
     row["kind"] == "prompt_finished" && row["turn_id"] == turn
 }
 
-async fn reject_busy_and_invalid_switches(
+async fn a_switch_that_fails_after_the_turn_is_named(
     world: &AcpcWorld,
     client: &HostClient,
-    token: &str,
     id: &str,
     feed: &mut SseStream,
 ) -> anyhow::Result<()> {
@@ -183,13 +182,11 @@ async fn reject_busy_and_invalid_switches(
     let decision = pending["card"]["decision_id"]
         .as_str()
         .context("busy permission id")?;
-    require(
-        client
-            .post_json(&switch, json!({"harness":"target"}))
-            .await?,
-        409,
-    );
-    assert!(records(world, "target")?.is_empty());
+    for harness in ["target", "target-error"] {
+        let body = json!({"harness":harness});
+        require(client.post_json(&switch, body).await?, 200);
+    }
+    assert!(records(world, "target-error")?.is_empty());
     let approved = require(
         client
             .post_json(
@@ -201,6 +198,29 @@ async fn reject_busy_and_invalid_switches(
     );
     assert_eq!(approved["status"], "resolved");
     until(feed, |row| finished(row, &turn)).await?;
+    let notice = until(feed, |row| {
+        row["update"]["sessionUpdate"] == "session_notice"
+    })
+    .await?;
+    let notice = notice["update"]["message"].as_str().context("notice")?;
+    assert!(
+        notice.starts_with("the harness was not changed: "),
+        "{notice}"
+    );
+    until(feed, |row| {
+        row["update"]["sessionUpdate"] == "next_turn_update"
+    })
+    .await?;
+    Ok(())
+}
+
+async fn failed_switches_keep_the_harness(
+    world: &AcpcWorld,
+    client: &HostClient,
+    token: &str,
+    id: &str,
+) -> anyhow::Result<()> {
+    let switch = format!("/api/sessions/{id}/switch");
     let before_failure = replay(client, id, 0).await?;
     let unknown = format!("/api/sessions/{}/switch", uuid::Uuid::new_v4());
     require(
@@ -241,10 +261,18 @@ async fn reject_busy_and_invalid_switches(
             .iter()
             .filter(|row| row["kind"] == "session_new")
             .count(),
-        1
+        2
     );
     assert_eq!(replay(client, id, 0).await?, before_failure);
     Ok(())
+}
+
+fn assert_target_binding(binding: &Value, id: &str, project: &Path) {
+    assert_eq!(binding["logical_session_id"], id);
+    assert_eq!(binding["kind"], "harness_bound");
+    assert_eq!(binding["harness_id"], "target");
+    assert_eq!(binding["native_session_id"], "target-native");
+    assert_eq!(binding["cwd"].as_str().map(Path::new), Some(project));
 }
 
 async fn complete_gated_switch(
@@ -254,7 +282,7 @@ async fn complete_gated_switch(
     switch: &str,
     project: &Path,
     feed: &mut SseStream,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<String> {
     let surviving = submit(client, id, "source still works").await?;
     until(feed, |row| finished(row, &surviving)).await?;
     let original = replay(client, id, 0).await?;
@@ -264,38 +292,31 @@ async fn complete_gated_switch(
     let request = client.post_json(switch, json!({"harness":"target"}));
     let admission = async {
         let (mut release, _) = timeout(Duration::from_secs(6), gate.accept()).await??;
-        require(
-            client
-                .submit_prompt(id, "must not reach either harness")
-                .await?,
-            409,
-        );
-        assert_eq!(replay(client, id, 0).await?, original);
+        let waiting = submit(client, id, "after switch").await?;
         release.write_u8(1).await?;
-        Ok::<_, anyhow::Error>(())
+        Ok::<_, anyhow::Error>(waiting)
     };
-    let (switched, ()) = tokio::try_join!(request, admission)?;
+    let (switched, waiting) = tokio::try_join!(request, admission)?;
     assert_eq!(require(switched, 200), json!({"harness":"target"}));
+    let queued = next_event(feed).await?;
+    assert_eq!(queued["kind"], "prompt_queued");
     let compiled = next_event(feed).await?;
     let binding = next_event(feed).await?;
     let mode = next_event(feed).await?;
     assert_eq!(
         compiled,
-        json!({"seq":cursor+1,"logical_session_id":id,"kind":"handoff_compiled","from_harness":"fixture","to_harness":"target","summarized":false})
+        json!({"seq":cursor+2,"logical_session_id":id,"kind":"handoff_compiled","from_harness":"fixture","to_harness":"target","summarized":false})
     );
-    assert_eq!(binding["seq"], cursor + 2);
-    assert_eq!(binding["logical_session_id"], id);
-    assert_eq!(binding["kind"], "harness_bound");
-    assert_eq!(binding["harness_id"], "target");
-    assert_eq!(binding["native_session_id"], "target-native");
-    assert_eq!(binding["cwd"].as_str().map(Path::new), Some(project));
-    assert_eq!(mode["seq"], cursor + 3);
+    assert_eq!(binding["seq"], cursor + 3);
+    assert_target_binding(&binding, id, project);
+    assert_eq!(mode["seq"], cursor + 4);
     assert_eq!(
         mode["update"],
         json!({"sessionUpdate":"current_mode_update","currentModeId":"manual"})
     );
-    assert_eq!(replay(client, id, cursor).await?, [compiled, binding, mode]);
-    Ok(())
+    let recorded = [queued, compiled, binding, mode];
+    assert_eq!(replay(client, id, cursor).await?[..4], recorded);
+    Ok(waiting)
 }
 
 fn assert_handoff_records(world: &AcpcWorld, project: &Path) -> anyhow::Result<()> {
@@ -398,9 +419,9 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     let base = format!("/api/sessions/{id}");
     let switch = format!("{base}/switch");
     let mut feed = client.stream_sse(id).await?;
-    reject_busy_and_invalid_switches(&world, &client, &token, id, &mut feed).await?;
-    complete_gated_switch(&client, &gate, id, &switch, &project, &mut feed).await?;
-    let follow_up = submit(&client, id, "after switch").await?;
+    a_switch_that_fails_after_the_turn_is_named(&world, &client, id, &mut feed).await?;
+    failed_switches_keep_the_harness(&world, &client, &token, id).await?;
+    let follow_up = complete_gated_switch(&client, &gate, id, &switch, &project, &mut feed).await?;
     until(&mut feed, |row| finished(row, &follow_up)).await?;
     drop(feed);
     require(client.delete(&base).await?, 204);

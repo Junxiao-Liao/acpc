@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { useCallback, useMemo } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 
 import type { ComposerBuiltinCommand } from '../../features/conversation/composer/composerTypes'
 import { projectSlashState } from '../../features/conversation/slashCommands'
@@ -35,6 +35,11 @@ export function useLocalConversationControlView({
   const thoughtControl = thoughtLevelControl(controlsState.controls)
   const activeModeControl = modeControl(controlsState.controls)
   const liveControls = useMemo(() => liveControlValues(liveEvents, id), [liveEvents, id])
+  const { refreshControls } = controlsState
+  const nextTurnChange = liveControls.nextTurn?.seq
+  useEffect(() => {
+    if (nextTurnChange !== undefined) void refreshControls()
+  }, [nextTurnChange, refreshControls])
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
   const controlModeOptions = liveControls.modeOptions ?? activeModeControl.options
   const slashState = useMemo(

@@ -1,4 +1,4 @@
-use acpc_core::{LocalEventStore, ModeChange};
+use acpc_core::{LocalEventStore, SettingChange};
 use acpc_protocol::approval_mode::{ApprovalPolicy, client_mode_choices, match_requested_mode};
 use acpc_protocol::capabilities::SessionConfigChoice;
 
@@ -185,22 +185,22 @@ async fn cycle_live_mode(
 
 pub(crate) struct ChangedMode {
     mode_id: String,
-    change: ModeChange,
+    change: SettingChange,
 }
 
 impl ChangedMode {
-    pub(crate) fn new(mode_id: String, change: ModeChange) -> Self {
+    pub(crate) fn new(mode_id: String, change: SettingChange) -> Self {
         Self { mode_id, change }
     }
 
     fn in_effect(mode_id: String) -> Self {
-        Self::new(mode_id, ModeChange::InEffect)
+        Self::new(mode_id, SettingChange::InEffect)
     }
 
     pub(crate) fn show(self, state: &mut TuiState) {
         match self.change {
-            ModeChange::InEffect => state.session.enter_mode(self.mode_id),
-            ModeChange::AfterThisTurn => state.session.next_mode = Some(self.mode_id),
+            SettingChange::InEffect => state.session.enter_mode(self.mode_id),
+            SettingChange::AfterThisTurn => state.session.next_mode = Some(self.mode_id),
         }
     }
 }

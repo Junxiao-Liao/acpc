@@ -2,7 +2,6 @@ use std::mem;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use acpc_protocol::capabilities::{SessionConfigOption, SessionControls};
 use acpc_protocol::events::Event;
 use anyhow::anyhow;
 use rust_i18n::t;
@@ -13,16 +12,16 @@ use super::strings::SESSION_RECOVERY_UNAVAILABLE;
 use crate::approvals::DecisionBroker;
 use crate::driver_error::{DriverError, classify_driver_error};
 use crate::live_session::admission::Shared;
+use crate::live_session::apply_changes::{
+    ChangeTarget, answer_model_config, answer_switch, change_settings,
+};
+use crate::live_session::driver_turn;
+use crate::live_session::driver_turn::mode::apply_deferred_mode;
 use crate::live_session::driver_turn::{ModeOwner, execute_turn, orchestration_plan};
-use crate::live_session::switch_request::{
-    ModelConfigRequest, ModelConfigRequestKind, SwitchRequest,
-};
-use crate::live_session::{driver_turn, switch_driver};
+use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
+use crate::live_session::waiting_changes::thought_level;
 use crate::local_events::LocalEventStore;
-use crate::model_effort::{
-    apply_thought_level_if_available, persist_remembered_thought_level,
-    restore_remembered_thought_level_for_tier,
-};
+use crate::model_effort::apply_thought_level_if_available;
 use crate::orchestration::OrchestrationSession;
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
@@ -58,13 +57,13 @@ impl DriverInput {
     }
 }
 
-enum HarnessState {
+pub(super) enum HarnessState {
     Connected(Box<Session>),
     Disconnected,
 }
 
 impl HarnessState {
-    fn connected_mut(&mut self) -> Option<&mut Session> {
+    pub(super) fn connected_mut(&mut self) -> Option<&mut Session> {
         match self {
             Self::Connected(session) => Some(session.as_mut()),
             Self::Disconnected => None,
@@ -122,6 +121,18 @@ async fn drive(
         if input.shared.cancellation.is_cancelled() {
             break;
         }
+        let mut target = ChangeTarget {
+            harness,
+            forms,
+            orch_session,
+            last_orch,
+        };
+        if Box::pin(change_settings(&mut target, input)).await? {
+            continue;
+        }
+        if let Some(session) = harness.connected_mut() {
+            apply_deferred_mode(session, input).await;
+        }
         if let Some(turn) = input.queue.begin_next().await? {
             Box::pin(run_turn(
                 harness,
@@ -147,10 +158,12 @@ async fn drive(
                 handle_idle_update(harness, input, idle).await?;
             }
             Some(request) = input.switches.recv() => {
-                Box::pin(handle_switch(harness, input, forms, orch_session, last_orch, request)).await;
+                let mut target = ChangeTarget { harness, forms, orch_session, last_orch };
+                Box::pin(answer_switch(&mut target, input, request)).await;
             }
             Some(request) = input.model_configs.recv() => {
-                Box::pin(handle_model_config(harness, input, forms, request)).await;
+                let mut target = ChangeTarget { harness, forms, orch_session, last_orch };
+                Box::pin(answer_model_config(&mut target, input, request)).await;
             }
         }
     }
@@ -232,131 +245,6 @@ async fn handle_idle_update(
     Ok(())
 }
 
-async fn handle_switch(
-    harness: &mut HarnessState,
-    input: &mut DriverInput,
-    forms: bool,
-    orch_session: &mut Option<OrchestrationSession>,
-    last_orch: &mut Option<ActiveOrchestration>,
-    request: SwitchRequest,
-) {
-    if let Err(error) = Box::pin(recover_harness(harness, input, forms)).await {
-        input.shared.admission.lock().await.switching = false;
-        let _ = request.reply.send(Err(error));
-        return;
-    }
-    let Some(session) = harness.connected_mut() else {
-        let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
-        input.shared.admission.lock().await.switching = false;
-        let _ = request.reply.send(Err(error));
-        return;
-    };
-    let orchestration = match orchestration_plan(input).await {
-        Ok(plan) => plan.map(|plan| plan.active),
-        Err(error) => {
-            input.shared.admission.lock().await.switching = false;
-            let _ = request.reply.send(Err(error));
-            return;
-        }
-    };
-    if Box::pin(switch_driver::switch(
-        session,
-        input.mode_owner(),
-        request,
-        orchestration,
-    ))
-    .await
-    {
-        if let Some(orchestration) = mem::take(orch_session) {
-            orchestration.shutdown().await;
-        }
-        *last_orch = None;
-    }
-}
-
-async fn handle_model_config(
-    harness: &mut HarnessState,
-    input: &mut DriverInput,
-    forms: bool,
-    request: ModelConfigRequest,
-) {
-    if let Err(error) = Box::pin(recover_harness(harness, input, forms)).await {
-        input.shared.admission.lock().await.switching = false;
-        let _ = request.reply.send(Err(error));
-        return;
-    }
-    let Some(session) = harness.connected_mut() else {
-        let error = anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string());
-        input.shared.admission.lock().await.switching = false;
-        let _ = request.reply.send(Err(error));
-        return;
-    };
-    let result = apply_model_config_request(session, input, &request.kind).await;
-    if result.is_ok() {
-        record_model_config_applied(session, input, &request.kind).await;
-    }
-    input.shared.admission.lock().await.switching = false;
-    let _ = request.reply.send(result);
-}
-
-async fn apply_model_config_request(
-    session: &mut Session,
-    input: &DriverInput,
-    kind: &ModelConfigRequestKind,
-) -> anyhow::Result<()> {
-    match kind {
-        ModelConfigRequestKind::SelectModel(model_id) => session.set_model(model_id).await,
-        ModelConfigRequestKind::SetThoughtLevel(level) => session.set_thought_level(level).await,
-        ModelConfigRequestKind::SetMode(mode_id) => {
-            session.set_mode(mode_id).await?;
-            input.mode_owner().adopt_changed_mode(session).await;
-            Ok(())
-        }
-    }
-}
-
-async fn record_model_config_applied(
-    session: &mut Session,
-    input: &DriverInput,
-    kind: &ModelConfigRequestKind,
-) {
-    if let ModelConfigRequestKind::SelectModel(model_id) = kind {
-        let _ = input
-            .store
-            .append(
-                input.logical_session_id,
-                Event::AgentUpdate {
-                    update: serde_json::json!({
-                        "sessionUpdate": "current_model_update",
-                        "currentModelId": model_id,
-                    }),
-                },
-            )
-            .await;
-        if let Ok(binding) = input.store.latest_binding(input.logical_session_id).await {
-            crate::model_effort::record_session_model_effort_options(
-                session,
-                &input.store,
-                &binding.harness_id,
-            )
-            .await;
-            restore_remembered_thought_level_for_tier(
-                session,
-                &input.store,
-                &binding.harness_id,
-                Some(model_id),
-                Some(acpc_protocol::orchestration::Tier::Lead),
-            )
-            .await;
-        }
-    }
-    *input.shared.controls.write().await = session.controls().clone();
-    if let ModelConfigRequestKind::SetThoughtLevel(level) = kind {
-        persist_remembered_thought_level(session, &input.store, input.logical_session_id, level)
-            .await;
-    }
-}
-
 async fn go_on_without_harness(
     harness: &mut HarnessState,
     input: &DriverInput,
@@ -381,12 +269,6 @@ async fn go_on_without_harness(
     }
     record_harness_loss(&input.store, input.logical_session_id, &error).await;
     Ok(())
-}
-
-fn thought_level(controls: &SessionControls) -> Option<&str> {
-    controls
-        .thought_level_option()
-        .and_then(SessionConfigOption::current_value_str)
 }
 
 async fn keep_chosen_model(recovered: &mut Session, shared: &Shared) {
@@ -430,7 +312,7 @@ async fn close_session_without_delegation(harness: &mut HarnessState, input: &Dr
     }
 }
 
-async fn recover_harness(
+pub(super) async fn recover_harness(
     harness: &mut HarnessState,
     input: &DriverInput,
     forms: bool,

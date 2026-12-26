@@ -45,7 +45,7 @@ pub use driver_error::login_required;
 pub use harness_probe::{
     HarnessProbeResult, probe_harness, probe_harness_auto, probe_harness_auto_for_model,
 };
-pub use live_session::{LiveSession, ModeChange};
+pub use live_session::{LiveSession, SettingChange};
 pub use local_events::{
     EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
     StaleTierSetup, TierPreferenceValues,

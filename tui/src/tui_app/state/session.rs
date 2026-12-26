@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use acpc_core::ActiveOrchestration;
 use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::events::NextTurnSettings;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use uuid::Uuid;
 
@@ -17,6 +18,7 @@ pub(crate) struct SessionState {
     pub harness: String,
     pub approval_mode: String,
     pub next_mode: Option<String>,
+    pub next_turn: NextTurnSettings,
     pub orchestration: Option<ActiveOrchestration>,
     pub tiers_named_on_command_line: bool,
     pub controls: SessionControls,
@@ -37,6 +39,21 @@ impl SessionState {
     pub(crate) fn enter_mode(&mut self, mode_id: String) {
         self.approval_mode = mode_id;
         self.next_mode = None;
+    }
+
+    pub(crate) fn harness_of_next_turn(&self) -> &str {
+        self.next_turn
+            .harness_id
+            .as_deref()
+            .unwrap_or(&self.harness)
+    }
+
+    pub(crate) fn model_of_next_turn(&self) -> Option<&str> {
+        let next = self.next_turn.model_id.as_deref();
+        next.or_else(|| {
+            let stays = self.next_turn.harness_id.is_none();
+            self.controls.current_model.as_deref().filter(|_| stays)
+        })
     }
 
     pub(crate) fn awaits_commands_of_harness(&self) -> bool {

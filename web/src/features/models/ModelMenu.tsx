@@ -1,14 +1,16 @@
 import { ChevronDown } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import type { NextTurnAgent } from '../../hosted/controls/nextTurn'
 import { PillButton } from '../../interface/actions/PillButton'
 import { classNames } from '../../interface/classNames'
 import { SELECT_TRIGGER, SELECT_VARIANTS } from '../../interface/fields/selectStyles'
 import { Icon } from '../../interface/Icon'
 import { Popover } from '../../interface/overlays/Popover'
-import { STRINGS } from '../../strings'
+import { joinParts, STRINGS } from '../../strings'
 import {
   type Agent,
+  agentInHarness,
   agentName,
   effortName,
   harnessBeside,
@@ -30,11 +32,24 @@ function shownAgent(current: Agent, field: boolean): { agent: string; program?: 
   return { agent: fallback, program: harnessName(current.harness) }
 }
 
+function shownNext(current: Agent, next: NextTurnAgent, effort?: EffortControl): string {
+  const { harness, model } = next
+  const agent =
+    harness !== current.harness
+      ? agentInHarness(next)
+      : model !== current.model
+        ? agentName(next)
+        : undefined
+  const chosen = shownEffort({ ...effort, current: next.effort }) ?? next.effort
+  return joinParts([agent, chosen], ' ')
+}
+
 export function ModelMenu({
   label,
   field = false,
   source,
   current,
+  next,
   effort,
   confirmText,
   problem,
@@ -48,6 +63,7 @@ export function ModelMenu({
   field?: boolean
   source: ModelSource
   current: Agent
+  next?: NextTurnAgent
   effort?: EffortControl
   confirmText?: string
   problem?: string
@@ -63,7 +79,7 @@ export function ModelMenu({
   }, [openSignal])
   const effortShown = shownEffort(effort)
   const { agent, program } = shownAgent(current, field)
-  const { colon, dot } = STRINGS.common.separators
+  const { colon, dot, change } = STRINGS.common.separators
   const purpose = (
     <span className="sr-only">{`${label ?? STRINGS.chat.modelSearch.model}${colon}`}</span>
   )
@@ -105,14 +121,15 @@ export function ModelMenu({
               <span className="text-text-tertiary max-sm:sr-only">{` ${effortShown}`}</span>
             )}
             {program !== undefined && <span className="sr-only">{`${dot}${program}`}</span>}
+            {next !== undefined && `${change}${shownNext(current, next, effort)}`}
           </PillButton>
         )
       }
     >
       <ModelMenuContent
         source={source}
-        current={current}
-        effort={effort}
+        current={next ?? current}
+        effort={effort && { ...effort, current: next?.effort ?? effort.current }}
         confirmText={confirmText}
         problem={problem}
         typedHarness={typedHarness}
