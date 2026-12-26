@@ -9,9 +9,7 @@ use crate::worker_status::WorkerStatus;
 
 pub(crate) type WorkerKey = (String, u64, String);
 
-pub(crate) const MAX_WORKER_MESSAGES: usize = 64;
-pub(crate) const MAX_WORKER_ACTIVITY: usize = 96;
-const MAX_WORKER_TEXT_CHARS: usize = 4096;
+const LONGEST_ACTIVITY: usize = 5_000;
 
 pub(crate) fn worker_key(parent_session_id: &str, spawn_seq: u64, session_id: &str) -> WorkerKey {
     (
@@ -68,8 +66,9 @@ pub(crate) struct WorkerNode {
     pub error: String,
     pub warning: String,
     pub summary: String,
-    pub messages: VecDeque<WorkerMessage>,
+    pub messages: Vec<WorkerMessage>,
     pub activity: VecDeque<WorkerActivity>,
+    pub earlier_activity: usize,
     pub current_tool: String,
     pub tool_count: usize,
     pub usage: Usage,
@@ -99,8 +98,9 @@ impl WorkerNode {
             error: String::new(),
             warning: String::new(),
             summary: String::new(),
-            messages: VecDeque::new(),
+            messages: Vec::new(),
             activity: VecDeque::new(),
+            earlier_activity: 0,
             current_tool: String::new(),
             tool_count: 0,
             usage: Usage::default(),
@@ -118,10 +118,7 @@ impl WorkerNode {
         if text.is_empty() {
             return;
         }
-        self.messages.push_back(WorkerMessage { dispatched, text });
-        while self.messages.len() > MAX_WORKER_MESSAGES {
-            self.messages.pop_front();
-        }
+        self.messages.push(WorkerMessage { dispatched, text });
     }
 
     pub(crate) fn push_text_activity(
@@ -145,18 +142,15 @@ impl WorkerNode {
             if let Some(WorkerActivity::Text { text: existing, .. }) = self.activity.get_mut(index)
             {
                 if replace {
-                    *existing = end_of_text(text);
-                } else {
-                    let mut combined = std::mem::take(existing);
-                    combined.push_str(text);
-                    *existing = end_of_text(&combined);
+                    existing.clear();
                 }
+                existing.push_str(&without_control_characters(text));
             }
         } else if !text.is_empty() {
             self.push_activity(WorkerActivity::Text {
                 kind,
                 message_id: message_id.to_owned(),
-                text: end_of_text(text),
+                text: without_control_characters(text),
             });
         }
     }
@@ -207,8 +201,9 @@ impl WorkerNode {
 
     pub(crate) fn push_activity(&mut self, item: WorkerActivity) {
         self.activity.push_back(item);
-        while self.activity.len() > MAX_WORKER_ACTIVITY {
+        if self.activity.len() > LONGEST_ACTIVITY {
             self.activity.pop_front();
+            self.earlier_activity += 1;
         }
     }
 
@@ -232,7 +227,7 @@ impl WorkerNode {
                     }
                 }
                 WorkerActivity::Text { text, .. } => {
-                    let label = headline(text);
+                    let label = first_nonempty_line(text);
                     if !label.is_empty() {
                         return label;
                     }
@@ -390,34 +385,8 @@ pub(crate) fn first_nonempty_line(text: &str) -> String {
         .to_owned()
 }
 
-fn headline(text: &str) -> String {
-    if !text.starts_with(t!(app::BEGINNING_OF_TEXT_NOT_SHOWN).as_ref()) {
-        return first_nonempty_line(text);
-    }
-    text.lines()
-        .map(str::trim)
-        .rfind(|line| !line.is_empty())
-        .unwrap_or_default()
-        .to_owned()
-}
-
-pub(crate) fn beginning_of_text(text: &str) -> String {
-    let mut rest = text.chars().filter(shown_character);
-    let kept: String = rest.by_ref().take(MAX_WORKER_TEXT_CHARS).collect();
-    match rest.next() {
-        Some(_) => format!("{kept}\n{}", t!(app::END_OF_TEXT_NOT_SHOWN)),
-        None => kept,
-    }
-}
-
-pub(crate) fn end_of_text(text: &str) -> String {
-    let mut rest = text.chars().filter(shown_character).rev();
-    let kept: Vec<char> = rest.by_ref().take(MAX_WORKER_TEXT_CHARS).collect();
-    let kept: String = kept.into_iter().rev().collect();
-    match rest.next() {
-        Some(_) => format!("{}\n{kept}", t!(app::BEGINNING_OF_TEXT_NOT_SHOWN)),
-        None => kept,
-    }
+pub(crate) fn without_control_characters(text: &str) -> String {
+    text.chars().filter(shown_character).collect()
 }
 
 fn shown_character(character: &char) -> bool {

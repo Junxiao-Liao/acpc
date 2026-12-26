@@ -16,7 +16,6 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_research_view::render_research_view;
-use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
 
@@ -86,10 +85,7 @@ pub(crate) fn render_overlay(
                 hit_map,
             );
         }
-        Overlay::Form(_) => {}
-        Overlay::WorkerInspector { worker, scroll } => {
-            render_worker_inspector(frame, area, state, worker, *scroll, hit_map);
-        }
+        Overlay::Form(_) | Overlay::WorkerInspector { .. } => {}
         Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),
         Overlay::Tree(tree) => {
             crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map);

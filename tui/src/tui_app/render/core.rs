@@ -12,6 +12,7 @@ use super::main_screen::render_main_screen;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::popups::message_rows::render_messages_over_a_screen;
 use crate::tui_app::render_overlays::render_overlay;
+use crate::tui_app::render_worker_inspector::render_worker_inspector;
 use crate::tui_app::screen_selection::apply_screen_highlight;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::{SPINNER, canvas_bg};
@@ -39,6 +40,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
         render_main_screen(frame, area, state, metrics);
     }
     if let Some(overlay) = &state.overlay.overlay {
+        if let Overlay::WorkerInspector { worker, scroll } = overlay {
+            render_worker_inspector(frame, area, state, worker, *scroll, metrics);
+        }
         render_overlay(frame, area, state, overlay, &mut metrics.hit_map);
         render_messages_over_a_screen(frame, area, state, overlay, &mut metrics.hit_map);
     }

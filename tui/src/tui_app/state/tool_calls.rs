@@ -93,7 +93,7 @@ fn push_tool_call(
     status: String,
     patch: ToolDetailPatch,
 ) {
-    let output = patch.output_replace.map(shortened).unwrap_or_default();
+    let output = patch.output_replace.map_or_default(shortened);
     let actor = active_actor_label(state);
     state.push_row(TranscriptItem::Tool {
         call_id: call_id.to_owned(),

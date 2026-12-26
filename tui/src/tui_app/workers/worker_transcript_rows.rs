@@ -265,7 +265,7 @@ fn new_tool_row(
     actor: Option<String>,
     patch: ToolDetailPatch,
 ) -> TranscriptItem {
-    let output = patch.output_replace.map(shortened).unwrap_or_default();
+    let output = patch.output_replace.map_or_default(shortened);
     TranscriptItem::Tool {
         call_id,
         title,
