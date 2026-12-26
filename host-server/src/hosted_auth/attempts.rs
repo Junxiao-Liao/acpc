@@ -27,7 +27,7 @@ impl<K: Clone + Eq + Hash> AttemptLimit<K> {
         }
     }
 
-    pub(super) fn allow(&mut self, key: K, now: Instant) -> bool {
+    pub(super) fn admit(&mut self, key: K, now: Instant) -> Result<(), Duration> {
         self.by_key
             .retain(|_, attempts| now.saturating_duration_since(attempts.started) < self.window);
         if !self.by_key.contains_key(&key) && self.by_key.len() >= REMEMBERED_KEYS {
@@ -37,9 +37,11 @@ impl<K: Clone + Eq + Hash> AttemptLimit<K> {
             started: now,
             count: 0,
         });
-        let allowed = attempts.count < self.most;
-        attempts.count += u32::from(allowed);
-        allowed
+        if attempts.count >= self.most {
+            return Err((attempts.started + self.window).saturating_duration_since(now));
+        }
+        attempts.count += 1;
+        Ok(())
     }
 
     fn forget_least_active(&mut self) {

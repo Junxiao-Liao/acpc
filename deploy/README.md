@@ -60,7 +60,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 ### Caveats
 
 - No agent sandbox is present in the host container: there is no runtime socket, so `--secret-chat-runtime` must not be configured here.
-- Forwarded client IPs are intentionally ignored by the host today. OTP per-IP rate-limit buckets are therefore shared across the tunnel; do not disable the built-in OTP limits.
+- The host counts sign-in requests per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
 - There is no live public reference deployment.
 
 ## Zero-domain Cloudflare Pages ingress
@@ -106,7 +106,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Zero-domain caveats
 
-- The middleware strips client-supplied forwarding headers, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
+- The middleware strips client-supplied forwarding headers, hands the visitor's address to the host as `X-Acpc-Visitor-Address` so that sign-in limits count per visitor, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
 - Hosted replay WebSockets use `/api/.../ws`. The bare `/ws` path is reserved; no remote control channel is provided. SSE and upgrade traffic pass through without buffering.
 - The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.

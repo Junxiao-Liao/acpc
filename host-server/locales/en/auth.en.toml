@@ -9,6 +9,7 @@ _version = 1
 "auth.invalid_smtp_configuration" = "invalid SMTP configuration"
 "auth.invalid_smtp_ca_certificate" = "invalid SMTP CA certificate"
 "auth.mail_service_answered" = "the mail service answered %{status}"
+"auth.too_many_tries" = "too many tries; try again in %{seconds} s"
 "auth.mail_queue_full" = "too many mails are waiting"
 "auth.sign_in_mail_not_sent" = "sign-in mail to %{address} not sent"
 "auth.response_encoding_failed" = "response encoding failed"

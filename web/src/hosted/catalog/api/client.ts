@@ -2,9 +2,17 @@ import { STRINGS } from '../../../strings'
 import type { AttentionItem, Identity, Metadata } from '../../types'
 
 export class HostedError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfterSeconds: number | null = null,
+  ) {
     super(STRINGS.errors.hosted.requestFailed)
   }
+}
+
+function secondsUntilRetry(response: Response): number | null {
+  const seconds = Number(response.headers.get('Retry-After'))
+  return seconds > 0 ? seconds : null
 }
 
 export async function request<T>(
@@ -25,7 +33,7 @@ export async function request<T>(
       ? {}
       : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   })
-  if (!response.ok) throw new HostedError(response.status)
+  if (!response.ok) throw new HostedError(response.status, secondsUntilRetry(response))
   if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }

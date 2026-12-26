@@ -8,7 +8,6 @@ pub mod auth;
 pub mod cloud;
 pub mod cloud_runtime;
 pub mod deployment;
-#[cfg(target_os = "linux")]
 pub mod many_addresses;
 pub mod podman_probe;
 pub mod podman_runtime;

@@ -44,8 +44,14 @@ impl Default for AuthState {
 }
 
 impl AuthState {
-    pub(crate) fn allow_code_request_from(&mut self, address: IpAddr, now: Instant) -> bool {
-        self.requests_by_network.allow(network_of(address), now)
+    pub(super) fn admit_code_request(
+        &mut self,
+        visitor: Option<IpAddr>,
+        now: Instant,
+    ) -> Result<(), Duration> {
+        visitor.map_or(Ok(()), |address| {
+            self.requests_by_network.admit(network_of(address), now)
+        })
     }
 
     pub(super) fn take_mail(&mut self, email: &str, now: Instant) -> MailDecision {
@@ -56,16 +62,22 @@ impl AuthState {
         self.mails.give_back(email, handed_over_at);
     }
 
-    pub(crate) fn allow_verification_from(&mut self, address: IpAddr, now: Instant) -> bool {
-        self.verifications_by_network
-            .allow(network_of(address), now)
+    pub(super) fn admit_verification(
+        &mut self,
+        visitor: Option<IpAddr>,
+        now: Instant,
+    ) -> Result<(), Duration> {
+        visitor.map_or(Ok(()), |address| {
+            self.verifications_by_network
+                .admit(network_of(address), now)
+        })
     }
 
-    pub(crate) fn add_code(&mut self, email: String, digest: [u8; 32], now: Instant) {
+    pub(super) fn add_code(&mut self, email: String, digest: [u8; 32], now: Instant) {
         self.open_codes.add(email, digest, now);
     }
 
-    pub(crate) fn redeem_code(
+    pub(super) fn redeem_code(
         &mut self,
         email: &str,
         now: Instant,

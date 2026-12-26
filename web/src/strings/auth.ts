@@ -13,6 +13,7 @@ export const AUTH_STRINGS = {
     sendCode: 'Could not send the code.',
     invalidOrExpiredCode: 'This code is wrong or has expired.',
     verifyCode: 'Could not verify the code.',
+    tryAgainIn: (seconds: number) => `Try again in ${seconds} s`,
     hostedServiceUnreachable: 'acpc is not reachable right now',
   },
 } as const

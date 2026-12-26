@@ -7,6 +7,7 @@ pub(super) const INVALID_DELIVERY_CONFIGURATION: &str = "auth.invalid_delivery_c
 pub(super) const INVALID_SMTP_CONFIGURATION: &str = "auth.invalid_smtp_configuration";
 pub(super) const INVALID_SMTP_CA_CERTIFICATE: &str = "auth.invalid_smtp_ca_certificate";
 pub(super) const MAIL_SERVICE_ANSWERED: &str = "auth.mail_service_answered";
+pub(super) const TOO_MANY_TRIES: &str = "auth.too_many_tries";
 pub(super) const MAIL_QUEUE_FULL: &str = "auth.mail_queue_full";
 pub(super) const SIGN_IN_MAIL_NOT_SENT: &str = "auth.sign_in_mail_not_sent";
 pub(super) const RESPONSE_ENCODING_FAILED: &str = "auth.response_encoding_failed";

@@ -9,6 +9,7 @@ mod smtp;
 mod state;
 mod strings;
 mod token;
+mod visitor;
 
 use std::collections::BTreeSet;
 use std::path::Path;

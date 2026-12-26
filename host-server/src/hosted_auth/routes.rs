@@ -3,11 +3,14 @@ use std::time::Duration;
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{ConnectInfo, Json, State};
-use axum::http::header::{AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, ORIGIN, SET_COOKIE};
+use axum::http::header::{
+    AUTHORIZATION, CACHE_CONTROL, COOKIE, HOST, ORIGIN, RETRY_AFTER, SET_COOKIE,
+};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::{Router, body::Body, extract::Request};
+use rust_i18n::t;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::time::Instant;
@@ -17,8 +20,9 @@ use super::config::normalize_email;
 use super::delivery::OtpDelivery;
 use super::mail_allowance::TIME_BETWEEN_MAILS;
 use super::state::AuthState;
-use super::strings::RESPONSE_ENCODING_FAILED;
+use super::strings::{RESPONSE_ENCODING_FAILED, TOO_MANY_TRIES};
 use super::token;
+use super::visitor::visitor_address;
 use crate::ApiError;
 use crate::extract::json_body;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
@@ -37,6 +41,35 @@ pub(super) struct OtpRequestBody {
 pub(super) struct OtpVerifyBody {
     email: String,
     code: String,
+}
+
+enum SignInRefusal {
+    Api(ApiError),
+    TryAgainIn(Duration),
+}
+
+impl From<ApiError> for SignInRefusal {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl IntoResponse for SignInRefusal {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Api(error) => error.into_response(),
+            Self::TryAgainIn(wait) => {
+                let seconds = whole_seconds(wait);
+                let text = t!(TOO_MANY_TRIES, seconds = seconds).into_owned();
+                (
+                    StatusCode::TOO_MANY_REQUESTS,
+                    [(RETRY_AFTER, seconds.to_string())],
+                    text,
+                )
+                    .into_response()
+            }
+        }
+    }
 }
 
 pub(crate) fn router(auth: HostedAuth) -> Router {
@@ -95,15 +128,16 @@ pub(super) async fn authorize_hosted(
 
 async fn request_otp(
     State(auth): State<HostedAuth>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: Result<Json<OtpRequestBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), SignInRefusal> {
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    if !state.allow_code_request_from(address.ip(), now) {
-        return Ok(accepted(TIME_BETWEEN_MAILS));
-    }
+    state
+        .admit_code_request(visitor_address(peer, &headers), now)
+        .map_err(SignInRefusal::TryAgainIn)?;
     let Some(email) = normalize_email(&body.email) else {
         return Ok(accepted(TIME_BETWEEN_MAILS));
     };
@@ -134,31 +168,31 @@ fn send_code(auth: &HostedAuth, state: &mut AuthState, email: String, now: Insta
 
 async fn verify_otp(
     State(auth): State<HostedAuth>,
-    ConnectInfo(address): ConnectInfo<SocketAddr>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Result<Json<OtpVerifyBody>, JsonRejection>,
-) -> Result<Response, ApiError> {
+) -> Result<Response, SignInRefusal> {
     let body = json_body(body)?;
     let mut state = auth.state.lock().await;
     let now = Instant::now();
-    if !state.allow_verification_from(address.ip(), now) {
-        return Err(unauthorized());
-    }
+    state
+        .admit_verification(visitor_address(peer, &headers), now)
+        .map_err(SignInRefusal::TryAgainIn)?;
     let Some(email) = normalize_email(&body.email) else {
-        return Err(unauthorized());
+        return Err(unauthorized().into());
     };
     let redeemed = state.redeem_code(&email, now, |digest| {
         token::otp_matches(&auth.otp_key, &email, &body.code, digest)
     });
     if !redeemed {
-        return Err(unauthorized());
+        return Err(unauthorized().into());
     }
     let (session_token, record) =
         token::sign_session(&auth.signing_key, &email).map_err(|_| unauthorized())?;
     let cookie = session_cookie(&session_token)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, RESPONSE_ENCODING_FAILED))?;
     if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
-        return Err(unauthorized());
+        return Err(unauthorized().into());
     }
     let native = headers
         .get("x-acpc-client")

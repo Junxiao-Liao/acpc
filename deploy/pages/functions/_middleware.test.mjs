@@ -39,6 +39,7 @@ const response = await dispatch('/api/chat/stream?after_seq=4', {
     'x-forwarded-host': 'untrusted.example',
     'cf-connecting-ip': '192.0.2.3',
     'x-acpc-origin-secret': 'untrusted',
+    'x-acpc-visitor-address': '198.51.100.7',
   },
 })
 assert.equal(response, upstream)
@@ -49,10 +50,16 @@ assert.equal(received.headers.get('cookie'), '__Host-acpc=fixture')
 assert.equal(received.headers.get('authorization'), 'Bearer fixture')
 assert.equal(received.headers.get('last-event-id'), '5')
 assert.equal(received.headers.get('x-acpc-origin-secret'), secret)
+assert.equal(received.headers.get('x-acpc-visitor-address'), '192.0.2.3')
 for (const header of ['forwarded', 'x-forwarded-host', 'cf-connecting-ip']) {
   assert.equal(received.headers.get(header), null)
 }
-await dispatch('/api/auth/otp/request', { method: 'POST', body: '{"email":"test@example.test"}' })
+await dispatch('/api/auth/otp/request', {
+  method: 'POST',
+  body: '{"email":"test@example.test"}',
+  headers: { 'x-acpc-visitor-address': '198.51.100.7' },
+})
+assert.equal(received.headers.get('x-acpc-visitor-address'), null)
 assert.equal(received.method, 'POST')
 assert.equal(await received.text(), '{"email":"test@example.test"}')
 await dispatch('/ws', { headers: { upgrade: 'websocket' } })

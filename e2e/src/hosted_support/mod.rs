@@ -21,7 +21,7 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -327,30 +327,6 @@ fn accepted_wait(body: Option<&Value>) -> anyhow::Result<u64> {
         "unexpected OTP request answer: {body}"
     );
     Ok(seconds)
-}
-
-pub async fn otp_request_from(
-    source: IpAddr,
-    host: &HostedHost,
-    email: &str,
-    headers: &[(&str, &str)],
-) -> anyhow::Result<()> {
-    let body = json!({"email":email});
-    let request = raw::roundtrip_from(
-        source,
-        host.address,
-        "POST",
-        OTP_REQUEST_PATH,
-        headers,
-        Some(&body),
-    );
-    let response = request.await?;
-    ensure!(
-        response.status == StatusCode::ACCEPTED,
-        "unexpected OTP request status: {}",
-        response.status
-    );
-    Ok(())
 }
 
 pub async fn otp_verify(
