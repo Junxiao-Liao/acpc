@@ -61,7 +61,6 @@ pub(crate) const DELETE_FAILED: &str = "app.delete_failed";
 pub(crate) const REMOVED: &str = "app.removed";
 pub(crate) const LAUNCH_FAILED: &str = "app.launch_failed";
 pub(crate) const SAVING_BEFORE_EXIT: &str = "app.saving_before_exit";
-pub(crate) const SAVING_TOOK_TOO_LONG: &str = "app.saving_took_too_long";
 pub(crate) const LOGIN_FROM_CONNECT: &str = "app.login_from_connect";
 pub(crate) const SWITCH_FAILED: &str = "app.switch_failed";
 pub(crate) const RESUMED_NOTICE: &str = "app.resumed_notice";

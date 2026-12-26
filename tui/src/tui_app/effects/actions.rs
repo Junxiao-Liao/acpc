@@ -6,6 +6,7 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use rust_i18n::t;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use super::fusion_actions::apply_fusion;
 use super::harness_actions::{
@@ -43,14 +44,14 @@ pub(crate) struct IdleActionContext<'a> {
     pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
     pub state: &'a mut TuiState,
     pub metrics: &'a RenderMetrics,
-    pub quitting: &'a mut bool,
+    pub quitting: &'a CancellationToken,
 }
 
 pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionContext<'_>) {
     let effect: BoxFuture<'_, ()> = match action {
         UiAction::None | UiAction::OpenFormModelPicker => return,
         UiAction::Quit => {
-            *ctx.quitting = true;
+            ctx.quitting.cancel();
             return;
         }
         UiAction::OpenTiers => return open_tiers(ctx.store, ctx.bg_tx, ctx.state),
@@ -87,6 +88,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
                 discovered_effort_options,
                 default_effort,
                 auto_detect,
+                quitting: ctx.quitting.clone(),
             };
             return save_harness(&mut ctx, request);
         }

@@ -51,7 +51,6 @@ use crate::tui_app::terminal_guard::{
 
 const HISTORY_FRAME_INTERVAL: Duration = Duration::from_millis(33);
 const SESSION_SHUTDOWN_LIMIT: Duration = Duration::from_millis(250);
-const SETTINGS_SAVE_LIMIT: Duration = Duration::from_secs(3);
 
 pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (bg_tx, bg_rx) = mpsc::unbounded_channel();
@@ -78,7 +77,7 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
         scheduler: FrameScheduler::new(),
         pointer: PointerState::default(),
         metrics: RenderMetrics::default(),
-        quitting: false,
+        quitting: CancellationToken::new(),
         dirty: true,
         history_changed: false,
         last_drawn: Instant::now(),
@@ -118,7 +117,7 @@ struct AppEventLoop {
     scheduler: FrameScheduler,
     pointer: PointerState,
     metrics: RenderMetrics,
-    quitting: bool,
+    quitting: CancellationToken,
     dirty: bool,
     history_changed: bool,
     last_drawn: Instant,
@@ -131,7 +130,7 @@ impl AppEventLoop {
         terminal: &mut AppTerminal,
         terminal_events: &mut mpsc::Receiver<TermEvent>,
     ) -> anyhow::Result<()> {
-        while !self.quitting {
+        while !self.quitting.is_cancelled() {
             self.follow_active_session().await;
             if self.login_attempt.is_some()
                 && poll_login(&mut self.login_attempt, &mut self.state).await
@@ -362,7 +361,7 @@ impl AppEventLoop {
                 continue;
             }
             self.apply_action(action).await;
-            if self.quitting {
+            if self.quitting.is_cancelled() {
                 break;
             }
         }
@@ -406,7 +405,7 @@ impl AppEventLoop {
                 sess_tx: &self.sess_tx,
                 state: &mut self.state,
                 metrics: &self.metrics,
-                quitting: &mut self.quitting,
+                quitting: &self.quitting,
             },
         )
         .await;
@@ -436,10 +435,13 @@ impl AppEventLoop {
 
     async fn finish_saving_settings(&mut self) {
         while self.is_saving_settings() {
-            match self.bg_rx.recv().await {
-                Some(result) => apply_bg_result(result, &mut self.state),
-                None => return,
+            let Some(result) = self.bg_rx.recv().await else {
+                return;
+            };
+            if let Some(error) = result.save_error() {
+                write_stderr_line(t!(app::SAVE_FAILED, error = error));
             }
+            apply_bg_result(result, &mut self.state);
         }
     }
 
@@ -447,10 +449,8 @@ impl AppEventLoop {
         if self.is_saving_settings() {
             write_stderr_line(t!(app::SAVING_BEFORE_EXIT));
         }
-        let saved = tokio::time::timeout(SETTINGS_SAVE_LIMIT, self.finish_saving_settings()).await;
-        if saved.is_err() {
-            write_stderr_line(t!(app::SAVING_TOOK_TOO_LONG));
-        }
+        self.quitting.cancel();
+        self.finish_saving_settings().await;
         if let Some(op) = self
             .state
             .notifications

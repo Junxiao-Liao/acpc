@@ -4,14 +4,12 @@ use super::support::*;
 
 const BACKSPACE: &str = "\x7f";
 
-#[tokio::test]
-async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow::Result<()> {
-    let world = AcpcWorld::new();
+async fn save_a_slow_harness(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
     let agent = world.workspace.join("slow-acp");
     std::fs::copy(acpc_e2e::resolve_fake_acp_bin(), &agent)?;
     let mut scenario = pty_mock_scenario(&world.fixture_log);
     scenario.open_delay_ms = 20_000;
-    let pty = spawn_tui(&world, &[("ACPC_FAKE_SCENARIO".into(), scenario.to_json())])?;
+    let pty = spawn_tui(world, &[("ACPC_FAKE_SCENARIO".into(), scenario.to_json())])?;
     wait_screen(&pty, "+ Add custom harness", 10).await?;
     wait_screen_clear(&pty, &["Loading"], 5).await?;
     pty.write(ENTER)?;
@@ -20,6 +18,25 @@ async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow:
     settle(300).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "Trying and saving slow-acp", 5).await?;
+    Ok(pty)
+}
+
+#[tokio::test]
+async fn quitting_keeps_the_harness_that_is_being_saved() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let pty = save_a_slow_harness(&world).await?;
+    exit_tui(&pty).await?;
+    assert!(pty.wait_exit(5).await?.status.success());
+    let harnesses = open_store(&world.data_dir).await?.list_harnesses().await?;
+    let command = world.workspace.join("slow-acp").display().to_string();
+    assert_eq!(harnesses["slow-acp"].command, command);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_a_harness_save_keeps_the_form_and_saves_nothing() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let pty = save_a_slow_harness(&world).await?;
     pty.write(ESC)?;
     wait_screen_clear(&pty, &["Trying and saving slow-acp"], 5).await?;
     settle(1500).await;

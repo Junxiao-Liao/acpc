@@ -79,7 +79,6 @@ _version = 1
 "app.removed" = "Deleted %{id}"
 "app.launch_failed" = "The session could not start: %{error}"
 "app.saving_before_exit" = "Saving your settings…"
-"app.saving_took_too_long" = "The last change of settings was not saved."
 "app.login_from_connect" = "To log in, open /connect and press l."
 "app.switch_failed" = "The harness could not be switched: %{error}"
 "app.resumed_notice" = "Opened session #%{short}"

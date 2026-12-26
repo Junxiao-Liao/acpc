@@ -82,6 +82,16 @@ pub(crate) enum BgResult {
     },
 }
 
+impl BgResult {
+    pub(crate) fn save_error(&self) -> Option<&str> {
+        match self {
+            Self::HarnessSaved { error, .. } => error.as_deref(),
+            Self::FusionApplied { outcome, .. } => outcome.as_ref().err().map(String::as_str),
+            _ => None,
+        }
+    }
+}
+
 async fn load_tier_preferences<'a>(
     store: &LocalEventStore,
     harness_ids: impl Iterator<Item = &'a String>,
@@ -295,6 +305,7 @@ pub(crate) struct SaveHarnessRequest {
     pub discovered_effort_options: Vec<SessionConfigChoice>,
     pub default_effort: Option<String>,
     pub auto_detect: bool,
+    pub quitting: CancellationToken,
 }
 
 pub(crate) fn spawn_save_harness(
@@ -314,12 +325,14 @@ pub(crate) fn spawn_save_harness(
         mut discovered_effort_options,
         default_effort,
         auto_detect,
+        quitting,
     } = req;
     tokio::spawn(async move {
         let mut note = None;
         if auto_detect {
             let detected = tokio::select! {
                 _ = cancel.cancelled() => None,
+                _ = quitting.cancelled() => None,
                 res = probe_harness_auto(&harness, &local_cwd) => Some(res),
             };
             if let Some(Ok((resolved, probe))) = detected {

@@ -66,7 +66,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
                 PendingOpKind::ProbingHarness(_) | PendingOpKind::ApplyingFusion
             )
         };
-        if !screen.loading && state.cancel_pending_op_of_overlay(belongs_to_tiers) {
+        if !screen.loading && state.cancel_pending_op_if(belongs_to_tiers) {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
