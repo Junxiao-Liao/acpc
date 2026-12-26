@@ -40,6 +40,19 @@ fn recorded_scenario(world: &AcpcWorld, id: &str) -> Scenario {
     scenario
 }
 
+fn quiet_attach() -> AttachScript {
+    AttachScript {
+        steps: vec![
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            finish(),
+        ],
+        ..AttachScript::default()
+    }
+}
+
 fn selected_values(world: &AcpcWorld, id: &str, option: &str) -> Vec<String> {
     read_jsonl(&world.path(&format!("{id}.jsonl")))
         .iter()
@@ -71,16 +84,7 @@ async fn saved_lead_model_applies_only_to_the_lead_harness() -> anyhow::Result<(
             })
             .collect();
         scenario.controls.current_model = "shared-model".into();
-        scenario.attach = Some(AttachScript {
-            steps: vec![
-                Step::State {
-                    state: "idle".into(),
-                    stop_reason: None,
-                },
-                finish(),
-            ],
-            ..AttachScript::default()
-        });
+        scenario.attach = Some(quiet_attach());
         world.seed_fake_harness_as(id, &scenario, id == "alpha");
     }
     let saved = world
@@ -272,6 +276,69 @@ async fn one_shot_run_fails_when_the_answer_cannot_be_written() -> anyhow::Resul
         "a lost answer was reported as success: {}",
         outcome.stderr
     );
+    Ok(())
+}
+
+fn prompts_sent(world: &AcpcWorld, id: &str) -> Vec<String> {
+    read_jsonl(&world.path(&format!("{id}.jsonl")))
+        .iter()
+        .filter(|row| row["kind"] == "prompt")
+        .filter_map(|row| row["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn commands_typed_during_a_plain_turn_are_not_lost() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut source = recorded_scenario(&world, "source");
+    source.prompts = vec![answer_script(vec![
+        Step::Permission(PermissionStep {
+            id: "permission".into(),
+            title: "Update notes".into(),
+            command: Some("update-notes write".into()),
+            expect_outcome: Some("selected".into()),
+            expect_option_id: Some("once".into()),
+            ..PermissionStep::default()
+        }),
+        text("source finished"),
+        finish(),
+    ])];
+    world.seed_fake_harness_as("source", &source, true);
+    let mut target = recorded_scenario(&world, "target");
+    target.record_prompts = true;
+    target.controls.models = ["target-model", "other-model"]
+        .map(|id| FakeModelSpec {
+            id: id.into(),
+            name: id.into(),
+            description: None,
+        })
+        .into();
+    target.controls.current_model = "target-model".into();
+    world.seed_fake_harness_as("target", &target, false);
+
+    let mut session = plain_session(&world, &["--harness", "source"])?;
+    session.send_line("first").await?;
+    session.wait_stderr("/approve", 1, 10).await?;
+    let typed = "/switch missing\n/switch target\n/model other-model\nsecond\n/export during.md";
+    session.send_line(typed).await?;
+    session.wait_stderr("during.md", 1, 10).await?;
+    session.send_line("/approve").await?;
+    session.wait_stdout("source finished", 1, 10).await?;
+    session.wait_stdout("fixture answer", 1, 10).await?;
+    let outcome = session.wait_exit(10).await?;
+    assert!(outcome.success(), "{}", outcome.stderr);
+    assert!(
+        !outcome.stderr.contains("Unknown harness"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(selected_values(&world, "target", "model"), ["other-model"]);
+    let sent = prompts_sent(&world, "target");
+    assert!(
+        sent.last().is_some_and(|text| text.contains("second")),
+        "{sent:?}"
+    );
+    world.assert_clean_fixture();
     Ok(())
 }
 

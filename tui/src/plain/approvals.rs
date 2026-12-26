@@ -20,6 +20,9 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use super::control_commands::{
+    handle_detail_command, handle_export_command, show_models, slash_command_argument,
+};
 use super::research::queue_research;
 use super::turn_bridge::TurnBridgeFrontEnd;
 use crate::approval_lines::approval_lines;
@@ -34,6 +37,8 @@ use crate::terminal_input::TerminalInput;
 use crate::terminal_session::TerminalSessionContext;
 
 const ALLOW_WEB_COMMAND: &str = "/allow-web-for-this-research";
+const SWITCH_COMMAND: &str = "/switch ";
+const COMMANDS_BETWEEN_TURNS: [&str; 4] = ["/switch", "/model", "/effort", "/login"];
 
 #[derive(Clone, Copy)]
 pub(crate) struct TurnInput<'a> {
@@ -63,16 +68,26 @@ impl TurnInput<'_> {
 
 pub(crate) struct TurnChannels<'a> {
     pub lines: &'a mut TerminalInput,
-    pub input_locked: bool,
     pub bridge: &'a mut Option<LiveBridge>,
     pub context: &'a TerminalSessionContext,
+    pub requests: &'a mut RequestsAfterTurn,
 }
 
 #[derive(Default)]
 pub(crate) struct RequestsAfterTurn {
-    pub switch: Option<String>,
+    pub commands: Vec<String>,
     pub mode: Option<String>,
     pub candidates: BTreeMap<Tier, TierCandidate>,
+}
+
+impl RequestsAfterTurn {
+    pub(super) fn add_command(&mut self, command: String) {
+        if command.starts_with(SWITCH_COMMAND) {
+            self.commands
+                .retain(|earlier| !earlier.starts_with(SWITCH_COMMAND));
+        }
+        self.commands.push(command);
+    }
 }
 
 pub(crate) async fn submit_interactive(queue: &TurnQueue, text: String) {
@@ -88,7 +103,7 @@ pub(crate) async fn run_queued_turn(
     channels: TurnChannels<'_>,
     input: TurnInput<'_>,
     display: impl FnMut(Value) -> io::Result<()>,
-) -> anyhow::Result<RequestsAfterTurn> {
+) -> anyhow::Result<()> {
     let prompt = session_output::queued_prompt(session, turn, input, display);
     drive_queued_turn(prompt, turn, channels, input).await
 }
@@ -98,16 +113,21 @@ pub(crate) async fn drive_queued_turn(
     turn: &QueuedTurn,
     channels: TurnChannels<'_>,
     input: TurnInput<'_>,
-) -> anyhow::Result<RequestsAfterTurn> {
+) -> anyhow::Result<()> {
     let TurnInput { queue, broker, .. } = input;
+    let TurnChannels {
+        lines,
+        bridge,
+        context,
+        requests,
+    } = channels;
     let mut decisions = TurnDecisions {
         input,
-        session_cwd: &channels.context.local_cwd,
-        input_locked: channels.input_locked,
+        context,
         input_ended: false,
         current: None,
         displayed: None,
-        requests: RequestsAfterTurn::default(),
+        requests,
     };
     let events = broker.subscribe();
     let turn_over = CancellationToken::new();
@@ -118,30 +138,22 @@ pub(crate) async fn drive_queued_turn(
     };
     let result = tokio::try_join!(
         prompt,
-        decisions.follow_input(turn, channels, events, &turn_over)
+        decisions.follow_input(turn, lines, bridge, events, &turn_over)
     );
-    match result {
-        Ok(_) => Ok(decisions.requests),
-        Err(error) => {
-            cancel_all(broker).await.ok();
-            queue.finish(turn.id, TurnOutcome::Failed).await.ok();
-            Err(error)
-        }
+    if result.is_err() {
+        cancel_all(broker).await.ok();
+        queue.finish(turn.id, TurnOutcome::Failed).await.ok();
     }
+    result.map(|_| ())
 }
 
 async fn handle_input_line(
-    broker: &DecisionBroker,
-    queue: &TurnQueue,
+    input: TurnInput<'_>,
     current: Option<&BrokerCard>,
     line: &str,
-    deferred: &mut Option<String>,
 ) -> anyhow::Result<()> {
+    let broker = input.broker;
     if line.trim().is_empty() {
-        return Ok(());
-    }
-    if line.starts_with("/switch ") {
-        *deferred = Some(line.to_owned());
         return Ok(());
     }
     if line == "/answer" || line.starts_with("/answer ") {
@@ -225,10 +237,10 @@ async fn handle_input_line(
         return Ok(());
     }
     if line.starts_with('/') {
-        write_stderr_line(t!(cli::PLAIN_TURN_INPUT_HINT));
+        write_stderr_line(t!(cli::PLAIN_UNKNOWN_SLASH_HINT));
         return Ok(());
     }
-    submit_interactive(queue, line.to_owned()).await;
+    submit_interactive(input.queue, line.to_owned()).await;
     Ok(())
 }
 
@@ -249,28 +261,22 @@ fn decisions_may_have_changed(event: Result<Event, RecvError>) -> bool {
 
 struct TurnDecisions<'a> {
     input: TurnInput<'a>,
-    session_cwd: &'a Path,
-    input_locked: bool,
+    context: &'a TerminalSessionContext,
     input_ended: bool,
     current: Option<BrokerCard>,
     displayed: Option<Uuid>,
-    requests: RequestsAfterTurn,
+    requests: &'a mut RequestsAfterTurn,
 }
 
 impl TurnDecisions<'_> {
     async fn follow_input(
         &mut self,
         turn: &QueuedTurn,
-        channels: TurnChannels<'_>,
+        lines: &mut TerminalInput,
+        bridge: &mut Option<LiveBridge>,
         mut events: broadcast::Receiver<SessionEvent>,
         turn_over: &CancellationToken,
     ) -> anyhow::Result<()> {
-        let TurnChannels {
-            lines,
-            bridge,
-            context,
-            ..
-        } = channels;
         let interrupt = tokio::signal::ctrl_c();
         tokio::pin!(interrupt);
         let mut interrupted = false;
@@ -290,30 +296,51 @@ impl TurnDecisions<'_> {
                     }
                 }
                 Some(command) = recv_bridge(bridge) => {
-                    self.handle_bridge_command(command, context).await;
+                    self.handle_bridge_command(command).await;
                 }
-                line = lines.next_line(), if self.accepts_input() => {
+                line = lines.next_line(), if !self.input_ended => {
                     self.handle_input(turn, line?).await?;
                 }
             }
         }
     }
 
-    async fn handle_bridge_command(
-        &mut self,
-        command: BridgeCommand,
-        context: &TerminalSessionContext,
-    ) {
+    async fn handle_bridge_command(&mut self, command: BridgeCommand) {
         let mut front_end = TurnBridgeFrontEnd {
             input: self.input,
-            context,
-            requests: &mut self.requests,
+            context: self.context,
+            requests: self.requests,
         };
         Box::pin(handle_bridge_command(command, &mut front_end)).await;
     }
 
-    fn accepts_input(&self) -> bool {
-        !self.input_ended && !self.input_locked && self.requests.switch.is_none()
+    async fn run_command(&mut self, line: &str) -> bool {
+        let TurnInput {
+            store,
+            logical_session_id,
+            queue,
+            controls,
+            ..
+        } = self.input;
+        if let Some(command) = parse_research_command(line) {
+            queue_research(store, logical_session_id, queue, command).await;
+        } else if let Some(level) = slash_command_argument(line, "/detail") {
+            handle_detail_command(self.context, level);
+        } else if let Some(path) = slash_command_argument(line, "/export") {
+            let folder = &self.context.local_cwd;
+            handle_export_command(store, logical_session_id, folder, path).await;
+        } else if line == "/model" {
+            show_models(&controls.borrow());
+        } else if COMMANDS_BETWEEN_TURNS
+            .iter()
+            .any(|command| slash_command_argument(line, command).is_some())
+        {
+            write_stderr_line(t!(cli::PLAIN_AFTER_THIS_TURN, command = line));
+            self.requests.add_command(line.to_owned());
+        } else {
+            return false;
+        }
+        true
     }
 
     async fn handle_input(
@@ -327,24 +354,9 @@ impl TurnDecisions<'_> {
                 self.input.queue.cancel_active(turn.id).await?;
             }
             Some(line) => {
-                if let Some(command) = parse_research_command(&line) {
-                    let TurnInput {
-                        store,
-                        logical_session_id,
-                        queue,
-                        ..
-                    } = self.input;
-                    queue_research(store, logical_session_id, queue, command).await;
-                    return Ok(());
+                if !self.run_command(&line).await {
+                    handle_input_line(self.input, self.current.as_ref(), &line).await?;
                 }
-                handle_input_line(
-                    self.input.broker,
-                    self.input.queue,
-                    self.current.as_ref(),
-                    &line,
-                    &mut self.requests.switch,
-                )
-                .await?;
             }
             None => self.input_ended = true,
         }
@@ -353,7 +365,7 @@ impl TurnDecisions<'_> {
 
     async fn refresh(&mut self) -> anyhow::Result<()> {
         let pending = self.input.broker.cards().await;
-        if !self.accepts_input() {
+        if self.input_ended {
             for card in pending {
                 write_stderr_line(t!(
                     cli::PLAIN_REQUEST_CANCELLED,
@@ -373,7 +385,7 @@ impl TurnDecisions<'_> {
         if let Some(card) = &self.current
             && self.displayed != decision_id
         {
-            show_card(card, self.session_cwd);
+            show_card(card, &self.context.local_cwd);
         }
         self.displayed = decision_id;
         Ok(())

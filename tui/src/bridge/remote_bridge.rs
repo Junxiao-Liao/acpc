@@ -60,6 +60,7 @@ pub(crate) struct LiveBridge {
     pub commands: mpsc::Receiver<BridgeCommand>,
     pub cancel: CancellationToken,
     pub status: watch::Receiver<BridgeStatus>,
+    to_host: mpsc::Sender<BridgeClientMessage>,
     connection: JoinHandle<()>,
 }
 
@@ -67,6 +68,12 @@ impl LiveBridge {
     pub(crate) async fn close(self) {
         self.cancel.cancel();
         let _ = tokio::time::timeout(CLOSING_LIMIT, self.connection).await;
+    }
+
+    pub(crate) fn show_controls(&self, controls: SessionControls) {
+        let _ = self
+            .to_host
+            .try_send(BridgeClientMessage::Controls { controls });
     }
 
     pub(crate) async fn first_outcome(&mut self) -> BridgeStatus {
@@ -87,6 +94,7 @@ pub(crate) fn start_bridge(
     let (replies, outgoing) = mpsc::channel::<BridgeClientMessage>(64);
     let (status_sender, status) = watch::channel(BridgeStatus::Connecting);
     let cancel = CancellationToken::new();
+    let to_host = replies.clone();
     let connection = BridgeConnection {
         registration,
         store,
@@ -100,6 +108,7 @@ pub(crate) fn start_bridge(
         commands,
         cancel,
         status,
+        to_host,
         connection: tokio::spawn(connection.run()),
     })
 }

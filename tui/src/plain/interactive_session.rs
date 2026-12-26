@@ -22,6 +22,7 @@ use super::commands::{
 };
 use super::control_commands::{
     handle_detail_command, handle_effort_command, handle_export_command, handle_model_command,
+    slash_command_argument,
 };
 use super::orchestrated_turn::OrchestratedTurn;
 use super::research::{QueuedResearch, queue_research};
@@ -48,7 +49,6 @@ pub(super) struct InteractiveSession<'a> {
     broker: DecisionBroker,
     queue: TurnQueue,
     orch_session: OrchestrationSession,
-    deferred_switch: Option<String>,
     harness_lost: bool,
 }
 
@@ -85,7 +85,6 @@ impl<'a> InteractiveSession<'a> {
             broker,
             queue: TurnQueue::new(store.clone(), logical_session_id),
             orch_session: OrchestrationSession::default(),
-            deferred_switch: None,
             harness_lost: false,
         })
     }
@@ -118,36 +117,35 @@ impl<'a> InteractiveSession<'a> {
             self.run_turn(&turn).await?;
             return Ok(ControlFlow::Continue(()));
         }
-        if let Some(command) = self.deferred_switch.take() {
-            self.switch_harness(&command).await;
-            return Ok(ControlFlow::Continue(()));
-        }
         let input = self.next_idle_input().await?;
         self.handle_idle_input(input).await
     }
 
     async fn run_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<()> {
         end_answer_line()?;
-        let driven = self.drive_turn(turn).await;
+        let mut requests = RequestsAfterTurn::default();
+        let driven = self.drive_turn(turn, &mut requests).await;
         end_answer_line_on_terminal()?;
-        match driven {
-            Ok(requests) => {
-                if requests.switch.is_some() {
-                    self.deferred_switch = requests.switch;
-                }
-                if let Some(mode) = requests.mode {
-                    self.apply_requested_mode(&mode).await;
-                }
-                for (tier, candidate) in requests.candidates {
-                    self.context.adopt_candidate(tier, candidate);
-                }
-                Ok(())
-            }
-            Err(error) => {
-                let _ = self.queue.discard_waiting().await;
-                Err(error)
-            }
+        if let Err(error) = driven {
+            let _ = self.queue.discard_waiting().await;
+            return Err(error);
         }
+        if let Some(mode) = requests.mode {
+            self.apply_requested_mode(&mode).await;
+        }
+        for (tier, candidate) in requests.candidates {
+            self.context.adopt_candidate(tier, candidate);
+        }
+        if requests.commands.is_empty() {
+            return Ok(());
+        }
+        for command in requests.commands {
+            self.handle_line(command).await;
+        }
+        if let Some(bridge) = &self.bridge {
+            bridge.show_controls(self.session.controls().clone());
+        }
+        Ok(())
     }
 
     async fn apply_requested_mode(&mut self, requested: &str) {
@@ -165,13 +163,17 @@ impl<'a> InteractiveSession<'a> {
             .await;
     }
 
-    async fn drive_turn(&mut self, turn: &QueuedTurn) -> anyhow::Result<RequestsAfterTurn> {
+    async fn drive_turn(
+        &mut self,
+        turn: &QueuedTurn,
+        requests: &mut RequestsAfterTurn,
+    ) -> anyhow::Result<()> {
         let controls = watch::Sender::new(self.session.controls().clone());
         let channels = TurnChannels {
             lines: &mut self.lines,
-            input_locked: self.deferred_switch.is_some(),
             bridge: &mut self.bridge,
             context: &*self.context,
+            requests,
         };
         let input = TurnInput {
             store: self.store,
@@ -355,7 +357,7 @@ impl<'a> InteractiveSession<'a> {
         if line.trim().is_empty() {
             return;
         }
-        if line.starts_with("/switch ") {
+        if slash_command_argument(&line, "/switch").is_some() {
             self.switch_harness(&line).await;
         } else if let Some(argument) = slash_command_argument(&line, "/model") {
             self.change_model(argument).await;
@@ -406,9 +408,4 @@ impl<'a> InteractiveSession<'a> {
                 .await;
         }
     }
-}
-
-fn slash_command_argument<'a>(line: &'a str, command: &str) -> Option<&'a str> {
-    let rest = line.strip_prefix(command)?;
-    (rest.is_empty() || rest.starts_with(' ')).then(|| rest.trim())
 }

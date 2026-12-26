@@ -7,7 +7,7 @@ use acpc_core::orchestration::{
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_protocol::events::Event;
 
-use super::approvals::{RequestsAfterTurn, TurnChannels, TurnInput, drive_queued_turn};
+use super::approvals::{TurnChannels, TurnInput, drive_queued_turn};
 use super::orchestration_output::{WorkerOutput, is_lead_update};
 use crate::terminal_text::TerminalText;
 
@@ -21,7 +21,7 @@ pub(super) struct OrchestratedTurn<'a> {
 }
 
 impl OrchestratedTurn<'_> {
-    pub(super) async fn run(self, channels: TurnChannels<'_>) -> anyhow::Result<RequestsAfterTurn> {
+    pub(super) async fn run(self, channels: TurnChannels<'_>) -> anyhow::Result<()> {
         let Self {
             session,
             orch_session,

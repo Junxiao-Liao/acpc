@@ -234,7 +234,7 @@ Examples:
 "cli.plain.decision_unavailable" = "This approval does not offer that"
 "cli.plain.form_actions_hint" = "A question is open: /answer <JSON object>, /decline or /cancel"
 "cli.plain.no_active_decision" = "Nothing waits for an answer"
-"cli.plain.turn_input_hint" = "Commands while the agent works: /answer <JSON object>, /decline, /switch <harness>"
+"cli.plain.after_this_turn" = "After this turn: %{command}"
 "cli.plain.approval_line" = "Approval: %{subject}"
 "cli.plain.request_cancelled" = "Cancelled without an answer: %{subject}"
 "cli.plain.form_input_requested" = "Question: %{message}"
