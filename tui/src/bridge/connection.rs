@@ -18,7 +18,9 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
-use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
+use tokio_tungstenite::tungstenite::protocol::frame::Frame;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
+use tokio_tungstenite::tungstenite::{Bytes, Error as WebSocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -31,6 +33,7 @@ use crate::strings::bridge;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const STALLED_SEND: Duration = Duration::from_secs(120);
 const CLOSING_SEND: Duration = Duration::from_secs(5);
+const PIECE_BYTES: usize = 256 * 1024;
 
 type BridgeStream = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -453,9 +456,21 @@ async fn send_packet(
     packet: &BridgeClientMessage,
 ) -> ControlFlow<ConnectionEnd> {
     match encode_bridge_message(packet, sink.most_bytes) {
-        Ok(text) => send_frame(sink, Message::Text(text.into())).await,
+        Ok(text) => send_in_pieces(sink, text.into()).await,
         Err(_) => ControlFlow::Break(ConnectionEnd::Lost),
     }
+}
+
+async fn send_in_pieces(sink: &mut BridgeSink<'_>, mut rest: Bytes) -> ControlFlow<ConnectionEnd> {
+    let mut kind = Data::Text;
+    while rest.len() > PIECE_BYTES {
+        let piece = Frame::message(rest.split_to(PIECE_BYTES), OpCode::Data(kind), false);
+        send_frame(sink, Message::Frame(piece)).await?;
+        send_frame(sink, Message::Ping(Bytes::new())).await?;
+        kind = Data::Continue;
+    }
+    let last = Frame::message(rest, OpCode::Data(kind), true);
+    send_frame(sink, Message::Frame(last)).await
 }
 
 async fn send_frame(sink: &mut BridgeSink<'_>, frame: Message) -> ControlFlow<ConnectionEnd> {

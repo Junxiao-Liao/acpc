@@ -160,6 +160,11 @@ impl BridgedWork {
         }
     }
 
+    pub async fn next_frame(&mut self) -> anyhow::Result<Message> {
+        let frame = timeout(DEADLINE, self.socket.next()).await?;
+        Ok(frame.context("the bridge closed")??)
+    }
+
     pub async fn wait_closed(mut self) -> anyhow::Result<()> {
         let deadline = Instant::now() + DEADLINE;
         while next_message(&mut self.socket, deadline).await.is_ok() {}

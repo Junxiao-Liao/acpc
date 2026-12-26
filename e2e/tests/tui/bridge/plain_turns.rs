@@ -7,6 +7,7 @@ use acpc_e2e::fake_acp_spec::{
 use acpc_e2e::interactive::InteractiveRun;
 use acpc_e2e::orchestration_support::read_jsonl;
 use serde_json::json;
+use tokio_tungstenite::tungstenite::Message;
 
 fn permission(id: &str, option: &str) -> Step {
     Step::Permission(PermissionStep {
@@ -60,6 +61,15 @@ pub async fn bridged_plain_session(
     world: &AcpcWorld,
     prompts: Vec<PromptScript>,
 ) -> anyhow::Result<(InteractiveRun, BridgedWork)> {
+    let (run, mut work) = registering_plain_session(world, prompts).await?;
+    work.confirm_registration().await?;
+    Ok((run, work))
+}
+
+async fn registering_plain_session(
+    world: &AcpcWorld,
+    prompts: Vec<PromptScript>,
+) -> anyhow::Result<(InteractiveRun, BridgedWork)> {
     world.seed_fake_harness("bridged", &scenario(world, prompts));
     let host = FakeBridgeHost::bind().await?;
     let mut command = world.command();
@@ -69,7 +79,7 @@ pub async fn bridged_plain_session(
         .args(["--bridge-host", &host.origin])
         .args(["--bridge-token", "plain-turn-token"]);
     let run = InteractiveRun::spawn(command)?;
-    let work = host.register_work().await?;
+    let work = host.receive_registration().await?;
     assert_eq!(work.authorization, "Bearer plain-turn-token");
     Ok((run, work))
 }
@@ -232,6 +242,31 @@ async fn a_huge_answer_reaches_the_web_shortened() -> anyhow::Result<()> {
     })
     .await?;
     run.wait_stdout_text("short answer", 10).await?;
+    run.close_stdin();
+    assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_computer_is_heard_while_a_large_event_is_on_its_way() -> anyhow::Result<()> {
+    const PIECE_BYTES: usize = 256 * 1024;
+    let world = AcpcWorld::new();
+    let answer = "every word counts ".repeat(100_000);
+    let prompts = vec![script(vec![text(&answer), finish()])];
+    let (mut run, mut work) = registering_plain_session(&world, prompts).await?;
+    work.confirm_with_larger_messages().await?;
+    run.write_line("hello").await?;
+    let mut pings = 0;
+    let event = loop {
+        match work.next_frame().await? {
+            Message::Ping(_) => pings += 1,
+            Message::Text(message) if message.len() > PIECE_BYTES => break message,
+            _ => {}
+        }
+    };
+    assert!(event.contains(&answer), "the answer was changed");
+    assert_eq!(pings, event.len() / PIECE_BYTES);
+    run.wait_stdout_text("every word counts", 10).await?;
     run.close_stdin();
     assert_eq!(run.wait_exit(10).await?, Some(0), "{}", run.stderr_text());
     Ok(())
