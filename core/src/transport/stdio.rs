@@ -283,7 +283,8 @@ fn log_unexpected_exit(
 
 async fn wait_for_voluntary_exit(child: &mut dyn ChildWrapper, stdout: &mut ChildStdout) {
     let exit = async {
-        if timeout(CLOSED_INPUT_GRACE, child.wait()).await.is_err() && request_termination(child) {
+        if timeout(CLOSED_INPUT_GRACE, child.wait()).await.is_err() {
+            request_termination(child);
             let _ = timeout(TERMINATION_GRACE, child.wait()).await;
         }
     };

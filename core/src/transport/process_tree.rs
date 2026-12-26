@@ -20,13 +20,11 @@ pub(crate) fn own_process_tree(wrapped: &mut CommandWrap) {
 pub(crate) fn own_process_tree(_wrapped: &mut CommandWrap) {}
 
 #[cfg(unix)]
-pub(crate) fn request_termination(child: &dyn ChildWrapper) -> bool {
+pub(crate) fn request_termination(child: &dyn ChildWrapper) {
     use tokio::signal::unix::SignalKind;
 
-    child.signal(SignalKind::terminate().as_raw_value()).is_ok()
+    let _ = child.signal(SignalKind::terminate().as_raw_value());
 }
 
 #[cfg(not(unix))]
-pub(crate) fn request_termination(_child: &dyn ChildWrapper) -> bool {
-    false
-}
+pub(crate) fn request_termination(_child: &dyn ChildWrapper) {}

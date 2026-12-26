@@ -26,7 +26,7 @@ async fn an_answer_is_handed_over_before_the_agent_has_stopped() -> anyhow::Resu
     worker.save_on_stop = Some(SaveOnStop {
         file: saved.display().to_string(),
         save_ms: 1_200,
-        needs_termination_signal: true,
+        needs_termination_signal: cfg!(unix),
     });
     world.seed_fake_harness_as("lead", &lead, true);
     world.seed_fake_harness_as("worker", &worker, false);
