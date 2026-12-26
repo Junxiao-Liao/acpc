@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../gallery/desktopPage'
 import { RESEARCH_SESSION, SESSION_IDS } from '../gallery/samples/desktop'
@@ -48,3 +48,31 @@ for (const size of [
     await next.click()
     await expect(card.getByText('2 of 3')).toBeInViewport({ ratio: 1 })
   })
+
+const choose = {
+  'the arrow keys': async (card: Locator) => {
+    await card.getByRole('radio', { name: 'By mail' }).focus()
+    await card.page().keyboard.press('ArrowDown')
+  },
+  'a click': (card: Locator) => card.getByRole('radio', { name: 'As a page' }).click(),
+}
+
+for (const [way, answer] of Object.entries(choose))
+  test(`Enter confirms an answer chosen with ${way}`, async ({ page }) => {
+    await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
+    const card = waiting(page)
+    await expect(card.getByText('1 of 3')).toBeVisible()
+    await page.waitForTimeout(400)
+    await answer(card)
+    await expect(card.getByRole('radio', { name: 'As a page' })).toBeChecked()
+    await page.keyboard.press('Enter')
+    await expect(card.getByText('2 of 3')).toBeVisible()
+  })
+
+test('the next stop after an answer is the button that goes on', async ({ page }) => {
+  await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
+  const card = waiting(page)
+  await card.getByRole('radio', { name: 'As a page' }).click()
+  await page.keyboard.press('Tab')
+  await expect(card.getByRole('button', { name: 'Next', exact: true })).toBeFocused()
+})
