@@ -20,10 +20,10 @@ function ToastList() {
     <BaseToast.Root
       key={toast.id}
       toast={toast}
-      swipeDirection={['down', 'right']}
+      swipeDirection={['up', 'right']}
       className={classNames(
         POPUP_SURFACE,
-        'pointer-events-auto w-full transition-[opacity,translate] data-ending-style:opacity-0 data-starting-style:translate-y-2 data-starting-style:opacity-0',
+        'pointer-events-auto w-full transition-[opacity,translate] data-ending-style:opacity-0 data-starting-style:-translate-y-2 data-starting-style:opacity-0',
       )}
     >
       <BaseToast.Content className="flex items-center gap-2 py-1.5 pr-1.5 pl-4">
@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <BaseToast.Provider timeout={TOAST_MS} limit={MOST_AT_ONCE}>
       {children}
       <BaseToast.Portal>
-        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 bottom-4 z-50 mx-auto flex max-h-[calc(100dvh-2rem)] max-w-sm flex-col gap-2 overflow-y-auto">
+        <BaseToast.Viewport className="pointer-events-none fixed inset-x-4 top-16 z-50 mx-auto flex max-h-[calc(100dvh-5rem)] max-w-sm flex-col gap-2 overflow-y-auto">
           <ToastList />
         </BaseToast.Viewport>
       </BaseToast.Portal>

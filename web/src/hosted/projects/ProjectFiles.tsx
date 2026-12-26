@@ -101,7 +101,9 @@ export function ProjectFiles({
   projectId: string
   onOpen: (file: ProjectFile) => void
 }) {
-  const tell = useProblem(useToast())
+  const toast = useToast()
+  const tell = useProblem(toast)
+  const tellNotLoaded = useProblem(toast)
   const [files, setFiles] = useState<ProjectFile[]>([])
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<ProjectFile | null>(null)
@@ -109,13 +111,15 @@ export function ProjectFiles({
   const load = useCallback(async () => {
     try {
       setFiles(await listProjectFiles(projectId))
+      tellNotLoaded(null)
     } catch {
-      tell(STRINGS.errors.project.loadReferenceFiles)
+      tellNotLoaded(STRINGS.errors.project.loadReferenceFiles)
     }
-  }, [projectId, tell])
+  }, [projectId, tellNotLoaded])
   useEffect(() => {
     void load()
-  }, [load])
+    return () => tellNotLoaded(null)
+  }, [load, tellNotLoaded])
 
   const change = async (action: () => Promise<unknown>, failure: string) => {
     tell(null)
