@@ -8,6 +8,7 @@ mod notice_text;
 mod plain;
 mod research_text;
 mod strings;
+mod termination;
 mod time_ago;
 mod tui_app;
 mod update;
@@ -53,6 +54,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::strings::cli as cli_strings;
+use crate::termination::termination_requested;
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -212,7 +214,7 @@ async fn local_main(
     } else {
         resume_id
     };
-    Box::pin(plain::launch::run(
+    let session = Box::pin(plain::launch::run(
         &store,
         PlainLaunch {
             cwd: args.session.cwd,
@@ -225,8 +227,11 @@ async fn local_main(
             bridge_token,
             headless_posture,
         },
-    ))
-    .await
+    ));
+    tokio::select! {
+        result = session => result,
+        () = termination_requested() => Err(anyhow!(t!(cli_strings::TERMINATED).into_owned())),
+    }
 }
 
 async fn list_native_sessions(

@@ -101,6 +101,7 @@ Examples:
 "cli.several_sessions" = "several sessions begin with %{id}:\n%{sessions}"
 "cli.name_a_session" = "name a session: acpc -r <session>"
 "cli.choose_session" = "Session:"
+"cli.terminated" = "stopped from outside"
 "cli.permissions_only_with_prompt" = "The permission options count only with -p; this session asks you instead"
 "cli.session_active_elsewhere" = "the session is open in another acpc"
 "cli.saved_folder_missing" = "the folder %{folder} is gone; continue in another one with: acpc -r %{id} -C <folder>"

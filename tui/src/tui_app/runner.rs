@@ -27,6 +27,7 @@ use super::runner_support::{
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::strings::app;
+use crate::termination::termination_requested;
 use crate::tui_app::actions::{IdleActionContext, apply_idle_action};
 use crate::tui_app::background::{BgResult, PendingOpKind, spawn_reload_setup};
 use crate::tui_app::bg_results::apply_bg_result;
@@ -91,6 +92,11 @@ pub(crate) async fn run_app(launch: AppLaunch) -> anyhow::Result<()> {
     let (event_tx, mut event_rx) = mpsc::channel(256);
     let input_cancel = CancellationToken::new();
     spawn_terminal_event_reader(event_tx, input_cancel.clone());
+    let quitting = event_loop.quitting.clone();
+    tokio::spawn(async move {
+        termination_requested().await;
+        quitting.cancel();
+    });
 
     let result = Box::pin(event_loop.run(&mut terminal, &mut event_rx)).await;
 
@@ -278,6 +284,7 @@ impl AppEventLoop {
     async fn handle_next_event(&mut self, terminal_events: &mut mpsc::Receiver<TermEvent>) {
         let next_history_frame = self.last_drawn + HISTORY_FRAME_INTERVAL;
         tokio::select! {
+            () = self.quitting.cancelled() => {}
             _ = tokio::time::sleep_until(next_history_frame), if self.history_changed => {
                 self.dirty = true;
             }

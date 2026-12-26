@@ -410,6 +410,14 @@ impl PtySessionHandle {
         })
     }
 
+    pub fn pid(&self) -> Option<u32> {
+        self.inner
+            .child
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .process_id()
+    }
+
     pub fn has_exited(&self) -> bool {
         let mut child = self
             .inner

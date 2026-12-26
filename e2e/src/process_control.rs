@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
+pub use sysinfo::Signal;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 pub fn wrapped_command(command: tokio::process::Command) -> CommandWrap {
@@ -73,6 +74,13 @@ pub fn kill_process(pid: u32) -> bool {
     system_for(pid)
         .process(Pid::from_u32(pid))
         .is_some_and(sysinfo::Process::kill)
+}
+
+pub fn send_signal(pid: u32, signal: Signal) -> bool {
+    system_for(pid)
+        .process(Pid::from_u32(pid))
+        .and_then(|process| process.kill_with(signal))
+        .unwrap_or(false)
 }
 
 pub fn fd_count(pid: u32) -> Option<usize> {
