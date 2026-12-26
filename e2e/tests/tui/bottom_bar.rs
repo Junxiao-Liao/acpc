@@ -227,6 +227,15 @@ async fn the_header_keeps_the_order_lead_middle_worker() -> anyhow::Result<()> {
 #[tokio::test]
 async fn bottom_bar_separates_usage_and_cost_without_dots() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
+    let priced_file = world.workspace.join("priced");
+    let usage = |amount: f64| Step::Usage {
+        used: 1_200,
+        size: 200_000,
+        cost: Some(CostSpec {
+            amount,
+            currency: "USD".into(),
+        }),
+    };
     let mut scenario = scenario();
     scenario.log_file = Some(world.fixture_log.display().to_string());
     scenario.prompts = vec![PromptScript {
@@ -234,14 +243,12 @@ async fn bottom_bar_separates_usage_and_cost_without_dots() -> anyhow::Result<()
         ack: None,
         steps: vec![
             text("bottombar answer"),
-            Step::Usage {
-                used: 1_200,
-                size: 200_000,
-                cost: Some(CostSpec {
-                    amount: 0.42,
-                    currency: "USD".into(),
-                }),
+            usage(0.0),
+            Step::WaitFile {
+                path: priced_file.display().to_string(),
+                timeout_ms: Some(20_000),
             },
+            usage(0.42),
             finish(),
         ],
     }];
@@ -251,6 +258,13 @@ async fn bottom_bar_separates_usage_and_cost_without_dots() -> anyhow::Result<()
         .await?;
     pty.write_str("how much is it")?;
     pty.write(ENTER)?;
+    pty.wait_for_text("ctx 1%", 10).await?;
+    assert!(
+        !bottom_line(&pty).contains("USD"),
+        "a cost of nothing is shown:\n{}",
+        pty.screen_text()
+    );
+    std::fs::write(&priced_file, "")?;
     pty.wait_for_text("0.42 USD", 10).await?;
     let bottom = bottom_line(&pty);
     assert!(

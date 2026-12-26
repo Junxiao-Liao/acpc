@@ -85,7 +85,10 @@ impl Cost {
 fn read_cost(update: &Value) -> Option<Cost> {
     let cost = update.get("cost")?;
     Some(Cost {
-        amount: cost.get("amount").and_then(Value::as_f64)?,
+        amount: cost
+            .get("amount")
+            .and_then(Value::as_f64)
+            .filter(|amount| *amount > 0.0)?,
         currency: cost
             .get("currency")
             .and_then(Value::as_str)
