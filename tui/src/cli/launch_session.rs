@@ -8,8 +8,8 @@ use acpc_core::local_events::lineage::{
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
-    AppliedLeadChoices, Harness, NewSession, SavedLeadChoices, Session, SessionLease,
-    resume_logical_session,
+    AppliedLeadChoices, Harness, NewSession, SavedLeadChoices, SavedSession, Session, SessionLease,
+    reopen_saved_session,
 };
 use acpc_protocol::events::Event;
 use anyhow::Context;
@@ -58,13 +58,14 @@ async fn resume(
     let harness = input.registry.harness(&binding.harness_id)?;
     let path = input.cwd.unwrap_or_else(|| Path::new(&binding.cwd));
     let local_cwd = canonical_cwd(Some(path))?;
-    let session = resume_logical_session(
-        harness,
-        &local_cwd,
-        &binding,
-        input.forms,
-        input.orchestration,
-    )
+    let session = Box::pin(reopen_saved_session(SavedSession {
+        store: input.store,
+        registry: input.registry,
+        logical_session_id,
+        local_cwd: &local_cwd,
+        forms: input.forms,
+        orchestration: input.orchestration.cloned(),
+    }))
     .await?;
     let choices = SavedLeadChoices {
         registry: input.registry,

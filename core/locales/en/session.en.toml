@@ -71,4 +71,4 @@ _version = 1
 "live_session.session_recovery_unavailable" = "session harness recovery requires a local workspace"
 "live_session.idle_harness_disconnected" = "Harness disconnected while idle; the next prompt will attempt recovery"
 
-"logical_resume.workspace_binding_mismatch" = "registered harness workspace does not match stored binding"
+"live_session.workspace_binding_mismatch" = "registered harness workspace does not match stored binding"

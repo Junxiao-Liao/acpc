@@ -5,8 +5,8 @@ use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
 use acpc_core::research::{parse_research_command, prompt_with_reports};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
-    LocalEventStore, LostSession, Session, harness_was_lost, record_harness_loss,
-    reopen_lost_session,
+    LocalEventStore, SavedSession, Session, harness_was_lost, record_harness_loss,
+    reopen_saved_session,
 };
 use acpc_protocol::events::Event;
 use rust_i18n::t;
@@ -281,8 +281,10 @@ impl<'a> InteractiveSession<'a> {
         if !self.harness_lost {
             return Ok(());
         }
-        let mut reopened = Box::pin(reopen_lost_session(LostSession {
+        let registry = self.store.load_registry().await?;
+        let mut reopened = Box::pin(reopen_saved_session(SavedSession {
             store: self.store,
+            registry: &registry,
             logical_session_id: self.logical_session_id,
             local_cwd: &self.context.local_cwd,
             forms: self.session.uses_forms(),

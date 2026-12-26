@@ -27,7 +27,7 @@ use crate::orchestration::OrchestrationSession;
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
 use crate::session_recovery::{
-    LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
+    SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
 };
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
@@ -408,8 +408,10 @@ async fn recover_harness(
         return Err(anyhow!(t!(SESSION_RECOVERY_UNAVAILABLE).to_string()));
     };
     let orchestration = orchestration_plan(input).await?.map(|plan| plan.active);
-    let mut recovered = Box::pin(reopen_lost_session(LostSession {
+    let registry = input.store.load_registry().await?;
+    let mut recovered = Box::pin(reopen_saved_session(SavedSession {
         store: &input.store,
+        registry: &registry,
         logical_session_id: input.logical_session_id,
         local_cwd: &cwd,
         forms,

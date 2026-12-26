@@ -1,4 +1,4 @@
-use acpc_core::{LiveSession, SavedLeadChoices, resume_logical_session};
+use acpc_core::{LiveSession, SavedLeadChoices, SavedSession, reopen_saved_session};
 use axum::Json;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -69,10 +69,16 @@ async fn resume_session_inner(
     let local_cwd = stored_workspace_path(&state.workspace_root, &binding.cwd)
         .await
         .ok_or_else(|| DetailedError::message(StatusCode::BAD_REQUEST, INVALID_WORKSPACE))?;
-    let mut session =
-        resume_logical_session(harness, &local_cwd, &binding, true, orchestration.as_ref())
-            .await
-            .map_err(|_| DetailedError::message(StatusCode::CONFLICT, SESSION_NOT_RESUMABLE))?;
+    let mut session = Box::pin(reopen_saved_session(SavedSession {
+        store: &state.store,
+        registry: &registry,
+        logical_session_id: id,
+        local_cwd: &local_cwd,
+        forms: true,
+        orchestration,
+    }))
+    .await
+    .map_err(|error| resume_failed(&error))?;
     let choices = SavedLeadChoices {
         store: &state.store,
         registry: &registry,
@@ -82,10 +88,7 @@ async fn resume_session_inner(
     };
     if let Err(error) = choices.apply(&mut session).await {
         session.shutdown().await;
-        return Err(DetailedError::message(
-            StatusCode::CONFLICT,
-            t!(SESSION_RESUME_FAILED_WITH_ERROR, error = error).into_owned(),
-        ));
+        return Err(resume_failed(&error));
     }
     let live = LiveSession::start(session, state.store.clone(), id, lease, local_cwd);
     let inserted = {
@@ -102,4 +105,15 @@ async fn resume_session_inner(
         return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }
     Ok((StatusCode::CREATED, Json(json!({"id":id}))))
+}
+
+fn resume_failed(error: &anyhow::Error) -> DetailedError {
+    DetailedError::message(
+        StatusCode::CONFLICT,
+        t!(
+            SESSION_RESUME_FAILED_WITH_ERROR,
+            error = format!("{error:#}")
+        )
+        .into_owned(),
+    )
 }

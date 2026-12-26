@@ -321,7 +321,7 @@ impl NativeConnection {
             Ok(_) if negotiated.version == Version::V2 && state.as_deref() != Some("idle") => {
                 peer.shutdown().await;
                 match state.as_deref() {
-                    Some(_) => Err(anyhow!(t!(SESSION_NOT_IDLE).to_string())),
+                    Some(_) => Err(NativeSessionNotIdle.into()),
                     None => Err(anyhow!(t!(STATE_UNAVAILABLE).to_string())),
                 }
             }
@@ -340,6 +340,17 @@ impl NativeConnection {
         }
     }
 }
+
+#[derive(Debug)]
+pub(crate) struct NativeSessionNotIdle;
+
+impl std::fmt::Display for NativeSessionNotIdle {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&t!(SESSION_NOT_IDLE))
+    }
+}
+
+impl std::error::Error for NativeSessionNotIdle {}
 
 fn combined_system_prompt(parts: [Option<&str>; 3]) -> Option<String> {
     let parts: Vec<&str> = parts.into_iter().flatten().collect();

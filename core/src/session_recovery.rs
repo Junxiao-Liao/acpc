@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use acpc_protocol::events::Event;
+use anyhow::ensure;
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -8,13 +9,15 @@ use crate::diagnostics::{LogFields, log_error};
 use crate::driver_error::{DriverError, classify_driver_error};
 use crate::handoff::{HandoffSource, SwitchContext, record_switch, stage_switch};
 use crate::local_events::LocalEventStore;
-use crate::logical_resume::resume_logical_session;
-use crate::registry::ActiveOrchestration;
+use crate::native_connection::NativeSessionNotIdle;
+use crate::orchestration::open_lead_connection;
+use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
-use crate::strings::session_recovery::IDLE_HARNESS_DISCONNECTED;
+use crate::strings::session_recovery::{IDLE_HARNESS_DISCONNECTED, WORKSPACE_BINDING_MISMATCH};
 
-pub struct LostSession<'a> {
+pub struct SavedSession<'a> {
     pub store: &'a LocalEventStore,
+    pub registry: &'a Registry,
     pub logical_session_id: Uuid,
     pub local_cwd: &'a Path,
     pub forms: bool,
@@ -47,27 +50,35 @@ pub async fn record_harness_loss(
     message
 }
 
-pub async fn reopen_lost_session(lost: LostSession<'_>) -> anyhow::Result<Session> {
-    let LostSession {
+pub async fn reopen_saved_session(saved: SavedSession<'_>) -> anyhow::Result<Session> {
+    let SavedSession {
         store,
+        registry,
         logical_session_id,
         local_cwd,
         forms,
         orchestration,
-    } = lost;
+    } = saved;
     let binding = store.latest_binding(logical_session_id).await?;
-    let registry = store.load_registry().await?;
     let harness = registry.harness(&binding.harness_id)?;
-    let resumed =
-        resume_logical_session(harness, local_cwd, &binding, forms, orchestration.as_ref()).await;
+    ensure!(
+        harness.wire_cwd(local_cwd)? == binding.cwd,
+        t!(WORKSPACE_BINDING_MISMATCH).to_string()
+    );
+    let (connection, delegation) =
+        open_lead_connection(harness, local_cwd, orchestration.as_ref(), forms).await?;
+    let resumed = connection
+        .resume_session(&binding.cwd, &binding.native_session_id, delegation)
+        .await;
     let native_error = match resumed {
         Ok(session) => return Ok(session),
+        Err(error) if error.is::<NativeSessionNotIdle>() => return Err(error),
         Err(error) => error,
     };
     log_error(
         "live_session",
         "native_resume_failed",
-        format!("native harness resume failed during idle recovery: {native_error:#}"),
+        format!("native harness resume failed: {native_error:#}"),
         &LogFields::new()
             .session(logical_session_id.to_string())
             .harness(binding.harness_id.clone()),
@@ -76,7 +87,7 @@ pub async fn reopen_lost_session(lost: LostSession<'_>) -> anyhow::Result<Sessio
         SwitchContext {
             store,
             logical_session_id,
-            registry: &registry,
+            registry,
             local_cwd,
         },
         HandoffSource {

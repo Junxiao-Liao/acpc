@@ -11,7 +11,6 @@ pub mod harness_login;
 pub mod harness_probe;
 pub mod live_session;
 pub mod local_events;
-mod logical_resume;
 pub mod model_effort;
 pub mod orchestration;
 pub mod peer;
@@ -50,7 +49,6 @@ pub use local_events::{
     EventSubscription, LocalEventStore, PROMPT_HISTORY_LIMIT, SessionLease, SparseState,
     StaleTierSetup, TierPreferenceValues,
 };
-pub use logical_resume::resume_logical_session;
 pub use model_effort::{
     apply_thought_level_if_available, record_model_effort_options,
     record_session_model_effort_options, restore_remembered_thought_level_for_tier,
@@ -65,7 +63,7 @@ pub use registry::{
 };
 pub use session::{AppliedLeadChoices, SavedLeadChoices, Session};
 pub use session_recovery::{
-    LostSession, harness_was_lost, record_harness_loss, reopen_lost_session,
+    SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
 };
 pub use tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 pub use transport::connect_process;

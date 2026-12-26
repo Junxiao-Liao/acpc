@@ -15,7 +15,7 @@ use anyhow::Context;
 use serde_json::json;
 use uuid::Uuid;
 
-fn recovery_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
+pub(crate) fn recovery_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     let mut scenario = standard_scenario(world, version);
     scenario.session_id = "recoverable-session".into();
     scenario.prompt_at_most_once = false;

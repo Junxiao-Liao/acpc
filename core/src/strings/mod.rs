@@ -2,7 +2,6 @@ pub(crate) mod acp_registry;
 pub(crate) mod bridge_messages;
 pub(crate) mod harness_login;
 pub(crate) mod harness_probe;
-pub(crate) mod logical_resume;
 pub(crate) mod native_connection;
 pub(crate) mod native_delegation;
 pub(crate) mod peer;
