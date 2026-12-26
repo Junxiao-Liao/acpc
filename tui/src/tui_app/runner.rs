@@ -382,6 +382,7 @@ impl AppEventLoop {
                 handle_mouse(&mut self.state, mouse, &self.metrics, &mut self.pointer)
             }
             TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
+                self.state.close_refusal();
                 (handle_key(&mut self.state, key, &self.metrics), true)
             }
             _ => (UiAction::None, false),
