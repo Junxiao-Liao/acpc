@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use acpc_protocol::approvals::PermissionCard;
 use acpc_protocol::negotiation::Version;
 use rust_i18n::t;
@@ -184,46 +186,69 @@ struct ParsedOptions {
 }
 
 fn parse_options(params: &Value) -> Option<ParsedOptions> {
-    let options = params.get("options")?.as_array()?;
-    if options.len() > 32 {
-        return None;
-    }
-    let mut ids = Vec::new();
-    let mut allow_once = None;
-    let mut allow_always = None;
-    let mut allow_always_name = None;
-    let mut reject_once = None;
-    let mut reject_fallback = None;
-    for option in options {
-        let option = option.as_object()?;
-        let id = option
-            .get("optionId")
-            .or_else(|| option.get("id"))
-            .and_then(Value::as_str)?;
-        if id.is_empty() || id.len() > 256 || ids.contains(&id) {
-            return None;
-        }
-        ids.push(id);
-        match option.get("kind").and_then(Value::as_str).unwrap_or("") {
-            "allow_once" if allow_once.is_none() => allow_once = Some(id.to_owned()),
-            "allow_always" if allow_always.is_none() => {
-                allow_always = Some(id.to_owned());
-                allow_always_name = option
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-            }
-            "reject_once" if reject_once.is_none() => reject_once = Some(id.to_owned()),
-            "reject_always" if reject_fallback.is_none() => reject_fallback = Some(id.to_owned()),
-            _ => {}
-        }
-    }
-    Some(ParsedOptions {
-        allow_once,
-        allow_always,
-        allow_always_name,
-        reject_once: reject_once.or(reject_fallback),
+    let options = params
+        .get("options")?
+        .as_array()?
+        .iter()
+        .filter_map(named_option)
+        .collect::<Vec<_>>();
+    let kinds_by_id = options.iter().fold(
+        HashMap::<&str, HashSet<&str>>::new(),
+        |mut kinds, option| {
+            kinds.entry(option.id).or_default().insert(option.kind);
+            kinds
+        },
+    );
+    let has_one_kind = |id: &str| kinds_by_id.get(id).is_some_and(|kinds| kinds.len() == 1);
+    let first_of = |kind: &str| {
+        options
+            .iter()
+            .find(|option| option.kind == kind && has_one_kind(option.id))
+    };
+    let id_of = |kind: &str| first_of(kind).map(|option| option.id.to_owned());
+    let parsed = ParsedOptions {
+        allow_once: id_of("allow_once"),
+        allow_always: id_of("allow_always"),
+        allow_always_name: first_of("allow_always")
+            .and_then(|option| option.name)
+            .map(ToOwned::to_owned),
+        reject_once: id_of("reject_once").or_else(|| id_of("reject_always")),
+    };
+    let answerable = [
+        &parsed.allow_once,
+        &parsed.allow_always,
+        &parsed.reject_once,
+    ]
+    .into_iter()
+    .any(Option::is_some);
+    answerable.then_some(parsed)
+}
+
+struct NamedOption<'a> {
+    id: &'a str,
+    kind: &'a str,
+    name: Option<&'a str>,
+}
+
+fn named_option(option: &Value) -> Option<NamedOption<'_>> {
+    let text = |key: &str| option.get(key).and_then(Value::as_str);
+    let id = text("optionId").or_else(|| text("id"))?;
+    (!id.is_empty()).then(|| NamedOption {
+        id,
+        kind: text("kind").unwrap_or_default(),
+        name: text("name"),
     })
+}
+
+fn shown_title(raw_title: &str) -> String {
+    Some(approval_title(raw_title))
+        .filter(|title| !title.is_empty())
+        .unwrap_or_else(|| t!(PERMISSION_REQUESTED).to_string())
+}
+
+pub(super) fn requested_title(params: &Value, version: Version) -> String {
+    let (_, raw_title) = request_subject(params, version);
+    shown_title(raw_title.unwrap_or_default())
 }
 
 pub(super) fn parse_request(
@@ -233,9 +258,7 @@ pub(super) fn parse_request(
 ) -> Option<PermissionRequest> {
     let (tool_call, raw_title) = request_subject(params, version);
     let raw_title = raw_title.unwrap_or_default();
-    let title = Some(approval_title(raw_title))
-        .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| t!(PERMISSION_REQUESTED).to_string());
+    let title = shown_title(raw_title);
     let ParsedOptions {
         allow_once,
         allow_always,

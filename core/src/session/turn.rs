@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::announced_tools::AnnouncedTools;
 use super::steer::SteerState;
 use super::{
@@ -15,6 +17,7 @@ pub(super) struct TurnRuntime {
     pub(super) completion: Option<TurnOutcome>,
     pub(super) prompt_evidence: bool,
     pub(super) failure_notices: Vec<String>,
+    pub(super) refusals_told: HashSet<String>,
     pub(super) cancel_requested: bool,
     pub(super) cancel_deadline: Option<Instant>,
     pub(super) steer: SteerState,

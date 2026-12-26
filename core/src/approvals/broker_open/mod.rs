@@ -7,17 +7,19 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
-use super::strings::LEAD_ACTOR;
+use super::strings::{
+    LEAD_ACTOR, PERMISSION_NOT_SHOWN, QUESTION_NOT_SHOWN, TOO_MANY_OPEN_QUESTIONS,
+};
 pub(crate) use crate::approvals::broker_state::ApprovalOpening;
 use crate::approvals::broker_state::{
-    DecisionState, GRANT_LIMIT, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc,
-    next_sequence, pending_count, policy_allows, push_resolved,
+    DecisionState, PENDING_LIMIT, PendingDecision, PendingForm, duplicate_rpc, next_sequence,
+    policy_allows, push_resolved, too_many_open_questions,
 };
 use crate::approvals::elicitation_request::{
-    cancel_reply, cancel_reply_with_reason, invalid_params, parse_form,
+    cancel_reply, cancel_reply_with_reason, form_title, invalid_params, parse_form,
 };
 use crate::approvals::permission_request::{
-    PermissionRequest, SessionGrantKey, parse_request, reply,
+    PermissionRequest, SessionGrantKey, parse_request, reply, requested_title,
 };
 use crate::approvals::review_routing::{RoutedFormReview, RoutedPermissionReview};
 

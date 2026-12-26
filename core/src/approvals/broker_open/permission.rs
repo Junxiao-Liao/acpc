@@ -1,8 +1,9 @@
 use super::{
-    ApprovalOpening, ApprovalPolicy, DecisionBroker, DecisionState, Event, GRANT_LIMIT, LEAD_ACTOR,
-    PENDING_LIMIT, PendingDecision, PermissionDecision, PermissionRequest, RoutedPermissionReview,
-    SessionGrantKey, Uuid, Value, bounded_detail, duplicate_rpc, log_broker_event, next_sequence,
-    oneshot, parse_request, pending_count, push_resolved, reply, t,
+    ApprovalOpening, ApprovalPolicy, DecisionBroker, DecisionState, Event, LEAD_ACTOR,
+    PENDING_LIMIT, PERMISSION_NOT_SHOWN, PendingDecision, PermissionDecision, PermissionRequest,
+    RoutedPermissionReview, SessionGrantKey, TOO_MANY_OPEN_QUESTIONS, Uuid, Value, bounded_detail,
+    duplicate_rpc, log_broker_event, next_sequence, oneshot, parse_request, push_resolved, reply,
+    requested_title, t, too_many_open_questions,
 };
 
 pub(super) struct PreparedPermission {
@@ -29,7 +30,14 @@ pub(super) fn prepare_permission_open(
             "harness permission request could not be parsed and was auto-cancelled",
             serde_json::json!({"params": crate::diagnostics::redact_json_value(params)}),
         );
-        return Err(ApprovalOpening::Reply(reply(rpc_id, None)));
+        return Err(ApprovalOpening::NotShown {
+            reply: reply(rpc_id, None),
+            notice: t!(
+                PERMISSION_NOT_SHOWN,
+                title = requested_title(params, version)
+            )
+            .into_owned(),
+        });
     };
     if broker.may_offer_web_for_research(state) {
         request.offer_web_for_research();
@@ -45,7 +53,10 @@ pub(super) fn prepare_permission_open(
             "permission request auto-cancelled because the pending approval limit is full",
             serde_json::json!({"pending_limit": PENDING_LIMIT}),
         );
-        return Err(ApprovalOpening::Reply(reply(rpc_id, None)));
+        return Err(ApprovalOpening::NotShown {
+            reply: reply(rpc_id, None),
+            notice: t!(TOO_MANY_OPEN_QUESTIONS).into_owned(),
+        });
     }
     state.opening_rpc.insert((broker.scope, rpc_key.clone()));
     crate::diagnostics::log(

@@ -23,7 +23,7 @@ fn invalid_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "choice": {"type": "string", "enum": ["opt-a"], "oneOf": [{"const": "opt-a", "title": "A"}]},
+            "choice": {"type": "string", "minLength": 9, "maxLength": 3},
         },
         "required": ["choice"],
     })

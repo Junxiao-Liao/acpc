@@ -10,7 +10,7 @@ struct AskedPermission {
     content: Value,
 }
 
-fn execute(raw_input: &Value) -> Value {
+pub(crate) fn execute(raw_input: &Value) -> Value {
     json!({"toolCallId": "call", "kind": "execute", "title": "Run it", "rawInput": raw_input})
 }
 

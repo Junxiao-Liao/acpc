@@ -95,6 +95,7 @@ impl BrokerCard {
 pub(crate) enum ApprovalOpening {
     Reply(Value),
     Pending { response: oneshot::Receiver<Value> },
+    NotShown { reply: Value, notice: String },
     Ignored,
 }
 
@@ -130,8 +131,8 @@ pub(crate) fn duplicate_rpc(state: &DecisionState, rpc_id: &Value, scope: Uuid) 
             .any(|p| matches_rpc(p.scope, &p.rpc_id))
 }
 
-pub(crate) fn pending_count(state: &DecisionState) -> usize {
-    state.pending.len() + state.forms.len()
+pub(crate) fn too_many_open_questions(state: &DecisionState) -> bool {
+    state.pending.len() + state.forms.len() + state.opening_rpc.len() >= PENDING_LIMIT
 }
 
 pub(crate) fn push_resolved(state: &mut DecisionState, id: Uuid) {

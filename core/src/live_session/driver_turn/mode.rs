@@ -5,6 +5,7 @@ use super::{DriverInput, Event, MODE_CHANGE_FAILED, Session, t};
 use crate::approvals::DecisionBroker;
 use crate::live_session::admission::Shared;
 use crate::local_events::LocalEventStore;
+use crate::session_notice::session_notice;
 
 pub(in crate::live_session) async fn follow_lead_update(
     shared: &Shared,
@@ -111,7 +112,6 @@ pub(super) async fn apply_deferred_mode(session: &mut Session, input: &DriverInp
         &crate::diagnostics::LogFields::new().session(input.logical_session_id.to_string()),
     );
     owner.adopt_mode(session).await;
-    let message = t!(MODE_CHANGE_FAILED, error = error).to_string();
-    let update = json!({"sessionUpdate": "session_notice", "message": message});
+    let update = session_notice(t!(MODE_CHANGE_FAILED, error = error));
     owner.record(Event::AgentUpdate { update }).await;
 }

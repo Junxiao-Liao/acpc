@@ -21,6 +21,7 @@ pub mod research;
 pub mod session;
 mod session_controls;
 mod session_delegation;
+mod session_notice;
 mod session_recovery;
 pub mod skills;
 pub mod slash_commands;

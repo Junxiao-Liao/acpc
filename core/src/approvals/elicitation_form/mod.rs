@@ -12,8 +12,10 @@ use crate::approvals::question_parts::{
     PartOfQuestion, QuestionPart, field_for_part, non_empty_string, part_of_question,
 };
 
-const MAX_PROPERTIES: usize = 64;
-const MAX_OPTIONS: usize = 32;
+const MAX_SCHEMA_BYTES: usize = 256 * 1024;
+const MAX_PROPERTIES: usize = 256;
+const MAX_OPTIONS: usize = 1_000;
+const MAX_FIELD_NAME_BYTES: usize = 256;
 const MAX_TEXT_CHARACTERS: usize = 4_000;
 const MAX_SAFE_BINARY64_INTEGER: f64 = 9_007_199_254_740_991.0;
 
@@ -84,6 +86,7 @@ pub(super) struct Choice {
 }
 
 mod schema;
+pub(crate) use schema::readable_line;
 mod summary;
 mod validate;
 pub use validate::answer_too_long;

@@ -32,6 +32,7 @@ use strings::{
 
 mod strings;
 
+mod agent_requests;
 mod announced_tools;
 mod cancel;
 mod prompt;

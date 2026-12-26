@@ -9,6 +9,7 @@ use rust_i18n::t;
 use serde_json::{Value, json};
 
 use crate::session::{ChosenMode, Session};
+use crate::session_notice::session_notice;
 use crate::strings::session_controls::{
     CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
     NAMELESS_MODE_NOT_AS_STRICT, NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY,
@@ -185,7 +186,7 @@ impl Session {
 
     pub fn looser_mode_event(&self) -> Option<Event> {
         self.looser_mode_notice().map(|message| Event::AgentUpdate {
-            update: json!({"sessionUpdate": "session_notice", "message": message}),
+            update: session_notice(message),
         })
     }
 

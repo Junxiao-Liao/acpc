@@ -13,6 +13,7 @@ use crate::native_connection::NativeSessionNotIdle;
 use crate::orchestration::open_lead_connection;
 use crate::registry::{ActiveOrchestration, Registry};
 use crate::session::Session;
+use crate::session_notice::session_notice;
 use crate::strings::session_recovery::{IDLE_HARNESS_DISCONNECTED, WORKSPACE_BINDING_MISMATCH};
 
 pub struct SavedSession<'a> {
@@ -43,7 +44,7 @@ pub async fn record_harness_loss(
         &LogFields::new().session(logical_session_id.to_string()),
     );
     let message = t!(IDLE_HARNESS_DISCONNECTED).to_string();
-    let update = serde_json::json!({"sessionUpdate": "session_notice", "message": message});
+    let update = session_notice(&message);
     let _ = store
         .append(logical_session_id, Event::AgentUpdate { update })
         .await;

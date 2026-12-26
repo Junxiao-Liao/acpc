@@ -1,7 +1,6 @@
-use super::schema::readable_line;
 use super::{
     ElicitationCard, FormChoiceView, FormFieldView, FormView, Map, QuestionPart, ValidatedForm,
-    Value, part_of_question,
+    Value, part_of_question, readable_line,
 };
 
 impl ValidatedForm {
