@@ -4,6 +4,7 @@ use rust_i18n::t;
 
 use super::card::failed;
 use super::fields::tool_status_is_active;
+use super::images::ToolImage;
 use crate::strings::app;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::render::transcript_blocks::{faint_style, gutter_line};
@@ -54,6 +55,25 @@ pub(super) fn change_lines(diffs: &[ToolDiff], heading: &str) -> Vec<DetailLine>
             name.into_iter()
                 .chain(diff.lines.iter().cloned().map(DetailLine::Changed))
         })
+        .collect()
+}
+
+pub(super) fn image_rows(images: &[ToolImage], width: usize) -> Vec<RenderedLine> {
+    images
+        .iter()
+        .map(|image| {
+            let size = image.width.zip(image.height);
+            [
+                Some(image.mime_type.clone()),
+                size.map(|(width, height)| format!("{width}×{height}")),
+                Some(image.path.display().to_string()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+        })
+        .flat_map(|text| wrapped(&DetailLine::Output(text), width))
         .collect()
 }
 

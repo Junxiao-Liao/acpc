@@ -5,4 +5,5 @@ pub mod streaming_thinking;
 pub mod support;
 pub mod tables_and_code;
 pub mod tool_cards_and_copy;
-mod tool_keyboard;
+pub mod tool_images;
+pub mod tool_keyboard;

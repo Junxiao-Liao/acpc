@@ -114,6 +114,7 @@ fn apply_terminal_snapshot_to_tool(
     call_id: &str,
     snapshot: TerminalSnapshot,
 ) -> bool {
+    let files = state.streaming.image_files.clone();
     let Some(existing) = tool_call_mut(state, scope, call_id) else {
         return false;
     };
@@ -132,6 +133,7 @@ fn apply_terminal_snapshot_to_tool(
         },
         None,
         status,
+        &files,
     );
     true
 }

@@ -4,6 +4,7 @@ use rust_i18n::t;
 
 use super::terminal_output::{apply_terminal_event, link_terminal_calls};
 use crate::strings::app;
+use crate::tui_app::render::tools::images::ImageFiles;
 use crate::tui_app::state::{FocusedTranscriptItem, ToolCall, TranscriptItem, TuiState};
 use crate::tui_app::tool_detail::{
     apply_patch, chunk_call_id, patch_from_chunk, patch_from_update, patch_text_field,
@@ -23,12 +24,12 @@ impl ToolCall {
         }
     }
 
-    fn follow(&mut self, update: &Value) -> Vec<String> {
+    fn follow(&mut self, update: &Value, files: &ImageFiles) -> Vec<String> {
         let title = patch_text_field(update, &["title", "name"], &t!(app::TOOL_FALLBACK));
         let status = patch_text_field(update, &["status"], "pending");
         let mut patch = patch_from_update(update);
         let terminals = std::mem::take(&mut patch.terminals);
-        apply_patch(self, patch, title.as_deref(), status.as_deref());
+        apply_patch(self, patch, title.as_deref(), status.as_deref(), files);
         terminals
     }
 
@@ -83,11 +84,12 @@ pub(crate) fn apply_tool_call(state: &mut TuiState, worker: &str, update: &Value
         remove_tool_call(state, worker, &call_id);
         return;
     }
+    let files = state.streaming.image_files.clone();
     let terminals = if let Some(known) = tool_call_mut(state, worker, &call_id) {
-        known.follow(update)
+        known.follow(update, &files)
     } else {
         let mut call = ToolCall::new(&call_id, active_actor_label(state));
-        let terminals = call.follow(update);
+        let terminals = call.follow(update, &files);
         add_tool_call(state, worker, call);
         terminals
     };
@@ -113,8 +115,9 @@ pub(crate) fn apply_tool_output(state: &mut TuiState, worker: &str, update: &Val
     };
     let mut patch = patch_from_chunk(update);
     let terminals = std::mem::take(&mut patch.terminals);
+    let files = state.streaming.image_files.clone();
     if let Some(known) = tool_call_mut(state, worker, &call_id) {
-        apply_patch(known, patch, None, None);
+        apply_patch(known, patch, None, None, &files);
         link_terminal_calls(state, worker, &call_id, &terminals);
         state.bump_transcript();
     }

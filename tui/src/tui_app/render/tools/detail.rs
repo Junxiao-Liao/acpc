@@ -2,6 +2,7 @@ pub(crate) use super::fields::{
     append_shortened, append_shortened_bytes, shortened, tool_status_is_active,
 };
 use super::fields::{distinct, format_input, primary_input_fields, tool_diffs, tool_locations};
+use super::images::{ImageFiles, ReceivedImage, images_in, is_image};
 use base64::Engine;
 use serde_json::Value;
 
@@ -20,6 +21,7 @@ pub(crate) struct ToolDetailPatch {
     pub locations: Vec<String>,
     pub diffs: Vec<ToolDiff>,
     pub terminals: Vec<String>,
+    pub images: Vec<ReceivedImage>,
     pub replace_locations: bool,
     pub replace_diffs: bool,
 }
@@ -108,6 +110,10 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
         locations: distinct(locations),
         diffs: distinct(diffs),
         terminals: distinct(terminals),
+        images: ["content", "rawOutput"]
+            .into_iter()
+            .flat_map(|field| images_in(update.get(field)))
+            .collect(),
         replace_locations: update.get("locations").is_some() || update.get("location").is_some(),
         replace_diffs: update.get("content").is_some()
             || update.get("rawOutput").is_some()
@@ -155,6 +161,7 @@ pub(crate) fn patch_from_chunk(update: &Value) -> ToolDetailPatch {
         exit_code,
         diffs: distinct(diffs),
         terminals: distinct(terminals),
+        images: images_in(update.get("content")),
         ..ToolDetailPatch::default()
     }
 }
@@ -185,6 +192,7 @@ pub(crate) fn apply_patch(
     patch: ToolDetailPatch,
     title: Option<&str>,
     status: Option<&str>,
+    files: &ImageFiles,
 ) {
     if let Some(title) = title {
         title.clone_into(&mut call.title);
@@ -217,6 +225,12 @@ pub(crate) fn apply_patch(
         call.locations = patch.locations;
     } else {
         add_missing(&mut call.locations, patch.locations);
+    }
+    let images = files.shown(&patch.images);
+    if patch.replace_diffs && !images.is_empty() {
+        call.images = images;
+    } else {
+        add_missing(&mut call.images, images);
     }
     if patch.replace_diffs {
         call.diffs = patch.diffs;
@@ -349,7 +363,7 @@ fn extract_text_value(value: &Value) -> Option<String> {
             .collect();
         return (!pieces.is_empty()).then(|| pieces.join("\n"));
     }
-    let object = value.as_object()?;
+    let object = value.as_object().filter(|fields| !is_image(fields))?;
     if let Some(text) = value.get("text").and_then(Value::as_str) {
         return Some(text.to_owned());
     }

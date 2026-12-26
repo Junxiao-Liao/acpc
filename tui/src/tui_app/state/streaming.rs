@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use uuid::Uuid;
 
+use crate::tui_app::render::tools::images::ImageFiles;
 use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::state::core::{TerminalStream, TranscriptItem, WorkersFocus};
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode};
@@ -18,6 +19,7 @@ pub(crate) enum FocusedTranscriptItem {
 #[derive(Default)]
 pub(crate) struct StreamingState {
     pub transcript: Vec<TranscriptItem>,
+    pub image_files: ImageFiles,
     pub expanded_transcript_folds: BTreeSet<usize>,
     pub streaming_thought_expanded: bool,
     pub expanded_tool_cards: BTreeSet<String>,

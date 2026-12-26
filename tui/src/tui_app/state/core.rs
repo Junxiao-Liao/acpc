@@ -14,6 +14,7 @@ use rust_i18n::t;
 
 use crate::strings::app;
 use crate::tui_app::background::{PendingOp, PendingOpKind};
+use crate::tui_app::render::tools::images::ToolImage;
 use crate::tui_app::render_approval::WrappedApproval;
 use crate::tui_app::render_worker_inspector::InspectedWorker;
 use crate::tui_app::selection::RenderedLine;
@@ -62,6 +63,7 @@ pub(crate) struct ToolCall {
     pub target: Option<String>,
     pub locations: Vec<String>,
     pub diffs: Vec<ToolDiff>,
+    pub images: Vec<ToolImage>,
 }
 
 #[derive(Clone, PartialEq, Eq)]

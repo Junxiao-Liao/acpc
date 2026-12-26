@@ -4,7 +4,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::arguments::arguments_beyond;
-use super::detail_lines::{DetailLine, change_lines, output_lines, preview, wrapped};
+use super::detail_lines::{DetailLine, change_lines, image_rows, output_lines, preview, wrapped};
 use super::fields::{tool_status_is_active, tool_status_is_failure};
 use super::heading::ToolHeading;
 use crate::strings::app;
@@ -68,6 +68,7 @@ pub(crate) fn tool_lines(
         }
         return header_lines(call, rows, &suffix)
             .into_iter()
+            .chain(image_rows(&call.images, body_width))
             .chain(details.iter().flat_map(|line| wrapped(line, body_width)))
             .chain(end)
             .collect();
@@ -85,6 +86,7 @@ pub(crate) fn tool_lines(
     };
     header_lines(call, vec![row], &suffix)
         .into_iter()
+        .chain(image_rows(&call.images, body_width))
         .chain(shown.lines.iter().flat_map(|line| line.rows(body_width)))
         .chain(shown.hidden_after.map(|count| {
             let label = if count == 1 {
