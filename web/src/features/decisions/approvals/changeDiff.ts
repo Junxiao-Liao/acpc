@@ -1,5 +1,5 @@
-import type { DiffLine, FileDiff } from '../../conversation/changes/lineDiff'
 import { STRINGS } from '../../../strings'
+import type { DiffLine, FileDiff } from '../../conversation/changes/lineDiff'
 import type { ContentOf, LimitedText } from './approvalContent'
 
 const LEFT_OUT = '⋮'
