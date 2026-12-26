@@ -12,6 +12,7 @@ use tokio::sync::RwLock;
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
+use crate::diagnostics::mask_secret_values;
 use crate::strings::harness_login::{
     LOGIN_CANCELLED, LOGIN_COMMAND_EMPTY, LOGIN_COMPLETED, LOGIN_EXITED_WITH_ERROR,
     LOGIN_PROCESS_FAILED, LOGIN_PROCESS_START_FAILED, LOGIN_TIMED_OUT, LOGIN_WAITING,
@@ -154,8 +155,8 @@ async fn observe_login_line(
     last_message: &mut String,
     status: &Arc<RwLock<HarnessLoginStatus>>,
 ) {
-    let clean = sanitize_line(raw);
-    if clean.is_empty() || looks_secret(&clean) {
+    let clean = mask_secret_values(&sanitize_line(raw));
+    if clean.is_empty() {
         return;
     }
     if let Some(url) = extract_https_url(&clean) {
@@ -179,23 +180,13 @@ fn sanitize_line(raw: &str) -> String {
     for ch in raw.chars() {
         if !ch.is_control() {
             if out.len() + ch.len_utf8() > MAX_LINE_BYTES {
+                out.push('…');
                 break;
             }
             out.push(ch);
         }
     }
     out.trim().to_owned()
-}
-
-fn looks_secret(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    lower.contains("bearer ")
-        || lower.contains("api_key=")
-        || lower.contains("secret=")
-        || lower.contains("access_token")
-        || lower.contains("refresh_token")
-        || lower.contains("password=")
-        || lower.contains("sk-")
 }
 
 fn extract_https_url(line: &str) -> Option<String> {

@@ -18,7 +18,10 @@ pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
     let login_script = world.path("login.sh");
     std::fs::write(
         &login_script,
-        "echo 'Visit https://auth.example.invalid/device and enter code: ABCD-1234'\nsleep 0.35\necho 'Authorized'\n",
+        "echo 'Key sk-0123456789abcdefghij, password=hunter2, task-force sk-shop'\n\
+         echo 'Visit https://auth.example.invalid/desk-task-1?code=a1 and enter code: ABCD-1234'\n\
+         echo 'Authorization: Bearer abc.def.ghi and \"access_token\": \"tok-1\" stay hidden'\n\
+         sleep 0.35\necho 'Authorized'\n",
     )?;
     let mut command = std::process::Command::new(resolve_acpc_bin());
     command
@@ -104,6 +107,7 @@ async fn assert_login_succeeds_without_leaking(
             base,
             Method::GET,
             &format!("/api/harnesses/demo/login/{attempt_id}"),
+    let mut shown = Vec::new();
             token,
             None,
         )
@@ -119,6 +123,14 @@ async fn assert_login_succeeds_without_leaking(
         }
         sleep(Duration::from_millis(100)).await;
     }
+        if polled["status"]["state"] == "awaiting_user" {
+            assert_eq!(
+                polled["status"]["url"],
+                "https://auth.example.invalid/desk-task-1?code=a1"
+            );
+            assert_eq!(polled["status"]["code"], "ABCD-1234");
+            shown.push(polled["status"]["message"].clone());
+        }
     assert!(succeeded, "harness login did not complete");
 
     Ok(())
@@ -126,6 +138,12 @@ async fn assert_login_succeeds_without_leaking(
 
 async fn assert_model_search_and_switch(
     host: &LocalHost,
+    assert_eq!(
+        shown.last(),
+        Some(&json!(
+            "Authorization: Bearer *** and \"access_token\": \"***\" stay hidden"
+        )),
+    );
     token: &str,
     sid: &str,
 ) -> anyhow::Result<()> {

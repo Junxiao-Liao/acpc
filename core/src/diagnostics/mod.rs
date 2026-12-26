@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-pub use redact::{redact_json_value, redact_secrets, register_secret};
+pub use redact::{mask_secret_values, redact_json_value, redact_secrets, register_secret};
 pub use ring::{REPORT_TAIL_LINES, StderrCapture};
 pub use wire::WireTracer;
 
