@@ -5,6 +5,7 @@ pub mod hosted_bridge_push_and_projects;
 pub mod kept_state;
 pub mod large_messages;
 pub mod local_login_models_and_skills;
+pub mod push_after_another_sign_in;
 pub mod repeated_registrations;
 pub mod research_in_remote_sessions;
 pub mod session_progress;

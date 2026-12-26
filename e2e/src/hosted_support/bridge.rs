@@ -41,7 +41,7 @@ impl VapidFixture {
             &config,
             serde_json::to_vec(&serde_json::json!({
                 "public_origin":ORIGIN,
-                "allowlist":[OWNER_EMAIL],
+                "allowlist":[OWNER_EMAIL, super::SECOND_EMAIL],
                 "signing_key_env":"ACPC_E2E_SIGNING_KEY",
                 "sender":"otp@example.test",
                 "delivery":{
