@@ -1,6 +1,7 @@
 use std::process::Stdio;
 
 use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
+use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{FakeVersion, PromptScript, Step};
 use acpc_e2e::{resolve_acpc_bin, resolve_acpc_host_bin};
 
@@ -69,6 +70,49 @@ async fn an_unknown_session_is_named_in_the_error() {
         let reason = format!("there is no session {id}\n");
         assert!(refused.stderr.contains(&reason), "{}", refused.stderr);
     }
+}
+
+#[tokio::test]
+async fn the_start_of_an_id_names_a_session() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let store = db::open_store(&world.data_dir).await?;
+    let ids = [
+        "aaaa1111-0000-4000-8000-000000000001",
+        "aaaa2222-0000-4000-8000-000000000002",
+        "bbbb1111-0000-4000-8000-000000000003",
+    ];
+    for id in ids {
+        store.create(id.parse()?, "/somewhere").await?;
+    }
+    drop(store);
+    for name in ["bbbb", "#bbbb1111", "BBBB1111-0000", ids[2]] {
+        let found = world.run(&["--replay", name], 15).await;
+        assert!(found.success(), "{name}: {}", found.stderr);
+        assert!(found.stdout.contains("session_created"), "{}", found.stdout);
+    }
+    let several = world.run(&["--replay", "aaaa"], 15).await;
+    assert!(!several.success());
+    for text in ["several sessions begin with aaaa", ids[0], ids[1]] {
+        assert!(several.stderr.contains(text), "{}", several.stderr);
+    }
+    for name in ["cccc", "bbb"] {
+        let unknown = world.run(&["--replay", name], 15).await;
+        assert!(!unknown.success());
+        assert_eq!(
+            unknown.stderr,
+            format!("Error: there is no session {name}\n")
+        );
+    }
+    for arguments in [
+        &["--plain", "-r"] as &[&str],
+        &["-p", "go on", "--resume"],
+        &["go on", "-r"],
+    ] {
+        let refused = world.run(arguments, 15).await;
+        assert!(!refused.success());
+        assert_eq!(refused.stderr, "Error: name a session: acpc -r <session>\n");
+    }
+    Ok(())
 }
 
 #[tokio::test]

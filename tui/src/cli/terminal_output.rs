@@ -14,31 +14,41 @@ pub(crate) fn write_stdout_line(line: impl Display) -> io::Result<()> {
 pub(crate) fn write_stdout_table<const COLUMNS: usize>(
     rows: &[[String; COLUMNS]],
 ) -> io::Result<()> {
+    table_lines(rows, io::stdout().is_terminal())
+        .iter()
+        .try_for_each(write_stdout_line)
+}
+
+pub(crate) fn table_lines<const COLUMNS: usize>(
+    rows: &[[String; COLUMNS]],
+    aligned: bool,
+) -> Vec<String> {
     let rows = rows
         .iter()
         .map(|row| row.each_ref().map(|cell| remove_hidden_characters(cell)))
         .collect::<Vec<_>>();
-    let aligned = io::stdout().is_terminal();
     let widths = rows.iter().fold([0; COLUMNS], |mut widths, row| {
         for (width, cell) in widths.iter_mut().zip(row) {
             *width = cell.width().max(*width);
         }
         widths
     });
-    rows.iter().try_for_each(|row| {
-        let line = row
-            .iter()
-            .zip(widths)
-            .map(|(cell, width)| {
-                if aligned {
-                    format!("{cell}{}", " ".repeat(width - cell.width() + 2))
-                } else {
-                    format!("{cell}\t")
-                }
-            })
-            .collect::<String>();
-        write_stdout_line(line.trim_end())
-    })
+    rows.iter()
+        .map(|row| {
+            let line = row
+                .iter()
+                .zip(widths)
+                .map(|(cell, width)| {
+                    if aligned {
+                        format!("{cell}{}", " ".repeat(width - cell.width() + 2))
+                    } else {
+                        format!("{cell}\t")
+                    }
+                })
+                .collect::<String>();
+            line.trim_end().to_owned()
+        })
+        .collect()
 }
 
 pub(crate) fn write_stdout_text(text: impl Display) -> io::Result<()> {

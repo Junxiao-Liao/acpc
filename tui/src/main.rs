@@ -40,9 +40,10 @@ use std::process::ExitCode;
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::orchestration::remove_leftover_directories_in_background;
 use acpc_core::{NativeConnection, default_data_dir};
-use anyhow::anyhow;
+use anyhow::{anyhow, ensure};
 use arguments::Arguments;
 use clap::Parser;
+use cli::saved_sessions::{choose_session, find_session};
 use cli::session_tiers::session_orchestration;
 use cli::terminal_output::write_stderr_line;
 use launch_session::canonical_cwd;
@@ -127,7 +128,8 @@ async fn local_main(
         ))
         .await;
     }
-    if let Some(logical_session_id) = args.data.replay {
+    if let Some(session) = &args.data.replay {
+        let logical_session_id = find_session(&store, session).await?;
         return replay::run(&store, logical_session_id, args.data.after_seq.unwrap_or(0)).await;
     }
 
@@ -170,6 +172,18 @@ async fn local_main(
         .await;
     }
 
+    let resume_id = if open_resume_picker {
+        ensure!(
+            prompt.is_none(),
+            t!(cli_strings::NAME_A_SESSION).into_owned()
+        );
+        let Some(chosen) = choose_session(&store).await? else {
+            return Ok(());
+        };
+        Some(chosen)
+    } else {
+        resume_id
+    };
     Box::pin(plain::launch::run(
         &store,
         PlainLaunch {
@@ -248,7 +262,7 @@ async fn parse_resume_arg(
     match resume {
         None => Ok((None, false)),
         Some("pick") => Ok((None, true)),
-        Some(value) => Ok((Some(arguments::parse_session_id(value)?), false)),
+        Some(value) => Ok((Some(find_session(store, value).await?), false)),
     }
 }
 

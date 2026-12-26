@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use acpc_core::TierCandidate;
 use clap::{Args, Parser, Subcommand};
 use rust_i18n::t;
-use uuid::Uuid;
 
 use super::tier_arguments::{LimitChange, parse_candidate, parse_limit};
 use crate::strings::cli;
@@ -122,21 +121,15 @@ pub(crate) struct HostedArguments {
     pub bridge_token: Option<String>,
 }
 
-pub(crate) fn parse_session_id(text: &str) -> anyhow::Result<Uuid> {
-    Uuid::parse_str(text)
-        .map_err(|_| anyhow::anyhow!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = text).to_string()))
-}
-
 #[derive(Args)]
 pub(crate) struct DataArguments {
     #[arg(
         long,
         value_name = "SESSION",
-        value_parser = parse_session_id,
         conflicts_with = "remote_host",
         help = t!(cli::HELP_REPLAY).into_owned()
     )]
-    pub replay: Option<Uuid>,
+    pub replay: Option<String>,
 
     #[arg(
         long,
