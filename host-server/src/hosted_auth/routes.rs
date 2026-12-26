@@ -187,13 +187,10 @@ async fn verify_otp(
     if !redeemed {
         return Err(unauthorized().into());
     }
-    let (session_token, record) =
+    let session_token =
         token::sign_session(&auth.signing_key, &email).map_err(|_| unauthorized())?;
     let cookie = session_cookie(&session_token)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, RESPONSE_ENCODING_FAILED))?;
-    if !state.insert_session(record, jsonwebtoken::get_current_timestamp()) {
-        return Err(unauthorized().into());
-    }
     let native = headers
         .get("x-acpc-client")
         .and_then(|value| value.to_str().ok())
@@ -217,16 +214,20 @@ async fn session(
     Ok(Json(json!({"email":identity.subject})))
 }
 
-async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Response {
+async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Result<Response, ApiError> {
     if let Ok(identity) = authenticate_session(&auth, &headers).await {
-        auth.state.lock().await.revoke_session(identity.jti);
+        let now = jsonwebtoken::get_current_timestamp();
+        auth.catalog
+            .remember_ended_sign_in(identity.jti, identity.expires_at, now)
+            .await?;
+        auth.state.lock().await.end_session(&identity);
     }
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::NO_CONTENT;
     response
         .headers_mut()
         .insert(SET_COOKIE, HeaderValue::from_static(CLEAR_COOKIE));
-    response
+    Ok(response)
 }
 
 pub(crate) async fn authenticate_session(
@@ -236,9 +237,7 @@ pub(crate) async fn authenticate_session(
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
-    let now = jsonwebtoken::get_current_timestamp();
-    let valid = auth.state.lock().await.validate_session(&record, now);
-    if !valid {
+    if !auth.allowlist.contains(&record.subject) || !auth.state.lock().await.is_open(&record) {
         return Err(unauthorized());
     }
     Ok(record)

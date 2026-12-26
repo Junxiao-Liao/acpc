@@ -5,6 +5,7 @@ mod mail_allowance;
 mod mail_queue;
 mod open_codes;
 mod routes;
+mod sign_ins;
 mod smtp;
 mod state;
 mod strings;
@@ -26,6 +27,7 @@ use crate::secret_chats::SecretChats;
 use crate::web_push::WebPushService;
 
 use self::mail_queue::MailQueue;
+use self::sign_ins::SignIns;
 use self::state::AuthState;
 
 #[derive(Clone)]
@@ -130,7 +132,10 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     let settings = config::load(path).await?;
     let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
     let otp_key = token::derive_otp_key(&settings.signing_key)?;
-    let state = Arc::new(Mutex::new(AuthState::default()));
+    let ended = catalog
+        .ended_sign_ins(jsonwebtoken::get_current_timestamp())
+        .await?;
+    let state = Arc::new(Mutex::new(AuthState::new(SignIns::with_ended(ended))));
     let mails = MailQueue::start(settings.delivery, settings.sender, Arc::clone(&state));
     Ok(AuthParts {
         state,

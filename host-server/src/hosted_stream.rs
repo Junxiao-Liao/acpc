@@ -56,11 +56,7 @@ impl StreamAccess {
     }
 
     pub(crate) async fn valid(&self) -> bool {
-        self.auth
-            .state
-            .lock()
-            .await
-            .validate_session(&self.record, jsonwebtoken::get_current_timestamp())
+        self.auth.state.lock().await.is_open(&self.record)
     }
 
     pub(crate) async fn ended(&mut self) {

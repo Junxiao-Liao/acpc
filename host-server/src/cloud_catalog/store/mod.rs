@@ -10,6 +10,7 @@ use uuid::Uuid;
 mod chats;
 mod controls;
 mod events;
+mod sign_ins;
 
 use super::changes::CatalogChanges;
 use super::strings::PROJECT_NOT_FOUND;

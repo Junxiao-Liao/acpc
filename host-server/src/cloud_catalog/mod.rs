@@ -33,7 +33,9 @@ mod turn_payload;
 use std::path::Path;
 
 use axum::Router;
+use uuid::Uuid;
 
+use crate::ApiError;
 use crate::hosted_auth::HostedAuth;
 
 #[derive(Clone)]
@@ -62,6 +64,49 @@ impl CatalogRoutes {
             rust_i18n::t!(strings::EMBEDDED_CLOUD_CATALOG_NOT_ENABLED).to_string()
         );
         Ok(Self {})
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn ended_sign_ins(&self, now: u64) -> anyhow::Result<Vec<(Uuid, u64)>> {
+        match &self.catalog {
+            Some(catalog) => catalog
+                .ended_sign_ins(now.cast_signed())
+                .await
+                .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1))),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) async fn ended_sign_ins(&self, _: u64) -> anyhow::Result<Vec<(Uuid, u64)>> {
+        Ok(Vec::new())
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn remember_ended_sign_in(
+        &self,
+        id: Uuid,
+        expires_at: u64,
+        now: u64,
+    ) -> Result<(), ApiError> {
+        match &self.catalog {
+            Some(catalog) => {
+                catalog
+                    .remember_ended_sign_in(id, expires_at.cast_signed(), now.cast_signed())
+                    .await
+            }
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) async fn remember_ended_sign_in(
+        &self,
+        _: Uuid,
+        _: u64,
+        _: u64,
+    ) -> Result<(), ApiError> {
+        Ok(())
     }
 
     #[cfg(feature = "cloud-catalog")]

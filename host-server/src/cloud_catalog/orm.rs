@@ -185,6 +185,14 @@ pub(crate) struct HostedEffortOptionRow {
     pub(crate) updated_at_ms: i64,
 }
 
+#[derive(Debug, Model)]
+#[table = "ended_sign_ins"]
+pub(crate) struct EndedSignInRow {
+    #[key]
+    pub(crate) id: String,
+    pub(crate) expires_at: i64,
+}
+
 pub(crate) fn register(set: &mut toasty::ModelSet) {
     ChatProjectRow::register(set);
     ChatRow::register(set);
@@ -201,6 +209,7 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     ChatCreationRequestRow::register(set);
     ChatControlPreferenceRow::register(set);
     HostedEffortOptionRow::register(set);
+    EndedSignInRow::register(set);
 }
 
 pub(crate) fn models() -> toasty::ModelSet {

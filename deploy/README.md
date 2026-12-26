@@ -42,7 +42,7 @@ ACPC_SIGNING_KEY=<64 lowercase hex digits>
 ACPC_RESEND_API_KEY=<resend api key>
 ```
 
-In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
+In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. People stay signed in when the server restarts; taking an address off the allowlist ends its sign-ins with the next start, and a new signing key ends all of them. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
 ### Tunnel route
 

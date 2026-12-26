@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::net::IpAddr;
 use std::time::Duration;
 
@@ -10,6 +8,7 @@ use uuid::Uuid;
 use super::attempts::{AttemptLimit, network_of};
 use super::mail_allowance::{MailAllowance, MailDecision};
 use super::open_codes::OpenCodes;
+use super::sign_ins::SignIns;
 
 pub(crate) struct SessionRecord {
     pub subject: String,
@@ -17,33 +16,26 @@ pub(crate) struct SessionRecord {
     pub expires_at: u64,
 }
 
-struct ActiveSession {
-    record: SessionRecord,
-    lifetime: watch::Sender<()>,
-}
-
 pub(crate) struct AuthState {
     open_codes: OpenCodes,
-    sessions: HashMap<Uuid, ActiveSession>,
+    sign_ins: SignIns,
     requests_by_network: AttemptLimit<IpAddr>,
     mails: MailAllowance,
     verifications_by_network: AttemptLimit<IpAddr>,
 }
 
-impl Default for AuthState {
-    fn default() -> Self {
+impl AuthState {
+    pub(super) fn new(sign_ins: SignIns) -> Self {
         let minute = Duration::from_secs(60);
         Self {
             open_codes: OpenCodes::default(),
-            sessions: HashMap::new(),
+            sign_ins,
             requests_by_network: AttemptLimit::new(10, minute),
             mails: MailAllowance::default(),
             verifications_by_network: AttemptLimit::new(30, minute),
         }
     }
-}
 
-impl AuthState {
     pub(super) fn admit_code_request(
         &mut self,
         visitor: Option<IpAddr>,
@@ -90,42 +82,18 @@ impl AuthState {
         redeemed
     }
 
-    pub(crate) fn insert_session(&mut self, record: SessionRecord, now: u64) -> bool {
-        self.cleanup_sessions(now);
-        match self.sessions.entry(record.jti) {
-            Entry::Vacant(entry) => {
-                entry.insert(ActiveSession {
-                    record,
-                    lifetime: watch::Sender::new(()),
-                });
-                true
-            }
-            Entry::Occupied(_) => false,
-        }
+    pub(crate) fn is_open(&self, record: &SessionRecord) -> bool {
+        self.sign_ins
+            .is_open(record, jsonwebtoken::get_current_timestamp())
     }
 
-    pub(crate) fn validate_session(&mut self, record: &SessionRecord, now: u64) -> bool {
-        self.cleanup_sessions(now);
-        self.active_session(record).is_some()
+    pub(crate) fn watch_session(&mut self, record: &SessionRecord) -> Option<watch::Receiver<()>> {
+        self.sign_ins
+            .watch(record, jsonwebtoken::get_current_timestamp())
     }
 
-    pub(crate) fn watch_session(&self, record: &SessionRecord) -> Option<watch::Receiver<()>> {
-        self.active_session(record)
-            .map(|active| active.lifetime.subscribe())
-    }
-
-    fn active_session(&self, record: &SessionRecord) -> Option<&ActiveSession> {
-        self.sessions.get(&record.jti).filter(|active| {
-            active.record.subject == record.subject && active.record.expires_at == record.expires_at
-        })
-    }
-
-    pub(crate) fn revoke_session(&mut self, jti: Uuid) {
-        self.sessions.remove(&jti);
-    }
-
-    fn cleanup_sessions(&mut self, now: u64) {
-        self.sessions
-            .retain(|_, session| session.record.expires_at > now);
+    pub(super) fn end_session(&mut self, record: &SessionRecord) {
+        self.sign_ins
+            .end(record, jsonwebtoken::get_current_timestamp());
     }
 }

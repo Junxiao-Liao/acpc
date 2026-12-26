@@ -2,7 +2,7 @@
 
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 2;
+pub(crate) const SCHEMA_VERSION: i64 = 3;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -181,6 +181,11 @@ const CREATE_HOSTED_EFFORT_OPTIONS: &str = "CREATE TABLE IF NOT EXISTS hosted_ef
     PRIMARY KEY (harness, model)
 )";
 
+const CREATE_ENDED_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS ended_sign_ins (
+    id TEXT NOT NULL PRIMARY KEY,
+    expires_at INTEGER NOT NULL
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -253,8 +258,15 @@ const MIGRATE_V1_TO_V2: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
+    from_version: 2,
+    ddl: &[CREATE_ENDED_SIGN_INS],
+    legacy_columns: &[],
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
-    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2],
+    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2, MIGRATE_V2_TO_V3],
 };
