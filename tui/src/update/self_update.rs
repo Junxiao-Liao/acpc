@@ -14,7 +14,7 @@ use crate::self_update_release::{
 };
 use crate::strings::cli;
 
-const MAX_ARCHIVE_BYTES: usize = 64 * 1024 * 1024;
+const MAX_ARCHIVE_BYTES: usize = 1024 * 1024 * 1024;
 const MAX_SUMS_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy)]
@@ -76,7 +76,8 @@ pub(crate) async fn run(
     let asset = PlatformAsset::current()?;
     let current_version = env!("CARGO_PKG_VERSION");
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(60))
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
         .user_agent(format!("acpc/{current_version}"))
         .build()?;
     let endpoints = ReleaseEndpoints::from_environment();

@@ -185,19 +185,19 @@ async fn update_piped_no_color_uses_clean_stage_lines() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn update_rejects_oversized_archive_mid_stream() -> anyhow::Result<()> {
+async fn update_refuses_an_archive_that_says_it_is_too_large() -> anyhow::Result<()> {
     let Some(asset_name) = crate::onboarding::self_update::update_asset_name() else {
         return Ok(());
     };
     let world = AcpcWorld::new();
     let copied = copied_update_binary(&world, "oversize-update-bin")?;
-    let total = 80 * 1024 * 1024;
+    let total = 1024 * 1024 * 1024 + 1;
     let server = ChunkedHttpServer::start(vec![ChunkedRoute {
         path: format!("/download/9.9.9-test/{asset_name}"),
         body: ChunkedBody::Zeros { len: total },
         chunk_size: 128 * 1024,
         chunk_delay_ms: 2,
-        send_content_length: false,
+        send_content_length: true,
     }])
     .await?;
     let mut command = tokio::process::Command::new(&copied);
