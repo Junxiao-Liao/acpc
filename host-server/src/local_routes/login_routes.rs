@@ -26,11 +26,33 @@ use crate::strings::{
 };
 use crate::{ApiError, HostState};
 
-const MAX_LOGIN_ATTEMPTS: usize = 16;
-
 #[derive(Clone, Default)]
 pub(crate) struct LoginAttempts {
-    entries: Arc<Mutex<BTreeMap<Uuid, (String, HarnessLoginAttempt)>>>,
+    of_harness: Arc<Mutex<BTreeMap<String, (Uuid, HarnessLoginAttempt)>>>,
+}
+
+impl LoginAttempts {
+    async fn replace(&self, harness_id: String, attempt: HarnessLoginAttempt) -> Uuid {
+        let id = Uuid::new_v4();
+        let earlier = self
+            .of_harness
+            .lock()
+            .await
+            .insert(harness_id, (id, attempt));
+        if let Some((_, earlier)) = earlier {
+            earlier.cancel();
+        }
+        id
+    }
+
+    async fn find(&self, harness_id: &str, id: Uuid) -> Option<HarnessLoginAttempt> {
+        self.of_harness
+            .lock()
+            .await
+            .get(harness_id)
+            .filter(|(current, _)| *current == id)
+            .map(|(_, attempt)| attempt.clone())
+    }
 }
 
 #[derive(Deserialize)]
@@ -251,15 +273,7 @@ pub(crate) async fn start_harness_login(
     let attempt = HarnessLoginAttempt::start(config, harness.env())
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, LOGIN_LAUNCH_FAILED))?;
     let status = attempt.status().await;
-    let attempt_id = Uuid::new_v4();
-    let mut entries = state.login_attempts.entries.lock().await;
-    if entries.len() >= MAX_LOGIN_ATTEMPTS
-        && let Some((oldest_id, (_, oldest))) = entries.pop_first()
-    {
-        let _ = oldest_id;
-        oldest.cancel();
-    }
-    entries.insert(attempt_id, (harness_id, attempt));
+    let attempt_id = state.login_attempts.replace(harness_id, attempt).await;
     Ok((
         StatusCode::ACCEPTED,
         Json(json!({"attempt_id": attempt_id, "status": status})),
@@ -271,16 +285,11 @@ pub(crate) async fn poll_harness_login(
     ids: Result<Path<(String, Uuid)>, PathRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let (harness_id, attempt_id) = path_value(ids)?;
-    let attempt = {
-        let entries = state.login_attempts.entries.lock().await;
-        entries
-            .get(&attempt_id)
-            .filter(|(owner_harness, _)| owner_harness == &harness_id)
-            .map(|(_, attempt)| attempt.clone())
-    };
-    let Some(attempt) = attempt else {
-        return Err(ApiError(StatusCode::NOT_FOUND, LOGIN_ATTEMPT_NOT_FOUND));
-    };
+    let attempt = state
+        .login_attempts
+        .find(&harness_id, attempt_id)
+        .await
+        .ok_or(ApiError(StatusCode::NOT_FOUND, LOGIN_ATTEMPT_NOT_FOUND))?;
     let status = attempt.status().await;
     Ok(Json(json!({"attempt_id": attempt_id, "status": status})))
 }
@@ -290,20 +299,11 @@ pub(crate) async fn cancel_harness_login(
     ids: Result<Path<(String, Uuid)>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
     let (harness_id, attempt_id) = path_value(ids)?;
-    let removed = {
-        let mut entries = state.login_attempts.entries.lock().await;
-        if entries
-            .get(&attempt_id)
-            .is_some_and(|(owner_harness, _)| owner_harness == &harness_id)
-        {
-            entries.remove(&attempt_id).map(|(_, attempt)| attempt)
-        } else {
-            None
-        }
-    };
-    let Some(attempt) = removed else {
-        return Err(ApiError(StatusCode::NOT_FOUND, LOGIN_ATTEMPT_NOT_FOUND));
-    };
+    let attempt = state
+        .login_attempts
+        .find(&harness_id, attempt_id)
+        .await
+        .ok_or(ApiError(StatusCode::NOT_FOUND, LOGIN_ATTEMPT_NOT_FOUND))?;
     attempt.cancel();
     Ok(StatusCode::NO_CONTENT)
 }
