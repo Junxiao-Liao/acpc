@@ -194,9 +194,8 @@ async fn an_agent_is_searched_and_added_without_leaving_the_search() -> anyhow::
     wait_screen(&pty, "▸ local-agent", 5).await?;
     assert_screen(&pty, "Enter add · Esc clear search");
     pty.write(ENTER)?;
-    wait_screen(&pty, "mock-local-acp acp", 5).await?;
-    pty.write(ENTER)?;
     wait_screen(&pty, "Saved local-agent", 10).await?;
+    wait_screen(&pty, "mock-local-acp acp", 5).await?;
     exit_tui(&pty).await?;
     pty.wait_exit(10).await?;
     Ok(())
