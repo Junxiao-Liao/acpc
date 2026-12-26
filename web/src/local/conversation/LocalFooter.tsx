@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
-import { researchTakesText } from '../../features/conversation/research/researchRows'
+import { composerPlaceholder } from '../../features/conversation/composer/composerPlaceholder'
 import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
@@ -31,7 +31,6 @@ export function LocalFooter({
   const { storageProblem } = view
   const connectionLost = useConnectionLost(view.failed)
   const { choice, sendWith } = useResearchChoice(true)
-  const running = active && turns.active !== null && researchTakesText(view.rows)
   return (
     <ConversationFooter
       decisions={{
@@ -64,11 +63,12 @@ export function LocalFooter({
         problem: view.notice === '' ? undefined : view.notice,
         focusOnOpen: view.ready && view.decisionsKnown,
         research: choice,
-        placeholder: starting
-          ? STRINGS.home.placeholder
-          : running
-            ? STRINGS.research.addPlaceholder
-            : undefined,
+        placeholder: composerPlaceholder({
+          starting,
+          turn: active ? turn : undefined,
+          rows: view.rows,
+          controls: view.controlsState.controls,
+        }),
         turn,
         commands: {
           session: view.slashState.commands,

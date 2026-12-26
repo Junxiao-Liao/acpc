@@ -2,7 +2,8 @@ import { expect, type Page, test } from '@playwright/test'
 
 import { openDesktopPage } from '../../gallery/desktopPage'
 import { openHostedPage } from '../../gallery/hostedPage'
-import { WORK_IDS } from '../../gallery/samples/catalog'
+import { SECRET_ID, WORK_IDS } from '../../gallery/samples/catalog'
+import { runningConversation } from '../../gallery/samples/conversations'
 import { SESSION_IDS, SESSIONS } from '../../gallery/samples/desktop'
 import { replyTo } from '../../support/actions'
 
@@ -65,6 +66,38 @@ async function openDesktop(page: Page) {
   await expect(message(page)).toBeVisible()
   return holdPrompts(page)
 }
+
+const STOPS = 'Sending stops the answer'
+const ADDS = 'Add to the running answer'
+
+const SITUATIONS = [
+  { name: 'an answer that cannot take it runs', session: 'running', told: STOPS },
+  { name: 'an approval of such an answer waits', session: 'approval', told: STOPS },
+  { name: 'an answer that can take it runs', session: 'workers', told: ADDS },
+  { name: 'a question of such an answer waits', session: 'question', told: ADDS },
+] as const
+
+for (const { name, session, told } of SITUATIONS)
+  test(`the message box says what sending does while ${name}`, async ({ page }) => {
+    await openHostedPage(page, {}, `/#/session/${WORK_IDS[session]}`)
+    await expect(message(page)).toHaveAttribute('placeholder', told)
+    await openDesktopPage(page, {}, `#/session/${SESSION_IDS[session]}`)
+    await expect(message(page)).toHaveAttribute('placeholder', told)
+  })
+
+test('the message box says that a temporary answer is stopped, and no longer once it stops', async ({
+  page,
+}) => {
+  await openHostedPage(
+    page,
+    { secret: runningConversation(SECRET_ID) },
+    `/#/temporary/${SECRET_ID}`,
+  )
+  await expect(message(page)).toHaveAttribute('placeholder', STOPS)
+  await page.route('**/cancel', () => {})
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(message(page)).toHaveAttribute('placeholder', 'Reply')
+})
 
 const VIEWS = [
   { name: 'the remote view', open: openRemote },

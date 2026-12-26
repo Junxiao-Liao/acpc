@@ -99,7 +99,7 @@ The `/` menu in the TUI, Web, and Desktop composers merges built-in commands wit
 
 In the composer, typing `@` at the start or after whitespace completes workspace file paths in the TUI, the Desktop app, and local works bridged to the Web. Hidden and gitignored files are found too but rank lower, and accepting a match inserts an `@path` citation without expanding file content. In Desktop, the list of a large folder fills while the folder is still being read. Large bracketed pastes collapse into `[Pasted #N · X lines]` chips that expand verbatim on submit, and `Up` recalls the earlier prompts of the workspace across restarts; `Down` comes back to the text you had begun.
 
-In Web and Desktop, a message sent while a reply is running waits above the composer. It can be edited or removed there until the harness has it.
+In Web and Desktop, the message box says what sending does while an answer runs: the message is added to it, or with a harness that takes nothing in between, the answer is stopped and the message is sent next. Until the harness has it, the message stands above the box, where it can be edited or removed.
 
 In Web and Desktop, deep research starts from the `+` menu or with `/deep-research` and is offered for sessions on a computer: local ones in the desktop app, and shared ones whose computer can do it. The report opens as a page of its own with its contents and sources, and can be copied, downloaded as Markdown and printed. A citation mark shows the saved passage and whether a second agent compared the statement with it. Such a comparison says what the passage says, not that it is true.
 

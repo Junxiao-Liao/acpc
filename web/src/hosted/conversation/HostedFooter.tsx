@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 
 import { ConversationFooter } from '../../features/conversation/ConversationFooter'
-import { researchTakesText } from '../../features/conversation/research/researchRows'
+import { composerPlaceholder } from '../../features/conversation/composer/composerPlaceholder'
 import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import { useConnectionLost } from '../../features/conversation/useConnectionLost'
 import type { StopTurn } from '../../features/conversation/useStopTurn'
@@ -31,7 +31,6 @@ export function HostedFooter({
 }) {
   const { view, draft, setDraft, sendDraft, turns, interactive } = hosted
   const { choice, sendWith } = useResearchChoice(hosted.canResearch)
-  const running = interactive && turns.active !== null && researchTakesText(view.rows)
   const connectionLost = useConnectionLost(view.reconnecting)
   const hostOffline = selection.kind === 'work' && selection.offline === true
   return (
@@ -62,11 +61,12 @@ export function HostedFooter({
         tone: selection.kind === 'secret' ? 'temporary' : 'usual',
         focusOnOpen: view.ready,
         research: choice,
-        placeholder: starting
-          ? STRINGS.home.placeholder
-          : running
-            ? STRINGS.research.addPlaceholder
-            : undefined,
+        placeholder: composerPlaceholder({
+          starting,
+          turn: interactive ? turn : undefined,
+          rows: view.rows,
+          controls: hosted.effectiveControls,
+        }),
         turn,
         commands: {
           session: hosted.slashState.commands,

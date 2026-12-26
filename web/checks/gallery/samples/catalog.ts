@@ -162,11 +162,17 @@ const CONTROLS = {
     { name: 'compact', description: 'Shorten the conversation so far' },
     { name: 'init', description: 'Write a guide for this folder' },
   ],
+  takes_input_during_turn: false,
 }
 
 export const controlsOf = (harness: string | undefined) =>
   harness === 'claude'
-    ? { ...CONTROLS, models: CLAUDE_MODELS, current_model: CLAUDE_MODELS[0].id }
+    ? {
+        ...CONTROLS,
+        models: CLAUDE_MODELS,
+        current_model: CLAUDE_MODELS[0].id,
+        takes_input_during_turn: true,
+      }
     : CONTROLS
 
 const OLDER_CAPABILITIES = ['set_mode', 'file_search', 'snapshot']

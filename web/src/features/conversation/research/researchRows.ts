@@ -8,6 +8,9 @@ export function researchIn(rows: readonly Row[], turnId: string | undefined): Re
 
 const TAKES_TEXT: readonly ResearchStep[] = ['research', 'write']
 
+export const researchRuns = (rows: readonly Row[]): boolean =>
+  rows.some((row) => row.kind === 'research' && row.research.end === undefined)
+
 export const researchTakesText = (rows: readonly Row[]): boolean =>
   rows.some(
     (row) =>

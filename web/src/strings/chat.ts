@@ -116,6 +116,8 @@ export const CHAT_STRINGS = {
   },
   composer: {
     placeholder: 'Reply',
+    addToAnswer: 'Add to the running answer',
+    stopsAnswer: 'Sending stops the answer',
     message: 'Message',
     add: 'Add',
     addFile: 'Mention a file',
