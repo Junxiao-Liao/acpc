@@ -8,7 +8,7 @@ use unicode_width::UnicodeWidthStr;
 use super::transcript_blocks::{faint_style, gutter_line};
 use super::transcript_live::{concise_detail_indices, diff_detail_lines};
 use crate::strings::app;
-use crate::tui_app::markdown::wrap_words;
+use crate::tui_app::markdown::{WrappedRow, wrap_words};
 use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{ToolDiff, TranscriptItem};
 use crate::tui_app::text_sanitize::{sanitize_single_line, sanitize_terminal_text};
@@ -16,6 +16,8 @@ use crate::tui_app::theme::{
     accent_style, err_color, ok_color, text_muted_color, text_muted_style, tool_color, warn_color,
 };
 use crate::tui_app::transcript_folds::line_count_label;
+
+const SUFFIX_GAP: usize = 2;
 
 #[derive(Default)]
 pub(super) struct ToolDisplay<'a> {
@@ -226,36 +228,42 @@ fn tool_header_lines(card: &ToolCard<'_>, wrap_width: usize) -> Vec<RenderedLine
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" · ");
-    let suffix = if suffix.is_empty() {
-        suffix
-    } else {
-        format!("  {suffix}")
-    };
     let display_style = if card.display.focused {
         accent_style().add_modifier(Modifier::BOLD)
     } else {
         text_muted_style()
     };
     let body_width = wrap_width.saturating_sub(4).max(8);
-    let first_width = body_width.saturating_sub(suffix.width()).max(8);
-    let first_line = card.heading.lines().next().unwrap_or_default();
-    let other_lines = card.heading.lines().skip(1);
-    let first_rows = wrap_words(first_line, first_width);
-    let other_rows = other_lines.flat_map(|line| wrap_words(line, body_width));
-    first_rows
-        .into_iter()
-        .chain(other_rows)
+    let mut rows = card
+        .heading
+        .lines()
+        .chain(card.heading.is_empty().then_some(""))
+        .flat_map(|line| wrap_words(line, body_width))
+        .collect::<Vec<_>>();
+    let last_width = rows.last().map_or(0, |row| row.text.width());
+    let suffix = if suffix.is_empty() {
+        suffix
+    } else if last_width + SUFFIX_GAP + suffix.width() <= body_width {
+        format!("{}{suffix}", " ".repeat(SUFFIX_GAP))
+    } else {
+        rows.push(WrappedRow::default());
+        suffix
+    };
+    let last = rows.len().saturating_sub(1);
+    rows.into_iter()
         .enumerate()
         .map(|(index, row)| {
-            let text = Span::styled(row.text, display_style);
-            let line = if index == 0 {
-                let mark = Span::styled(format!("  {glyph} "), Style::default().fg(color));
-                let suffix = Span::styled(suffix.clone(), faint_style());
-                RenderedLine::from_styled_spans(4, vec![mark, text, suffix], None)
+            let mark = if index == 0 {
+                Span::styled(format!("  {glyph} "), Style::default().fg(color))
             } else {
-                gutter_line("    ", text, row.join_with_previous)
+                Span::raw("    ")
             };
-            line.with_tool_card_key(card.call_id)
+            let mut spans = vec![mark, Span::styled(row.text, display_style)];
+            if index == last {
+                spans.push(Span::styled(suffix.clone(), faint_style()));
+            }
+            RenderedLine::from_styled_spans(4, spans, row.join_with_previous)
+                .with_tool_card_key(card.call_id)
         })
         .collect()
 }

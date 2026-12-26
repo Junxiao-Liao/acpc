@@ -288,3 +288,34 @@ async fn a_cancelled_turn_leaves_no_tool_running() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn the_state_of_a_long_command_stands_after_the_command() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let command = format!(
+        "cargo test --package command-line {}last_word",
+        "--quiet ".repeat(12)
+    );
+    let begun_call = Step::Update {
+        update: json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "call-1",
+            "title": "Run the tests",
+            "kind": "execute",
+            "status": "in_progress",
+            "rawInput": { "command": command },
+        }),
+    };
+    let steps = vec![begun_call, Step::WaitCancel];
+    world.seed_fake_harness("main", &answers(&world, vec![prompt("check it", steps)]));
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "check it").await?;
+    wait_screen(&pty, "● $ cargo test --package command-line", 10).await?;
+    wait_screen(&pty, "last_word  running", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "Turn cancelled", 10).await?;
+    exit_success(pty, "long command TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
