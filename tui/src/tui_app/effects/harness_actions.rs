@@ -81,6 +81,7 @@ pub(super) async fn select_default_harness(ctx: &mut IdleActionContext<'_>, id: 
         .filter(|_| ctx.state.session.harness_of_next_turn() != id)
     else {
         let default_model = keep_as_default(ctx.store, ctx.state, &id).await;
+        ctx.state.session.model_named_on_command_line = None;
         if ctx.active.is_none() {
             ctx.state.session.harness = id;
             ctx.state.session.controls.current_model = default_model;

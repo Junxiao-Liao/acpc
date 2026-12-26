@@ -36,6 +36,7 @@ pub(crate) fn spawn_connect_current(
         sess_tx,
     );
     let notice = t!(connect::CONNECTED_NOTICE, id = target).into_owned();
-    spawn_start_session(op, local_cwd.to_path_buf(), Some(target), None, notice);
+    let model = state.session.model_named_on_command_line.clone();
+    spawn_start_session(op, local_cwd.to_path_buf(), Some(target), model, notice);
     true
 }

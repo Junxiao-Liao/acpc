@@ -409,8 +409,14 @@ pub(crate) async fn finalize_active(
         state.follow_saved_tiers(&settings);
     }
     let controls = launched.session.controls().clone();
-    state.reset_for_session(logical_session_id, launched.harness_id, controls);
-    show_history(state, folder, history);
+    if state.shows_conversation(logical_session_id) {
+        state.session.harness = launched.harness_id;
+        state.session.controls = controls;
+        state.session.local_cwd = folder;
+    } else {
+        state.reset_for_session(logical_session_id, launched.harness_id, controls);
+        show_history(state, folder, history);
+    }
     return_waiting_prompts(store, logical_session_id, state).await;
     state.session.session_connected = true;
     state.session.commands_expected_until = Some(Instant::now() + COMMANDS_ARRIVE_WITHIN);

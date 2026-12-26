@@ -39,6 +39,7 @@ pub(super) fn apply_fusion_applied(
     if apply.apply_to_session || state.session_is_starting() {
         state.session.tiers_named_on_command_line = false;
     }
+    state.session.model_named_on_command_line = None;
     state.session.orchestration = orchestration;
     let has_live = controls.is_some();
     if let Some(controls) = controls {

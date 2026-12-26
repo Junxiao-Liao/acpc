@@ -107,3 +107,33 @@ async fn a_new_default_harness_starts_with_its_own_model() -> anyhow::Result<()>
     exit_success(pty, "default harness TUI").await?;
     assert_lead_models_remembered(&world, "lead", "model-alpha").await
 }
+
+#[tokio::test]
+async fn a_session_starts_with_the_model_named_on_the_command_line() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let arguments = [
+        "--cwd",
+        &world.workspace.display().to_string(),
+        "--data-dir",
+        &world.data_dir.display().to_string(),
+        "--model",
+        "model-beta",
+    ]
+    .map(str::to_owned);
+    let pty = PtySession::spawn_sized(
+        acpc_e2e::resolve_acpc_bin().to_str().expect("UTF-8 binary"),
+        &arguments,
+        &[],
+        &world.workspace,
+        COLS,
+        ROWS,
+    )?;
+    wait_screen(&pty, "main/model-beta", 10).await?;
+    type_line(&pty, "hello").await?;
+    wait_screen(&pty, "echo(model-alpha): hello", 10).await?;
+    assert_screen(&pty, "main/model-beta/medium");
+    assert_screen_absent(&pty, "main/model-alpha");
+    exit_success(pty, "named model TUI").await?;
+    Ok(())
+}

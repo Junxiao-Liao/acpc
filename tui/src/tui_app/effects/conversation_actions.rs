@@ -35,7 +35,6 @@ pub(super) async fn submit_prompt(ctx: &mut IdleActionContext<'_>, prompt: Submi
     } = ctx;
     if state.pending_op_holds_prompts() {
         state.hold_prompt(prompt);
-        state.set_toast(t!(app::PROMPT_QUEUED).into_owned(), ToastKind::Info);
     } else if let Some(active) = ctx.active.as_ref() {
         let submitted = prompt
             .clone()
@@ -78,11 +77,7 @@ pub(super) fn open_sessions_overlay(ctx: &mut IdleActionContext<'_>) {
 }
 
 pub(super) async fn resume_session(ctx: &mut IdleActionContext<'_>, id: Uuid) {
-    if ctx
-        .active
-        .as_ref()
-        .is_some_and(|active| active.logical_session_id == id)
-    {
+    if ctx.state.open_session_id() == Some(id) {
         ctx.state.overlay.overlay = None;
         return;
     }

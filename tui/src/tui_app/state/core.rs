@@ -225,6 +225,9 @@ impl TuiState {
     }
 
     fn new_pending_op(&mut self, kind: PendingOpKind, label: impl Into<String>) -> PendingOp {
+        if !kind.uses_scoped_indicator() {
+            self.notifications.toast = None;
+        }
         let id = self.notifications.next_op_id;
         self.notifications.next_op_id = self.notifications.next_op_id.wrapping_add(1).max(1);
         PendingOp {
@@ -270,7 +273,7 @@ impl TuiState {
     pub(crate) fn open_session_id(&self) -> Option<Uuid> {
         self.session
             .logical_session_id
-            .filter(|_| self.session.session_connected)
+            .filter(|_| self.session.session_connected || self.session_is_starting())
     }
 
     pub(crate) fn pending_op_kind(&self) -> Option<&PendingOpKind> {

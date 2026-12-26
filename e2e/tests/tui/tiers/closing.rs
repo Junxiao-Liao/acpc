@@ -282,8 +282,8 @@ async fn a_start_goes_on_with_tiers_saved_meanwhile_and_again_with_a_new_lead() 
     step_tier_mode(&pty, "2-tier").await?;
     pty.write(ESC)?;
     wait_saved_tier_mode(&world.data_dir, TierMode::TwoTier).await?;
+    wait_screen(&pty, "Tiers updated", 5).await?;
     settle(500).await;
-    assert_screen(&pty, "Connecting to main");
     assert_screen(&pty, "◌ hello during the start");
     assert_eq!(std::fs::read_to_string(&slow_pid)?, first_start);
     assert!(!harness_is_closed(&slow_pid), "the start was stopped");

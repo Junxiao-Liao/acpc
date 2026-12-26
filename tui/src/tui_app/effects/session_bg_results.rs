@@ -124,13 +124,19 @@ async fn adopt_launched_session(
     notice: String,
 ) {
     let stopped = leave_session(ctx.active, ctx.bridge, ctx.state).await;
+    let was_shown = ctx
+        .state
+        .shows_conversation(launched.launched.logical_session_id);
     let started = finalize_active(launched, ctx.store, ctx.state).await;
     let has_prompt = !ctx.state.session.queued_launch_prompts.is_empty();
     submit_waiting_prompts(&started, ctx.store, ctx.state).await;
     attach_configured_bridge(ctx, &started).await;
     *ctx.active = Some(started);
-    ctx.state.overlay.close_screens_of_old_session();
-    if !has_prompt || stopped.is_some() {
+    if !was_shown {
+        ctx.state.overlay.close_screens_of_old_session();
+    }
+    let says_something_else = was_shown && ctx.state.notifications.toast.is_some();
+    if stopped.is_some() || !(has_prompt || says_something_else) {
         let notice = with_stopped_task(notice, stopped);
         ctx.state.set_toast(notice, ToastKind::Success);
     }

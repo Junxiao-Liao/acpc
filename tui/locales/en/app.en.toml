@@ -29,7 +29,6 @@ _version = 1
 "app.hint.pane" = "pane"
 "app.hint.clear_search" = "clear search"
 "app.prompt_error" = "The message could not be sent: %{error}"
-"app.prompt_queued" = "Sent when the session is ready"
 "app.op_syncing_registry" = "Syncing the ACP Registry"
 "app.op_probing" = "Loading models of %{label}"
 "app.op_detecting_saving" = "Trying and saving %{id}"
