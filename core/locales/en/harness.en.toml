@@ -26,10 +26,10 @@ _version = 1
 
 "harness_login.command_empty" = "the login command is empty"
 "harness_login.process_start_failed" = "the login program could not start"
-"harness_login.waiting" = "Waiting for the login"
 "harness_login.cancelled" = "Login cancelled"
 "harness_login.completed" = "Logged in"
 "harness_login.exited_with_error" = "Login failed"
+"harness_login.exited_with_line" = "Login failed: %{line}"
 "harness_login.process_failed" = "Login failed: the login program stopped"
 
 "harness_probe.summary_acp_agent" = "ACP agent"

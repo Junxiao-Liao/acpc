@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use acpc_core::EventSubscription;
 use acpc_core::harness_login::HarnessLoginAttempt;
+use acpc_protocol::capabilities::HarnessLoginStatus;
 use acpc_protocol::events::SessionEvent;
 use crossterm::event::Event as TermEvent;
 use tokio::sync::broadcast::error::RecvError;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::ActiveSession;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::terminal_events::push_coalesced;
 
 pub(super) fn drain_and_coalesce_events(
@@ -37,14 +38,23 @@ pub(super) async fn poll_login(
         return false;
     };
     let status = active.status().await;
+    if status.finished() {
+        *attempt = None;
+    }
     if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
         && let Some((_, shown)) = connect.login.as_mut()
-        && *shown != status
     {
+        let changed = *shown != status;
         *shown = status;
-        return true;
+        return changed;
     }
-    false
+    let (message, kind) = match status {
+        HarnessLoginStatus::Succeeded { message } => (message, ToastKind::Success),
+        HarnessLoginStatus::Failed { message } => (message, ToastKind::Error),
+        _ => return false,
+    };
+    state.set_toast(message, kind);
+    true
 }
 
 pub(super) async fn next_history_batch(

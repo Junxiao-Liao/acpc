@@ -251,4 +251,11 @@ impl WaitingLogin {
         std::fs::remove_file(&self.process_id_file)?;
         Ok(written.trim().parse()?)
     }
+
+    pub fn refuse(&self, reason: &str) -> anyhow::Result<()> {
+        let unfinished = self.process_id_file.with_extension("unfinished");
+        std::fs::write(&unfinished, reason)?;
+        std::fs::rename(unfinished, self.process_id_file.with_extension("refusal"))?;
+        Ok(())
+    }
 }
