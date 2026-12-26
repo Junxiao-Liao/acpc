@@ -1,5 +1,6 @@
 use super::approval_modes::{MANUAL, connect_with_message, mode_records, mode_scenario};
 use super::support::*;
+use acpc_e2e::tui_support::{END, HOME, assert_screen};
 
 const DEVIN_MODES: [(&str, &str); 5] = [
     ("accept-edits", "Code"),
@@ -81,6 +82,31 @@ async fn the_mode_is_chosen_from_a_list_that_a_command_opens() -> anyhow::Result
     close(pty, &world).await?;
     assert_eq!(mode_records(&world), ["accept-edits", "plan"]);
     Ok(())
+}
+
+#[tokio::test]
+async fn a_narrow_mode_list_shows_what_the_selected_mode_does() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = mode_scenario(&world, &DEVIN_MODES, "ask");
+    for mode in &mut scenario.controls.modes {
+        mode.description = Some(format!(
+            "{} reads and searches at once, and never leaves out the last word",
+            mode.name
+        ));
+    }
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_sized_tui(&world, &[], 60, 20)?;
+    connect_with_message(&pty).await?;
+    pty.write_str("/mode\r")?;
+    for (key, name) in [(HOME, "Code"), (END, "Plan")] {
+        pty.write(key)?;
+        wait_screen(&pty, &format!("{name} reads and searches"), 5).await?;
+        wait_screen(&pty, "the last word", 5).await?;
+        assert_eq!(pty.screen_text().matches("the last word").count(), 1);
+        assert_screen(&pty, "Esc");
+    }
+    pty.write(ESC)?;
+    close(pty, &world).await
 }
 
 #[tokio::test]

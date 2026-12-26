@@ -7,13 +7,13 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
+use super::mode_picker_dock::{mode_list, render_mode_picker_dock};
 use super::model_picker_dock::render_model_picker_dock;
 use crate::strings::{app, help};
 use crate::tui_app::commands::SLASH_COMMANDS;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
-use crate::tui_app::render_docks::render_mode_picker_dock;
 use crate::tui_app::render_docks_misc::{render_bridge_dock, render_sessions_dock};
 use crate::tui_app::render_research_view::render_research_view;
 use crate::tui_app::render_worker_inspector::render_worker_inspector;
@@ -57,12 +57,7 @@ pub(crate) fn render_overlay(
         } => render_mode_picker_dock(
             frame,
             area,
-            state,
-            modes,
-            crate::tui_app::render_docks::ModePickerView {
-                selected: *selected,
-                scroll: *scroll,
-            },
+            &mode_list(state, modes, *selected, *scroll),
             hit_map,
         ),
         Overlay::Sessions {
