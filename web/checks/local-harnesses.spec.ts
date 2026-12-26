@@ -18,8 +18,8 @@ type LocalWindow = {
 const harness = (id: string, installed = true) => ({
   id,
   command: id,
-  args: [],
-  env: {},
+  args: [] as string[],
+  env: {} as Record<string, string>,
   login: { command: id, args: ['login'] },
   consumer_subscription: id === 'beta',
   default_model: null,
@@ -54,7 +54,11 @@ const AGENTS = [
   }),
 ]
 
-async function openHarnesses(page: Page, ids: string[], address = '#/settings/harnesses') {
+async function openHarnesses(
+  page: Page,
+  stored: Array<string | ReturnType<typeof harness>>,
+  address = '#/settings/harnesses',
+) {
   await page.addInitScript(
     ({ stored, agents }) => {
       const ok = (data: unknown) => Promise.resolve({ status: 200, data })
@@ -113,7 +117,12 @@ async function openHarnesses(page: Page, ids: string[], address = '#/settings/ha
         }),
       })
     },
-    { stored: ids.map((id) => harness(id, id !== 'absent')), agents: AGENTS },
+    {
+      stored: stored.map((item) =>
+        typeof item === 'string' ? harness(item, item !== 'absent') : item,
+      ),
+      agents: AGENTS,
+    },
   )
   await page.goto(`${LOCAL_PAGE}${address}`)
 }
@@ -236,6 +245,40 @@ test('an own command is tried before it is saved', async ({ page }) => {
     env: { KEY: '1' },
   })
   await expect(row(page, 'silent')).toContainText('Does not start')
+})
+
+test('commands and variables are saved as they were written', async ({ page }) => {
+  const kept = {
+    command: 'C:\\Program Files\\agent.exe',
+    args: ['\\\\server\\share\\', '--say', `it's "so"`, '', 'a\\\\b c'],
+    env: { NO_PROXY: 'localhost,127.0.0.1', JSON: '{"a": 1, "b=c": 2}', SPACES: '  two  ' },
+    login: { command: 'sh', args: ['-c', 'echo "\\$HOME\\"'] },
+  }
+  await openHarnesses(page, [{ ...harness('kept'), ...kept }])
+  const edit = async () => {
+    await row(page, 'kept')
+      .getByRole('button', { name: /^More for/ })
+      .click()
+    await page.getByRole('menuitem', { name: 'Edit' }).click()
+    return page.getByRole('dialog', { name: 'Edit kept' })
+  }
+  const dialog = await edit()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await savedHarness(page, 'kept')).toMatchObject(kept)
+
+  await edit()
+  await dialog
+    .getByLabel('Command', { exact: true })
+    .fill(String.raw`C:\Tools\agent.exe --root "C:\My Files" two\ words 'a\b'`)
+  await dialog.getByLabel('Environment').fill('A=1,B=2\n\n C = 3 ')
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(await savedHarness(page, 'kept')).toMatchObject({
+    command: String.raw`C:\Tools\agent.exe`,
+    args: ['--root', String.raw`C:\My Files`, 'two words', String.raw`a\b`],
+    env: { A: '1,B=2', C: ' 3 ' },
+  })
 })
 
 test('the first start leads from a found agent to the first message', async ({ page }) => {

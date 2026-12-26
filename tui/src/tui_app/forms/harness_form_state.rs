@@ -7,7 +7,8 @@ use rust_i18n::t;
 
 use crate::strings::connect;
 use crate::tui_app::command_line::{
-    derive_id_from_command, format_cmd_line, non_empty, split_tokens,
+    derive_id_from_command, format_cmd_line, format_environment, non_empty, split_environment,
+    split_tokens,
 };
 use crate::tui_app::text_input::TextInput;
 
@@ -101,12 +102,7 @@ impl HarnessForm {
         cached_models: Vec<SessionModel>,
         default_effort: Option<String>,
     ) -> Self {
-        let env = harness
-            .env
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let env = format_environment(&harness.env);
         let login = harness
             .login
             .as_ref()
@@ -178,17 +174,11 @@ impl HarnessForm {
             return Err(t!(connect::FORM_ID_UNDERIVABLE).into_owned());
         }
         let mut env = BTreeMap::new();
-        for pair in self
-            .env
-            .value()
-            .split([',', ';'])
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let Some((k, v)) = pair.split_once('=') else {
-                return Err(t!(connect::FORM_INVALID_ENV, entry = pair).into_owned());
+        for entry in split_environment(self.env.value()) {
+            let Some((name, value)) = entry.split_once('=') else {
+                return Err(t!(connect::FORM_INVALID_ENV, entry = entry).into_owned());
             };
-            env.insert(k.trim().to_owned(), v.trim().to_owned());
+            env.insert(name.trim().to_owned(), value.to_owned());
         }
         let login_tokens = split_tokens(self.login.value());
         let login = login_tokens.split_first().map(|(command, args)| {
