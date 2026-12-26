@@ -80,6 +80,7 @@ test('the typed command starts research and the pill takes it back', async ({ pa
   await expect(message(page)).toBeFocused()
   await page.getByRole('button', { name: /Remove Deep research/ }).click()
   await expect(page.getByRole('button', { name: /^Depth/ })).toHaveCount(0)
+  await expect(message(page)).toBeFocused()
   await message(page).fill('Only a question')
   await message(page).press('Enter')
   await expect

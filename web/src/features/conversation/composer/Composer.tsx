@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { classNames } from '../../../interface/classNames'
+import { expectsTyping } from '../../../interface/focus'
 import { STRINGS } from '../../../strings'
 import { AddMenu } from './AddMenu'
 import type { ComposerProps } from './composerTypes'
@@ -100,6 +101,10 @@ export function Composer(props: ComposerProps) {
     if (!resting) setWanted(false)
   }, [resting])
 
+  const focusMessage = () => {
+    if (expectsTyping()) areaRef.current?.focus()
+  }
+
   const insert = (character: '@' | '/') => {
     const start = separated(draft.slice(0, cursor))
     setDraftAtCursor(`${start}${character}${draft.slice(cursor)}`, start.length + 1)
@@ -163,7 +168,9 @@ export function Composer(props: ComposerProps) {
           onCompositionEnd={() => setComposing(false)}
           disabled={disabled}
         />
-        {!rests && <ChosenPills place="above" chosen={chosen} research={research} />}
+        {!rests && (
+          <ChosenPills place="above" chosen={chosen} research={research} onRemoved={focusMessage} />
+        )}
         <div className={classNames('flex items-center gap-1', rests ? 'p-1.5' : 'px-2 pt-1 pb-2')}>
           {!rests && (
             <>
@@ -176,7 +183,12 @@ export function Composer(props: ComposerProps) {
                 insert={insert}
               />
               {tools}
-              <ChosenPills place="beside" chosen={chosen} research={research} />
+              <ChosenPills
+                place="beside"
+                chosen={chosen}
+                research={research}
+                onRemoved={focusMessage}
+              />
               <div className="min-w-0 flex-1" />
               {control}
             </>

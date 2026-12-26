@@ -147,34 +147,32 @@ function Brand({ onMenu }: { onMenu?: OpenWindowMenu }) {
 }
 
 function SidebarTop({ layout, onMenu }: { layout: SidebarLayout; onMenu?: OpenWindowMenu }) {
-  if (layout.kind === 'rail')
-    return (
-      <>
-        <div className="window-buttons-room shrink-0" />
-        <div className="flex h-13 shrink-0 items-center justify-center">
+  const rail = layout.kind === 'rail'
+  return (
+    <>
+      {rail && <div className="window-buttons-room shrink-0" />}
+      <div
+        className={classNames(
+          'flex h-13 shrink-0 items-center',
+          rail ? 'justify-center' : 'window-bar',
+        )}
+      >
+        {!rail && (
+          <div className="flex min-w-0 flex-1">
+            <Brand onMenu={onMenu} />
+          </div>
+        )}
+        {layout.kind === 'drawer' ? (
+          <IconButton icon={X} label={STRINGS.common.actions.close} onClick={layout.close} />
+        ) : (
           <IconButton
-            icon={PanelLeftOpen}
-            label={STRINGS.frame.openSidebar}
+            icon={rail ? PanelLeftOpen : PanelLeftClose}
+            label={rail ? STRINGS.frame.openSidebar : STRINGS.frame.closeSidebar}
             onClick={layout.toggle}
           />
-        </div>
-      </>
-    )
-  return (
-    <div className="window-bar flex h-13 shrink-0 items-center">
-      <div className="flex min-w-0 flex-1">
-        <Brand onMenu={onMenu} />
+        )}
       </div>
-      {layout.kind === 'drawer' ? (
-        <IconButton icon={X} label={STRINGS.common.actions.close} onClick={layout.close} />
-      ) : (
-        <IconButton
-          icon={PanelLeftClose}
-          label={STRINGS.frame.closeSidebar}
-          onClick={layout.toggle}
-        />
-      )}
-    </div>
+    </>
   )
 }
 

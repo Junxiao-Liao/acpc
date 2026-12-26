@@ -54,6 +54,15 @@ test('a conversation that waits for an answer leaves the keyboard where it was',
   await expect(message(page)).not.toBeFocused()
 })
 
+test('collapsing and opening the sidebar keeps the keyboard on its button', async ({ page }) => {
+  await openDesktopPage(page)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Close sidebar').press('Enter')
+  await expect(button('Open sidebar')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(button('Close sidebar')).toBeFocused()
+})
+
 test.describe('on a phone', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
 

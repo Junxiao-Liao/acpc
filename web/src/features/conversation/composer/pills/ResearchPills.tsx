@@ -10,13 +10,27 @@ import { ChosenPill } from './ChosenPill'
 const TEXT = STRINGS.research
 const DEPTHS: readonly ResearchDepth[] = ['standard', 'deep']
 
-export function ResearchPills({ research }: { research: ResearchChoice }) {
+export function ResearchPills({
+  research,
+  onRemoved,
+}: {
+  research: ResearchChoice
+  onRemoved: () => void
+}) {
   const { depth, choose } = research
   if (depth === null) return null
   const { name } = TEXT.depths[depth]
   return (
     <>
-      <ChosenPill id="research" label={TEXT.name} icon={Telescope} remove={() => choose(null)} />
+      <ChosenPill
+        id="research"
+        label={TEXT.name}
+        icon={Telescope}
+        remove={() => {
+          choose(null)
+          onRemoved()
+        }}
+      />
       <Menu
         side="top"
         trigger={
