@@ -19,7 +19,7 @@ use crate::strings::{
     FORM_UNAVAILABLE, HISTORY_LOAD_FAILED, INVALID_HISTORY_CURSOR, INVALID_REPLAY_CURSOR,
     PROMPT_NOT_ACCEPTED, UNKNOWN_SESSION,
 };
-use crate::{ApiError, HostState};
+use crate::{ApiError, DetailedError, HostState};
 
 pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
     let sessions = state.sessions.lock().await;
@@ -65,7 +65,7 @@ pub(crate) async fn submit_prompt(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let id = path_value(id)?;
     let body = json_body(body)?;
     commit(async move {
@@ -73,7 +73,9 @@ pub(crate) async fn submit_prompt(
         let turn_id = session
             .submit_prompt(body.text, body.research)
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
+            })?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn_id}))))
     })
     .await
@@ -82,14 +84,15 @@ pub(crate) async fn submit_prompt(
 pub(crate) async fn cancel_turn(
     State(state): State<HostState>,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let (id, turn_id) = path_value(ids)?;
     commit(async move {
         let session = live_session(&state, id).await?;
-        let requested = session.cancel(turn_id).await.map_err(|_| {
-            ApiError(
+        let requested = session.cancel(turn_id).await.map_err(|error| {
+            DetailedError::because(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 CANCELLATION_RECORDING_FAILED,
+                error,
             )
         })?;
         Ok(Json(json!({"requested":requested})))
@@ -111,7 +114,7 @@ pub(crate) async fn resolve_permission(
     State(state): State<HostState>,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let (id, decision_id) = path_value(ids)?;
     let body = json_body(body)?;
     commit(async move {
@@ -120,7 +123,13 @@ pub(crate) async fn resolve_permission(
             .broker()
             .resolve(decision_id, body.decision)
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    DECISION_RECORDING_FAILED,
+                    error,
+                )
+            })?;
         Ok(Json(json!({"status":status})))
     })
     .await
@@ -144,7 +153,7 @@ pub(crate) async fn resolve_form(
     State(state): State<HostState>,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     decision: Result<Json<FormDecision>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let (id, decision_id) = path_value(ids)?;
     let decision = json_body(decision)?;
     commit(async move {
@@ -153,7 +162,13 @@ pub(crate) async fn resolve_form(
             .broker()
             .resolve_form(decision_id, decision)
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    DECISION_RECORDING_FAILED,
+                    error,
+                )
+            })?;
         Ok(Json(json!({"status":status})))
     })
     .await

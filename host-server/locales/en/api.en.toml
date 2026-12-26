@@ -11,6 +11,7 @@ _version = 1
 "api.request_processing_failed" = "request processing failed"
 "api.local_host_shutting_down" = "local host is shutting down"
 "api.failed_because" = "%{failure}: %{reason}"
+"api.earlier_lines_left_out" = "… earlier lines left out"
 "api.prompt_not_accepted" = "prompt not accepted"
 "api.cancellation_recording_failed" = "cancellation recording failed"
 "api.decision_recording_failed" = "decision recording failed"

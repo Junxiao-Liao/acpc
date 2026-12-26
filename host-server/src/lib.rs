@@ -90,8 +90,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-#[cfg(feature = "hosted")]
-const LONGEST_REASON: usize = 300;
+const LONGEST_REASON: usize = 16 * 1024;
 
 #[derive(Clone)]
 pub struct DetailedError(pub StatusCode, pub String);
@@ -100,16 +99,13 @@ impl DetailedError {
     pub fn message(status: StatusCode, text: impl Into<String>) -> Self {
         Self(status, localized_text(&text.into()))
     }
-}
 
-#[cfg(feature = "hosted")]
-impl DetailedError {
     pub(crate) fn because(
         status: StatusCode,
         failure: &str,
         reason: impl std::fmt::Display,
     ) -> Self {
-        let reason = reason.to_string();
+        let reason = format!("{reason:#}");
         let failure = localized_text(failure);
         acpc_core::diagnostics::log_error(
             "host",
@@ -117,19 +113,23 @@ impl DetailedError {
             &reason,
             &acpc_core::diagnostics::LogFields::new(),
         );
-        let reason: String = acpc_core::diagnostics::redact_secrets(&reason)
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or_default()
-            .chars()
-            .take(LONGEST_REASON)
-            .collect();
+        let reason = last_lines(&acpc_core::diagnostics::redact_secrets(&reason));
         if reason.is_empty() {
             return Self(status, failure);
         }
         let text = rust_i18n::t!(strings::FAILED_BECAUSE, failure = failure, reason = reason);
         Self(status, text.into_owned())
+    }
+}
+
+fn last_lines(reason: &str) -> String {
+    let reason = reason.trim();
+    let start = reason.ceil_char_boundary(reason.len().saturating_sub(LONGEST_REASON));
+    match reason.get(start..) {
+        Some(kept) if start > 0 => {
+            format!("{}\n{kept}", rust_i18n::t!(strings::EARLIER_LINES_LEFT_OUT))
+        }
+        _ => reason.to_owned(),
     }
 }
 

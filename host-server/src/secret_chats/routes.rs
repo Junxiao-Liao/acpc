@@ -20,7 +20,7 @@ use crate::strings::{
     MODEL_UPDATE_REJECTED, PROMPT_NOT_ACCEPTED, RESEARCH_NEEDS_WEB_ACCESS,
     THOUGHT_LEVEL_UPDATE_REJECTED,
 };
-use crate::{ApiError, secret_chats::SecretChats};
+use crate::{ApiError, DetailedError, secret_chats::SecretChats};
 use crate::{hosted_stream, hosted_stream::StreamAccess};
 
 pub(crate) fn router() -> Router<HostedAuth> {
@@ -86,7 +86,7 @@ fn chats(auth: &HostedAuth) -> Result<SecretChats, ApiError> {
 async fn create_chat(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let chats = chats(&auth)?;
     commit(async move {
@@ -132,20 +132,19 @@ async fn submit_prompt(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.research.is_some() {
-        return Err(ApiError(StatusCode::CONFLICT, RESEARCH_NEEDS_WEB_ACCESS));
+        return Err(ApiError(StatusCode::CONFLICT, RESEARCH_NEEDS_WEB_ACCESS).into());
     }
     let chats = chats(&auth)?;
     commit(async move {
         let (session, _) = chats.find(id, &owner).await?;
-        let turn = session
-            .submit(body.text)
-            .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED))?;
+        let turn = session.submit(body.text).await.map_err(|error| {
+            DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
+        })?;
         Ok((StatusCode::ACCEPTED, Json(json!({"turn_id":turn}))))
     })
     .await
@@ -198,12 +197,12 @@ async fn set_model(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetModelBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.model_id.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODEL_ID).into());
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -211,7 +210,9 @@ async fn set_model(
         session
             .set_model(body.model_id.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, MODEL_UPDATE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, MODEL_UPDATE_REJECTED, error)
+            })?;
         Ok(Json(json!({"model_id": body.model_id})))
     })
     .await
@@ -222,13 +223,13 @@ async fn set_effort(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetEffortBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
     if thought_level.is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_THOUGHT_LEVEL).into());
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -236,7 +237,9 @@ async fn set_effort(
         session
             .set_thought_level(thought_level.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, THOUGHT_LEVEL_UPDATE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, THOUGHT_LEVEL_UPDATE_REJECTED, error)
+            })?;
         Ok(Json(json!({"thought_level": thought_level})))
     })
     .await
@@ -247,12 +250,12 @@ async fn set_mode(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetModeBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.mode_id.trim().is_empty() {
-        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID));
+        return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_MODE_ID).into());
     }
     let chats = chats(&auth)?;
     commit(async move {
@@ -260,7 +263,9 @@ async fn set_mode(
         session
             .set_mode(body.mode_id.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, MODE_UPDATE_REJECTED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, MODE_UPDATE_REJECTED, error)
+            })?;
         let active_mode = session.active_mode().await.unwrap_or(body.mode_id);
         Ok(Json(json!({"mode_id": active_mode})))
     })
@@ -271,16 +276,17 @@ async fn cancel_turn(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, turn_id) = path_value(ids)?;
     let chats = chats(&auth)?;
     commit(async move {
         let (session, _) = chats.find(id, &owner).await?;
-        let requested = session.cancel(turn_id).await.map_err(|_| {
-            ApiError(
+        let requested = session.cancel(turn_id).await.map_err(|error| {
+            DetailedError::because(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 CANCELLATION_RECORDING_FAILED,
+                error,
             )
         })?;
         Ok(Json(json!({"requested":requested})))
@@ -293,7 +299,7 @@ async fn resolve_permission(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let body = json_body(body)?;
@@ -304,7 +310,13 @@ async fn resolve_permission(
             .broker()
             .resolve(decision_id, body.decision)
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    DECISION_RECORDING_FAILED,
+                    error,
+                )
+            })?;
         Ok(Json(json!({"status":status})))
     })
     .await

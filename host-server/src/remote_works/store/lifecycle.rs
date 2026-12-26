@@ -10,7 +10,6 @@ use rust_i18n::t;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::hosted_runtime::HostedRuntime;
 use crate::local_routes::live_changes::LiveChanges;
 use crate::remote_works::notifications::maybe_push_event;
@@ -23,6 +22,7 @@ use crate::remote_works::strings::{
     REMOTE_WORK_LIMIT_REACHED, REMOTE_WORK_NOT_FOUND,
 };
 use crate::web_push::WebPushService;
+use crate::{ApiError, DetailedError};
 
 impl RemoteWorks {
     pub(crate) async fn create_hosted(
@@ -31,7 +31,7 @@ impl RemoteWorks {
         title: String,
         runtime: HostedRuntime,
         push: Option<WebPushService>,
-    ) -> Result<RemoteWorkSummary, ApiError> {
+    ) -> Result<RemoteWorkSummary, DetailedError> {
         let owner_key = owner.clone();
         {
             let works = self.inner.works.lock().await;
@@ -47,10 +47,13 @@ impl RemoteWorks {
                 HOSTED_WORK_RECORDING_FAILED,
             )
         })?;
-        let session = runtime
-            .start_secret_chat()
-            .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, HOSTED_WORK_LAUNCH_FAILED))?;
+        let session = runtime.start_secret_chat().await.map_err(|error| {
+            DetailedError::because(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                HOSTED_WORK_LAUNCH_FAILED,
+                error,
+            )
+        })?;
         let controls = session.controls().clone();
         let binding = Event::HarnessBound {
             harness_id: "hosted".to_owned(),
@@ -69,7 +72,8 @@ impl RemoteWorks {
             return Err(ApiError(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 HOSTED_WORK_RECORDING_FAILED,
-            ));
+            )
+            .into());
         }
         let session = LiveSession::start_ephemeral(session, store.clone(), id);
         let now = now_ms();

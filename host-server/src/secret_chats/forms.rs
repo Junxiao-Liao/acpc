@@ -8,11 +8,11 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::strings::SECRET_CHATS_UNAVAILABLE;
-use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 use crate::strings::{DECISION_RECORDING_FAILED, FORM_UNAVAILABLE};
+use crate::{ApiError, DetailedError};
 
 pub(super) async fn get(
     State(auth): State<HostedAuth>,
@@ -39,7 +39,7 @@ pub(super) async fn resolve(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<FormDecision>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let decision = json_body(body)?;
@@ -53,7 +53,13 @@ pub(super) async fn resolve(
             .broker()
             .resolve_form(decision_id, decision)
             .await
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, DECISION_RECORDING_FAILED))?;
+            .map_err(|error| {
+                DetailedError::because(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    DECISION_RECORDING_FAILED,
+                    error,
+                )
+            })?;
         Ok(Json(json!({"status":status})))
     })
     .await

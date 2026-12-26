@@ -2,7 +2,6 @@ use std::path::Path;
 
 use acpc_core::transport::WireTransport;
 use acpc_core::{NativeConnection, NewSession, Session, connect_process};
-use anyhow::anyhow;
 use rust_i18n::t;
 #[cfg(feature = "cloud-catalog")]
 use uuid::Uuid;
@@ -119,7 +118,7 @@ async fn sweep_orphans(commands: &ContainerCommands, _: &RuntimeConfig) {
 fn container_transport(commands: ContainerCommands) -> anyhow::Result<WireTransport> {
     let launch = commands.prepared_launch();
     let mut transport = connect_process(commands.launch(&launch), commands.remove())
-        .map_err(|_| anyhow!(t!(LAUNCH_FAILED).to_string()))?;
+        .map_err(|error| error.context(t!(LAUNCH_FAILED).to_string()))?;
     transport.native_delegation = launch.native_delegation;
     Ok(transport)
 }
@@ -130,9 +129,9 @@ async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Re
         forms,
     ))
     .await
-    .map_err(|_| anyhow!(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
+    .map_err(|error| error.context(t!(ACP_INITIALIZATION_FAILED).to_string()))?;
     connection
         .new_session(NewSession::in_directory("/workspace"))
         .await
-        .map_err(|_| anyhow!(t!(ACP_SESSION_FAILED).to_string()))
+        .map_err(|error| error.context(t!(ACP_SESSION_FAILED).to_string()))
 }

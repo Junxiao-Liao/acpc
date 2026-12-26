@@ -126,7 +126,7 @@ async fn create_hosted_work(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     body: Result<Json<CreateWorkBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = body.title.unwrap_or_default();
@@ -156,13 +156,10 @@ async fn create_hosted_work(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
     body: Result<Json<CreateWorkBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), ApiError> {
+) -> Result<(StatusCode, Json<Value>), DetailedError> {
     hosted_auth::authenticated_email(&auth, &headers).await?;
     let _ = json_body(body)?.title;
-    Err(ApiError(
-        StatusCode::NOT_FOUND,
-        HOSTED_WORKS_RUNTIME_UNAVAILABLE,
-    ))
+    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_WORKS_RUNTIME_UNAVAILABLE).into())
 }
 
 async fn close_work(

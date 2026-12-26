@@ -16,7 +16,7 @@ use crate::strings::{
     HARNESS_SWITCH_NOT_COMPLETED, INVALID_WORKSPACE, REGISTRY_UNAVAILABLE, SESSION_LOOKUP_FAILED,
     UNKNOWN_OR_UNSUPPORTED_HARNESS,
 };
-use crate::{ApiError, HostState};
+use crate::{ApiError, DetailedError, HostState};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +28,7 @@ pub(crate) async fn switch_session(
     State(state): State<HostState>,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SwitchBody>, JsonRejection>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Json<Value>, DetailedError> {
     let id = path_value(id)?;
     let body = json_body(body)?;
     commit(async move {
@@ -47,14 +47,13 @@ pub(crate) async fn switch_session(
             .await
             .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, REGISTRY_UNAVAILABLE))?;
         if registry.harness(&body.harness).is_err() {
-            return Err(ApiError(
-                StatusCode::BAD_REQUEST,
-                UNKNOWN_OR_UNSUPPORTED_HARNESS,
-            ));
+            return Err(ApiError(StatusCode::BAD_REQUEST, UNKNOWN_OR_UNSUPPORTED_HARNESS).into());
         }
         live.switch_local_harness(Arc::new(registry), cwd, body.harness.clone())
             .await
-            .map_err(|_| ApiError(StatusCode::CONFLICT, HARNESS_SWITCH_NOT_COMPLETED))?;
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, HARNESS_SWITCH_NOT_COMPLETED, error)
+            })?;
         Ok(Json(json!({"harness":body.harness})))
     })
     .await
