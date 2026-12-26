@@ -50,6 +50,7 @@ impl WorkingTurn {
     pub(crate) fn wait_for_decision(self: &Arc<Self>) -> DecisionWait {
         self.open_decisions.fetch_add(1, Ordering::SeqCst);
         self.ticket.pause();
+        self.clock.set_paused(true);
         DecisionWait {
             turn: Arc::clone(self),
         }

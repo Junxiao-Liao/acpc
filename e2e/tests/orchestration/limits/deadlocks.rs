@@ -123,13 +123,14 @@ async fn an_agent_waiting_for_a_review_lets_the_next_one_run() -> anyhow::Result
         path: beta_done.clone(),
         timeout_ms: Some(10_000),
     }];
+    review.push(Step::Delay { ms: 3_500 });
     review.extend(allow_the_pending_review());
     review.extend([Step::Delay { ms: 1_000 }, finish()]);
     lead.prompts = vec![
         script(vec![
             delegate(
                 json!({"tasks":[
-                    {"label":"alpha","task":"alpha task"},
+                    {"label":"alpha","task":"alpha task","timeout_secs":3},
                     {"label":"beta","task":"beta task"},
                 ]}),
                 "delegated",
