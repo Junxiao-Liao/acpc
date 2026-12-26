@@ -76,8 +76,16 @@ test('a local session is shared, steered from the server and stopped again', asy
     const stored = path.join(root, 'electron-data', 'remote-control.json')
     expect(fs.readFileSync(stored, 'utf8')).not.toContain(TOKEN)
 
+    const stopped = local.getByRole('button', { name: 'Remote control stopped' })
+    const registrations = server.received('register').length
+    server.send({ type: 'close' })
+    await expect(stopped).toBeVisible()
+    await stopped.click()
+    await expect(on).toBeVisible()
+    expect(server.received('register')).toHaveLength(registrations + 1)
+
     server.refuseFromNow()
-    await local.getByRole('button', { name: 'Remote control stopped' }).click()
+    await stopped.click()
     await expect(dialog.getByText('The server does not accept this sign-in.')).toBeVisible()
     await expect(dialog.getByLabel('Server address')).toHaveValue(server.address)
     await expect(dialog.getByLabel('Email address')).toHaveValue(EMAIL)
