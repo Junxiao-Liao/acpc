@@ -1,7 +1,9 @@
 import { CircleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { classNames } from '../classNames'
 import { Icon } from '../Icon'
+import { LONG_TEXT } from './longText'
 import { titleText } from './titleText'
 
 export function ErrorNotice({
@@ -20,9 +22,9 @@ export function ErrorNotice({
     >
       <Icon icon={CircleAlert} size="medium" className="mt-px text-danger" />
       <div className="min-w-0 flex-1">
-        <p className="font-medium wrap-anywhere">{titleText(title)}</p>
+        <p className={classNames(LONG_TEXT, 'font-medium')}>{titleText(title)}</p>
         {detail !== undefined && (
-          <p className="mt-0.5 text-text-secondary wrap-anywhere">{detail}</p>
+          <p className={classNames(LONG_TEXT, 'mt-0.5 text-text-secondary')}>{detail}</p>
         )}
         {actions !== undefined && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
       </div>

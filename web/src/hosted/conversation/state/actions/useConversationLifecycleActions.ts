@@ -1,7 +1,7 @@
 import { useCallback } from 'react'
 import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
-import { cancelSecretTurn, cancelWorkTurn, HostedError } from '../../../catalog/api'
+import { cancelSecretTurn, cancelWorkTurn, HostedError, reasonOf } from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
 
 function notifyClosedIfActive(id: string, onClosed: (id: string) => void) {
@@ -24,7 +24,7 @@ function handleLifecycleError(
     setIdentity(null)
     return
   }
-  setNotice(fallbackMessage)
+  setNotice(reasonOf(error, fallbackMessage))
 }
 
 export function useConversationLifecycleActions(context: ConversationActionContext) {

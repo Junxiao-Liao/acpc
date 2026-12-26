@@ -4,6 +4,7 @@ import { STRINGS } from '../../../../strings'
 import { useHosted } from '../../../auth/store'
 import {
   HostedError,
+  reasonOf,
   resolveSecretPermission,
   resolveWorkPermission,
   searchSecretModels,
@@ -37,7 +38,7 @@ function handlePermissionError(
     onClosed(id)
     return
   }
-  setNotice(STRINGS.errors.hosted.sendApprovalDecision)
+  setNotice(reasonOf(error, STRINGS.errors.hosted.sendApprovalDecision))
 }
 
 function isResolvableKind(kind: ConversationActionContext['kind']): kind is 'work' | 'secret' {
@@ -102,8 +103,8 @@ export function useConversationDecisionActions({
         else await setWorkModel(id, modelId, signal)
         setNotice(null)
         return true
-      } catch {
-        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeModelNow)
+      } catch (error) {
+        if (!signal.aborted) setNotice(reasonOf(error, STRINGS.errors.hosted.changeModelNow))
         return false
       }
     },
@@ -120,8 +121,8 @@ export function useConversationDecisionActions({
         else await setWorkEffort(id, thoughtLevel, signal)
         setNotice(null)
         return true
-      } catch {
-        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeEffortNow)
+      } catch (error) {
+        if (!signal.aborted) setNotice(reasonOf(error, STRINGS.errors.hosted.changeEffortNow))
         return false
       }
     },
@@ -142,8 +143,9 @@ export function useConversationDecisionActions({
         const { persisted } = await setWorkMode(id, modeId, signal)
         setNotice(persisted === false ? STRINGS.errors.hosted.modeOnlyForSession : null)
         return true
-      } catch {
-        if (!signal.aborted) setNotice(STRINGS.errors.hosted.changeExecutionModeNow)
+      } catch (error) {
+        if (!signal.aborted)
+          setNotice(reasonOf(error, STRINGS.errors.hosted.changeExecutionModeNow))
         return false
       }
     },

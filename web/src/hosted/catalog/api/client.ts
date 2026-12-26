@@ -2,9 +2,21 @@ import { STRINGS } from '../../../strings'
 import type { AttentionItem, Identity, Metadata } from '../../types'
 
 export class HostedError extends Error {
-  constructor(readonly status: number) {
-    super(STRINGS.errors.hosted.requestFailed)
+  constructor(
+    readonly status: number,
+    readonly reason: string,
+  ) {
+    super(reason === '' ? STRINGS.errors.hosted.requestFailed : reason)
   }
+}
+
+export const reasonOf = (error: unknown, fallback: string): string =>
+  error instanceof HostedError && error.reason !== '' ? error.reason : fallback
+
+async function refusal(response: Response): Promise<HostedError> {
+  const isText = response.headers.get('content-type')?.startsWith('text/plain') === true
+  const reason = isText ? await response.text().catch(() => '') : ''
+  return new HostedError(response.status, reason.trim())
 }
 
 export async function request<T>(

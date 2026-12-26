@@ -29,6 +29,7 @@ export {
   fetchVapidKey,
   HostedError,
   logout,
+  reasonOf,
   registerPushSubscription,
   requestCode,
   session,

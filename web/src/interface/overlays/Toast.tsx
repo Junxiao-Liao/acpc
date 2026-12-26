@@ -5,6 +5,7 @@ import { type ReactNode, useCallback } from 'react'
 import { STRINGS } from '../../strings'
 import { IconButton } from '../actions/IconButton'
 import { classNames } from '../classNames'
+import { LONG_TEXT } from '../feedback/longText'
 import { POPUP_SURFACE } from './popupStyles'
 
 const TOAST_MS = 5000
@@ -24,6 +25,7 @@ function ToastList() {
       <BaseToast.Content className="flex items-center gap-2 py-1.5 pr-1.5 pl-4">
         <BaseToast.Title
           className={classNames(
+            LONG_TEXT,
             'min-w-0 flex-1 py-1 font-medium',
             toast.type === 'error' && 'text-danger',
           )}

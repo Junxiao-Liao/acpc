@@ -3,6 +3,8 @@ import { LogIn, MoreHorizontal, Pencil, RotateCw, Trash2 } from 'lucide-react'
 import { harnessName } from '../../features/models/agentNames'
 import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
+import { classNames } from '../../interface/classNames'
+import { LONG_TEXT } from '../../interface/feedback/longText'
 import { Menu, MenuItem, MenuSeparator } from '../../interface/overlays/Menu'
 import { joinParts, STRINGS } from '../../strings'
 import type { Harness } from '../api'
@@ -118,7 +120,7 @@ export function HarnessRow({
         </div>
       </div>
       {state.state === 'failed' && (
-        <p className="line-clamp-4 pl-12 text-meta text-danger wrap-anywhere">{state.error}</p>
+        <p className={classNames(LONG_TEXT, 'ml-12 text-meta text-danger')}>{state.error}</p>
       )}
     </li>
   )

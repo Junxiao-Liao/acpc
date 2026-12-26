@@ -1,6 +1,6 @@
 import { useCallback } from 'react'
 import { STRINGS } from '../../../../strings'
-import { HostedError, switchCloudChat, switchWorkHarness } from '../../../catalog/api'
+import { HostedError, reasonOf, switchCloudChat, switchWorkHarness } from '../../../catalog/api'
 import type { ConversationActionContext } from '../conversationActionTypes'
 
 const ACTIVE_PREVIEW_STATUSES = new Set(['starting', 'compacting', 'generating', 'saving'])
@@ -39,8 +39,8 @@ export function useConversationTargetActions(context: ConversationActionContext)
           return true
         }
         return false
-      } catch {
-        if (!signal.aborted) setNotice(STRINGS.errors.hosted.switchHarnessNow)
+      } catch (error) {
+        if (!signal.aborted) setNotice(reasonOf(error, STRINGS.errors.hosted.switchHarnessNow))
         return false
       }
     },
