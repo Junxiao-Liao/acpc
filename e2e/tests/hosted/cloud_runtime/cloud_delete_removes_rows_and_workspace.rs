@@ -56,7 +56,7 @@ async fn count_owner_row(
     owner: &str,
     id: &str,
 ) -> anyhow::Result<i64> {
-    let connection = connect_cloud_database(database).await?;
+    let connection = connect_to(database).await?;
     let mut rows = connection
         .query(
             format!("SELECT COUNT(*) FROM {table} WHERE owner = ?1 AND {column} = ?2"),
@@ -134,7 +134,7 @@ async fn seed_probe_rows(
     chat: &str,
     project: &str,
 ) -> anyhow::Result<()> {
-    let connection = connect_cloud_database(database).await?;
+    let connection = connect_to(database).await?;
     connection
         .execute_batch(&format!(concat!(
             "INSERT INTO chat_events (owner, chat_id, seq, payload) ",

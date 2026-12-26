@@ -1,6 +1,7 @@
+pub use acpc_e2e::db_fixtures::connect_to;
 pub use acpc_e2e::hosted_support::cloud_runtime::{
-    CloudFixture, CloudHost, SseReader, TurnRequest, answer_text, attempt, connect_cloud_database,
-    current_head, events, native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
+    CloudFixture, CloudHost, SseReader, TurnRequest, answer_text, attempt, current_head, events,
+    native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
     wait_attempt_finished, write_runtime_fixture,
 };
 pub use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL, cloud_enabled};

@@ -1,4 +1,4 @@
-use acpc_e2e::hosted_support::cloud_runtime::connect_cloud_database;
+use acpc_e2e::db_fixtures::connect_to;
 use acpc_e2e::hosted_support::{
     EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, cloud_enabled, extract_otp, native_auth,
     otp_request,
@@ -76,7 +76,7 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
     assert_eq!(status, StatusCode::CREATED, "{chat}");
     host.stop().await?;
     {
-        let database = connect_cloud_database(&root.path().join("cloud.sqlite3")).await?;
+        let database = connect_to(&root.path().join("cloud.sqlite3")).await?;
         database.execute("DROP TABLE ended_sign_ins", ()).await?;
         database.execute(OLD_SWITCH_TABLE, ()).await?;
         database
@@ -96,7 +96,7 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
     sign_out(&host, &token).await?;
     host.stop().await?;
     {
-        let database = connect_cloud_database(&root.path().join("cloud.sqlite3")).await?;
+        let database = connect_to(&root.path().join("cloud.sqlite3")).await?;
         let mut left = database
             .query(
                 "SELECT name FROM sqlite_schema WHERE name = 'chat_switch_bindings'",

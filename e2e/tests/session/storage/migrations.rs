@@ -271,7 +271,6 @@ async fn future_and_corrupt_databases_are_not_reinitialized() -> anyhow::Result<
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn stress_eight_processes_migrate_fresh_and_legacy_databases() -> anyhow::Result<()> {
     for legacy in [false, true] {
@@ -285,7 +284,16 @@ async fn stress_eight_processes_migrate_fresh_and_legacy_databases() -> anyhow::
         for output in outcomes {
             assert!(output.success(), "legacy={legacy}: {}", output.stderr);
         }
-        assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
+        for _ in 0..4 {
+            let watching = db::user_version(&world.data_dir);
+            let listing =
+                futures_util::future::join_all((0..4).map(|_| world.run(&["harness", "list"], 30)));
+            let (version, outcomes) = tokio::join!(watching, listing);
+            assert_eq!(version?, SCHEMA_VERSION);
+            for output in outcomes {
+                assert!(output.success(), "legacy={legacy}: {}", output.stderr);
+            }
+        }
         if legacy {
             assert_legacy_preserved(&world).await?;
         }

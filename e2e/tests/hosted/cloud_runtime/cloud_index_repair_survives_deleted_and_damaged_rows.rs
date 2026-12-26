@@ -32,7 +32,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
     host.stop().await?;
     let database_path = directory.path().join("cloud.sqlite3");
     {
-        let connection = connect_cloud_database(&database_path).await?;
+        let connection = connect_to(&database_path).await?;
         connection
             .execute(
                 "DELETE FROM chat_turn_index WHERE chat_id = ?",
@@ -66,7 +66,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
     );
     host.stop().await?;
     {
-        let connection = connect_cloud_database(&database_path).await?;
+        let connection = connect_to(&database_path).await?;
         let mut rows = connection
             .query(
                 "SELECT COUNT(*) FROM chat_turn_index WHERE chat_id = ? AND harness IS NULL AND model IS NULL AND native_session_id IS NULL",

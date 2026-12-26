@@ -4,6 +4,7 @@ use anyhow::{Context, bail, ensure};
 use rust_i18n::t;
 use toasty_core::driver::operation::TransactionMode;
 
+use super::open::RetriesWhileInUse;
 use super::strings::{
     COLUMN_ADD_FAILED, DATABASE_PATH_NOT_UTF8, MIGRATION_BEGIN_FAILED, MIGRATION_CHAIN_MISMATCH,
     MIGRATION_CHAIN_NOT_CONTIGUOUS, MIGRATION_COMMIT_FAILED, MIGRATION_STEP_FAILED,
@@ -120,15 +121,12 @@ impl MigrationExecutor for ToastyMigrationExecutor<'_> {
 }
 
 pub(super) async fn migrate_file(path: &Path, plan: &MigrationPlan) -> anyhow::Result<()> {
-    let mut attempt = 0u32;
+    let mut retries = RetriesWhileInUse::default();
     loop {
-        match migrate_file_once(path, plan).await {
-            Ok(()) => return Ok(()),
-            Err(error) if super::open::transient_sqlite_error(&error) && attempt < 20 => {
-                attempt += 1;
-                tokio::time::sleep(super::open::retry_delay(attempt)).await;
-            }
-            Err(error) => return Err(error),
+        let migrated = migrate_file_once(path, plan).await;
+        match retries.delay_after(&migrated) {
+            Some(delay) => tokio::time::sleep(delay).await,
+            None => return migrated,
         }
     }
 }
@@ -188,15 +186,12 @@ pub async fn ensure_schema_version(
     db: &mut toasty::Db,
     plan: &MigrationPlan,
 ) -> anyhow::Result<()> {
-    let mut attempt = 0u32;
+    let mut retries = RetriesWhileInUse::default();
     loop {
-        match migrate_once(db, plan).await {
-            Ok(()) => return Ok(()),
-            Err(error) if super::open::transient_sqlite_error(&error) && attempt < 20 => {
-                attempt += 1;
-                tokio::time::sleep(super::open::retry_delay(attempt)).await;
-            }
-            Err(error) => return Err(error),
+        let migrated = migrate_once(db, plan).await;
+        match retries.delay_after(&migrated) {
+            Some(delay) => tokio::time::sleep(delay).await,
+            None => return migrated,
         }
     }
 }

@@ -489,18 +489,6 @@ pub async fn wait_attempt_finished(
     }
 }
 
-pub async fn connect_cloud_database(path: &Path) -> anyhow::Result<turso::Connection> {
-    let text = path
-        .to_str()
-        .context("cloud database path is not valid UTF-8")?;
-    let database = acpc_core::db::database_shared_by_programs(text)
-        .build()
-        .await?;
-    let connection = database.connect()?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    Ok(connection)
-}
-
 fn write_auth_config(root: &Path, smtp: &SmtpServer) -> anyhow::Result<PathBuf> {
     let config = root.join("hosted-auth.json");
     std::fs::write(
