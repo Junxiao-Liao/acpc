@@ -1,6 +1,7 @@
 mod binding;
 mod bridge_token;
 mod config_store;
+pub mod conversation_text;
 mod database;
 mod harness_models_store;
 mod history;

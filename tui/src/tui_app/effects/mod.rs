@@ -7,7 +7,6 @@ mod bg_results_probe;
 mod bg_results_setup;
 pub(crate) mod conversation_actions;
 pub(crate) mod frame_scheduler;
-mod fusion_actions;
 mod harness_actions;
 mod pending_op;
 pub(crate) mod preference_actions;

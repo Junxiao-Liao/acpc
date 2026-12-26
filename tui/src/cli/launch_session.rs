@@ -2,9 +2,10 @@ use std::path::{Path, PathBuf};
 
 use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch, start_handoff_session};
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::local_events::lineage::{
-    DEFAULT_PREFIX_BUDGET_CHARS, ForkPoint, compile_verbatim_prefix, fork_session_events,
+use acpc_core::local_events::conversation_text::{
+    DEFAULT_PREFIX_BUDGET_CHARS, compile_verbatim_prefix,
 };
+use acpc_core::local_events::lineage::{ForkPoint, fork_session_events};
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{

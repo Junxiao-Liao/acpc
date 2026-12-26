@@ -8,7 +8,7 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-use super::fusion_actions::apply_fusion;
+use super::bg_results_fusion::apply_fusion;
 use super::harness_actions::{
     cancel_login, delete_harness, probe_harness, save_harness, select_default_harness, start_login,
     sync_registry,
