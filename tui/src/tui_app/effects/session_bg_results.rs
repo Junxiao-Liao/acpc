@@ -42,7 +42,7 @@ pub(crate) async fn apply_session_bg_result(
                     Box::pin(adopt_launched_session(&mut ctx, *launched, notice)).await;
                 }
                 LaunchEnd::Started(launched, _) => {
-                    discard_launched_session(ctx.state, *launched).await;
+                    discard_launched_session(&mut ctx, *launched).await;
                 }
                 LaunchEnd::Failed(failure) => {
                     report_launch_failure(&mut ctx, &failure);
@@ -83,9 +83,13 @@ fn return_launch_prompts(state: &mut TuiState) {
     }
 }
 
-async fn discard_launched_session(state: &mut TuiState, launched: StartedOutcome) {
-    launched.launched.session.shutdown().await;
-    return_launch_prompts(state);
+async fn discard_launched_session(ctx: &mut SessionBgContext<'_>, outcome: StartedOutcome) {
+    let launched = outcome.launched;
+    launched.session.shutdown().await;
+    if launched.is_new {
+        let _ = ctx.store.delete_session(launched.logical_session_id).await;
+    }
+    return_launch_prompts(ctx.state);
 }
 
 async fn adopt_launched_session(
@@ -96,7 +100,7 @@ async fn adopt_launched_session(
     if let Some(old) = ctx.active.as_ref()
         && !old.live.is_idle().await
     {
-        discard_launched_session(ctx.state, launched).await;
+        discard_launched_session(ctx, launched).await;
         ctx.state
             .set_toast(t!(app::LAUNCH_DISCARDED).into_owned(), ToastKind::Error);
         return;

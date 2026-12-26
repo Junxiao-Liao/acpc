@@ -144,7 +144,10 @@ async fn a_new_conversation_stops_the_launch_and_returns_what_was_typed() -> any
     wait_screen_clear(&pty, &["second request"], 5).await?;
     pty.write_str("third request\r")?;
     wait_screen(&pty, "echo(model-alpha): third request", 15).await?;
-    close(pty).await
+    close(pty).await?;
+    let sessions = world.run(&["sessions"], 15).await;
+    assert_eq!(sessions.stdout.lines().count(), 1, "{}", sessions.stdout);
+    Ok(())
 }
 
 #[tokio::test]
