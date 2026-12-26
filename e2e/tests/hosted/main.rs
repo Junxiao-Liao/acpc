@@ -14,4 +14,5 @@ pub mod podman_probe;
 pub mod podman_runtime;
 pub mod remote_works;
 pub mod secret_chat_stress;
+pub mod sign_ins;
 pub mod stream_limits;

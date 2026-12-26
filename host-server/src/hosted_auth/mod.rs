@@ -2,6 +2,7 @@ mod attempts;
 mod config;
 mod delivery;
 mod mail_allowance;
+mod mail_queue;
 mod open_codes;
 mod routes;
 mod smtp;
@@ -13,7 +14,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
-use tokio::sync::{Mutex, Semaphore, mpsc};
+use tokio::sync::{Mutex, Semaphore};
 
 use crate::cloud_catalog::CatalogRoutes;
 #[cfg(target_os = "linux")]
@@ -23,7 +24,7 @@ use crate::remote_works::RemoteWorks;
 use crate::secret_chats::SecretChats;
 use crate::web_push::WebPushService;
 
-use self::delivery::OtpDelivery;
+use self::mail_queue::MailQueue;
 use self::state::AuthState;
 
 #[derive(Clone)]
@@ -32,7 +33,7 @@ pub struct HostedAuth {
     pub(crate) allowlist: Arc<BTreeSet<String>>,
     pub(crate) signing_key: Arc<[u8; 32]>,
     pub(crate) otp_key: Arc<[u8; 32]>,
-    pub(crate) queue: mpsc::Sender<OtpDelivery>,
+    pub(crate) mails: MailQueue,
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     catalog: CatalogRoutes,
@@ -54,7 +55,7 @@ impl HostedAuth {
             allowlist: parts.allowlist,
             signing_key: parts.signing_key,
             otp_key: parts.otp_key,
-            queue: parts.queue,
+            mails: parts.mails,
             public_origin: parts.public_origin,
             authority: parts.authority,
             catalog: parts.catalog,
@@ -74,7 +75,7 @@ impl HostedAuth {
             allowlist: parts.allowlist,
             signing_key: parts.signing_key,
             otp_key: parts.otp_key,
-            queue: parts.queue,
+            mails: parts.mails,
             public_origin: parts.public_origin,
             authority: parts.authority,
             catalog: parts.catalog,
@@ -115,7 +116,7 @@ struct AuthParts {
     allowlist: Arc<BTreeSet<String>>,
     signing_key: Arc<[u8; 32]>,
     otp_key: Arc<[u8; 32]>,
-    queue: mpsc::Sender<OtpDelivery>,
+    mails: MailQueue,
     public_origin: Arc<str>,
     authority: Arc<str>,
     catalog: CatalogRoutes,
@@ -128,18 +129,14 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     let settings = config::load(path).await?;
     let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
     let otp_key = token::derive_otp_key(&settings.signing_key)?;
-    let (queue, receiver) = mpsc::channel(32);
-    tokio::spawn(deliver(
-        receiver,
-        settings.delivery,
-        settings.sender.clone(),
-    ));
+    let state = Arc::new(Mutex::new(AuthState::default()));
+    let mails = MailQueue::start(settings.delivery, settings.sender, Arc::clone(&state));
     Ok(AuthParts {
-        state: Arc::new(Mutex::new(AuthState::default())),
+        state,
         allowlist: Arc::new(settings.allowlist),
         signing_key: Arc::new(settings.signing_key),
         otp_key: Arc::new(otp_key),
-        queue,
+        mails,
         public_origin: Arc::from(settings.public_origin),
         authority: Arc::from(settings.authority),
         catalog,
@@ -158,16 +155,6 @@ async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
 
 #[cfg(all(target_os = "linux", not(feature = "cloud-catalog")))]
 async fn sweep_cloud_orphans(_: &HostedRuntime, _: &CatalogRoutes) {}
-
-async fn deliver(
-    mut receiver: mpsc::Receiver<OtpDelivery>,
-    delivery: delivery::Delivery,
-    sender: String,
-) {
-    while let Some(message) = receiver.recv().await {
-        let _ = delivery.send(&sender, &message).await;
-    }
-}
 
 pub(crate) use routes::{authenticate_session, authenticated_email};
 pub(crate) use state::SessionRecord;

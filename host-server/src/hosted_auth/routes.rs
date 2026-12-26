@@ -124,9 +124,11 @@ fn send_code(auth: &HostedAuth, state: &mut AuthState, email: String, now: Insta
     let delivery = OtpDelivery {
         email: email.clone(),
         code,
+        handed_over_at: now,
     };
-    if auth.queue.try_send(delivery).is_ok() {
-        state.add_code(email, digest, now);
+    match auth.mails.add(delivery) {
+        Ok(()) => state.add_code(email, digest, now),
+        Err(unsent) => state.give_mail_back(&unsent.email, unsent.handed_over_at),
     }
 }
 

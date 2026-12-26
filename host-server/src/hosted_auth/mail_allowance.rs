@@ -42,6 +42,12 @@ impl MailAllowance {
         }
     }
 
+    pub(super) fn give_back(&mut self, address: &str, taken_at: Instant) {
+        if let Some(mails) = self.by_address.get_mut(address) {
+            mails.sent.retain(|sent| *sent != taken_at);
+        }
+    }
+
     pub(super) fn end_pause(&mut self, address: &str) {
         if let Some(mails) = self.by_address.get_mut(address) {
             mails.pause_ends = None;

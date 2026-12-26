@@ -7,7 +7,7 @@ use anyhow::{Context, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
@@ -22,6 +22,7 @@ pub struct SmtpDelivery {
 }
 
 pub struct SmtpServer {
+    refusals: Arc<Semaphore>,
     deliveries: mpsc::UnboundedReceiver<SmtpDelivery>,
     accept_loop: JoinHandle<()>,
     pub port: u16,
@@ -52,6 +53,8 @@ impl SmtpServer {
         let port = listener.local_addr()?.port();
         let acceptor = TlsAcceptor::from(Arc::new(tls));
         let (sender, deliveries) = mpsc::unbounded_channel();
+        let refusals = Arc::new(Semaphore::new(0));
+        let to_refuse = Arc::clone(&refusals);
         let accept_loop = tokio::spawn(async move {
             loop {
                 let accepted = listener.accept().await;
@@ -59,8 +62,9 @@ impl SmtpServer {
                     Ok((socket, _)) => {
                         let acceptor = acceptor.clone();
                         let sender = sender.clone();
+                        let to_refuse = Arc::clone(&to_refuse);
                         tokio::spawn(async move {
-                            let _ = handle_connection(acceptor, socket, sender).await;
+                            let _ = handle_connection(acceptor, socket, sender, &to_refuse).await;
                         });
                     }
                     Err(_) => return,
@@ -68,11 +72,16 @@ impl SmtpServer {
             }
         });
         Ok(Self {
+            refusals,
             deliveries,
             accept_loop,
             port,
             certificate,
         })
+    }
+
+    pub fn refuse_next_mail(&self) {
+        self.refusals.add_permits(1);
     }
 
     pub async fn next_delivery(&mut self) -> anyhow::Result<SmtpDelivery> {
@@ -164,6 +173,7 @@ async fn handle_connection(
     acceptor: TlsAcceptor,
     socket: TcpStream,
     sender: mpsc::UnboundedSender<SmtpDelivery>,
+    to_refuse: &Semaphore,
 ) -> anyhow::Result<()> {
     let mut io = BufReader::new(acceptor.accept(socket).await?);
     write_line(&mut io, "220 localhost test service").await?;
@@ -185,6 +195,11 @@ async fn handle_connection(
         } else if upper.starts_with("RCPT TO:") {
             recipient = Some(extract_recipient(&command));
             write_line(&mut io, "250 accepted").await?;
+        } else if upper == "DATA"
+            && let Ok(refusal) = to_refuse.try_acquire()
+        {
+            refusal.forget();
+            write_line(&mut io, "451 try again later").await?;
         } else if upper == "DATA" {
             let data = receive_message_data(&mut io, &mut line).await?;
             let delivery = SmtpDelivery {

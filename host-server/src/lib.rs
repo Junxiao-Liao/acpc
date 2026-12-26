@@ -19,6 +19,8 @@ mod mutation;
 mod remote_works;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
+#[cfg(feature = "hosted")]
+mod server_log;
 mod strings;
 #[cfg(feature = "hosted")]
 mod web_push;

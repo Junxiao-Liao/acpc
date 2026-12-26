@@ -52,6 +52,10 @@ impl AuthState {
         self.mails.take(email, now)
     }
 
+    pub(super) fn give_mail_back(&mut self, email: &str, handed_over_at: Instant) {
+        self.mails.give_back(email, handed_over_at);
+    }
+
     pub(crate) fn allow_verification_from(&mut self, address: IpAddr, now: Instant) -> bool {
         self.verifications_by_network
             .allow(network_of(address), now)

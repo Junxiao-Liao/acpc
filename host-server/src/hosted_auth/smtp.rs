@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::time::Duration;
 
 use lettre::message::Mailbox;
 use lettre::message::header::ContentType;
@@ -8,6 +7,7 @@ use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 use rust_i18n::t;
 
+use super::delivery::TIME_PER_TRY;
 use super::strings::{INVALID_SMTP_CA_CERTIFICATE, INVALID_SMTP_CONFIGURATION};
 
 pub(crate) type SmtpDelivery = AsyncSmtpTransport<Tokio1Executor>;
@@ -42,7 +42,7 @@ pub(crate) async fn build(
     Ok(AsyncSmtpTransport::<Tokio1Executor>::relay(hostname)?
         .port(port)
         .credentials(Credentials::new(username, password))
-        .timeout(Some(Duration::from_secs(10)))
+        .timeout(Some(TIME_PER_TRY))
         .tls(Tls::Wrapper(tls))
         .build())
 }
@@ -62,7 +62,7 @@ pub(crate) async fn send(
         .subject(subject)
         .header(ContentType::TEXT_PLAIN)
         .body(text.to_owned())?;
-    tokio::time::timeout(Duration::from_secs(10), transport.send(message)).await??;
+    tokio::time::timeout(TIME_PER_TRY, transport.send(message)).await??;
     Ok(())
 }
 
