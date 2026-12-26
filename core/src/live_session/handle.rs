@@ -309,10 +309,7 @@ impl LiveSession {
                 .await
             {
                 Ok(()) => return Ok(ModeChange::InEffect),
-                Err(error)
-                    if error
-                        .to_string()
-                        .contains("session has active or queued prompts") => {}
+                Err(error) if error.to_string() == t!(SESSION_ACTIVE_OR_QUEUED) => {}
                 Err(error) => return Err(error),
             }
         }

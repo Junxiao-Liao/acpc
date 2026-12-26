@@ -583,7 +583,9 @@ async fn invalid_allow_exec_rule_is_rejected_before_launch() {
         "invalid allow-exec rule unexpectedly succeeded"
     );
     assert!(
-        completed.stderr.contains("is not a program for --allow-exec"),
+        completed
+            .stderr
+            .contains("is not a program for --allow-exec"),
         "invalid rule diagnostic mismatch: {}",
         completed.stderr
     );

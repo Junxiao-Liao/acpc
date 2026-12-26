@@ -211,7 +211,7 @@ async fn queue_capacity_overflow() {
     assert_eq!(code, Some(0), "capacity run failed: {}", run.stderr_text());
     let stderr = run.stderr_text();
     assert!(
-        stderr.contains("Not queued: queued prompt limit reached"),
+        stderr.contains("Not queued: too many messages are waiting"),
         "overcapacity rejection missing: {stderr}"
     );
     assert_eq!(

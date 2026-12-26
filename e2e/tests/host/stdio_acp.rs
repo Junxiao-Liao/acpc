@@ -299,7 +299,7 @@ async fn native_list_unsupported() {
     assert!(
         completed
             .stderr
-            .contains("agent does not support native session listing"),
+            .contains("this harness does not list its sessions"),
         "unsupported native list diagnostic mismatch: {}",
         completed.stderr
     );
@@ -485,7 +485,9 @@ async fn logical_resume_busy_v2() {
         "busy logical resume unexpectedly succeeded"
     );
     assert!(
-        completed.stderr.contains("native session is not idle"),
+        completed
+            .stderr
+            .contains("the session is still working in the harness"),
         "busy logical resume diagnostic mismatch: {}",
         completed.stderr
     );
@@ -523,7 +525,7 @@ async fn logical_resume_workspace_mismatch() {
     assert!(
         completed
             .stderr
-            .contains("registered harness workspace does not match stored binding"),
+            .contains("the saved folder of this session is not the folder of the harness"),
         "workspace mismatch diagnostic mismatch: {}",
         completed.stderr
     );

@@ -274,7 +274,9 @@ async fn a_request_that_names_only_its_tool_call_is_judged_by_its_announcement()
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     assert!(completed.success(), "{}", completed.stderr);
     assert!(
-        completed.stderr.contains("Denied: Fetched http://10.1.2.3/\n"),
+        completed
+            .stderr
+            .contains("Denied: Fetched http://10.1.2.3/\n"),
         "{}",
         completed.stderr
     );
