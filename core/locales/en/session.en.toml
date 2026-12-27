@@ -42,9 +42,7 @@ _version = 1
 
 "turn_queue.queued_prompt_whitespace" = "the message is empty"
 "turn_queue.message_too_long" = "the message is longer than %{mebibytes} MiB"
-"turn_queue.turn_became_active" = "another turn became active"
-"turn_queue.queued_prompt_disappeared" = "queued prompt disappeared"
-"turn_queue.queued_prompt_changed" = "queued prompt changed during submission"
+"turn_queue.queue_closed" = "the session has ended"
 "turn_queue.turn_not_active" = "this answer has already ended"
 
 "session_delegation.operation_failed" = "delegated session operation failed"
