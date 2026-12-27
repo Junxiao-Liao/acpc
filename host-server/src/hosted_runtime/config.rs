@@ -14,6 +14,7 @@ use super::strings::{
 };
 #[cfg(feature = "cloud-catalog")]
 use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
+use crate::agent_gateway::AgentAccess;
 use crate::config_file::{self, invalid};
 
 #[derive(Clone, Deserialize)]
@@ -26,6 +27,8 @@ pub(crate) struct RuntimeConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub default_target: Option<String>,
+    #[serde(default)]
+    pub access: AgentAccess,
     #[serde(default)]
     pub targets: BTreeMap<String, Target>,
     #[cfg(feature = "cloud-catalog")]
@@ -40,6 +43,8 @@ pub(crate) struct Target {
     #[serde(default)]
     pub args: Vec<String>,
     pub default_model: String,
+    #[serde(default)]
+    pub access: AgentAccess,
     pub models: BTreeMap<String, ModelBudget>,
 }
 
@@ -55,6 +60,7 @@ pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
     let mut config: RuntimeConfig = config_file::read(path).await?;
     config.podman = program(&config.podman).await?;
     validate_launch("", &config.image, &config.command, &config.args)?;
+    config.access.check("access")?;
     for (name, target) in &config.targets {
         validate_target(name, target)?;
     }
@@ -108,6 +114,7 @@ impl RuntimeConfig {
         selected.image.clone_from(&target.image);
         selected.command.clone_from(&target.command);
         selected.args.clone_from(&target.args);
+        selected.access.clone_from(&target.access);
         selected
     }
 }
@@ -129,6 +136,7 @@ fn validate_target(name: &str, target: &Target) -> anyhow::Result<()> {
     let field = format!("targets.{name}.");
     ensure!(is_name(name), invalid("targets", NAME));
     validate_launch(&field, &target.image, &target.command, &target.args)?;
+    target.access.check(&format!("{field}access"))?;
     ensure!(
         target.models.contains_key(&target.default_model),
         invalid(&format!("{field}default_model"), UNKNOWN_MODEL)

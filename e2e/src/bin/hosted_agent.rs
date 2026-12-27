@@ -215,7 +215,11 @@ impl<Input: BufRead> HostedAgent<Input> {
 
     fn answer(&mut self, session: &Value, payload: &Value) -> String {
         let message = payload.get("message").and_then(Value::as_str).unwrap_or("");
+        if let Some(request) = message.strip_prefix("web request ") {
+            return web_request(request);
+        }
         match message {
+            "show environment" => shown_environment(),
             "fail now" | "cloud failing test" | BREAK_IN_THE_MIDDLE => std::process::exit(9),
             "cloud held test" => answer_after_release().to_owned(),
             "cloud first test" => answer_first_turn(payload).to_owned(),
@@ -357,6 +361,43 @@ impl<Input: BufRead> HostedAgent<Input> {
             self.target, self.model
         )
     }
+}
+
+fn shown_environment() -> String {
+    std::env::vars()
+        .map(|(name, value)| format!("{name}={value}\n"))
+        .collect()
+}
+
+fn web_request(request: &str) -> String {
+    let answer = async {
+        let mut words = request.split_whitespace();
+        let method = words.next().unwrap_or("GET").parse()?;
+        let key = std::env::var("FIXTURE_KEY").unwrap_or_default();
+        let trusted = std::fs::read(std::env::var("SSL_CERT_FILE")?)?;
+        let client = reqwest::Client::builder()
+            .add_root_certificate(reqwest::Certificate::from_pem(&trusted)?)
+            .build()?;
+        let mut outgoing = client.request(method, words.next().unwrap_or_default());
+        for word in words {
+            outgoing = match word {
+                "with-key" => outgoing.bearer_auth(&key),
+                body => outgoing.body(body.to_owned()),
+            };
+        }
+        let answer = outgoing.send().await?;
+        anyhow::Ok(format!(
+            "{} {}",
+            answer.status().as_u16(),
+            answer.text().await?
+        ))
+    };
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(anyhow::Error::from)
+        .and_then(|runtime| runtime.block_on(answer))
+        .unwrap_or_else(|error| format!("failed: {error:#}"))
 }
 
 fn effort_options() -> Value {

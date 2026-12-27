@@ -21,6 +21,33 @@ Copy [`runtime.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/dep
 
 Each target has an `image` with its exact digest, a `command`, a `default_model` and its `models`. A model has a `tokenizer` (`cl100k_base` or `o200k_base`), its size in `context_tokens`, and `reserve_tokens`, the room kept for the answer.
 
+## Keys and the internet
+
+An agent never sees a key. `access` of a target names the variables that hold keys; the container gets placeholders, and the server puts the real key into requests to the addresses you list:
+
+```json
+"access": {
+  "secrets": [
+    {
+      "variable": "OPENROUTER_API_KEY",
+      "value_env": "ACPC_OPENROUTER_KEY",
+      "origins": ["https://openrouter.ai"]
+    }
+  ],
+  "may_send_to": ["https://search.example.com"]
+}
+```
+
+`variable` is the name inside the container and `value_env` the variable of `acpc-host` with the key.
+
+| An agent may | Where |
+|---|---|
+| Read pages | Every public address |
+| Send data | The addresses of its keys and those in `may_send_to` |
+| Reach private addresses | Only those in `trusted_origins`, such as a model server of your own |
+
+The address of a page that an agent reads can itself carry some text of the chat.
+
 ## Check and start
 
 ```sh
@@ -30,4 +57,4 @@ acpc-host --auth-config auth.json --secret-chat-runtime /path/to/runtime.json
 
 ## What an agent can do there
 
-Each chat runs in its own container without network, with a read-only system, two processors, 2 GB of memory and at most 1024 processes. The container ends with the answer.
+Each chat runs in its own container with a read-only system, two processors, 2 GB of memory and at most 1024 processes. The container ends with the answer.

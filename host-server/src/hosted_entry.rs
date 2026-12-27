@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 use acpc_core::diagnostics::{
     LogFields, LogLevel, check_log_file, initialize_from_environment, log, log_error,
@@ -150,6 +151,18 @@ pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
 
 #[cfg(not(feature = "hosted"))]
 pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
+}
+
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+pub(crate) async fn run_agent_relay(folder: &Path, command: &[String]) -> anyhow::Result<ExitCode> {
+    acpc_host_server::agent_gateway::relay::run(folder, command).await
+}
+
+#[cfg(not(all(feature = "hosted", target_os = "linux")))]
+pub(crate) async fn run_agent_relay(_: &Path, _: &[String]) -> anyhow::Result<ExitCode> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))

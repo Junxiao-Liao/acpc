@@ -1,0 +1,10 @@
+_version = 1
+
+"gateway.not_a_public_address" = "acpc: this address is not public, so agents on this server cannot open it"
+"gateway.only_reading" = "acpc: agents on this server may read from %{origin} but not send to it"
+"gateway.secret_for_another_address" = "acpc: this key is not for %{origin}"
+"gateway.not_an_origin" = "must be a web address without a path, such as https://api.example.com"
+"gateway.secret_not_set" = "the variable named in value_env is not set"
+"gateway.not_an_address" = "acpc: this is not a complete web address"
+"gateway.not_reached" = "acpc: %{origin} was not reached: %{reason}"
+"gateway.relay_command_missing" = "the relay needs a program to start"

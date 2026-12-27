@@ -8,6 +8,7 @@ use std::io::Read;
 use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::process::ExitCode;
 
 use acpc_core::default_data_dir;
 use acpc_core::diagnostics::{LogFields, log_error};
@@ -104,15 +105,26 @@ struct HostedArguments {
         help = t!(HELP_CHECK_HEALTH).into_owned()
     )]
     check_health: Option<u16>,
+    #[arg(long, value_name = "FOLDER", hide = true)]
+    agent_relay: Option<PathBuf>,
+    #[arg(last = true, hide = true, requires = "agent_relay")]
+    agent_command: Vec<String>,
 }
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<ExitCode> {
     let raw_args = std::env::args().skip(1).collect::<Vec<_>>();
     if let Some(outcome) = acpc_core::worker_process::run_if_requested(&raw_args).await {
-        return outcome;
+        return outcome.map(|()| ExitCode::SUCCESS);
     }
     let args = Arguments::parse();
+    if let Some(folder) = args.hosted.agent_relay {
+        return hosted_entry::run_agent_relay(&folder, &args.hosted.agent_command).await;
+    }
+    Box::pin(run(args)).await.map(|()| ExitCode::SUCCESS)
+}
+
+async fn run(args: Arguments) -> anyhow::Result<()> {
     if let Some(config) = args.hosted.check_hosted_runtime {
         return hosted_entry::check_hosted_runtime(&config).await;
     }

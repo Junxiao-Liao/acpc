@@ -131,6 +131,14 @@ fn remember_container(args: &[String]) -> Option<(String, String)> {
     Some(("MOCK_OUT_OF_MEMORY_MARKER".to_owned(), marker))
 }
 
+fn outside_of(args: &[String], path: &str) -> String {
+    args.iter()
+        .filter_map(|arg| arg.strip_prefix("--volume="))
+        .filter_map(|volume| volume.split_once(':'))
+        .find(|(_, inside)| inside.split(':').next() == Some(path))
+        .map_or_else(|| path.to_owned(), |(outside, _)| outside.to_owned())
+}
+
 fn run_container(args: &[String]) -> i32 {
     let Some(entry) = args.iter().position(|arg| arg == "--entrypoint") else {
         eprintln!("mock podman: run without --entrypoint");
@@ -157,7 +165,9 @@ fn run_container(args: &[String]) -> i32 {
     }
     environment.push(("MOCK_IMAGE".to_owned(), image.clone()));
     environment.extend(remember_container(args));
-    replace_process(executable, rest, &environment)
+    let on_this_machine = |path: &String| outside_of(args, path);
+    let rest: Vec<String> = rest.iter().map(on_this_machine).collect();
+    replace_process(&on_this_machine(executable), &rest, &environment)
 }
 
 #[cfg(unix)]

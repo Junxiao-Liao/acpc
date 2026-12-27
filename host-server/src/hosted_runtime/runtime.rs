@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_core::transport::WireTransport;
@@ -10,6 +11,7 @@ use uuid::Uuid;
 
 #[cfg(feature = "cloud-catalog")]
 use crate::ApiError;
+use crate::agent_gateway::Gateway;
 use crate::hosted_runtime::command::ContainerCommands;
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::config::Target;
@@ -23,9 +25,32 @@ use crate::hosted_runtime::workspace::WorkspaceLease;
 const TIME_BETWEEN_ORPHAN_CHECKS: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone)]
-pub(crate) struct HostedRuntime(RuntimeConfig);
+pub(crate) struct HostedRuntime {
+    config: RuntimeConfig,
+    gateway: Arc<Gateway>,
+}
 
 impl HostedRuntime {
+    async fn start_container(
+        &self,
+        commands: ContainerCommands,
+        forms: bool,
+    ) -> anyhow::Result<Session> {
+        let pass = commands.pass()?;
+        let door = self.gateway.open_door(pass.rules)?;
+        let commands = commands.behind(door, pass.variables)?;
+        let connection = Box::pin(NativeConnection::open(
+            container_transport(commands)?,
+            forms,
+        ))
+        .await
+        .with_context(|| t!(ACP_INITIALIZATION_FAILED).into_owned())?;
+        connection
+            .new_session(NewSession::in_directory("/workspace"))
+            .await
+            .with_context(|| t!(ACP_SESSION_FAILED).into_owned())
+    }
+
     pub(crate) async fn open(path: &Path) -> anyhow::Result<Self> {
         let config = config::read(path).await?;
         let commands = ContainerCommands::new(config.clone());
@@ -33,38 +58,33 @@ impl HostedRuntime {
         commands.remove_orphans().await;
         remove_leftover_cidfiles(&config).await;
         tokio::spawn(remove_orphans_regularly(commands));
-        Ok(Self(config))
+        Ok(Self {
+            config,
+            gateway: Arc::new(Gateway::new()?),
+        })
     }
 
     pub(crate) async fn start(&self) -> anyhow::Result<Session> {
-        Box::pin(start_container(
-            ContainerCommands::new(self.0.legacy()),
-            false,
-        ))
-        .await
+        Box::pin(self.start_container(ContainerCommands::new(self.config.legacy()), false)).await
     }
 
     pub(crate) async fn start_secret_chat(&self) -> anyhow::Result<Session> {
-        Box::pin(start_container(
-            ContainerCommands::new(self.0.legacy()),
-            true,
-        ))
-        .await
+        Box::pin(self.start_container(ContainerCommands::new(self.config.legacy()), true)).await
     }
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) fn target(&self, name: Option<&str>) -> anyhow::Result<(&str, &Target)> {
-        self.0.target(name)
+        self.config.target(name)
     }
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) fn target_names(&self) -> Vec<String> {
-        self.0.target_names()
+        self.config.target_names()
     }
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) fn has_targets(&self) -> bool {
-        self.0.has_targets()
+        self.config.has_targets()
     }
 
     #[cfg(feature = "cloud-catalog")]
@@ -75,12 +95,12 @@ impl HostedRuntime {
         lease: Option<&WorkspaceLease>,
         forms: bool,
     ) -> anyhow::Result<Session> {
-        let commands = ContainerCommands::new(self.0.with_target(target));
+        let commands = ContainerCommands::new(self.config.with_target(target));
         let commands = match lease {
             Some(lease) => commands.with_workspace(lease),
             None => commands,
         };
-        let mut session = Box::pin(start_container(commands, forms)).await?;
+        let mut session = Box::pin(self.start_container(commands, forms)).await?;
         if let Err(error) = session.set_model(model).await {
             session.shutdown().await;
             return Err(error);
@@ -90,7 +110,7 @@ impl HostedRuntime {
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) async fn sweep_workspace_orphans(&self, active: &std::collections::HashSet<Uuid>) {
-        if let Some(root) = &self.0.workspace_root {
+        if let Some(root) = &self.config.workspace_root {
             super::workspace::sweep_orphans(root, active).await;
         }
     }
@@ -100,7 +120,7 @@ impl HostedRuntime {
         &self,
         chat: Uuid,
     ) -> Result<Option<WorkspaceLease>, ApiError> {
-        match &self.0.workspace_root {
+        match &self.config.workspace_root {
             Some(root) => super::workspace::acquire(root.clone(), chat)
                 .await
                 .map(Some),
@@ -136,17 +156,4 @@ fn container_transport(commands: ContainerCommands) -> anyhow::Result<WireTransp
     .with_context(|| t!(LAUNCH_FAILED).into_owned())?;
     transport.native_delegation = launch.native_delegation;
     Ok(transport)
-}
-
-async fn start_container(commands: ContainerCommands, forms: bool) -> anyhow::Result<Session> {
-    let connection = Box::pin(NativeConnection::open(
-        container_transport(commands)?,
-        forms,
-    ))
-    .await
-    .with_context(|| t!(ACP_INITIALIZATION_FAILED).into_owned())?;
-    connection
-        .new_session(NewSession::in_directory("/workspace"))
-        .await
-        .with_context(|| t!(ACP_SESSION_FAILED).into_owned())
 }

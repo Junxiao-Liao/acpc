@@ -6,6 +6,7 @@ pub(crate) mod elicitation_form;
 pub(crate) mod elicitation_request;
 pub(crate) mod permission_request;
 pub mod posture;
+pub mod public_addresses;
 mod question_parts;
 pub(crate) mod review_routing;
 mod strings;

@@ -56,6 +56,14 @@ impl CloudFixture {
     }
 
     pub async fn start(&self, runtime: &Path) -> anyhow::Result<CloudHost> {
+        self.start_with(runtime, &[]).await
+    }
+
+    pub async fn start_with(
+        &self,
+        runtime: &Path,
+        environment: &[(&str, &str)],
+    ) -> anyhow::Result<CloudHost> {
         let mut command = tokio::process::Command::new(resolve_acpc_host_bin());
         command
             .arg("--auth-config")
@@ -65,7 +73,8 @@ impl CloudFixture {
             .arg(runtime)
             .env("ACPC_E2E_SIGNING_KEY", &self.signing_key)
             .env("ACPC_E2E_SMTP_USER", SMTP_USER)
-            .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
+            .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD)
+            .envs(environment.iter().copied());
         let process = CliSession::spawn_command(command)?;
         process
             .wait_stdout("\n", 1, 10)

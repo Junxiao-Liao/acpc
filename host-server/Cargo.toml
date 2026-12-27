@@ -42,6 +42,12 @@ toasty-core = { workspace = true, optional = true }
 tower-http = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+tempfile = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
 tiktoken-rs = { workspace = true, optional = true }
 
 [features]
@@ -51,11 +57,17 @@ hosted = [
   "dep:getrandom",
   "dep:hkdf",
   "dep:hmac",
+  "dep:http-body-util",
+  "dep:hyper",
+  "dep:hyper-util",
   "dep:jsonwebtoken",
   "dep:lettre",
   "dep:p256",
+  "dep:rcgen",
   "dep:rustls",
   "dep:serde_path_to_error",
+  "dep:tempfile",
+  "dep:tokio-rustls",
   "dep:tower-http",
 ]
 cloud-catalog = ["hosted", "dep:toasty", "dep:toasty-core", "dep:tiktoken-rs"]

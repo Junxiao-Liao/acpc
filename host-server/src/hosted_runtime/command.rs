@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 #[cfg(feature = "cloud-catalog")]
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_core::native_delegation::{LaunchPlace, PreparedLaunch, prepare_launch};
@@ -10,6 +12,7 @@ use rust_i18n::t;
 use tokio::process::Command;
 use uuid::Uuid;
 
+use crate::agent_gateway::{AgentPass, Door};
 use crate::hosted_runtime::config::RuntimeConfig;
 use crate::hosted_runtime::owner::{self, OWNER_LABEL};
 use crate::hosted_runtime::strings::{OUT_OF_MEMORY, ROOTLESS_PODMAN_UNAVAILABLE};
@@ -18,6 +21,8 @@ use crate::hosted_runtime::workspace::WorkspaceLease;
 
 const NAME_PREFIXES: [&str; 3] = ["acpc-hosted-", "acpc-ws-", "acpc-workspace-"];
 const MEMORY_GIGABYTES: u32 = 2;
+const DOOR_IN_CONTAINER: &str = "/run/acpc-gateway";
+const RELAY_IN_CONTAINER: &str = "/run/acpc-relay";
 const TIME_FOR_CAUSE_OF_LOSS: Duration = Duration::from_secs(5);
 
 #[cfg(feature = "cloud-catalog")]
@@ -28,9 +33,17 @@ struct WorkspaceMount {
 }
 
 #[derive(Clone)]
+struct BehindDoor {
+    door: Arc<Door>,
+    relay: PathBuf,
+    variables: Vec<(String, String)>,
+}
+
+#[derive(Clone)]
 pub(super) struct ContainerCommands {
     runtime: RuntimeConfig,
     name: String,
+    behind: Option<BehindDoor>,
     #[cfg(feature = "cloud-catalog")]
     workspace: Option<WorkspaceMount>,
 }
@@ -41,6 +54,7 @@ impl ContainerCommands {
         Self {
             runtime,
             name: format!("acpc-hosted-{}", Uuid::new_v4()),
+            behind: None,
             workspace: None,
         }
     }
@@ -50,6 +64,7 @@ impl ContainerCommands {
         Self {
             runtime,
             name: format!("acpc-hosted-{}", Uuid::new_v4()),
+            behind: None,
         }
     }
 
@@ -67,6 +82,48 @@ impl ContainerCommands {
             cidfile: lease.cidfile.clone(),
         });
         self
+    }
+
+    pub(super) fn pass(&self) -> anyhow::Result<AgentPass> {
+        self.runtime.access.pass("access")
+    }
+
+    pub(super) fn behind(
+        mut self,
+        door: Door,
+        variables: Vec<(String, String)>,
+    ) -> anyhow::Result<Self> {
+        self.behind = Some(BehindDoor {
+            door: Arc::new(door),
+            relay: std::env::current_exe()?,
+            variables,
+        });
+        Ok(self)
+    }
+
+    fn apply_entry(&self, process: &mut Command) {
+        let Some(behind) = &self.behind else {
+            process.args(["--entrypoint", &self.runtime.command, &self.runtime.image]);
+            return;
+        };
+        process
+            .arg(format!(
+                "--volume={}:{DOOR_IN_CONTAINER}:ro,z",
+                behind.door.folder().display()
+            ))
+            .arg(format!(
+                "--volume={}:{RELAY_IN_CONTAINER}:ro",
+                behind.relay.display()
+            ))
+            .args(
+                behind
+                    .variables
+                    .iter()
+                    .map(|(name, value)| format!("--env={name}={value}")),
+            )
+            .args(["--entrypoint", RELAY_IN_CONTAINER, &self.runtime.image])
+            .args(["--agent-relay", DOOR_IN_CONTAINER, "--"])
+            .arg(&self.runtime.command);
     }
 
     fn podman(&self) -> Command {
@@ -161,13 +218,8 @@ impl ContainerCommands {
                     .iter()
                     .map(|(name, value)| format!("--env={name}={value}")),
             );
-        process.args([
-            "--env=HOME=/tmp",
-            "--workdir=/workspace",
-            "--entrypoint",
-            self.runtime.command.as_str(),
-            self.runtime.image.as_str(),
-        ]);
+        process.args(["--env=HOME=/tmp", "--workdir=/workspace"]);
+        self.apply_entry(&mut process);
         process.args(&prepared.args);
         process
     }
