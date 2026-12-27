@@ -1,4 +1,4 @@
-# <img src="web/public/acpc.svg" width="36" height="36" alt=""> acpc
+# <img src="web/public/acpc.svg" width="36" height="36" alt="acpc">
 
 [![CI](https://github.com/Junxiao-Liao/acpc/actions/workflows/ci.yml/badge.svg)](https://github.com/Junxiao-Liao/acpc/actions/workflows/ci.yml)
 
