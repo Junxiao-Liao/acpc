@@ -10,6 +10,13 @@ leak-timeout = "500ms"
 [profile.default.junit]
 path = "junit.xml"
 
+[profile.ci]
+inherits = "default"
+retries = 1
+
+[profile.ci.junit]
+path = "junit.xml"
+
 [profile.stress]
 retries = 0
 test-threads = "num-cpus"

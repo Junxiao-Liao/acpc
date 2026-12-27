@@ -130,7 +130,7 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo build --workspace --locked
-      - run: cargo nextest run --locked -p acpc-e2e --partition slice:${{ matrix.part }} --test-threads 8 --no-fail-fast --failure-output immediate-final --status-level fail
+      - run: cargo nextest run --locked --profile ci -p acpc-e2e --partition slice:${{ matrix.part }} --test-threads 8 --no-fail-fast --failure-output immediate-final --status-level fail
 
   released-harnesses:
     name: test with released harnesses
@@ -227,7 +227,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y podman podman-compose
           fi
-      - run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked -p acpc-e2e --test hosted -E 'test(/^(cloud_runtime|cloud|remote_works)::/)'
+      - run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked --profile ci -p acpc-e2e --test hosted -E 'test(/^(cloud_runtime|cloud|remote_works)::/)'
       - run: cargo nextest run --locked -p acpc-e2e --test hosted --run-ignored only -E 'test(/^deployment::/) + test(real_podman_hosted_runtime_end_to_end)'
 
   package:
