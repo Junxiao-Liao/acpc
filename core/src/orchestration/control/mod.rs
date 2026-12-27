@@ -128,6 +128,27 @@ pub(crate) async fn configure_session_delegation(
     } else if has_tools && control.start_ipc().await.is_ok() {
         channel = DelegationChannel::Ipc;
     }
+    session_delegation(control, capabilities, active, tier, (channel, servers))
+}
+
+pub(crate) fn configure_delegation_by_text(
+    control: SubagentControl,
+    capabilities: Capabilities,
+    active: &ActiveOrchestration,
+    tier: Tier,
+) -> anyhow::Result<SessionDelegation> {
+    control.owner.shared.offer_candidates(active, tier);
+    let by_text = (DelegationChannel::Fallback, Vec::new());
+    session_delegation(control, capabilities, active, tier, by_text)
+}
+
+fn session_delegation(
+    control: SubagentControl,
+    capabilities: Capabilities,
+    active: &ActiveOrchestration,
+    tier: Tier,
+    (channel, mcp_servers): (DelegationChannel, Vec<Value>),
+) -> anyhow::Result<SessionDelegation> {
     let instructions = delegation_instructions(&control, tier, active, channel)?;
     let prompt = capabilities.system_prompt.then(|| instructions.clone());
     let bootstrap_pending = prompt.is_none();
@@ -139,7 +160,7 @@ pub(crate) async fn configure_session_delegation(
         instructions,
         delegation_policy: active.delegation_policy,
         system_prompt: prompt,
-        mcp_servers: servers,
+        mcp_servers,
     })
 }
 

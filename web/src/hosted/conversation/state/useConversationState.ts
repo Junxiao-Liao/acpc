@@ -1,7 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import { createTimeline } from '../../../features/conversation/timeline/timeline'
 import type { AttemptPreview, SessionControls, SessionEvent } from '../../types'
 import type { SentMessage } from './cloudMessages'
+
+export type PendingPrompt = { text: string; research?: ResearchRequest; id: string }
 
 export function useConversationState(id: string) {
   const timeline = useMemo(() => createTimeline(id), [id])
@@ -23,7 +26,7 @@ export function useConversationState(id: string) {
   const sendingRef = useRef(false)
   const streamRef = useRef<EventSource | null>(null)
   const previewStreamRef = useRef<EventSource | null>(null)
-  const promptRequestRef = useRef<{ text: string; id: string } | null>(null)
+  const promptRequestRef = useRef<PendingPrompt | null>(null)
   const probeRef = useRef({ at: 0, active: false })
   const lifetimeRef = useRef<AbortController | null>(null)
   const publishRef = useRef<(urgent?: boolean) => void>(() => {})

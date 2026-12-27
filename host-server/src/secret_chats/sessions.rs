@@ -5,6 +5,7 @@ use std::time::Duration;
 use acpc_core::approvals::BrokerCard;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::Event;
+use acpc_protocol::orchestration::ResearchRequest;
 use axum::http::StatusCode;
 use rust_i18n::t;
 use serde_json::{Value, json};
@@ -153,9 +154,10 @@ impl SecretChats {
     pub(super) async fn create(&self, owner: String) -> Result<Uuid, DetailedError> {
         let place = self.place_for(&owner).await?;
         let offers = self.inner.runtime.offers_for(&owner);
-        let start = AgentStart::free_choice(&offers)
+        let (harness, start) = AgentStart::free_choice(&offers)
             .ok_or(ApiError(StatusCode::CONFLICT, NO_MODEL_TO_USE))?;
         let memory = self.memory_for(&owner, start.target.memory_mb).await?;
+        let research_agents = self.inner.runtime.research_agents(harness, start.target);
         let id = Uuid::new_v4();
         let recording_failed = || {
             ApiError(
@@ -201,7 +203,7 @@ impl SecretChats {
         let chat = Chat {
             owner: owner.clone(),
             title: None,
-            session: LiveSession::start_ephemeral(session, store.clone(), id),
+            session: LiveSession::start_ephemeral(session, store.clone(), id, research_agents),
             store,
             closed: watch::Sender::new(false),
             last_used: Instant::now(),
@@ -315,12 +317,16 @@ impl SecretChats {
         id: Uuid,
         owner: &str,
         text: String,
+        research: Option<ResearchRequest>,
     ) -> Result<Uuid, DetailedError> {
         let (session, _) = self.find(id, owner).await?;
         let title = title_of(&text);
-        let turn = session.submit(text).await.map_err(|error| {
-            DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
-        })?;
+        let turn = session
+            .submit_prompt(text, research)
+            .await
+            .map_err(|error| {
+                DetailedError::because(StatusCode::CONFLICT, PROMPT_NOT_ACCEPTED, error)
+            })?;
         let named = self
             .using(id, owner, |chat| {
                 let unnamed = chat.title.is_none();

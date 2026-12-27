@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use acpc_protocol::events::Event;
 use axum::http::StatusCode;
 use tokio::sync::watch;
 use tokio::time::timeout;
@@ -225,6 +226,11 @@ impl LiveTurn {
 
     pub(crate) fn show_text(&self, text: &str) {
         self.preview.send_modify(|preview| preview.show_text(text));
+    }
+
+    pub(crate) fn show_research(&self, event: &Event) {
+        self.preview
+            .send_modify(|preview| preview.show_research(event.clone()));
     }
 
     pub(crate) fn finish(&self, status: &'static str, head: i64, error: Option<String>) {

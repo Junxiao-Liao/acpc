@@ -4,14 +4,17 @@ use acpc_protocol::events::Event;
 use axum::http::StatusCode;
 use rust_i18n::t;
 use serde_json::{Value, json};
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::prepare::{PreparePromptRequest, prepare_prompt};
 use super::prompt_run::{Reply, run_prompt};
+use super::research::research;
 use super::{TurnEnd, TurnRequest};
 use crate::cloud_catalog::chat_turns::attempt_store::{mark_failed, mark_starting};
 use crate::cloud_catalog::chat_turns::context;
 use crate::cloud_catalog::chat_turns::effort_options::capture_effort_options;
 use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
+use crate::cloud_catalog::chat_turns::preview::WAITING;
 use crate::cloud_catalog::store::{SummaryCommit, TurnBinding, TurnCommitMeta};
 use crate::cloud_catalog::strings::{
     HOSTED_CHAT_ANSWER_EMPTY, HOSTED_CHAT_CAPACITY_NOT_CONFIGURED, HOSTED_CHAT_RUNTIME_UNAVAILABLE,
@@ -25,6 +28,7 @@ use crate::{ApiError, DetailedError};
 struct Answered {
     text: String,
     activities: Vec<Value>,
+    research: Vec<Event>,
     end: TurnEnd,
     binding: Option<TurnBinding>,
     summary: Option<SummaryCommit>,
@@ -35,11 +39,22 @@ impl Answered {
         Self {
             text: String::new(),
             activities: Vec::new(),
+            research: Vec::new(),
             end,
             binding: None,
             summary: None,
         }
     }
+}
+
+struct TurnPlace {
+    _memory: AgentPlace,
+    _turn_to_research: Option<OwnedSemaphorePermit>,
+}
+
+struct TurnWork {
+    activities: Vec<Value>,
+    research: Vec<Event>,
 }
 
 pub(crate) async fn run_turn(request: TurnRequest, live: LiveTurn) {
@@ -70,9 +85,16 @@ pub(crate) async fn run_turn(request: TurnRequest, live: LiveTurn) {
 async fn wait_for_place(
     request: &TurnRequest,
     live: &LiveTurn,
-) -> Result<Result<AgentPlace, ApiError>, TurnEnd> {
+) -> Result<Result<TurnPlace, ApiError>, TurnEnd> {
     let waiting = async {
         let runtime = configured_runtime(&request.auth, &request.owner)?;
+        let turn_to_research = match request.research {
+            Some(_) => {
+                live.status(WAITING);
+                runtime.turn_to_research().await
+            }
+            None => None,
+        };
         let choice =
             context::chosen_target(&request.catalog, runtime, &request.owner, request.chat).await?;
         let memory_mb = runtime
@@ -89,7 +111,10 @@ async fn wait_for_place(
             .take(&request.owner, memory_mb, |ahead| live.wait_behind(ahead))
             .await;
         live.status("starting");
-        Ok(place)
+        Ok(TurnPlace {
+            _memory: place,
+            _turn_to_research: turn_to_research,
+        })
     };
     Box::pin(live.stop.or_done(waiting)).await
 }
@@ -102,13 +127,17 @@ async fn save(
     live.show_text(&answered.text);
     live.status("saving");
     let (status, last_event, error) = end_of_turn(request, answered.end);
+    let work = TurnWork {
+        activities: answered.activities,
+        research: answered.research,
+    };
     let head = request
         .catalog
         .commit_turn(
             &request.owner,
             request.chat,
             request.after_seq,
-            turn_events(request, &answered.text, answered.activities, last_event),
+            turn_events(request, &answered.text, work, last_event),
             TurnCommitMeta {
                 turn_id: request.turn_id,
                 request_id: request.request_id,
@@ -144,7 +173,7 @@ fn end_of_turn(request: &TurnRequest, end: TurnEnd) -> (&'static str, Event, Opt
 fn turn_events(
     request: &TurnRequest,
     answer: &str,
-    activities: Vec<Value>,
+    work: TurnWork,
     last_event: Event,
 ) -> Vec<Event> {
     let prompt = Event::PromptSubmitted {
@@ -152,7 +181,7 @@ fn turn_events(
         turn_id: Some(request.turn_id),
         source_turn_id: None,
         steered: false,
-        research: None,
+        research: request.research.clone(),
     };
     let answer = (!answer.trim().is_empty()).then(|| {
         json!({
@@ -163,11 +192,12 @@ fn turn_events(
     });
     std::iter::once(prompt)
         .chain(
-            activities
+            work.activities
                 .into_iter()
                 .chain(answer)
                 .map(|update| Event::AgentUpdate { update }),
         )
+        .chain(work.research)
         .chain(std::iter::once(last_event))
         .collect()
 }
@@ -192,7 +222,7 @@ pub(crate) fn configured_runtime<'a>(
 async fn answer(
     request: &TurnRequest,
     live: &LiveTurn,
-    _place: AgentPlace,
+    _place: TurnPlace,
 ) -> Result<Answered, DetailedError> {
     let TurnRequest {
         auth,
@@ -206,6 +236,14 @@ async fn answer(
     let snapshot =
         context::turn_snapshot(catalog, runtime, owner, *chat, request.after_seq).await?;
     let (target, model_budget) = resolve_target(&runtime.offers_for(owner), &snapshot)?;
+    if let Some(asked) = &request.research {
+        let agent = (&target, &snapshot.choice);
+        let researched = Box::pin(research(request, asked, live, runtime, agent)).await?;
+        return Ok(Answered {
+            research: researched.events,
+            ..Answered::without_reply(researched.end)
+        });
+    }
     let prepared = Box::pin(prepare_prompt(PreparePromptRequest {
         runtime,
         target: &target,
@@ -261,6 +299,7 @@ async fn answer(
     Ok(Answered {
         text: reply.text,
         activities: notice.into_iter().chain(reply.activities).collect(),
+        research: Vec::new(),
         end,
         binding: Some(binding),
         summary: plan.summary,
@@ -284,7 +323,7 @@ fn end_of_reply(reply: &Reply) -> TurnEnd {
     }
 }
 
-fn reason_of(error: &anyhow::Error) -> String {
+pub(super) fn reason_of(error: &anyhow::Error) -> String {
     let reason = format!("{error:#}");
     let failure = t!(HOSTED_CHAT_TURN_FAILED);
     log_error("host", &failure, &reason, &LogFields::new());

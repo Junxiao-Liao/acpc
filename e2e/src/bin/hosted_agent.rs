@@ -535,10 +535,16 @@ fn prompt_payload(text: &str) -> Value {
             "prior_summary":compaction.get("prior_summary").cloned().unwrap_or(Value::Null)
         });
     }
+    let research = [
+        "Check these statements.",
+        "Continue an earlier research run.",
+    ];
+    if research.iter().any(|start| text.starts_with(start)) {
+        return json!({"message":text});
+    }
     match serde_json::from_str::<Value>(last) {
         Ok(payload) if payload.is_object() => payload,
-        Ok(_) => std::process::exit(1),
-        Err(_) => json!({"message":text}),
+        Ok(_) | Err(_) => json!({"message":text}),
     }
 }
 

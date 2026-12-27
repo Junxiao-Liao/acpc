@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::ResearchRequest;
 use axum::http::StatusCode;
 use sha2::Digest;
 use uuid::Uuid;
@@ -17,6 +18,7 @@ pub(crate) struct AttemptRow {
     head: Option<i64>,
     text: Option<String>,
     error: Option<String>,
+    research: Option<String>,
 }
 
 impl From<orm::ChatPromptAttemptRow> for AttemptRow {
@@ -29,6 +31,7 @@ impl From<orm::ChatPromptAttemptRow> for AttemptRow {
             head: row.head,
             text: row.text,
             error: row.error,
+            research: row.research,
         }
     }
 }
@@ -49,6 +52,7 @@ impl From<AttemptRow> for AttemptState {
             head: row.head,
             error: row.error.map(|error| crate::localized_text(&error)),
             prompt: row.text.filter(|_| matches!(status, "failed" | WAITING)),
+            research: research_in(row.research.as_deref()),
             waiting_behind: None,
         }
     }
@@ -121,6 +125,12 @@ pub(crate) async fn insert_attempt(request: &TurnRequest) -> Result<(), ApiError
         .head(Some(request.after_seq))
         .text(Some(request.text.clone()))
         .error(None::<String>)
+        .research(
+            request
+                .research
+                .as_ref()
+                .and_then(|research| serde_json::to_string(research).ok()),
+        )
         .created_at_ms(now)
         .updated_at_ms(now)
         .exec(&mut request.catalog.db())
@@ -170,12 +180,18 @@ pub(crate) async fn mark_failed(request: &TurnRequest, error: &str) -> Result<()
     Ok(())
 }
 
+pub(crate) fn research_in(stored: Option<&str>) -> Option<ResearchRequest> {
+    serde_json::from_str(stored?).ok()
+}
+
 pub(crate) fn fingerprint(request: &TurnRequest) -> String {
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "kind": "prompt",
         "text": request.text,
         "after_seq": request.after_seq,
-    })
-    .to_string();
-    hex::encode(sha2::Sha256::digest(payload.as_bytes()))
+    });
+    if let (Some(research), Some(fields)) = (&request.research, payload.as_object_mut()) {
+        fields.insert("research".to_owned(), serde_json::json!(research));
+    }
+    hex::encode(sha2::Sha256::digest(payload.to_string().as_bytes()))
 }

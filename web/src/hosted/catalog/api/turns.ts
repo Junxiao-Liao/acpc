@@ -5,6 +5,7 @@ import type {
 } from '../../../features/decisions/approvals/permissions'
 import type { FormDecision } from '../../../features/decisions/questions/questionAnswers'
 import type { FormView } from '../../../features/decisions/questions/questionFields'
+import type { CloudMessage } from '../../conversation/state/cloudMessages'
 import type {
   AttemptPreview,
   ModelSearchResult,
@@ -15,14 +16,12 @@ import { HostedError, request } from './client'
 
 export function submitCloud(
   id: string,
-  text: string,
-  afterSeq: number,
-  requestId: string,
+  { text, afterSeq, requestId, research }: CloudMessage,
   signal?: AbortSignal,
 ): Promise<AttemptPreview> {
   return request<AttemptPreview>(`/api/cloud/chats/${encodeURIComponent(id)}/prompts`, {
     method: 'POST',
-    body: { text, after_seq: afterSeq, request_id: requestId },
+    body: { text, after_seq: afterSeq, request_id: requestId, research },
     signal,
   })
 }
@@ -66,10 +65,15 @@ export function setCloudEffort(
   })
 }
 
-export function submitSecret(id: string, text: string, signal?: AbortSignal): Promise<unknown> {
+export function submitSecret(
+  id: string,
+  text: string,
+  research?: ResearchRequest,
+  signal?: AbortSignal,
+): Promise<unknown> {
   return request(`/api/secret-chats/${encodeURIComponent(id)}/prompts`, {
     method: 'POST',
-    body: { text },
+    body: { text, research },
     signal,
   })
 }

@@ -1,3 +1,5 @@
+import { useMemo } from 'react'
+
 import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import type { TimelineSnapshot } from '../../../features/conversation/timeline/timeline'
 import type { PermissionDecision } from '../../../features/decisions/approvals/permissions'
@@ -6,6 +8,7 @@ import { useHosted } from '../../auth/store'
 import type { AttemptPreview, Conversation, ModelSearchResult, SessionControls } from '../../types'
 import { canResearch } from '../canResearch'
 import { useConversationActions } from './actions/useConversationActions'
+import { researchPreviewRows } from './researchPreview'
 import { useConversationStream } from './stream/useConversationStream'
 import { useConversationControls } from './useConversationControls'
 import { useConversationState } from './useConversationState'
@@ -74,15 +77,22 @@ export function useConversation(
       state.snapshot.rows.length === 0)
   const reconnecting = state.notice === STRINGS.chat.conversation.reconnecting
 
+  const { snapshot, preview } = state
+  const rows = useMemo(() => {
+    const running = researchPreviewRows(id, snapshot.liveEvents.at(-1)?.seq ?? 0, preview)
+    return running.length === 0 ? snapshot.rows : [...snapshot.rows, ...running]
+  }, [id, snapshot, preview])
+
   return {
-    ...state.snapshot,
+    ...snapshot,
+    rows,
     ready: state.ready,
     notice: reconnecting || missing ? null : state.notice,
     missing,
     reconnecting,
     closed: state.closed,
     sending: state.sending,
-    preview: state.preview,
+    preview,
     earlierHistoryUnavailable: state.earlierHistoryUnavailable,
     canLoadOlder: state.canLoadOlder,
     loadingOlder: state.loadingOlder,

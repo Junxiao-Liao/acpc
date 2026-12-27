@@ -3,6 +3,7 @@ import { FailureCard } from '../../features/conversation/transcript/FailureCard'
 import { AgentMessage, UserMessage } from '../../features/conversation/transcript/Messages'
 import { STRINGS } from '../../strings'
 import type { AttemptPreview } from '../types'
+import { showsResearch } from './state/researchPreview'
 import { isRunning } from './state/stream/attemptPreview'
 
 const FAILED = new Set<AttemptPreview['status']>(['failed', 'unknown'])
@@ -12,18 +13,21 @@ export function PreviewedReply({ preview }: { preview: AttemptPreview | null }) 
   if (preview === null) return null
   const { status, prompt, text } = preview
   const running = isRunning(preview)
+  const inTranscript = showsResearch(preview)
+  if (inTranscript && status === 'generating') return null
   return (
     <section
       aria-label={STRINGS.chat.conversation.unsavedReplyPreview}
       className="mt-7 flex flex-col gap-3"
     >
-      {prompt && <UserMessage text={prompt} />}
+      {prompt && !inTranscript && <UserMessage text={prompt} />}
       {text && <AgentMessage text={text} growing={running} />}
       {FAILED.has(status) && (
         <FailureCard
           title={STRINGS.chat.conversation.attemptStatus(status)}
           reason={preview.error ?? undefined}
           asked={prompt ?? undefined}
+          askedResearch={preview.research}
           latest
         />
       )}

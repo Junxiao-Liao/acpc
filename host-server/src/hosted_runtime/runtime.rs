@@ -3,12 +3,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_core::Session;
+use acpc_core::orchestration::AgentsElsewhere;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use super::agent_folder;
 use super::agent_places::{AgentPlaces, memory_for_agents_mb};
 use super::agent_starter::{AgentStart, AgentStarter};
 use super::config;
+use super::research_agents::ResearchAgents;
 use super::target::{Offers, Target};
 use super::workspace::{self, WorkspaceLease};
 use crate::ApiError;
@@ -21,6 +24,7 @@ pub(crate) struct HostedRuntime {
     starter: AgentStarter,
     places: AgentPlaces,
     harnesses: Harnesses,
+    one_research_at_a_time: Arc<Semaphore>,
 }
 
 impl HostedRuntime {
@@ -38,6 +42,7 @@ impl HostedRuntime {
             starter,
             places,
             harnesses,
+            one_research_at_a_time: Arc::new(Semaphore::new(1)),
         })
     }
 
@@ -51,6 +56,42 @@ impl HostedRuntime {
 
     pub(crate) fn offers_for(&self, person: &str) -> Arc<Offers> {
         self.harnesses.offers_for(person)
+    }
+
+    pub(crate) fn research_agents(&self, harness: &str, target: &Target) -> AgentsElsewhere {
+        self.agents(
+            harness,
+            target,
+            Some(Arc::clone(&self.one_research_at_a_time)),
+        )
+    }
+
+    pub(crate) fn agents_of_the_research_in_turn(
+        &self,
+        harness: &str,
+        target: &Target,
+    ) -> AgentsElsewhere {
+        self.agents(harness, target, None)
+    }
+
+    pub(crate) async fn turn_to_research(&self) -> Option<OwnedSemaphorePermit> {
+        let one_at_a_time = Arc::clone(&self.one_research_at_a_time);
+        one_at_a_time.acquire_owned().await.ok()
+    }
+
+    fn agents(
+        &self,
+        harness: &str,
+        target: &Target,
+        one_at_a_time: Option<Arc<Semaphore>>,
+    ) -> AgentsElsewhere {
+        ResearchAgents {
+            harness: harness.to_owned(),
+            target: target.clone(),
+            starter: self.starter.clone(),
+            one_at_a_time,
+        }
+        .shared()
     }
 
     pub(crate) async fn start(&self, start: AgentStart<'_>) -> anyhow::Result<Session> {

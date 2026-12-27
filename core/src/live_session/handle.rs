@@ -20,6 +20,7 @@ use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
 use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
 use crate::local_events::{LocalEventStore, SessionLease, WAIT_AT_THE_END};
+use crate::orchestration::AgentsElsewhere;
 use crate::registry::{ActiveOrchestration, TierCandidate};
 use crate::session::Session;
 use crate::turn_queue::TurnQueue;
@@ -34,6 +35,7 @@ pub(super) struct Inner {
     pub(super) switch_requests: Option<mpsc::Sender<SwitchRequest>>,
     pub(super) model_config_requests: mpsc::Sender<ModelConfigRequest>,
     orchestration_override: Arc<Mutex<OrchestrationOverride>>,
+    may_research: bool,
 }
 
 impl Drop for Inner {
@@ -82,21 +84,29 @@ impl LiveSession {
             id,
             Some(lease),
             Some(local_cwd),
-            match orchestration_override {
-                Some(active) => OrchestrationOverride::Override(Some(active)),
-                None => OrchestrationOverride::Inherit,
-            },
+            (
+                match orchestration_override {
+                    Some(active) => OrchestrationOverride::Override(Some(active)),
+                    None => OrchestrationOverride::Inherit,
+                },
+                None,
+            ),
         )
     }
 
-    pub fn start_ephemeral(session: Session, store: LocalEventStore, id: Uuid) -> Self {
+    pub fn start_ephemeral(
+        session: Session,
+        store: LocalEventStore,
+        id: Uuid,
+        elsewhere: AgentsElsewhere,
+    ) -> Self {
         Self::start_driver(
             session,
             store,
             id,
             None,
             None,
-            OrchestrationOverride::Inherit,
+            (OrchestrationOverride::Inherit, Some(elsewhere)),
         )
     }
 
@@ -106,8 +116,9 @@ impl LiveSession {
         id: Uuid,
         lease: Option<SessionLease>,
         local_cwd: Option<PathBuf>,
-        orchestration_override: OrchestrationOverride,
+        (orchestration_override, elsewhere): (OrchestrationOverride, Option<AgentsElsewhere>),
     ) -> Self {
+        let may_research = local_cwd.is_some() || elsewhere.is_some();
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::with_policy(store.clone(), id, session.decision_policy());
         broker.set_native_auto(session.controls().supports_native_auto_mode());
@@ -149,6 +160,7 @@ impl LiveSession {
                     switches,
                     model_configs,
                     orchestration_override: driver_override,
+                    elsewhere,
                 },
             ))
             .await;
@@ -171,6 +183,7 @@ impl LiveSession {
                 switch_requests: local.then_some(switch_requests),
                 model_config_requests,
                 orchestration_override,
+                may_research,
             }),
         }
     }
@@ -185,7 +198,7 @@ impl LiveSession {
         research: Option<ResearchRequest>,
     ) -> anyhow::Result<Uuid> {
         anyhow::ensure!(
-            research.is_none() || self.inner.switch_requests.is_some(),
+            research.is_none() || self.inner.may_research,
             t!(RESEARCH_NEEDS_LOCAL_SESSION).to_string()
         );
         self.admit(self.inner.queue.submit_prompt(text, research))

@@ -5,6 +5,7 @@ use super::{
     ResearchHandle, ResearchOperation, ResearchRole, ResearchSeat, ReviewResponse, StdMutex,
     SubagentDescriptor, SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
+use crate::orchestration::AgentsElsewhere;
 use crate::orchestration::permission::ToolLimits;
 use crate::turn_queue::Cancellation;
 use acpc_protocol::orchestration::ToolRights;
@@ -20,6 +21,7 @@ pub(crate) struct RuntimeOrchestration {
     pub root_scope: String,
     pub slots: AgentSlots,
     pub research: Option<ResearchHandle>,
+    pub elsewhere: Option<AgentsElsewhere>,
 }
 
 #[derive(Clone)]

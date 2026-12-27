@@ -1,5 +1,6 @@
 import { useRef } from 'react'
-
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
+import { useResearchChoice } from '../../features/conversation/research/useResearchChoice'
 import {
   draftKey,
   getDraft,
@@ -41,6 +42,7 @@ export function useNewChat({
 }) {
   const draftId = draftKey(identity, 'cloud', draftName)
   const [draft, setDraft] = useDraft(draftId)
+  const { choice: research, sendWith } = useResearchChoice(true)
   const { sentText, notice } = useFirstMessage(draftId)
   const createdRef = useRef<CreatedChat | null>(null)
   const createIdRef = useRef<string | null>(null)
@@ -63,21 +65,26 @@ export function useNewChat({
     appliedTargetRef.current = target
   }
 
-  const startChat = async (text: string, signal: AbortSignal): Promise<Conversation | null> => {
+  const startChat = async (
+    text: string,
+    research: ResearchRequest | undefined,
+    signal: AbortSignal,
+  ): Promise<Conversation | null> => {
     const created = await ensureCreatedChat({
       createdRef,
       createIdRef,
       creatingRef,
       text,
+      research,
       projectId,
       signal,
     })
     if (created === null) return null
     await applyTarget(created.id, signal)
-    const message = { text, afterSeq: 0, requestId: created.requestId }
+    const message = { text, afterSeq: 0, requestId: created.requestId, research }
     const attempt = await sendCloudMessage(created.id, message, signal)
     if (signal.aborted) return null
-    keepFirstMessage(created.id, { attempt, text })
+    keepFirstMessage(created.id, { attempt, text, research })
     return { kind: 'cloud', id: created.id, title: created.title }
   }
 
@@ -91,7 +98,10 @@ export function useNewChat({
     else tellProblem(original, sendFailure(error))
   }
 
-  const send = async (textOverride?: string): Promise<boolean> => {
+  const sendAsking = async (
+    textOverride: string | undefined,
+    research: ResearchRequest | undefined,
+  ): Promise<boolean> => {
     const original = textOverride ?? draft
     const text = original.trim()
     if (text === '' || sentText !== null) return false
@@ -99,7 +109,7 @@ export function useNewChat({
     setFirstMessage(draftId, { sentText: text, notice: '' })
     const settle = takeDraft(draftId, original)
     try {
-      const chat = await startChat(text, signal)
+      const chat = await startChat(text, research, signal)
       settle(chat !== null)
       if (chat !== null) started(chat)
       return chat !== null
@@ -113,5 +123,7 @@ export function useNewChat({
     }
   }
 
-  return { draft, setDraft, sentText, notice, send }
+  const send = (text?: string) => sendWith((asked) => sendAsking(text, asked))
+
+  return { draft, setDraft, sentText, notice, send, research }
 }

@@ -7,7 +7,7 @@ use acpc_protocol::approvals::PermissionDecision;
 #[cfg(target_os = "linux")]
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::remote_work::{
-    BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, RemoteWorkOrigin, RemoteWorkSummary,
+    BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, RemoteWorkSummary,
 };
 use axum::http::StatusCode;
 use serde_json::Value;
@@ -30,7 +30,6 @@ use super::strings::{
 };
 #[cfg(target_os = "linux")]
 use crate::mutation::commit;
-use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 #[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
 use crate::{ApiError, DetailedError};
@@ -111,12 +110,11 @@ fn asks_for_research(command: &BridgeServerMessage) -> bool {
 }
 
 fn require_research(work: &RemoteWorkSummary) -> Result<(), ApiError> {
-    let refusal = match work.origin {
-        RemoteWorkOrigin::Hosted => RESEARCH_NEEDS_WEB_ACCESS,
-        RemoteWorkOrigin::Local if work.offers(DEEP_RESEARCH_CAPABILITY) => return Ok(()),
-        RemoteWorkOrigin::Local => REMOTE_PEER_NO_RESEARCH,
-    };
-    Err(ApiError(StatusCode::CONFLICT, refusal))
+    if work.offers(DEEP_RESEARCH_CAPABILITY) {
+        Ok(())
+    } else {
+        Err(ApiError(StatusCode::CONFLICT, REMOTE_PEER_NO_RESEARCH))
+    }
 }
 
 #[cfg(target_os = "linux")]

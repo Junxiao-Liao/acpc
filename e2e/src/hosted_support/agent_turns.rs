@@ -10,7 +10,11 @@ pub const BREAK_IN_THE_MIDDLE: &str = "break in the middle";
 pub const HUNDRED_TOOL_CALLS: &str = "hundred tool calls";
 pub const LONG_ANSWER: &str = "long answer";
 pub const HALF_AN_ANSWER: &str = "half an answer";
+pub const RESEARCH_QUESTION: &str = "where does the tower stand";
+pub const RESEARCH_GOES_ON: &str = "research-goes-on";
+pub const RESEARCH_REPORT: &str = "The tower stands in Paris [p1].";
 
+const PASSAGE_SAVED: &str = "\"saved\":1";
 const LONGEST_HOLD: Duration = Duration::from_secs(50);
 
 pub struct Turn<'a> {
@@ -26,7 +30,27 @@ impl Turn<'_> {
             self.say("held answer");
             return Some("end_turn");
         }
+        if self.message.starts_with("Check these statements.") {
+            self.say("1 yes");
+            return Some("end_turn");
+        }
+        if self
+            .message
+            .starts_with("Continue an earlier research run.")
+        {
+            self.say(&format!("# The tower again\n\n{RESEARCH_REPORT}"));
+            return Some("end_turn");
+        }
+        if self.message.contains(PASSAGE_SAVED) {
+            wait_for_file(&self.fixture.join(RESEARCH_GOES_ON));
+            self.say(&format!("# The tower\n\n{RESEARCH_REPORT}"));
+            return Some("end_turn");
+        }
         match self.message {
+            RESEARCH_QUESTION => {
+                self.save_a_passage();
+                Some("end_turn")
+            }
             WRITE_UNTIL_STOPPED => {
                 self.start_half_an_answer();
                 wait_for_cancellation(input);
@@ -57,6 +81,25 @@ impl Turn<'_> {
             "messageId":"long-turn",
             "content":{"type":"text","text":text}
         }));
+    }
+
+    fn save_a_passage(&self) {
+        let page = "https://example.com/tower";
+        let excerpt = "The tower stands in Paris.";
+        self.update(&json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":"open-page",
+            "title":"open the page",
+            "kind":"fetch",
+            "status":"completed",
+            "rawInput":{"url":page},
+            "content":[{"type":"content","content":{"type":"text","text":excerpt}}]
+        }));
+        let actions = json!({"actions":[
+            {"action":"set_plan","questions":[{"text":"Where is it?","state":"open"}]},
+            {"action":"save_passage","url":page,"title":"The tower","excerpt":excerpt},
+        ]});
+        self.say(&format!("```acpc-delegate\n{actions}\n```"));
     }
 
     fn start_half_an_answer(&self) {

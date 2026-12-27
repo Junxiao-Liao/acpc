@@ -32,7 +32,7 @@ export function NewChat({
     project,
     onCreated,
   })
-  const { draft, setDraft, sentText, notice, send } = chat
+  const { draft, setDraft, sentText, notice, send, research } = chat
   const waiting = sentText !== null
   return (
     <ConversationFrame
@@ -67,6 +67,7 @@ export function NewChat({
           draft={draft}
           setDraft={setDraft}
           onSend={send}
+          research={research}
           sending={waiting}
           focusOnOpen
           placeholder={STRINGS.home.placeholder}

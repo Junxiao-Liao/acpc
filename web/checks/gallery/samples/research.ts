@@ -1,3 +1,4 @@
+import { CHAT_IDS } from './catalog'
 import {
   agentUpdate,
   answered,
@@ -247,6 +248,18 @@ export const RESEARCH_ENDINGS = {
     { kind: 'prompt_failed', turn_id: TURN, reason: 'The harness closed its connection.' },
   ],
 } satisfies Record<string, Ending>
+
+export const RESEARCH_ATTEMPT = {
+  status: 'generating',
+  request_id: 'research-request',
+  turn_id: TURN,
+  prompt: RESEARCH_QUESTION,
+  research: { depth: 'standard' },
+  events_start: 0,
+  events: reading(CHAT_IDS.repair, researchUpdate(CHAT_IDS.repair)).filter(
+    ({ update }) => (update as { sessionUpdate: string }).sessionUpdate === 'research_update',
+  ),
+}
 
 export type ResearchEnding = keyof typeof RESEARCH_ENDINGS
 

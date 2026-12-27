@@ -66,6 +66,7 @@ pub(crate) async fn run_oneshot_research(
             question: &question,
             lead,
             tiers: context.orchestration.clone(),
+            elsewhere: None,
             broker: Some(broker),
             cancellation: cancellation.into(),
             queue: None,

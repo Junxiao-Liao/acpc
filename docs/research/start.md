@@ -19,7 +19,7 @@ Choose `Deep research` in the `+` menu, then `Standard` or `Deep`.
   <img src="../images/research-dark.webp" alt="A research that is running">
 </picture>
 
-It is available for sessions that run on a computer. Chats on a server cannot use it, because they have no access to the web.
+It is available for sessions on a computer and for chats on the server. On a server one agent does the work, and saved chats research one after another so that they do not fill its memory.
 
 ## From the command line
 

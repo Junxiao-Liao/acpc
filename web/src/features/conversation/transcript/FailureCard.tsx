@@ -3,6 +3,7 @@ import { LinkButton } from '../../../interface/actions/LinkButton'
 import { ErrorNotice } from '../../../interface/feedback/ErrorNotice'
 import { STRINGS } from '../../../strings'
 import { useConversationContext } from '../ConversationContext'
+import type { ResearchRequest } from '../research/researchTypes'
 
 const TEXT = STRINGS.chat.failure
 const REASONS: Readonly<Record<string, string>> = TEXT.reasons
@@ -15,17 +16,22 @@ export function FailureCard({
   title = TEXT.title,
   reason,
   asked,
+  askedResearch,
   latest,
 }: {
   title?: string
   reason: string | undefined
   asked: string | undefined
+  askedResearch?: ResearchRequest
   latest: boolean
 }) {
   const { sendAgain, changeModel, signInAddress } = useConversationContext()
   const text = reason ?? ''
   const signIn = SIGN_IN.test(text) ? signInAddress : undefined
-  const retry = asked === undefined || sendAgain === undefined ? undefined : () => sendAgain(asked)
+  const retry =
+    asked === undefined || sendAgain === undefined
+      ? undefined
+      : () => sendAgain(asked, askedResearch)
   const otherModel = signIn === undefined && MODEL.test(text) ? changeModel : undefined
   const offers = latest && (signIn ?? retry ?? otherModel) !== undefined
   return (

@@ -1,9 +1,11 @@
+use acpc_protocol::events::Event;
+use acpc_protocol::orchestration::ResearchRequest;
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::cloud_catalog::turn::TurnRequest;
 
-pub(super) const WAITING: &str = "waiting";
+pub(crate) const WAITING: &str = "waiting";
 
 #[derive(Default)]
 pub(crate) struct Preview {
@@ -16,6 +18,8 @@ pub(crate) struct Preview {
     waiting_behind: Option<usize>,
     text: String,
     text_version: u64,
+    research: Option<ResearchRequest>,
+    research_events: Vec<Event>,
 }
 
 #[derive(Serialize)]
@@ -33,6 +37,8 @@ pub(crate) struct AttemptState {
     pub prompt: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_behind: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub research: Option<ResearchRequest>,
 }
 
 #[derive(Serialize)]
@@ -41,6 +47,8 @@ pub(crate) struct PreviewEvent {
     state: AttemptState,
     #[serde(flatten)]
     piece: Option<TextPiece>,
+    #[serde(flatten)]
+    research: Option<ResearchPiece>,
 }
 
 #[derive(Serialize)]
@@ -49,11 +57,18 @@ struct TextPiece {
     text: String,
 }
 
+#[derive(Serialize)]
+struct ResearchPiece {
+    events_start: usize,
+    events: Vec<Event>,
+}
+
 #[derive(Default)]
 pub(crate) struct PreviewReader {
     text_version: u64,
     bytes_read: usize,
     units_read: usize,
+    events_read: usize,
 }
 
 impl Preview {
@@ -71,6 +86,7 @@ impl Preview {
             turn_id: Some(request.turn_id),
             prompt: request.text.clone(),
             head: Some(request.after_seq),
+            research: request.research.clone(),
             ..Self::default()
         }
     }
@@ -95,6 +111,10 @@ impl Preview {
             text.clone_into(&mut self.text);
             self.text_version += 1;
         }
+    }
+
+    pub(super) fn show_research(&mut self, event: Event) {
+        self.research_events.push(event);
     }
 
     pub(super) fn finish(&mut self, status: &'static str, head: i64, error: Option<String>) {
@@ -125,6 +145,7 @@ impl Preview {
             error: self.error.clone(),
             prompt: None,
             waiting_behind: self.waiting_behind.filter(|_| self.status == WAITING),
+            research: None,
         }
     }
 }
@@ -137,7 +158,11 @@ impl AttemptState {
 
 impl From<AttemptState> for PreviewEvent {
     fn from(state: AttemptState) -> Self {
-        Self { state, piece: None }
+        Self {
+            state,
+            piece: None,
+            research: None,
+        }
     }
 }
 
@@ -147,6 +172,7 @@ impl PreviewReader {
         let starts_again = self.text_version != preview.text_version;
         if starts_again {
             state.prompt = Some(preview.prompt.clone());
+            state.research.clone_from(&preview.research);
             *self = Self {
                 text_version: preview.text_version,
                 ..Self::default()
@@ -156,7 +182,19 @@ impl PreviewReader {
         let added = preview.text.get(self.bytes_read..).unwrap_or_default();
         self.bytes_read += added.len();
         self.units_read += added.encode_utf16().count();
+        let events_start = self.events_read;
+        let events = preview
+            .research_events
+            .get(events_start..)
+            .unwrap_or_default();
+        self.events_read += events.len();
         PreviewEvent {
+            research: (preview.research.is_some() && (starts_again || !events.is_empty())).then(
+                || ResearchPiece {
+                    events_start,
+                    events: events.to_vec(),
+                },
+            ),
             state,
             piece: (starts_again || !added.is_empty()).then(|| TextPiece {
                 start,

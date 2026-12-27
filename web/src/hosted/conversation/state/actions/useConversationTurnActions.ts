@@ -50,17 +50,18 @@ export function useConversationTurnActions(context: ConversationActionContext) {
     ): Promise<boolean> => {
       if (kind === 'cloud') {
         const pending = promptRequestRef.current
-        const requestId = pending?.text === text ? pending.id : crypto.randomUUID()
-        promptRequestRef.current = { text, id: requestId }
-        const message = { text, afterSeq: cursorRef.current, requestId }
+        const isSame = pending?.text === text && pending.research === research
+        const requestId = isSame ? pending.id : crypto.randomUUID()
+        promptRequestRef.current = { text, research, id: requestId }
+        const message = { text, afterSeq: cursorRef.current, requestId, research }
         const attempt = await sendCloudMessage(id, message, signal)
         if (signal.aborted) return false
         promptRequestRef.current = null
-        messageSentRef.current({ attempt, text })
+        messageSentRef.current({ attempt, text, research })
         return true
       }
       if (kind === 'work') await submitWork(id, text, research, signal)
-      else await submitSecret(id, text, signal)
+      else await submitSecret(id, text, research, signal)
       return !signal.aborted
     },
     [cursorRef, id, kind, messageSentRef, promptRequestRef],

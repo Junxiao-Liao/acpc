@@ -1,12 +1,18 @@
+import type { ResearchRequest } from '../../../features/conversation/research/researchTypes'
 import { STRINGS } from '../../../strings'
 import { failureStatus, fetchAttempt, HostedError, submitCloud } from '../../catalog/api'
 import type { AttemptPreview } from '../../types'
 
 const ASK_AGAIN_AFTER_MS = 2000
 
-export type CloudMessage = { text: string; afterSeq: number; requestId: string }
+export type CloudMessage = {
+  text: string
+  afterSeq: number
+  requestId: string
+  research?: ResearchRequest
+}
 
-export type SentMessage = { attempt: AttemptPreview; text: string }
+export type SentMessage = { attempt: AttemptPreview; text: string; research?: ResearchRequest }
 
 const firstMessages = new Map<string, SentMessage>()
 
@@ -43,14 +49,14 @@ async function arrivedAttempt(
 
 export async function sendCloudMessage(
   chat: string,
-  { text, afterSeq, requestId }: CloudMessage,
+  message: CloudMessage,
   signal: AbortSignal,
 ): Promise<AttemptPreview> {
   try {
-    return await submitCloud(chat, text, afterSeq, requestId, signal)
+    return await submitCloud(chat, message, signal)
   } catch (error) {
     if (signal.aborted || !mayHaveArrived(error)) throw error
-    return await arrivedAttempt(chat, requestId, error, signal)
+    return await arrivedAttempt(chat, message.requestId, error, signal)
   }
 }
 

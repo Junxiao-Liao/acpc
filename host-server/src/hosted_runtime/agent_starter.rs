@@ -21,6 +21,7 @@ pub(crate) struct AgentStarter {
     gateway: Arc<Gateway>,
 }
 
+#[derive(Clone, Copy)]
 pub(crate) struct AgentStart<'a> {
     pub target: &'a Target,
     pub model: Option<&'a str>,
@@ -30,16 +31,17 @@ pub(crate) struct AgentStart<'a> {
 }
 
 impl<'a> AgentStart<'a> {
-    pub(crate) fn free_choice(offers: &'a Offers) -> Option<Self> {
-        let (_, target) = offers.target(None)?;
+    pub(crate) fn free_choice(offers: &'a Offers) -> Option<(&'a str, Self)> {
+        let (harness, target) = offers.target(None)?;
         let model = Some(target.default_model.as_str()).filter(|model| !model.is_empty());
-        Some(Self {
+        let start = Self {
             target,
             model,
             workspace: None,
             forms: true,
             may_change_model: true,
-        })
+        };
+        Some((harness, start))
     }
 
     pub(crate) fn with_model(target: &'a Target, model: &'a str) -> Self {
@@ -78,7 +80,7 @@ impl AgentStarter {
         Ok(())
     }
 
-    pub(crate) async fn start(&self, start: AgentStart<'_>) -> anyhow::Result<Session> {
+    pub(super) async fn connect(&self, start: AgentStart<'_>) -> anyhow::Result<NativeConnection> {
         let mut target = start.target.clone();
         if target.installed.is_some() {
             target.image.clone_from(&self.settings.base_image);
@@ -93,13 +95,17 @@ impl AgentStarter {
         let pass = commands.pass()?;
         let door = self.gateway.open_door(pass.rules)?;
         let commands = commands.behind(door, pass.variables)?;
-        let connection = Box::pin(NativeConnection::open(
+        Box::pin(NativeConnection::open(
             container_transport(commands)?,
             start.forms,
         ))
         .await
-        .with_context(|| t!(ACP_INITIALIZATION_FAILED).into_owned())?;
-        let mut session = connection
+        .with_context(|| t!(ACP_INITIALIZATION_FAILED).into_owned())
+    }
+
+    pub(crate) async fn start(&self, start: AgentStart<'_>) -> anyhow::Result<Session> {
+        let mut session = Box::pin(self.connect(start))
+            .await?
             .new_session(NewSession::in_directory("/workspace"))
             .await
             .with_context(|| t!(ACP_SESSION_FAILED).into_owned())?;

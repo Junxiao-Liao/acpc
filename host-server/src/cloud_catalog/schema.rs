@@ -136,6 +136,7 @@ const CREATE_CHAT_PROMPT_ATTEMPTS: &str = "CREATE TABLE IF NOT EXISTS chat_promp
     text TEXT,
     head INTEGER,
     error TEXT,
+    research TEXT,
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL,
     PRIMARY KEY (owner, chat_id, request_id),
@@ -301,7 +302,11 @@ const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
         CREATE_HARNESS_MODELS,
         CREATE_HARNESS_SWITCHES,
     ],
-    legacy_columns: &[],
+    legacy_columns: &[LegacyColumn {
+        table: "chat_prompt_attempts",
+        column: "research",
+        alteration: "ALTER TABLE chat_prompt_attempts ADD COLUMN research TEXT",
+    }],
     backfills: &[],
 };
 

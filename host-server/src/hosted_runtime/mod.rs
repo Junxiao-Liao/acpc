@@ -5,6 +5,7 @@ mod command;
 mod config;
 mod owner;
 mod podman;
+mod research_agents;
 mod runtime;
 mod strings;
 mod target;

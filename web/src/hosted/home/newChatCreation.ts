@@ -1,7 +1,14 @@
+import type { ResearchRequest } from '../../features/conversation/research/researchTypes'
 import { STRINGS } from '../../strings'
 import { createChat } from '../catalog/api'
 
-export type CreatedChat = { id: string; requestId: string; text: string; title: string }
+export type CreatedChat = {
+  id: string
+  requestId: string
+  text: string
+  title: string
+  research?: ResearchRequest
+}
 
 function suggestedChatTitle(text: string): string {
   return text.split(/\s+/).filter(Boolean).slice(0, 7).join(' ').slice(0, 80)
@@ -12,13 +19,19 @@ export async function ensureCreatedChat(params: {
   createIdRef: { current: string | null }
   creatingRef: { current: boolean }
   text: string
+  research: ResearchRequest | undefined
   projectId: string | null
   signal: AbortSignal
 }): Promise<CreatedChat | null> {
   const existing = params.createdRef.current
   if (existing !== null) {
-    if (existing.text === params.text) return existing
-    const updated = { ...existing, requestId: crypto.randomUUID(), text: params.text }
+    if (existing.text === params.text && existing.research === params.research) return existing
+    const updated = {
+      ...existing,
+      requestId: crypto.randomUUID(),
+      text: params.text,
+      research: params.research,
+    }
     params.createdRef.current = updated
     return updated
   }
@@ -38,6 +51,7 @@ export async function ensureCreatedChat(params: {
       id: chat.id,
       requestId: crypto.randomUUID(),
       text: params.text,
+      research: params.research,
       title: chat.title ?? requestedTitle,
     }
     params.createdRef.current = created

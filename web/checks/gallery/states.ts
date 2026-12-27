@@ -40,7 +40,7 @@ import {
 import { CHAT_IDS, PROJECTS, SECRET_ID, WORK_IDS } from './samples/catalog'
 import { LOST_ATTEMPT, RUNNING_ATTEMPT, temporaryConversation } from './samples/conversations'
 import { RESEARCH_SESSION, SESSION_IDS } from './samples/desktop'
-import { type ResearchEnding, reportAddress } from './samples/research'
+import { RESEARCH_ATTEMPT, type ResearchEnding, reportAddress } from './samples/research'
 
 export type GalleryState = { name: string; open: (page: Page) => Promise<void> }
 
@@ -144,6 +144,10 @@ const HOSTED: GalleryState[] = [
   hosted('chat-delete', chat(CHAT_IDS.repair), inTurn(openTitleMenu, choose('Delete chat'))),
   hosted('chat-failed', chat(CHAT_IDS.failed)),
   hosted('chat-reply', chat(CHAT_IDS.repair), nothing, { attempt: RUNNING_ATTEMPT }),
+  hosted('chat-research', chat(CHAT_IDS.repair), nothing, { attempt: RESEARCH_ATTEMPT }),
+  hosted('chat-research-waiting', chat(CHAT_IDS.repair), nothing, {
+    attempt: { ...RESEARCH_ATTEMPT, status: 'waiting', events: [] },
+  }),
   hosted('chat-message-lost', chat(CHAT_IDS.repair), nothing, { attempt: LOST_ATTEMPT }),
   hosted('chat-details', chat(CHAT_IDS.repair), async (page) => {
     await openDetails(page)

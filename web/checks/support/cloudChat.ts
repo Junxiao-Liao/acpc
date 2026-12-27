@@ -11,9 +11,17 @@ export type Attempt = {
   prompt?: string
   start?: number
   text?: string
+  research?: { depth: string }
+  events_start?: number
+  events?: readonly Record<string, unknown>[]
 }
 
-type SentPrompt = { text: string; after_seq: number; request_id: string }
+type SentPrompt = {
+  text: string
+  after_seq: number
+  request_id: string
+  research?: { depth: string }
+}
 
 type WatchedWindow = {
   previewStreams: Set<EventTarget>

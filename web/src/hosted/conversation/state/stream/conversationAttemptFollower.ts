@@ -82,8 +82,8 @@ export function createConversationAttemptFollower({
     else if (isSame) show(null)
   }
 
-  const sent = ({ attempt, text }: SentMessage) => {
-    if (!isSameAttempt(shown, attempt)) accept({ ...attempt, prompt: text })
+  const sent = ({ attempt, text, research }: SentMessage) => {
+    if (!isSameAttempt(shown, attempt)) accept({ ...attempt, prompt: text, research })
   }
 
   const eventsArrived = (): boolean => {

@@ -1,3 +1,4 @@
+import type { ResearchRequest } from '../features/conversation/research/researchTypes'
 import type { HistoryPage, SessionEvent } from '../features/conversation/types'
 
 export type { HistoryPage, SessionEvent }
@@ -104,6 +105,10 @@ export type AttemptPreview = {
   text?: string | null
   head?: number | null
   error?: string | null
+  research?: ResearchRequest
+  events_start?: number
+  events?: readonly Record<string, unknown>[]
+  since?: number
 }
 
 type TargetChoice = {

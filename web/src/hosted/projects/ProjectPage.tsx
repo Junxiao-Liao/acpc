@@ -152,6 +152,7 @@ export default function ProjectPage({
               draft={chat.draft}
               setDraft={chat.setDraft}
               onSend={chat.send}
+              research={chat.research}
               sending={chat.sentText !== null}
               placeholder={STRINGS.projects.newChatIn(project.title)}
               problem={chat.notice === '' ? undefined : chat.notice}

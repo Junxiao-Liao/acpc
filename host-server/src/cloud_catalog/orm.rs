@@ -138,6 +138,7 @@ pub(crate) struct ChatPromptAttemptRow {
     pub(crate) text: Option<String>,
     pub(crate) head: Option<i64>,
     pub(crate) error: Option<String>,
+    pub(crate) research: Option<String>,
     pub(crate) created_at_ms: i64,
     pub(crate) updated_at_ms: i64,
 }

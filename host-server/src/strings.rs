@@ -75,6 +75,5 @@ pub(crate) const WEB_APP_INCOMPLETE: &str = "config.web_app_incomplete";
 #[cfg(feature = "hosted")]
 pub(crate) const WEB_APP_HEADERS_INVALID: &str = "config.web_app_headers_invalid";
 #[cfg(feature = "hosted")]
-pub(crate) const RESEARCH_NEEDS_WEB_ACCESS: &str = "cloud.research_needs_web_access";
 #[cfg(feature = "hosted")]
 pub(crate) const PUSH_REVIEW_BODY: &str = "cloud.push_review_body";

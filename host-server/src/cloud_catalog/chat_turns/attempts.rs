@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::attempt_store::{
-    fingerprint, insert_attempt, load_attempt, waiting_attempts,
+    fingerprint, insert_attempt, load_attempt, research_in, waiting_attempts,
 };
 use crate::cloud_catalog::chat_turns::preview::{AttemptState, Preview};
 use crate::cloud_catalog::store::CloudCatalog;
@@ -22,6 +22,7 @@ pub(crate) async fn go_on_waiting(auth: &HostedAuth, catalog: &CloudCatalog) -> 
                 .turn_id
                 .as_deref()
                 .map_or_else(|| Ok(Uuid::new_v4()), Uuid::parse_str)?,
+            research: research_in(row.research.as_deref()),
             text: row.text.unwrap_or_default(),
             after_seq: row.head.unwrap_or_default(),
             owner: row.owner,
@@ -79,6 +80,7 @@ pub(crate) async fn accept(request: TurnRequest) -> Result<AttemptState, ApiErro
         head: Some(*after_seq),
         error: None,
         prompt: None,
+        research: None,
         waiting_behind: None,
     };
     tokio::spawn(run_turn(request, live));

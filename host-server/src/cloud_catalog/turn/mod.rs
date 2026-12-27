@@ -13,13 +13,13 @@ use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
-use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 
 mod activities;
 mod execute;
 mod prepare;
 mod project_notes;
 mod prompt_run;
+mod research;
 mod stop;
 
 pub(crate) use execute::{configured_runtime, run_turn};
@@ -35,6 +35,7 @@ pub(crate) struct TurnRequest {
     pub after_seq: i64,
     pub request_id: Uuid,
     pub turn_id: Uuid,
+    pub research: Option<ResearchRequest>,
 }
 
 pub(crate) enum TurnEnd {
@@ -67,9 +68,6 @@ pub(super) async fn submit(
     if body.text.trim().is_empty() || body.after_seq < 0 {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_CHAT_TURN));
     }
-    if body.research.is_some() {
-        return Err(ApiError(StatusCode::CONFLICT, RESEARCH_NEEDS_WEB_ACCESS));
-    }
     let attempt = commit(accept(TurnRequest {
         auth,
         catalog,
@@ -79,6 +77,7 @@ pub(super) async fn submit(
         after_seq: body.after_seq,
         request_id: body.request_id.unwrap_or_else(Uuid::new_v4),
         turn_id: Uuid::new_v4(),
+        research: body.research,
     }))
     .await?;
     Ok((StatusCode::ACCEPTED, Json(attempt)))

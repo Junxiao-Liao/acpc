@@ -22,7 +22,7 @@ use crate::live_session::switch_request::{ModelConfigRequest, SwitchRequest};
 use crate::live_session::waiting_changes::thought_level;
 use crate::local_events::LocalEventStore;
 use crate::model_effort::apply_thought_level_if_available;
-use crate::orchestration::OrchestrationSession;
+use crate::orchestration::{AgentsElsewhere, OrchestrationSession};
 use crate::registry::ActiveOrchestration;
 use crate::session::Session;
 use crate::session_recovery::{SavedSession, record_harness_loss, reopen_saved_session};
@@ -44,6 +44,7 @@ pub(super) struct DriverInput {
     pub switches: mpsc::Receiver<SwitchRequest>,
     pub model_configs: mpsc::Receiver<ModelConfigRequest>,
     pub orchestration_override: Arc<Mutex<OrchestrationOverride>>,
+    pub elsewhere: Option<AgentsElsewhere>,
 }
 
 impl DriverInput {

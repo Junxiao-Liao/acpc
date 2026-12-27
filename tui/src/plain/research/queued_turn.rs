@@ -74,6 +74,7 @@ impl QueuedResearch<'_> {
                 request: self.request,
                 question: &self.turn.text,
                 tiers: self.context.orchestration.clone(),
+                elsewhere: None,
                 lead,
                 broker: Some(broker.clone()),
                 cancellation: self.turn.cancellation.clone(),

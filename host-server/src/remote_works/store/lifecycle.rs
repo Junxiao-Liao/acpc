@@ -3,8 +3,8 @@ use std::sync::Arc;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::Event;
-use acpc_protocol::remote_work::RemoteWorkOrigin;
 use acpc_protocol::remote_work::RemoteWorkSummary;
+use acpc_protocol::remote_work::{DEEP_RESEARCH_CAPABILITY, RemoteWorkOrigin};
 use axum::http::StatusCode;
 use rust_i18n::t;
 use tokio::sync::watch;
@@ -40,8 +40,9 @@ impl RemoteWorks {
             )
         })?;
         let offers = runtime.offers_for(&owner);
-        let start = AgentStart::free_choice(&offers)
+        let (harness, start) = AgentStart::free_choice(&offers)
             .ok_or(ApiError(StatusCode::CONFLICT, NO_MODEL_TO_USE))?;
+        let research_agents = runtime.research_agents(harness, start.target);
         let session = runtime.start(start).await.map_err(|error| {
             DetailedError::because(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -70,7 +71,7 @@ impl RemoteWorks {
             )
             .into());
         }
-        let session = LiveSession::start_ephemeral(session, store.clone(), id);
+        let session = LiveSession::start_ephemeral(session, store.clone(), id, research_agents);
         let now = now_ms();
         let summary = RemoteWorkSummary {
             id,
@@ -84,7 +85,7 @@ impl RemoteWorks {
             created_at_ms: now,
             last_activity_ms: now,
             controls,
-            bridge_capabilities: vec!["set_mode".to_owned()],
+            bridge_capabilities: vec!["set_mode".to_owned(), DEEP_RESEARCH_CAPABILITY.to_owned()],
         };
         let (changes, _) = watch::channel(());
         let (closed, closed_rx) = watch::channel(false);

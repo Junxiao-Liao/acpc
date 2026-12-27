@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -20,9 +21,8 @@ use super::report::WrittenReport;
 use super::seat::ResearchHandle;
 use super::state::{ResearchProgress, ResearchState};
 use super::strings::{NO_PAGE_READ, RUN_FAILED};
-use crate::approvals::DecisionBroker;
+use crate::approvals::{DecisionBroker, HeadlessPosture};
 use crate::local_events::LocalEventStore;
-use crate::orchestration::OrchestrationConfig;
 use crate::orchestration::concurrency::AgentSlots;
 use crate::orchestration::concurrency::SignsOfLife;
 use crate::orchestration::control::{
@@ -32,6 +32,7 @@ use crate::orchestration::driver::{TurnUpdates, projection_channel, runtime_orch
 use crate::orchestration::operations::{PreparedAssignment, start_assignments};
 use crate::orchestration::projection::{OrchestrationUpdate, ProjectionSender};
 use crate::orchestration::usage_rollup::UsageRollup;
+use crate::orchestration::{AgentsElsewhere, OrchestrationConfig, registry_elsewhere};
 use crate::registry::{ActiveOrchestration, DelegationPolicy, Registry, TierCandidate};
 use crate::session::Session;
 use crate::tier_preferences::resolve_candidate;
@@ -53,6 +54,7 @@ pub struct ResearchTurn<'a> {
     pub broker: Option<DecisionBroker>,
     pub cancellation: Cancellation,
     pub queue: Option<&'a TurnQueue>,
+    pub elsewhere: Option<AgentsElsewhere>,
 }
 
 pub struct ResearchEnd {
@@ -104,15 +106,25 @@ pub async fn run_research(
 ) -> anyhow::Result<ResearchEnd> {
     let earlier = turn.earlier_run().await?;
     let task = turn.task(&earlier)?;
+    let _turn = match &turn.elsewhere {
+        Some(agents) => {
+            let my_turn = agents.turn_to_research();
+            Some(tokio::select! {
+                my_turn = my_turn => my_turn,
+                _ = turn.cancellation.cancelled() => return turn.stopped_before_start(&mut output).await,
+            })
+        }
+        None => None,
+    };
     let (handle, inbox) = ResearchHandle::new(ResearchLimits::of(turn.request.depth, turn.team()));
     let (tx, receiver) = projection_channel();
     let cancellation = turn.cancellation.child();
     let sender = ProjectionSender {
         tx,
-        broker: turn
-            .broker
-            .clone()
-            .map(|broker| broker.for_research(turn.turn_id)),
+        broker: turn.broker.clone().map(|broker| match turn.elsewhere {
+            Some(_) => broker.with_posture(only_reading_the_web()),
+            None => broker.for_research(turn.turn_id),
+        }),
         cancellation: cancellation.clone(),
         signs_of_life: SignsOfLife::new(),
     };
@@ -169,6 +181,13 @@ pub async fn run_research(
     turn.finish(ending, &state, &handle, &mut output).await
 }
 
+fn only_reading_the_web() -> HeadlessPosture {
+    HeadlessPosture {
+        allow_web: true,
+        ..HeadlessPosture::default()
+    }
+}
+
 struct Ending {
     reason: ResearchEndReason,
     message: Option<String>,
@@ -214,9 +233,16 @@ impl ResearchTurn<'_> {
         }
     }
 
+    fn registry(&self) -> Cow<'_, Registry> {
+        match &self.elsewhere {
+            Some(agents) => Cow::Owned(registry_elsewhere(agents.as_ref())),
+            None => Cow::Borrowed(self.registry),
+        }
+    }
+
     async fn runtime(&self, research: &ResearchHandle) -> RuntimeOrchestration {
         let config = OrchestrationConfig {
-            registry: self.registry,
+            registry: &self.registry(),
             store: self.store,
             local_cwd: self.local_cwd,
             active: &agents_beside_lead(&self.lead, self.tiers.as_ref()),
@@ -224,12 +250,14 @@ impl ResearchTurn<'_> {
         let slots = AgentSlots::start(self.store.clone());
         RuntimeOrchestration {
             research: Some(research.clone()),
+            elsewhere: self.elsewhere.clone(),
             ..runtime_orchestration(config, &self.session_id(), slots).await
         }
     }
 
     async fn lead_launch(&self) -> anyhow::Result<AssignmentLaunch> {
-        let harness = self.registry.harness(&self.lead.harness_id)?;
+        let registry = self.registry();
+        let harness = registry.harness(&self.lead.harness_id)?;
         let resolved = resolve_candidate(self.store, harness, &self.lead).await;
         Ok(AssignmentLaunch {
             harness_id: self.lead.harness_id.clone(),
@@ -289,6 +317,27 @@ impl ResearchTurn<'_> {
             _ if stopped || time_was_up => without_report(reason, None),
             _ => without_report(ResearchEndReason::Failed, Some(failure_reason(outcome))),
         }
+    }
+
+    async fn stopped_before_start(
+        &self,
+        output: &mut impl AsyncFnMut(Event) -> anyhow::Result<()>,
+    ) -> anyhow::Result<ResearchEnd> {
+        let reason = ResearchEndReason::Stopped;
+        output(self.event(ResearchPart::End {
+            reason,
+            message: None,
+            searches: 0,
+            pages: 0,
+            passages: 0,
+            elapsed_ms: 0,
+        }))
+        .await?;
+        Ok(ResearchEnd {
+            reason,
+            message: None,
+            report: None,
+        })
     }
 
     async fn finish(

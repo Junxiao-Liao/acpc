@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use acpc_protocol::orchestration::ResearchRequest;
 
 use super::{
@@ -5,6 +7,7 @@ use super::{
     wait_for_outcome,
 };
 use crate::live_session::strings::RESEARCH_NEEDS_LOCAL_SESSION;
+use crate::orchestration::DIRECTORY_ELSEWHERE;
 use crate::research::{ResearchTurn, research_lead, run_research, turn_outcome};
 use crate::turn_queue::QueuedTurn;
 
@@ -14,14 +17,20 @@ pub(super) async fn execute_research_turn(
     turn: &QueuedTurn,
     request: &ResearchRequest,
 ) -> anyhow::Result<TurnOutcome> {
+    let elsewhere = input.elsewhere.clone();
+    let directory_elsewhere = elsewhere.as_ref().map(|_| Path::new(DIRECTORY_ELSEWHERE));
     let local_cwd = input
         .local_cwd
         .as_deref()
+        .or(directory_elsewhere)
         .ok_or_else(|| anyhow!(t!(RESEARCH_NEEDS_LOCAL_SESSION).to_string()))?;
     let tiers = orchestration_plan(input).await?.map(|plan| plan.active);
     let registry = input.store.load_registry().await?;
     let binding = input.store.latest_binding(input.logical_session_id).await?;
-    let lead = research_lead(session, &binding.harness_id);
+    let harness_id = elsewhere
+        .as_ref()
+        .map_or(binding.harness_id.as_str(), |agents| agents.harness_id());
+    let lead = research_lead(session, harness_id);
     let prompt_cancellation = turn.cancellation.child();
     let store = input.store.clone();
     let logical_session_id = input.logical_session_id;
@@ -40,6 +49,7 @@ pub(super) async fn execute_research_turn(
                 broker: Some(input.broker.clone()),
                 cancellation: prompt_cancellation.clone(),
                 queue: Some(&input.queue),
+                elsewhere,
             },
             async move |event| store.enqueue_update(logical_session_id, event).await,
         ))

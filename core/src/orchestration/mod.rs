@@ -8,6 +8,8 @@ pub(crate) mod strings;
 mod transport;
 
 pub(crate) use join::{answer, compaction, driver, operations, review_escalation, root_turn};
+pub use lifecycle::agents_elsewhere::{AgentsElsewhere, DIRECTORY_ELSEWHERE, OpensAgents};
+pub(crate) use lifecycle::agents_elsewhere::{open_elsewhere, registry_elsewhere};
 pub(crate) use lifecycle::{assignment, child, delegated, recovery, temp_artifacts};
 pub(crate) use policy::{permission, redaction, shell_syntax};
 pub use projection::messages;

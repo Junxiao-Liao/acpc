@@ -24,6 +24,7 @@ pub(crate) async fn runtime_orchestration(
         root_scope: logical_session_id.to_owned(),
         slots,
         research: None,
+        elsewhere: None,
     }
 }
 

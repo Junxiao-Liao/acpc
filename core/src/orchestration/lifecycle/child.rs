@@ -1,12 +1,14 @@
-use crate::NewSession;
 use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
-use crate::orchestration::control::{RuntimeOrchestration, SubagentControl};
+use crate::orchestration::control::{RuntimeOrchestration, SessionDelegation, SubagentControl};
 use crate::orchestration::delegated::open_connection_with_control;
+use crate::orchestration::open_elsewhere;
 use crate::orchestration::policy::DelegationChannel;
+use crate::registry::Harness;
 use crate::research::ResearchSeat;
 use crate::session::{AdditionalDirectories, Session};
+use crate::{NativeConnection, NewSession};
 use acpc_protocol::orchestration::{Tier, ToolRights};
 
 pub(crate) struct ChildSession {
@@ -61,15 +63,8 @@ impl ChildSession {
         } = request;
         let harness = config.registry.harness(harness_id)?.clone();
         let wire_cwd = harness.wire_cwd(&config.local_cwd)?.to_owned();
-        let (connection, mut delegation) = open_connection_with_control(
-            control.clone(),
-            &harness,
-            &config.local_cwd,
-            &config.active,
-            tier,
-            true,
-        )
-        .await?;
+        let (connection, mut delegation) =
+            open_child_connection(config, &harness, model_id, control.clone(), tier).await?;
         let directories = AdditionalDirectories::of(&config.registry, &config.local_cwd).await;
         let connection = connection.with_additional_directories(directories);
         if !control.shared().checks_citations()
@@ -192,10 +187,7 @@ pub(crate) fn control_of_child(
     control
 }
 
-fn append_session_brief(
-    delegation: &mut crate::orchestration::control::SessionDelegation,
-    brief: &str,
-) {
+fn append_session_brief(delegation: &mut SessionDelegation, brief: &str) {
     if let Some(prompt) = delegation.system_prompt.as_mut() {
         *prompt = append_block(prompt, brief);
     } else {
@@ -207,9 +199,25 @@ fn append_block(base: &str, block: &str) -> String {
     format!("{}\n\n{}", base.trim_end(), block)
 }
 
+async fn open_child_connection(
+    config: &RuntimeOrchestration,
+    harness: &Harness,
+    model_id: Option<&str>,
+    control: SubagentControl,
+    tier: Tier,
+) -> anyhow::Result<(NativeConnection, SessionDelegation)> {
+    let RuntimeOrchestration {
+        local_cwd, active, ..
+    } = config;
+    match config.elsewhere.as_deref() {
+        Some(agents) => open_elsewhere(agents, model_id, control, active, tier).await,
+        None => open_connection_with_control(control, harness, local_cwd, active, tier, true).await,
+    }
+}
+
 async fn open_child_native_session(
-    connection: crate::NativeConnection,
-    delegation: crate::orchestration::control::SessionDelegation,
+    connection: NativeConnection,
+    delegation: SessionDelegation,
     wire_cwd: &str,
     native_resume_session_id: Option<&str>,
     session_recovery_context: Option<&str>,
