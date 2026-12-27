@@ -15,6 +15,8 @@ pub(super) mod writer;
 use self::writer::{CatalogWrite, CatalogWriter, RecordWrite, start_writer};
 use super::changes::CatalogChanges;
 #[cfg(target_os = "linux")]
+use super::chat_turns::effort_options::EffortLearner;
+#[cfg(target_os = "linux")]
 use super::chat_turns::live_turns::LiveTurns;
 use super::strings::PROJECT_NOT_FOUND;
 #[cfg(target_os = "linux")]
@@ -73,6 +75,8 @@ pub(super) struct CloudCatalog {
     pub(super) live_turns: LiveTurns,
     #[cfg(target_os = "linux")]
     pub(super) turn_admission: TurnAdmission,
+    #[cfg(target_os = "linux")]
+    pub(super) effort_learner: EffortLearner,
 }
 
 pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
@@ -91,6 +95,7 @@ fn over(db: toasty::Db) -> CloudCatalog {
         notices,
         live_turns: LiveTurns::default(),
         turn_admission: TurnAdmission::default(),
+        effort_learner: EffortLearner::start(),
     }
 }
 

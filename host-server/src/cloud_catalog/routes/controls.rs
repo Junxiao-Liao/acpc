@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::ApiError;
 #[cfg(target_os = "linux")]
-use crate::cloud_catalog::chat_turns::effort_options::{ModelToLearn, learn_in_background};
+use crate::cloud_catalog::chat_turns::effort_options::ModelToLearn;
 #[cfg(target_os = "linux")]
 use crate::cloud_catalog::chat_turns::routing::commit_switch;
 use crate::cloud_catalog::records::{
@@ -130,15 +130,14 @@ pub(super) async fn switch_chat(
     catalog.chat_exists(&owner, id).await?;
     commit(async move {
         commit_switch(&catalog, &owner, id, &harness, &model).await?;
-        learn_in_background(
+        let learner = catalog.effort_learner.clone();
+        learner.learn_in_background(ModelToLearn {
             runtime,
             catalog,
-            ModelToLearn {
-                owner,
-                harness,
-                model,
-            },
-        );
+            owner,
+            harness,
+            model,
+        });
         Ok::<_, ApiError>(())
     })
     .await?;

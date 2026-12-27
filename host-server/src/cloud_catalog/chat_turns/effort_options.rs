@@ -2,7 +2,7 @@ use acpc_core::Session;
 use acpc_core::diagnostics::{LogFields, log_error};
 use rust_i18n::t;
 use serde_json::json;
-use tokio::sync::Mutex;
+use tokio::sync::mpsc;
 
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_EFFORTS_NOT_READ;
@@ -10,12 +10,45 @@ use crate::hosted_runtime::HostedRuntime;
 
 const NO_OPTIONS: &str = "[]";
 
-static LEARNING: Mutex<()> = Mutex::const_new(());
+const WAITING_MODELS: usize = 256;
 
 pub(crate) struct ModelToLearn {
+    pub runtime: HostedRuntime,
+    pub catalog: CloudCatalog,
     pub owner: String,
     pub harness: String,
     pub model: String,
+}
+
+#[derive(Clone)]
+pub(crate) struct EffortLearner {
+    waiting: mpsc::Sender<ModelToLearn>,
+}
+
+impl EffortLearner {
+    pub(crate) fn start() -> Self {
+        let (waiting, received) = mpsc::channel(WAITING_MODELS);
+        tokio::spawn(learn_one_at_a_time(received));
+        Self { waiting }
+    }
+
+    pub(crate) fn learn_in_background(&self, model: ModelToLearn) {
+        drop(self.waiting.try_send(model));
+    }
+}
+
+async fn learn_one_at_a_time(mut received: mpsc::Receiver<ModelToLearn>) {
+    while let Some(model) = received.recv().await {
+        if let Err(error) = Box::pin(learn(&model)).await {
+            let reason = format!("{error:#}");
+            log_error(
+                "host",
+                &t!(HOSTED_EFFORTS_NOT_READ),
+                &reason,
+                &LogFields::new(),
+            );
+        }
+    }
 }
 
 fn options_of(session: &Session) -> Option<(String, Option<String>)> {
@@ -43,34 +76,15 @@ pub(crate) async fn capture_effort_options(
     }
 }
 
-pub(crate) fn learn_in_background(
-    runtime: HostedRuntime,
-    catalog: CloudCatalog,
-    model: ModelToLearn,
-) {
-    drop(tokio::spawn(async move {
-        if let Err(error) = Box::pin(learn(&runtime, &catalog, &model)).await {
-            let reason = format!("{error:#}");
-            log_error(
-                "host",
-                &t!(HOSTED_EFFORTS_NOT_READ),
-                &reason,
-                &LogFields::new(),
-            );
-        }
-    }));
-}
-
 async fn learn(
-    runtime: &HostedRuntime,
-    catalog: &CloudCatalog,
     ModelToLearn {
+        runtime,
+        catalog,
         owner,
         harness,
         model,
     }: &ModelToLearn,
 ) -> anyhow::Result<()> {
-    let _one_at_a_time = LEARNING.lock().await;
     if matches!(catalog.effort_options(harness, model).await, Ok(Some(_))) {
         return Ok(());
     }
