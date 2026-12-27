@@ -34,6 +34,8 @@ use crate::hosted_auth::HostedAuth;
 #[derive(Clone)]
 pub(crate) struct CatalogRoutes {
     catalog: Option<store::CloudCatalog>,
+    #[cfg(target_os = "linux")]
+    folder: std::path::PathBuf,
 }
 
 impl CatalogRoutes {
@@ -45,7 +47,7 @@ impl CatalogRoutes {
         if let Some(catalog) = catalog.as_ref() {
             recover_starting_attempts(catalog).await?;
         }
-        Ok(Self { catalog })
+        Ok(routes_over(catalog, path))
     }
 
     pub(crate) async fn people(
@@ -57,6 +59,11 @@ impl CatalogRoutes {
             .people_after_taking_over(allowlist)
             .await
             .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1)))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn folder(&self) -> std::path::PathBuf {
+        self.folder.clone()
     }
 
     pub(crate) fn server_records(&self) -> Result<server_records::ServerRecords, ApiError> {
@@ -144,6 +151,20 @@ impl CatalogRoutes {
             catalog.checkpoint_wal().await;
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn routes_over(catalog: Option<store::CloudCatalog>, path: Option<&Path>) -> CatalogRoutes {
+    let folder = path.and_then(Path::parent);
+    CatalogRoutes {
+        catalog,
+        folder: folder.unwrap_or_else(|| Path::new("/")).to_path_buf(),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn routes_over(catalog: Option<store::CloudCatalog>, _: Option<&Path>) -> CatalogRoutes {
+    CatalogRoutes { catalog }
 }
 
 #[cfg(target_os = "linux")]

@@ -61,6 +61,14 @@ Each chat runs in its own container with a read-only system, two processors, the
 
 When the memory for agents is used up, messages wait in line, and the chat shows how many are before it. The person with the fewest running answers comes first. Messages in line survive a restart of the server. A temporary chat that nobody has open gives its memory to a waiting message; one that is open does so after ten quiet minutes.
 
+## Disk space
+
+**Settings → Server** shows the admin the memory, the disk and who uses how much. The limits for one chat, one person and everybody together are set there; until then they are 500 MB, 2000 MB and half of the disk.
+
+At a limit nothing is deleted. The chat goes on, but its folder is read-only and the answer says why; new project files are refused. An agent that writes past the limit, or fills the disk up to its last 512 MB, is stopped with the reason.
+
+The server removes by itself what nobody needs: temporary files, containers left behind by a crash, earlier versions of harnesses and earlier base images.
+
 ## A harness of your own
 
 `harness_list` names a file with further harnesses and providers, in the shape of [`known_harnesses.toml`](https://github.com/Junxiao-Liao/acpc/blob/main/host-server/src/harnesses/known_harnesses.toml) but as JSON. A harness comes from an ACP registry or from the releases of a GitHub repository.

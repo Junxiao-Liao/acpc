@@ -10,11 +10,14 @@ pub const BREAK_IN_THE_MIDDLE: &str = "break in the middle";
 pub const HUNDRED_TOOL_CALLS: &str = "hundred tool calls";
 pub const LONG_ANSWER: &str = "long answer";
 pub const HALF_AN_ANSWER: &str = "half an answer";
+pub const FILL_THE_FOLDER: &str = "fill the folder";
+pub const FILL_AND_WAIT: &str = "fill and wait";
 pub const RESEARCH_QUESTION: &str = "where does the tower stand";
 pub const RESEARCH_GOES_ON: &str = "research-goes-on";
 pub const RESEARCH_REPORT: &str = "The tower stands in Paris [p1].";
 
 const PASSAGE_SAVED: &str = "\"saved\":1";
+const FILE_BYTES: usize = 11 * 1024 * 1024;
 const LONGEST_HOLD: Duration = Duration::from_secs(50);
 
 pub struct Turn<'a> {
@@ -53,6 +56,19 @@ impl Turn<'_> {
             }
             WRITE_UNTIL_STOPPED => {
                 self.start_half_an_answer();
+                wait_for_cancellation(input);
+                Some("cancelled")
+            }
+            FILL_THE_FOLDER => {
+                self.say(if fill_the_folder(FILE_BYTES) {
+                    "saved"
+                } else {
+                    "read only"
+                });
+                Some("end_turn")
+            }
+            FILL_AND_WAIT => {
+                fill_the_folder(2 * FILE_BYTES);
                 wait_for_cancellation(input);
                 Some("cancelled")
             }
@@ -141,6 +157,14 @@ impl Turn<'_> {
     fn update(&self, update: &Value) {
         notify(self.session, update);
     }
+}
+
+fn fill_the_folder(bytes: usize) -> bool {
+    if std::env::var("MOCK_WORKSPACE_READ_ONLY").is_ok_and(|answer| answer == "true") {
+        return false;
+    }
+    let folder = std::env::var_os("MOCK_WORKSPACE").unwrap_or_default();
+    std::fs::write(Path::new(&folder).join("notes.bin"), vec![1; bytes]).is_ok()
 }
 
 fn wait_for_file(path: &Path) {

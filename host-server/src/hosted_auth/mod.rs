@@ -26,6 +26,8 @@ use crate::hosted_runtime::HostedRuntime;
 use crate::remote_works::RemoteWorks;
 #[cfg(target_os = "linux")]
 use crate::secret_chats::SecretChats;
+#[cfg(target_os = "linux")]
+use crate::server_space::ServerSpace;
 use crate::web_app::WebApp;
 use crate::web_push::WebPushService;
 
@@ -51,6 +53,8 @@ pub struct HostedAuth {
     #[cfg(target_os = "linux")]
     pub(crate) runtime: Option<HostedRuntime>,
     #[cfg(target_os = "linux")]
+    pub(crate) space: ServerSpace,
+    #[cfg(target_os = "linux")]
     pub(crate) secret_chats: Option<SecretChats>,
 }
 
@@ -58,7 +62,10 @@ impl HostedAuth {
     #[cfg(target_os = "linux")]
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         let parts = open_parts(path).await?;
+        let space =
+            ServerSpace::open(parts.catalog.server_records().ok(), parts.catalog.folder()).await?;
         Ok(Self {
+            space,
             state: parts.state,
             people: parts.people,
             signing_key: parts.signing_key,
@@ -150,7 +157,8 @@ impl HostedAuth {
             )?),
             Err(_) => None,
         };
-        let opening = crate::hosted_runtime::HostedRuntime::open(runtime_path, stored);
+        let opening =
+            crate::hosted_runtime::HostedRuntime::open(runtime_path, stored, auth.space.clone());
         let runtime = Box::pin(opening).await?;
         sweep_cloud_orphans(&runtime, &auth.catalog).await;
         auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));

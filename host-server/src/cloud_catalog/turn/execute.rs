@@ -233,6 +233,7 @@ async fn answer(
     } = request;
     let runtime = configured_runtime(auth, owner)?;
     let lease = runtime.acquire_workspace(*chat).await?;
+    let room = auth.space.room_for_chat(owner, *chat).await?;
     let snapshot =
         context::turn_snapshot(catalog, runtime, owner, *chat, request.after_seq).await?;
     let (target, model_budget) = resolve_target(&runtime.offers_for(owner), &snapshot)?;
@@ -264,7 +265,7 @@ async fn answer(
     live.status("starting");
     let choice = &snapshot.choice;
     let start = runtime.start(AgentStart {
-        workspace: Some(&lease),
+        workspace: Some((&lease, &room)),
         ..AgentStart::with_model(&target, &choice.model)
     });
     let mut session = match live.stop.or_done(Box::pin(start)).await {
@@ -293,12 +294,14 @@ async fn answer(
     .await;
     session.shutdown().await;
     let end = live.stop.end().unwrap_or_else(|| end_of_reply(&reply));
-    let notice = plan
+    let notices = plan
         .notice
+        .into_iter()
+        .chain(room.full)
         .map(|text| json!({"sessionUpdate": "notice", "message": text}));
     Ok(Answered {
         text: reply.text,
-        activities: notice.into_iter().chain(reply.activities).collect(),
+        activities: notices.chain(reply.activities).collect(),
         research: Vec::new(),
         end,
         binding: Some(binding),

@@ -86,9 +86,13 @@ impl Podman {
         if let Some(before) = before
             && self.image_id(image).await.as_ref() != Some(&before)
         {
-            self.answer(["image", "rm", &before]).await;
+            self.remove_image(&before).await;
         }
         Ok(())
+    }
+
+    pub(super) async fn remove_image(&self, image: &str) {
+        self.answer(["image", "rm", image]).await;
     }
 
     pub(super) async fn remove_exact(&self, id: &str) {

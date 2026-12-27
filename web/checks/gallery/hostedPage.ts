@@ -63,6 +63,26 @@ const QUIET_STREAM = {
   body: 'retry: 600000\n: open\n\n',
 }
 
+const MEGABYTE = 1024 * 1024
+const SERVER = {
+  version: '0.5.0',
+  memory: { used: 1240 * MEGABYTE, total: 1960 * MEGABYTE },
+  disk: { used: 17_300 * MEGABYTE, total: 39_000 * MEGABYTE },
+  parts: [
+    { name: 'texts', bytes: 84 * MEGABYTE },
+    { name: 'chat_files', bytes: 3_420 * MEGABYTE },
+    { name: 'harnesses', bytes: 830 * MEGABYTE },
+    { name: 'temporary', bytes: 1.5 * MEGABYTE },
+    { name: 'backups', bytes: 260 * MEGABYTE },
+  ],
+  limits: { chat_mb: 500, person_mb: 2000, everybody_mb: 19_500 },
+  people: [
+    { email: 'grace.with.a.rather.long.address@mail.example.test', bytes: 1_910 * MEGABYTE },
+    { email: SAMPLE_EMAIL, bytes: 1_480 * MEGABYTE },
+    { email: 'ada@example.test', bytes: 114 * MEGABYTE },
+  ],
+}
+
 type Answer = Parameters<Route['fulfill']>[0]
 type Handler = (url: URL, state: HostedState, method: string) => Answer
 
@@ -125,6 +145,8 @@ const ROUTES: Record<string, Handler> = {
   '/api/live/changes': () => QUIET_STREAM,
   '/api/secret-chats': list([{ id: SECRET_ID, title: null }]),
   '/api/admin/people': () => json(PEOPLE),
+  '/api/admin/server': () => json(SERVER),
+  '/api/admin/server/limits': () => json(SERVER),
   '/api/admin/harnesses': () => json(SHARED_MODELS),
   '/api/my-harnesses': () => json(MY_MODELS),
   '/api/auth/otp/request': () => ({

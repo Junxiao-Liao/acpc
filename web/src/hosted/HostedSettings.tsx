@@ -1,4 +1,4 @@
-import { CircleUser, KeyRound, Settings2, Sparkles, UsersRound } from 'lucide-react'
+import { CircleUser, KeyRound, Server, Settings2, Sparkles, UsersRound } from 'lucide-react'
 
 import type { ThemeChoice } from '../features/appearance/theme'
 import type { SettingsSection } from '../features/navigation/routes'
@@ -10,6 +10,7 @@ import { Button } from '../interface/actions/Button'
 import { Switch } from '../interface/fields/Switch'
 import { STRINGS } from '../strings'
 import { PeopleSettings } from './administration/PeopleSettings'
+import { ServerSettings } from './administration/ServerSettings'
 import { ModelsSettings } from './models/ModelsSettings'
 import type { Identity } from './types'
 
@@ -25,6 +26,11 @@ const adminEntries = (you: string) => [
     section: 'people' as const,
     icon: UsersRound,
     content: () => <PeopleSettings you={you} />,
+  },
+  {
+    section: 'server' as const,
+    icon: Server,
+    content: () => <ServerSettings />,
   },
 ]
 

@@ -124,6 +124,8 @@ const HOSTED: GalleryState[] = [
   hosted('settings-general', '#/settings/general'),
   hosted('settings-account', '#/settings/account'),
   hosted('settings-people', '#/settings/people', nothing, { admin: true }),
+  hosted('settings-server', '#/settings/server', nothing, { admin: true }),
+  hosted('limits-change', '#/settings/server', press('Change limits'), { admin: true }),
   hosted('settings-my-models', '#/settings/my-models'),
   hosted('settings-shared-models', '#/settings/shared-models', nothing, { admin: true }),
   hosted('key-add', '#/settings/shared-models', press('Add key for Anthropic'), { admin: true }),

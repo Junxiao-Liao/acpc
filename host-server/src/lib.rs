@@ -31,6 +31,8 @@ mod remote_works;
 mod secret_chats;
 #[cfg(feature = "hosted")]
 mod server_log;
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+mod server_space;
 mod strings;
 #[cfg(feature = "hosted")]
 pub mod web_app;

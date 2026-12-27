@@ -14,6 +14,7 @@ use crate::hosted_runtime::podman::Podman;
 use crate::hosted_runtime::strings::OUT_OF_MEMORY;
 use crate::hosted_runtime::target::Target;
 use crate::hosted_runtime::workspace::WorkspaceLease;
+use crate::server_space::{BYTES_PER_MB, Room, SizeWatch, WatchedFolder};
 
 const DOOR_IN_CONTAINER: &str = "/run/acpc-gateway";
 const HARNESS_IN_CONTAINER: &str = "/opt/harness";
@@ -24,6 +25,8 @@ const TIME_FOR_CAUSE_OF_LOSS: Duration = Duration::from_secs(5);
 struct WorkspaceMount {
     mount: PathBuf,
     cidfile: PathBuf,
+    most_bytes: u64,
+    is_full: bool,
 }
 
 #[derive(Clone)]
@@ -42,6 +45,7 @@ pub(super) struct ContainerCommands {
     name: String,
     behind: Option<BehindDoor>,
     workspace: Option<WorkspaceMount>,
+    size_watch: Option<SizeWatch>,
 }
 
 impl ContainerCommands {
@@ -59,10 +63,11 @@ impl ContainerCommands {
             name: format!("acpc-hosted-{}", Uuid::new_v4()),
             behind: None,
             workspace: None,
+            size_watch: None,
         }
     }
 
-    pub(super) fn with_workspace(mut self, lease: &WorkspaceLease) -> Self {
+    pub(super) fn with_workspace(mut self, lease: &WorkspaceLease, room: &Room) -> Self {
         let chat = lease.chat.to_string().chars().take(8).collect::<String>();
         let attempt = Uuid::new_v4()
             .to_string()
@@ -73,7 +78,29 @@ impl ContainerCommands {
         self.workspace = Some(WorkspaceMount {
             mount: lease.mount.clone(),
             cidfile: lease.cidfile.clone(),
+            most_bytes: room.most_bytes,
+            is_full: room.full.is_some(),
         });
+        self
+    }
+
+    pub(super) fn watched(mut self, temporary_mb: u64) -> Self {
+        let own = |folder| WatchedFolder {
+            folder,
+            most_bytes: temporary_mb * BYTES_PER_MB,
+        };
+        let workspace = match &self.workspace {
+            Some(workspace) => (!workspace.is_full).then(|| WatchedFolder {
+                folder: workspace.mount.clone(),
+                most_bytes: workspace.most_bytes,
+            }),
+            None => Some(own(self.folder.workspace())),
+        };
+        let folders = std::iter::once(own(self.folder.home())).chain(workspace);
+        let (podman, name) = (self.podman.clone(), self.name.clone());
+        self.size_watch = Some(SizeWatch::start(folders.collect(), async move {
+            podman.remove_exact(&name).await;
+        }));
         self
     }
 
@@ -131,8 +158,9 @@ impl ContainerCommands {
         if let Some(workspace) = &self.workspace {
             process
                 .arg(format!(
-                    "--volume={}:/workspace:rw,Z,nodev,nosuid,noexec",
-                    workspace.mount.display()
+                    "--volume={}:/workspace:{},Z,nodev,nosuid,noexec",
+                    workspace.mount.display(),
+                    if workspace.is_full { "ro" } else { "rw" }
                 ))
                 .arg("--cidfile")
                 .arg(&workspace.cidfile);
@@ -206,6 +234,9 @@ impl ContainerCommands {
         let commands = self.clone();
         let megabytes = self.target.memory_mb;
         let cause = async move {
+            if let Some(reason) = commands.size_watch.as_ref().and_then(SizeWatch::reason) {
+                return Some(reason);
+            }
             commands.podman.answer(["wait", &commands.name]).await;
             let killed = commands
                 .podman

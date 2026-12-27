@@ -6,6 +6,7 @@ export type SettingsSection =
   | 'remote'
   | 'account'
   | 'people'
+  | 'server'
   | 'my-models'
   | 'shared-models'
 
@@ -28,6 +29,7 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   'remote',
   'account',
   'people',
+  'server',
   'my-models',
   'shared-models',
 ]

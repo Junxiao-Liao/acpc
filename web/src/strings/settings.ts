@@ -8,6 +8,7 @@ export const SETTINGS_STRINGS = {
     remote: 'Remote control',
     account: 'Account',
     people: 'People',
+    server: 'Server',
     'my-models': 'My models',
     'shared-models': 'Shared models',
   },

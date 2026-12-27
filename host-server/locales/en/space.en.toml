@@ -1,0 +1,9 @@
+_version = 1
+
+"space.chat_full" = "The folder of this chat is read-only, because its files take up %{limit} MB, the most a chat may have."
+"space.person_full" = "Your chats and files take up %{limit} MB, the most a person may have. Delete some to add new ones."
+"space.everybody_full" = "The chats and files on this server take up %{limit} MB, the most it may keep. Ask the admin for more."
+"space.disk_full" = "The disk of the server is almost full. Ask the admin to make room."
+"space.agent_over_limit" = "Its files reached the limit of %{limit} MB"
+"space.limit_too_small" = "a limit must be at least %{least} MB"
+"space.limits_in_wrong_order" = "a chat may not have more than a person, and a person not more than everybody together"

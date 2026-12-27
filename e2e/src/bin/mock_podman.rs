@@ -70,10 +70,30 @@ fn read_record(name: &str) -> Value {
 
 fn remove_container(args: &[String]) -> i32 {
     if let Some(record) = args.last().and_then(|name| record_of(name)) {
+        end_process(read_record(name_of(&record)).get("process"));
         let _ = std::fs::remove_file(record.with_extension("oom"));
         let _ = std::fs::remove_file(record);
     }
     0
+}
+
+fn name_of(record: &std::path::Path) -> &str {
+    let name = record.file_stem();
+    name.and_then(|name| name.to_str()).unwrap_or_default()
+}
+
+fn end_process(process: Option<&Value>) {
+    if let Some(process) = process.and_then(Value::as_u64) {
+        for ending in [["pkill", "-P"], ["kill", ""]] {
+            let [program, children_of] = ending;
+            let options = ["-9", children_of].into_iter().filter(|it| !it.is_empty());
+            let _ = std::process::Command::new(program)
+                .args(options)
+                .arg(process.to_string())
+                .stderr(std::process::Stdio::null())
+                .status();
+        }
+    }
 }
 
 fn list_containers() -> i32 {
@@ -126,7 +146,8 @@ fn remember_container(args: &[String]) -> Option<(String, String)> {
         .filter_map(|(_, label)| label.split_once('='))
         .map(|(name, value)| (name.to_owned(), json!(value)))
         .collect();
-    let content = json!({"labels":labels,"status":"running","args":args});
+    let content =
+        json!({"labels":labels,"status":"running","process":std::process::id(),"args":args});
     std::fs::write(&record, content.to_string()).ok()?;
     let marker = record.with_extension("oom").display().to_string();
     Some(("MOCK_OUT_OF_MEMORY_MARKER".to_owned(), marker))
@@ -170,6 +191,10 @@ fn run_container(args: &[String]) -> i32 {
         environment.push((name.to_owned(), value.to_owned()));
     }
     environment.push(("MOCK_IMAGE".to_owned(), image.clone()));
+    let workspace = args.iter().find(|arg| arg.contains(":/workspace:"));
+    let read_only = workspace.is_some_and(|volume| volume.contains(":ro"));
+    environment.push(("MOCK_WORKSPACE".to_owned(), outside_of(args, "/workspace")));
+    environment.push(("MOCK_WORKSPACE_READ_ONLY".to_owned(), read_only.to_string()));
     environment.extend(remember_container(args));
     let on_this_machine = |path: &String| outside_of(args, path);
     let rest: Vec<String> = rest.iter().map(on_this_machine).collect();

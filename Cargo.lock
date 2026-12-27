@@ -153,6 +153,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rust-i18n",
+ "rustix 1.1.6",
  "rustls",
  "serde",
  "serde_json",

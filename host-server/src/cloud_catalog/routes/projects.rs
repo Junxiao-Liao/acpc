@@ -3,7 +3,6 @@ use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use uuid::Uuid;
 
-use crate::ApiError;
 use crate::cloud_catalog::page::{self, PageQuery};
 use crate::cloud_catalog::records::{
     ProjectFileEntry, ProjectFileInput, ProjectFileRecord, ProjectInput, ProjectRecord,
@@ -17,6 +16,7 @@ use crate::cloud_catalog::strings::{
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
+use crate::{ApiError, DetailedError};
 
 use super::chats::{finish_workspace_removal, prepare_workspace_removal};
 use super::controls::validate_project_defaults;
@@ -130,19 +130,30 @@ pub(super) async fn delete_project(
     .await
 }
 
+#[cfg(target_os = "linux")]
+async fn require_room(auth: &HostedAuth, owner: &str, bytes: usize) -> Result<(), DetailedError> {
+    auth.space.require_room_for_file(owner, bytes).await
+}
+
+#[cfg(not(target_os = "linux"))]
+async fn require_room(_: &HostedAuth, _: &str, _: usize) -> Result<(), DetailedError> {
+    Ok(())
+}
+
 pub(super) async fn add_project_file(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ProjectFileInput>, JsonRejection>,
-) -> Result<(StatusCode, Json<ProjectFileRecord>), ApiError> {
+) -> Result<(StatusCode, Json<ProjectFileRecord>), DetailedError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let name =
         valid_name(&body.name).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_FILE_NAME))?;
     let content = valid_file_content(body.content)?;
+    require_room(&auth, &owner, content.len()).await?;
     let record =
         commit(async move { catalog.add_project_file(owner, id, name, content).await }).await?;
     Ok((StatusCode::CREATED, Json(record)))

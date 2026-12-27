@@ -16,6 +16,7 @@ use super::target::{Offers, Target};
 use super::workspace::{self, WorkspaceLease};
 use crate::ApiError;
 use crate::harnesses::{Harnesses, StoredSettings};
+use crate::server_space::ServerSpace;
 
 const TIME_BETWEEN_ORPHAN_CHECKS: Duration = Duration::from_secs(10 * 60);
 
@@ -28,8 +29,13 @@ pub(crate) struct HostedRuntime {
 }
 
 impl HostedRuntime {
-    pub(crate) async fn open(path: &Path, stored: Option<StoredSettings>) -> anyhow::Result<Self> {
-        let starter = open_starter(path).await?;
+    pub(crate) async fn open(
+        path: &Path,
+        stored: Option<StoredSettings>,
+        space: ServerSpace,
+    ) -> anyhow::Result<Self> {
+        let starter = open_starter(path, Some(space.clone())).await?;
+        space.count_agents_in(&starter.settings().folder);
         workspace::remove_cidfiles(&starter.settings().workspaces()).await;
         tokio::spawn(remove_orphans_regularly(starter.clone()));
         let memory_mb = starter
@@ -107,17 +113,17 @@ impl HostedRuntime {
     }
 }
 
-async fn open_starter(path: &Path) -> anyhow::Result<AgentStarter> {
+async fn open_starter(path: &Path, space: Option<ServerSpace>) -> anyhow::Result<AgentStarter> {
     let settings = config::read(path).await?;
     settings.harness_list().await?;
-    let starter = AgentStarter::new(settings)?;
+    let starter = AgentStarter::new(settings, space)?;
     starter.podman().require_rootless().await?;
     remove_orphans(&starter).await;
     Ok(starter)
 }
 
 pub async fn check(path: &Path) -> anyhow::Result<()> {
-    let starter = open_starter(path).await?;
+    let starter = open_starter(path, None).await?;
     let own: Vec<Target> = starter.settings().own_harnesses.values().cloned().collect();
     if own.is_empty() {
         return starter.load_base_image(false).await;

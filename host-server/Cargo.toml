@@ -46,6 +46,7 @@ http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true }
 rcgen = { workspace = true, optional = true }
+rustix = { workspace = true, optional = true }
 sysinfo = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 tar = { workspace = true, optional = true }
@@ -69,6 +70,7 @@ hosted = [
   "dep:lettre",
   "dep:p256",
   "dep:rcgen",
+  "dep:rustix",
   "dep:rustls",
   "dep:serde_path_to_error",
   "dep:sysinfo",

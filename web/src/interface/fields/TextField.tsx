@@ -24,8 +24,9 @@ export function TextField({
   const [refusal, setRefusal] = useState<string | undefined>(undefined)
   const refuse = (event: FormEvent<HTMLInputElement>) => {
     event.preventDefault()
-    const { form, validity, value } = event.currentTarget
-    setRefusal(validity.valueMissing ? TEXT.missing(label) : TEXT.notAnEmailAddress(value))
+    const { form, type, validity, validationMessage, value } = event.currentTarget
+    if (validity.valueMissing) setRefusal(TEXT.missing(label))
+    else setRefusal(type === 'email' ? TEXT.notAnEmailAddress(value) : validationMessage)
     if (form?.querySelector('input:invalid') === event.currentTarget) event.currentTarget.focus()
   }
   return (

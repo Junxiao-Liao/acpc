@@ -14,5 +14,6 @@ pub mod hosted_runtime_probe_reports_ready;
 mod large_project_files_are_shortened_for_the_model;
 mod project_files_are_kept_whole;
 mod provider;
+mod space_limits;
 pub mod support;
 mod turns;

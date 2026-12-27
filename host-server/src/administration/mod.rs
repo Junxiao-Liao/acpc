@@ -1,4 +1,6 @@
 mod people;
+#[cfg(target_os = "linux")]
+mod server;
 mod strings;
 
 use axum::Router;
@@ -13,7 +15,7 @@ use crate::ApiError;
 use crate::hosted_auth::{HostedAuth, authenticated_email};
 
 pub(crate) fn router(auth: &HostedAuth) -> Router<HostedAuth> {
-    harness_routes(Router::new())
+    linux_routes(Router::new())
         .route("/api/admin/people", get(people::list).post(people::add))
         .route("/api/admin/people/{email}", delete(people::remove))
         .route_layer(middleware::from_fn_with_state(auth.clone(), admin_only))
@@ -32,12 +34,17 @@ async fn admin_only(
 }
 
 #[cfg(target_os = "linux")]
-fn harness_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
+fn linux_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
+    use axum::routing::put;
+
     use crate::harnesses::{self, Scope};
-    router.nest("/api/admin/harnesses", harnesses::router(Scope::Everybody))
+    router
+        .nest("/api/admin/harnesses", harnesses::router(Scope::Everybody))
+        .route("/api/admin/server", get(server::show))
+        .route("/api/admin/server/limits", put(server::change_limits))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn harness_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
+fn linux_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
     router
 }

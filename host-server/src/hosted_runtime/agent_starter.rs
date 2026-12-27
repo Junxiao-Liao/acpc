@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use acpc_core::private_fs::write_private_file;
 use acpc_core::transport::WireTransport;
 use acpc_core::{NativeConnection, NewSession, Session, connect_process};
 use anyhow::Context;
@@ -13,19 +14,23 @@ use super::strings::{ACP_INITIALIZATION_FAILED, ACP_SESSION_FAILED, LAUNCH_FAILE
 use super::target::{Offers, Target};
 use super::workspace::WorkspaceLease;
 use crate::agent_gateway::Gateway;
+use crate::server_space::{Room, ServerSpace};
+
+const BASE_IMAGE_NOTE: &str = "base-image";
 
 #[derive(Clone)]
 pub(crate) struct AgentStarter {
     settings: Arc<AgentSettings>,
     podman: Podman,
     gateway: Arc<Gateway>,
+    space: Option<ServerSpace>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct AgentStart<'a> {
     pub target: &'a Target,
     pub model: Option<&'a str>,
-    pub workspace: Option<&'a WorkspaceLease>,
+    pub workspace: Option<(&'a WorkspaceLease, &'a Room)>,
     pub forms: bool,
     pub may_change_model: bool,
 }
@@ -56,11 +61,12 @@ impl<'a> AgentStart<'a> {
 }
 
 impl AgentStarter {
-    pub(super) fn new(settings: AgentSettings) -> anyhow::Result<Self> {
+    pub(super) fn new(settings: AgentSettings, space: Option<ServerSpace>) -> anyhow::Result<Self> {
         Ok(Self {
             podman: Podman::at(settings.podman.clone()),
             settings: Arc::new(settings),
             gateway: Arc::new(Gateway::new()?),
+            space,
         })
     }
 
@@ -77,6 +83,20 @@ impl AgentStarter {
         if even_if_present || !self.podman.has_image(image).await {
             self.podman.load_newest_image(image).await?;
         }
+        self.remove_earlier_base_image().await
+    }
+
+    async fn remove_earlier_base_image(&self) -> anyhow::Result<()> {
+        let image = &self.settings.base_image;
+        let note = self.settings.folder.join(BASE_IMAGE_NOTE);
+        let earlier = tokio::fs::read_to_string(&note).await.unwrap_or_default();
+        if earlier == *image {
+            return Ok(());
+        }
+        if !earlier.is_empty() {
+            self.podman.remove_image(&earlier).await;
+        }
+        write_private_file(&note, image.as_bytes())?;
         Ok(())
     }
 
@@ -89,7 +109,11 @@ impl AgentStarter {
         let folder = AgentFolder::create(&self.settings.temporary(), &target.home_files)?;
         let commands = ContainerCommands::new(self.podman.clone(), target, key_model, folder);
         let commands = match start.workspace {
-            Some(lease) => commands.with_workspace(lease),
+            Some((lease, room)) => commands.with_workspace(lease, room),
+            None => commands,
+        };
+        let commands = match &self.space {
+            Some(space) => commands.watched(space.limits().chat_mb),
             None => commands,
         };
         let pass = commands.pass()?;

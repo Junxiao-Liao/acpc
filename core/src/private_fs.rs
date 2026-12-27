@@ -5,6 +5,8 @@ use std::path::Path;
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
+const SMALLEST_FILE_ON_DISK: u64 = 4096;
+
 pub fn create_private_dir_all(path: &Path) -> io::Result<()> {
     let mut builder = DirBuilder::new();
     builder.recursive(true);
@@ -68,6 +70,29 @@ fn unlock_folders(folder: &Path) {
             unlock_folders(&entry.path());
         }
     }
+}
+
+pub fn space_taken(folder: &Path) -> u64 {
+    let entries = std::fs::read_dir(folder).or_else(|error| {
+        if error.kind() != io::ErrorKind::PermissionDenied {
+            return Err(error);
+        }
+        set_executable_private(folder)?;
+        std::fs::read_dir(folder)
+    });
+    entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(metadata) if metadata.is_dir() => SMALLEST_FILE_ON_DISK + space_taken(&entry.path()),
+            Ok(metadata) => metadata
+                .len()
+                .next_multiple_of(SMALLEST_FILE_ON_DISK)
+                .max(SMALLEST_FILE_ON_DISK),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 pub fn restrict_dir_mode(builder: &mut DirBuilder) {
