@@ -3,3 +3,9 @@ too-many-arguments-threshold = 6
 cognitive-complexity-threshold = 20
 enum-variant-size-threshold = 256
 future-size-threshold = 4096
+await-holding-invalid-types = [
+    { path = "tokio::sync::MutexGuard", reason = "let one task own the state and send it messages, or release the lock first" },
+    { path = "tokio::sync::OwnedMutexGuard", reason = "let one task own the state and send it messages, or release the lock first" },
+    { path = "tokio::sync::RwLockReadGuard", reason = "copy the value out first, or publish it through a watch channel" },
+    { path = "tokio::sync::RwLockWriteGuard", reason = "let one task own the state and send it messages, or release the lock first" },
+]

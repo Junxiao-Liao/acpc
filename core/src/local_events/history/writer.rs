@@ -216,6 +216,10 @@ impl Writer {
         }
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "SQLite takes one writer, and waiting here is cheaper than being refused"
+    )]
     async fn write(&mut self, logical_session_id: Uuid, batch: Batch) -> bool {
         let started = Instant::now();
         let written = {

@@ -84,6 +84,10 @@ impl LocalEventStore {
         self.handoff_facts_at(logical_session_id, head).await
     }
 
+    #[expect(
+        clippy::await_holding_invalid_type,
+        reason = "a second caller waits for the checkpoint instead of computing it again"
+    )]
     pub(crate) async fn advance_checkpoint(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
         if self.data_dir().is_none() {
             return Ok(());

@@ -118,6 +118,7 @@ explicit_iter_loop = "deny"
 flat_map_option = "deny"
 map_unwrap_or = "deny"
 await_holding_lock = "deny"
+await_holding_invalid_type = "deny"
 mutex_atomic = "deny"
 rc_mutex = "deny"
 
