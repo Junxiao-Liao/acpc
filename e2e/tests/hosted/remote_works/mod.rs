@@ -10,4 +10,5 @@ pub mod repeated_registrations;
 pub mod research_in_remote_sessions;
 pub mod session_progress;
 pub mod support;
+pub mod terminal_sign_in;
 pub mod work_order;

@@ -26,11 +26,11 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                 picker.scroll = 0;
                 picker.sync_effort_to_highlighted();
             }
-            Overlay::Bridge(ov) => match ov.focused {
-                0 => ov.origin.insert_str(text),
-                1 => ov.token.insert_str(text),
-                _ => {}
-            },
+            Overlay::Bridge(ov) => {
+                if let Some(input) = ov.focused_input_mut() {
+                    input.insert_str(text);
+                }
+            }
             Overlay::Form(form) => handle_form_paste(form, text),
             Overlay::Sessions {
                 sessions,

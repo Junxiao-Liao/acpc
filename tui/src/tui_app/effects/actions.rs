@@ -30,6 +30,7 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_set_theme, cycle_mode, open_mode_picker, set_mode};
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, open_pending_form};
+use crate::tui_app::sign_in_actions::spawn_sign_in_request;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
 
@@ -132,6 +133,9 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         }
         UiAction::EnableBridge { origin, token } => {
             enable_bridge(origin, token, bridge_enabling_context(&mut ctx)).boxed()
+        }
+        UiAction::SignInToBridge(request) => {
+            return spawn_sign_in_request(request, ctx.sess_tx.clone());
         }
         UiAction::DisableBridge => {
             disable_bridge(ctx.store, ctx.bridge_config, ctx.bridge, ctx.state).boxed()

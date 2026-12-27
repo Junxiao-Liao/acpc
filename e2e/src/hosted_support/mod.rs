@@ -2,6 +2,7 @@ pub mod agent_turns;
 pub mod bridge;
 pub mod cloud_runtime;
 mod feed;
+pub mod public_address;
 pub mod push;
 mod raw;
 mod smtp;

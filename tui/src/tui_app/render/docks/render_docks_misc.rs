@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::path::{Component, Path};
 
 use acpc_protocol::local_sessions::LocalSessionSummary;
@@ -12,20 +11,17 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use super::super::{pad_width, truncate_width};
-use crate::remote_bridge::BridgeStatus;
-use crate::strings::{bridge, overlays};
+use crate::strings::overlays;
 use crate::time_ago::time_ago;
-use crate::tui_app::markdown::wrap_words;
-use crate::tui_app::overlay_state::{BridgeOverlay, matching_sessions};
-use crate::tui_app::state::{TuiState, on_one_line};
+use crate::tui_app::overlay_state::matching_sessions;
+use crate::tui_app::state::TuiState;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    accent_color, accent_style, err_style, row_focus_bg, surface_bg, text_color, text_muted_color,
-    text_muted_style, warn_color,
+    accent_color, accent_style, row_focus_bg, text_color, text_muted_color, text_muted_style,
 };
 use crate::tui_app::ui_chrome::{
-    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, button_span, full_row, render_dock_chrome,
-    render_scrollbar, scroll_to_selection, search_input_width, styled_field_row,
+    HitMap, HitTarget, SEARCH_LABEL_WIDTH, ScrollZone, full_row, render_dock_chrome,
+    render_scrollbar, scroll_to_selection, search_input_width,
 };
 
 #[derive(Clone, Copy)]
@@ -201,141 +197,4 @@ fn other_folder(folder: &str, current: &Path) -> Option<String> {
         last_names
     };
     (path != current).then_some(shown)
-}
-
-pub(crate) fn render_bridge_dock(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    ov: &BridgeOverlay,
-    status: Option<&BridgeStatus>,
-    hit_map: &mut HitMap,
-) {
-    let error_lines = bridge_error_lines(&ov.error, area.width as usize);
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        6 + error_lines.len() as u16,
-        &t!(bridge::DOCK_TITLE, state = bridge_state(ov, status)),
-        t!(bridge::DOCK_HINT).as_ref(),
-        hit_map,
-    );
-    let width = inner.width as usize;
-    let field_width = bridge_input_width(inner.width);
-    let fields = [
-        BridgeField {
-            label: t!(bridge::FIELD_HOST),
-            input: &ov.origin,
-            placeholder: t!(bridge::HOST_PLACEHOLDER),
-            masked: false,
-        },
-        BridgeField {
-            label: t!(bridge::FIELD_TOKEN),
-            input: &ov.token,
-            placeholder: t!(bridge::TOKEN_PLACEHOLDER),
-            masked: true,
-        },
-    ];
-    let mut lines = Vec::new();
-    for (index, field) in fields.iter().enumerate() {
-        let row_y = inner.y + lines.len() as u16;
-        let focused = ov.focused == index;
-        lines.push(field.line(focused, width, field_width));
-        hit_map.push_target(
-            Rect::new(inner.x, row_y, inner.width, 1),
-            HitTarget::BridgeField(index),
-        );
-        if focused {
-            let column = field.input.cursor_visual_col(field_width) as u16;
-            let cursor_x = inner.x.saturating_add(BRIDGE_VALUE_OFFSET + column);
-            if cursor_x < inner.x.saturating_add(inner.width) {
-                frame.set_cursor_position((cursor_x, row_y));
-            }
-        }
-    }
-    lines.push(Line::raw(""));
-    let button_y = inner.y + lines.len() as u16;
-    lines.push(bridge_button_line(ov, inner.x, button_y, hit_map));
-    lines.extend(error_lines);
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
-fn bridge_error_lines(error: &str, width: usize) -> Vec<Line<'static>> {
-    if error.is_empty() {
-        return Vec::new();
-    }
-    wrap_words(&on_one_line(error), width.saturating_sub(4).max(8))
-        .into_iter()
-        .enumerate()
-        .map(|(index, row)| {
-            let marker = if index == 0 { "  × " } else { "    " };
-            Line::styled(format!("{marker}{}", row.text), err_style())
-        })
-        .collect()
-}
-
-const BRIDGE_LABEL_WIDTH: usize = 7;
-pub(crate) const BRIDGE_VALUE_OFFSET: u16 = BRIDGE_LABEL_WIDTH as u16 + 2;
-
-pub(crate) fn bridge_input_width(row_width: u16) -> usize {
-    usize::from(row_width.saturating_sub(BRIDGE_VALUE_OFFSET + 1)).max(12)
-}
-
-struct BridgeField<'a> {
-    label: Cow<'a, str>,
-    input: &'a TextInput,
-    placeholder: Cow<'a, str>,
-    masked: bool,
-}
-
-impl BridgeField<'_> {
-    fn line(&self, focused: bool, width: usize, field_width: usize) -> Line<'static> {
-        let background = if focused {
-            row_focus_bg()
-        } else {
-            surface_bg()
-        };
-        styled_field_row(
-            focused,
-            width,
-            self.label.as_ref(),
-            BRIDGE_LABEL_WIDTH,
-            self.input.render_spans(
-                focused,
-                self.placeholder.as_ref(),
-                self.masked,
-                field_width,
-                background,
-            ),
-            "",
-        )
-    }
-}
-
-fn bridge_state(ov: &BridgeOverlay, status: Option<&BridgeStatus>) -> Cow<'static, str> {
-    match status {
-        Some(status) => status.label(),
-        None if ov.enabled => t!(bridge::STATE_WAITS_FOR_SESSION),
-        None => t!(bridge::STATE_OFF),
-    }
-}
-
-fn bridge_button_line(ov: &BridgeOverlay, x: u16, y: u16, hit_map: &mut HitMap) -> Line<'static> {
-    let primary = button_span(ov.primary_label().as_ref(), ov.focused == 2, accent_color());
-    let primary_width = primary.content.as_ref().width() as u16;
-    hit_map.push_target(
-        Rect::new(x + 2, y, primary_width, 1),
-        HitTarget::BridgeSubmit,
-    );
-    let mut spans = vec![Span::raw("  "), primary];
-    if ov.slot_count() > 3 {
-        let secondary = button_span(ov.secondary_label().as_ref(), ov.focused == 3, warn_color());
-        let secondary_width = secondary.content.as_ref().width() as u16;
-        hit_map.push_target(
-            Rect::new(x + 4 + primary_width, y, secondary_width, 1),
-            HitTarget::BridgeSecondary,
-        );
-        spans.push(Span::raw("  "));
-        spans.push(secondary);
-    }
-    Line::from(spans)
 }

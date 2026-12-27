@@ -16,7 +16,7 @@ use crate::tui_app::tiers_input::handle_tiers_key;
 use crate::tui_app::tree_overlay::handle_tree_key;
 use crate::tui_app::worker_inspector_keys::handle_worker_inspector_key;
 use bridge_keys::handle_bridge_key;
-pub(super) use bridge_keys::submit_bridge;
+pub(super) use bridge_keys::press_bridge_button;
 use overlay_escape::handle_overlay_escape;
 use picker_keys::{SessionPicker, handle_mode_picker_key, handle_sessions_key};
 use scroll_keys::{page_form, scroll_text_overlay};

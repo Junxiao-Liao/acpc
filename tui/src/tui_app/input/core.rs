@@ -6,6 +6,7 @@ use acpc_protocol::elicitation::FormDecision;
 use crossterm::event::KeyEvent;
 use uuid::Uuid;
 
+use crate::tui_app::bridge_overlay::SignInRequest;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::theme::ThemeId;
@@ -75,6 +76,7 @@ pub(crate) enum UiAction {
         origin: String,
         token: Option<String>,
     },
+    SignInToBridge(SignInRequest),
     DisableBridge,
     ClearBridge,
     OpenBridgeOverlay,

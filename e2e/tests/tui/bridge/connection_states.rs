@@ -64,7 +64,7 @@ async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()>
     let mut silent = host.accept_silently().await?;
     wait_screen(&pty, CONNECTING, 5).await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, ENTER] {
+    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
     wait_screen_clear(&pty, &[CONNECTING], 5).await?;
@@ -92,7 +92,7 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
     let mut work = host.receive_registration().await?;
     wait_screen(&pty, CONNECTING, 5).await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, ENTER] {
+    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
     wait_screen(&pty, "Host and token forgotten", 5).await?;

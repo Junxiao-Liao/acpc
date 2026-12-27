@@ -363,10 +363,11 @@ impl AppEventLoop {
             SessionBgContext {
                 active: &mut self.active,
                 bridge: &mut self.bridge,
-                bridge_config: &self.bridge_config,
+                bridge_config: &mut self.bridge_config,
                 store: &self.store,
                 local_cwd: &self.local_cwd,
                 bg_tx: &self.bg_tx,
+                sess_tx: &self.sess_tx,
                 state: &mut self.state,
             },
         ))

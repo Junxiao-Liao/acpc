@@ -2,7 +2,9 @@ use std::path::Path;
 
 use acpc_e2e::bridge_host::FakeBridgeHost;
 use acpc_e2e::db_fixtures;
-use acpc_e2e::tui_support::{DOWN, ENTER, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear};
+use acpc_e2e::tui_support::{
+    DOWN, ENTER, RIGHT, UP, exit_tui, type_bridge_token, wait_screen, wait_screen_clear,
+};
 
 use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_tui};
 
@@ -39,11 +41,7 @@ async fn unreadable_settings_survive_the_bridge_screen() -> anyhow::Result<()> {
     pty.write(ENTER)?;
     wait_screen(&pty, BRIDGE_SCREEN, 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
-    pty.write_str("https://acpc.example.invalid")?;
-    pty.write(DOWN)?;
-    pty.write_str("settings-token")?;
-    pty.write(DOWN)?;
-    pty.write(ENTER)?;
+    type_bridge_token(&pty, "https://acpc.example.invalid", "settings-token").await?;
     wait_screen_clear(&pty, &[BRIDGE_SCREEN], 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
     exit_tui(&pty).await?;
@@ -75,7 +73,7 @@ async fn a_token_that_cannot_be_deleted_is_reported() -> anyhow::Result<()> {
     )?;
     let work = host.register_work().await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, ENTER] {
+    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
     wait_screen(&pty, "The saved token is still on this computer", 8).await?;

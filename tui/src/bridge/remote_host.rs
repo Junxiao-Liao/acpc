@@ -11,14 +11,9 @@ use tokio::time::sleep;
 use url::{Host, Url};
 use uuid::Uuid;
 
+use crate::bridge::email_sign_in::{exchange_code, remote_client, request_code};
 use crate::cli::terminal_output::{write_stderr_line, write_stdout_line, write_stdout_text};
 use crate::strings::bridge;
-
-#[derive(Deserialize)]
-struct VerifyResponse {
-    email: String,
-    token: Option<String>,
-}
 
 #[derive(Deserialize)]
 struct ProjectItem {
@@ -70,10 +65,7 @@ pub(crate) async fn run_remote_cloud(
     existing_token: Option<String>,
 ) -> anyhow::Result<()> {
     let origin = validate_origin(origin)?;
-    let client = Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
-        .build()?;
+    let client = remote_client()?;
     let token = match existing_token {
         Some(token) if !token.trim().is_empty() => token,
         _ => sign_in_otp(&client, &origin).await?,
@@ -320,31 +312,11 @@ async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
         !email.is_empty(),
         t!(bridge::CLOUD_EMAIL_REQUIRED).to_string()
     );
-    let response = client
-        .post(format!("{origin}/api/auth/otp/request"))
-        .json(&json!({"email":email}))
-        .send()
-        .await?;
-    ensure!(
-        response.status().is_success(),
-        t!(bridge::CLOUD_OTP_REQUEST_FAILED, status = response.status()).to_string()
-    );
+    request_code(client, origin, &email).await?;
     let code = ask_for_line(&t!(bridge::CLOUD_CODE_PROMPT))?;
-    let response = client
-        .post(format!("{origin}/api/auth/otp/verify"))
-        .header("x-acpc-client", "native")
-        .json(&json!({"email":email,"code":code}))
-        .send()
-        .await?;
-    ensure!(
-        response.status().is_success(),
-        t!(bridge::CLOUD_OTP_VERIFY_FAILED, status = response.status()).to_string()
-    );
-    let verified: VerifyResponse = response.json().await?;
-    write_stderr_line(&t!(bridge::CLOUD_SIGNED_IN, email = verified.email));
-    verified
-        .token
-        .ok_or_else(|| anyhow!(t!(bridge::CLOUD_NO_NATIVE_JWT).to_string()))
+    let signed_in = exchange_code(client, origin, &email, &code).await?;
+    write_stderr_line(&t!(bridge::CLOUD_SIGNED_IN, email = signed_in.email));
+    Ok(signed_in.token)
 }
 
 fn ask_for_line(prompt: &str) -> io::Result<String> {

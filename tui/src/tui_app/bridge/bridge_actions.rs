@@ -8,6 +8,7 @@ use rust_i18n::t;
 use crate::remote_bridge::LiveBridge;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
+use crate::tui_app::bridge_overlay::BridgeOverlay;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
@@ -28,23 +29,13 @@ pub(crate) async fn open_bridge_overlay(
         .as_ref()
         .map(|(host, _)| host.clone())
         .or(settings.bridge_origin.clone());
-    let mut overlay = crate::tui_app::overlay_state::BridgeOverlay {
-        origin: Default::default(),
-        token: Default::default(),
-        focused: 0,
-        enabled: settings.bridge_enabled,
+    let overlay = BridgeOverlay::new(
+        active_origin,
+        settings.bridge_enabled,
         has_saved_token,
         error,
-    };
-    if let Some(origin) = active_origin {
-        overlay.origin.set_value(origin);
-    }
-    if has_saved_token {
-        overlay
-            .token
-            .set_value(crate::tui_app::overlay_state::BRIDGE_TOKEN_MASK.to_owned());
-    }
-    state.overlay.overlay = Some(Overlay::Bridge(overlay));
+    );
+    state.overlay.overlay = Some(Overlay::Bridge(Box::new(overlay)));
 }
 
 pub(crate) struct EnableBridgeContext<'a> {

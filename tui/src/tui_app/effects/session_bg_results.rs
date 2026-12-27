@@ -12,6 +12,7 @@ use crate::remote_bridge::LiveBridge;
 use crate::strings::{app, bridge};
 use crate::tui_app::background::{BgResult, spawn_reload_setup};
 use crate::tui_app::bridge::open_bridge;
+use crate::tui_app::bridge_actions::EnableBridgeContext;
 use crate::tui_app::composer_commands::unknown_command_message;
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::history_actions::{leave_session, with_stopped_task};
@@ -20,16 +21,18 @@ use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, SavedConversation, SessionBgResult, StartedOutcome,
     finalize_active, show_history,
 };
+use crate::tui_app::sign_in_actions::{finish_sign_in, show_code_request};
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::join_messages;
 
 pub(crate) struct SessionBgContext<'a> {
     pub active: &'a mut Option<ActiveSession>,
     pub bridge: &'a mut Option<LiveBridge>,
-    pub bridge_config: &'a Option<(String, String)>,
+    pub bridge_config: &'a mut Option<(String, String)>,
     pub store: &'a LocalEventStore,
     pub local_cwd: &'a Path,
     pub bg_tx: &'a mpsc::UnboundedSender<BgResult>,
+    pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
     pub state: &'a mut TuiState,
 }
 
@@ -60,6 +63,25 @@ pub(crate) async fn apply_session_bg_result(
                 }
                 LaunchEnd::Cancelled => ctx.state.return_prompts_no_longer_held(),
             }
+        }
+        SessionBgResult::BridgeCodeSent { id, outcome } => {
+            show_code_request(ctx.state, id, outcome);
+        }
+        SessionBgResult::BridgeSignedIn {
+            id,
+            origin,
+            outcome,
+        } => {
+            let bridge_context = EnableBridgeContext {
+                active: ctx.active,
+                store: ctx.store,
+                local_cwd: ctx.local_cwd,
+                bridge: ctx.bridge,
+                bridge_config: ctx.bridge_config,
+                sess_tx: ctx.sess_tx,
+                state: ctx.state,
+            };
+            finish_sign_in(id, origin, outcome, bridge_context).await;
         }
         SessionBgResult::Switched {
             op_id,

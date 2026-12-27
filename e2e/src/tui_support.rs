@@ -77,6 +77,24 @@ pub async fn focus_row_down(
     )
 }
 
+pub async fn type_bridge_token(
+    pty: &PtySessionHandle,
+    host: &str,
+    token: &str,
+) -> anyhow::Result<()> {
+    wait_screen(pty, "Use a token", 8).await?;
+    for key in [DOWN, DOWN, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(pty, "Sign in by email", 8).await?;
+    pty.write_str(host)?;
+    pty.write(DOWN)?;
+    pty.write_str(token)?;
+    pty.write(DOWN)?;
+    settle(200).await;
+    pty.write(ENTER)
+}
+
 pub async fn wait_screen(
     pty: &PtySessionHandle,
     needle: &str,

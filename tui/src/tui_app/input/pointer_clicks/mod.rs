@@ -22,7 +22,7 @@ use crate::tui_app::render_approval::approval_choices;
 use crate::tui_app::research_view::{open_research, show_research_pane, toggle_research_source};
 use crate::tui_app::state::{FocusedTranscriptItem, RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
-use bridge_clicks::{click_bridge_field, click_bridge_secondary, click_bridge_submit};
+use bridge_clicks::{click_bridge_button, click_bridge_field};
 use form_clicks::{
     click_form_action, click_form_field, click_form_note, click_form_option, click_form_tab,
 };
@@ -93,12 +93,11 @@ pub(crate) fn dispatch_click(
             click_picker_search_input(state, metrics, col);
             UiAction::None
         }
-        HitTarget::BridgeField(idx) => {
-            click_bridge_field(state, *idx, metrics, col);
+        HitTarget::BridgeField(field) => {
+            click_bridge_field(state, *field, metrics, col);
             UiAction::None
         }
-        HitTarget::BridgeSubmit => click_bridge_submit(state),
-        HitTarget::BridgeSecondary => click_bridge_secondary(state),
+        HitTarget::BridgeButton(button) => click_bridge_button(state, *button),
         HitTarget::FormField(idx) => {
             click_form_field(state, *idx, metrics, col);
             UiAction::None

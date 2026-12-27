@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
 
-use crate::strings::{bridge, tiers};
+use crate::strings::tiers;
+use crate::tui_app::bridge_overlay::BridgeOverlay;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::research_view::ResearchView;
 use crate::tui_app::state::FocusedTranscriptItem;
@@ -118,64 +119,6 @@ impl ModelPickerState {
     }
 }
 
-pub(crate) const BRIDGE_TOKEN_MASK: &str = "••••••••";
-
-#[derive(Clone)]
-pub(crate) struct BridgeOverlay {
-    pub origin: TextInput,
-    pub token: TextInput,
-    pub focused: usize,
-    pub enabled: bool,
-    pub has_saved_token: bool,
-    pub error: String,
-}
-
-impl BridgeOverlay {
-    pub(crate) fn slot_count(&self) -> usize {
-        if self.enabled || self.has_saved_token {
-            4
-        } else {
-            3
-        }
-    }
-
-    pub(crate) fn primary_label(&self) -> std::borrow::Cow<'static, str> {
-        if self.enabled {
-            t!(bridge::PRIMARY_RECONNECT)
-        } else {
-            t!(bridge::PRIMARY_CONNECT)
-        }
-    }
-
-    pub(crate) fn secondary_label(&self) -> std::borrow::Cow<'static, str> {
-        if self.enabled {
-            t!(bridge::SECONDARY_DISCONNECT)
-        } else {
-            t!(bridge::SECONDARY_FORGET)
-        }
-    }
-
-    pub(crate) fn resolved_token(&self) -> Option<String> {
-        let value = self.token.value().trim();
-        if value == BRIDGE_TOKEN_MASK {
-            None
-        } else {
-            Some(value.to_owned())
-        }
-    }
-
-    pub(crate) fn inputs_valid(&self) -> bool {
-        if self.origin.value().trim().is_empty() {
-            return false;
-        }
-        let token = self.token.value().trim();
-        if token.is_empty() {
-            return false;
-        }
-        token != BRIDGE_TOKEN_MASK || self.has_saved_token
-    }
-}
-
 fn session_matches(item: &LocalSessionSummary, query: &str) -> bool {
     let query = query.trim().to_ascii_lowercase();
     if query.is_empty() {
@@ -258,7 +201,7 @@ pub(crate) enum Overlay {
         scroll: usize,
         query: TextInput,
     },
-    Bridge(BridgeOverlay),
+    Bridge(Box<BridgeOverlay>),
     Form(FormState),
     WorkerInspector {
         worker: WorkerKey,

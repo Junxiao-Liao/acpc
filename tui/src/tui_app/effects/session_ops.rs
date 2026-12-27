@@ -14,9 +14,11 @@ use uuid::Uuid;
 
 use rust_i18n::t;
 
+use crate::bridge::email_sign_in::SignedIn;
 use crate::launch_session::{self, LaunchInput};
 use crate::remote_bridge::{error_payload, reply_bridge};
 use crate::strings::app;
+use crate::tui_app::bridge_overlay::CodeRecipient;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
@@ -82,6 +84,15 @@ pub(crate) enum SessionBgResult {
         target: String,
         becomes_default: bool,
         outcome: Result<SettingChange, String>,
+    },
+    BridgeCodeSent {
+        id: Uuid,
+        outcome: Result<CodeRecipient, String>,
+    },
+    BridgeSignedIn {
+        id: Uuid,
+        origin: String,
+        outcome: Result<SignedIn, String>,
     },
 }
 

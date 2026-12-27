@@ -133,15 +133,7 @@ async fn persistent_bridge() -> anyhow::Result<()> {
     pty.write_str("/bridge")?;
     pty.write(ENTER)?;
     wait_screen(&pty, "Bridge · ", 8).await?;
-    pty.write_str(&origin)?;
-    settle(200).await;
-    pty.write(DOWN)?;
-    settle(200).await;
-    pty.write_str(token)?;
-    settle(200).await;
-    pty.write(DOWN)?;
-    settle(300).await;
-    pty.write(ENTER)?;
+    type_bridge_token(&pty, &origin, token).await?;
     wait_bridge_registration(&server, 1, 10).await?;
     exit_bridge_tui(pty, "bridge enable TUI").await?;
 

@@ -1,6 +1,6 @@
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::tui_support::{
-    DOWN, ENTER, HOME, RIGHT, UP, exit_tui, wait_screen, wait_screen_clear,
+    DOWN, ENTER, HOME, RIGHT, UP, exit_tui, type_bridge_token, wait_screen, wait_screen_clear,
 };
 
 use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_sized_tui};
@@ -69,11 +69,7 @@ async fn a_mistyped_host_can_be_corrected_on_the_bridge_screen() -> anyhow::Resu
     let saved_token = world.data_dir.join("bridge_token");
     let pty = spawn_sized_tui(&world, &[], 60, 20)?;
     open_bridge_screen(&pty).await?;
-    pty.write_str("http://acpc.example.invalid")?;
-    pty.write(DOWN)?;
-    pty.write_str(TOKEN)?;
-    pty.write(DOWN)?;
-    pty.write(ENTER)?;
+    type_bridge_token(&pty, "http://acpc.example.invalid", TOKEN).await?;
     wait_screen(&pty, END_OF_REJECTED, 8).await?;
     wait_screen(&pty, BRIDGE_SCREEN, 1).await?;
     assert!(!saved_token.exists(), "a refused address saved the token");

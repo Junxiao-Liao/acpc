@@ -1,3 +1,4 @@
+use crate::tui_app::bridge_overlay::{BridgeButton, BridgeField};
 use crossterm::event::KeyCode;
 use ratatui::layout::Rect;
 use uuid::Uuid;
@@ -47,9 +48,8 @@ pub(crate) enum HitTarget {
     PickerSearchInput,
     PickerRow(usize),
     PickerEffort,
-    BridgeField(usize),
-    BridgeSubmit,
-    BridgeSecondary,
+    BridgeField(BridgeField),
+    BridgeButton(BridgeButton),
     CloseOverlay,
     PressKey(KeyCode),
 }

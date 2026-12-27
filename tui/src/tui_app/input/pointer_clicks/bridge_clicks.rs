@@ -1,52 +1,42 @@
+use crate::tui_app::bridge_dock::{BRIDGE_VALUE_OFFSET, bridge_input_width};
+use crate::tui_app::bridge_overlay::{BridgeButton, BridgeField, BridgeSlot};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::input::input_overlays::submit_bridge;
+use crate::tui_app::input::input_overlays::press_bridge_button;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::render_docks_misc::{BRIDGE_VALUE_OFFSET, bridge_input_width};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::ui_chrome::HitTarget;
 
 pub(super) fn click_bridge_field(
     state: &mut TuiState,
-    idx: usize,
+    field: BridgeField,
     metrics: &RenderMetrics,
     col: u16,
 ) {
     let Some(Overlay::Bridge(ov)) = state.overlay.overlay.as_mut() else {
         return;
     };
-    ov.focused = idx;
+    ov.focus(BridgeSlot::Field(field));
     let Some(rect) = metrics
         .hit_map
-        .rect_for_target(&HitTarget::BridgeField(idx))
+        .rect_for_target(&HitTarget::BridgeField(field))
     else {
         return;
     };
-    let input = if idx == 0 {
-        &mut ov.origin
-    } else {
-        &mut ov.token
-    };
-    input.move_cursor_to_visual_col(
+    ov.input_mut(field).move_cursor_to_visual_col(
         bridge_input_width(rect.width),
         usize::from(col.saturating_sub(rect.x + BRIDGE_VALUE_OFFSET)),
     );
 }
 
-pub(super) fn click_bridge_submit(state: &mut TuiState) -> UiAction {
+pub(super) fn click_bridge_button(state: &mut TuiState, button: BridgeButton) -> UiAction {
     let Some(Overlay::Bridge(ov)) = state.overlay.overlay.as_mut() else {
         return UiAction::None;
     };
-    let action = submit_bridge(ov);
-    if !matches!(action, UiAction::None) {
+    ov.focus(BridgeSlot::Button(button));
+    let mut keep_overlay = true;
+    let action = press_bridge_button(ov, button, &mut keep_overlay);
+    if !keep_overlay {
         state.overlay.overlay = None;
     }
     action
-}
-
-pub(super) fn click_bridge_secondary(state: &mut TuiState) -> UiAction {
-    match state.overlay.overlay.take() {
-        Some(Overlay::Bridge(ov)) if ov.enabled => UiAction::DisableBridge,
-        Some(Overlay::Bridge(_)) => UiAction::ClearBridge,
-        _ => UiAction::None,
-    }
 }

@@ -17,7 +17,7 @@ The sign-in is remembered only if your system can encrypt it. Settings, Remote c
 
 ## From the terminal
 
-Type `/bridge`, enter the address and the token of the server, and choose `Connect`. Every session then connects by itself. For one session:
+Type `/bridge`, enter the address of the server and your email, choose `Send code`, and enter the code from the email. With `Use a token` you enter an access token instead. Every session then connects by itself. For one session:
 
 ```sh
 ACPC_BRIDGE_TOKEN=… acpc --bridge-host https://acpc.example.com
