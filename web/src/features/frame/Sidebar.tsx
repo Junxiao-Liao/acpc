@@ -125,7 +125,7 @@ function Brand({ onMenu }: { onMenu?: OpenWindowMenu }) {
   const content = (
     <>
       <BrandMark />
-      <span className="text-[1.0625rem] font-semibold tracking-tight">{STRINGS.common.brand}</span>
+      <span className="sr-only">{STRINGS.common.brand}</span>
     </>
   )
   if (onMenu === undefined) return <div className="flex items-center gap-2 pl-2">{content}</div>
