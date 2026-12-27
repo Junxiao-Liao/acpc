@@ -1,0 +1,41 @@
+# acpc Agent Guide
+
+What holds only for `acpc`. The rules shared with `lh` (git, comments, tests, strings, coding style, keyboard, wording) are in `AGENTS.md` of the `lh-dev` workspace, which contains this repository.
+
+## Documentation
+
+- `docs/` holds the user documentation and `deploy/README.md` the guide for operators. `README.md` only introduces `acpc` and links to them; rules for contributors live in this file.
+- Change the matching page of `docs/` together with the behavior it describes. Each page explains one thing completely and lies in the folder of its chapter; `docs/_config.yml` lists chapters and pages in order. GitHub Pages renders the plain Markdown with its built-in Jekyll and the layout in `docs/_layouts/`, so use no front matter, link to files outside `docs/` with full GitHub URLs, and write double braces as HTML entities.
+
+## Parts
+
+| Folder | What it is |
+|---|---|
+| `protocol/` | Types shared by all Rust programs; no I/O, database or HTTP |
+| `core/` | Sessions, harnesses, orchestration, storage |
+| `tui/` | The terminal app `acpc` |
+| `host-server/` | `acpc-host`: the local server of the desktop app, and the hosted server with the feature `cloud-catalog` |
+| `web/` | The React app, used in the browser and inside the desktop app |
+| `desktop/` | The Electron app, which starts `acpc-host` |
+| `deploy/` | Templates for the hosted server |
+| `vendor/` | A copy of the database driver with one change |
+
+## Testing
+
+- E2E tests lie in `e2e/tests/<feature>/`, their shared harness in `e2e/src/`; browser checks in `web/checks/`, checks of the packaged desktop app in `desktop/checks/`. Build the programs first.
+- Keep the `code_rules` target of `acpc-e2e` green; `e2e/tests/static_rules/` holds its rules and enforces most of those below.
+- No `ACPC_TEST*`, `ACPC_E2E*` or `ACPC_BATCH_TRACE*` variables in the programs themselves.
+
+## Strings and prompts
+
+- User-facing text lies in `locales/en/` of each crate, in `web/src/strings/` and in `desktop/src/strings.ts`.
+- Model-facing text lies in `core/prompts/`.
+- Sessions and orchestration never recognize an error by its English text.
+
+## Architecture
+
+- **Raw SQL** only in `core/src/db/`, `core/src/local_events/` and `host-server/src/cloud_catalog/`.
+- **Disk safety:** write files through the existing write boundaries, above all `core/src/private_fs.rs`; `write_boundary_allowed` in `e2e/tests/static_rules/boundaries.rs` lists them. Temporary folders go through `core/src/orchestration/lifecycle/temp_artifacts.rs` or `tempfile`.
+- **Platform code:** no `nix` and no calls of system tools such as `kill`, `taskkill` or `xclip`. Unix file modes belong in `private_fs.rs`, and names of platform binaries in the desktop app's binary resolver. Put `#[cfg(...)]` only on whole items, never inside function bodies.
+- **Dependencies:** what more than one crate uses is declared in `[workspace.dependencies]`. TLS uses `aws-lc-rs`, never `ring` beside it.
+- **Files:** production `.rs` files have at most 500 lines, E2E files 600, web and desktop files 350, and a directory at most 18 source files. No generic `util`/`utils`/`helper`/`helpers`/`common`/`misc`/`shared` modules, and no web or desktop module that nothing refers to, and no Python.
