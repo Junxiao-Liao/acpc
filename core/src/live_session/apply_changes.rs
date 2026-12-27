@@ -67,6 +67,10 @@ pub(super) async fn answer_model_config(
     let _ = request.reply.send(result);
 }
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the applied changes are announced before anybody can add new ones"
+)]
 async fn apply_waiting_changes(
     target: &mut ChangeTarget<'_>,
     input: &DriverInput,
@@ -93,6 +97,7 @@ async fn apply_waiting_changes(
         .desired_mode
         .lock()
         .await
+        .mode
         .as_deref()
         .map(mode_update);
     let updates = [notice, Some(controls), mode].into_iter().flatten();

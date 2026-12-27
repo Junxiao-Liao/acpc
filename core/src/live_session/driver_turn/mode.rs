@@ -3,10 +3,14 @@ use uuid::Uuid;
 
 use super::{ACTION_MODE, CHANGE_FAILED, DriverInput, Event, Session, t};
 use crate::approvals::DecisionBroker;
-use crate::live_session::admission::Shared;
+use crate::live_session::admission::{DesiredMode, Shared};
 use crate::local_events::LocalEventStore;
 use crate::session_notice::session_notice;
 
+#[expect(
+    clippy::await_holding_invalid_type,
+    reason = "the mode and the approval policy that belongs to it change together"
+)]
 pub(in crate::live_session) async fn follow_lead_update(
     shared: &Shared,
     broker: &DecisionBroker,
@@ -25,14 +29,13 @@ pub(in crate::live_session) async fn follow_lead_update(
         return vec![update];
     }
     let entered = apply_lead_controls(shared, &update).await;
-    let pending = shared.desired_mode_pending.lock().await;
     let mut in_force = shared.desired_mode.lock().await;
-    if let Some(mode) = entered.filter(|_| !*pending) {
+    if let Some(mode) = entered.filter(|_| !in_force.pending) {
         let policy = shared.controls.read().await.classify_mode(&mode);
         broker.follow_harness_policy(policy).await;
-        *in_force = Some(mode);
+        in_force.mode = Some(mode);
     }
-    match in_force.as_deref().map(mode_update) {
+    match in_force.mode.as_deref().map(mode_update) {
         Some(shown) if reports_mode => vec![shown],
         Some(shown) if reports_options => vec![update, shown],
         _ => vec![update],
@@ -73,8 +76,10 @@ impl ModeOwner<'_> {
 
     async fn adopt_mode(&self, session: &Session) {
         let mode = session.mode_in_effect().map(str::to_owned);
-        *self.shared.desired_mode.lock().await = mode.clone();
-        *self.shared.desired_mode_pending.lock().await = false;
+        *self.shared.desired_mode.lock().await = DesiredMode {
+            mode: mode.clone(),
+            pending: false,
+        };
         self.broker
             .set_native_auto(session.controls().supports_native_auto_mode());
         self.broker.set_policy(session.decision_policy()).await;
@@ -96,14 +101,8 @@ pub(in crate::live_session) async fn apply_deferred_mode(
     session: &mut Session,
     input: &DriverInput,
 ) {
-    let desired = {
-        let pending = input.shared.desired_mode_pending.lock().await;
-        if !*pending {
-            return;
-        }
-        input.shared.desired_mode.lock().await.clone()
-    };
-    let Some(desired) = desired else {
+    let desired = input.shared.desired_mode.lock().await.clone();
+    let Some(desired) = desired.mode.filter(|_| desired.pending) else {
         return;
     };
     let owner = input.mode_owner();

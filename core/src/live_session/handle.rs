@@ -1,3 +1,8 @@
+#![expect(
+    clippy::await_holding_invalid_type,
+    reason = "a prompt or change is admitted as a whole, so closing the session waits for it"
+)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,7 +14,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::admission::{Admission, Shared};
+use super::admission::{Admission, DesiredMode, Shared};
 use super::strings::{RESEARCH_NEEDS_LOCAL_SESSION, SESSION_CANNOT_ACCEPT_PROMPTS};
 use crate::approvals::DecisionBroker;
 use crate::live_session::driver::{self, OrchestrationOverride};
@@ -112,8 +117,10 @@ impl LiveSession {
             notify: Arc::new(Notify::new()),
             cancellation: CancellationToken::new(),
             controls: Arc::new(RwLock::new(session.controls().clone())),
-            desired_mode: Arc::new(Mutex::new(session.mode_in_effect().map(str::to_owned))),
-            desired_mode_pending: Arc::new(Mutex::new(false)),
+            desired_mode: Arc::new(Mutex::new(DesiredMode {
+                mode: session.mode_in_effect().map(str::to_owned),
+                pending: false,
+            })),
             failure: watch::Sender::new(None),
         };
         let driver_shared = shared.clone();
@@ -233,7 +240,7 @@ impl LiveSession {
     }
 
     pub async fn active_mode(&self) -> Option<String> {
-        let desired = self.inner.shared.desired_mode.lock().await.clone();
+        let desired = self.inner.shared.desired_mode.lock().await.mode.clone();
         match desired {
             Some(mode) => Some(mode),
             None => {
@@ -287,9 +294,7 @@ impl LiveSession {
             admission.closed = true;
         }
         self.inner.shared.cancellation.cancel();
-        let mut driver_task = self.inner.driver.lock().await;
-        let driver = driver_task.take();
-        drop(driver_task);
+        let driver = self.inner.driver.lock().await.take();
         if let Some(mut driver) = driver {
             let store = &self.inner.store;
             let kept_waiting = async {

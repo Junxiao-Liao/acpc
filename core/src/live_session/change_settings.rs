@@ -1,3 +1,8 @@
+#![expect(
+    clippy::await_holding_invalid_type,
+    reason = "a prompt or change is admitted as a whole, so closing the session waits for it"
+)]
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -5,7 +10,7 @@ use rust_i18n::t;
 use tokio::sync::oneshot;
 
 use super::LiveSession;
-use super::admission::Admission;
+use super::admission::{Admission, DesiredMode};
 use super::strings::{
     ACTION_HARNESS, ACTION_MODE, ACTION_MODEL, ACTION_THOUGHT_LEVEL, MODE_ID_EMPTY,
     SESSION_CANNOT_CHANGE, SESSION_CLOSED_DURING_CHANGE, SESSION_NOT_LOCAL,
@@ -97,9 +102,10 @@ impl LiveSession {
             )
         };
         self.inner.broker.set_policy(policy).await;
-        let mut pending = shared.desired_mode_pending.lock().await;
-        *shared.desired_mode.lock().await = Some(mode_id);
-        *pending = true;
+        *shared.desired_mode.lock().await = DesiredMode {
+            mode: Some(mode_id),
+            pending: true,
+        };
         Ok(if harness_must_change {
             SettingChange::AfterThisTurn
         } else {

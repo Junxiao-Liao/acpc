@@ -55,7 +55,7 @@ pub(super) async fn switch(
     };
     let replacement = record_switch(store, id, replacement, events).await?;
     *shared.controls.write().await = replacement.controls().clone();
-    if !*shared.desired_mode_pending.lock().await {
+    if !shared.desired_mode.lock().await.pending {
         owner.adopt_changed_mode(&replacement).await;
     }
     broker.clear_grants().await;

@@ -335,7 +335,7 @@ pub(super) async fn recover_harness(
     recovered
         .record_notices(&input.store, input.logical_session_id)
         .await?;
-    let mode_before = input.shared.desired_mode.lock().await.clone();
+    let mode_before = input.shared.desired_mode.lock().await.mode.clone();
     if let Some(mode) = mode_before {
         let resolved = match recovered.set_mode_or_manual_fallback(&mode).await {
             Ok(resolved) => resolved,
@@ -344,7 +344,7 @@ pub(super) async fn recover_harness(
                 return Err(error);
             }
         };
-        *input.shared.desired_mode.lock().await = Some(resolved.clone());
+        input.shared.desired_mode.lock().await.mode = Some(resolved.clone());
         input
             .broker
             .set_native_auto(recovered.controls().supports_native_auto_mode());

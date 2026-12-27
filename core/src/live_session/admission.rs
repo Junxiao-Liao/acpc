@@ -13,13 +13,18 @@ pub(crate) struct Admission {
     pub waiting_changes: WaitingChanges,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct DesiredMode {
+    pub mode: Option<String>,
+    pub pending: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct Shared {
     pub admission: Arc<Mutex<Admission>>,
     pub notify: Arc<Notify>,
     pub cancellation: CancellationToken,
     pub controls: Arc<RwLock<SessionControls>>,
-    pub desired_mode: Arc<Mutex<Option<String>>>,
-    pub desired_mode_pending: Arc<Mutex<bool>>,
+    pub desired_mode: Arc<Mutex<DesiredMode>>,
     pub failure: watch::Sender<Option<String>>,
 }
