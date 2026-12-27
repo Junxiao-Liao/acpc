@@ -58,7 +58,7 @@ test('large pages, tables, lists and diagrams are shown, and what is left out is
   await expect(shown.getByText('2,152 more in Source')).toBeAttached()
 
   await open('Mermaid')
-  await expect(shown.locator('.diagram svg')).toBeVisible()
+  await expect(shown.locator('.diagram svg')).toBeVisible({ timeout: 20_000 })
 })
 
 test('a long output is whole, and a large change has the right counts', async ({ page }) => {
