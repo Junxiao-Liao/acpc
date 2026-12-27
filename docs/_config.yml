@@ -1,38 +1,32 @@
 title: acpc
-description: Terminal, desktop and web client for ACP coding agents
-remote_theme: just-the-docs/just-the-docs@v0.10.1
+description: Documentation of acpc, an app for working with coding agents
+repository_url: https://github.com/Junxiao-Liao/acpc
 markdown: GFM
 optional_front_matter:
   remove_originals: true
-favicon_ico: /images/icon.svg
-aux_links:
-  GitHub: https://github.com/Junxiao-Liao/acpc
 defaults:
   - scope:
-      path: index.md
+      path: ""
     values:
-      nav_order: 1
-  - scope:
-      path: getting-started.md
-    values:
-      nav_order: 2
-  - scope:
-      path: tiers.md
-    values:
-      nav_order: 3
-  - scope:
-      path: commands.md
-    values:
-      nav_order: 4
-  - scope:
-      path: deep-research.md
-    values:
-      nav_order: 5
-  - scope:
-      path: self-hosting.md
-    values:
-      nav_order: 6
-  - scope:
-      path: reference.md
-    values:
-      nav_order: 7
+      layout: default
+chapters:
+  - title: Start
+    pages: [start/terminal, start/desktop, start/web, start/first-session, start/update]
+  - title: Harnesses
+    pages: [harnesses/harness, harnesses/add, harnesses/sign-in, harnesses/switch, harnesses/models]
+  - title: Conversation
+    pages: [conversation/messages, conversation/files, conversation/pictures, conversation/quotes, conversation/questions, conversation/changes, conversation/keys]
+  - title: Sessions
+    pages: [sessions/session, sessions/tree, sessions/fork, sessions/export]
+  - title: Teams
+    pages: [teams/tiers, teams/candidates, teams/delegation, teams/limits, teams/watch, teams/failures, teams/own-subagents]
+  - title: Approvals
+    pages: [approvals/approval, approvals/modes, approvals/scripts]
+  - title: Deep research
+    pages: [research/start, research/report, research/limits, research/continue]
+  - title: Remote
+    pages: [remote/remote-control, remote/projects]
+  - title: Your own server
+    pages: [hosting/server, hosting/network, hosting/sign-in, hosting/agents]
+  - title: Reference
+    pages: [reference/slash-commands, reference/command-line, reference/settings, reference/history, reference/logs, reference/environment]

@@ -1,0 +1,38 @@
+# Slash commands
+
+Type `/` to see them.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="../images/commands-light.webp">
+  <img src="../images/commands-dark.webp" alt="The list of commands in the terminal">
+</picture>
+
+| Command | Other names | What it does |
+|---|---|---|
+| `/connect` | `/harnesses`, `/login` | Add, sign in to and choose [harnesses](../harnesses/harness.md) |
+| `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Set [lead, middle and workers](../teams/tiers.md) with model and effort |
+| `/mode` | | Choose the [approval mode](../approvals/modes.md) |
+| `/deep-research <question>` | | [Research](../research/start.md) on the web and write a report |
+| `/theme [name]` | | Change the [colors](settings.md#colors) |
+| `/resume` | `/sessions` | Open an earlier [session](../sessions/session.md) |
+| `/new` | `/clear` | Start a new session |
+| `/bridge` | | [Control the session from the web](../remote/remote-control.md) |
+| `/copy [last\|code\|all]` | | [Copy](../sessions/export.md) an answer, code or everything |
+| `/fork` | | Continue in a [copy](../sessions/fork.md) |
+| `/export [path]` | | Save the conversation as [Markdown](../sessions/export.md) |
+| `/tree` | `/rewind` | Go back to an [earlier turn](../sessions/tree.md) |
+| `/help` | | Commands and keys |
+
+The desktop and web app offer those that have no button of their own, such as `/tiers`, `/bridge` and `/deep-research`.
+
+## Commands of the harness
+
+The commands of the harness stand below those of `acpc`. If both have the same name, write the harness first: `/codex:review`.
+
+## Search
+
+You do not have to type the whole name. `/mod` finds `/mode`, and also `/tiers` through `/model`. An unknown command is not sent to the agent.
+
+## In plain mode
+
+`acpc --plain` has `/switch <harness>`, `/model [name]`, `/effort [level]`, `/detail [concise|full]`, `/export [path]`, `/login` and `/deep-research`.

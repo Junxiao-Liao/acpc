@@ -1,0 +1,32 @@
+# Candidates
+
+A tier can offer several agents. Each one is a candidate, and the agent above picks one for each task.
+
+## A candidate
+
+| Field | Meaning |
+|---|---|
+| Harness | The agent |
+| Model | Left empty, the default of the harness |
+| Effort | Left empty, the default |
+| Intelligence | 1 to 10, where 10 is the smartest; 5 if you do not set it |
+
+The intelligence is your own judgement. It tells the lead which agent suits a hard task and which one a simple task.
+
+## Add candidates
+
+In `/tiers`, choose `Add candidate` in the middle or worker tier. On the command line, repeat the option for each one:
+
+```sh
+acpc tiers set --mode 2-tier --lead claude \
+  --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
+  --worker-candidate harness=lh,intelligence=6
+```
+
+`--middle-candidate` does the same for the middle tier. The same harness can be listed several times with different models or efforts.
+
+## Which one is used
+
+With one candidate, every task goes to it. With several, the lead has to name one for each task. If that one is [not available](failures.md), the task goes to the candidate with the closest intelligence, and the lead is told.
+
+A worker that is resumed keeps its candidate, unless the lead names another one or you have removed it.

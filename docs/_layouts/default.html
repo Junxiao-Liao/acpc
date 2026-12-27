@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% if page.url == "/" %}{{ site.title }} documentation{% else %}{{ page.title }} · {{ site.title }}{% endif %}</title>
+<meta name="description" content="{% if page.url == "/" %}{{ site.description }}{% else %}{{ content | strip_html | normalize_whitespace | truncate: 150 | escape }}{% endif %}">
+<link rel="icon" href="{{ '/images/icon.svg' | relative_url }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ '/assets/style.css' | relative_url }}">
+</head>
+{%- assign ordered = "" | split: "" -%}
+{%- for chapter in site.chapters -%}{%- for path in chapter.pages -%}{%- assign file = path | append: ".md" -%}{%- assign entry = site.pages | where: "path", file | first -%}{%- if entry -%}{%- assign ordered = ordered | push: entry -%}{%- endif -%}{%- endfor -%}{%- endfor -%}
+<body>
+<a class="skip" href="#content">Skip to the text</a>
+<header>
+  <a class="home" href="{{ '/' | relative_url }}" aria-label="{{ site.title }} documentation"><img src="{{ '/images/icon.svg' | relative_url }}" width="30" height="30" alt="{{ site.title }}"></a>
+  <a class="source" href="{{ site.repository_url }}">GitHub</a>
+</header>
+{%- capture menu -%}
+{%- for chapter in site.chapters %}
+<section>
+<h2>{{ chapter.title }}</h2>
+<ul>
+{%- for path in chapter.pages -%}
+{%- assign file = path | append: ".md" -%}
+{%- assign entry = site.pages | where: "path", file | first %}
+<li><a href="{{ entry.url | relative_url }}"{% if entry.url == page.url %} aria-current="page"{% endif %}>{{ entry.title }}</a></li>
+{%- endfor %}
+</ul>
+</section>
+{%- endfor -%}
+{%- endcapture %}
+{%- capture tree -%}
+{%- for chapter in site.chapters -%}
+{%- assign here = false -%}
+{%- for path in chapter.pages -%}{%- assign file = path | append: ".md" -%}{%- if file == page.path -%}{%- assign here = true -%}{%- endif -%}{%- endfor %}
+<details{% if here %} open{% endif %}>
+<summary>{{ chapter.title }}</summary>
+<ul>
+{%- for path in chapter.pages -%}
+{%- assign file = path | append: ".md" -%}
+{%- assign entry = site.pages | where: "path", file | first %}
+<li><a href="{{ entry.url | relative_url }}"{% if entry.url == page.url %} aria-current="page"{% endif %}>{{ entry.title }}</a></li>
+{%- endfor %}
+</ul>
+</details>
+{%- endfor -%}
+{%- endcapture %}
+<details class="menu"><summary>{% if page.url == "/" %}Contents{% else %}{{ page.title }}{% endif %}</summary><nav aria-label="Contents, small screens">{{ tree }}</nav></details>
+<div class="columns">
+<nav class="chapters" aria-label="Contents">{{ tree }}</nav>
+<main id="content">
+{%- if page.url != "/" -%}
+{%- for chapter in site.chapters -%}{%- for path in chapter.pages -%}{%- assign file = path | append: ".md" -%}{%- if file == page.path %}<p class="chapter">{{ chapter.title }}</p>{% endif -%}{%- endfor -%}{%- endfor -%}
+{%- endif %}
+{{ content }}
+{%- if page.url == "/" %}
+<div class="contents">
+{{ menu }}
+</div>
+{%- else -%}
+{%- assign before = nil -%}{%- assign after = nil -%}{%- assign found = false -%}
+{%- for entry in ordered -%}
+{%- if found and after == nil -%}{%- assign after = entry -%}{%- endif -%}
+{%- if entry.url == page.url -%}{%- assign found = true -%}{%- endif -%}
+{%- unless found -%}{%- assign before = entry -%}{%- endunless -%}
+{%- endfor %}
+<nav class="neighbours" aria-label="Previous and next page">
+{%- if before %}<a rel="prev" href="{{ before.url | relative_url }}"><span>Previous</span>{{ before.title }}</a>{% endif -%}
+{%- if after %}<a rel="next" href="{{ after.url | relative_url }}"><span>Next</span>{{ after.title }}</a>{% endif -%}
+</nav>
+{%- endif %}
+</main>
+{%- assign parts = content | split: '<h2 id="' -%}
+{%- if parts.size > 2 and page.url != "/" %}
+<nav class="sections" aria-label="On this page">
+<h2>On this page</h2>
+<ul>
+{%- for part in parts offset: 1 -%}
+{%- assign id = part | split: '"' | first -%}
+{%- assign heading = part | split: '</h2>' | first -%}
+{%- assign opening = heading | split: '>' | first | append: '>' -%}
+{%- assign label = heading | remove_first: opening | strip_html %}
+<li><a href="#{{ id }}">{{ label }}</a></li>
+{%- endfor %}
+</ul>
+</nav>
+{%- endif %}
+</div>
+</body>
+</html>
