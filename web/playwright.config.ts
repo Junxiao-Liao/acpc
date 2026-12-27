@@ -4,7 +4,8 @@ const SERVER_START_LIMIT_MS = 180_000
 
 export default defineConfig({
   testDir: './checks',
-  workers: 1,
+  fullyParallel: true,
+  workers: '100%',
   use: {
     baseURL: 'http://localhost:4173',
     browserName: 'chromium',
