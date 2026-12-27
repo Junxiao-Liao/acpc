@@ -375,7 +375,7 @@ fn assert_cancel_records(lead_rows: &[Value], beta: &str) {
     );
 }
 
-fn assert_beta_reap(worker_rows: &[Value], beta_ready: &Path) {
+async fn assert_beta_reap(worker_rows: &[Value], beta_ready: &Path) {
     assert_eq!(
         fs::read_to_string(beta_ready).expect("beta started"),
         "prompt received"
@@ -386,7 +386,7 @@ fn assert_beta_reap(worker_rows: &[Value], beta_ready: &Path) {
         .expect("beta received its prompt before cancellation");
     let pid = u32::try_from(worker["pid"].as_u64().expect("beta pid")).expect("PID fits u32");
     assert!(
-        !acpc_e2e::process_alive(pid),
+        acpc_e2e::process::wait_for_pid_exit(pid, 5).await,
         "cancelled beta was not reaped"
     );
 }
@@ -576,7 +576,7 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     assert_join_payload(payload);
     let beta = assert_delegate_labels(&lead_rows);
     assert_cancel_records(&lead_rows, &beta);
-    assert_beta_reap(&worker_rows, &beta_ready);
+    assert_beta_reap(&worker_rows, &beta_ready).await;
     assert_validation_records(&lead_rows);
     assert_prompt_hygiene(&lead_rows, &worker_rows);
     let session_id = completed.session_id().expect("session id");

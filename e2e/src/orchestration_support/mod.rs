@@ -120,6 +120,8 @@ pub fn simple_join_worker(gate: &std::path::Path) -> crate::fake_acp_spec::Promp
     }
 }
 
+const TIME_TO_RECORD_A_REPORT_MS: u64 = if cfg!(windows) { 3_000 } else { 1_000 };
+
 pub fn wait_until_workers_reported(gate: &Path, tasks: &[&str]) -> Vec<Step> {
     tasks
         .iter()
@@ -127,7 +129,9 @@ pub fn wait_until_workers_reported(gate: &Path, tasks: &[&str]) -> Vec<Step> {
             path: finished_worker_file(gate, task),
             timeout_ms: Some(10_000),
         })
-        .chain([Step::Delay { ms: 1_000 }])
+        .chain([Step::Delay {
+            ms: TIME_TO_RECORD_A_REPORT_MS,
+        }])
         .collect()
 }
 

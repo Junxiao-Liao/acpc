@@ -88,7 +88,7 @@ fn assert_waves_joined(rows: &[Value]) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn assert_wave_workers(worker: &[Value]) -> anyhow::Result<()> {
+async fn assert_wave_workers(worker: &[Value]) -> anyhow::Result<()> {
     assert_eq!(
         worker
             .iter()
@@ -102,7 +102,7 @@ fn assert_wave_workers(worker: &[Value]) -> anyhow::Result<()> {
         assert_eq!(row["text"], TASK);
         let pid = u32::try_from(row["pid"].as_u64().context("missing worker PID")?)?;
         assert!(
-            !acpc_e2e::process_alive(pid),
+            acpc_e2e::process::wait_for_pid_exit(pid, 5).await,
             "worker {pid} survived the root turn"
         );
     }
@@ -142,7 +142,7 @@ async fn automatic_mcp_join_wakes_lead_beyond_fallback_round_limit() -> anyhow::
     let rows = read_jsonl(&lead_records);
     assert_waves_joined(&rows)?;
     let worker = read_jsonl(&worker_records);
-    assert_wave_workers(&worker)?;
+    assert_wave_workers(&worker).await?;
     let id = completed.session_id().context("missing logical ID")?;
     let replay = world.replay_events(&id, None).await;
     assert_eq!(
