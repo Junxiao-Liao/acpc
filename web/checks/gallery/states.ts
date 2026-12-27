@@ -137,6 +137,14 @@ const HOSTED: GalleryState[] = [
       await page.getByRole('searchbox').fill('openrouter/*:free')
     }),
   ),
+  hosted('subscription-code', '#/settings/my-models', press('Sign in to Google')),
+  hosted(
+    'subscription-device',
+    '#/settings/my-models',
+    inTurn(press('More for ChatGPT'), async (page) => {
+      await page.getByRole('menuitem', { name: 'Sign in again' }).click()
+    }),
+  ),
   hosted('person-add', '#/settings/people', press('Add person'), { admin: true }),
   hosted('person-options', '#/settings/people', press('Options for ada@example.test'), {
     admin: true,

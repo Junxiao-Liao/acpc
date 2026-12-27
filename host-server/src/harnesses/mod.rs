@@ -5,6 +5,8 @@ mod model_rules;
 mod releases;
 mod routes;
 mod sealed;
+mod sign_in_routes;
+mod sign_ins;
 mod state;
 mod strings;
 mod view;
@@ -55,6 +57,8 @@ struct Inner {
     stored: Option<StoredSettings>,
     state: Mutex<State>,
     jobs: mpsc::Sender<Job>,
+    starter: AgentStarter,
+    places: AgentPlaces,
 }
 
 impl Harnesses {
@@ -66,7 +70,7 @@ impl Harnesses {
     ) -> anyhow::Result<Self> {
         let list = starter.settings().harness_list().await?;
         let state = match &stored {
-            Some(stored) => read(stored)
+            Some(stored) => read(stored, &list)
                 .await
                 .map_err(|_| anyhow::anyhow!(t!(RECORDS_UNREADABLE).into_owned()))?,
             None => State::default(),
@@ -78,6 +82,8 @@ impl Harnesses {
             stored,
             state: Mutex::new(state),
             jobs,
+            starter: starter.clone(),
+            places: places.clone(),
         }));
         work::start(harnesses.clone(), starter, places, received)?;
         Ok(harnesses)
@@ -218,7 +224,8 @@ fn belongs_to(owner: &str, provider: &str) -> String {
     format!("{owner}\n{provider}")
 }
 
-async fn read(StoredSettings { records, seal }: &StoredSettings) -> Result<State, ApiError> {
+async fn read(stored: &StoredSettings, list: &HarnessList) -> Result<State, ApiError> {
+    let StoredSettings { records, seal } = stored;
     let keys = records.provider_keys().await?;
     let mut state = State {
         keys: keys
@@ -238,6 +245,16 @@ async fn read(StoredSettings { records, seal }: &StoredSettings) -> Result<State
     for model in records.harness_texts(HarnessTexts::Models).await? {
         let models = state.models.entry((model.owner, model.harness));
         models.or_default().push(model.text);
+    }
+    for sign_in in records.harness_sign_ins().await? {
+        let harness = list.harnesses.get(&sign_in.harness);
+        let definition =
+            harness.and_then(|it| it.sign_ins.iter().find(|it| it.id == sign_in.sign_in));
+        if let Some(definition) = definition
+            && let Some((place, sign_in)) = stored.open_sign_in(&sign_in, definition)
+        {
+            state.sign_ins.insert(place, sign_in);
+        }
     }
     Ok(state)
 }

@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::definitions::{HarnessDefinition, HarnessList};
+use super::definitions::{HarnessDefinition, HarnessList, SignInUse};
 use super::installed::InstalledVersion;
 use super::model_rules;
-use crate::agent_gateway::{AgentAccess, AgentSecret};
-use crate::hosted_runtime::{KeyForModels, ModelBudget, Offers, Target};
+use super::sign_ins::RunningSignIn;
+use crate::agent_gateway::{AgentAccess, AgentSecret, SignIn};
+use crate::hosted_runtime::{Credential, HarnessSignIn, KeyForModels, ModelBudget, Offers, Target};
 
 pub(crate) const EVERYBODY: &str = "everybody";
 
@@ -30,6 +31,8 @@ pub(super) struct State {
     pub keys: ByOwner<String>,
     pub rules: ByOwner<Vec<String>>,
     pub models: ByOwner<Vec<String>>,
+    pub sign_ins: BTreeMap<SignInPlace, Arc<HarnessSignIn>>,
+    pub signing_in: BTreeMap<SignInPlace, RunningSignIn>,
     pub switches: BTreeMap<String, bool>,
     pub installed: BTreeMap<String, Arc<InstalledVersion>>,
     pub newest: BTreeMap<String, String>,
@@ -41,7 +44,42 @@ pub(super) fn at(owner: &str, name: &str) -> (String, String) {
     (owner.to_owned(), name.to_owned())
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct SignInPlace {
+    pub owner: String,
+    pub harness: String,
+    pub sign_in: String,
+}
+
+impl SignInPlace {
+    pub(super) fn new(owner: &str, harness: &str, sign_in: &str) -> Self {
+        Self {
+            owner: owner.to_owned(),
+            harness: harness.to_owned(),
+            sign_in: sign_in.to_owned(),
+        }
+    }
+}
+
 impl State {
+    pub(super) fn may_use(
+        &self,
+        harness: &HarnessDefinition,
+        name: &str,
+        owner: &str,
+        model: &str,
+    ) -> bool {
+        harness.keys.iter().any(|key| {
+            model.starts_with(&key.models_start_with)
+                && self.keys.contains_key(&at(owner, &key.provider))
+        }) || harness.sign_ins.iter().any(|sign_in| {
+            model.starts_with(&sign_in.models_start_with)
+                && self
+                    .sign_ins
+                    .contains_key(&SignInPlace::new(owner, name, &sign_in.id))
+        })
+    }
+
     pub(super) fn is_on(&self, name: &str, definition: &HarnessDefinition, room_mb: u64) -> bool {
         self.switches
             .get(name)
@@ -63,29 +101,33 @@ impl State {
         };
         let rules = Self::texts(&self.rules, owner, name);
         let models = Self::texts(&self.models, owner, name);
-        definition
-            .keys
-            .iter()
-            .filter_map(|key| {
-                let value = self.keys.get(&at(owner, &key.provider))?;
-                let provider = list.providers.get(&key.provider)?;
-                Some(KeyForModels {
-                    secret: AgentSecret {
-                        variable: key.variable.clone(),
-                        value: value.clone(),
-                        origins: provider.origins.clone(),
-                    },
-                    models: models
-                        .iter()
-                        .filter(|model| {
-                            model.starts_with(&key.models_start_with)
-                                && model_rules::offers(rules, model)
-                        })
-                        .cloned()
-                        .collect(),
-                })
+        let models_from = |start: &str| {
+            models
+                .iter()
+                .filter(|model| model.starts_with(start) && model_rules::offers(rules, model))
+                .cloned()
+                .collect()
+        };
+        let sign_ins = definition.sign_ins.iter().filter_map(|sign_in| {
+            let place = SignInPlace::new(owner, name, &sign_in.id);
+            Some(KeyForModels {
+                credential: Credential::SignIn(Arc::clone(self.sign_ins.get(&place)?)),
+                models: models_from(&sign_in.models_start_with),
             })
-            .collect()
+        });
+        let keys = definition.keys.iter().filter_map(|key| {
+            let value = self.keys.get(&at(owner, &key.provider))?;
+            let provider = list.providers.get(&key.provider)?;
+            Some(KeyForModels {
+                credential: Credential::Key(AgentSecret {
+                    variable: key.variable.clone(),
+                    value: value.clone(),
+                    origins: provider.origins.clone(),
+                }),
+                models: models_from(&key.models_start_with),
+            })
+        });
+        sign_ins.chain(keys).collect()
     }
 
     pub(super) fn offers_for(&self, list: &HarnessList, room_mb: u64, person: &str) -> Offers {
@@ -145,13 +187,40 @@ impl State {
     }
 
     pub(super) fn key_owners(&self) -> BTreeSet<String> {
-        self.keys.keys().map(|(owner, _)| owner.clone()).collect()
+        let keys = self.keys.keys().map(|(owner, _)| owner);
+        let sign_ins = self.sign_ins.keys().map(|place| &place.owner);
+        keys.chain(sign_ins).cloned().collect()
     }
 
     pub(super) fn forget(&mut self, person: &str) {
         self.keys.retain(|(owner, _), _| owner != person);
         self.rules.retain(|(owner, _), _| owner != person);
         self.models.retain(|(owner, _), _| owner != person);
+        self.signing_in.retain(|place, _| place.owner != person);
+        for (place, sign_in) in &self.sign_ins {
+            if place.owner == person {
+                sign_in.gateway.retire();
+            }
+        }
+        self.sign_ins.retain(|place, _| place.owner != person);
+    }
+
+    pub(super) fn target_to_sign_in(
+        &self,
+        list: &HarnessList,
+        name: &str,
+        sign_in: &SignInUse,
+        gateway: &Arc<SignIn>,
+    ) -> Option<Target> {
+        let mut target = self.target(list, name, Vec::new(), String::new())?;
+        target.args.clone_from(&sign_in.args);
+        target.home_files.extend(sign_in.home_files.clone());
+        target
+            .access
+            .may_send_to
+            .extend(sign_in.signs_in_at.clone());
+        target.access.sign_ins.push(Arc::clone(gateway));
+        Some(target)
     }
 
     pub(super) fn target_to_read_models(

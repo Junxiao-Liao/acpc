@@ -6,5 +6,6 @@ _version = 1
 "gateway.not_an_origin" = "must be a web address without a path, such as https://api.example.com"
 "gateway.secret_not_set" = "the variable named in value_env is not set"
 "gateway.not_an_address" = "acpc: this is not a complete web address"
+"gateway.not_a_token_request" = "acpc: this is not a request for a token"
 "gateway.not_reached" = "acpc: %{origin} was not reached: %{reason}"
 "gateway.relay_command_missing" = "the relay needs a program to start"

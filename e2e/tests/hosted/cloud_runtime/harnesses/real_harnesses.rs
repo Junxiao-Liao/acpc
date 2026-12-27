@@ -1,5 +1,5 @@
 use super::super::support::*;
-use super::keys_models_and_updates::{FOR_EVERYBODY, wait_for_harness};
+use super::boot::{FOR_EVERYBODY, wait_for_harness};
 
 const LONGEST_DOWNLOAD: Duration = Duration::from_secs(600);
 

@@ -5,6 +5,7 @@ import type {
 } from '../features/decisions/approvals/permissions'
 import type { FormDecision } from '../features/decisions/questions/questionAnswers'
 import type { FormView } from '../features/decisions/questions/questionFields'
+import type { SignInStatus } from '../features/sign-in/SignInSteps'
 import type {
   HistoryPage,
   ModelSearchResult,
@@ -140,11 +141,7 @@ export type LocalSettings = {
 type SkillSummary = { name: string; description: string }
 type PromptAccepted = { turn_id: string }
 type WorkspaceFilesReply = WorkspaceFilesResult
-export type LoginStatus =
-  | { state: 'pending' }
-  | { state: 'awaiting_user'; url?: string; code?: string; message: string }
-  | { state: 'succeeded'; message: string }
-  | { state: 'failed'; message: string }
+export type LoginStatus = SignInStatus
 type LoginPoll = { attempt_id: string; status: LoginStatus }
 export type BridgeState =
   'connecting' | 'on' | 'reconnecting' | 'ended' | 'refused' | 'not_accepted' | 'unreachable'

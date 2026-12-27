@@ -11,7 +11,7 @@ pub(super) struct AgentFolder(PathBuf);
 impl AgentFolder {
     pub(super) fn create(
         temporary: &Path,
-        home_files: &BTreeMap<String, String>,
+        home_files: &BTreeMap<String, Vec<u8>>,
     ) -> anyhow::Result<Self> {
         let owner = owner::this_process().replace(':', "-");
         let folder = Self(temporary.join(format!("{owner}-{}", Uuid::new_v4().simple())));
@@ -22,7 +22,7 @@ impl AgentFolder {
             if let Some(parent) = path.parent() {
                 create_private_dir_all(parent)?;
             }
-            write_private_file(&path, content.as_bytes())?;
+            write_private_file(&path, content)?;
         }
         Ok(folder)
     }
@@ -33,6 +33,17 @@ impl AgentFolder {
 
     pub(super) fn workspace(&self) -> PathBuf {
         self.0.join("workspace")
+    }
+}
+
+impl AgentFolder {
+    pub(super) fn read_home_files(&self, paths: &[String]) -> BTreeMap<String, Vec<u8>> {
+        let read = |path: &String| {
+            let file = self.home().join(path);
+            let is_file = std::fs::symlink_metadata(&file).is_ok_and(|it| it.is_file());
+            is_file.then(|| Some((path.clone(), std::fs::read(file).ok()?)))?
+        };
+        paths.iter().filter_map(read).collect()
     }
 }
 

@@ -9,7 +9,8 @@ import { type KeyProvider, type ModelScope, modelSettingsApi, type ServerHarness
 import { ChooseModelsDialog } from './ChooseModelsDialog'
 import { KeyDialog } from './KeyDialog'
 import { KeyRow } from './KeyRow'
-import { ServerHarnessRow } from './ServerHarnessRow'
+import { ServerHarnessRow, type SharedAccess } from './ServerHarnessRow'
+import { Subscriptions } from './Subscriptions'
 
 const TEXT = STRINGS.administration.models
 const TIME_BETWEEN_LOOKS_MS = 1500
@@ -17,8 +18,11 @@ const TIME_BETWEEN_LOOKS_MS = 1500
 type Opened =
   { kind: 'key' | 'remove'; provider: KeyProvider } | { kind: 'models'; harness: ServerHarness }
 
-const usesSharedKey = (harness: ServerHarness, providers: readonly KeyProvider[]): boolean =>
-  providers.some(({ id, is_shared }) => is_shared && harness.providers.includes(id))
+function sharedAccess(harness: ServerHarness, providers: readonly KeyProvider[]): SharedAccess {
+  if (harness.sign_ins.some((signIn) => signIn.is_shared)) return 'subscription'
+  const hasKey = providers.some(({ id, is_shared }) => is_shared && harness.providers.includes(id))
+  return hasKey ? 'key' : null
+}
 
 export function ModelsSettings({ scope }: { scope: ModelScope }) {
   const api = useMemo(() => modelSettingsApi(scope), [scope])
@@ -50,12 +54,21 @@ export function ModelsSettings({ scope }: { scope: ModelScope }) {
           />
         ))}
       </SettingGroup>
+      <Subscriptions
+        harnesses={value.harnesses}
+        scope={scope}
+        api={api}
+        onSignedIn={load}
+        onSignOut={(harness, signIn) =>
+          void settings.change(() => api.signOut(harness, signIn), TEXT.notSaved)
+        }
+      />
       <SettingGroup title={TEXT.harnesses}>
         {harnesses.map((harness) => (
           <ServerHarnessRow
             key={harness.id}
             harness={harness}
-            shared={!managed && usesSharedKey(harness, value.providers)}
+            shared={managed ? null : sharedAccess(harness, value.providers)}
             actions={
               managed
                 ? {

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use super::strings::{HARNESS_UNKNOWN, KEY_REFUSED, NOT_A_KEY, NOT_RULES, PROVIDER_UNKNOWN};
 use super::view::{HarnessSettings, settings_of};
 use super::work::Job;
-use super::{EVERYBODY, Harnesses, key_check};
+use super::{EVERYBODY, Harnesses, key_check, sign_in_routes};
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{HostedAuth, authenticated_email};
@@ -18,7 +18,7 @@ const LONGEST_KEY: usize = 512;
 const LONGEST_RULE: usize = 200;
 const MOST_RULES: usize = 200;
 
-type Settings = Result<Json<HarnessSettings>, ApiError>;
+pub(super) type Settings = Result<Json<HarnessSettings>, ApiError>;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Scope {
@@ -48,7 +48,8 @@ pub(crate) fn router(scope: Scope) -> Router<HostedAuth> {
     let routes = Router::new()
         .route("/", get(show))
         .route("/keys/{provider}", put(save_key).delete(forget_key))
-        .route("/{harness}/rules", put(save_rules));
+        .route("/{harness}/rules", put(save_rules))
+        .merge(sign_in_routes::routes());
     match scope {
         Scope::Mine => routes,
         Scope::Everybody => routes
@@ -58,7 +59,7 @@ pub(crate) fn router(scope: Scope) -> Router<HostedAuth> {
     .layer(Extension(scope))
 }
 
-async fn owner_and_harnesses(
+pub(super) async fn owner_and_harnesses(
     auth: &HostedAuth,
     headers: &HeaderMap,
     scope: Scope,

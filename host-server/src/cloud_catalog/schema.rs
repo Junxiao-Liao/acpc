@@ -212,6 +212,14 @@ const CREATE_HARNESS_SWITCHES: &str = "CREATE TABLE IF NOT EXISTS harness_switch
     is_on INTEGER NOT NULL
 )";
 
+const CREATE_HARNESS_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS harness_sign_ins (
+    owner TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    sign_in TEXT NOT NULL,
+    sealed TEXT NOT NULL,
+    PRIMARY KEY (owner, harness, sign_in)
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -301,6 +309,7 @@ const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
         CREATE_HARNESS_MODEL_RULES,
         CREATE_HARNESS_MODELS,
         CREATE_HARNESS_SWITCHES,
+        CREATE_HARNESS_SIGN_INS,
     ],
     legacy_columns: &[LegacyColumn {
         table: "chat_prompt_attempts",

@@ -3,7 +3,7 @@ use serde::Serialize;
 use super::Harnesses;
 use super::definitions::HarnessDefinition;
 use super::model_rules;
-use super::state::{EVERYBODY, State, Work, at};
+use super::state::{EVERYBODY, SignInPlace, State, Work, at};
 
 #[derive(Serialize)]
 pub(super) struct HarnessSettings {
@@ -25,6 +25,7 @@ struct HarnessView {
     id: String,
     name: String,
     providers: Vec<String>,
+    sign_ins: Vec<SignInView>,
     is_on: bool,
     memory_mb: u64,
     fits: bool,
@@ -34,6 +35,15 @@ struct HarnessView {
     failure: Option<String>,
     rules: Vec<String>,
     models: Vec<ModelView>,
+}
+
+#[derive(Serialize)]
+struct SignInView {
+    id: String,
+    name: String,
+    is_signed_in: bool,
+    is_shared: bool,
+    takes_answer: bool,
 }
 
 #[derive(Serialize)]
@@ -83,12 +93,7 @@ fn harness_view(
     let rules = State::texts(&state.rules, owner, id);
     let models = State::texts(&state.models, owner, id)
         .iter()
-        .filter(|model| {
-            harness.keys.iter().any(|key| {
-                model.starts_with(&key.models_start_with)
-                    && state.keys.contains_key(&at(owner, &key.provider))
-            })
-        })
+        .filter(|model| state.may_use(harness, id, owner, model))
         .map(|model| ModelView {
             id: model.clone(),
             is_offered: model_rules::offers(rules, model),
@@ -101,6 +106,23 @@ fn harness_view(
             .keys
             .iter()
             .map(|key| key.provider.clone())
+            .collect(),
+        sign_ins: harness
+            .sign_ins
+            .iter()
+            .map(|sign_in| {
+                let is_known = |owner| {
+                    let place = SignInPlace::new(owner, id, &sign_in.id);
+                    state.sign_ins.contains_key(&place)
+                };
+                SignInView {
+                    id: sign_in.id.clone(),
+                    name: sign_in.name.clone(),
+                    is_signed_in: is_known(owner),
+                    is_shared: is_known(EVERYBODY),
+                    takes_answer: sign_in.takes_answer,
+                }
+            })
             .collect(),
         is_on: state.is_on(id, harness, room_mb),
         memory_mb: harness.memory_mb,

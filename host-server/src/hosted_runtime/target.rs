@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 
-use crate::agent_gateway::{AgentAccess, AgentSecret};
+use crate::agent_gateway::{AgentAccess, AgentSecret, SignIn};
 use crate::harnesses::InstalledVersion;
 
 #[derive(Clone, Deserialize)]
@@ -42,7 +42,18 @@ pub(crate) struct ModelBudget {
 #[derive(Clone)]
 pub(crate) struct KeyForModels {
     pub models: BTreeSet<String>,
-    pub secret: AgentSecret,
+    pub credential: Credential,
+}
+
+#[derive(Clone)]
+pub(crate) enum Credential {
+    Key(AgentSecret),
+    SignIn(Arc<HarnessSignIn>),
+}
+
+pub(crate) struct HarnessSignIn {
+    pub gateway: Arc<SignIn>,
+    pub files: BTreeMap<String, Vec<u8>>,
 }
 
 const fn usual_memory_mb() -> u64 {
@@ -50,17 +61,46 @@ const fn usual_memory_mb() -> u64 {
 }
 
 impl Target {
+    fn credentials_for(&self, model: Option<&str>) -> impl Iterator<Item = &Credential> {
+        self.keys
+            .iter()
+            .filter(move |key| model.is_none_or(|model| key.models.contains(model)))
+            .map(|key| &key.credential)
+    }
+
+    fn sign_in_for(&self, model: Option<&str>) -> Option<&Arc<HarnessSignIn>> {
+        self.credentials_for(model)
+            .find_map(|credential| match credential {
+                Credential::SignIn(sign_in) => Some(sign_in),
+                Credential::Key(_) => None,
+            })
+    }
+
     pub(super) fn access_for(&self, model: Option<&str>) -> AgentAccess {
         let mut access = self.access.clone();
         let mut variables = BTreeSet::new();
-        access.values = self
-            .keys
-            .iter()
-            .filter(|key| model.is_none_or(|model| key.models.contains(model)))
-            .filter(|key| variables.insert(&key.secret.variable))
-            .map(|key| key.secret.clone())
-            .collect();
+        for credential in self.credentials_for(model) {
+            if let Credential::Key(secret) = credential
+                && variables.insert(&secret.variable)
+            {
+                access.values.push(secret.clone());
+            }
+        }
+        if let Some(sign_in) = self.sign_in_for(model) {
+            access.sign_ins.push(Arc::clone(&sign_in.gateway));
+        }
         access
+    }
+
+    pub(super) fn home_files_for(&self, model: Option<&str>) -> BTreeMap<String, Vec<u8>> {
+        let own = self.home_files.iter();
+        let mut files: BTreeMap<_, _> = own
+            .map(|(path, text)| (path.clone(), text.clone().into_bytes()))
+            .collect();
+        if let Some(sign_in) = self.sign_in_for(model) {
+            files.extend(sign_in.files.clone());
+        }
+        files
     }
 }
 

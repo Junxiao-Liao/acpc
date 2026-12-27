@@ -2,6 +2,8 @@
 pub(crate) mod harnesses;
 mod people;
 #[cfg(target_os = "linux")]
+pub(crate) mod sign_ins;
+#[cfg(target_os = "linux")]
 mod space;
 
 #[derive(Clone)]

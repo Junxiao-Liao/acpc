@@ -24,7 +24,7 @@ import {
 } from './samples/conversations'
 import { approvalConversation, questionConversation, questionForm } from './samples/decisions'
 import type { SampleEvent } from './samples/eventLog'
-import { MY_MODELS, SHARED_MODELS } from './samples/serverModels'
+import { DEVICE_SIGN_IN, MY_MODELS, SHARED_MODELS, WAITING_SIGN_IN } from './samples/serverModels'
 import { workerConversation } from './samples/workers'
 
 export type HostedState = {
@@ -149,6 +149,8 @@ const ROUTES: Record<string, Handler> = {
   '/api/admin/server/limits': () => json(SERVER),
   '/api/admin/harnesses': () => json(SHARED_MODELS),
   '/api/my-harnesses': () => json(MY_MODELS),
+  '/api/my-harnesses/agy/sign-ins/google/attempt': () => json(WAITING_SIGN_IN),
+  '/api/my-harnesses/opencode/sign-ins/chatgpt/attempt': () => json(DEVICE_SIGN_IN),
   '/api/auth/otp/request': () => ({
     status: 202,
     json: { status: 'accepted', resend_after_seconds: 60 },

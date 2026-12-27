@@ -15,10 +15,20 @@ const provider = (id: string, name: string, has_key: boolean, is_shared: boolean
   is_shared,
 })
 
+const signIn = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  is_signed_in: false,
+  is_shared: false,
+  takes_answer: id === 'google',
+  ...more,
+})
+
 const harness = (id: string, name: string, more: object) => ({
   id,
   name,
   providers: ['openrouter'],
+  sign_ins: [],
   is_on: true,
   memory_mb: 256,
   fits: true,
@@ -42,12 +52,15 @@ export const MY_MODELS = {
     provider('openrouter', 'OpenRouter', true, true),
   ],
   harnesses: [
-    harness('agy', 'Antigravity', {}),
+    harness('agy', 'Antigravity', { sign_ins: [signIn('google', 'Google')] }),
     harness('lh', 'lh', {
       rules: ['openrouter/anthropic/claude-large', 'openrouter/*:free'],
       models: FREE,
     }),
-    harness('opencode', 'OpenCode', { models: ALL }),
+    harness('opencode', 'OpenCode', {
+      models: ALL,
+      sign_ins: [signIn('chatgpt', 'ChatGPT', { is_signed_in: true })],
+    }),
   ],
 }
 
@@ -59,7 +72,7 @@ export const SHARED_MODELS = {
     provider('openrouter', 'OpenRouter', true, true),
   ],
   harnesses: [
-    harness('agy', 'Antigravity', { work: 'downloading', version: null }),
+    harness('agy', 'Antigravity', { work: 'downloading', sign_ins: [signIn('google', 'Google')] }),
     harness('lh', 'lh', {
       rules: ['openrouter/*:free'],
       models: FREE,
@@ -67,4 +80,17 @@ export const SHARED_MODELS = {
     }),
     harness('opencode', 'OpenCode', { is_on: false, fits: false, memory_mb: 768 }),
   ],
+}
+
+export const WAITING_SIGN_IN = {
+  state: 'awaiting_user',
+  url: 'https://accounts.example.test/start?state=1',
+  message: 'Then paste the code',
+}
+
+export const DEVICE_SIGN_IN = {
+  state: 'awaiting_user',
+  url: 'https://auth.example.test/device',
+  code: 'ABCD-1234',
+  message: 'Enter code: ABCD-1234',
 }

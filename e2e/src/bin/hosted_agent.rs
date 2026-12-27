@@ -3,6 +3,7 @@
     reason = "the fixture stands in for a hosted harness, and the exit code is how it reports a failed isolation check or a scripted crash"
 )]
 
+use acpc_e2e::hosted_support::agent_sign_in;
 use acpc_e2e::hosted_support::agent_turns::{BREAK_IN_THE_MIDDLE, Turn, notify, write};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -24,6 +25,13 @@ fn main() {
     }
     if argv.iter().any(|arg| arg == "--out-of-memory") {
         run_out_of_memory();
+    }
+    if let Some(address) = argv
+        .iter()
+        .position(|arg| arg == "--sign-in")
+        .and_then(|place| argv.get(place + 1))
+    {
+        run_sign_in(address);
     }
     let fixture = std::env::var_os("ACPC_HOSTED_AGENT_FIXTURE")
         .map(PathBuf::from)
@@ -220,6 +228,8 @@ impl<Input: BufRead> HostedAgent<Input> {
         }
         match message {
             "show environment" => shown_environment(),
+            "show sign-in" => agent_sign_in::saved().unwrap_or_default().to_string(),
+            "renew sign-in" => finished(agent_sign_in::renew()),
             "fail now" | "cloud failing test" | BREAK_IN_THE_MIDDLE => std::process::exit(9),
             "cloud held test" => answer_after_release().to_owned(),
             "cloud first test" => answer_first_turn(payload).to_owned(),
@@ -374,14 +384,12 @@ fn web_request(request: &str) -> String {
         let mut words = request.split_whitespace();
         let method = words.next().unwrap_or("GET").parse()?;
         let key = std::env::var("FIXTURE_KEY").unwrap_or_default();
-        let trusted = std::fs::read(std::env::var("SSL_CERT_FILE")?)?;
-        let client = reqwest::Client::builder()
-            .add_root_certificate(reqwest::Certificate::from_pem(&trusted)?)
-            .build()?;
-        let mut outgoing = client.request(method, words.next().unwrap_or_default());
+        let mut outgoing =
+            agent_sign_in::client()?.request(method, words.next().unwrap_or_default());
         for word in words {
             outgoing = match word {
                 "with-key" => outgoing.bearer_auth(&key),
+                "with-sign-in" => outgoing.bearer_auth(agent_sign_in::saved_token("access_token")),
                 body => outgoing.body(body.to_owned()),
             };
         }
@@ -392,12 +400,32 @@ fn web_request(request: &str) -> String {
             answer.text().await?
         ))
     };
+    finished(answer)
+}
+
+fn run_sign_in(address: &str) -> ! {
+    let mut input = std::io::stdin().lock();
+    let show = |line: &str| {
+        let mut output = std::io::stdout().lock();
+        require(
+            writeln!(output, "{line}")
+                .and_then(|()| output.flush())
+                .is_ok(),
+        );
+    };
+    let outcome = wait_for(agent_sign_in::sign_in(address, &mut input, show));
+    std::process::exit(i32::from(outcome.is_err()))
+}
+
+fn wait_for<T>(work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()
-        .map_err(anyhow::Error::from)
-        .and_then(|runtime| runtime.block_on(answer))
-        .unwrap_or_else(|error| format!("failed: {error:#}"))
+        .build()?
+        .block_on(work)
+}
+
+fn finished(answer: impl Future<Output = anyhow::Result<String>>) -> String {
+    wait_for(answer).unwrap_or_else(|error| format!("failed: {error:#}"))
 }
 
 fn effort_options() -> Value {

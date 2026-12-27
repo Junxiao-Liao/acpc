@@ -83,6 +83,16 @@ provider = "gemini"
 variable = "GOOGLE_GENERATIVE_AI_API_KEY"
 models_start_with = "google/"
 
+[[harnesses.opencode.sign_ins]]
+id = "chatgpt"
+name = "ChatGPT"
+models_start_with = "openai/"
+args = ["auth", "login", "openai", "--method", "chatgpt-headless", "--standalone"]
+files = [".local/share/opencode/opencode.db"]
+token_address = "https://auth.openai.com/oauth/token"
+token_is_for = ["https://chatgpt.com"]
+signs_in_at = ["https://auth.openai.com"]
+
 [harnesses.agy]
 name = "Antigravity"
 command = "antigravity"
@@ -99,3 +109,14 @@ agent = "antigravity-acp"
 provider = "gemini"
 variable = "GEMINI_API_KEY"
 models_start_with = ""
+
+[[harnesses.agy.sign_ins]]
+id = "google"
+name = "Google"
+models_start_with = ""
+args = ["acp", "--login"]
+files = [".gemini/antigravity-cli/antigravity-oauth-token", ".gemini/antigravity-cli/cache/acp-auth-state.json"]
+home_files = { ".gemini/antigravity-cli/settings.json" = '{"enableTelemetry":false}' }
+token_address = "https://oauth2.googleapis.com/token"
+token_is_for = ["https://cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com"]
+takes_answer = true

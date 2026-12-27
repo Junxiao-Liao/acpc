@@ -100,13 +100,14 @@ impl AgentStarter {
         Ok(())
     }
 
-    pub(super) async fn connect(&self, start: AgentStart<'_>) -> anyhow::Result<NativeConnection> {
+    pub(super) fn container(&self, start: AgentStart<'_>) -> anyhow::Result<ContainerCommands> {
         let mut target = start.target.clone();
         if target.installed.is_some() {
             target.image.clone_from(&self.settings.base_image);
         }
         let key_model = start.model.filter(|_| !start.may_change_model);
-        let folder = AgentFolder::create(&self.settings.temporary(), &target.home_files)?;
+        let home_files = target.home_files_for(key_model);
+        let folder = AgentFolder::create(&self.settings.temporary(), &home_files)?;
         let commands = ContainerCommands::new(self.podman.clone(), target, key_model, folder);
         let commands = match start.workspace {
             Some((lease, room)) => commands.with_workspace(lease, room),
@@ -118,9 +119,12 @@ impl AgentStarter {
         };
         let pass = commands.pass()?;
         let door = self.gateway.open_door(pass.rules)?;
-        let commands = commands.behind(door, pass.variables)?;
+        commands.behind(door, pass.variables)
+    }
+
+    pub(super) async fn connect(&self, start: AgentStart<'_>) -> anyhow::Result<NativeConnection> {
         Box::pin(NativeConnection::open(
-            container_transport(commands)?,
+            container_transport(self.container(start)?)?,
             start.forms,
         ))
         .await

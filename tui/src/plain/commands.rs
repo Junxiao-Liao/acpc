@@ -181,7 +181,7 @@ pub(super) async fn handle_login_command(
     tokio::pin!(interrupt);
     let mut interrupted = false;
     loop {
-        let status = attempt.status().await;
+        let status = attempt.status();
         match status {
             HarnessLoginStatus::Pending => {}
             HarnessLoginStatus::AwaitingUser { url, code, message } => {

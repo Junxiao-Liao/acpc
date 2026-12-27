@@ -1,3 +1,4 @@
+import type { SignInStatus } from '../../features/sign-in/SignInSteps'
 import { request } from '../catalog/api'
 
 export type ModelScope = 'mine' | 'everybody'
@@ -10,10 +11,19 @@ export type KeyProvider = {
   is_shared: boolean
 }
 
+export type HarnessSignIn = {
+  id: string
+  name: string
+  is_signed_in: boolean
+  is_shared: boolean
+  takes_answer: boolean
+}
+
 export type ServerHarness = {
   id: string
   name: string
   providers: string[]
+  sign_ins: HarnessSignIn[]
   is_on: boolean
   memory_mb: number
   fits: boolean
@@ -43,5 +53,16 @@ export function modelSettingsApi(scope: ModelScope) {
     saveRules: (harness: string, rules: string[]) => change(`${harness}/rules`, 'PUT', { rules }),
     turn: (harness: string, on: boolean) => change(`${harness}/switch`, 'PUT', { is_on: on }),
     update: (harness: string) => change(`${harness}/update`, 'POST'),
+    signOut: (harness: string, signIn: string) => change(`${harness}/sign-ins/${signIn}`, 'DELETE'),
+    signIn: (harness: string, signIn: string) => {
+      const place = `${address}/${harness}/sign-ins/${signIn}`
+      return {
+        start: () => request<SignInStatus>(`${place}/attempt`, { method: 'POST' }),
+        look: (signal?: AbortSignal) => request<SignInStatus>(`${place}/attempt`, { signal }),
+        answer: (text: string) =>
+          request<null>(`${place}/answer`, { method: 'POST', body: { text } }),
+        end: () => request<null>(`${place}/attempt`, { method: 'DELETE' }),
+      }
+    },
   }
 }

@@ -1,8 +1,11 @@
 use std::collections::BTreeSet;
 use std::net::IpAddr;
+use std::sync::Arc;
 
 use acpc_core::approvals::public_addresses::is_public_address;
 use reqwest::Url;
+
+use super::sign_in::SignIn;
 
 pub(crate) struct HiddenSecret {
     pub placeholder: String,
@@ -15,6 +18,7 @@ pub(crate) struct Rules {
     pub secrets: Vec<HiddenSecret>,
     pub may_send_to: BTreeSet<String>,
     pub trusted_origins: BTreeSet<String>,
+    pub sign_ins: Vec<Arc<SignIn>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,14 +43,29 @@ impl Rules {
         if !self.trusted_origins.contains(&origin) && names_private_address(question.url) {
             return Err(Refusal::NotPublic);
         }
-        if question.only_reads || self.may_send_to.contains(&origin) {
+        if question.only_reads
+            || self.may_send_to.contains(&origin)
+            || self.token_service(question.url).is_some()
+        {
             Ok(())
         } else {
             Err(Refusal::OnlyReading)
         }
     }
 
+    pub(super) fn token_service(&self, url: &Url) -> Option<&SignIn> {
+        self.sign_ins
+            .iter()
+            .find(|sign_in| sign_in.gives_tokens_at(url))
+            .map(AsRef::as_ref)
+    }
+
     pub(super) fn reveal(&self, url: &Url, text: &str) -> Result<Option<String>, Refusal> {
+        for sign_in in &self.sign_ins {
+            if let Some(revealed) = sign_in.reveal(url, text)? {
+                return Ok(Some(revealed));
+            }
+        }
         let mentioned: Vec<_> = self
             .secrets
             .iter()

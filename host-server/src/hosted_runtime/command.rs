@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -102,6 +103,10 @@ impl ContainerCommands {
             podman.remove_exact(&name).await;
         }));
         self
+    }
+
+    pub(super) fn home_files(&self, paths: &[String]) -> BTreeMap<String, Vec<u8>> {
+        self.folder.read_home_files(paths)
     }
 
     pub(super) fn pass(&self) -> anyhow::Result<AgentPass> {

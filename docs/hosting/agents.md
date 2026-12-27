@@ -20,11 +20,11 @@ Copy [`agents.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/depl
 | `podman` | Path of Podman, `/usr/bin/podman` if left out |
 | `base_image` | Image the harnesses run on, `docker.io/library/debian:trixie-slim` if left out |
 
-| Harness | Name in the file | Memory | Keys it can use |
-|---|---|---|---|
-| [lh](https://github.com/Junxiao-Liao/lh) | `lh` | 256 MB | OpenRouter, Anthropic, OpenAI, Google Gemini |
-| [OpenCode](https://opencode.ai) | `opencode` | 768 MB | OpenRouter, Anthropic, OpenAI, Google Gemini |
-| Antigravity | `agy` | 512 MB | Google Gemini |
+| Harness | Name in the file | Memory | Keys it can use | Subscription |
+|---|---|---|---|---|
+| [lh](https://github.com/Junxiao-Liao/lh) | `lh` | 256 MB | OpenRouter, Anthropic, OpenAI, Google Gemini | |
+| [OpenCode](https://opencode.ai) | `opencode` | 768 MB | OpenRouter, Anthropic, OpenAI, Google Gemini | ChatGPT |
+| Antigravity | `agy` | 512 MB | Google Gemini | Google |
 
 The server downloads each harness from its maker, checks the checksum and keeps one version. An update in the settings page downloads the new version for new chats and deletes the old one once its last chat ends.
 
@@ -43,9 +43,15 @@ The admin adds keys for everybody under **Settings → Shared models**, and each
 
 The models of a harness can be limited by rules. `*` stands for any text, so `openrouter/*:free` offers what OpenRouter gives away, and the list follows by itself. The first model of the first rule is the one a new chat starts with.
 
+## Subscriptions
+
+**Sign in** on the same pages uses a subscription instead of a key. The server runs the harness's own sign-in in a container and shows its link, and the code to enter there or a field for the code you get. For the same models a subscription comes before a key, and a person's own before a shared one.
+
+All chats of a sign-in share its tokens, and the server renews them for all of them once. Some providers do not allow sharing a subscription and may block the account.
+
 ## What an agent can reach
 
-An agent never sees a key. Its container gets a placeholder, and the server puts the real key into requests to the address of the provider.
+An agent never sees a key or a token of a subscription. Its container gets a placeholder, and the server puts the real one into requests to the address of the provider. When a harness asks its provider for a new token, the server keeps the token from the answer and passes on a placeholder.
 
 | An agent may | Where |
 |---|---|

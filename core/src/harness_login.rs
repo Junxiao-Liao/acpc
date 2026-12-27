@@ -1,14 +1,13 @@
 use std::collections::BTreeMap;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::time::Duration;
 
 use acpc_protocol::capabilities::{HarnessLoginConfig, HarnessLoginStatus};
 use anyhow::{anyhow, ensure};
 use rust_i18n::t;
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
-use tokio::sync::RwLock;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{ChildStdin, Command};
+use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 use tokio_util::sync::CancellationToken;
 
@@ -23,7 +22,8 @@ const MAX_LINE_BYTES: usize = 8 * 1024;
 
 #[derive(Clone)]
 pub struct HarnessLoginAttempt {
-    status: Arc<RwLock<HarnessLoginStatus>>,
+    status: watch::Receiver<HarnessLoginStatus>,
+    answers: mpsc::Sender<String>,
     cancel: CancellationToken,
 }
 
@@ -55,23 +55,25 @@ impl HarnessLoginAttempt {
             t!(LOGIN_COMMAND_EMPTY).to_string()
         );
         let mut command = Command::new(&config.command);
+        command.args(&config.args).envs(env);
+        Self::run(command, Stdio::null())
+    }
+
+    pub fn run(mut command: Command, answers_to: Stdio) -> anyhow::Result<Self> {
         command
-            .args(&config.args)
-            .stdin(Stdio::null())
+            .stdin(answers_to)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        for (name, value) in env {
-            command.env(name, value);
-        }
         let mut child = command
             .spawn()
             .map_err(|_| anyhow!(t!(LOGIN_PROCESS_START_FAILED).to_string()))?;
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
-        let status = Arc::new(RwLock::new(HarnessLoginStatus::Pending));
+        let mut stdin = child.stdin.take();
+        let (task_status, status) = watch::channel(HarnessLoginStatus::Pending);
+        let (answers, mut given) = mpsc::channel::<String>(1);
         let cancel = CancellationToken::new();
-        let task_status = Arc::clone(&status);
         let task_cancel = cancel.clone();
         tokio::spawn(async move {
             let mut stdout_reader = stdout.map(|pipe| BufReader::new(pipe).lines());
@@ -85,10 +87,15 @@ impl HarnessLoginAttempt {
                             message: t!(LOGIN_CANCELLED).to_string(),
                         };
                     }
+                    Some(answer) = given.recv(), if stdin.is_some() => {
+                        if write_answer(stdin.as_mut(), &answer).await.is_err() {
+                            stdin = None;
+                        }
+                    }
                     line = next_line(&mut stdout_reader), if stdout_reader.is_some() => {
                         match line {
                             Some(text) => {
-                                observe_login_line(&text, &mut seen, &task_status).await;
+                                observe_login_line(&text, &mut seen, &task_status);
                             }
                             None => stdout_reader = None,
                         }
@@ -96,7 +103,7 @@ impl HarnessLoginAttempt {
                     line = next_line(&mut stderr_reader), if stderr_reader.is_some() => {
                         match line {
                             Some(text) => {
-                                observe_login_line(&text, &mut seen, &task_status).await;
+                                observe_login_line(&text, &mut seen, &task_status);
                             }
                             None => stderr_reader = None,
                         }
@@ -108,10 +115,10 @@ impl HarnessLoginAttempt {
                             },
                             Ok(_) => {
                                 while let Some(text) = line_after_exit(&mut stdout_reader).await {
-                                    observe_login_line(&text, &mut seen, &task_status).await;
+                                    observe_login_line(&text, &mut seen, &task_status);
                                 }
                                 while let Some(text) = line_after_exit(&mut stderr_reader).await {
-                                    observe_login_line(&text, &mut seen, &task_status).await;
+                                    observe_login_line(&text, &mut seen, &task_status);
                                 }
                                 seen.failure()
                             }
@@ -122,18 +129,38 @@ impl HarnessLoginAttempt {
                     }
                 }
             };
-            *task_status.write().await = final_status;
+            task_status.send_replace(final_status);
         });
-        Ok(Self { status, cancel })
+        Ok(Self {
+            status,
+            answers,
+            cancel,
+        })
     }
 
-    pub async fn status(&self) -> HarnessLoginStatus {
-        self.status.read().await.clone()
+    pub fn status(&self) -> HarnessLoginStatus {
+        self.status.borrow().clone()
+    }
+
+    pub fn watch(&self) -> watch::Receiver<HarnessLoginStatus> {
+        self.status.clone()
+    }
+
+    pub fn answer(&self, text: String) {
+        drop(self.answers.try_send(text));
     }
 
     pub fn cancel(&self) {
         self.cancel.cancel();
     }
+}
+
+async fn write_answer(stdin: Option<&mut ChildStdin>, answer: &str) -> std::io::Result<()> {
+    if let Some(stdin) = stdin {
+        stdin.write_all(format!("{answer}\n").as_bytes()).await?;
+        stdin.flush().await?;
+    }
+    Ok(())
 }
 
 async fn next_line<R: tokio::io::AsyncRead + Unpin>(
@@ -152,10 +179,10 @@ async fn line_after_exit<R: tokio::io::AsyncRead + Unpin>(
     timeout(OUTPUT_AFTER_EXIT, next_line(reader)).await.ok()?
 }
 
-async fn observe_login_line(
+fn observe_login_line(
     raw: &str,
     seen: &mut SeenOutput,
-    status: &Arc<RwLock<HarnessLoginStatus>>,
+    status: &watch::Sender<HarnessLoginStatus>,
 ) {
     let clean = mask_secret_values(&sanitize_line(raw));
     if clean.is_empty() {
@@ -169,11 +196,11 @@ async fn observe_login_line(
     }
     seen.last_line = Some(clean.clone());
     if seen.url.is_some() || seen.code.is_some() {
-        *status.write().await = HarnessLoginStatus::AwaitingUser {
+        status.send_replace(HarnessLoginStatus::AwaitingUser {
             url: seen.url.clone(),
             code: seen.code.clone(),
             message: clean,
-        };
+        });
     }
 }
 

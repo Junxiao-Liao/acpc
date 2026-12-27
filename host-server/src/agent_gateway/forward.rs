@@ -2,22 +2,28 @@ use std::convert::Infallible;
 use std::error::Error;
 
 use axum::http::header::{
-    CONNECTION, CONTENT_LENGTH, HOST, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER,
-    TRANSFER_ENCODING, UPGRADE,
+    ACCEPT_ENCODING, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, HOST, PROXY_AUTHENTICATE,
+    PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
 };
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use futures_util::TryStreamExt;
 use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, BodyStream, Full, StreamBody};
+use http_body_util::{BodyExt, BodyStream, Full, Limited, StreamBody};
 use hyper::body::{Body as _, Bytes, Frame, Incoming};
 use hyper::{Request, Response};
 use reqwest::Url;
 use rust_i18n::t;
 
 use super::rules::{Question, Refusal, Rules, origin_of};
-use super::strings::{NOT_A_PUBLIC_ADDRESS, NOT_REACHED, ONLY_READING, SECRET_FOR_ANOTHER_ADDRESS};
+use super::sign_in::SignIn;
+use super::strings::{
+    NOT_A_PUBLIC_ADDRESS, NOT_A_TOKEN_REQUEST, NOT_REACHED, ONLY_READING,
+    SECRET_FOR_ANOTHER_ADDRESS,
+};
 
 pub(super) type Answer = Response<UnsyncBoxBody<Bytes, reqwest::Error>>;
+
+const LONGEST_TOKEN_REQUEST: usize = 256 * 1024;
 
 const BETWEEN_NEIGHBOURS_ONLY: [HeaderName; 8] = [
     CONNECTION,
@@ -91,12 +97,20 @@ async fn send(
         url: &url,
         only_reads,
     })?;
-    let headers = passed_on(rules, &url, &parts.headers)?;
+    let mut headers = passed_on(rules, &url, &parts.headers)?;
     let client = if rules.trusts(&url) {
         &clients.trusted
     } else {
         &clients.public
     };
+    if parts.method == Method::POST
+        && let Some(sign_in) = rules.token_service(&url)
+    {
+        headers.remove(CONTENT_LENGTH);
+        headers.remove(ACCEPT_ENCODING);
+        let asking = client.post(url).headers(headers);
+        return exchange_tokens(sign_in, asking, body).await;
+    }
     let target = match rules.reveal(&url, url.as_str())? {
         Some(revealed) => Url::parse(&revealed).unwrap_or(url),
         None => url,
@@ -112,6 +126,44 @@ async fn send(
         .await
         .map_err(|error| Failure::NotReached(error.without_url()))?;
     Ok(passed_back(answer))
+}
+
+async fn exchange_tokens(
+    sign_in: &SignIn,
+    asking: reqwest::RequestBuilder,
+    body: Incoming,
+) -> Result<Answer, Failure> {
+    let unreadable = || plain(StatusCode::BAD_REQUEST, &t!(NOT_A_TOKEN_REQUEST));
+    let Ok(question) = Limited::new(body, LONGEST_TOKEN_REQUEST).collect().await else {
+        return Ok(unreadable());
+    };
+    let Ok(question) = String::from_utf8(question.to_bytes().to_vec()) else {
+        return Ok(unreadable());
+    };
+    let _turn = sign_in.turn_to_exchange().await;
+    if let Some(known) = sign_in.known_answer(&question) {
+        return Ok(json_answer(StatusCode::OK, &known));
+    }
+    let not_reached = |error: reqwest::Error| Failure::NotReached(error.without_url());
+    let answer = asking
+        .body(sign_in.revealed_question(&question))
+        .send()
+        .await
+        .map_err(not_reached)?;
+    let status = answer.status();
+    let text = answer.text().await.map_err(not_reached)?;
+    match serde_json::from_str(&text) {
+        Ok(answer) => Ok(json_answer(status, &sign_in.hide_answer(answer).await)),
+        Err(_) => Ok(plain(status, "")),
+    }
+}
+
+fn json_answer(status: StatusCode, answer: &serde_json::Value) -> Answer {
+    let mut response = plain(status, &answer.to_string());
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    response
 }
 
 fn passed_on(rules: &Rules, url: &Url, headers: &HeaderMap) -> Result<HeaderMap, Refusal> {

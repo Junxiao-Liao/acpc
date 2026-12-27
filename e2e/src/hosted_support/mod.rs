@@ -1,3 +1,4 @@
+pub mod agent_sign_in;
 pub mod agent_turns;
 pub mod bridge;
 pub mod cloud_runtime;

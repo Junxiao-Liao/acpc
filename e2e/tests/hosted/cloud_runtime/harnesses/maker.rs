@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use acpc_e2e::hosted_support::agent_sign_in::SIGN_IN_FILE;
 use acpc_e2e::target_binary;
 use sha2::{Digest, Sha256};
 use tokio::net::{TcpListener, TcpStream};
@@ -136,6 +137,16 @@ pub(crate) fn write_settings(
                     "provider":"maker",
                     "variable":"FIXTURE_KEY",
                     "models_start_with":"",
+                }],
+                "sign_ins":[{
+                    "id":"account",
+                    "name":"Account",
+                    "models_start_with":"",
+                    "args":["--sign-in", format!("{provider_origin}/token")],
+                    "files":[SIGN_IN_FILE],
+                    "token_address":format!("{provider_origin}/token"),
+                    "token_is_for":[provider_origin],
+                    "takes_answer":true,
                 }],
             }},
         })

@@ -37,7 +37,7 @@ pub(super) async fn poll_login(
     let Some(active) = attempt.as_ref() else {
         return false;
     };
-    let status = active.status().await;
+    let status = active.status();
     if status.finished() {
         *attempt = None;
     }

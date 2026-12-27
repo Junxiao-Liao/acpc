@@ -194,6 +194,7 @@ fn run_container(args: &[String]) -> i32 {
     let workspace = args.iter().find(|arg| arg.contains(":/workspace:"));
     let read_only = workspace.is_some_and(|volume| volume.contains(":ro"));
     environment.push(("MOCK_WORKSPACE".to_owned(), outside_of(args, "/workspace")));
+    environment.push(("MOCK_HOME".to_owned(), outside_of(args, "/tmp")));
     environment.push(("MOCK_WORKSPACE_READ_ONLY".to_owned(), read_only.to_string()));
     environment.extend(remember_container(args));
     let on_this_machine = |path: &String| outside_of(args, path);

@@ -15,8 +15,13 @@ const TEXT = STRINGS.administration.models
 
 export type HarnessActions = { turn: (on: boolean) => void; update: () => void }
 
-function modelsText({ models, rules }: ServerHarness, shared: boolean): string {
-  if (models.length === 0) return shared ? TEXT.usesSharedKey : TEXT.needsKey
+export type SharedAccess = 'key' | 'subscription' | null
+
+const SHARED = { key: TEXT.usesSharedKey, subscription: TEXT.usesSharedSignIn }
+
+function modelsText({ models, rules, sign_ins }: ServerHarness, shared: SharedAccess): string {
+  if (models.length === 0 && shared !== null) return SHARED[shared]
+  if (models.length === 0) return sign_ins.length > 0 ? TEXT.needsKeyOrSignIn : TEXT.needsKey
   if (rules.length === 0) return TEXT.allModels(models.length)
   return TEXT.someModels(models.filter((model) => model.is_offered).length, models.length)
 }
@@ -28,7 +33,7 @@ function StateLine({
 }: {
   harness: ServerHarness
   managed: boolean
-  shared: boolean
+  shared: SharedAccess
 }) {
   if (harness.work !== null)
     return (
@@ -44,12 +49,12 @@ function StateLine({
 
 export function ServerHarnessRow({
   harness,
-  shared = false,
+  shared = null,
   actions,
   onChoose,
 }: {
   harness: ServerHarness
-  shared?: boolean
+  shared?: SharedAccess
   actions?: HarnessActions
   onChoose: () => void
 }) {

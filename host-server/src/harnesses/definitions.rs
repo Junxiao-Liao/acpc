@@ -57,6 +57,8 @@ pub(crate) struct HarnessDefinition {
     #[serde(default)]
     pub keys: Vec<KeyUse>,
     #[serde(default)]
+    pub sign_ins: Vec<SignInUse>,
+    #[serde(default)]
     pub may_send_to: BTreeSet<String>,
     #[serde(default)]
     pub trusted_origins: BTreeSet<String>,
@@ -70,6 +72,24 @@ pub(crate) struct KeyUse {
     pub provider: String,
     pub variable: String,
     pub models_start_with: String,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SignInUse {
+    pub id: String,
+    pub name: String,
+    pub models_start_with: String,
+    pub args: Vec<String>,
+    pub files: Vec<String>,
+    #[serde(default)]
+    pub home_files: BTreeMap<String, String>,
+    pub token_address: String,
+    pub token_is_for: BTreeSet<String>,
+    #[serde(default)]
+    pub signs_in_at: BTreeSet<String>,
+    #[serde(default)]
+    pub takes_answer: bool,
 }
 
 #[derive(Clone, Deserialize)]

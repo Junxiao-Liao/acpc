@@ -281,7 +281,7 @@ pub(crate) async fn start_harness_login(
             error,
         )
     })?;
-    let status = attempt.status().await;
+    let status = attempt.status();
     let attempt_id = state.login_attempts.replace(harness_id, attempt).await;
     Ok((
         StatusCode::ACCEPTED,
@@ -299,7 +299,7 @@ pub(crate) async fn poll_harness_login(
         .find(&harness_id, attempt_id)
         .await
         .ok_or(ApiError(StatusCode::NOT_FOUND, LOGIN_ATTEMPT_NOT_FOUND))?;
-    let status = attempt.status().await;
+    let status = attempt.status();
     Ok(Json(json!({"attempt_id": attempt_id, "status": status})))
 }
 

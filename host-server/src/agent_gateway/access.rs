@@ -1,10 +1,12 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use reqwest::Url;
 use serde::Deserialize;
 use uuid::Uuid;
 
 use super::rules::{HiddenSecret, Rules, origin_of};
+use super::sign_in::SignIn;
 use super::strings::{NOT_AN_ORIGIN, SECRET_NOT_SET};
 use crate::config_file::invalid;
 
@@ -16,6 +18,8 @@ pub(crate) struct AgentAccess {
     pub trusted_origins: BTreeSet<String>,
     #[serde(skip)]
     pub values: Vec<AgentSecret>,
+    #[serde(skip)]
+    pub sign_ins: Vec<Arc<SignIn>>,
 }
 
 #[derive(Clone)]
@@ -61,15 +65,21 @@ impl AgentAccess {
         values.extend(self.values.iter().cloned());
         let (variables, secrets): (Vec<_>, Vec<_>) =
             values.into_iter().map(AgentSecret::hide).unzip();
+        let origins_of_sign_ins = self
+            .sign_ins
+            .iter()
+            .flat_map(|sign_in| sign_in.origins().clone());
         let origins_of_secrets = secrets.iter().flat_map(|secret| secret.origins.clone());
         Ok(AgentPass {
             variables,
             rules: Rules {
                 may_send_to: origins_of_secrets
+                    .chain(origins_of_sign_ins)
                     .chain(self.may_send_to.iter().cloned())
                     .collect(),
                 trusted_origins: self.trusted_origins.clone(),
                 secrets,
+                sign_ins: self.sign_ins.clone(),
             },
         })
     }

@@ -1,11 +1,7 @@
-import { Ellipsis, KeyRound, Trash2 } from 'lucide-react'
+import { KeyRound } from 'lucide-react'
 
-import { HarnessTile } from '../../features/models/HarnessTile'
-import { SettingRow } from '../../features/settings/SettingRow'
-import { Button } from '../../interface/actions/Button'
-import { IconButton } from '../../interface/actions/IconButton'
-import { Menu, MenuItem } from '../../interface/overlays/Menu'
 import { STRINGS } from '../../strings'
+import { AccessRow } from './AccessRow'
 import type { KeyProvider, ModelScope } from './api'
 
 const TEXT = STRINGS.administration.models
@@ -27,39 +23,19 @@ export function KeyRow({
   onRemove: () => void
 }) {
   return (
-    <SettingRow
-      leading={<HarnessTile name={provider.name} />}
-      title={provider.name}
+    <AccessRow
+      name={provider.name}
       detail={detailOf(provider, scope)}
-    >
-      {provider.has_key ? (
-        <Menu
-          align="end"
-          trigger={
-            <IconButton
-              icon={Ellipsis}
-              label={STRINGS.frame.rowActions(provider.name)}
-              className="-my-1 -mr-2"
-            />
-          }
-        >
-          <MenuItem icon={KeyRound} onSelect={onEnter}>
-            {TEXT.replaceKey}
-          </MenuItem>
-          <MenuItem icon={Trash2} danger onSelect={onRemove}>
-            {TEXT.removeKey}
-          </MenuItem>
-        </Menu>
-      ) : (
-        <Button
-          size="small"
-          className="-my-1"
-          aria-label={TEXT.addKeyOf(provider.name)}
-          onClick={onEnter}
-        >
-          {TEXT.addKey}
-        </Button>
-      )}
-    </SettingRow>
+      added={provider.has_key}
+      icon={KeyRound}
+      texts={{
+        add: TEXT.addKey,
+        addOf: TEXT.addKeyOf(provider.name),
+        replace: TEXT.replaceKey,
+        remove: TEXT.removeKey,
+      }}
+      onEnter={onEnter}
+      onRemove={onRemove}
+    />
   )
 }

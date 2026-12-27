@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { openHostedPage } from '../../gallery/hostedPage'
-import { MY_MODELS } from '../../gallery/samples/serverModels'
+import { MY_MODELS, WAITING_SIGN_IN } from '../../gallery/samples/serverModels'
 
 test('a person adds a key of their own', async ({ page }) => {
   await openHostedPage(page, {}, '/#/settings/my-models')
@@ -42,4 +42,29 @@ test('models are chosen one by one and by rule', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
   expect(saved).toEqual({ rules: ['openrouter/qwen/coder-large', 'openrouter/*:free'] })
+})
+
+test('a person signs in with a subscription by pasting its code', async ({ page }) => {
+  await openHostedPage(page, {}, '/#/settings/my-models')
+  let sent: unknown = null
+  await page.route('**/api/my-harnesses/agy/sign-ins/google/**', (route) => {
+    if (route.request().url().endsWith('/answer')) {
+      sent = route.request().postDataJSON()
+      return route.fulfill({ status: 202 })
+    }
+    const status = sent === null ? WAITING_SIGN_IN : { state: 'succeeded', message: 'Signed in' }
+    return route.request().method() === 'DELETE'
+      ? route.fulfill({ status: 204 })
+      : route.fulfill({ json: status })
+  })
+  await page.getByRole('button', { name: 'Sign in to Google' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('link', { name: 'Open sign-in page' })).toHaveAttribute(
+    'href',
+    WAITING_SIGN_IN.url,
+  )
+  await dialog.getByRole('textbox').fill(' code-from-the-page ')
+  await dialog.getByRole('button', { name: 'Continue' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(sent).toEqual({ text: 'code-from-the-page' })
 })
