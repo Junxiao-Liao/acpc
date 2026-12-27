@@ -30,7 +30,7 @@ export function ImagePreviewStrip({ images }: { images: readonly ToolImage[] }) 
           )
         })}
       </ul>
-      {shown !== null && (
+      {shown !== null && shown < images.length && (
         <ImageLightbox
           images={images}
           index={shown}
