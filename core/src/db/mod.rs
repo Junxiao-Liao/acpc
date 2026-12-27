@@ -1,4 +1,5 @@
 mod connect;
+mod connection_thread;
 mod driver;
 mod failures;
 mod migrate;
