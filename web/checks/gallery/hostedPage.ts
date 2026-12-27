@@ -49,8 +49,12 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
 
 const PEOPLE = [
   { email: SAMPLE_EMAIL, admin: true },
-  { email: 'ada@example.test', admin: false },
-  { email: 'grace.with.a.rather.long.address@mail.example.test', admin: false },
+  { email: 'ada@example.test', admin: false, added_at: 1_765_500_000 },
+  {
+    email: 'grace.with.a.rather.long.address@mail.example.test',
+    admin: false,
+    added_at: 1_760_100_000,
+  },
 ]
 
 const QUIET_STREAM = {

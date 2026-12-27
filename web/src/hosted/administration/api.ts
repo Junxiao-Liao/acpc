@@ -1,6 +1,6 @@
 import { request } from '../catalog/api'
 
-export type Person = { email: string; admin: boolean }
+export type Person = { email: string; admin: boolean; added_at?: number }
 
 export const listPeople = (signal?: AbortSignal) =>
   request<Person[]>('/api/admin/people', { signal })

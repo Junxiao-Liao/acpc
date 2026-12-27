@@ -67,7 +67,13 @@ export default function HostedSettings({
           ),
         },
         ...(identity?.admin === true
-          ? [{ section: 'people' as const, icon: UsersRound, content: () => <PeopleSettings /> }]
+          ? [
+              {
+                section: 'people' as const,
+                icon: UsersRound,
+                content: () => <PeopleSettings you={identity.email} />,
+              },
+            ]
           : []),
       ]}
     />

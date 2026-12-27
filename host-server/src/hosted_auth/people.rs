@@ -45,7 +45,6 @@ impl People {
                 .is_some_and(|added_at| added_at <= sign_in.issued_at)
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn add(&self, email: String, now: u64) {
         self.added
             .write()
@@ -54,7 +53,6 @@ impl People {
             .or_insert(now);
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn remove(&self, email: &str) {
         self.added
             .write()
@@ -62,14 +60,13 @@ impl People {
             .remove(email);
     }
 
-    #[cfg(feature = "cloud-catalog")]
-    pub(crate) fn everybody_else(&self) -> Vec<String> {
+    pub(crate) fn everybody_else(&self) -> Vec<(String, u64)> {
         self.added
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .keys()
-            .filter(|email| !self.is_admin(email))
-            .cloned()
+            .iter()
+            .filter(|(email, _)| !self.is_admin(email))
+            .map(|(email, added_at)| (email.clone(), *added_at))
             .collect()
     }
 

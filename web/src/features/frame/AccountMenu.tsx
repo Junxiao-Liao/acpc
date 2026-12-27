@@ -21,6 +21,7 @@ import {
   MenuToggle,
   Submenu,
 } from '../../interface/overlays/Menu'
+import { RoundMark } from '../../interface/RoundMark'
 import { STRINGS } from '../../strings'
 import type { ThemeChoice } from '../appearance/theme'
 import { routeAddress } from '../navigation/routes'
@@ -66,12 +67,7 @@ export function AccountMenu({
           )}
         >
           <span className="sr-only">{STRINGS.frame.account}</span>
-          <span
-            aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center rounded-full bg-accent-soft text-note font-semibold text-accent"
-          >
-            {typeof mark === 'string' ? mark : <Icon icon={mark} />}
-          </span>
+          <RoundMark mark={mark} />
           {rail ? (
             <span className="sr-only">{name}</span>
           ) : (

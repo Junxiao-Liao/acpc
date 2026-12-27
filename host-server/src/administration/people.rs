@@ -13,6 +13,8 @@ use crate::mutation::commit;
 pub(super) struct Person {
     email: String,
     admin: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    added_at: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -25,11 +27,13 @@ fn everybody(auth: &HostedAuth) -> Json<Vec<Person>> {
     let admin = auth.people.admin().map(|email| Person {
         email: email.to_owned(),
         admin: true,
+        added_at: None,
     });
     let others = auth.people.everybody_else().into_iter();
-    let others = others.map(|email| Person {
+    let others = others.map(|(email, added_at)| Person {
         email,
         admin: false,
+        added_at: Some(added_at).filter(|time| *time > 0),
     });
     Json(admin.into_iter().chain(others).collect())
 }

@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use acpc_e2e::hosted_support::{
-    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, cloud_enabled, native_auth, otp_request,
+    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth, otp_request,
 };
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -40,9 +40,6 @@ async fn session(host: &HostedHost, token: &str) -> anyhow::Result<(StatusCode, 
 
 #[tokio::test]
 async fn the_admin_adds_and_removes_people() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::cloud(root.path()).await?;
     change_settings(root.path(), |settings| {
@@ -56,11 +53,9 @@ async fn the_admin_adds_and_removes_people() -> anyhow::Result<()> {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     let (status, listed) = add(&host, &admin, SECOND_EMAIL).await?;
     assert_eq!(status, StatusCode::OK, "{listed}");
-    let both = json!([
-        {"email":EMAIL,"admin":true},
-        {"email":SECOND_EMAIL,"admin":false},
-    ]);
-    assert_eq!(listed, both);
+    assert_eq!(listed[0], json!({"email":EMAIL,"admin":true}));
+    assert_eq!(listed[1]["email"], SECOND_EMAIL);
+    assert!(listed[1]["added_at"].is_u64(), "{listed}");
 
     let friend = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
     assert_eq!(session(&host, &friend).await?.1, json!({"email":SECOND_EMAIL}));
@@ -94,9 +89,6 @@ async fn the_admin_adds_and_removes_people() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn an_allowlist_is_taken_over_once() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::cloud(root.path()).await?;
     let host = fixture.start().await?;
