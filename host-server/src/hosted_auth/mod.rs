@@ -108,7 +108,6 @@ impl HostedAuth {
         self.remote_works.stop_all().await;
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) async fn end_everything_of(&self, email: &str) {
         self.state.lock().await.end_all_of(email);
         self.catalog.stop_turns_of(email);
@@ -179,17 +178,13 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     })
 }
 
-#[cfg(all(target_os = "linux", feature = "cloud-catalog"))]
+#[cfg(target_os = "linux")]
 async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
     if let Some(chat_ids) = catalog.all_chat_ids().await {
         runtime.sweep_workspace_orphans(&chat_ids).await;
     }
 }
 
-#[cfg(all(target_os = "linux", not(feature = "cloud-catalog")))]
-async fn sweep_cloud_orphans(_: &HostedRuntime, _: &CatalogRoutes) {}
-
-#[cfg(feature = "cloud-catalog")]
 pub(crate) use config::normalize_email;
 pub(crate) use open_streams::OpenStream;
 pub(crate) use routes::{authenticate_session, authenticated_email};

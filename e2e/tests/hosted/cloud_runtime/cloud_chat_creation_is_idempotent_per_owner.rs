@@ -2,9 +2,6 @@ use super::support::*;
 
 #[tokio::test]
 async fn cloud_chat_creation_is_idempotent_per_owner() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();

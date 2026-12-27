@@ -56,7 +56,6 @@ impl SignIns {
         }
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(super) fn end_all_of(&mut self, subject: &str) {
         for (jti, expires_at) in self.seen.remove(subject).unwrap_or_default() {
             self.ended.insert(jti, expires_at);

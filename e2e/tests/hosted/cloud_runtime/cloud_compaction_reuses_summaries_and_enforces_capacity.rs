@@ -238,9 +238,6 @@ async fn assert_failed_compaction_atomic(host: &CloudHost, token: &str) -> anyho
 
 #[tokio::test]
 async fn cloud_compaction_reuses_summaries_and_enforces_capacity() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, true).await?;
     let host = &boot.host;
     let token = &boot.token;

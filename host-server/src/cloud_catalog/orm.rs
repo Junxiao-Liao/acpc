@@ -1,5 +1,3 @@
-#![cfg(feature = "cloud-catalog")]
-
 use toasty::Model;
 use toasty::schema::Model as _;
 

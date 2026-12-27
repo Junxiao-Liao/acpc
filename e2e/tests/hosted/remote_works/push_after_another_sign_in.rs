@@ -5,9 +5,6 @@ use super::support::*;
 
 #[tokio::test]
 async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
     let mut fixture = VapidFixture::open(root.path()).await?;

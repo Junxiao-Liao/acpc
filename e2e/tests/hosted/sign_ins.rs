@@ -1,7 +1,6 @@
 use acpc_e2e::db_fixtures::connect_to;
 use acpc_e2e::hosted_support::{
-    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, cloud_enabled, extract_otp, native_auth,
-    otp_request,
+    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, extract_otp, native_auth, otp_request,
 };
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -55,12 +54,10 @@ async fn a_sign_in_outlives_a_restart_until_its_address_is_taken_off_the_list() 
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
 -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let mut fixture = HostedFixture::cloud(root.path()).await?;
     let host = fixture.start().await?;

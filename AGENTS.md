@@ -14,7 +14,7 @@ What holds only for `acpc`. The rules shared with `lh` (git, comments, tests, st
 | `protocol/` | Types shared by all Rust programs; no I/O, database or HTTP |
 | `core/` | Sessions, harnesses, orchestration, storage |
 | `tui/` | The terminal app `acpc` |
-| `host-server/` | `acpc-host`: the local server of the desktop app, and the hosted server with the feature `cloud-catalog` |
+| `host-server/` | `acpc-host`: the local server of the desktop app, and the hosted server |
 | `web/` | The React app, used in the browser and inside the desktop app |
 | `desktop/` | The Electron app, which starts `acpc-host` |
 | `deploy/` | Templates for the hosted server |

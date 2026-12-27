@@ -4,9 +4,6 @@ use super::super::support::*;
 
 #[tokio::test]
 async fn the_model_changes_while_a_reply_runs() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let chat = create_chat(host, token, json!({"title":"two models"})).await?;

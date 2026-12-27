@@ -39,9 +39,6 @@ fn assert_initial_controls(controls: &Value) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();

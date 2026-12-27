@@ -98,7 +98,6 @@ impl AuthState {
             .watch(record, jsonwebtoken::get_current_timestamp())
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(super) fn end_all_of(&mut self, email: &str) {
         self.open_codes.forget(email);
         self.sign_ins.end_all_of(email);

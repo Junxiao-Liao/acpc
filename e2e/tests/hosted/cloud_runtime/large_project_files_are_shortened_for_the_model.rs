@@ -50,9 +50,6 @@ fn last_files(runtime_dir: &Path) -> anyhow::Result<Vec<(String, String)>> {
 
 #[tokio::test]
 async fn large_project_files_are_shortened_for_the_model() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let project = create_project(host, token, json!({"title":"timetables"})).await?;

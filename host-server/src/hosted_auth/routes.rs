@@ -124,14 +124,8 @@ fn signed_in_routes(auth: &HostedAuth) -> Router<HostedAuth> {
         .layer(DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
 }
 
-#[cfg(feature = "cloud-catalog")]
 fn merge_administration(router: Router<HostedAuth>, auth: &HostedAuth) -> Router<HostedAuth> {
     router.merge(crate::administration::router(auth))
-}
-
-#[cfg(not(feature = "cloud-catalog"))]
-fn merge_administration(router: Router<HostedAuth>, _: &HostedAuth) -> Router<HostedAuth> {
-    router
 }
 
 async fn require_sign_in(

@@ -4,9 +4,6 @@ use super::super::support::*;
 
 #[tokio::test]
 async fn a_failed_turn_is_kept() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let chat = create_chat(host, token, json!({"title":"failure chat"})).await?;
@@ -60,9 +57,6 @@ async fn a_failed_turn_is_kept() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_saved_cloud_chat_refuses_a_research() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let chat = create_chat(host, token, json!({"title":"no web"})).await?;

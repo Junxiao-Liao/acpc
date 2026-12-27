@@ -34,9 +34,6 @@ async fn assert_both_previews_follow_attempt(
 
 #[tokio::test]
 async fn a_repeated_request_is_one_turn() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = &boot.token;

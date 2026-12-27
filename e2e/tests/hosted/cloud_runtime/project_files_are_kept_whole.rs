@@ -24,9 +24,6 @@ async fn add_file(
 
 #[tokio::test]
 async fn a_project_keeps_long_texts_and_every_file() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let instructions = "Höflich antworten.\r\n".repeat(1_100);

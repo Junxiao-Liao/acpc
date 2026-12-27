@@ -56,7 +56,6 @@ _version = 1
 "cloud.hosted_compaction_runtime_failed" = "the harness that summarizes the earlier messages did not start"
 "cloud.hosted_compaction_failed" = "the earlier messages could not be summarized"
 "cloud.configured_model_tokenizer_unsupported" = "configured model tokenizer is unsupported"
-"cloud.embedded_cloud_catalog_not_enabled" = "embedded cloud catalog is not enabled"
 
 "cloud.remote_work_not_found" = "remote work not found"
 "cloud.remote_work_registration_failed" = "remote work registration failed"

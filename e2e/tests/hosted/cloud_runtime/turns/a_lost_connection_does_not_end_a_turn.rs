@@ -2,9 +2,6 @@ use super::super::support::*;
 
 #[tokio::test]
 async fn a_lost_connection_does_not_end_a_turn() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = &boot.token;

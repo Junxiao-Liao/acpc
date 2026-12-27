@@ -504,9 +504,6 @@ pub fn spawn_post(
 
 #[tokio::test]
 async fn hosted_bridge_push_and_projects() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     timeout(CASE_TWO_BUDGET, verify_hosted_bridge_push_and_projects()).await??;
     Ok(())
 }

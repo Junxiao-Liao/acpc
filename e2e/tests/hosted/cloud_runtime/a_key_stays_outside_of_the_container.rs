@@ -93,9 +93,6 @@ impl Chat<'_> {
 
 #[tokio::test]
 async fn a_key_stays_outside_of_the_container() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let directory = acpc_e2e::temporary_folder()?;
     let provider = start_provider(directory.path()).await?;
     let another = start_provider(&{

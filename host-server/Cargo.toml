@@ -69,7 +69,9 @@ hosted = [
   "dep:serde_path_to_error",
   "dep:sysinfo",
   "dep:tempfile",
+  "dep:tiktoken-rs",
+  "dep:toasty",
+  "dep:toasty-core",
   "dep:tokio-rustls",
   "dep:tower-http",
 ]
-cloud-catalog = ["hosted", "dep:toasty", "dep:toasty-core", "dep:tiktoken-rs"]

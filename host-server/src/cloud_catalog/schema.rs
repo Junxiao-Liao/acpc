@@ -1,5 +1,3 @@
-#![cfg(feature = "cloud-catalog")]
-
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
 pub(crate) const SCHEMA_VERSION: i64 = 4;

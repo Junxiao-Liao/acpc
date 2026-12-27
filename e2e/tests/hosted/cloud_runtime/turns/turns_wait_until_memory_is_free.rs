@@ -27,9 +27,6 @@ async fn ask(host: &CloudHost, token: &str, text: &str) -> anyhow::Result<Asked>
 
 #[tokio::test]
 async fn turns_wait_until_memory_is_free() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud_with_room_for(SLOTS).await?;
     let busy = boot.token.clone();
     let other = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
@@ -83,9 +80,6 @@ async fn turns_wait_until_memory_is_free() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_waiting_message_is_answered_after_a_restart() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let CloudBoot {
         directory: _directory,
         runtime_dir,
@@ -110,9 +104,6 @@ async fn a_waiting_message_is_answered_after_a_restart() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn an_unused_temporary_chat_gives_way() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud_with_room_for(1).await?;
     let (host, token) = (&boot.host, &boot.token);
     let (status, temporary) = host

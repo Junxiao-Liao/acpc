@@ -2,9 +2,6 @@ use super::super::support::*;
 
 #[tokio::test]
 async fn a_turn_without_request_id() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = &boot.token;

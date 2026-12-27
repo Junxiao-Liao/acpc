@@ -99,8 +99,6 @@ jobs:
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - if: matrix.os == 'ubuntu-latest'
         run: cargo clippy --locked -p acpc-host-server --no-default-features --all-targets -- -D warnings
-      - if: matrix.os == 'ubuntu-latest'
-        run: cargo clippy --locked -p acpc-host-server --features cloud-catalog --all-targets -- -D warnings
 
   test:
     name: test (${{ matrix.os }} ${{ matrix.part }})
@@ -221,13 +219,11 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo build --workspace --locked
-      - run: cargo build --locked -p acpc-host-server --features cloud-catalog
       - run: |
           if ! command -v podman >/dev/null 2>&1 || ! command -v podman-compose >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y podman podman-compose
           fi
-      - run: ACPC_E2E_CLOUD_CATALOG=1 cargo nextest run --locked --profile ci -p acpc-e2e --test hosted -E 'test(/^(cloud_runtime|cloud|remote_works)::/)'
       - run: cargo nextest run --locked -p acpc-e2e --test hosted --run-ignored only -E 'test(/^deployment::/) + test(real_podman_hosted_runtime_end_to_end)'
 
   package:
@@ -486,7 +482,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build and package host server
         run: |
-          cargo build --locked --release -p acpc-host-server --features cloud-catalog
+          cargo build --locked --release -p acpc-host-server
           mkdir -p dist
           tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
       - uses: actions/download-artifact@v8

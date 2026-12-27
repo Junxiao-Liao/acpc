@@ -2,9 +2,6 @@ use super::support::*;
 
 #[tokio::test]
 async fn cloud_capacity_requires_target_model_budgets() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(false, false).await?;
     let host = &boot.host;
     let token = &boot.token;

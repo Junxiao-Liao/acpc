@@ -4,9 +4,6 @@ const INTERRUPTED: &str = "the server restarted before this reply was finished";
 
 #[tokio::test]
 async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let CloudBoot {
         runtime,

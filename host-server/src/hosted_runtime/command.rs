@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-#[cfg(feature = "cloud-catalog")]
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -16,7 +15,6 @@ use crate::agent_gateway::{AgentPass, Door};
 use crate::hosted_runtime::config::RuntimeConfig;
 use crate::hosted_runtime::owner::{self, OWNER_LABEL};
 use crate::hosted_runtime::strings::{OUT_OF_MEMORY, ROOTLESS_PODMAN_UNAVAILABLE};
-#[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
 const NAME_PREFIXES: [&str; 3] = ["acpc-hosted-", "acpc-ws-", "acpc-workspace-"];
@@ -24,7 +22,6 @@ const DOOR_IN_CONTAINER: &str = "/run/acpc-gateway";
 const RELAY_IN_CONTAINER: &str = "/run/acpc-relay";
 const TIME_FOR_CAUSE_OF_LOSS: Duration = Duration::from_secs(5);
 
-#[cfg(feature = "cloud-catalog")]
 #[derive(Clone)]
 struct WorkspaceMount {
     mount: PathBuf,
@@ -43,12 +40,10 @@ pub(super) struct ContainerCommands {
     runtime: RuntimeConfig,
     name: String,
     behind: Option<BehindDoor>,
-    #[cfg(feature = "cloud-catalog")]
     workspace: Option<WorkspaceMount>,
 }
 
 impl ContainerCommands {
-    #[cfg(feature = "cloud-catalog")]
     pub(super) fn new(runtime: RuntimeConfig) -> Self {
         Self {
             runtime,
@@ -58,16 +53,6 @@ impl ContainerCommands {
         }
     }
 
-    #[cfg(not(feature = "cloud-catalog"))]
-    pub(super) fn new(runtime: RuntimeConfig) -> Self {
-        Self {
-            runtime,
-            name: format!("acpc-hosted-{}", Uuid::new_v4()),
-            behind: None,
-        }
-    }
-
-    #[cfg(feature = "cloud-catalog")]
     pub(super) fn with_workspace(mut self, lease: &WorkspaceLease) -> Self {
         let chat = lease.chat.to_string().chars().take(8).collect::<String>();
         let attempt = Uuid::new_v4()
@@ -154,7 +139,6 @@ impl ContainerCommands {
         Ok(())
     }
 
-    #[cfg(feature = "cloud-catalog")]
     fn apply_workspace_args(&self, process: &mut Command) {
         if let Some(workspace) = &self.workspace {
             process
@@ -167,11 +151,6 @@ impl ContainerCommands {
         } else {
             process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=1g");
         }
-    }
-
-    #[cfg(not(feature = "cloud-catalog"))]
-    fn apply_workspace_args(&self, process: &mut Command) {
-        process.arg("--tmpfs=/workspace:rw,nosuid,nodev,noexec,mode=1777,size=1g");
     }
 
     pub(super) fn prepared_launch(&self) -> PreparedLaunch {
@@ -304,7 +283,6 @@ impl ContainerCommands {
             .then(|| String::from_utf8(output.stdout).ok())?
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(super) async fn remove(self) {
         if self.remove_by_cidfile().await {
             return;
@@ -312,12 +290,6 @@ impl ContainerCommands {
         self.remove_exact(&self.name).await;
     }
 
-    #[cfg(not(feature = "cloud-catalog"))]
-    pub(super) async fn remove(self) {
-        self.remove_exact(&self.name).await;
-    }
-
-    #[cfg(feature = "cloud-catalog")]
     async fn remove_by_cidfile(&self) -> bool {
         let Some(workspace) = &self.workspace else {
             return false;
@@ -348,7 +320,6 @@ impl ContainerCommands {
     }
 }
 
-#[cfg(feature = "cloud-catalog")]
 pub(super) async fn remove_cidfiles(root: &Path) {
     let Ok(mut entries) = tokio::fs::read_dir(root).await else {
         return;

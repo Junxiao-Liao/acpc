@@ -29,9 +29,6 @@ async fn listed_controls(boot: &CloudBoot, work: &str) -> anyhow::Result<String>
 
 #[tokio::test]
 async fn a_changed_choice_is_kept_after_a_disconnect() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (status, created) = boot
         .host

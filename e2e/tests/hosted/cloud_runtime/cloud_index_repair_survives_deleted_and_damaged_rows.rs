@@ -2,9 +2,6 @@ use super::support::*;
 
 #[tokio::test]
 async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let CloudBoot {
         directory,

@@ -38,18 +38,6 @@ pub const SMTP_PASSWORD: &str = "fixture-password";
 const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
 const DEADLINE: Duration = Duration::from_secs(40);
 
-#[expect(
-    clippy::print_stderr,
-    reason = "a skipped scenario must be visible in the test runner output"
-)]
-pub fn cloud_enabled() -> bool {
-    if std::env::var("ACPC_E2E_CLOUD_CATALOG").ok().as_deref() == Some("1") {
-        return true;
-    }
-    eprintln!("skipping cloud catalog test: ACPC_E2E_CLOUD_CATALOG is not 1");
-    false
-}
-
 pub struct HostedHost {
     process: CliSession,
     pub base: String,

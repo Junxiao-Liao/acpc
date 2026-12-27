@@ -36,9 +36,6 @@ async fn watch_reply(view: &mut SseReader) -> anyhow::Result<Shown> {
 
 #[tokio::test]
 async fn previews_send_only_new_text() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let chat = create_chat(host, token, json!({"title":"fragmented chat"})).await?;

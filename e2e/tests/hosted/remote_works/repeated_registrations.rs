@@ -154,9 +154,6 @@ async fn send_all(bridge: &mut BridgeSocket, events: &[Value]) -> anyhow::Result
 
 #[tokio::test]
 async fn only_requests_that_still_wait_are_pushed() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
     let mut fixture = VapidFixture::open(root.path()).await?;

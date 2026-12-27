@@ -297,9 +297,6 @@ async fn assert_history_window(
 
 #[tokio::test]
 async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();

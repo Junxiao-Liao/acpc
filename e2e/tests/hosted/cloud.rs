@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use acpc_e2e::hosted_support::{
-    EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, cloud_enabled, native_auth,
-};
+use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -128,9 +126,6 @@ async fn catalog_pages(
 
 #[tokio::test]
 async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let anonymous = host.raw_request("GET", PROJECTS, &[], None).await?;
@@ -217,9 +212,6 @@ async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cloud_catalog_pagination() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -294,9 +286,6 @@ async fn cloud_catalog_pagination() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -347,9 +336,6 @@ async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let (mut fixture, host) = boot_cloud(&root).await?;
     let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
@@ -430,9 +416,6 @@ async fn a_catalog_folder_that_others_can_read_comes_with_the_command_that_close
 -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
 
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let root = acpc_e2e::temporary_folder()?;
     let fixture = HostedFixture::cloud(root.path()).await?;
     std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o755))?;

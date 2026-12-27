@@ -211,9 +211,6 @@ async fn create_project_with_file(host: &CloudHost, token: &str) -> anyhow::Resu
 #[tokio::test]
 async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts()
 -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let (directory, mut fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
     let foreign = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
     let project_id = create_project_with_file(&host, &token).await?;
@@ -318,9 +315,6 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
 #[tokio::test]
 async fn cloud_host_startup_sweeps_orphaned_workspace_artifacts_without_touching_live_chats()
 -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let (directory, fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
     let chat = create_chat(&host, &token, json!({"title":"sweep survivor"})).await?;
     let chat_id = id_text(&chat)?;

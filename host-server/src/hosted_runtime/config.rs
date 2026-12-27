@@ -1,10 +1,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[cfg(feature = "cloud-catalog")]
 use anyhow::anyhow;
 use anyhow::ensure;
-#[cfg(feature = "cloud-catalog")]
 use rust_i18n::t;
 use serde::Deserialize;
 
@@ -12,7 +10,6 @@ use super::strings::{
     NAME, NOT_A_COMMAND, NOT_A_PROGRAM, NOT_AN_IMAGE_DIGEST, NOT_ENOUGH_MEMORY, NUL_CHARACTER,
     RESERVE_TOKENS, TOKENIZER, UNKNOWN_MODEL, UNKNOWN_TARGET,
 };
-#[cfg(feature = "cloud-catalog")]
 use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
 use crate::agent_gateway::AgentAccess;
 use crate::config_file::{self, invalid};
@@ -34,7 +31,6 @@ pub(crate) struct RuntimeConfig {
     pub agents_memory_mb: Option<u64>,
     #[serde(default)]
     pub targets: BTreeMap<String, Target>,
-    #[cfg(feature = "cloud-catalog")]
     pub workspace_root: Option<PathBuf>,
 }
 
@@ -88,7 +84,6 @@ pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
 }
 
 impl RuntimeConfig {
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn target(&self, name: Option<&str>) -> anyhow::Result<(&str, &Target)> {
         let name = match name {
             Some(name) => name,
@@ -103,12 +98,10 @@ impl RuntimeConfig {
             .ok_or_else(|| anyhow!(t!(TARGET_UNAVAILABLE).to_string()))
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn has_targets(&self) -> bool {
         !self.targets.is_empty()
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn target_names(&self) -> Vec<String> {
         self.targets.keys().cloned().collect()
     }
@@ -120,7 +113,6 @@ impl RuntimeConfig {
         legacy
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(crate) fn with_target(&self, target: &Target) -> Self {
         let mut selected = self.clone();
         selected.image.clone_from(&target.image);
@@ -213,15 +205,9 @@ fn is_command(command: &str) -> bool {
         && !command.chars().any(char::is_control)
 }
 
-#[cfg(feature = "cloud-catalog")]
 async fn validate_workspace_root(config: &RuntimeConfig) -> anyhow::Result<()> {
     if let Some(root) = &config.workspace_root {
         super::workspace::validate_root(root).await?;
     }
-    Ok(())
-}
-
-#[cfg(not(feature = "cloud-catalog"))]
-async fn validate_workspace_root(_: &RuntimeConfig) -> anyhow::Result<()> {
     Ok(())
 }

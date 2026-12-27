@@ -43,9 +43,6 @@ async fn stop(
 
 #[tokio::test]
 async fn a_stopped_turn_is_kept() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let mut boot = boot_cloud(true, false).await?;
     let token = boot.token.clone();
     let foreign = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
@@ -102,9 +99,6 @@ async fn a_stopped_turn_is_kept() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn deleting_a_chat_ends_its_turn() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let Writing { chat, .. } = start_writing(host, token).await?;
@@ -119,9 +113,6 @@ async fn deleting_a_chat_ends_its_turn() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_host_that_stops_keeps_the_reply() -> anyhow::Result<()> {
-    if !cloud_enabled() {
-        return Ok(());
-    }
     let CloudBoot {
         directory: _directory,
         runtime,

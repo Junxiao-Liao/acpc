@@ -49,7 +49,6 @@ impl OpenCodes {
         used.is_some()
     }
 
-    #[cfg(feature = "cloud-catalog")]
     pub(super) fn forget(&mut self, address: &str) {
         self.by_address.remove(address);
     }
