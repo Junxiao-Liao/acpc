@@ -104,7 +104,6 @@ impl DecisionBroker {
 
     pub(super) async fn route_permission_review(
         &self,
-        state: tokio::sync::MutexGuard<'_, DecisionState>,
         request: &PermissionRequest,
         call: PermissionCall<'_>,
     ) -> anyhow::Result<ApprovalOpening> {
@@ -136,7 +135,6 @@ impl DecisionBroker {
             params: params.clone(),
             version,
         };
-        drop(state);
         let opened = router.open_permission_review(routed).await;
         self.state
             .lock()
@@ -255,33 +253,35 @@ impl DecisionBroker {
         let decision_id = request.card.decision_id;
         let grant = self.grant_for(&request);
         let (sender, response) = oneshot::channel();
-        let mut state = self.state.lock().await;
-        state.opening_rpc.remove(&(self.scope, rpc_key));
-        let sequence = next_sequence(&mut state);
-        let granted_meanwhile = grant
-            .as_ref()
-            .is_some_and(|grant| state.grants.contains(grant));
-        state.pending.insert(
-            decision_id,
-            PendingDecision {
-                scope: self.scope,
-                rpc_id: request.rpc_id,
-                card: request.card,
-                allow_once: request.allow_once,
-                reject_once: request.reject_once,
-                allow_always: request.allow_always,
-                grant,
-                workspace_edit: request.workspace_edit,
-                native_auto: self.native_auto(),
-                response: sender,
-                sequence,
-                params: params.clone(),
-                version,
-                router: self.review_router.clone(),
-            },
-        );
+        let granted_meanwhile = {
+            let mut state = self.state.lock().await;
+            state.opening_rpc.remove(&(self.scope, rpc_key));
+            let sequence = next_sequence(&mut state);
+            let granted_meanwhile = grant
+                .as_ref()
+                .is_some_and(|grant| state.grants.contains(grant));
+            state.pending.insert(
+                decision_id,
+                PendingDecision {
+                    scope: self.scope,
+                    rpc_id: request.rpc_id,
+                    card: request.card,
+                    allow_once: request.allow_once,
+                    reject_once: request.reject_once,
+                    allow_always: request.allow_always,
+                    grant,
+                    workspace_edit: request.workspace_edit,
+                    native_auto: self.native_auto(),
+                    response: sender,
+                    sequence,
+                    params: params.clone(),
+                    version,
+                    router: self.review_router.clone(),
+                },
+            );
+            granted_meanwhile
+        };
         let _ = self.notifications.send(event);
-        drop(state);
         if granted_meanwhile {
             Box::pin(self.resolve(decision_id, PermissionDecision::Approve)).await?;
         }

@@ -86,7 +86,7 @@ impl Session {
             let opening = broker
                 .opened_unless_cancelled(
                     &id,
-                    broker.open_form(id.clone(), &redacted_params, &self.native_id),
+                    Box::pin(broker.open_form(id.clone(), &redacted_params, &self.native_id)),
                     context.cancellation,
                     cancel_reply(&id),
                 )

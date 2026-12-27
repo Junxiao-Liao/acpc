@@ -72,7 +72,6 @@ pub(super) fn prepare_form_open(
 impl DecisionBroker {
     pub(super) async fn route_form_review(
         &self,
-        state: tokio::sync::MutexGuard<'_, DecisionState>,
         prepared: PreparedForm,
         rpc_id: Value,
         params: &Value,
@@ -102,7 +101,6 @@ impl DecisionBroker {
             params: params.clone(),
             native_id: native_id.to_owned(),
         };
-        drop(state);
         let opened = router.open_form_review(routed).await;
         self.state
             .lock()
@@ -167,7 +165,6 @@ impl DecisionBroker {
         prepared: PreparedForm,
         rpc_id: Value,
     ) -> anyhow::Result<ApprovalOpening> {
-        let mut state = self.state.lock().await;
         let saved = self
             .store
             .append(
@@ -177,6 +174,7 @@ impl DecisionBroker {
                 },
             )
             .await;
+        let mut state = self.state.lock().await;
         state.opening_rpc.remove(&(self.scope, prepared.rpc_key));
         let event = saved?;
         let decision_id = prepared.card.decision_id;

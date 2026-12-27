@@ -80,19 +80,21 @@ impl DecisionBroker {
                 return Err(error);
             }
         };
-        let mut state = self.state.lock().await;
-        state.resolving.remove(&id);
-        let Some(pending) = state.pending.remove(&id) else {
-            return Ok(DecisionAcknowledgment::AlreadyResolved);
+        let (pending, also_allowed) = {
+            let mut state = self.state.lock().await;
+            state.resolving.remove(&id);
+            let Some(pending) = state.pending.remove(&id) else {
+                return Ok(DecisionAcknowledgment::AlreadyResolved);
+            };
+            let also_allowed = grant.map_or_default(|grant| state.add_grant(grant));
+            push_resolved(&mut state, id);
+            (pending, also_allowed)
         };
-        let also_allowed = grant.map_or_default(|grant| state.add_grant(grant));
-        push_resolved(&mut state, id);
         log_resolved(&pending, decision);
         let _ = self.notifications.send(event);
         let _ = pending
             .response
             .send(reply(&pending.rpc_id, option.as_deref()));
-        drop(state);
         for id in also_allowed {
             Box::pin(self.resolve(id, PermissionDecision::Approve)).await?;
         }

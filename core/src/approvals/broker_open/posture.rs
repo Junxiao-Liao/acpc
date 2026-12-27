@@ -1,12 +1,11 @@
 use super::{
-    ApprovalOpening, DecisionBroker, DecisionState, Event, PermissionDecision, PermissionRequest,
-    Value, push_resolved,
+    ApprovalOpening, DecisionBroker, Event, PermissionDecision, PermissionRequest, Value,
+    push_resolved,
 };
 
 impl DecisionBroker {
     pub(super) async fn deny_under_posture(
         &self,
-        state: tokio::sync::MutexGuard<'_, DecisionState>,
         request: PermissionRequest,
         rpc_id: Value,
         rpc_key: String,
@@ -26,7 +25,6 @@ impl DecisionBroker {
                 "reason": reason,
             })),
         );
-        drop(state);
         let decision_id = request.card.decision_id;
         let reject = request.reject_once.clone();
         let events = self
@@ -56,9 +54,7 @@ impl DecisionBroker {
                 return Err(error);
             }
         };
-        let mut state = self.state.lock().await;
-        push_resolved(&mut state, decision_id);
-        drop(state);
+        push_resolved(&mut *self.state.lock().await, decision_id);
         for event in events {
             let _ = self.notifications.send(event);
         }
