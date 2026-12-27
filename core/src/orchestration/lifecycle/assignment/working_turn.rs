@@ -18,6 +18,7 @@ use crate::turn_queue::Cancellation;
 
 const CONTEXT_STALL_SECS_ENV: &str = "ACPC_CONTEXT_STALL_SECS";
 const CONTEXT_STALL_LIMIT: Duration = Duration::from_mins(2);
+const TIME_BETWEEN_LOOKS_AT_COOLDOWN: Duration = Duration::from_secs(2);
 
 pub(crate) struct WorkingTurn {
     pub shared: Arc<ControlShared>,
@@ -62,7 +63,7 @@ impl WorkingTurn {
             }
             tokio::select! {
                 _ = self.cancellation.cancelled() => {}
-                _ = tokio::time::sleep(cooling_down.left) => {}
+                _ = tokio::time::sleep(cooling_down.left.min(TIME_BETWEEN_LOOKS_AT_COOLDOWN)) => {}
             }
         }
         if waited {

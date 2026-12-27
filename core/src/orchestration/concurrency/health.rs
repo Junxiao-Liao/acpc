@@ -18,6 +18,7 @@ enum CoolingTarget {
 
 #[derive(Clone)]
 struct Cooldown {
+    began: Instant,
     until: Instant,
     reason: String,
     passes_by_itself: bool,
@@ -59,12 +60,15 @@ impl CandidateHealth {
         })
     }
 
-    pub(super) fn record_success(&mut self, agent: &CountedAgent) {
+    pub(super) fn record_success(&mut self, agent: &CountedAgent, started: Instant) {
         self.crashes.remove(&agent.harness_id);
-        self.cooldowns
-            .remove(&CoolingTarget::Harness(agent.harness_id.clone()));
-        self.cooldowns
-            .remove(&CoolingTarget::Candidate(agent.clone()));
+        let harness = CoolingTarget::Harness(agent.harness_id.clone());
+        let candidate = CoolingTarget::Candidate(agent.clone());
+        self.cooldowns.retain(|target, cooldown| {
+            let concerns_agent = *target == harness || *target == candidate;
+            let is_over = cooldown.passes_by_itself || cooldown.began <= started;
+            !(concerns_agent && is_over)
+        });
     }
 
     pub(super) fn record_failure(
@@ -85,6 +89,7 @@ impl CandidateHealth {
             self.cool_down(
                 target,
                 Cooldown {
+                    began: now,
                     until: now + cooldown,
                     reason: failure.reason,
                     passes_by_itself: failure.passes_by_itself,
@@ -103,6 +108,7 @@ impl CandidateHealth {
         self.cool_down(
             CoolingTarget::Candidate(agent),
             Cooldown {
+                began: now,
                 until: now + wait,
                 reason,
                 passes_by_itself: true,

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{
     ActiveContext, Arc, AssignmentEnding, AssignmentFailure, AssignmentLaunch,
     AssignmentOutcomeStatus, ControlShared, ProjectionMeta, ProjectionSender, STATUS_CANCELLED,
@@ -30,10 +32,15 @@ impl FinalizeAssignmentRequest<'_> {
 
     fn report_health(&self) {
         if self.status != AssignmentOutcomeStatus::Cancelled {
-            self.active
-                .config
-                .slots
-                .report_outcome(self.launch.counted_agent(), self.failure.clone());
+            let now = tokio::time::Instant::now();
+            let started = now
+                .checked_sub(Duration::from_millis(self.elapsed_ms))
+                .unwrap_or(now);
+            self.active.config.slots.report_outcome(
+                self.launch.counted_agent(),
+                started,
+                self.failure.clone(),
+            );
         }
     }
 }

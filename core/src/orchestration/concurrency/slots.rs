@@ -36,6 +36,7 @@ enum SlotMessage {
     },
     ReportOutcome {
         agent: CountedAgent,
+        started: Instant,
         failure: Option<AssignmentFailure>,
     },
     ReportRateLimitPause {
@@ -162,10 +163,17 @@ impl AgentSlots {
             .unwrap_or_default()
     }
 
-    pub(crate) fn report_outcome(&self, agent: CountedAgent, failure: Option<AssignmentFailure>) {
-        let _ = self
-            .messages
-            .send(SlotMessage::ReportOutcome { agent, failure });
+    pub(crate) fn report_outcome(
+        &self,
+        agent: CountedAgent,
+        started: Instant,
+        failure: Option<AssignmentFailure>,
+    ) {
+        let _ = self.messages.send(SlotMessage::ReportOutcome {
+            agent,
+            started,
+            failure,
+        });
     }
 }
 
@@ -202,9 +210,13 @@ async fn serve_slots(
                 });
                 let _ = reply.send(availability.collect());
             }
-            SlotMessage::ReportOutcome { agent, failure } => match failure {
+            SlotMessage::ReportOutcome {
+                agent,
+                started,
+                failure,
+            } => match failure {
                 Some(failure) => health.record_failure(agent, failure, Instant::now()),
-                None => health.record_success(&agent),
+                None => health.record_success(&agent, started),
             },
             SlotMessage::ReportRateLimitPause { id, wait, reason } => {
                 if let Some(agent) = queue.agent(id).cloned() {
