@@ -1,4 +1,4 @@
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{Tier, ToolRights};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -39,6 +39,7 @@ pub(crate) struct AssignmentSpec {
     pub resume_record: Option<SubagentAssignmentRecord>,
     pub native_resume: bool,
     pub timeout_secs: u64,
+    pub tool_rights: ToolRights,
 }
 
 pub(crate) struct StartupFailure {

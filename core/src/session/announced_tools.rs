@@ -31,6 +31,17 @@ impl AnnouncedTools {
         }
     }
 
+    pub(super) fn described(&self, update: &Value) -> Option<Value> {
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+        let is_call = matches!(kind, Some("tool_call" | "tool_call_update"));
+        let known = call_id(update).and_then(|id| self.open_calls.get(id));
+        let mut described = is_call.then(|| update.clone())?;
+        if let (Some(known), Some(fields)) = (known, described.as_object_mut()) {
+            add_missing(fields, known);
+        }
+        Some(described)
+    }
+
     pub(super) fn complete(&self, mut request: Value) -> Value {
         for place in ["/toolCall", "/subject/toolCall"] {
             let Some(tool_call) = request.pointer_mut(place) else {
@@ -38,14 +49,18 @@ impl AnnouncedTools {
             };
             let known = call_id(tool_call).and_then(|id| self.open_calls.get(id));
             if let (Some(known), Some(fields)) = (known, tool_call.as_object_mut()) {
-                for (field, value) in known {
-                    if fields.get(field).is_none_or(Value::is_null) {
-                        fields.insert(field.clone(), value.clone());
-                    }
-                }
+                add_missing(fields, known);
             }
         }
         request
+    }
+}
+
+fn add_missing(fields: &mut Map<String, Value>, known: &Map<String, Value>) {
+    for (field, value) in known {
+        if fields.get(field).is_none_or(Value::is_null) {
+            fields.insert(field.clone(), value.clone());
+        }
     }
 }
 

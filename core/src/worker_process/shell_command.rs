@@ -46,6 +46,10 @@ struct DelegateArgs {
     timeout_secs: Option<u64>,
     #[arg(long = "native-resume")]
     native_resume: bool,
+    #[arg(long = "allowed-tools", value_delimiter = ',')]
+    allowed_tools: Option<Vec<String>>,
+    #[arg(long = "denied-tools", value_delimiter = ',')]
+    denied_tools: Option<Vec<String>>,
     #[arg(long = "stdin")]
     use_stdin: bool,
     #[arg(num_args = 0..)]
@@ -136,7 +140,9 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
         && (arguments.candidate.is_some()
             || arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
-            || arguments.native_resume)
+            || arguments.native_resume
+            || arguments.allowed_tools.is_some()
+            || arguments.denied_tools.is_some())
     {
         bail!(t!(RESUME_FLAGS_REQUIRE_JSON).to_string());
     }
@@ -194,6 +200,14 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     }
     if arguments.native_resume {
         object.insert("native_resume".to_owned(), Value::Bool(true));
+    }
+    for (name, tools) in [
+        ("allowed_tools", arguments.allowed_tools),
+        ("denied_tools", arguments.denied_tools),
+    ] {
+        if let Some(tools) = tools {
+            object.insert(name.to_owned(), json!(tools));
+        }
     }
     Ok(Value::Object(object))
 }

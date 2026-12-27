@@ -205,6 +205,15 @@ pub(crate) struct SubagentAssignmentRow {
 }
 
 #[derive(Debug, Model)]
+#[table = "subagent_tool_rights"]
+#[key(handle, effect, tool)]
+pub(crate) struct SubagentToolRightRow {
+    pub(crate) handle: String,
+    pub(crate) effect: String,
+    pub(crate) tool: String,
+}
+
+#[derive(Debug, Model)]
 #[table = "additional_directories"]
 pub(crate) struct AdditionalDirectoryRow {
     #[key]
@@ -312,6 +321,7 @@ pub(crate) fn register(set: &mut toasty::ModelSet) {
     HarnessLoginArgRow::register(set);
     LocalSettingsRow::register(set);
     SubagentAssignmentRow::register(set);
+    SubagentToolRightRow::register(set);
     AdditionalDirectoryRow::register(set);
     FusionProfileRow::register(set);
     FusionProfileCandidateRow::register(set);

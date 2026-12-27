@@ -7,7 +7,7 @@ use crate::orchestration::delegated::open_connection_with_control;
 use crate::orchestration::policy::DelegationChannel;
 use crate::research::ResearchSeat;
 use crate::session::{AdditionalDirectories, Session};
-use acpc_protocol::orchestration::Tier;
+use acpc_protocol::orchestration::{Tier, ToolRights};
 
 pub(crate) struct ChildSession {
     pub projection_id: String,
@@ -162,6 +162,9 @@ impl ChildSession {
                 crate::orchestration::policy::resume_wrapped_task(&context, &continuation)?
             };
         }
+        if let Some(limits) = self.control.shared().tool_limits() {
+            effective = append_block(&limits.brief()?, &effective);
+        }
         if self.bootstrapped || self.instructions.is_empty() {
             return Ok(effective);
         }
@@ -177,11 +180,15 @@ impl ChildSession {
     }
 }
 
-pub(crate) fn control_with_seat(seat: Option<ResearchSeat>) -> SubagentControl {
+pub(crate) fn control_of_child(
+    seat: Option<ResearchSeat>,
+    tool_rights: ToolRights,
+) -> SubagentControl {
     let control = SubagentControl::new();
     if let Some(seat) = seat {
         control.shared().take_research_seat(seat);
     }
+    control.shared().limit_tools(tool_rights);
     control
 }
 

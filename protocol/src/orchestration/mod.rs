@@ -2,6 +2,7 @@ mod assignments;
 mod requests;
 mod research;
 mod research_updates;
+mod tool_rights;
 mod updates;
 
 pub use assignments::{
@@ -24,6 +25,7 @@ pub use research_updates::{
     ResearchCitation, ResearchEndReason, ResearchPart, ResearchPassage, ResearchStep,
     ResearchUpdate,
 };
+pub use tool_rights::{ToolRights, ToolUse, mcp_tool_name};
 pub use updates::{
     CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, ReviewResolutionOutput,
     ReviewResolutionStatus, SubagentReview, SubagentReviewKind,

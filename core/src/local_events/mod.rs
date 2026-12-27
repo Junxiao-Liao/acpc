@@ -15,6 +15,7 @@ mod retention;
 mod schema;
 mod session_lease;
 pub(crate) mod subagent_assignments;
+mod subagent_tool_rights;
 mod waiting_prompts;
 
 pub use binding::StoredBinding;

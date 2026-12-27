@@ -25,3 +25,9 @@ description = "Optional time limit in seconds for this assignment, 0 for none. L
 
 [params.native_resume]
 description = "When true with resume_handle, prefer the harness-native session resume when it is supported and safe, falling back to semantic handoff on any failure."
+
+[params.allowed_tools]
+description = "Only these tools may be used. Leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (shell commands), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+
+[params.denied_tools]
+description = "These tools may not be used; same names as allowed_tools, or all. Shell commands can change files too, so deny edit, delete, move and execute to keep files as they are. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."

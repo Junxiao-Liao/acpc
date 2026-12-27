@@ -5,7 +5,9 @@ use super::{
     ResearchHandle, ResearchOperation, ResearchRole, ResearchSeat, ReviewResponse, StdMutex,
     SubagentDescriptor, SubagentOutcome, SubagentReview, Tier, TierCandidate, Uuid,
 };
+use crate::orchestration::permission::ToolLimits;
 use crate::turn_queue::Cancellation;
+use acpc_protocol::orchestration::ToolRights;
 
 #[derive(Clone)]
 pub(crate) struct RuntimeOrchestration {
@@ -180,10 +182,26 @@ pub(crate) struct ControlShared {
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
     pub(crate) research: OnceLock<ResearchSeat>,
+    pub(crate) tool_limits: OnceLock<Arc<ToolLimits>>,
     pub(crate) warned_harnesses: StdMutex<BTreeSet<String>>,
 }
 
 impl ControlShared {
+    pub(crate) fn limit_tools(&self, rights: ToolRights) {
+        if !rights.allow_everything() {
+            let _ = self.tool_limits.set(ToolLimits::new(rights));
+        }
+    }
+
+    pub(crate) fn tool_limits(&self) -> Option<&Arc<ToolLimits>> {
+        self.tool_limits.get()
+    }
+
+    pub(crate) fn tool_rights(&self) -> ToolRights {
+        self.tool_limits()
+            .map_or_default(|limits| limits.rights.clone())
+    }
+
     pub(crate) fn first_warning_about(&self, harness_id: &str) -> bool {
         self.warned_harnesses
             .lock()

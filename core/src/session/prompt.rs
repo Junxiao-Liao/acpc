@@ -14,6 +14,7 @@ use super::turn::{
     AgentRequest, PendingDecision, PromptEvent, TurnContext, TurnIo, TurnRuntime,
     apply_state_update, is_prompt_evidence, prompt_response_effect, record_failure_notice,
 };
+use crate::session_delegation::follow_limited_tools;
 
 pub(crate) struct SteeringChannels<'a> {
     pub rx: &'a mut mpsc::UnboundedReceiver<String>,
@@ -280,6 +281,9 @@ impl Session {
             return Ok(());
         };
         (io.on_update)(update.clone()).await?;
+        if let Some(tool_call) = runtime.announced_tools.described(&update) {
+            follow_limited_tools(self.delegation.as_ref(), &tool_call);
+        }
         runtime.announced_tools.follow(&update);
         self.follow_update(&update);
         record_failure_notice(runtime, &update);

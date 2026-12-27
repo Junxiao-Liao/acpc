@@ -35,6 +35,7 @@ impl SubagentControl {
                     endpoint: StdMutex::new(endpoint),
                     parent: StdMutex::new(None),
                     research: OnceLock::new(),
+                    tool_limits: OnceLock::new(),
                     warned_harnesses: StdMutex::new(BTreeSet::new()),
                 }),
                 tasks: StdMutex::new(Vec::new()),

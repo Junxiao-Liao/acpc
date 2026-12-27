@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use crate::approvals::elicitation_request::decision_reply;
 use crate::orchestration::control::SessionDelegation;
 use crate::orchestration::permission::{
-    COORDINATOR_REASON, LeadPermissionPolicy, PermissionPolicyAction, permission_policy_action,
-    steering_reply,
+    COORDINATOR_REASON, LeadPermissionPolicy, PermissionPolicyAction, as_request,
+    mcp_server_extraction, permission_policy_action, steering_reply,
 };
 use crate::orchestration::redact_update;
 use crate::registry::DelegationPolicy;
@@ -28,20 +28,7 @@ pub(crate) fn delegation_permission_reply(
         let option = permission_option(params, "reject_once");
         return Some(steering_reply(rpc_id, option.as_deref(), &reason));
     }
-    let has_own_tools = shared.offers_tools(delegation.tier);
-    let policy = LeadPermissionPolicy {
-        coordinator: researches
-            || (delegation.tier == Tier::Lead
-                && delegation.delegation_policy == DelegationPolicy::Coordinator),
-        delegation_commands: if has_own_tools
-            && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
-        {
-            vec![delegation.control.command_hint()]
-        } else {
-            Vec::new()
-        },
-        delegation_token: has_own_tools.then(|| delegation.control.token().to_owned()),
-    };
+    let policy = permission_policy(delegation);
     match permission_policy_action(params, version, &policy) {
         PermissionPolicyAction::Allow => {
             let option = permission_option(params, "allow_once");
@@ -50,6 +37,16 @@ pub(crate) fn delegation_permission_reply(
             } else {
                 acpc_protocol::rpc::result(rpc_id, &json!({"outcome":{"outcome":"cancelled"}}))
             })
+        }
+        _ if let Some(reason) = shared
+            .tool_limits()
+            .and_then(|limits| limits.reason_to_refuse(params)) =>
+        {
+            Some(steering_reply(
+                rpc_id,
+                permission_option(params, "reject_once").as_deref(),
+                &reason,
+            ))
         }
         PermissionPolicyAction::Deny => {
             let reason = if researches { no_edits().ok() } else { None };
@@ -60,6 +57,42 @@ pub(crate) fn delegation_permission_reply(
             ))
         }
         PermissionPolicyAction::None => None,
+    }
+}
+
+fn permission_policy(delegation: &SessionDelegation) -> LeadPermissionPolicy {
+    let shared = delegation.control.shared();
+    let has_own_tools = shared.offers_tools(delegation.tier);
+    LeadPermissionPolicy {
+        coordinator: shared.research_seat().is_some()
+            || (delegation.tier == Tier::Lead
+                && delegation.delegation_policy == DelegationPolicy::Coordinator),
+        delegation_commands: if has_own_tools
+            && delegation.channel == crate::orchestration::policy::DelegationChannel::Ipc
+        {
+            vec![delegation.control.command_hint()]
+        } else {
+            Vec::new()
+        },
+        delegation_token: has_own_tools.then(|| delegation.control.token().to_owned()),
+    }
+}
+
+pub(crate) fn follow_limited_tools(delegation: Option<&SessionDelegation>, tool_call: &Value) {
+    let Some(delegation) = delegation else {
+        return;
+    };
+    let shared = delegation.control.shared();
+    let Some(limits) = shared.tool_limits() else {
+        return;
+    };
+    let own_operation = permission_policy_action(
+        &as_request(tool_call),
+        Version::V1,
+        &permission_policy(delegation),
+    );
+    if !matches!(own_operation, PermissionPolicyAction::Allow) {
+        limits.follow_call(tool_call);
     }
 }
 
@@ -79,7 +112,12 @@ pub(crate) fn mcp_approval_elicitation_reply(
         return None;
     }
     if !crate::orchestration::permission::targets_builtin_subagent_server(params) {
-        return None;
+        let shared = delegation?.control.shared();
+        let refused = mcp_server_extraction(&Value::Null, params).is_some()
+            && shared
+                .tool_limits()
+                .is_some_and(|limits| limits.reason_to_refuse(params).is_some());
+        return refused.then(|| decision_reply(rpc_id, "decline", None));
     }
     let content = accept_content(params.get("requestedSchema").unwrap_or(&Value::Null));
     Some(decision_reply(rpc_id, "accept", Some(content)))

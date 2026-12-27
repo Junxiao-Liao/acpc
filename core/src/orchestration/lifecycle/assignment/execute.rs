@@ -10,6 +10,7 @@ use super::{
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::answer::{Answer, AnswerCollection};
 use crate::orchestration::control::SubagentControl;
+use crate::orchestration::permission::ToolLimits;
 use crate::orchestration::policy::cancelled_report;
 use crate::research::{ResearchLead, ResearchRole};
 use crate::turn_queue::{Cancellation, CancellationOrigin};
@@ -257,9 +258,13 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             .native
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-        refresh_policy_mode(native, assignment_sender, &mut applied_policy).await?;
-        let answer = answer_unless_stalled(
+        let limits = child.control.shared().tool_limits().cloned();
+        if limits.is_none() {
+            refresh_policy_mode(native, assignment_sender, &mut applied_policy).await?;
+        }
+        let answer = answer_unless_stopped(
             turn,
+            limits.as_deref(),
             AnswerCollection {
                 session: native,
                 prompt: &prompt,
@@ -287,18 +292,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             seat.handle.keep_draft(draft).await;
         }
         let operated_by_text = child.fallback_enabled.then_some(&child.control);
-        let mut next = answer_operations(operated_by_text, &answer.text, &mut unreadable).await?;
-        if next.is_none() {
-            next = Box::pin(continuation_prompt(
-                &child.control,
-                &child.projection_id,
-                generation,
-                &mut join_progress,
-                &turn.cancellation,
-                Some(turn),
-            ))
-            .await?;
-        }
+        let next = match answer_operations(operated_by_text, &answer.text, &mut unreadable).await? {
+            Some(next) => Some(next),
+            None => Box::pin(continuation_of(child, generation, &mut join_progress, turn)).await?,
+        };
         if let Some(next) = next {
             prompt = Box::pin(relief.before_next_prompt(child, next)).await?;
             continue;
@@ -343,8 +340,9 @@ enum WorkerAnswer {
     ContextIsFull(anyhow::Error),
 }
 
-async fn answer_unless_stalled(
+async fn answer_unless_stopped(
     turn: &WorkingTurn,
+    limits: Option<&ToolLimits>,
     request: AnswerCollection<'_>,
 ) -> anyhow::Result<WorkerAnswer> {
     let stop = request.cancellation.clone();
@@ -357,6 +355,11 @@ async fn answer_unless_stalled(
             stop.cancel();
             (answering.await, true)
         }
+        report = limits_broken(limits) => {
+            stop.cancel();
+            let _ = answering.await;
+            return Err(DriverError::ProtocolViolation(report).into());
+        }
     };
     match answer {
         Ok(answer) => Ok(WorkerAnswer::Complete(answer)),
@@ -365,6 +368,30 @@ async fn answer_unless_stalled(
             Ok(WorkerAnswer::ContextIsFull(failure))
         }
         Err(failure) => Err(failure),
+    }
+}
+
+async fn continuation_of(
+    child: &ChildSession,
+    generation: uuid::Uuid,
+    join_progress: &mut JoinProgress,
+    turn: &Arc<WorkingTurn>,
+) -> anyhow::Result<Option<String>> {
+    Box::pin(continuation_prompt(
+        &child.control,
+        &child.projection_id,
+        generation,
+        join_progress,
+        &turn.cancellation,
+        Some(turn),
+    ))
+    .await
+}
+
+async fn limits_broken(limits: Option<&ToolLimits>) -> String {
+    match limits {
+        Some(limits) => limits.until_broken().await,
+        None => std::future::pending().await,
     }
 }
 

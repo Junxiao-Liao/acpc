@@ -73,24 +73,6 @@ impl SubagentAssignmentRecord {
 }
 
 impl LocalEventStore {
-    pub(crate) async fn upsert_subagent_assignments(
-        &self,
-        records: Vec<SubagentAssignmentRecord>,
-    ) -> anyhow::Result<()> {
-        if records.is_empty() {
-            return Ok(());
-        }
-        self.write_exclusively(async move |mut db| {
-            let mut transaction = immediate_transaction(&mut db).await?;
-            for record in records {
-                upsert_assignment_record(&mut transaction, &record).await?;
-            }
-            transaction.commit().await?;
-            Ok(())
-        })
-        .await
-    }
-
     pub(crate) async fn load_subagent_assignment(
         &self,
         session_id: &str,

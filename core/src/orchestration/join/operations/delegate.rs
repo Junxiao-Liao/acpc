@@ -10,7 +10,7 @@ use crate::orchestration::assignment::{
 use crate::orchestration::policy::queue_note;
 use crate::research::{ResearchHandle, time_nearly_up};
 use crate::turn_queue::Cancellation;
-use acpc_protocol::orchestration::SubagentDescriptor;
+use acpc_protocol::orchestration::{SubagentDescriptor, ToolRights};
 
 pub(crate) struct PreparedAssignment {
     requested_label: Option<String>,
@@ -20,6 +20,7 @@ pub(crate) struct PreparedAssignment {
     native_resume: bool,
     timeout_secs: u64,
     launch: AssignmentLaunch,
+    tool_rights: ToolRights,
     note: Option<String>,
 }
 
@@ -38,6 +39,7 @@ impl PreparedAssignment {
             native_resume: false,
             timeout_secs,
             launch,
+            tool_rights: ToolRights::default(),
             note: None,
         }
     }
@@ -79,7 +81,7 @@ pub(crate) async fn delegate_subagents(
     for item in tasks {
         prepared.push(prepare_assignment(&shared, &active, item, &mut resume_handles).await?);
     }
-    output(start_assignments(&shared, &active, prepared).await?)
+    output(Box::pin(start_assignments(&shared, &active, prepared)).await?)
 }
 
 pub(crate) async fn start_assignments(
@@ -94,15 +96,15 @@ pub(crate) async fn start_assignments(
         }
     }
     let claimed = claim_assignments(shared, active, prepared).await?;
-    let records = claimed
+    let started = claimed
         .planned
         .iter()
-        .map(|planned| planned.record.clone())
+        .map(|planned| (planned.record.clone(), planned.spec.tool_rights.clone()))
         .collect::<Vec<_>>();
     if let Err(error) = active
         .config
         .store
-        .upsert_subagent_assignments(records)
+        .start_subagent_assignments(started)
         .await
     {
         rollback_claimed(shared, claimed).await;
@@ -177,6 +179,7 @@ async fn prepare_assignment(
     item: DelegatedTask,
     resume_handles: &mut HashSet<String>,
 ) -> Result<PreparedAssignment, String> {
+    let requested_rights = item.tool_rights()?;
     let guidance = item
         .task
         .map(|task| sanitize_task(shared, &task))
@@ -234,6 +237,17 @@ async fn prepare_assignment(
         }
         None => None,
     };
+    let tool_rights = shared.tool_rights().narrowed_by(&requested_rights);
+    let tool_rights = match &resume_record {
+        Some(record) => active
+            .config
+            .store
+            .load_subagent_tool_rights(&record.handle)
+            .await
+            .map_err(|_| "subagent assignment ledger unavailable".to_owned())?
+            .narrowed_by(&tool_rights),
+        None => tool_rights,
+    };
     let ResolvedLaunch { launch, note } =
         resolve_downstream_assignment(active, item.candidate.as_deref(), resume_record.as_ref())
             .await?;
@@ -257,6 +271,7 @@ async fn prepare_assignment(
         native_resume: item.native_resume,
         timeout_secs,
         launch,
+        tool_rights,
         note,
     })
 }
@@ -418,6 +433,7 @@ fn plan_assignment(
             resume_record,
             native_resume: item.native_resume,
             timeout_secs: item.timeout_secs,
+            tool_rights: item.tool_rights,
         },
         record,
         launch,

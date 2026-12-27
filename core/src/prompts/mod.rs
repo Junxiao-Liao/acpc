@@ -44,6 +44,14 @@ pub(crate) const CANCELLED_BY_REVIEW: &str =
     include_str!("../../prompts/delegation/cancelled_by_review.md");
 pub(crate) const CANCELLED_BY_FAILED_PARENT: &str =
     include_str!("../../prompts/delegation/cancelled_by_failed_parent.md");
+pub(crate) const DENIED_TOOL: &str = include_str!("../../prompts/delegation/denied_tool.md");
+pub(crate) const DENIED_TOOL_RAN: &str =
+    include_str!("../../prompts/delegation/denied_tool_ran.md");
+pub(crate) const TOOL_LIMITS: &str = include_str!("../../prompts/delegation/tool_limits.md");
+pub(crate) const TOOL_LIMITS_ALLOWED: &str =
+    include_str!("../../prompts/delegation/tool_limits_allowed.md");
+pub(crate) const TOOL_LIMITS_DENIED: &str =
+    include_str!("../../prompts/delegation/tool_limits_denied.md");
 pub(crate) const QUEUED: &str = include_str!("../../prompts/delegation/queued.md");
 pub(crate) const QUEUED_ALTERNATIVES: &str =
     include_str!("../../prompts/delegation/queued_alternatives.md");

@@ -3,7 +3,7 @@ use super::{
     ProjectionMeta, STATUS_ORPHANED, StartupFailure, SubagentFailureClass, Tier, WorkingTurn,
     publish, scoped_with_meta, session_message, subagent,
 };
-use crate::orchestration::child::control_with_seat;
+use crate::orchestration::child::control_of_child;
 use crate::orchestration::usage_update::UsagePatch;
 use acpc_protocol::approval_mode::ApprovalPolicy;
 use acpc_protocol::events::Event;
@@ -193,7 +193,10 @@ async fn open_child_with_resume(
                 effort: launch.effort.as_deref(),
                 projection_id: opening.projection_id.clone(),
                 tier: opening.tier,
-                control: control_with_seat(active.research_seat_for(opening.tier)),
+                control: control_of_child(
+                    active.research_seat_for(opening.tier),
+                    spec.tool_rights.clone(),
+                ),
                 worker_name: opening.worker.clone(),
                 spawn_seq: spec.spawn_seq,
                 parent_scope: active.scope.clone(),
@@ -290,7 +293,8 @@ pub(super) async fn apply_opening_mode(
     let Some(broker) = active.sender.broker.as_ref() else {
         return Ok(());
     };
-    let policy = if child.control.shared().checks_citations() {
+    let shared = child.control.shared();
+    let policy = if shared.checks_citations() || shared.tool_limits().is_some() {
         ApprovalPolicy::Manual
     } else {
         broker.policy().await

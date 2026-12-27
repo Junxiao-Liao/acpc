@@ -375,7 +375,7 @@ async fn outcome_of_lead(
         .active
         .clone()
         .ok_or_else(|| anyhow::anyhow!("the research run is not active"))?;
-    let started = start_assignments(control, &active, vec![task])
+    let started = Box::pin(start_assignments(control, &active, vec![task]))
         .await
         .map_err(anyhow::Error::msg)?;
     let lead = started
