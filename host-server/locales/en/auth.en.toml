@@ -6,3 +6,5 @@ _version = 1
 "auth.mail_queue_full" = "too many mails are waiting"
 "auth.sign_in_mail_not_sent" = "sign-in mail to %{address} not sent"
 "auth.response_encoding_failed" = "response encoding failed"
+"auth.test_mail_sent" = "%{sender} sent a test mail to %{recipient}"
+"auth.test_mail_not_sent" = "test mail not sent: %{reason}"

@@ -30,4 +30,5 @@ pub(crate) const HELP_SECRET_CHAT_RUNTIME: &str = "cli.help_secret_chat_runtime"
 pub(crate) const HELP_CHECK_HOSTED_RUNTIME: &str = "cli.help_check_hosted_runtime";
 pub(crate) const HELP_CHECK_HEALTH: &str = "cli.help_check_health";
 pub(crate) const LOG_FILE_UNWRITABLE: &str = "cli.log_file_unwritable";
+pub(crate) const HELP_SEND_TEST_MAIL: &str = "cli.help_send_test_mail";
 pub(crate) const HELP_PORT: &str = "cli.help_port";

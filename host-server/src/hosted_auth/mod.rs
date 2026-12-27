@@ -10,6 +10,7 @@ mod sign_ins;
 mod smtp;
 mod state;
 mod strings;
+mod test_mail;
 mod token;
 mod visitor;
 
@@ -178,6 +179,7 @@ async fn sweep_cloud_orphans(_: &HostedRuntime, _: &CatalogRoutes) {}
 pub(crate) use open_streams::OpenStream;
 pub(crate) use routes::{authenticate_session, authenticated_email};
 pub(crate) use state::SessionRecord;
+pub use test_mail::send_test_mail;
 
 pub fn router(auth: HostedAuth, web_app: Option<WebApp>) -> axum::Router {
     routes::router(auth, web_app)

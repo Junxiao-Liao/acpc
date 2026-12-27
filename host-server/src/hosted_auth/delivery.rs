@@ -1,8 +1,9 @@
 use std::path::Path;
 use std::time::Duration;
 
+use anyhow::bail;
 use rust_i18n::t;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::time::Instant;
 
 use super::config::{DeliveryConfig, read_secret};
@@ -11,11 +12,29 @@ use super::smtp;
 use super::strings::{MAIL_SERVICE_ANSWERED, SIGN_IN_BODY, SIGN_IN_SUBJECT};
 
 pub(super) const TIME_PER_TRY: Duration = Duration::from_secs(30);
+const LONGEST_EXPLANATION: usize = 500;
 
 pub(crate) struct OtpDelivery {
     pub email: String,
     pub code: String,
     pub handed_over_at: Instant,
+}
+
+pub(crate) struct Mail {
+    pub recipient: String,
+    pub subject: String,
+    pub text: String,
+}
+
+impl OtpDelivery {
+    pub(super) fn mail(&self) -> Mail {
+        let minutes = CODE_LIFETIME.as_secs() / 60;
+        Mail {
+            recipient: self.email.clone(),
+            subject: t!(SIGN_IN_SUBJECT).into_owned(),
+            text: t!(SIGN_IN_BODY, code = self.code, minutes = minutes).into_owned(),
+        }
+    }
 }
 
 pub(crate) enum Delivery {
@@ -61,63 +80,63 @@ pub(crate) async fn build(config: &DeliveryConfig, config_dir: &Path) -> anyhow:
 }
 
 impl Delivery {
-    pub(crate) async fn send(&self, sender: &str, delivery: &OtpDelivery) -> anyhow::Result<()> {
-        let subject = t!(SIGN_IN_SUBJECT).into_owned();
-        let text = t!(
-            SIGN_IN_BODY,
-            code = delivery.code,
-            minutes = CODE_LIFETIME.as_secs() / 60
-        )
-        .into_owned();
+    pub(crate) async fn send(&self, sender: &str, mail: &Mail) -> anyhow::Result<()> {
+        let Mail {
+            recipient,
+            subject,
+            text,
+        } = mail;
         match self {
             Self::Resend { client, api_key } => {
-                let body = json!({
+                let request = client
+                    .post("https://api.resend.com/emails")
+                    .bearer_auth(api_key);
+                let mail = json!({
                     "from": sender,
-                    "to": [&delivery.email],
+                    "to": [recipient],
                     "subject": subject,
                     "text": text,
                 });
-                let response = client
-                    .post("https://api.resend.com/emails")
-                    .bearer_auth(api_key)
-                    .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(serde_json::to_string(&body)?)
-                    .send()
-                    .await?;
-                ensure_taken(&response)?;
-                Ok(())
+                hand_over(request, &mail).await
             }
             Self::Brevo { client, api_key } => {
-                let body = json!({
+                let request = client
+                    .post("https://api.brevo.com/v3/smtp/email")
+                    .header("api-key", api_key.as_str());
+                let mail = json!({
                     "sender": {"email": sender},
-                    "to": [{"email": &delivery.email}],
+                    "to": [{"email": recipient}],
                     "subject": subject,
                     "textContent": text,
                 });
-                let response = client
-                    .post("https://api.brevo.com/v3/smtp/email")
-                    .header("api-key", api_key.as_str())
-                    .header(reqwest::header::CONTENT_TYPE, "application/json")
-                    .body(serde_json::to_string(&body)?)
-                    .send()
-                    .await?;
-                ensure_taken(&response)?;
-                Ok(())
+                hand_over(request, &mail).await
             }
-            Self::Smtp(transport) => {
-                smtp::send(transport, sender, &delivery.email, &subject, &text).await
-            }
+            Self::Smtp(transport) => smtp::send(transport, sender, recipient, subject, text).await,
         }
     }
 }
 
-fn ensure_taken(response: &reqwest::Response) -> anyhow::Result<()> {
+async fn hand_over(request: reqwest::RequestBuilder, mail: &Value) -> anyhow::Result<()> {
+    let response = request
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .body(serde_json::to_string(mail)?)
+        .send()
+        .await?;
     let status = response.status();
-    anyhow::ensure!(
-        status.is_success(),
-        t!(MAIL_SERVICE_ANSWERED, status = status).to_string()
-    );
-    Ok(())
+    if status.is_success() {
+        return Ok(());
+    }
+    let explanation = response.text().await.unwrap_or_default();
+    let explanation = explanation.split_whitespace().collect::<Vec<_>>().join(" ");
+    let answered = t!(MAIL_SERVICE_ANSWERED, status = status);
+    if explanation.is_empty() {
+        bail!("{answered}");
+    }
+    let explanation = explanation
+        .chars()
+        .take(LONGEST_EXPLANATION)
+        .collect::<String>();
+    bail!("{answered}: {explanation}")
 }
 
 fn fixed_client() -> anyhow::Result<reqwest::Client> {

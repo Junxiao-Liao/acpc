@@ -49,7 +49,7 @@ async fn serve_hosted(
     use acpc_host_server::web_app::WebApp;
     use tokio::net::TcpListener;
 
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    install_tls_provider();
     let web_app = match web_app {
         Some(folder) => Some(WebApp::open(folder).await?),
         None => None,
@@ -165,4 +165,27 @@ pub(crate) async fn check_health(_: u16) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) async fn send_test_mail(auth_config: &Path, recipient: &str) -> anyhow::Result<()> {
+    install_tls_provider();
+    let sent = acpc_host_server::hosted_auth::send_test_mail(auth_config, recipient).await?;
+    #[expect(clippy::print_stdout, reason = "result of a command")]
+    {
+        println!("{sent}");
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "hosted"))]
+pub(crate) async fn send_test_mail(_: &Path, _: &str) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
+}
+
+#[cfg(feature = "hosted")]
+fn install_tls_provider() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 }

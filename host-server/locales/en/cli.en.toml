@@ -26,3 +26,4 @@ _version = 1
 "cli.help_port" = "Port on 127.0.0.1; 0 takes a free one"
 "cli.help_check_health" = "Only check that the hosted acpc on this port answers"
 "cli.log_file_unwritable" = "The log file %{path} cannot be written"
+"cli.help_send_test_mail" = "Only check the settings and send one mail to this address"

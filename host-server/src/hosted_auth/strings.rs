@@ -14,3 +14,7 @@ pub(super) const SIGN_IN_MAIL_NOT_SENT: &str = "auth.sign_in_mail_not_sent";
 pub(super) const RESPONSE_ENCODING_FAILED: &str = "auth.response_encoding_failed";
 pub(super) const SIGN_IN_SUBJECT: &str = "email.sign_in_subject";
 pub(super) const SIGN_IN_BODY: &str = "email.sign_in_body";
+pub(super) const TEST_MAIL_SUBJECT: &str = "email.test_subject";
+pub(super) const TEST_MAIL_BODY: &str = "email.test_body";
+pub(super) const TEST_MAIL_SENT: &str = "auth.test_mail_sent";
+pub(super) const FAILED_TO_SEND_TEST_MAIL: &str = "auth.test_mail_not_sent";

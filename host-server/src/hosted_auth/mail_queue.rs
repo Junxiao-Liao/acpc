@@ -63,15 +63,16 @@ async fn deliver(
 async fn send_with_retries(
     delivery: &Delivery,
     sender: &str,
-    mail: &OtpDelivery,
+    code: &OtpDelivery,
 ) -> anyhow::Result<()> {
+    let mail = code.mail();
     for pause in PAUSES_BEFORE_NEXT_TRY {
-        if delivery.send(sender, mail).await.is_ok() {
+        if delivery.send(sender, &mail).await.is_ok() {
             return Ok(());
         }
         tokio::time::sleep(pause).await;
     }
-    delivery.send(sender, mail).await
+    delivery.send(sender, &mail).await
 }
 
 fn log_unsent(mail: &OtpDelivery, reason: &str) {
