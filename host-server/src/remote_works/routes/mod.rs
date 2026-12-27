@@ -22,7 +22,6 @@ use crate::extract::{json_body, path_value, query_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::hosted_stream::{self, StreamAccess};
 use crate::local_routes::routes::{HistoryQuery, PromptBody};
-#[cfg(target_os = "linux")]
 use crate::mutation::commit;
 use crate::strings::{ENCODING_FAILED, INVALID_HISTORY_CURSOR, INVALID_REPLAY_CURSOR};
 use crate::{ApiError, DetailedError};
@@ -167,8 +166,12 @@ async fn close_work(
 ) -> Result<StatusCode, ApiError> {
     let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let id = path_value(id)?;
-    auth.remote_works.close(&owner, id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let works = auth.remote_works.clone();
+    commit(async move {
+        works.close(&owner, id).await?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
 }
 
 async fn work_events(

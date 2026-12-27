@@ -21,11 +21,12 @@ use super::config::normalize_email;
 use super::delivery::OtpDelivery;
 use super::mail_allowance::TIME_BETWEEN_MAILS;
 use super::sign_ins::LeftSignIns;
-use super::state::AuthState;
+use super::state::{AuthState, SessionRecord};
 use super::strings::{RESPONSE_ENCODING_FAILED, TOO_MANY_TRIES};
 use super::token;
 use super::visitor::visitor_address;
 use crate::extract::json_body;
+use crate::mutation::commit;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
 use crate::web_app::WebApp;
 use crate::{ApiError, MESSAGE_BODY_BYTES};
@@ -277,16 +278,21 @@ async fn session(
     Ok(Json(json!({"email":identity.subject})))
 }
 
+async fn end_sign_in(auth: HostedAuth, identity: SessionRecord) -> Result<(), ApiError> {
+    let now = jsonwebtoken::get_current_timestamp();
+    auth.catalog
+        .remember_ended_sign_in(identity.jti, identity.expires_at, now)
+        .await?;
+    let left = auth.state.lock().await.end_session(&identity);
+    if left == LeftSignIns::None {
+        auth.end_secret_chats_of(identity.subject);
+    }
+    Ok(())
+}
+
 async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Result<Response, ApiError> {
     if let Ok(identity) = authenticate_session(&auth, &headers).await {
-        let now = jsonwebtoken::get_current_timestamp();
-        auth.catalog
-            .remember_ended_sign_in(identity.jti, identity.expires_at, now)
-            .await?;
-        let left = auth.state.lock().await.end_session(&identity);
-        if left == LeftSignIns::None {
-            auth.end_secret_chats_of(identity.subject);
-        }
+        commit(end_sign_in(auth, identity)).await?;
     }
     let mut response = Response::new(Body::empty());
     *response.status_mut() = StatusCode::NO_CONTENT;
@@ -299,7 +305,7 @@ async fn logout(State(auth): State<HostedAuth>, headers: HeaderMap) -> Result<Re
 pub(crate) async fn authenticate_session(
     auth: &HostedAuth,
     headers: &HeaderMap,
-) -> Result<super::state::SessionRecord, ApiError> {
+) -> Result<SessionRecord, ApiError> {
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
