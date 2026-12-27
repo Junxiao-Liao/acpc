@@ -4,9 +4,16 @@ use anyhow::ensure;
 use reqwest::header::{HOST, ORIGIN};
 use reqwest::{Client, StatusCode};
 
-async fn status(client: &Client, host: &str, origin: Option<&str>) -> anyhow::Result<StatusCode> {
+const API: &str = "/api/cloud/chats";
+
+async fn status(
+    client: &Client,
+    path: &str,
+    host: &str,
+    origin: Option<&str>,
+) -> anyhow::Result<StatusCode> {
     let mut request = client
-        .get("http://127.0.0.1:8080/api/cloud/chats")
+        .get(format!("http://127.0.0.1:8080{path}"))
         .header(HOST, host);
     if let Some(origin) = origin {
         request = request.header(ORIGIN, origin);
@@ -25,14 +32,16 @@ async fn probe() -> anyhow::Result<()> {
     let statuses = loop {
         let attempt = async {
             Ok::<_, anyhow::Error>([
-                status(&client, "acpc.example.com", None).await?,
+                status(&client, API, "acpc.example.com", None).await?,
                 status(
                     &client,
+                    API,
                     "acpc.example.com",
                     Some("https://other.example.com"),
                 )
                 .await?,
-                status(&client, "other.example.com", None).await?,
+                status(&client, API, "other.example.com", None).await?,
+                status(&client, "/", "acpc.example.com", None).await?,
             ])
         };
         match attempt.await {
@@ -48,6 +57,7 @@ async fn probe() -> anyhow::Result<()> {
     ensure!(statuses[0] == StatusCode::UNAUTHORIZED, "{statuses:?}");
     ensure!(statuses[1] == StatusCode::FORBIDDEN, "{statuses:?}");
     ensure!(statuses[2] == StatusCode::BAD_REQUEST, "{statuses:?}");
+    ensure!(statuses[3] == StatusCode::OK, "{statuses:?}");
     Ok(())
 }
 

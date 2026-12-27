@@ -20,3 +20,5 @@ _version = 1
 "config.reserve_tokens" = "must be smaller than context_tokens"
 "config.tokenizer" = "must be cl100k_base or o200k_base"
 "config.workspace_root" = "must be the real absolute path of a folder with mode 700, without comma, colon or backslash"
+"config.web_app_incomplete" = "%{folder} does not hold the web app: index.html is missing"
+"config.web_app_headers_invalid" = "cannot use the page rules in %{path}"

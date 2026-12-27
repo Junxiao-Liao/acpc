@@ -18,6 +18,7 @@ resource "terraform_data" "compose_release" {
     context_rules = filesha256("${path.module}/../Dockerfile.dockerignore")
     caddyfile     = var.ingress_mode == "pages" ? filesha256("${path.module}/../Caddyfile") : null
     binary        = filesha256("${path.module}/../../${local.host_binary}")
+    web_app       = filesha256("${path.module}/../../web/dist/index.html")
     build_profile = var.build_profile
   }
 

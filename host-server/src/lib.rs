@@ -25,6 +25,8 @@ mod secret_chats;
 mod server_log;
 mod strings;
 #[cfg(feature = "hosted")]
+pub mod web_app;
+#[cfg(feature = "hosted")]
 mod web_push;
 
 use std::collections::BTreeMap;

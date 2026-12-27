@@ -27,6 +27,7 @@ use super::token;
 use super::visitor::visitor_address;
 use crate::extract::json_body;
 use crate::strings::{INVALID_HOST, INVALID_ORIGIN, UNAUTHORIZED};
+use crate::web_app::WebApp;
 use crate::{ApiError, MESSAGE_BODY_BYTES};
 
 const UNREAD_BODY: Duration = Duration::from_secs(30);
@@ -77,7 +78,19 @@ impl IntoResponse for SignInRefusal {
 
 const SIGN_IN_BODY_BYTES: usize = 64 * 1024;
 
-pub(crate) fn router(auth: HostedAuth) -> Router {
+pub(crate) fn router(auth: HostedAuth, web_app: Option<WebApp>) -> Router {
+    let api = api_routes(auth.clone());
+    match web_app {
+        Some(web_app) => api.merge(
+            web_app
+                .router()
+                .layer(middleware::from_fn_with_state(auth, require_public_address)),
+        ),
+        None => api,
+    }
+}
+
+fn api_routes(auth: HostedAuth) -> Router {
     sign_in_routes()
         .merge(signed_in_routes(&auth))
         .route_layer(middleware::from_fn_with_state(
@@ -165,6 +178,15 @@ pub(super) async fn authorize_hosted(
         .headers_mut()
         .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+async fn require_public_address(
+    State(auth): State<HostedAuth>,
+    request: Request,
+    next: Next,
+) -> Result<Response, ApiError> {
+    validate_transport_boundary(&auth, request.headers())?;
+    Ok(next.run(request).await)
 }
 
 async fn request_otp(

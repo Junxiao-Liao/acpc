@@ -25,6 +25,7 @@ pub(crate) const HELP_WORKSPACE_ROOT: &str = "cli.help_workspace_root";
 pub(crate) const HELP_DATA_DIR: &str = "cli.help_data_dir";
 pub(crate) const HELP_SKILLS_DIR: &str = "cli.help_skills_dir";
 pub(crate) const HELP_AUTH_CONFIG: &str = "cli.help_auth_config";
+pub(crate) const HELP_WEB_APP: &str = "cli.help_web_app";
 pub(crate) const HELP_SECRET_CHAT_RUNTIME: &str = "cli.help_secret_chat_runtime";
 pub(crate) const HELP_CHECK_HOSTED_RUNTIME: &str = "cli.help_check_hosted_runtime";
 pub(crate) const HELP_PORT: &str = "cli.help_port";

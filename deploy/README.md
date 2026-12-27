@@ -7,15 +7,16 @@ Two ingress modes are available:
 - `compose.tunnel.yml`: named Cloudflare Tunnel, documented first below.
 - `compose.pages.yml`: zero-domain ingress using Cloudflare Pages in front of a Caddy origin, documented second.
 
-## Build the binary
+## Build the server and the web app
 
-The image packages a prebuilt Linux glibc binary; no compilation happens inside the container build. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
+The image packages a prebuilt Linux glibc binary and the built web app; no compilation happens inside the container build. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
 
 ```sh
 cargo build --release --locked -p acpc-host-server --features cloud-catalog
+npm --prefix web ci && npm --prefix web run build
 ```
 
-The container build context includes only `target/release/acpc-host` and `target/debug/acpc-host`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
+Instead of building the web app you can unpack `acpc-web-dist.tar.gz` of the same release into `web/dist`. The container build context includes only `target/release/acpc-host`, `target/debug/acpc-host` and `web/dist`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
 
 ## Named Cloudflare Tunnel
 
@@ -46,7 +47,7 @@ In `auth.json` set `public_origin` to the exact public HTTPS origin you will ser
 
 ### Tunnel route
 
-In the Cloudflare dashboard, create or edit the named tunnel and add a public hostname identical to the `public_origin` authority, with service `http://127.0.0.1:8080` and the `HTTP Host Header` set to the exact configured public authority. The dashboard step is an operator action; nothing here automates Cloudflare API or DNS changes. The deployment is API-only today: there is no web root. No host ports are published, there is no CORS bypass, and the existing Host/Origin (CSRF) checks are unchanged.
+In the Cloudflare dashboard, create or edit the named tunnel and add a public hostname identical to the `public_origin` authority, with service `http://127.0.0.1:8080` and the `HTTP Host Header` set to the exact configured public authority. The dashboard step is an operator action; nothing here automates Cloudflare API or DNS changes. The host serves the web app and the API at this one address, with the response headers of `web/public/_headers`. No host ports are published, there is no CORS bypass, and the existing Host/Origin (CSRF) checks are unchanged.
 
 ### Run
 

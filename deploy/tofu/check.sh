@@ -5,9 +5,10 @@ repo="$(git rev-parse --show-toplevel)"
 fixture="$(mktemp -d)"
 trap 'rm -r -- "$fixture"' EXIT
 
-mkdir -p "$fixture"/{bin,deploy/tofu,target/debug}
+mkdir -p "$fixture"/{bin,deploy/tofu,target/debug,web/dist}
 cp "$repo"/deploy/tofu/{deployment.tf,variables.tf} "$fixture/deploy/tofu/"
 cp "$repo"/deploy/{Dockerfile,Dockerfile.dockerignore,Caddyfile,compose.tunnel.yml,compose.pages.yml} "$fixture/deploy/"
+printf 'fixture-page\n' > "$fixture/web/dist/index.html"
 printf 'fixture-binary\n' > "$fixture/target/debug/acpc-host"
 printf 'fixture-not-in-state\n' > "$fixture/deploy/.env"
 printf 'fixture-not-in-state\n' > "$fixture/deploy/.env.pages"

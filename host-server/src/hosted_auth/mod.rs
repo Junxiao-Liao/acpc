@@ -25,6 +25,7 @@ use crate::hosted_runtime::HostedRuntime;
 use crate::remote_works::RemoteWorks;
 #[cfg(target_os = "linux")]
 use crate::secret_chats::SecretChats;
+use crate::web_app::WebApp;
 use crate::web_push::WebPushService;
 
 use self::mail_queue::MailQueue;
@@ -178,6 +179,6 @@ pub(crate) use open_streams::OpenStream;
 pub(crate) use routes::{authenticate_session, authenticated_email};
 pub(crate) use state::SessionRecord;
 
-pub fn router(auth: HostedAuth) -> axum::Router {
-    routes::router(auth)
+pub fn router(auth: HostedAuth, web_app: Option<WebApp>) -> axum::Router {
+    routes::router(auth, web_app)
 }

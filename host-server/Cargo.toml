@@ -39,6 +39,7 @@ rustls = { workspace = true, optional = true }
 serde_path_to_error = { workspace = true, optional = true }
 toasty = { workspace = true, optional = true }
 toasty-core = { workspace = true, optional = true }
+tower-http = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 tiktoken-rs = { workspace = true, optional = true }
@@ -55,5 +56,6 @@ hosted = [
   "dep:p256",
   "dep:rustls",
   "dep:serde_path_to_error",
+  "dep:tower-http",
 ]
 cloud-catalog = ["hosted", "dep:toasty", "dep:toasty-core", "dep:tiktoken-rs"]

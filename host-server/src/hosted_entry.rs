@@ -6,15 +6,21 @@ use rust_i18n::t;
 pub(crate) async fn run_hosted(
     auth_config: &Path,
     secret_chat_runtime: Option<&Path>,
+    web_app: Option<&Path>,
     port: u16,
 ) -> anyhow::Result<()> {
     use std::io::Write;
     use std::net::{Ipv4Addr, SocketAddr};
 
     use acpc_host_server::hosted_auth;
+    use acpc_host_server::web_app::WebApp;
     use tokio::net::TcpListener;
 
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let web_app = match web_app {
+        Some(folder) => Some(WebApp::open(folder).await?),
+        None => None,
+    };
     let hosted = open_hosted_auth(auth_config, secret_chat_runtime).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let address = listener.local_addr()?;
@@ -30,7 +36,8 @@ pub(crate) async fn run_hosted(
     let result = {
         let server = axum::serve(
             listener,
-            hosted_auth::router(hosted.clone()).into_make_service_with_connect_info::<SocketAddr>(),
+            hosted_auth::router(hosted.clone(), web_app)
+                .into_make_service_with_connect_info::<SocketAddr>(),
         )
         .with_graceful_shutdown(async move {
             crate::shutdown_signal().await;
@@ -49,7 +56,12 @@ pub(crate) async fn run_hosted(
 }
 
 #[cfg(not(feature = "hosted"))]
-pub(crate) async fn run_hosted(_: &Path, _: Option<&Path>, _: u16) -> anyhow::Result<()> {
+pub(crate) async fn run_hosted(
+    _: &Path,
+    _: Option<&Path>,
+    _: Option<&Path>,
+    _: u16,
+) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))

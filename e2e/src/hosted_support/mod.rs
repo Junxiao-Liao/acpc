@@ -100,7 +100,7 @@ impl HostedFixture {
         self.start_with(&secret_chat_args(runtime)).await
     }
 
-    async fn start_with(&self, extra_args: &[String]) -> anyhow::Result<HostedHost> {
+    pub async fn start_with(&self, extra_args: &[String]) -> anyhow::Result<HostedHost> {
         let command = host_command(&self.config, &self.signing_key, extra_args, &[]);
         let (process, address) = spawn_host(command).await?;
         HostedHost::new(process, address)

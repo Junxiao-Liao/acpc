@@ -7,3 +7,6 @@ target/debug/*
 target/release/*
 !target/debug/acpc-host
 !target/release/acpc-host
+!web/
+web/*
+!web/dist/

@@ -3,6 +3,9 @@ use std::path::{Path, PathBuf};
 use anyhow::ensure;
 use tempfile::TempDir;
 
+pub const WEB_PAGE: &str = "<!doctype html><title>acpc</title>";
+pub const WEB_SCRIPT: &str = "document.title = 'started'";
+
 pub struct ComposeGuard {
     project: String,
     files: Vec<PathBuf>,
@@ -55,7 +58,19 @@ pub fn stage_deploy_fixture() -> anyhow::Result<TempDir> {
         )?;
     }
     std::fs::copy(crate::resolve_acpc_host_bin(), target.join("acpc-host"))?;
+    write_web_app(&root.path().join("web/dist"))?;
     Ok(root)
+}
+
+pub fn write_web_app(folder: &Path) -> anyhow::Result<()> {
+    std::fs::create_dir_all(folder.join("assets"))?;
+    std::fs::write(folder.join("index.html"), WEB_PAGE)?;
+    std::fs::write(folder.join("assets/index-1a2b.js"), WEB_SCRIPT)?;
+    std::fs::copy(
+        crate::workspace_root().join("web/public/_headers"),
+        folder.join("_headers"),
+    )?;
+    Ok(())
 }
 
 pub fn write_auth_fixture(deploy: &Path) -> anyhow::Result<()> {

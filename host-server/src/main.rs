@@ -21,7 +21,7 @@ use rust_i18n::t;
 use cli_strings::{
     ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, HELP_AUTH_CONFIG,
     HELP_CHECK_HOSTED_RUNTIME, HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_SECRET_CHAT_RUNTIME,
-    HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_WORKSPACE_ROOT,
+    HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_WEB_APP, HELP_WORKSPACE_ROOT,
     INVALID_WORKSPACE_ROOT, LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID,
     OPERATOR_TOKEN_LINE_TOO_LONG,
 };
@@ -70,6 +70,13 @@ struct HostedArguments {
     auth_config: Option<PathBuf>,
     #[arg(
         long,
+        value_name = "FOLDER",
+        requires = "auth_config",
+        help = t!(HELP_WEB_APP).into_owned()
+    )]
+    web_app: Option<PathBuf>,
+    #[arg(
+        long,
         value_name = "FILE",
         requires = "auth_config",
         help = t!(HELP_SECRET_CHAT_RUNTIME).into_owned()
@@ -102,6 +109,7 @@ async fn main() -> anyhow::Result<()> {
         return hosted_entry::run_hosted(
             &auth_config,
             args.hosted.secret_chat_runtime.as_deref(),
+            args.hosted.web_app.as_deref(),
             args.port,
         )
         .await;
