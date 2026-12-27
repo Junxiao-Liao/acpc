@@ -69,7 +69,7 @@ async fn a_shared_session_tells_its_computer_title_and_progress() -> anyhow::Res
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let id = Uuid::new_v4();
-    let bridge = register(&host, &token, id, "").await?;
+    let mut bridge = register(&host, &token, id, "").await?;
 
     let waiting = work(&host, &token, id).await?;
     assert_eq!(waiting["computer"], "workstation");
@@ -88,7 +88,7 @@ async fn a_shared_session_tells_its_computer_title_and_progress() -> anyhow::Res
     assert!(working["last_activity_ms"].as_i64() >= waiting["last_activity_ms"].as_i64());
 
     drop(bridge);
-    let bridge = register(&host, &token, id, "").await?;
+    let mut bridge = register(&host, &token, id, "").await?;
     let resumed = work(&host, &token, id).await?;
     assert_eq!(resumed["title"], "Fix the flaky login test");
     assert_eq!(resumed["working"], true);
@@ -112,7 +112,7 @@ async fn a_title_given_by_the_computer_stays() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
     let id = Uuid::new_v4();
-    let bridge = register(&host, &token, id, "Release notes").await?;
+    let mut bridge = register(&host, &token, id, "Release notes").await?;
     bridge
         .send_json(&prompt(id, 1, "Shorten the second part"))
         .await?;

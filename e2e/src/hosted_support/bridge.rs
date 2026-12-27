@@ -1,12 +1,11 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::Value;
 use tokio::net::TcpStream;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use tokio_tungstenite::{
@@ -89,7 +88,7 @@ pub enum BridgeIncoming {
 }
 
 pub struct BridgeSocket {
-    sink: Arc<Mutex<BridgeSink>>,
+    sink: BridgeSink,
     incoming: mpsc::UnboundedReceiver<BridgeIncoming>,
     reader: JoinHandle<()>,
 }
@@ -132,7 +131,6 @@ impl BridgeSocket {
     pub async fn connect(host: &super::HostedHost, token: &str) -> anyhow::Result<Self> {
         let socket = open_bridge_socket(host, token).await?;
         let (sink, mut stream) = socket.split();
-        let sink = Arc::new(Mutex::new(sink));
         let (sender, incoming) = mpsc::unbounded_channel();
         let reader = tokio::spawn(async move {
             loop {
@@ -163,14 +161,11 @@ impl BridgeSocket {
         })
     }
 
-    pub async fn send_json(&self, message: &Value) -> anyhow::Result<()> {
+    pub async fn send_json(&mut self, message: &Value) -> anyhow::Result<()> {
         let text = serde_json::to_string(message)?;
-        timeout(
-            DEADLINE,
-            self.sink.lock().await.send(Message::Text(text.into())),
-        )
-        .await
-        .context("bridge websocket send timed out")??;
+        timeout(DEADLINE, self.sink.send(Message::Text(text.into())))
+            .await
+            .context("bridge websocket send timed out")??;
         Ok(())
     }
 

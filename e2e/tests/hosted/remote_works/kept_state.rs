@@ -32,7 +32,7 @@ async fn a_worker_that_gets_ever_more_fields_does_not_fill_the_memory() -> anyho
     const FIELDS: i64 = 8;
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (bridge, work) = register_bridge(&host, &token).await?;
+    let (mut bridge, work) = register_bridge(&host, &token).await?;
     let text = "x".repeat(4 * MEBIBYTE);
     for seq in 1..=FIELDS {
         bridge
@@ -50,7 +50,7 @@ async fn a_computer_that_never_stops_asking_does_not_fill_the_memory() -> anyhow
     const REQUESTS: i64 = 5200;
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (bridge, work) = register_bridge(&host, &token).await?;
+    let (mut bridge, work) = register_bridge(&host, &token).await?;
     for seq in 1..REQUESTS {
         bridge.send_json(&permission(work, seq, "worker")).await?;
     }

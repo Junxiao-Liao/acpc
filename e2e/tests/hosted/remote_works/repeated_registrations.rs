@@ -13,7 +13,7 @@ async fn register(
     id: Uuid,
     rest: Value,
 ) -> anyhow::Result<BridgeSocket> {
-    let bridge = BridgeSocket::connect(host, token).await?;
+    let mut bridge = BridgeSocket::connect(host, token).await?;
     let mut registration = json!({
         "type":"register","id":id,"title":"","harness":"local","cwd":"/work",
     });
@@ -99,7 +99,7 @@ async fn a_call_ends_when_its_computer_goes_away() -> anyhow::Result<()> {
 async fn an_event_of_a_newer_app_does_not_end_the_session() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (bridge, work) = register_bridge(&host, &token).await?;
+    let (mut bridge, work) = register_bridge(&host, &token).await?;
     let newer = work_event(
         work,
         2,
@@ -145,7 +145,7 @@ fn withdrawal(work: Uuid, seq: i64, decision: Uuid) -> Value {
     )
 }
 
-async fn send_all(bridge: &BridgeSocket, events: &[Value]) -> anyhow::Result<()> {
+async fn send_all(bridge: &mut BridgeSocket, events: &[Value]) -> anyhow::Result<()> {
     for event in events {
         bridge.send_json(event).await?;
     }
@@ -184,7 +184,7 @@ async fn only_requests_that_still_wait_are_pushed() -> anyhow::Result<()> {
         question(work, 3, decisions[1]),
         question(work, 4, decisions[2]),
     ];
-    send_all(&bridge, &history).await?;
+    send_all(&mut bridge, &history).await?;
     snapshot_at_head(&host, &token, work, 4).await?;
     drop(bridge);
 
@@ -195,7 +195,7 @@ async fn only_requests_that_still_wait_are_pushed() -> anyhow::Result<()> {
         withdrawal(work, 6, decisions[3]),
         question(work, 7, decisions[4]),
     ];
-    send_all(&bridge, &missed).await?;
+    send_all(&mut bridge, &missed).await?;
     let mut pushed = Vec::new();
     for _ in 0..3 {
         pushed.push(pushes.next_delivery().await?.topic);

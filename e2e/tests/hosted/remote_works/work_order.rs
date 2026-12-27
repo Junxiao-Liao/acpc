@@ -19,7 +19,7 @@ async fn listed(host: &HostedHost, token: &str) -> anyhow::Result<Vec<Uuid>> {
 async fn the_work_with_the_newest_activity_comes_first() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (older, older_id) = register_bridge(&host, &token).await?;
+    let (mut older, older_id) = register_bridge(&host, &token).await?;
     sleep(Duration::from_millis(20)).await;
     let (_newer, newer_id) = register_bridge(&host, &token).await?;
     ensure!(listed(&host, &token).await? == [newer_id, older_id]);

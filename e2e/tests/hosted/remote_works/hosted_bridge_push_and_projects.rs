@@ -158,7 +158,7 @@ async fn register_bridged_work(
 }
 
 async fn assert_permission_is_pushed(
-    bridge: &BridgeSocket,
+    bridge: &mut BridgeSocket,
     pushes: &mut PushReceiver,
     work_id: Uuid,
     perm_id: Uuid,
@@ -299,7 +299,7 @@ fn assert_snapshot_window(snapshot: &Value, work_id: Uuid) -> anyhow::Result<()>
 async fn assert_duplicate_event_is_ignored(
     host: &HostedHost,
     token: &str,
-    bridge: &BridgeSocket,
+    bridge: &mut BridgeSocket,
     work_id: Uuid,
 ) -> anyhow::Result<()> {
     bridge
@@ -381,7 +381,7 @@ pub async fn run_bridge_scenario(
     let mut bridge = BridgeSocket::connect(host, token).await?;
 
     register_bridged_work(host, token, &mut bridge, work_id).await?;
-    assert_permission_is_pushed(&bridge, pushes, work_id, perm_id).await?;
+    assert_permission_is_pushed(&mut bridge, pushes, work_id, perm_id).await?;
     assert_commands_reach_bridge(host, token, &mut bridge, work_id, perm_id).await?;
     let (status, events) = host
         .api_json(
@@ -415,7 +415,7 @@ pub async fn run_bridge_scenario(
 
     let snapshot = snapshot_at_head(host, token, work_id, 1001).await?;
     assert_snapshot_window(&snapshot, work_id)?;
-    assert_duplicate_event_is_ignored(host, token, &bridge, work_id).await?;
+    assert_duplicate_event_is_ignored(host, token, &mut bridge, work_id).await?;
     assert_event_tail(host, token, work_id).await?;
     bridge
         .send_json(&agent_update_event(work_id, 1004, "gap"))
@@ -443,7 +443,7 @@ pub async fn run_bridge_scenario(
 }
 
 pub async fn handle_command(
-    bridge: &BridgeSocket,
+    bridge: &mut BridgeSocket,
     message: &Value,
     prompt_received: &mut bool,
     perm_received: &mut bool,

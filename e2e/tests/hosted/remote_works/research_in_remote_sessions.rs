@@ -123,7 +123,7 @@ fn updates_in_state(snapshot: &Value) -> Vec<Value> {
 async fn a_long_research_keeps_its_plan_and_passages_until_it_ends() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
+    let (mut bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
     let turn_id = Uuid::new_v4();
     let update = |part: ResearchPart| ResearchUpdate { turn_id, part }.to_update();
     let part = |part: ResearchPart| {
@@ -199,7 +199,7 @@ async fn a_long_research_keeps_its_plan_and_passages_until_it_ends() -> anyhow::
 async fn many_passages_do_not_push_finished_workers_out() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, token) = HostedHost::start_and_login(root.path()).await?;
-    let (bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
+    let (mut bridge, id) = register_bridge_that_offers(&host, &token, &["deep_research"]).await?;
     let turn_id = Uuid::new_v4();
     let submitted = json!({
         "kind":"prompt_submitted",

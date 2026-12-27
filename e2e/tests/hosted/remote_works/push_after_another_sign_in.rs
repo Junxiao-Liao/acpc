@@ -26,7 +26,7 @@ async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyho
     let mut decisions = Vec::new();
     let mut bridges = Vec::new();
     for token in [&first, &second] {
-        let (bridge, work) = register_bridge(&host, token).await?;
+        let (mut bridge, work) = register_bridge(&host, token).await?;
         sleep(Duration::from_millis(1500)).await;
         let decision = Uuid::new_v4();
         let card = json!({
