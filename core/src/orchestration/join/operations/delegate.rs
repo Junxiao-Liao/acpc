@@ -320,6 +320,9 @@ async fn claim_assignments(
         })
         .count();
     let research = active.led_research().map(|research| research.limits);
+    if research.is_some_and(|limits| limits.one_agent()) {
+        return Err("this research has no workers; research the question yourself".to_owned());
+    }
     let at_once = research.map_or(MAX_CHILDREN, |limits| limits.workers_at_once);
     if live + prepared.len() > at_once {
         return Err(format!(

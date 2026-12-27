@@ -1,5 +1,5 @@
 use acpc_core::research::{
-    ResearchCommand, ResearchTurn, research_delegation, research_lead, run_research, turn_outcome,
+    ResearchCommand, ResearchTurn, research_lead, run_research, turn_outcome,
 };
 use acpc_core::turn_queue::{QueuedTurn, TurnQueue};
 use acpc_core::{LocalEventStore, Session};
@@ -73,7 +73,7 @@ impl QueuedResearch<'_> {
                 turn_id: self.turn.id,
                 request: self.request,
                 question: &self.turn.text,
-                delegation: research_delegation(&lead, self.context.orchestration.as_ref()),
+                tiers: self.context.orchestration.clone(),
                 lead,
                 broker: Some(broker.clone()),
                 cancellation: self.turn.cancellation.clone(),

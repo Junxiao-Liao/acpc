@@ -483,7 +483,8 @@ async fn checked_by(
         world.seed_fake_harness_as(name, &scenario, name == "lead");
     }
     save_candidates(&world, Vec::new(), candidates).await?;
-    let completed = research(&world, &["--allow-web"]).await;
+    let mut command = research_alone_command(&world, COMMAND, &["--allow-web"]);
+    let completed = Box::pin(run_capture(&mut command, 30)).await;
     assert!(completed.success(), "{}", completed.stderr);
     let events = events(&world, &completed).await;
     Ok(parts(&events, "report")[0]["checked_by"].clone())

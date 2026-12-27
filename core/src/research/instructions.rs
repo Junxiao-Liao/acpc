@@ -111,13 +111,19 @@ fn lead_instructions(
     command: &str,
 ) -> anyhow::Result<String> {
     let limits = &seat.handle.limits;
+    if limits.one_agent() {
+        return prompts::render(
+            "research/lead_alone.md",
+            prompts::RESEARCH_LEAD_ALONE,
+            &[
+                ("max_questions", &limits.questions.to_string()),
+                ("channel_rules", &record_rules(channel, command)?),
+            ],
+        );
+    }
     let mut rules = common_delegation_rules()?;
     rules.push_str(&channel_instructions(channel, command)?);
-    rules.push_str(&plan_rule(channel, command)?);
-    rules.push_str(&save_rule(channel, command)?);
-    if channel != DelegationChannel::Mcp {
-        rules.push_str(prompts::RESEARCH_REPORT_AS_ANSWER);
-    }
+    rules.push_str(&record_rules(channel, command)?);
     let candidates = active.candidates_to_choose_from(Tier::Worker);
     if !candidates.is_empty() {
         rules.push_str(&choose_candidate_rule(candidates, channel)?);
@@ -132,6 +138,15 @@ fn lead_instructions(
             ("delegation_rules", &rules),
         ],
     )
+}
+
+fn record_rules(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {
+    let mut rules = plan_rule(channel, command)?;
+    rules.push_str(&save_rule(channel, command)?);
+    if channel != DelegationChannel::Mcp {
+        rules.push_str(prompts::RESEARCH_REPORT_AS_ANSWER);
+    }
+    Ok(rules)
 }
 
 fn plan_rule(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {

@@ -165,7 +165,7 @@ async fn text_typed_during_research_reaches_its_lead() -> anyhow::Result<()> {
     researcher(&mut agent, WORKER_QUESTION, vec![worker]);
     world.seed_fake_harness_as("lead", &agent, true);
 
-    let mut session = plain_session(&world, &[])?;
+    let mut session = plain_session(&world, &["--worker", "lead"])?;
     session.wait_stderr("Session: ", 1, 10).await?;
     session.send_line(COMMAND).await?;
     wait_for_file(&reached, 20).await?;
@@ -414,7 +414,7 @@ async fn one_answer_lets_a_run_read_the_public_web() -> anyhow::Result<()> {
     researcher(&mut agent, WORKER_QUESTION, worker);
     world.seed_fake_harness_as("lead", &agent, true);
 
-    let mut session = plain_session(&world, &[])?;
+    let mut session = plain_session(&world, &["--worker", "lead"])?;
     session.wait_stderr("Session: ", 1, 10).await?;
     session.send_line(COMMAND).await?;
     session.wait_stderr(ALLOW_WEB, 1, 20).await?;

@@ -69,7 +69,7 @@ async fn the_card_shows_the_work_and_then_the_report() -> anyhow::Result<()> {
     ] {
         assert_screen(&pty, part);
     }
-    wait_screen_clear(&pty, &["Workers"], 5).await?;
+    wait_screen(&pty, "Workers  3 done", 5).await?;
     for part in ["Deep research", "not checked", "not supported"] {
         assert_screen_absent(&pty, part);
     }

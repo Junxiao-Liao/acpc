@@ -114,6 +114,7 @@ pub(crate) const SESSION_CONTEXT_BRIEF: &str =
     include_str!("../../prompts/delegation/session_context_brief.md");
 
 pub(crate) const RESEARCH_LEAD: &str = include_str!("../../prompts/research/lead.md");
+pub(crate) const RESEARCH_LEAD_ALONE: &str = include_str!("../../prompts/research/lead_alone.md");
 pub(crate) const RESEARCHER: &str = include_str!("../../prompts/research/researcher.md");
 pub(crate) const RESEARCH_CHECKER: &str = include_str!("../../prompts/research/checker.md");
 pub(crate) const RESEARCH_CHECK_TASK: &str = include_str!("../../prompts/research/check_task.md");

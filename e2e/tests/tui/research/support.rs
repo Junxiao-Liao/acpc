@@ -35,7 +35,7 @@ pub fn spawn_tui(
 
 pub async fn start_tui(world: &AcpcWorld, scenario: &Scenario) -> anyhow::Result<PtySessionHandle> {
     world.seed_fake_harness("lead", scenario);
-    let pty = spawn_tui(world, (120, 36), &[], &[])?;
+    let pty = spawn_tui(world, (120, 36), &["--worker", "lead"], &[])?;
     wait_screen(&pty, READY, 10).await?;
     Ok(pty)
 }

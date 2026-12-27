@@ -15,7 +15,7 @@ use super::RESEARCH_SCOPE;
 use super::added_text::take_from_queue;
 use super::conversation::REPORT_MESSAGE_PREFIX;
 use super::earlier_run::EarlierRun;
-use super::limits::ResearchLimits;
+use super::limits::{ResearchLimits, ResearchTeam};
 use super::report::WrittenReport;
 use super::seat::ResearchHandle;
 use super::state::{ResearchProgress, ResearchState};
@@ -49,7 +49,7 @@ pub struct ResearchTurn<'a> {
     pub request: &'a ResearchRequest,
     pub question: &'a str,
     pub lead: TierCandidate,
-    pub delegation: ActiveOrchestration,
+    pub tiers: Option<ActiveOrchestration>,
     pub broker: Option<DecisionBroker>,
     pub cancellation: Cancellation,
     pub queue: Option<&'a TurnQueue>,
@@ -87,13 +87,13 @@ pub fn research_lead(session: &Session, harness_id: &str) -> TierCandidate {
     }
 }
 
-pub fn research_delegation(
+pub fn agents_beside_lead(
     lead: &TierCandidate,
-    session: Option<&ActiveOrchestration>,
+    tiers: Option<&ActiveOrchestration>,
 ) -> ActiveOrchestration {
     ActiveOrchestration {
         middle: Vec::new(),
-        worker: session.map_or_else(|| vec![lead.clone()], |active| active.worker.clone()),
+        worker: tiers.map_or_else(|| vec![lead.clone()], |tiers| tiers.worker.clone()),
         delegation_policy: DelegationPolicy::Flexible,
     }
 }
@@ -104,7 +104,7 @@ pub async fn run_research(
 ) -> anyhow::Result<ResearchEnd> {
     let earlier = turn.earlier_run().await?;
     let task = turn.task(&earlier)?;
-    let (handle, inbox) = ResearchHandle::new(ResearchLimits::of(turn.request.depth));
+    let (handle, inbox) = ResearchHandle::new(ResearchLimits::of(turn.request.depth, turn.team()));
     let (tx, receiver) = projection_channel();
     let cancellation = turn.cancellation.child();
     let sender = ProjectionSender {
@@ -207,12 +207,19 @@ impl ResearchTurn<'_> {
         }
     }
 
+    fn team(&self) -> ResearchTeam {
+        match self.tiers {
+            Some(_) => ResearchTeam::WithWorkers,
+            None => ResearchTeam::OneAgent,
+        }
+    }
+
     async fn runtime(&self, research: &ResearchHandle) -> RuntimeOrchestration {
         let config = OrchestrationConfig {
             registry: self.registry,
             store: self.store,
             local_cwd: self.local_cwd,
-            active: &self.delegation,
+            active: &agents_beside_lead(&self.lead, self.tiers.as_ref()),
         };
         let slots = AgentSlots::start(self.store.clone());
         RuntimeOrchestration {

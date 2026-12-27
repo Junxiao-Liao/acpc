@@ -56,7 +56,7 @@ pub(crate) async fn apply_session_bg_result(
                     Box::pin(adopt_launched_session(&mut ctx, *launched, notice)).await;
                 }
                 LaunchEnd::Started(launched, _) => {
-                    discard_launched_session(&mut ctx, *launched).await;
+                    Box::pin(discard_launched_session(&mut ctx, *launched)).await;
                 }
                 LaunchEnd::Failed(failure) => {
                     report_launch_failure(&mut ctx, &failure);

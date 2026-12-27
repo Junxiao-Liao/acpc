@@ -26,7 +26,7 @@ pub use conversation::{REPORT_MESSAGE_PREFIX, prompt_with_reports};
 pub(crate) use earlier_run::continued_question;
 pub(crate) use instructions::{no_edits, no_tools, research_instructions, time_nearly_up};
 pub use run::{
-    LEAD_LABEL, ResearchEnd, ResearchTurn, research_delegation, research_lead, run_research,
+    LEAD_LABEL, ResearchEnd, ResearchTurn, agents_beside_lead, research_lead, run_research,
     turn_outcome,
 };
 pub(crate) use seat::{ResearchHandle, ResearchRole, ResearchSeat};

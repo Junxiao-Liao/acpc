@@ -5,9 +5,7 @@ use super::{
     wait_for_outcome,
 };
 use crate::live_session::strings::RESEARCH_NEEDS_LOCAL_SESSION;
-use crate::research::{
-    ResearchTurn, research_delegation, research_lead, run_research, turn_outcome,
-};
+use crate::research::{ResearchTurn, research_lead, run_research, turn_outcome};
 use crate::turn_queue::QueuedTurn;
 
 pub(super) async fn execute_research_turn(
@@ -37,7 +35,7 @@ pub(super) async fn execute_research_turn(
                 turn_id: turn.id,
                 request,
                 question: &turn.text,
-                delegation: research_delegation(&lead, tiers.as_ref()),
+                tiers,
                 lead,
                 broker: Some(input.broker.clone()),
                 cancellation: prompt_cancellation.clone(),

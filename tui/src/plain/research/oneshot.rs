@@ -1,7 +1,7 @@
 use acpc_core::approvals::{DecisionBroker, HeadlessPosture};
 use acpc_core::orchestration::consumer_subscription_warning;
 use acpc_core::research::{
-    ResearchCommand, ResearchEnd, ResearchTurn, research_delegation, research_lead, run_research,
+    ResearchCommand, ResearchEnd, ResearchTurn, agents_beside_lead, research_lead, run_research,
     turn_outcome,
 };
 use acpc_core::{LocalEventStore, Session};
@@ -29,10 +29,10 @@ pub(crate) async fn run_oneshot_research(
     };
     let registry = store.load_registry().await?;
     let lead = research_lead(session, &context.current_harness);
-    let delegation = research_delegation(&lead, context.orchestration.as_ref());
+    let beside_lead = agents_beside_lead(&lead, context.orchestration.as_ref());
     let posture = &context.headless_posture;
     announce_posture(posture);
-    if let Some(warning) = consumer_subscription_warning(&registry, &delegation) {
+    if let Some(warning) = consumer_subscription_warning(&registry, &beside_lead) {
         write_stderr_line(warning);
     }
     enter_manual_mode(session).await?;
@@ -65,7 +65,7 @@ pub(crate) async fn run_oneshot_research(
             request: &request,
             question: &question,
             lead,
-            delegation,
+            tiers: context.orchestration.clone(),
             broker: Some(broker),
             cancellation: cancellation.into(),
             queue: None,

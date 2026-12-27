@@ -3,17 +3,15 @@ use serde_json::{Map, Value, json};
 use crate::orchestration::control::ControlShared;
 use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy, server_instructions};
 use crate::registry::TierCandidate;
-use crate::research::{ResearchRole, research_server_instructions, research_tool_definitions};
+use crate::research::{research_server_instructions, research_tool_definitions};
 
 impl ControlShared {
     pub(crate) fn server_instructions(&self) -> anyhow::Result<String> {
         let delegation = || server_instructions(delegation_tool_copy()?.delegate);
-        match self.research_seat().map(|seat| seat.role) {
+        match self.research_seat() {
             None => delegation(),
-            Some(ResearchRole::Researcher | ResearchRole::Checker) => {
-                research_server_instructions()
-            }
-            Some(ResearchRole::Lead) => Ok(format!(
+            Some(seat) if !seat.may_delegate() => research_server_instructions(),
+            Some(_) => Ok(format!(
                 "{}\n{}",
                 delegation()?,
                 research_server_instructions()?
@@ -24,7 +22,7 @@ impl ControlShared {
     pub(crate) fn tool_definitions(&self) -> anyhow::Result<Value> {
         let seat = self.research_seat();
         let mut tools = match seat {
-            Some(seat) if seat.role != ResearchRole::Lead => Vec::new(),
+            Some(seat) if !seat.may_delegate() => Vec::new(),
             _ => delegation_tool_definitions(&self.offered_candidates())?,
         };
         if let Some(seat) = seat {

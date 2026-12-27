@@ -6,6 +6,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::added_text::AddedText;
 use super::checker::CheckedStatement;
+use super::instructions::time_nearly_up;
 use super::limits::ResearchLimits;
 use super::review::AfterAnswer;
 use crate::orchestration::concurrency::WorkClock;
@@ -71,6 +72,10 @@ impl ResearchSeat {
         }
     }
 
+    pub(crate) fn may_delegate(&self) -> bool {
+        self.role == ResearchRole::Lead && !self.handle.limits.one_agent()
+    }
+
     pub(crate) fn may(&self, operation: &ResearchOperation) -> bool {
         match self.role {
             ResearchRole::Lead => true,
@@ -93,12 +98,24 @@ impl ResearchHandle {
     }
 
     pub(crate) async fn apply(&self, operation: ResearchOperation) -> Result<String, String> {
+        let still_researches = matches!(
+            operation,
+            ResearchOperation::SetPlan { .. } | ResearchOperation::SavePassage { .. }
+        );
         let (reply, answered) = oneshot::channel();
         self.send(ResearchMessage::Operation { operation, reply })
             .await;
-        answered
+        let result = answered
             .await
-            .unwrap_or_else(|_| Err("this research run is over".to_owned()))
+            .unwrap_or_else(|_| Err("this research run is over".to_owned()))?;
+        let hurry =
+            still_researches && self.limits.one_agent() && self.seconds_left_for_new_work() == 0;
+        Ok(if hurry {
+            let note = time_nearly_up().map_err(|error| format!("{error:#}"))?;
+            format!("{result}\n\n{note}")
+        } else {
+            result
+        })
     }
 
     pub(crate) async fn tool_event(&self, worker: Option<&str>, update: &Value) {

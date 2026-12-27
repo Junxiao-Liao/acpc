@@ -8,6 +8,12 @@ const NEW_WORK_SECS_ENV: &str = "ACPC_RESEARCH_NEW_WORK_SECS";
 const END_SECS_ENV: &str = "ACPC_RESEARCH_END_SECS";
 
 #[derive(Clone, Copy)]
+pub(crate) enum ResearchTeam {
+    OneAgent,
+    WithWorkers,
+}
+
+#[derive(Clone, Copy)]
 pub(crate) struct ResearchLimits {
     pub questions: usize,
     pub workers_at_once: usize,
@@ -19,7 +25,7 @@ pub(crate) struct ResearchLimits {
 }
 
 impl ResearchLimits {
-    pub(super) fn of(depth: ResearchDepth) -> Self {
+    pub(super) fn of(depth: ResearchDepth, team: ResearchTeam) -> Self {
         let limits = match depth {
             ResearchDepth::Standard => Self {
                 questions: 12,
@@ -40,10 +46,23 @@ impl ResearchLimits {
                 end: Duration::from_hours(3),
             },
         };
+        let limits = match team {
+            ResearchTeam::WithWorkers => limits,
+            ResearchTeam::OneAgent => Self {
+                workers_at_once: 0,
+                workers_in_total: 0,
+                checks_at_once: 1,
+                ..limits
+            },
+        };
         Self {
             new_work: seconds_from_environment(NEW_WORK_SECS_ENV).unwrap_or(limits.new_work),
             end: seconds_from_environment(END_SECS_ENV).unwrap_or(limits.end),
             ..limits
         }
+    }
+
+    pub(crate) fn one_agent(&self) -> bool {
+        self.workers_in_total == 0
     }
 }

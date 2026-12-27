@@ -233,6 +233,21 @@ pub fn research_command(
     prompt: &str,
     extra: &[&str],
 ) -> tokio::process::Command {
+    let mut command = research_alone_command(world, prompt, extra);
+    if !extra
+        .iter()
+        .any(|argument| argument.starts_with("--worker"))
+    {
+        command.args(["--worker", "lead"]);
+    }
+    command
+}
+
+pub fn research_alone_command(
+    world: &AcpcWorld,
+    prompt: &str,
+    extra: &[&str],
+) -> tokio::process::Command {
     let workspace = world.workspace.display().to_string();
     let mut command = world.command();
     command

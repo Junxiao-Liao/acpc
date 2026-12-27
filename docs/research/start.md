@@ -1,6 +1,6 @@
 # Start a research
 
-Deep research answers a question from the web. The lead plans smaller questions, workers search and read, and the lead writes one report with sources.
+Deep research answers a question from the web with one report. An agent plans smaller questions, searches, reads and writes; a fresh agent then checks every citation. With more than 1 tier, workers search in parallel.
 
 ## In the terminal
 
@@ -31,7 +31,7 @@ The report goes to the standard output and the progress to the error output. The
 
 ## Who searches
 
-With 1 tier, the workers use the harness of the lead. With more tiers, they use your worker [candidates](../teams/candidates.md). The harnesses read the web with their own tools. No agent may edit files during a research.
+With 1 tier, one agent does all of it with the harness of the session, which needs the fewest tokens. With more tiers, your worker [candidates](../teams/candidates.md) search several questions at once and also check the citations. The harnesses read the web with their own tools. No agent may edit files during a research.
 
 ## Approvals
 
