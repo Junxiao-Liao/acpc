@@ -13,7 +13,7 @@ use crate::tui_app::render_welcome::render_welcome;
 use crate::tui_app::render_workers::render_workers;
 use crate::tui_app::research_runs::ResearchRun;
 use crate::tui_app::selection::{RenderedLine, apply_transcript_highlight};
-use crate::tui_app::state::{RenderMetrics, TranscriptCache, TuiState};
+use crate::tui_app::state::{RenderMetrics, SettledRows, TranscriptCache, TuiState};
 use crate::tui_app::theme::{active_theme, text_faint_color};
 use crate::tui_app::transcript_folds::append_transcript_items;
 use crate::tui_app::ui_chrome::{
@@ -201,7 +201,13 @@ pub(crate) fn measure_transcript_lines(
         .iter()
         .map(|item| wrap_block(item, wrap_width, state))
         .unzip();
-    compose_transcript(state, wrap_width, &item_lines, &item_blocks)
+    let mut cache = TranscriptCache {
+        item_lines,
+        item_blocks,
+        ..TranscriptCache::default()
+    };
+    compose_cached_items(state, wrap_width, &mut cache);
+    (cache.lines, cache.code_blocks)
 }
 
 fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
@@ -220,6 +226,8 @@ fn update_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tran
         refresh_transcript_cache(state, wrap_width, cache);
     } else if cache.running_times != running_times(state) {
         compose_cached_items(state, wrap_width, cache);
+    } else if cache.streamed_version != state.streaming.streamed_version {
+        compose_streamed_rows(state, wrap_width, cache);
     }
 }
 
@@ -287,35 +295,34 @@ fn refresh_transcript_cache(state: &TuiState, wrap_width: usize, cache: &mut Tra
 
 fn compose_cached_items(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
     cache.running_times = running_times(state);
-    (cache.lines, cache.code_blocks) =
-        compose_transcript(state, wrap_width, &cache.item_lines, &cache.item_blocks);
-}
-
-fn compose_transcript(
-    state: &TuiState,
-    wrap_width: usize,
-    item_lines: &[Vec<RenderedLine>],
-    item_blocks: &[Vec<String>],
-) -> (Vec<RenderedLine>, Vec<String>) {
-    let mut lines = Vec::new();
-    let mut code_blocks = Vec::new();
+    cache.lines.clear();
+    cache.code_blocks.clear();
     append_transcript_items(
-        &mut lines,
-        &mut code_blocks,
+        &mut cache.lines,
+        &mut cache.code_blocks,
         state,
-        item_lines,
-        item_blocks,
+        &cache.item_lines,
+        &cache.item_blocks,
         wrap_width,
     );
-    append_streaming(state, wrap_width, &mut lines, &mut code_blocks);
-    if state.session.texts_waiting_for_a_turn().next().is_some() {
-        end_compact_rows(&mut lines);
+    cache.settled = SettledRows {
+        lines: cache.lines.len(),
+        code_blocks: cache.code_blocks.len(),
+        streamed_len: 0,
+    };
+    compose_streamed_rows(state, wrap_width, cache);
+}
+
+fn compose_streamed_rows(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
+    cache.streamed_version = state.streaming.streamed_version;
+    cache.lines.truncate(cache.settled.lines);
+    cache.code_blocks.truncate(cache.settled.code_blocks);
+    append_streaming(state, wrap_width, cache);
+    let mut waiting = state.session.texts_waiting_for_a_turn().peekable();
+    if waiting.peek().is_some() {
+        end_compact_rows(&mut cache.lines);
     }
-    lines.extend(
-        state
-            .session
-            .texts_waiting_for_a_turn()
-            .flat_map(|text| waiting_prompt_lines(text, wrap_width)),
-    );
-    (lines, code_blocks)
+    cache
+        .lines
+        .extend(waiting.flat_map(|text| waiting_prompt_lines(text, wrap_width)));
 }

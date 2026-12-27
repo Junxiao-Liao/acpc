@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -17,11 +16,10 @@ use crate::tui_app::background::{PendingOp, PendingOpKind};
 use crate::tui_app::render::tools::images::ToolImage;
 use crate::tui_app::render_approval::WrappedApproval;
 use crate::tui_app::render_worker_inspector::InspectedWorker;
-use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::session_ops::{LaunchOp, SessionBgResult};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::session::WaitingPrompt;
-use crate::tui_app::state::{ToastKind, Usage};
+use crate::tui_app::state::{ToastKind, TranscriptCache, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
 
@@ -83,22 +81,6 @@ pub(crate) enum TranscriptItem {
 pub(crate) struct PlanStep {
     pub text: String,
     pub status: String,
-}
-
-#[derive(Default)]
-pub(crate) struct TranscriptCache {
-    pub version: u64,
-    pub wrap_width: usize,
-    pub full_detail: bool,
-    pub shows_actors: bool,
-    pub running_times: Vec<String>,
-    pub theme_id: Option<crate::tui_app::theme::ThemeId>,
-    pub lines: Vec<RenderedLine>,
-    pub expanded_tool_cards: BTreeSet<String>,
-    pub code_blocks: Vec<String>,
-    pub items: Vec<TranscriptItem>,
-    pub item_lines: Vec<Vec<RenderedLine>>,
-    pub item_blocks: Vec<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -221,6 +203,10 @@ impl TuiState {
     pub(crate) fn bump_transcript(&mut self) {
         self.streaming.transcript_version =
             self.streaming.transcript_version.wrapping_add(1).max(1);
+    }
+
+    pub(crate) fn bump_streamed_text(&mut self) {
+        self.streaming.streamed_version = self.streaming.streamed_version.wrapping_add(1);
     }
 
     pub(crate) fn start_pending_op(

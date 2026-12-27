@@ -4,35 +4,50 @@ use rust_i18n::t;
 
 use super::transcript_blocks::{assistant_actor_line, end_compact_rows, thought_body_lines};
 use crate::strings::app;
-use crate::tui_app::markdown::render_markdown_wrapped;
+use crate::tui_app::markdown::{finished_markdown_len, render_markdown_wrapped};
 use crate::tui_app::selection::RenderedLine;
-use crate::tui_app::state::TuiState;
+use crate::tui_app::state::{SettledRows, TranscriptCache, TuiState};
 use crate::tui_app::theme::text_faint_color;
 use crate::tui_app::transcript_folds::line_count_label;
 
-pub(super) fn append_streaming(
-    state: &TuiState,
-    wrap_width: usize,
-    lines: &mut Vec<RenderedLine>,
-    code_blocks: &mut Vec<String>,
-) {
+pub(super) fn append_streaming(state: &TuiState, wrap_width: usize, cache: &mut TranscriptCache) {
     let stream_actor = state
         .streaming
         .streaming_actor
         .clone()
         .or_else(|| crate::tui_app::worker_display::active_actor_label(state));
-    if !state.streaming.streaming_thought.is_empty() {
-        append_live_thought(state, lines, wrap_width, stream_actor.as_deref());
+    let has_thought = !state.streaming.streaming_thought.is_empty();
+    if has_thought {
+        append_live_thought(state, &mut cache.lines, wrap_width, stream_actor.as_deref());
     }
-    if !state.streaming.streaming_assistant.is_empty() {
-        append_live_assistant(
-            lines,
-            code_blocks,
-            wrap_width,
-            &state.streaming.streaming_assistant,
-            stream_actor.as_deref(),
-        );
+    let answer = &state.streaming.streaming_assistant;
+    if answer.is_empty() {
+        return;
     }
+    if cache.settled.streamed_len == 0 {
+        append_live_heading(&mut cache.lines, stream_actor.as_deref());
+    }
+    if !has_thought {
+        settle_finished_blocks(answer, wrap_width, cache);
+    }
+    let unfinished = answer.get(cache.settled.streamed_len..).unwrap_or_default();
+    append_live_markdown(unfinished, wrap_width, cache);
+}
+
+fn settle_finished_blocks(answer: &str, wrap_width: usize, cache: &mut TranscriptCache) {
+    let streamed_len = cache.settled.streamed_len;
+    let finished_len = answer.get(streamed_len..).map_or(0, finished_markdown_len);
+    if finished_len == 0 {
+        return;
+    }
+    let finished_end = streamed_len + finished_len;
+    let finished = answer.get(streamed_len..finished_end).unwrap_or_default();
+    append_live_markdown(finished, wrap_width, cache);
+    cache.settled = SettledRows {
+        lines: cache.lines.len(),
+        code_blocks: cache.code_blocks.len(),
+        streamed_len: finished_end,
+    };
 }
 
 fn append_live_thought(
@@ -77,26 +92,26 @@ fn append_live_thought(
     }
 }
 
-fn append_live_assistant(
-    lines: &mut Vec<RenderedLine>,
-    code_blocks: &mut Vec<String>,
-    wrap_width: usize,
-    text: &str,
-    actor: Option<&str>,
-) {
+fn append_live_heading(lines: &mut Vec<RenderedLine>, actor: Option<&str>) {
     end_compact_rows(lines);
     lines.extend(
         actor
             .filter(|actor| !actor.is_empty())
             .map(assistant_actor_line),
     );
-    let offset = code_blocks.len();
+}
+
+fn append_live_markdown(text: &str, wrap_width: usize, cache: &mut TranscriptCache) {
+    if cache.settled.streamed_len > 0 {
+        cache.lines.push(RenderedLine::empty());
+    }
+    let offset = cache.code_blocks.len();
     let mut md = render_markdown_wrapped(text, wrap_width);
     for rendered in &mut md.lines {
         if let Some(block_idx) = rendered.copy_block.as_mut() {
             *block_idx += offset;
         }
     }
-    code_blocks.extend(md.code_blocks);
-    lines.extend(md.lines);
+    cache.code_blocks.extend(md.code_blocks);
+    cache.lines.extend(md.lines);
 }

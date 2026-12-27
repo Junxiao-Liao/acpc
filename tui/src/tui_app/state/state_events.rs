@@ -123,7 +123,7 @@ fn bind_harness(state: &mut TuiState, harness_id: &str, model_id: Option<&str>) 
     if state.session.harness != harness_id {
         state.session.controls.commands.clear();
     }
-    state.session.harness = harness_id.to_owned();
+    harness_id.clone_into(&mut state.session.harness);
     if let Some(model) = model_id {
         state.session.controls.current_model = Some(model.to_owned());
     }

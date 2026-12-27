@@ -34,6 +34,7 @@ pub(crate) struct StreamingState {
     pub terminal_tool_calls: HashMap<String, String>,
     pub binding_start_index: usize,
     pub transcript_version: u64,
+    pub streamed_version: u64,
     pub workers: BTreeMap<WorkerKey, WorkerNode>,
     pub research_runs: BTreeMap<Uuid, ResearchRun>,
     pub worker_selected: Option<WorkerKey>,

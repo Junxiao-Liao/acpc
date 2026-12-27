@@ -1,4 +1,4 @@
-use pulldown_cmark::{Options, Parser};
+use pulldown_cmark::{Event, OffsetIter, Options, Parser};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
@@ -10,6 +10,7 @@ use crate::tui_app::markdown_inline::{InlineAtom, atom_spans, wrap_atoms};
 use crate::tui_app::markdown_parse::{MarkdownBlock, parse_blocks, plain_style};
 use crate::tui_app::markdown_table::render_table;
 use crate::tui_app::selection::{RenderedLine, extend_source_map, grapheme_width, text_width};
+use crate::tui_app::text_sanitize::sanitize_terminal_text;
 use crate::tui_app::theme::{
     accent_style, code_color, surface_bg, text_faint_color, text_muted_style, tool_color,
 };
@@ -26,14 +27,40 @@ struct MarkdownOutput {
     code_blocks: Vec<String>,
 }
 
-pub(crate) fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
-    let clean = crate::tui_app::text_sanitize::sanitize_terminal_text(text);
-    let width = max_width.max(12);
+fn markdown_events(text: &str) -> OffsetIter<'_> {
     let options =
         Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    let mut events = Parser::new_ext(&clean, options)
-        .into_offset_iter()
-        .peekable();
+    Parser::new_ext(text, options).into_offset_iter()
+}
+
+pub(crate) fn finished_markdown_len(text: &str) -> usize {
+    if sanitize_terminal_text(text) != text {
+        return 0;
+    }
+    let block_starts = markdown_events(text).scan(0usize, |depth, (event, range)| {
+        let starts_block = *depth == 0;
+        match event {
+            Event::Start(_) => *depth += 1,
+            Event::End(_) => *depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        Some(starts_block.then_some(range.start))
+    });
+    let (blocks, last_start) = block_starts
+        .flatten()
+        .fold((0usize, 0usize), |(blocks, _), start| (blocks + 1, start));
+    if blocks < 2 {
+        return 0;
+    }
+    text.get(..last_start)
+        .and_then(|before| before.rfind('\n'))
+        .map_or(0, |line_end| line_end + 1)
+}
+
+pub(crate) fn render_markdown_wrapped(text: &str, max_width: usize) -> RenderedMarkdown {
+    let clean = sanitize_terminal_text(text);
+    let width = max_width.max(12);
+    let mut events = markdown_events(&clean).peekable();
     let blocks = parse_blocks(&mut events, plain_style());
     let mut output = MarkdownOutput {
         lines: Vec::new(),
@@ -83,7 +110,7 @@ fn render_block(
             render_blocks(blocks, &quoted, width, output, true);
         }
         MarkdownBlock::List { start, items } => {
-            render_list(start, items, cont_prefix, width, output);
+            render_list(*start, items, cont_prefix, width, output);
         }
         MarkdownBlock::Table(table) => {
             output.lines.extend(render_table(table, width));
@@ -96,7 +123,7 @@ fn render_block(
 }
 
 fn render_list(
-    start: &Option<u64>,
+    start: Option<u64>,
     items: &[Vec<MarkdownBlock>],
     prefix: &str,
     width: usize,

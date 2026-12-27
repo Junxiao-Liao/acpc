@@ -62,6 +62,14 @@ fn apply_thought(state: &mut TuiState, kind: &str, update: &Value) {
     let Some(text) = update.get("content").and_then(message_text) else {
         return;
     };
+    if kind == "agent_thought_chunk"
+        && !state.streaming.streaming_thought.is_empty()
+        && state.streaming.streaming_assistant.is_empty()
+    {
+        state.streaming.streaming_thought.push_str(&text);
+        state.bump_streamed_text();
+        return;
+    }
     state.set_answer_aside();
     if state.streaming.streaming_actor.is_none() {
         state.streaming.streaming_actor = active_actor_label(state);
@@ -160,7 +168,7 @@ fn append_message_chunk(state: &mut TuiState, message_id: &str, text: &str) {
     }
     if state.streaming.streaming_message_id.as_deref() == Some(message_id) {
         state.streaming.streaming_assistant.push_str(text);
-        state.bump_transcript();
+        state.bump_streamed_text();
         return;
     }
     state.set_answer_aside();
