@@ -327,7 +327,7 @@ fn scroll_completion_popup(
     delta: isize,
     metrics: &RenderMetrics,
 ) -> bool {
-    let Some(target) = metrics.hit_map.hit_test(col, row) else {
+    let Some(target) = metrics.hit_map.target_around(col, row) else {
         return false;
     };
     match target {

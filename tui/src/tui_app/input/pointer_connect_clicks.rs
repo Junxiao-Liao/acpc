@@ -44,9 +44,7 @@ pub(crate) fn dispatch_connect_click(
         }
         HitTarget::ConnectFilterInput => {
             if let Some(Overlay::Connect(connect)) = state.overlay.overlay.as_mut()
-                && let Some(rect) = metrics
-                    .hit_map
-                    .rect_for_target(&HitTarget::ConnectFilterInput)
+                && let Some(rect) = metrics.hit_map.area_of(&HitTarget::ConnectFilterInput)
             {
                 connect.active_pane = ConnectPane::Registry;
                 connect.filtering = true;
@@ -113,7 +111,7 @@ pub(crate) fn dispatch_connect_form_click(
         _ => {}
     }
     if let Some(input) = form.text_input_mut(row)
-        && let Some(place) = metrics.hit_map.rect_for_target(target)
+        && let Some(place) = metrics.hit_map.area_of(target)
     {
         input.move_cursor_to_visual_col(
             form_input_width(place.width),

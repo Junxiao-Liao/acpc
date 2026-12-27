@@ -108,10 +108,7 @@ fn select_next_effort(picker: &mut ModelPickerState) {
 }
 
 pub(super) fn click_picker_search_input(state: &mut TuiState, metrics: &RenderMetrics, col: u16) {
-    let Some(rect) = metrics
-        .hit_map
-        .rect_for_target(&HitTarget::PickerSearchInput)
-    else {
+    let Some(rect) = metrics.hit_map.area_of(&HitTarget::PickerSearchInput) else {
         return;
     };
     let query = match state.overlay.overlay.as_mut() {

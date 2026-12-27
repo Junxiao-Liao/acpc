@@ -4,6 +4,7 @@ mod chrome_layout;
 pub(crate) mod docks;
 mod main_screen;
 pub(crate) use main_screen::pending_op_status;
+pub(crate) mod drawn_text;
 pub(crate) mod markdown;
 pub(crate) mod markdown_inline;
 pub(crate) mod markdown_parse;

@@ -226,24 +226,37 @@ pub fn mouse_click(col: u16, row: u16) -> Vec<u8> {
 }
 
 pub fn click_text(pty: &PtySessionHandle, needle: &str) -> anyhow::Result<()> {
+    let (row, line) = row_with(pty, needle)?;
+    let before = line.split(needle).next().unwrap_or_default();
+    click_cell(pty, before.chars().count(), row)
+}
+
+pub fn click_right_of(pty: &PtySessionHandle, needle: &str) -> anyhow::Result<()> {
+    let (row, line) = row_with(pty, needle)?;
+    click_cell(pty, line.trim_end().chars().count() + 1, row)
+}
+
+fn click_cell(pty: &PtySessionHandle, column: usize, row: usize) -> anyhow::Result<()> {
+    pty.write(&mouse_click(
+        u16::try_from(column + 1)?,
+        u16::try_from(row + 1)?,
+    ))
+}
+
+fn row_with(pty: &PtySessionHandle, needle: &str) -> anyhow::Result<(usize, String)> {
     let screen = pty.screen_text();
-    let (row, column) = screen
+    let found = screen
         .lines()
         .enumerate()
-        .find_map(|(row, line)| {
-            line.split_once(needle)
-                .map(|(before, _)| (row, before.chars().count()))
-        })
+        .find(|(_, line)| line.contains(needle));
+    found
+        .map(|(row, line)| (row, line.to_owned()))
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "nothing to click for {needle:?}\n{}",
                 pty.diagnostic_report()
             )
-        })?;
-    pty.write(&mouse_click(
-        u16::try_from(column + 1)?,
-        u16::try_from(row + 1)?,
-    ))
+        })
 }
 
 pub fn mouse_drag(start_col: u16, end_col: u16, row: u16) -> Vec<u8> {

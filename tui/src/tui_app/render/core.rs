@@ -45,6 +45,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, state: &TuiState, metrics: &mut Render
     }
 
     remove_hidden_characters_from_screen(frame.buffer_mut());
+    metrics.hit_map.keep_only_drawn_parts(frame.buffer_mut());
     metrics.frame_buffer = Some(frame.buffer_mut().clone());
     if state.viewport.screen_selection.is_some() {
         apply_screen_highlight(frame.buffer_mut(), state.viewport.screen_selection.as_ref());

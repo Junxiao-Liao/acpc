@@ -27,10 +27,7 @@ pub(super) fn click_form_field(
     fields.selected = index;
     match &mut field.kind {
         FormFieldKind::Text(input) | FormFieldKind::Number { text: input, .. } => {
-            if let Some(row) = metrics
-                .hit_map
-                .rect_for_target(&HitTarget::FormField(index))
-            {
+            if let Some(row) = metrics.hit_map.area_of(&HitTarget::FormField(index)) {
                 input.move_cursor_to_visual_col(
                     usize::from(row.width)
                         .saturating_sub(value_column + 2)

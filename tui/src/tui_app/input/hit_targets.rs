@@ -1,8 +1,10 @@
 use crate::tui_app::bridge_overlay::{BridgeButton, BridgeField};
 use crossterm::event::KeyCode;
+use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
+use crate::tui_app::drawn_text::drawn_rows;
 use crate::tui_app::research_view::ResearchPane;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,9 +125,16 @@ pub(crate) struct DividerMetrics {
     pub container: Rect,
 }
 
+#[derive(Clone, Debug)]
+struct ClickTarget {
+    area: Rect,
+    drawn_rows: Option<Vec<Rect>>,
+    target: HitTarget,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct HitMap {
-    targets: Vec<(Rect, HitTarget)>,
+    targets: Vec<ClickTarget>,
     scroll_zones: Vec<(Rect, ScrollZone)>,
     scrollbars: Vec<(ScrollZone, ScrollbarMetrics)>,
     dividers: Vec<DividerMetrics>,
@@ -134,7 +143,11 @@ pub(crate) struct HitMap {
 impl HitMap {
     pub(crate) fn push_target(&mut self, rect: Rect, target: HitTarget) {
         if rect.width > 0 && rect.height > 0 {
-            self.targets.push((rect, target));
+            self.targets.push(ClickTarget {
+                area: rect,
+                drawn_rows: None,
+                target,
+            });
         }
     }
 
@@ -157,7 +170,8 @@ impl HitMap {
     }
 
     pub(crate) fn mask_rect(&mut self, rect: Rect) {
-        self.targets.retain(|(item, _)| !rects_overlap(*item, rect));
+        self.targets
+            .retain(|click| !rects_overlap(click.area, rect));
         self.scroll_zones
             .retain(|(item, _)| !rects_overlap(*item, rect));
         self.scrollbars
@@ -165,27 +179,58 @@ impl HitMap {
         self.dividers.retain(|item| !rects_overlap(item.rect, rect));
     }
 
-    pub(crate) fn hit_test(&self, col: u16, row: u16) -> Option<&HitTarget> {
+    pub(crate) fn keep_only_drawn_parts(&mut self, buffer: &Buffer) {
+        for click in &mut self.targets {
+            if !matches!(click.target, HitTarget::Composer) {
+                click.drawn_rows = Some(drawn_rows(buffer, click.area));
+            }
+        }
+    }
+
+    fn topmost(&self, col: u16, row: u16) -> Option<&ClickTarget> {
         self.targets
             .iter()
             .rev()
-            .find(|(rect, _)| rect_contains(*rect, col, row))
-            .map(|(_, target)| target)
+            .find(|click| rect_contains(click.area, col, row))
+    }
+
+    pub(crate) fn target_around(&self, col: u16, row: u16) -> Option<&HitTarget> {
+        self.topmost(col, row).map(|click| &click.target)
+    }
+
+    pub(crate) fn hit_test(&self, col: u16, row: u16) -> Option<&HitTarget> {
+        self.topmost(col, row)
+            .filter(|click| {
+                click
+                    .drawn_rows
+                    .as_ref()
+                    .is_none_or(|rows| rows.iter().any(|drawn| rect_contains(*drawn, col, row)))
+            })
+            .map(|click| &click.target)
     }
 
     pub(crate) fn lowest_target<T>(&self, pick: impl Fn(&HitTarget) -> Option<T>) -> Option<T> {
         self.targets
             .iter()
             .rev()
-            .find_map(|(_, target)| pick(target))
+            .find_map(|click| pick(&click.target))
     }
 
-    pub(crate) fn rect_for_target(&self, target: &HitTarget) -> Option<Rect> {
+    pub(crate) fn area_of(&self, target: &HitTarget) -> Option<Rect> {
         self.targets
             .iter()
             .rev()
-            .find(|(_, candidate)| candidate == target)
-            .map(|(rect, _)| *rect)
+            .find(|click| click.target == *target)
+            .map(|click| click.area)
+    }
+
+    pub(crate) fn drawn_rows_of(&self, target: &HitTarget) -> &[Rect] {
+        self.targets
+            .iter()
+            .rev()
+            .find(|click| click.target == *target)
+            .and_then(|click| click.drawn_rows.as_deref())
+            .unwrap_or_default()
     }
 
     pub(crate) fn scroll_zone_at(&self, col: u16, row: u16) -> Option<ScrollZone> {

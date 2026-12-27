@@ -220,6 +220,9 @@ async fn a_form_waits_while_a_message_is_being_written() -> anyhow::Result<()> {
 
     press(&pty, TOGGLE_FORM, "Keep the old sessions?").await?;
     settle(300).await;
+    click_right_of(&pty, "2 ○ delete")?;
+    settle(300).await;
+    assert_screen(&pty, "Keep the old sessions?");
     click_text(&pty, "2 ○ delete")?;
     wait_screen(&pty, "form answered", 8).await?;
     wait_screen(&pty, "please take 2 days", 5).await?;

@@ -16,10 +16,7 @@ pub(super) fn click_bridge_field(
         return;
     };
     ov.focus(BridgeSlot::Field(field));
-    let Some(rect) = metrics
-        .hit_map
-        .rect_for_target(&HitTarget::BridgeField(field))
-    else {
+    let Some(rect) = metrics.hit_map.area_of(&HitTarget::BridgeField(field)) else {
         return;
     };
     ov.input_mut(field).move_cursor_to_visual_col(
