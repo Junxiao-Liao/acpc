@@ -3,6 +3,7 @@ use super::{
     JoinSnapshot, JoinState, ParentLink, ResearchOperation, ResearchRole, ResearchSeat,
     SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation, operations,
 };
+use crate::local_events::LocalEventStore;
 use crate::orchestration::redaction::redact_text;
 use crate::research::AddedText;
 
@@ -273,6 +274,29 @@ impl ControlShared {
     }
 
     pub(crate) async fn take_join_snapshot(&self, scope: &str, generation: Uuid) -> JoinSnapshot {
+        let (store, consumed, snapshot) = self.collect_join_snapshot(scope, generation).await;
+        if let Some(store) = store
+            && !consumed.is_empty()
+            && let Err(error) = store.mark_subagent_outcomes_consumed(&consumed).await
+        {
+            crate::diagnostics::log_error(
+                "orchestration",
+                "subagent_outcome_consumed_persist_failed",
+                "subagent outcome consumption could not be persisted".to_owned(),
+                &crate::diagnostics::LogFields::new().details(serde_json::json!({
+                    "error": format!("{error:#}"),
+                    "handles": consumed,
+                })),
+            );
+        }
+        snapshot
+    }
+
+    async fn collect_join_snapshot(
+        &self,
+        scope: &str,
+        generation: Uuid,
+    ) -> (Option<LocalEventStore>, Vec<String>, JoinSnapshot) {
         let mut state = self.state.lock().await;
         let store = state
             .active
@@ -298,21 +322,6 @@ impl ControlShared {
                 .reviews
                 .extend(entry.reviews.values().map(AssignmentReview::view));
         }
-        drop(state);
-        if let Some(store) = store
-            && !consumed.is_empty()
-            && let Err(error) = store.mark_subagent_outcomes_consumed(&consumed).await
-        {
-            crate::diagnostics::log_error(
-                "orchestration",
-                "subagent_outcome_consumed_persist_failed",
-                "subagent outcome consumption could not be persisted".to_owned(),
-                &crate::diagnostics::LogFields::new().details(serde_json::json!({
-                    "error": format!("{error:#}"),
-                    "handles": consumed,
-                })),
-            );
-        }
-        snapshot
+        (store, consumed, snapshot)
     }
 }

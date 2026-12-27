@@ -1,8 +1,7 @@
-use std::sync::Arc;
-
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Stdin, Stdout};
-use tokio::sync::Mutex;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Stdin};
+use tokio::sync::mpsc;
+use tokio::task::JoinSet;
 
 use super::shell_command::control_socket;
 use crate::orchestration::mcp_messages::{DelegationServer, handle_mcp_message};
@@ -11,6 +10,7 @@ use crate::orchestration::{
 };
 
 const MAX_MCP_REQUEST_BYTES: usize = 32 * 1024 * 1024;
+const WAITING_ANSWERS: usize = 16;
 
 struct ParentSession;
 
@@ -33,18 +33,22 @@ impl DelegationServer for ParentSession {
 
 pub(super) async fn relay_stdio() -> anyhow::Result<()> {
     let mut reader = BufReader::new(tokio::io::stdin());
-    let stdout = Arc::new(Mutex::new(tokio::io::stdout()));
+    let (answers, waiting) = mpsc::channel(WAITING_ANSWERS);
+    let writer = tokio::spawn(write_answers(waiting));
+    let mut tool_calls = JoinSet::new();
     while let Some(request) = next_request(&mut reader).await? {
         match request {
             Ok(message) if is_tool_call(&message) => {
-                let stdout = Arc::clone(&stdout);
-                tokio::spawn(async move { answer(&message, &stdout).await });
+                let answers = answers.clone();
+                tool_calls.spawn(async move { answer(&message, &answers).await });
             }
-            Ok(message) => answer(&message, &stdout).await?,
-            Err(problem) => write_json(&stdout, problem).await?,
+            Ok(message) => answer(&message, &answers).await?,
+            Err(problem) => answers.send(problem).await?,
         }
     }
-    Ok(())
+    tool_calls.shutdown().await;
+    drop(answers);
+    writer.await?
 }
 
 async fn next_request(
@@ -90,18 +94,20 @@ fn is_tool_call(message: &Value) -> bool {
     message.get("method").and_then(Value::as_str) == Some("tools/call")
 }
 
-async fn answer(message: &Value, stdout: &Mutex<Stdout>) -> anyhow::Result<()> {
+async fn answer(message: &Value, answers: &mpsc::Sender<Value>) -> anyhow::Result<()> {
     match handle_mcp_message(&ParentSession, message).await {
-        Some(response) => write_json(stdout, response).await,
+        Some(response) => Ok(answers.send(response).await?),
         None => Ok(()),
     }
 }
 
-async fn write_json(stdout: &Mutex<Stdout>, value: Value) -> anyhow::Result<()> {
-    let mut line = serde_json::to_vec(&value)?;
-    line.push(b'\n');
-    let mut stdout = stdout.lock().await;
-    stdout.write_all(&line).await?;
-    stdout.flush().await?;
+async fn write_answers(mut answers: mpsc::Receiver<Value>) -> anyhow::Result<()> {
+    let mut stdout = tokio::io::stdout();
+    while let Some(answer) = answers.recv().await {
+        let mut line = serde_json::to_vec(&answer)?;
+        line.push(b'\n');
+        stdout.write_all(&line).await?;
+        stdout.flush().await?;
+    }
     Ok(())
 }
