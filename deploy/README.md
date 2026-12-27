@@ -31,21 +31,17 @@ From this directory copy the examples and edit them:
 ```sh
 cp .env.example .env
 cp auth.example.json auth.json
+cp host.env.example host.env
 ```
 
 In `.env`:
 
-- `CLOUDFLARED_IMAGE`: required. Set the full `cloudflare/cloudflared` image reference with a pinned tag or digest. Use release `2025.4.0` or later for `--token-file`.
+- `CLOUDFLARED_IMAGE`: the version the tests use. If you change it, keep a pinned tag or digest, `2025.4.0` or later for `--token-file`.
 - `ACPC_TUNNEL_TOKEN_FILE`: path to a file containing only the tunnel token (default `./tunnel-token`).
 
-Create the tunnel token file with the token issued for your named tunnel. It must be readable by UID 65532 inside the container: set owner or group appropriately with mode `0400` or `0440`, never world-readable. The same applies to `auth.json` if you treat it as sensitive, although it embeds no secrets — secrets come from `host.env`.
+Create the tunnel token file with the token issued for your named tunnel. It must be readable by UID 65532 inside the container: with rootless Podman `chmod 400 tunnel-token && podman unshare chown 65532 tunnel-token`, never world-readable. `auth.json` embeds no secrets and may be world-readable.
 
-`host.env` holds the environment assignments referenced by `auth.json`, for example:
-
-```sh
-ACPC_SIGNING_KEY=<64 lowercase hex digits>
-ACPC_RESEND_API_KEY=<resend api key>
-```
+`host.env` holds the secrets that `auth.json` refers to; set its mode to `0600`. [Sign-in settings](../docs/hosting/sign-in.md) describes the signing key, the three mail services, the test mail and the keys for notifications, and [Look after the server](../docs/hosting/operate.md) covers reboots, backups, updates and mails that do not arrive.
 
 In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. People stay signed in when the server restarts; taking an address off the allowlist ends its sign-ins with the next start, and a new signing key ends all of them. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
@@ -76,9 +72,9 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Operator setup
 
-1. Point a TLS-capable hostname at your VPS, for example an sslip.io or DuckDNS name. Caddy obtains and renews certificates automatically and needs inbound ports 80 and 443 only.
+1. Point a TLS-capable hostname at your VPS, for example an sslip.io or DuckDNS name. Caddy obtains and renews certificates automatically and needs inbound ports 80 and 443 only. Rootless Podman may open them once `net.ipv4.ip_unprivileged_port_start` is 80 or lower.
 2. Copy `.env.pages.example` to `.env.pages` and fill it in:
-   - `CADDY_IMAGE`: pin the Caddy image tag or digest yourself.
+   - `CADDY_IMAGE`: the version the tests use; keep a pinned tag or digest if you change it.
    - `ACPC_ORIGIN_HOST`: the VPS hostname, for example `example.203.0.113.10.sslip.io`.
    - `ACPC_PUBLIC_HOST`: the Pages hostname, for example `example.pages.dev`.
    - `ACPC_ORIGIN_SECRET`: generate with `openssl rand -hex 32` (64 lowercase hex). Do not log, commit, or expose it — note that `podman compose config` prints expanded secrets, so avoid running it where output is captured. Set the `.env.pages` file mode to `0600`.

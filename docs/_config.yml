@@ -27,6 +27,6 @@ chapters:
   - title: Remote
     pages: [remote/remote-control, remote/projects]
   - title: Your own server
-    pages: [hosting/server, hosting/network, hosting/sign-in, hosting/agents]
+    pages: [hosting/server, hosting/network, hosting/sign-in, hosting/operate, hosting/agents]
   - title: Reference
     pages: [reference/slash-commands, reference/command-line, reference/settings, reference/history, reference/logs, reference/environment]
