@@ -65,6 +65,7 @@ build({
     },
     files: [
       'build/**',
+      'assets/icon.png',
       'package.json',
       '!src/**',
       '!scripts/**',
@@ -82,6 +83,7 @@ build({
       { from: localUi, to: 'local-dist' },
     ],
     linux: {
+      icon: 'assets/icon.png',
       category: 'Development',
       executableName: 'acpc',
       maintainer: 'Junxiao-Liao <noreply@github.com>',
@@ -93,6 +95,7 @@ build({
       artifactName: `acpc-desktop-linux-${electronBuilderArchPlaceholder}.deb`,
     },
     mac: {
+      icon: 'assets/icon.icns',
       category: 'public.app-category.developer-tools',
       identity: null,
     },
@@ -100,7 +103,8 @@ build({
       artifactName: `acpc-desktop-macos-${electronBuilderArchPlaceholder}.dmg`,
     },
     win: {
-      signAndEditExecutable: false,
+      icon: 'assets/icon.ico',
+      signAndEditExecutable: true,
     },
     nsis: {
       oneClick: false,

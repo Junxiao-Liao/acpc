@@ -1,3 +1,5 @@
+import path from 'node:path'
+
 import type { BrowserWindow, BrowserWindowConstructorOptions, Rectangle } from 'electron'
 import { app, screen } from 'electron'
 
@@ -34,6 +36,7 @@ export function windowPlace(
   const visible =
     place !== undefined && screen.getAllDisplays().some(({ workArea }) => overlaps(place, workArea))
   return {
+    icon: path.join(app.getAppPath(), 'assets', 'icon.png'),
     ...(visible ? place : USUAL[name]),
     minWidth: SMALLEST.width,
     minHeight: SMALLEST.height,
