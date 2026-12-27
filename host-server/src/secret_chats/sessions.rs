@@ -13,11 +13,12 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
+use super::giving_way::make_room_when_somebody_waits;
 use super::strings::{
     SECRET_CHAT_LAUNCH_FAILED, SECRET_CHAT_LIMIT_REACHED, SECRET_CHAT_NOT_FOUND,
-    SECRET_CHAT_RECORDING_FAILED, SECRET_PUSH_APPROVAL_TITLE, SECRET_PUSH_INPUT_TITLE,
+    SECRET_CHAT_RECORDING_FAILED, SECRET_PUSH_APPROVAL_TITLE, SECRET_PUSH_INPUT_TITLE, SERVER_BUSY,
 };
-use crate::hosted_runtime::HostedRuntime;
+use crate::hosted_runtime::{AgentPlace, HostedRuntime};
 use crate::local_routes::live_changes::LiveChanges;
 use crate::server_log::write_failure;
 use crate::strings::{PROMPT_NOT_ACCEPTED, PUSH_REVIEW_BODY};
@@ -26,6 +27,7 @@ use crate::{ApiError, DetailedError};
 
 const CHATS_PER_OWNER: usize = 32;
 const ABANDONED_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+const LONGEST_WAIT_FOR_MEMORY: Duration = Duration::from_secs(60);
 const TIME_BETWEEN_SWEEPS: Duration = Duration::from_secs(10 * 60);
 const LONGEST_TITLE: usize = 80;
 
@@ -34,22 +36,23 @@ pub(crate) struct SecretChats {
     inner: Arc<Inner>,
 }
 
-struct Inner {
+pub(super) struct Inner {
     runtime: HostedRuntime,
     web_push: Option<WebPushService>,
     places: Mutex<HashMap<String, Arc<Semaphore>>>,
-    sessions: Mutex<BTreeMap<Uuid, Chat>>,
-    live: LiveChanges,
+    pub(super) sessions: Mutex<BTreeMap<Uuid, Chat>>,
+    pub(super) live: LiveChanges,
 }
 
-struct Chat {
-    owner: String,
+pub(super) struct Chat {
+    pub(super) owner: String,
     title: Option<String>,
     session: LiveSession,
     store: LocalEventStore,
     closed: watch::Sender<bool>,
-    last_used: Instant,
+    pub(super) last_used: Instant,
     _place: OwnedSemaphorePermit,
+    _memory: AgentPlace,
     _push_watcher: AbortOnDropHandle<()>,
 }
 
@@ -58,17 +61,17 @@ impl Chat {
         self.closed.receiver_count() > 0
     }
 
-    async fn stop(self) {
+    pub(super) async fn stop(self) {
         self.closed.send_replace(true);
         self.session.stop().await;
     }
 }
 
-struct SeenChat {
-    id: Uuid,
-    session: LiveSession,
-    is_followed: bool,
-    last_used: Instant,
+pub(super) struct SeenChat {
+    pub(super) id: Uuid,
+    pub(super) session: LiveSession,
+    pub(super) is_followed: bool,
+    pub(super) last_used: Instant,
 }
 
 impl SeenChat {
@@ -78,7 +81,7 @@ impl SeenChat {
 }
 
 impl Inner {
-    async fn chats_seen_now(&self, belongs: impl Fn(&Chat) -> bool) -> Vec<SeenChat> {
+    pub(super) async fn chats_seen_now(&self, belongs: impl Fn(&Chat) -> bool) -> Vec<SeenChat> {
         self.sessions
             .lock()
             .await
@@ -102,7 +105,7 @@ impl Inner {
             .flatten()
     }
 
-    async fn note_use(&self, id: Uuid, now: Instant) {
+    pub(super) async fn note_use(&self, id: Uuid, now: Instant) {
         if let Some(chat) = self.sessions.lock().await.get_mut(&id) {
             chat.last_used = chat.last_used.max(now);
         }
@@ -140,11 +143,16 @@ impl SecretChats {
             live: LiveChanges::default(),
         });
         tokio::spawn(end_abandoned_chats(Arc::downgrade(&inner)));
+        tokio::spawn(make_room_when_somebody_waits(
+            inner.runtime.places().somebody_waits(),
+            Arc::downgrade(&inner),
+        ));
         Self { inner }
     }
 
     pub(super) async fn create(&self, owner: String) -> Result<Uuid, DetailedError> {
         let place = self.place_for(&owner).await?;
+        let memory = self.memory_for(&owner).await?;
         let id = Uuid::new_v4();
         let recording_failed = || {
             ApiError(
@@ -200,11 +208,22 @@ impl SecretChats {
             closed: watch::Sender::new(false),
             last_used: Instant::now(),
             _place: place,
+            _memory: memory,
             _push_watcher: AbortOnDropHandle::new(push_watcher),
         };
         self.inner.sessions.lock().await.insert(id, chat);
         self.notify_live(&owner);
         Ok(id)
+    }
+
+    async fn memory_for(&self, owner: &str) -> Result<AgentPlace, ApiError> {
+        let runtime = &self.inner.runtime;
+        let place = runtime
+            .places()
+            .take(owner, runtime.secret_chat_memory_mb(), |_| {});
+        tokio::time::timeout(LONGEST_WAIT_FOR_MEMORY, place)
+            .await
+            .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, SERVER_BUSY))
     }
 
     async fn place_for(&self, owner: &str) -> Result<OwnedSemaphorePermit, ApiError> {

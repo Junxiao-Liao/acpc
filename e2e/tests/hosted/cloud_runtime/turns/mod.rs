@@ -7,4 +7,4 @@ mod a_turn_without_request_id;
 mod all_tool_calls_are_kept;
 mod previews_send_only_new_text;
 mod the_model_changes_while_a_reply_runs;
-mod turns_wait_for_a_slot;
+mod turns_wait_until_memory_is_free;

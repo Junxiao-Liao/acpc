@@ -1,3 +1,4 @@
+mod agent_places;
 mod command;
 mod config;
 mod owner;
@@ -7,6 +8,7 @@ mod strings;
 #[cfg(feature = "cloud-catalog")]
 mod workspace;
 
+pub(crate) use agent_places::AgentPlace;
 #[cfg(feature = "cloud-catalog")]
 pub(crate) use config::{ModelBudget, Target};
 pub use probe::check;

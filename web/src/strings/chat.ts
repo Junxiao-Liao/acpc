@@ -241,6 +241,12 @@ export const CHAT_STRINGS = {
     targetHarnessPlaceholder: 'codex',
     earlierHistoryUnavailable: 'Earlier messages are not available',
     unsavedReplyPreview: 'Reply being written',
+    waitingInLine: (ahead: number | undefined) =>
+      ahead === undefined
+        ? 'In line'
+        : ahead === 0
+          ? 'Next in line'
+          : `In line, ${ahead} before you`,
     attemptStatus: (status: string) =>
       status === 'starting'
         ? 'Starting'

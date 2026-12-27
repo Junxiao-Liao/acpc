@@ -210,6 +210,11 @@ impl LiveTurn {
         self.preview.send_modify(|preview| preview.status = status);
     }
 
+    pub(crate) fn wait_behind(&self, others: usize) {
+        self.preview
+            .send_modify(|preview| preview.wait_behind(others));
+    }
+
     pub(crate) fn show_text(&self, text: &str) {
         self.preview.send_modify(|preview| preview.show_text(text));
     }

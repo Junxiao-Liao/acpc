@@ -20,7 +20,6 @@ use crate::hosted_runtime::strings::{OUT_OF_MEMORY, ROOTLESS_PODMAN_UNAVAILABLE}
 use crate::hosted_runtime::workspace::WorkspaceLease;
 
 const NAME_PREFIXES: [&str; 3] = ["acpc-hosted-", "acpc-ws-", "acpc-workspace-"];
-const MEMORY_GIGABYTES: u32 = 2;
 const DOOR_IN_CONTAINER: &str = "/run/acpc-gateway";
 const RELAY_IN_CONTAINER: &str = "/run/acpc-relay";
 const TIME_FOR_CAUSE_OF_LOSS: Duration = Duration::from_secs(5);
@@ -209,7 +208,7 @@ impl ContainerCommands {
         ]);
         self.apply_workspace_args(&mut process);
         process
-            .arg(format!("--memory={MEMORY_GIGABYTES}g"))
+            .arg(format!("--memory={}m", self.runtime.memory_mb))
             .arg("--label")
             .arg(format!("{OWNER_LABEL}={}", owner::this_process()))
             .args(
@@ -272,6 +271,7 @@ impl ContainerCommands {
 
     pub(super) fn cause_of_loss(&self) -> impl Future<Output = Option<String>> + Send + 'static {
         let commands = self.clone();
+        let megabytes = self.runtime.memory_mb;
         let cause = async move {
             commands.answer(["wait", &commands.name]).await;
             let killed = commands
@@ -282,8 +282,7 @@ impl ContainerCommands {
                     &commands.name,
                 ])
                 .await?;
-            (killed.trim() == "true")
-                .then(|| t!(OUT_OF_MEMORY, gigabytes = MEMORY_GIGABYTES).into_owned())
+            (killed.trim() == "true").then(|| t!(OUT_OF_MEMORY, megabytes = megabytes).into_owned())
         };
         async {
             tokio::time::timeout(TIME_FOR_CAUSE_OF_LOSS, cause)

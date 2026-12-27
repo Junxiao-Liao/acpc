@@ -124,6 +124,7 @@ impl HostedAuth {
         sweep_cloud_orphans(&runtime, &auth.catalog).await;
         auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));
         auth.runtime = Some(runtime);
+        auth.catalog.go_on_waiting(&auth).await?;
         Ok(auth)
     }
 }

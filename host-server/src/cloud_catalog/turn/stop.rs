@@ -27,6 +27,10 @@ impl TurnStop {
         }
     }
 
+    pub(crate) fn host_stops(&self) -> bool {
+        matches!(self.reason.get(), Some(StopReason::HostStop))
+    }
+
     pub(crate) fn token(&self) -> CancellationToken {
         self.token.clone()
     }

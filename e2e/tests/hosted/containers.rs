@@ -113,7 +113,7 @@ async fn a_container_has_room_and_no_end_time_and_goes_with_its_chat() -> anyhow
     let name = names.first().context("no container was started")?;
     let record = std::fs::read_to_string(containers.known().join(format!("{name}.json")))?;
     for expected in [
-        "\"--memory=2g\"",
+        "\"--memory=1024m\"",
         "\"--cpus=2\"",
         "\"--pids-limit=1024\"",
         "/tmp:rw,nosuid,nodev,noexec,mode=1777,size=1g",
@@ -150,7 +150,7 @@ async fn a_container_that_ran_out_of_memory_says_so() -> anyhow::Result<()> {
     let output = containers.check().await?;
     let problem = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{problem}");
-    assert!(problem.contains("Out of memory (2 GB)"), "{problem}");
+    assert!(problem.contains("Out of memory (1024 MB)"), "{problem}");
     assert!(containers.names()?.is_empty(), "{:?}", containers.names()?);
     Ok(())
 }

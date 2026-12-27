@@ -31,7 +31,9 @@ export function PreviewedReply({ preview }: { preview: AttemptPreview | null }) 
         <p role="status" className="flex h-8 animate-shimmer items-center text-text-tertiary">
           {turn?.stopping
             ? STRINGS.chat.turnControls.stoppingReply
-            : STRINGS.chat.conversation.attemptStatus(status)}
+            : status === 'waiting'
+              ? STRINGS.chat.conversation.waitingInLine(preview.waiting_behind)
+              : STRINGS.chat.conversation.attemptStatus(status)}
         </p>
       )}
     </section>

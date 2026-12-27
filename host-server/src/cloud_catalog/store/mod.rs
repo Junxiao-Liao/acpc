@@ -19,8 +19,6 @@ use super::chat_turns::effort_options::EffortLearner;
 #[cfg(target_os = "linux")]
 use super::chat_turns::live_turns::LiveTurns;
 use super::strings::PROJECT_NOT_FOUND;
-#[cfg(target_os = "linux")]
-use super::turn_admission::TurnAdmission;
 use crate::ApiError;
 
 pub(crate) use super::store_helpers::{now_ms, stale_cursor, unavailable};
@@ -74,8 +72,6 @@ pub(super) struct CloudCatalog {
     #[cfg(target_os = "linux")]
     pub(super) live_turns: LiveTurns,
     #[cfg(target_os = "linux")]
-    pub(super) turn_admission: TurnAdmission,
-    #[cfg(target_os = "linux")]
     pub(super) effort_learner: EffortLearner,
 }
 
@@ -94,7 +90,6 @@ fn over(db: toasty::Db) -> CloudCatalog {
         db,
         notices,
         live_turns: LiveTurns::default(),
-        turn_admission: TurnAdmission::default(),
         effort_learner: EffortLearner::start(),
     }
 }

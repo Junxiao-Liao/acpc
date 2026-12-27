@@ -132,6 +132,26 @@ pub(crate) async fn turn_snapshot(
     })
 }
 
+pub(crate) async fn chosen_target(
+    catalog: &CloudCatalog,
+    runtime: &HostedRuntime,
+    owner: &str,
+    chat: Uuid,
+) -> Result<routing::EffectiveTarget, ApiError> {
+    let mut db = catalog.db();
+    let mut transaction = crate::cloud_catalog::store::deferred_transaction(&mut db).await?;
+    let (_, chat_harness, chat_model, project_harness, project_model, effort, _) =
+        load_control_state(&mut transaction, owner, &chat.to_string()).await?;
+    routing::resolve_choice(
+        runtime,
+        effort,
+        chat_harness,
+        chat_model,
+        project_harness,
+        project_model,
+    )
+}
+
 fn budget_compatible(
     row: &orm::ChatContextSummaryRow,
     current: &crate::hosted_runtime::ModelBudget,

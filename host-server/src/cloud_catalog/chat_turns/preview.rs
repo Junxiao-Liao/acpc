@@ -3,6 +3,8 @@ use uuid::Uuid;
 
 use crate::cloud_catalog::turn::TurnRequest;
 
+pub(super) const WAITING: &str = "waiting";
+
 #[derive(Default)]
 pub(crate) struct Preview {
     pub status: &'static str,
@@ -11,6 +13,7 @@ pub(crate) struct Preview {
     prompt: String,
     head: Option<i64>,
     error: Option<String>,
+    waiting_behind: Option<usize>,
     text: String,
     text_version: u64,
 }
@@ -28,6 +31,8 @@ pub(crate) struct AttemptState {
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_behind: Option<usize>,
 }
 
 #[derive(Serialize)]
@@ -78,6 +83,11 @@ impl Preview {
         };
     }
 
+    pub(super) fn wait_behind(&mut self, others: usize) {
+        self.status = WAITING;
+        self.waiting_behind = Some(others);
+    }
+
     pub(super) fn show_text(&mut self, text: &str) {
         if let Some(added) = text.strip_prefix(self.text.as_str()) {
             self.text.push_str(added);
@@ -114,6 +124,7 @@ impl Preview {
             head: self.head,
             error: self.error.clone(),
             prompt: None,
+            waiting_behind: self.waiting_behind.filter(|_| self.status == WAITING),
         }
     }
 }

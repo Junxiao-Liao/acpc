@@ -1,8 +1,8 @@
 pub use acpc_e2e::db_fixtures::connect_to;
 pub use acpc_e2e::hosted_support::cloud_runtime::{
     CloudFixture, CloudHost, SseReader, TurnRequest, answer_text, attempt, current_head, events,
-    native_login, post_turn, read_jsonl, read_text_or_empty, spawn_post_turn,
-    wait_attempt_finished, write_runtime_fixture,
+    leave_room_for_agents, native_login, post_turn, read_jsonl, read_text_or_empty,
+    spawn_post_turn, wait_attempt_finished, write_runtime_fixture,
 };
 pub use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL, cloud_enabled};
 pub use acpc_e2e::resolve_acpc_host_bin;
@@ -32,6 +32,22 @@ pub async fn boot_cloud(targets: bool, tiny: bool) -> anyhow::Result<CloudBoot> 
     let directory = acpc_e2e::temporary_folder()?;
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, targets, tiny)?;
+    boot_with(directory, runtime_dir, runtime).await
+}
+
+pub async fn boot_cloud_with_room_for(agents: u64) -> anyhow::Result<CloudBoot> {
+    let directory = acpc_e2e::temporary_folder()?;
+    let runtime_dir = directory.path().join("runtime");
+    let runtime = write_runtime_fixture(&runtime_dir, true, false)?;
+    leave_room_for_agents(&runtime, agents)?;
+    boot_with(directory, runtime_dir, runtime).await
+}
+
+async fn boot_with(
+    directory: tempfile::TempDir,
+    runtime_dir: std::path::PathBuf,
+    runtime: std::path::PathBuf,
+) -> anyhow::Result<CloudBoot> {
     let mut fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start(&runtime).await?;
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;

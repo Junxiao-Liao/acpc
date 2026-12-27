@@ -29,6 +29,9 @@ pub(crate) struct RuntimeConfig {
     pub default_target: Option<String>,
     #[serde(default)]
     pub access: AgentAccess,
+    #[serde(default = "usual_memory_mb")]
+    pub memory_mb: u64,
+    pub agents_memory_mb: Option<u64>,
     #[serde(default)]
     pub targets: BTreeMap<String, Target>,
     #[cfg(feature = "cloud-catalog")]
@@ -45,6 +48,8 @@ pub(crate) struct Target {
     pub default_model: String,
     #[serde(default)]
     pub access: AgentAccess,
+    #[serde(default = "usual_memory_mb")]
+    pub memory_mb: u64,
     pub models: BTreeMap<String, ModelBudget>,
 }
 
@@ -54,6 +59,10 @@ pub(crate) struct ModelBudget {
     pub tokenizer: String,
     pub context_tokens: usize,
     pub reserve_tokens: usize,
+}
+
+const fn usual_memory_mb() -> u64 {
+    1024
 }
 
 pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
@@ -115,6 +124,7 @@ impl RuntimeConfig {
         selected.command.clone_from(&target.command);
         selected.args.clone_from(&target.args);
         selected.access.clone_from(&target.access);
+        selected.memory_mb = target.memory_mb;
         selected
     }
 }

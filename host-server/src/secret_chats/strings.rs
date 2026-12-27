@@ -5,3 +5,4 @@ pub(super) const SECRET_CHAT_RECORDING_FAILED: &str = "cloud.secret_chat_recordi
 pub(super) const SECRET_CHAT_LAUNCH_FAILED: &str = "cloud.secret_chat_launch_failed";
 pub(super) const SECRET_PUSH_APPROVAL_TITLE: &str = "cloud.secret_push_approval_title";
 pub(super) const SECRET_PUSH_INPUT_TITLE: &str = "cloud.secret_push_input_title";
+pub(super) const SERVER_BUSY: &str = "cloud.server_busy";

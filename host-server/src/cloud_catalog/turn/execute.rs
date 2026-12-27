@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::prepare::{PreparePromptRequest, prepare_prompt};
 use super::prompt_run::{Reply, run_prompt};
 use super::{TurnEnd, TurnRequest};
-use crate::cloud_catalog::chat_turns::attempt_store::mark_failed;
+use crate::cloud_catalog::chat_turns::attempt_store::{mark_failed, mark_starting};
 use crate::cloud_catalog::chat_turns::context;
 use crate::cloud_catalog::chat_turns::effort_options::capture_effort_options;
 use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
@@ -19,7 +19,7 @@ use crate::cloud_catalog::strings::{
     REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use crate::hosted_auth::HostedAuth;
-use crate::hosted_runtime::{HostedRuntime, ModelBudget, Target};
+use crate::hosted_runtime::{AgentPlace, HostedRuntime, ModelBudget, Target};
 use crate::{ApiError, DetailedError};
 
 struct Answered {
@@ -43,7 +43,18 @@ impl Answered {
 }
 
 pub(crate) async fn run_turn(request: TurnRequest, live: LiveTurn) {
-    let ended = match Box::pin(answer(&request, &live)).await {
+    let place = Box::pin(wait_for_place(&request, &live)).await;
+    if place.is_err() && live.stop.host_stops() {
+        return;
+    }
+    let answered = async {
+        mark_starting(&request).await?;
+        match place {
+            Ok(place) => Box::pin(answer(&request, &live, place?)).await,
+            Err(end) => Ok(Answered::without_reply(end)),
+        }
+    };
+    let ended = match Box::pin(answered).await {
         Ok(answered) => save(&request, &live, answered).await,
         Err(refusal) => Err(refusal),
     };
@@ -54,6 +65,29 @@ pub(crate) async fn run_turn(request: TurnRequest, live: LiveTurn) {
             live.finish("failed", request.after_seq, Some(reason));
         }
     }
+}
+
+async fn wait_for_place(
+    request: &TurnRequest,
+    live: &LiveTurn,
+) -> Result<Result<AgentPlace, ApiError>, TurnEnd> {
+    let waiting = async {
+        let runtime = configured_runtime(&request.auth)?;
+        let choice =
+            context::chosen_target(&request.catalog, runtime, &request.owner, request.chat).await?;
+        let memory_mb = runtime
+            .target(Some(&choice.harness))
+            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?
+            .1
+            .memory_mb;
+        let place = runtime
+            .places()
+            .take(&request.owner, memory_mb, |ahead| live.wait_behind(ahead))
+            .await;
+        live.status("starting");
+        Ok(place)
+    };
+    Box::pin(live.stop.or_done(waiting)).await
 }
 
 async fn save(
@@ -148,7 +182,11 @@ pub(crate) fn configured_runtime(auth: &HostedAuth) -> Result<&HostedRuntime, Ap
     Ok(runtime)
 }
 
-async fn answer(request: &TurnRequest, live: &LiveTurn) -> Result<Answered, DetailedError> {
+async fn answer(
+    request: &TurnRequest,
+    live: &LiveTurn,
+    _place: AgentPlace,
+) -> Result<Answered, DetailedError> {
     let TurnRequest {
         auth,
         catalog,
@@ -156,11 +194,6 @@ async fn answer(request: &TurnRequest, live: &LiveTurn) -> Result<Answered, Deta
         chat,
         ..
     } = request;
-    let slot = live.stop.or_done(catalog.turn_admission.slot(owner)).await;
-    let _slot = match slot {
-        Ok(slot) => slot,
-        Err(end) => return Ok(Answered::without_reply(end)),
-    };
     let runtime = configured_runtime(auth)?;
     let lease = runtime.acquire_workspace(*chat).await?;
     let snapshot =

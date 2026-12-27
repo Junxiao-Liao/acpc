@@ -1,6 +1,7 @@
 import type { AttemptPreview } from '../../../types'
 
 const RUNNING = new Set<AttemptPreview['status']>([
+  'waiting',
   'starting',
   'compacting',
   'generating',

@@ -157,6 +157,7 @@ dependencies = [
  "serde_path_to_error",
  "sha2",
  "subtle",
+ "sysinfo",
  "tempfile",
  "tiktoken-rs",
  "toasty",

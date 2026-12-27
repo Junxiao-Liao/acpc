@@ -89,6 +89,7 @@ async fn learn(
         return Ok(());
     }
     let (_, target) = runtime.target(Some(harness))?;
+    let _place = runtime.places().take(owner, target.memory_mb, |_| {}).await;
     let session = runtime.start_target(target, model, None, false).await?;
     let (options, current) = options_of(&session).unwrap_or_else(|| (NO_OPTIONS.to_owned(), None));
     session.shutdown().await;

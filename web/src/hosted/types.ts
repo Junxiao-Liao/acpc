@@ -87,6 +87,7 @@ export type Conversation = {
 export type AttemptPreview = {
   status:
     | 'idle'
+    | 'waiting'
     | 'starting'
     | 'compacting'
     | 'generating'
@@ -98,6 +99,7 @@ export type AttemptPreview = {
   request_id?: string | null
   turn_id?: string | null
   prompt?: string | null
+  waiting_behind?: number
   start?: number
   text?: string | null
   head?: number | null

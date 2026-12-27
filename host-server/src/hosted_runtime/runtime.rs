@@ -12,6 +12,7 @@ use uuid::Uuid;
 #[cfg(feature = "cloud-catalog")]
 use crate::ApiError;
 use crate::agent_gateway::Gateway;
+use crate::hosted_runtime::agent_places::{AgentPlaces, memory_for_agents_mb};
 use crate::hosted_runtime::command::ContainerCommands;
 #[cfg(feature = "cloud-catalog")]
 use crate::hosted_runtime::config::Target;
@@ -28,6 +29,7 @@ const TIME_BETWEEN_ORPHAN_CHECKS: Duration = Duration::from_secs(10 * 60);
 pub(crate) struct HostedRuntime {
     config: RuntimeConfig,
     gateway: Arc<Gateway>,
+    places: AgentPlaces,
 }
 
 impl HostedRuntime {
@@ -58,10 +60,20 @@ impl HostedRuntime {
         commands.remove_orphans().await;
         remove_leftover_cidfiles(&config).await;
         tokio::spawn(remove_orphans_regularly(commands));
+        let memory_mb = config.agents_memory_mb.unwrap_or_else(memory_for_agents_mb);
         Ok(Self {
+            places: AgentPlaces::new(memory_mb),
             config,
             gateway: Arc::new(Gateway::new()?),
         })
+    }
+
+    pub(crate) fn places(&self) -> &AgentPlaces {
+        &self.places
+    }
+
+    pub(crate) fn secret_chat_memory_mb(&self) -> u64 {
+        self.config.memory_mb
     }
 
     pub(crate) async fn start(&self) -> anyhow::Result<Session> {

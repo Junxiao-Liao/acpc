@@ -6,7 +6,7 @@ Without this step, sign-in, saved chats and sessions of your computers work, but
 
 - Linux with rootless Podman, for the user that runs `acpc-host`
 - An image that contains a harness
-- 2 GB of memory for each chat that answers at the same time
+- 512 MB of memory for the server, and 1 GB for each chat that answers at the same time
 
 ## The settings file
 
@@ -17,6 +17,8 @@ Copy [`runtime.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/dep
 | `podman` | Path of Podman |
 | `targets` | The harnesses you offer |
 | `default_target` | The one used if nothing is chosen |
+| `memory_mb` | Memory of one temporary chat, 1024 if left out; a target can have its own |
+| `agents_memory_mb` | Memory for all agents together; left out, it is the memory of the machine less 512 MB for the server |
 | `workspace_root` | Optional folder for the files of the chats, with mode 700 |
 
 Each target has an `image` with its exact digest, a `command`, a `default_model` and its `models`. A model has a `tokenizer` (`cl100k_base` or `o200k_base`), its size in `context_tokens`, and `reserve_tokens`, the room kept for the answer.
@@ -57,4 +59,6 @@ acpc-host --auth-config auth.json --secret-chat-runtime /path/to/runtime.json
 
 ## What an agent can do there
 
-Each chat runs in its own container with a read-only system, two processors, 2 GB of memory and at most 1024 processes. The container ends with the answer.
+Each chat runs in its own container with a read-only system, two processors, the memory of its target and at most 1024 processes. The container ends with the answer.
+
+When the memory for agents is used up, messages wait in line, and the chat shows how many are before it. The person with the fewest running answers comes first. Messages in line survive a restart of the server. A temporary chat that nobody has open gives its memory to a waiting message; one that is open does so after ten quiet minutes.

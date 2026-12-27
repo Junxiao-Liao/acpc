@@ -18,6 +18,7 @@ use crate::hosted_support::{
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+const ROOM_FOR_EVERY_TEST_MB: u64 = 64 * 1024;
 const API_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct CloudFixture {
@@ -335,6 +336,7 @@ pub fn write_runtime_fixture(
         "image":digest(1),
         "command":agent,
         "args":args,
+        "agents_memory_mb":ROOM_FOR_EVERY_TEST_MB,
     });
     if targets {
         let mut alpha_models = json!({
@@ -367,6 +369,14 @@ pub fn write_runtime_fixture(
     let path = directory.join("runtime.json");
     std::fs::write(&path, serde_json::to_vec(&config)?)?;
     Ok(path)
+}
+
+pub fn leave_room_for_agents(runtime: &Path, agents: u64) -> anyhow::Result<()> {
+    const AGENT_MB: u64 = 1024;
+    let mut config: Value = serde_json::from_slice(&std::fs::read(runtime)?)?;
+    config["agents_memory_mb"] = json!(agents * AGENT_MB);
+    std::fs::write(runtime, serde_json::to_vec(&config)?)?;
+    Ok(())
 }
 
 pub fn digest(byte: u8) -> String {

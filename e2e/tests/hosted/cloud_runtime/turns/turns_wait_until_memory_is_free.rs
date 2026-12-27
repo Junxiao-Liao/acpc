@@ -2,6 +2,8 @@ use acpc_e2e::hosted_support::agent_turns::HELD_TURN;
 
 use super::super::support::*;
 
+const SLOTS: u64 = 2;
+
 struct Asked {
     chat: String,
     request_id: Uuid,
@@ -23,24 +25,17 @@ async fn ask(host: &CloudHost, token: &str, text: &str) -> anyhow::Result<Asked>
     Ok(asked)
 }
 
-async fn status_of(host: &CloudHost, token: &str, asked: &Asked) -> anyhow::Result<Value> {
-    let (status, body) = attempt(host, &asked.chat, token, asked.request_id).await?;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    Ok(body["status"].clone())
-}
-
 #[tokio::test]
-async fn turns_wait_for_a_slot() -> anyhow::Result<()> {
+async fn turns_wait_until_memory_is_free() -> anyhow::Result<()> {
     if !cloud_enabled() {
         return Ok(());
     }
-    let mut boot = boot_cloud(true, false).await?;
+    let mut boot = boot_cloud_with_room_for(SLOTS).await?;
     let busy = boot.token.clone();
     let other = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
     let host = &boot.host;
-    let slots = (2 * std::thread::available_parallelism()?.get()).max(8);
     let mut held = Vec::new();
-    for number in 0..slots {
+    for number in 0..SLOTS {
         let turn = ask(host, &busy, &format!("{HELD_TURN}release-{number}")).await?;
         held.push(turn);
     }
@@ -60,13 +55,16 @@ async fn turns_wait_for_a_slot() -> anyhow::Result<()> {
     let ended = wait_attempt_finished(host, &given_up.chat, &busy, given_up.request_id).await?;
     assert_eq!(ended["status"], "cancelled", "{ended}");
     for (token, turn) in [(&busy, &queued), (&other, &next)] {
-        assert_eq!(status_of(host, token, turn).await?, "starting");
+        let (_, waiting) = attempt(host, &turn.chat, token, turn.request_id).await?;
+        assert_eq!(waiting["status"], "waiting", "{waiting}");
+        let ahead = u64::from(turn.chat == queued.chat);
+        assert_eq!(waiting["waiting_behind"], ahead, "{waiting}");
     }
 
     std::fs::write(boot.runtime_dir.join("release-0"), "")?;
     let answered = wait_attempt_finished(host, &next.chat, &other, next.request_id).await?;
     assert_eq!(answered["status"], "saved", "{answered}");
-    for number in 1..slots {
+    for number in 1..SLOTS {
         std::fs::write(boot.runtime_dir.join(format!("release-{number}")), "")?;
     }
     for turn in held.iter().chain([&queued]) {
@@ -80,5 +78,52 @@ async fn turns_wait_for_a_slot() -> anyhow::Result<()> {
         .filter(|message| message.starts_with("asked"))
         .collect();
     assert_eq!(order, ["asked last", "asked first"]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_waiting_message_is_answered_after_a_restart() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let CloudBoot {
+        directory: _directory,
+        runtime_dir,
+        runtime,
+        fixture,
+        host,
+        token,
+        ..
+    } = boot_cloud_with_room_for(1).await?;
+    let held = ask(&host, &token, &format!("{HELD_TURN}release")).await?;
+    wait_attempt_visible(&host, &held.chat, &token, held.request_id, &["generating"]).await?;
+    let waiting = ask(&host, &token, "asked before the restart").await?;
+    host.stop().await?;
+    std::fs::write(runtime_dir.join("release"), "")?;
+    let host = fixture.start(&runtime).await?;
+    let ended = wait_attempt_finished(&host, &waiting.chat, &token, waiting.request_id).await?;
+    assert_eq!(ended["status"], "saved", "{ended}");
+    let (_, lost) = attempt(&host, &held.chat, &token, held.request_id).await?;
+    assert_eq!(lost["status"], "failed", "{lost}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unused_temporary_chat_gives_way() -> anyhow::Result<()> {
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let boot = boot_cloud_with_room_for(1).await?;
+    let (host, token) = (&boot.host, &boot.token);
+    let (status, temporary) = host
+        .api_json(Method::POST, "/api/secret-chats", token, None)
+        .await?;
+    assert_eq!(status, StatusCode::CREATED, "{temporary}");
+    let asked = ask(host, token, "needs the memory").await?;
+    let ended = wait_attempt_finished(host, &asked.chat, token, asked.request_id).await?;
+    assert_eq!(ended["status"], "saved", "{ended}");
+    let path = format!("/api/secret-chats/{}/status", id_text(&temporary)?);
+    let (status, _) = host.api_json(Method::GET, &path, token, None).await?;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     Ok(())
 }

@@ -63,6 +63,7 @@ fn write_fixture(prompts: Vec<PromptScript>) -> anyhow::Result<SecretFixture> {
             "podman": target_binary("mock_podman").display().to_string(),
             "image": format!("sha256:{}", "ab".repeat(32)),
             "command": target_binary("container_agent").display().to_string(),
+            "agents_memory_mb": 64 * 1024,
             "args": [
                 scenario_path.display().to_string(),
                 target_binary("fake_acp").display().to_string(),

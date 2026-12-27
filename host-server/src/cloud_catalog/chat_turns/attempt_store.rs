@@ -3,7 +3,7 @@ use sha2::Digest;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::cloud_catalog::chat_turns::preview::AttemptState;
+use crate::cloud_catalog::chat_turns::preview::{AttemptState, WAITING};
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::{CloudCatalog, now_ms, unavailable};
 use crate::cloud_catalog::strings::HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING;
@@ -39,6 +39,7 @@ impl From<AttemptRow> for AttemptState {
             "saved" => "saved",
             "failed" => "failed",
             "cancelled" => "cancelled",
+            WAITING => WAITING,
             _ => "unknown",
         };
         Self {
@@ -47,7 +48,8 @@ impl From<AttemptRow> for AttemptState {
             turn_id: row.turn_id.and_then(|id| Uuid::parse_str(&id).ok()),
             head: row.head,
             error: row.error.map(|error| crate::localized_text(&error)),
-            prompt: row.text.filter(|_| status == "failed"),
+            prompt: row.text.filter(|_| matches!(status, "failed" | WAITING)),
+            waiting_behind: None,
         }
     }
 }
@@ -114,7 +116,7 @@ pub(crate) async fn insert_attempt(request: &TurnRequest) -> Result<(), ApiError
         .chat_id(request.chat.to_string())
         .request_id(request.request_id.to_string())
         .payload_hash(fingerprint(request))
-        .status("starting".to_owned())
+        .status(WAITING.to_owned())
         .turn_id(Some(request.turn_id.to_string()))
         .head(Some(request.after_seq))
         .text(Some(request.text.clone()))
@@ -124,6 +126,32 @@ pub(crate) async fn insert_attempt(request: &TurnRequest) -> Result<(), ApiError
         .exec(&mut request.catalog.db())
         .await
         .map_err(|_| ApiError(StatusCode::CONFLICT, HOSTED_CHAT_ATTEMPT_ALREADY_RUNNING))?;
+    Ok(())
+}
+
+pub(crate) async fn waiting_attempts(
+    catalog: &CloudCatalog,
+) -> anyhow::Result<Vec<orm::ChatPromptAttemptRow>> {
+    let fields = orm::ChatPromptAttemptRow::fields();
+    Ok(
+        orm::ChatPromptAttemptRow::filter(fields.status().eq(WAITING.to_owned()))
+            .order_by((fields.created_at_ms().asc(), fields.request_id().asc()))
+            .exec(&mut catalog.db())
+            .await?,
+    )
+}
+
+pub(crate) async fn mark_starting(request: &TurnRequest) -> Result<(), ApiError> {
+    toasty::sql::statement(
+        "UPDATE chat_prompt_attempts SET status = 'starting', updated_at_ms = ?4 WHERE owner = ?1 AND chat_id = ?2 AND request_id = ?3 AND status = 'waiting'",
+    )
+    .bind(request.owner.clone())
+    .bind(request.chat.to_string())
+    .bind(request.request_id.to_string())
+    .bind(now_ms())
+    .exec(&mut request.catalog.db())
+    .await
+    .map_err(|_| unavailable())?;
     Ok(())
 }
 

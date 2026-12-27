@@ -26,8 +26,6 @@ mod strings;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod turn;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
-mod turn_admission;
-#[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod turn_payload;
 
 use std::path::Path;
@@ -123,6 +121,19 @@ impl CatalogRoutes {
             Some(catalog) => catalog.all_chat_ids().await.ok(),
             None => None,
         }
+    }
+
+    #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+    pub(crate) async fn go_on_waiting(&self, auth: &HostedAuth) -> anyhow::Result<()> {
+        match &self.catalog {
+            Some(catalog) => chat_turns::attempts::go_on_waiting(auth, catalog).await,
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(all(not(feature = "cloud-catalog"), target_os = "linux"))]
+    pub(crate) async fn go_on_waiting(&self, _: &HostedAuth) -> anyhow::Result<()> {
+        Ok(())
     }
 
     #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
