@@ -29,7 +29,11 @@ pub(super) fn validate(path: &Path) -> anyhow::Result<()> {
     );
     anyhow::ensure!(
         acpc_core::private_fs::is_private_directory(&metadata),
-        t!(CLOUD_CATALOG_DIRECTORY_MUST_BE_PRIVATE).to_string()
+        t!(
+            CLOUD_CATALOG_DIRECTORY_MUST_BE_PRIVATE,
+            folder = parent.display()
+        )
+        .to_string()
     );
     Ok(())
 }

@@ -423,3 +423,23 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
     catalog_pages(&host, CHATS, &second, &second_chats).await?;
     Ok(())
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_catalog_folder_that_others_can_read_comes_with_the_command_that_closes_it()
+-> anyhow::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !cloud_enabled() {
+        return Ok(());
+    }
+    let root = acpc_e2e::temporary_folder()?;
+    let fixture = HostedFixture::cloud(root.path()).await?;
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o755))?;
+    let output = fixture.run_to_end(&[]).await?;
+    let problem = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{problem}");
+    let command = format!("chmod 700 {}", root.path().display());
+    assert!(problem.contains(&command), "{problem}");
+    Ok(())
+}
