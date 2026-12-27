@@ -77,3 +77,35 @@ test('the reason why a temporary chat could not start is shown', async ({ page }
     page.getByText('Could not start a temporary chat: temporary chat limit reached'),
   ).toBeVisible()
 })
+
+test('a chat on the server offers skills and no commands that steer a harness', async ({
+  page,
+}) => {
+  await mockApi(page, (url, route) => {
+    if (url.pathname === '/api/secret-chats')
+      return route.fulfill({ json: [{ id: FIRST, title: 'Trains' }] })
+    if (url.pathname === `/api/secret-chats/${FIRST}/controls`)
+      return route.fulfill({
+        json: {
+          models: [{ id: 'small', name: 'Small' }],
+          current_model: 'small',
+          config_options: [],
+          commands: [
+            { name: 'goal', description: 'Work until a goal is reached' },
+            { name: 'compact', description: 'Shorten the conversation' },
+            { name: 'timetables', description: 'Read a timetable' },
+          ],
+        },
+      })
+    if (url.pathname.endsWith('/events')) return route.fulfill({ json: [] })
+    return undefined
+  })
+  await page.goto(`/#/temporary/${FIRST}`)
+  const composer = page.getByLabel('Message')
+  await expect(composer).toBeEnabled()
+  await composer.pressSequentially('/')
+  const commands = page.getByRole('listbox')
+  await expect(commands.getByRole('option', { name: /\/timetables/ })).toBeVisible()
+  for (const hidden of [/\/tiers/, /\/goal/, /\/compact/])
+    await expect(commands.getByRole('option', { name: hidden })).toHaveCount(0)
+})

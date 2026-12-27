@@ -5,6 +5,7 @@ import { projectSlashState } from '../../features/conversation/slashCommands'
 import { fetchWorkFiles } from '../catalog/api'
 import { liveControlValues, modeControl, thoughtLevelControl } from '../controls/modelEffort'
 import type { Conversation as Selection, SessionControls, SessionEvent } from '../types'
+import { runsOnServer, skillsAmong } from './serverChatCommands'
 
 type HostedControlViewOptions = {
   selection: Selection
@@ -77,11 +78,16 @@ export function useHostedControlView({
           name: undefined,
         })
   const controlEffortOptions = liveControls.effortOptions ?? thoughtControl.options
-  const slashState = useMemo(
-    () =>
-      projectSlashState(liveEvents, effectiveControls?.commands, selection.harness, selection.id),
-    [effectiveControls?.commands, selection.harness, selection.id, liveEvents],
-  )
+  const onServer = runsOnServer(selection)
+  const slashState = useMemo(() => {
+    const known = projectSlashState(
+      liveEvents,
+      effectiveControls?.commands,
+      selection.harness,
+      selection.id,
+    )
+    return onServer ? { ...known, commands: skillsAmong(known.commands) } : known
+  }, [effectiveControls?.commands, selection.harness, selection.id, liveEvents, onServer])
   const canControlSession = canControlSelection(
     selection,
     effectiveControls,
@@ -101,8 +107,8 @@ export function useHostedControlView({
     setModelControlSignal((current) => current + 1)
   }, [setModelControlSignal])
   const builtinCommands = useMemo<readonly ComposerBuiltinCommand[]>(
-    () => (canControlSession && !closed ? ['tiers'] : []),
-    [canControlSession, closed],
+    () => (canControlSession && !closed && !onServer ? ['tiers'] : []),
+    [canControlSession, closed, onServer],
   )
   const handleBuiltinCommand = useCallback(
     (command: ComposerBuiltinCommand) => {
