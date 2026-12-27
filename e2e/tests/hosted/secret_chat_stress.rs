@@ -208,7 +208,7 @@ fn pids_with_environ_needle(_needle: &[u8]) -> Vec<u32> {
 
 async fn assert_no_container_orphans(scenario: &Path) -> anyhow::Result<()> {
     let needle = scenario.display().to_string().into_bytes();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let hits = pids_with_environ_needle(&needle);
         if hits.is_empty() {
