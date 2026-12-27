@@ -126,11 +126,11 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
     );
 
     let connection = acpc_e2e::db_fixtures::connect(&world.data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query("SELECT logical_session_id FROM sessions", ())
         .await?;
     let mut session_ids = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         session_ids.push(row.get::<String>(0)?);
     }
     drop(connection);

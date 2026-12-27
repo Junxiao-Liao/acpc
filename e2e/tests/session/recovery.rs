@@ -249,7 +249,7 @@ fn dangling_events(
 }
 
 async fn seed_running_assignment(
-    connection: &turso::Connection,
+    connection: &acpc_e2e::sqlite::Connection,
     session: Uuid,
 ) -> anyhow::Result<()> {
     connection
@@ -381,10 +381,7 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
             (),
         )
         .await?;
-    let row = rows
-        .next()
-        .await?
-        .context("assignment ledger row missing")?;
+    let row = rows.next().context("assignment ledger row missing")?;
     assert_eq!(row.get::<String>(0)?, "orphaned");
     assert_eq!(
         row.get::<Option<String>>(1)?,

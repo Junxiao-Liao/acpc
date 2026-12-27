@@ -20,14 +20,14 @@ pub fn conversation_scenario(world: &AcpcWorld) -> Scenario {
 
 pub async fn session_lineage(data_dir: &Path) -> anyhow::Result<Vec<SessionLineageRow>> {
     let connection = connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(
             "SELECT logical_session_id, parent_session_id, fork_seq FROM sessions ORDER BY created_at_ms",
             (),
         )
         .await?;
     let mut lineage = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         lineage.push(SessionLineageRow {
             logical_session_id: row.get::<String>(0)?,
             parent_session_id: row.get::<Option<String>>(1)?,

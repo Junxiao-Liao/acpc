@@ -11,7 +11,6 @@ async fn corrupt_checkpoint(data_dir: &Path) -> anyhow::Result<String> {
     let original_checksum = {
         let row = rows
             .next()
-            .await?
             .ok_or_else(|| anyhow::anyhow!("opening latest history did not create a checkpoint"))?;
         row.get::<String>(3)?
     };
@@ -35,7 +34,6 @@ async fn assert_checkpoint_rebuilt(data_dir: &Path, original_checksum: &str) -> 
         .await?;
     let repaired = rows
         .next()
-        .await?
         .ok_or_else(|| anyhow::anyhow!("checkpoint row missing after rebuild"))?
         .get::<String>(0)?;
     assert_ne!(repaired, "corrupted", "mutated checkpoint was not rebuilt");

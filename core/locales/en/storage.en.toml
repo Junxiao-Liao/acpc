@@ -1,11 +1,9 @@
 _version = 1
 
-"storage.database_path_not_utf8" = "database path is not valid UTF-8"
-"storage.database_log_removed" = "%{path} was removed while acpc is running; close every running acpc and start again"
+"storage.older_version_is_running" = "an older acpc is still using %{path}; close every running acpc and start again"
 "storage.database_stays_locked" = "another program does not finish opening %{path}; close it and try again"
 "storage.schema_version_read_failed" = "failed to read database schema version"
 "storage.migration_begin_failed" = "failed to begin %{label} schema migration"
-"storage.schema_version_changed_concurrently" = "%{label} schema version changed concurrently"
 "storage.migration_commit_failed" = "failed to commit %{label} schema migration"
 "storage.migration_step_failed" = "%{label} schema migration %{from_version} -> %{to_version} failed"
 "storage.schema_version_stamp_failed" = "failed to stamp %{label} schema version %{version}"

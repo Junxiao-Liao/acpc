@@ -173,7 +173,7 @@ pub fn started(
 
 pub async fn started_assignments(world: &AcpcWorld) -> anyhow::Result<Vec<StartedAssignment>> {
     let connection = db::connect(&world.data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(
             "SELECT worker_name, harness_id, model_id, attempt FROM subagent_assignments \
              ORDER BY worker_name",
@@ -181,7 +181,7 @@ pub async fn started_assignments(world: &AcpcWorld) -> anyhow::Result<Vec<Starte
         )
         .await?;
     let mut assignments = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         assignments.push(StartedAssignment {
             worker: row.get(0)?,
             harness: row.get(1)?,

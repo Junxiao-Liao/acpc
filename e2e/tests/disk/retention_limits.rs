@@ -61,7 +61,7 @@ async fn history_limits_are_shown_changed_and_switched_off_from_the_command_line
     connection
         .execute(
             "UPDATE sessions SET created_at_ms = 1, last_activity_ms = 1 WHERE logical_session_id = ?1",
-            vec![turso::Value::Text(session.to_string())],
+            vec![rusqlite::types::Value::Text(session.to_string())],
         )
         .await?;
     drop(connection);

@@ -128,14 +128,14 @@ fn recovery_worker(world: &AcpcWorld, gate: &std::path::Path) -> Scenario {
 
 pub async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<Value>> {
     let connection = db::connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(
             "SELECT handle, session_id, parent_scope, tier, harness_id, native_session_id, task_text, attempt, status, failure_class, last_summary, outcome_consumed, ended_at_ms FROM subagent_assignments ORDER BY created_at_ms, handle",
             (),
         )
         .await?;
     let mut result = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         result.push(json!({
             "handle": row.get::<String>(0)?,
             "session_id": row.get::<String>(1)?,

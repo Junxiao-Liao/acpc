@@ -103,7 +103,7 @@ async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
                 (),
             )
             .await?;
-        assert!(left.next().await?.is_none());
+        assert!(left.next().is_none());
     }
     let host = fixture.start().await?;
     assert_eq!(

@@ -3,7 +3,7 @@ use crate::commands::support::*;
 pub async fn first_string(data_dir: &Path, sql: &str) -> anyhow::Result<Option<String>> {
     let connection = connect(data_dir).await?;
     let mut rows = connection.query(sql, ()).await?;
-    if let Some(row) = rows.next().await? {
+    if let Some(row) = rows.next() {
         return Ok(Some(row.get::<String>(0)?));
     }
     Ok(None)

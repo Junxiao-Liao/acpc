@@ -18,7 +18,6 @@ What holds only for `acpc`. The rules shared with `lh` (git, comments, tests, st
 | `web/` | The React app, used in the browser and inside the desktop app |
 | `desktop/` | The Electron app, which starts `acpc-host` |
 | `deploy/` | Templates for the hosted server |
-| `vendor/` | A copy of the database driver with one change |
 
 ## Testing
 

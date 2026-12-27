@@ -1,56 +1,34 @@
 use std::path::Path;
-use std::time::Duration;
 
-use acpc_core::db::{RetriesWhileInUse, database_shared_by_programs};
+use crate::sqlite::Connection;
 
-pub async fn connect(data_dir: &Path) -> anyhow::Result<turso::Connection> {
+pub async fn connect(data_dir: &Path) -> anyhow::Result<Connection> {
     connect_to(&data_dir.join("acpc.db")).await
 }
 
-pub async fn connect_to(database: &Path) -> anyhow::Result<turso::Connection> {
-    let text = database
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("db path is not valid UTF-8"))?;
-    let mut retries = RetriesWhileInUse::default();
-    loop {
-        let connected = connect_once(text).await;
-        match retries.delay_after(&connected) {
-            Some(delay) => tokio::time::sleep(delay).await,
-            None => return connected,
-        }
-    }
-}
-
-async fn connect_once(database: &str) -> anyhow::Result<turso::Connection> {
-    let connection = database_shared_by_programs(database)
-        .build()
-        .await?
-        .connect()?;
-    connection.busy_timeout(Duration::from_secs(5))?;
-    let mut version = connection.query("PRAGMA schema_version", ()).await?;
-    while version.next().await?.is_some() {}
-    Ok(connection)
+pub async fn connect_to(database: &Path) -> anyhow::Result<Connection> {
+    Connection::open(database).await
 }
 
 pub async fn user_version(data_dir: &Path) -> anyhow::Result<i64> {
     let connection = connect(data_dir).await?;
     let mut rows = connection.query("PRAGMA user_version", ()).await?;
-    if let Some(row) = rows.next().await? {
-        return Ok(row.get(0)?);
+    if let Some(row) = rows.next() {
+        return row.get(0);
     }
     Ok(0)
 }
 
 pub async fn table_names(data_dir: &Path) -> anyhow::Result<Vec<String>> {
     let connection = connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(
             "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
             (),
         )
         .await?;
     let mut names = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         names.push(row.get::<String>(0)?);
     }
     Ok(names)
@@ -58,11 +36,11 @@ pub async fn table_names(data_dir: &Path) -> anyhow::Result<Vec<String>> {
 
 pub async fn query_plan(data_dir: &Path, query: &str) -> anyhow::Result<String> {
     let connection = connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(format!("EXPLAIN QUERY PLAN {query}"), ())
         .await?;
     let mut steps = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         steps.push(row.get::<String>(3)?);
     }
     Ok(steps.join("; "))
@@ -70,11 +48,11 @@ pub async fn query_plan(data_dir: &Path, query: &str) -> anyhow::Result<String> 
 
 pub async fn table_columns(data_dir: &Path, table: &str) -> anyhow::Result<Vec<String>> {
     let connection = connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(format!("PRAGMA table_info({table})"), ())
         .await?;
     let mut columns = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         columns.push(row.get::<String>(1)?);
     }
     Ok(columns)
@@ -83,8 +61,8 @@ pub async fn table_columns(data_dir: &Path, table: &str) -> anyhow::Result<Vec<S
 pub async fn scalar_count(data_dir: &Path, sql: &str) -> anyhow::Result<i64> {
     let connection = connect(data_dir).await?;
     let mut rows = connection.query(sql, ()).await?;
-    if let Some(row) = rows.next().await? {
-        return Ok(row.get(0)?);
+    if let Some(row) = rows.next() {
+        return row.get(0);
     }
     Ok(0)
 }
@@ -179,14 +157,14 @@ pub async fn harness_env(
     harness_id: &str,
 ) -> anyhow::Result<Vec<(String, String)>> {
     let connection = connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query(
             "SELECT env_key, env_value FROM harness_env WHERE harness_id = ? ORDER BY env_key",
             [harness_id],
         )
         .await?;
     let mut entries = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         entries.push((row.get::<String>(0)?, row.get::<String>(1)?));
     }
     Ok(entries)

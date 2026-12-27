@@ -61,7 +61,7 @@ async fn assert_bridge_settings_enabled(data_dir: &Path, origin: &str) -> anyhow
             (),
         )
         .await?;
-    let row = rows.next().await?.context("local_settings row missing")?;
+    let row = rows.next().context("local_settings row missing")?;
     let stored_origin: String = row.get(0)?;
     let enabled: i64 = row.get(1)?;
     ensure!(
@@ -109,7 +109,7 @@ async fn assert_bridge_settings_disabled(world: &AcpcWorld) -> anyhow::Result<()
     let mut rows = connection
         .query("SELECT bridge_enabled FROM local_settings WHERE id = 1", ())
         .await?;
-    let row = rows.next().await?.context("local_settings row missing")?;
+    let row = rows.next().context("local_settings row missing")?;
     let enabled: i64 = row.get(0)?;
     drop(connection);
     ensure!(

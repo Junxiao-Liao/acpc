@@ -12,16 +12,16 @@ async fn insert_retention_session(
         .execute(
             "INSERT INTO sessions (logical_session_id, cwd, created_at_ms) VALUES (?1, ?2, ?3)",
             vec![
-                turso::Value::Text(session_id.to_owned()),
-                turso::Value::Text("/tmp/retention-gc".into()),
-                turso::Value::Integer(created_at_ms),
+                rusqlite::types::Value::Text(session_id.to_owned()),
+                rusqlite::types::Value::Text("/tmp/retention-gc".into()),
+                rusqlite::types::Value::Integer(created_at_ms),
             ],
         )
         .await?;
     connection
         .execute(
             "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?1, 1, 'session_created', '{\"kind\":\"session_created\"}')",
-            vec![turso::Value::Text(session_id.to_owned())],
+            vec![rusqlite::types::Value::Text(session_id.to_owned())],
         )
         .await?;
     Ok(())
@@ -196,8 +196,8 @@ async fn insert_padded_sessions(data_dir: &Path, rows: &[(String, i64)]) -> anyh
             .execute(
                 "INSERT INTO sessions (logical_session_id, cwd, created_at_ms, last_activity_ms) VALUES (?1, '/tmp/retention-gc', ?2, ?2)",
                 vec![
-                    turso::Value::Text(id.clone()),
-                    turso::Value::Integer(*created),
+                    rusqlite::types::Value::Text(id.clone()),
+                    rusqlite::types::Value::Integer(*created),
                 ],
             )
             .await?;
@@ -205,8 +205,8 @@ async fn insert_padded_sessions(data_dir: &Path, rows: &[(String, i64)]) -> anyh
             .execute(
                 "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?1, 1, 'session_created', ?2)",
                 vec![
-                    turso::Value::Text(id.clone()),
-                    turso::Value::Text(
+                    rusqlite::types::Value::Text(id.clone()),
+                    rusqlite::types::Value::Text(
                         json!({"kind": "session_created", "padding": padding}).to_string(),
                     ),
                 ],
@@ -228,7 +228,7 @@ async fn allow_next_retention_run(data_dir: &Path, max_db_bytes: i64) -> anyhow:
     connection
         .execute(
             "UPDATE local_settings SET storage_max_db_bytes = ?1, storage_last_gc_ms = 0 WHERE id = 1",
-            vec![turso::Value::Integer(max_db_bytes)],
+            vec![rusqlite::types::Value::Integer(max_db_bytes)],
         )
         .await?;
     Ok(())

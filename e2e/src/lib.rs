@@ -26,6 +26,7 @@ pub mod orchestration_support;
 pub mod process;
 pub mod process_control;
 pub mod pty;
+pub mod sqlite;
 pub mod tui_support;
 pub mod unwritable_output;
 mod whole_frames;

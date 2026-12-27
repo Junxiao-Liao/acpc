@@ -1,186 +1,129 @@
 use std::borrow::Cow;
-use std::sync::{Arc, Mutex as StdMutex};
+use std::fs::File;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
 
-use toasty_core::Schema;
-use toasty_core::driver::operation::{Operation, RawSql, RawSqlRet};
+use toasty_core::driver::operation::Operation;
 use toasty_core::driver::{Capability, ConnectContext, Connection, Driver, ExecResponse};
-use toasty_core::schema::Builder as SchemaBuilder;
 use toasty_core::schema::db::{AppliedMigration, Migration};
+use toasty_core::{Error, Result, Schema};
+use toasty_driver_sqlite::{JournalMode, Sqlite, Synchronous};
+use tokio::runtime::Handle;
+use tokio::task::spawn_blocking;
 
-#[derive(Debug, Clone)]
-pub(super) struct PragmaTurso {
-    inner: toasty_driver_turso::Turso,
-    degraded: Arc<StdMutex<Option<toasty_driver_turso::Turso>>>,
-    journal_wal: bool,
-    multiprocess_wal: bool,
+const WAIT_FOR_OTHER_PROGRAMS: Duration = Duration::from_secs(5);
+const JOURNAL_SIZE_LIMIT_BYTES: &str = "8388608";
+const WAL_AUTOCHECKPOINT_PAGES: &str = "1000";
+
+#[derive(Debug)]
+pub(super) struct SqliteOnBlockingThreads {
+    sqlite: Arc<Sqlite>,
+    _older_versions_kept_out: Option<File>,
 }
 
-impl PragmaTurso {
-    pub(super) fn file(path: &std::path::Path) -> Self {
-        Self {
-            inner: toasty_driver_turso::Turso::file(path).experimental_multiprocess_wal(true),
-            degraded: Arc::new(StdMutex::new(None)),
-            journal_wal: true,
-            multiprocess_wal: true,
-        }
+impl SqliteOnBlockingThreads {
+    pub(super) fn file(path: &Path, older_versions_kept_out: File) -> Self {
+        let sqlite = Sqlite::open(path)
+            .journal_mode(JournalMode::Wal)
+            .pragma("journal_size_limit", JOURNAL_SIZE_LIMIT_BYTES)
+            .pragma("wal_autocheckpoint", WAL_AUTOCHECKPOINT_PAGES);
+        Self::new(sqlite, Some(older_versions_kept_out))
     }
 
     pub(super) fn in_memory() -> Self {
-        Self {
-            inner: toasty_driver_turso::Turso::in_memory(),
-            degraded: Arc::new(StdMutex::new(None)),
-            journal_wal: false,
-            multiprocess_wal: false,
-        }
+        Self::new(Sqlite::in_memory(), None)
     }
 
-    fn degraded_driver(&self) -> toasty_driver_turso::Turso {
-        let mut guard = self.degraded.lock().unwrap_or_else(|err| err.into_inner());
-        if let Some(driver) = guard.as_ref() {
-            return driver.clone();
+    fn new(sqlite: Sqlite, older_versions_kept_out: Option<File>) -> Self {
+        let sqlite = sqlite
+            .busy_timeout(WAIT_FOR_OTHER_PROGRAMS)
+            .foreign_keys(true)
+            .synchronous(Synchronous::Normal);
+        Self {
+            sqlite: Arc::new(sqlite),
+            _older_versions_kept_out: older_versions_kept_out,
         }
-        let driver = match self.inner.url() {
-            url if url.as_ref() == ":memory:" => toasty_driver_turso::Turso::in_memory(),
-            url => toasty_driver_turso::Turso::file(url.as_ref()),
-        };
-        *guard = Some(driver.clone());
-        driver
     }
 }
 
 #[async_trait::async_trait]
-impl Driver for PragmaTurso {
+impl Driver for SqliteOnBlockingThreads {
     fn url(&self) -> Cow<'_, str> {
-        self.inner.url()
+        self.sqlite.url()
     }
 
     fn capability(&self) -> &'static Capability {
-        self.inner.capability()
+        self.sqlite.capability()
     }
 
-    async fn connect(&self, cx: &ConnectContext) -> toasty_core::Result<Box<dyn Connection>> {
-        let degraded = self
-            .degraded
-            .lock()
-            .unwrap_or_else(|err| err.into_inner())
-            .clone();
-        if let Some(driver) = degraded {
-            let inner = driver.connect(cx).await?;
-            return self.wrap(inner).await;
-        }
-        let inner = match self.inner.connect(cx).await {
-            Ok(inner) => inner,
-            Err(error)
-                if self.multiprocess_wal && super::open::unsupported_multiprocess_wal(&error) =>
-            {
-                self.degraded_driver().connect(cx).await?
-            }
-            Err(error) => return Err(error),
-        };
-        self.wrap(inner).await
+    async fn connect(&self, context: &ConnectContext) -> Result<Box<dyn Connection>> {
+        let sqlite = Arc::clone(&self.sqlite);
+        let context = context.clone();
+        let runtime = Handle::current();
+        let connection = spawn_blocking(move || runtime.block_on(sqlite.connect(&context)))
+            .await
+            .map_err(Error::driver_operation_failed)??;
+        Ok(Box::new(ConnectionOnBlockingThreads {
+            connection: Some(connection),
+        }))
     }
 
     fn max_connections(&self) -> Option<usize> {
-        self.inner.max_connections()
+        self.sqlite.max_connections()
     }
 
-    async fn reset_db(&self) -> toasty_core::Result<()> {
-        self.inner.reset_db().await
-    }
-}
-
-impl PragmaTurso {
-    async fn wrap(&self, inner: Box<dyn Connection>) -> toasty_core::Result<Box<dyn Connection>> {
-        let mut connection = PragmaConnection {
-            inner,
-            schema: pragma_schema(self.inner.capability())?,
-            journal_wal: self.journal_wal,
-        };
-        connection.apply_pragmas().await?;
-        Ok(Box::new(connection))
+    async fn reset_db(&self) -> Result<()> {
+        self.sqlite.reset_db().await
     }
 }
 
 #[derive(Debug)]
-struct PragmaConnection {
-    inner: Box<dyn Connection>,
-    schema: Arc<Schema>,
-    journal_wal: bool,
+struct ConnectionOnBlockingThreads {
+    connection: Option<Box<dyn Connection>>,
 }
 
-impl PragmaConnection {
-    async fn apply_pragmas(&mut self) -> toasty_core::Result<()> {
-        let mut statements = vec![super::open::BUSY_TIMEOUT_SQL];
-        if self.journal_wal {
-            statements.push(super::open::JOURNAL_MODE_WAL_SQL);
-            statements.push(journal_size_limit_pragma());
-            statements.push(wal_autocheckpoint_pragma());
-        }
-        statements.push(super::open::SYNCHRONOUS_NORMAL_SQL);
-        statements.push(super::open::FOREIGN_KEYS_ON_SQL);
-        for statement in statements {
-            self.inner.exec(&self.schema, raw_query(statement)).await?;
-        }
-        Ok(())
+impl ConnectionOnBlockingThreads {
+    fn idle(&mut self) -> Result<&mut Box<dyn Connection>> {
+        self.connection.as_mut().ok_or_else(connection_lost)
     }
+}
+
+fn connection_lost() -> Error {
+    Error::connection_lost(std::io::Error::from(std::io::ErrorKind::NotConnected))
 }
 
 #[async_trait::async_trait]
-impl Connection for PragmaConnection {
-    async fn exec(
-        &mut self,
-        schema: &Arc<Schema>,
-        plan: Operation,
-    ) -> toasty_core::Result<ExecResponse> {
-        self.inner.exec(schema, plan).await
+impl Connection for ConnectionOnBlockingThreads {
+    async fn exec(&mut self, schema: &Arc<Schema>, operation: Operation) -> Result<ExecResponse> {
+        let mut connection = self.connection.take().ok_or_else(connection_lost)?;
+        let schema = Arc::clone(schema);
+        let runtime = Handle::current();
+        let (connection, response) = spawn_blocking(move || {
+            let response = runtime.block_on(connection.exec(&schema, operation));
+            (connection, response)
+        })
+        .await
+        .map_err(Error::connection_lost)?;
+        self.connection = Some(connection);
+        response
     }
 
     fn is_valid(&self) -> bool {
-        self.inner.is_valid()
+        self.connection
+            .as_ref()
+            .is_some_and(|connection| connection.is_valid())
     }
 
-    async fn ping(&mut self) -> toasty_core::Result<()> {
-        self.inner.ping().await
+    async fn push_schema(&mut self, schema: &Schema) -> Result<()> {
+        self.idle()?.push_schema(schema).await
     }
 
-    async fn push_schema(&mut self, schema: &Schema) -> toasty_core::Result<()> {
-        self.inner.push_schema(schema).await
+    async fn applied_migrations(&mut self) -> Result<Vec<AppliedMigration>> {
+        self.idle()?.applied_migrations().await
     }
 
-    async fn applied_migrations(&mut self) -> toasty_core::Result<Vec<AppliedMigration>> {
-        self.inner.applied_migrations().await
+    async fn apply_migration(&mut self, id: u64, name: &str, migration: &Migration) -> Result<()> {
+        self.idle()?.apply_migration(id, name, migration).await
     }
-
-    async fn apply_migration(
-        &mut self,
-        id: u64,
-        name: &str,
-        migration: &Migration,
-    ) -> toasty_core::Result<()> {
-        self.inner.apply_migration(id, name, migration).await
-    }
-}
-
-fn journal_size_limit_pragma() -> &'static str {
-    super::open::JOURNAL_SIZE_LIMIT_SQL
-}
-
-fn wal_autocheckpoint_pragma() -> &'static str {
-    super::open::WAL_AUTOCHECKPOINT_SQL
-}
-
-fn raw_query(sql: &str) -> Operation {
-    RawSql {
-        sql: sql.to_owned(),
-        params: Vec::new(),
-        ret: RawSqlRet::Infer,
-    }
-    .into()
-}
-
-fn pragma_schema(capability: &Capability) -> toasty_core::Result<Arc<Schema>> {
-    let app = toasty_core::schema::app::Schema {
-        models: Default::default(),
-    };
-    Ok(Arc::new(SchemaBuilder::new().build(app, capability)?))
 }

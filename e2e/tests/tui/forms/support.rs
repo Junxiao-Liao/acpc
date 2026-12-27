@@ -118,11 +118,11 @@ pub fn spawn_sized_tui(
 }
 pub async fn session_event_rows(data_dir: &Path) -> anyhow::Result<Vec<(String, Value)>> {
     let connection = acpc_e2e::db_fixtures::connect(data_dir).await?;
-    let mut rows = connection
+    let rows = connection
         .query("SELECT kind, payload FROM session_events ORDER BY seq", ())
         .await?;
     let mut events = Vec::new();
-    while let Some(row) = rows.next().await? {
+    for row in rows {
         let kind = row.get::<String>(0)?;
         let payload = row.get::<String>(1)?;
         let parsed = serde_json::from_str(&payload)?;

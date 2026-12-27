@@ -73,7 +73,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
                 [chat.as_str()],
             )
             .await?;
-        let row = rows.next().await?.context("missing index count row")?;
+        let row = rows.next().context("missing index count row")?;
         let count: i64 = row.get(0)?;
         ensure!(count == 1, "repaired index count was {count}");
         connection

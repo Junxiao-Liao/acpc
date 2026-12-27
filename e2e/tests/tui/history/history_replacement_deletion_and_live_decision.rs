@@ -11,7 +11,6 @@ pub async fn mutate_history_replacement(data_dir: &Path) -> anyhow::Result<()> {
     let (session_id, mut seq) = {
         let row = rows
             .next()
-            .await?
             .ok_or_else(|| anyhow::anyhow!("no seeded session events"))?;
         (row.get::<String>(0)?, row.get::<i64>(1)?)
     };
@@ -24,21 +23,18 @@ pub async fn mutate_history_replacement(data_dir: &Path) -> anyhow::Result<()> {
         json!({"sessionUpdate": "agent_message", "messageId": "delete-me", "content": null}),
         json!({"sessionUpdate": "tool_call_update", "toolCallId": "remove-tool", "status": "deleted"}),
     ];
-    let mut statements = Vec::new();
+    connection.execute_batch("BEGIN IMMEDIATE").await?;
     for update in updates {
         seq += 1;
         let payload = serde_json::to_string(&agent_update(&update))?;
-        statements.push(turso::BatchStatement::new(
-            "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, ?, ?)",
-            (session_id.clone(), seq, "agent_update", payload),
-        )?);
+        connection
+            .execute(
+                "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES (?, ?, 'agent_update', ?)",
+                vec![session_id.clone().into(), seq.into(), payload.into()],
+            )
+            .await?;
     }
-    connection
-        .transactional_batch(
-            statements,
-            turso::transaction::TransactionBehavior::Immediate,
-        )
-        .await?;
+    connection.execute_batch("COMMIT").await?;
     Ok(())
 }
 

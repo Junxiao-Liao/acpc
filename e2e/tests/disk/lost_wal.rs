@@ -1,7 +1,7 @@
 use super::support::*;
 use acpc_e2e::process_control::kill_process;
 
-const DATABASE_FILES: [&str; 3] = ["acpc.db", "acpc.db-wal", "acpc.db-tshm"];
+const DATABASE_FILES: [&str; 3] = ["acpc.db", "acpc.db-wal", "acpc.db-shm"];
 const PIECES: usize = 180;
 
 struct KilledApp {
@@ -77,7 +77,7 @@ async fn assert_intact(world: &AcpcWorld, damage: &str) -> anyhow::Result<()> {
         .await?
         .query("PRAGMA integrity_check", ())
         .await?;
-    let report = rows.next().await?.map(|row| row.get::<String>(0));
+    let report = rows.next().map(|row| row.get::<String>(0));
     assert_eq!(report.transpose()?.as_deref(), Some("ok"), "{damage}");
     Ok(())
 }
@@ -120,10 +120,7 @@ async fn a_database_opens_after_its_newest_changes_were_lost() -> anyhow::Result
             .await?;
     }
 
-    let coordination = app.world.data_dir.join("acpc.db-tshm");
-    let newer_coordination = std::fs::read(&coordination)?;
     app.restore()?;
-    std::fs::write(&coordination, newer_coordination)?;
     app.assert_usable("database and WAL from a backup").await?;
     assert_eq!(stored_pieces(&app.world).await?, PIECES as i64);
     Ok(())
@@ -193,21 +190,51 @@ async fn starting_programs_leave_the_files_of_a_running_one_alone() -> anyhow::R
 }
 
 #[cfg(unix)]
+fn lock_like_an_older_version(coordination: &std::fs::File) -> anyhow::Result<()> {
+    rustix::fs::fcntl_lock(
+        coordination,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn lock_like_an_older_version(coordination: &std::fs::File) -> anyhow::Result<()> {
+    Ok(coordination.try_lock()?)
+}
+
 #[tokio::test]
-async fn no_program_starts_while_the_log_of_a_running_one_is_missing() -> anyhow::Result<()> {
+async fn an_older_version_cannot_open_the_database_of_a_running_one() -> anyhow::Result<()> {
     let running = AnsweringApp::start().await?;
-    std::fs::remove_file(running.world.data_dir.join("acpc.db-wal"))?;
-    let refused = running.world.run(&["harness", "list"], 30).await;
+    let opening = std::fs::File::open(running.world.data_dir.join("acpc.db-lock"))?;
+    assert!(matches!(
+        opening.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+    let world = running.finish().await?;
+    opening.try_lock()?;
+    drop(opening);
+    assert_intact(&world, "older version kept out").await
+}
+
+#[tokio::test]
+async fn a_database_in_use_by_an_older_version_is_left_alone() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let started = world.run(&["harness", "list"], 30).await;
+    assert!(started.success(), "{}", started.stderr);
+    let coordination = world.data_dir.join("acpc.db-tshm");
+    let older_version = std::fs::File::create(&coordination)?;
+    lock_like_an_older_version(&older_version)?;
+    let refused = world.run(&["harness", "list"], 30).await;
     assert!(!refused.success(), "{refused:?}");
     assert!(
-        refused
-            .stderr
-            .contains("acpc.db-wal was removed while acpc is running"),
+        refused.stderr.contains("an older acpc is still using"),
         "{}",
         refused.stderr
     );
-    let world = running.finish().await?;
+    drop(older_version);
     let started = world.run(&["harness", "list"], 30).await;
     assert!(started.success(), "{}", started.stderr);
-    assert_intact(&world, "WAL removed while running").await
+    assert!(!coordination.exists());
+    Ok(())
 }

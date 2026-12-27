@@ -61,13 +61,13 @@ async fn count_owner_row(
         .query(
             format!("SELECT COUNT(*) FROM {table} WHERE owner = ?1 AND {column} = ?2"),
             vec![
-                turso::Value::Text(owner.to_owned()),
-                turso::Value::Text(id.to_owned()),
+                rusqlite::types::Value::Text(owner.to_owned()),
+                rusqlite::types::Value::Text(id.to_owned()),
             ],
         )
         .await?;
-    let row = rows.next().await?.expect("count row");
-    Ok(row.get(0)?)
+    let row = rows.next().expect("count row");
+    row.get(0)
 }
 
 async fn assert_chat_rows_deleted(

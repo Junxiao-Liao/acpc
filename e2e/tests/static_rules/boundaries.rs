@@ -111,7 +111,7 @@ fn error_classifier_violations(sources: &[SourceFile]) -> Vec<String> {
 
 fn protocol_purity_violations(root: &Path, sources: &[SourceFile]) -> Vec<String> {
     let forbidden_tokens = [
-        "std::fs", "std::net", "tokio::", "reqwest", "axum", "turso", "toasty",
+        "std::fs", "std::net", "tokio::", "reqwest", "axum", "rusqlite", "toasty",
     ];
     let mut violations = Vec::new();
     for source in sources
@@ -132,7 +132,7 @@ fn protocol_purity_violations(root: &Path, sources: &[SourceFile]) -> Vec<String
     for dependency in dependency_names(&manifest) {
         if matches!(
             dependency.as_str(),
-            "tokio" | "reqwest" | "axum" | "turso" | "toasty" | "toasty-core" | "dirs"
+            "tokio" | "reqwest" | "axum" | "rusqlite" | "toasty" | "toasty-core" | "dirs"
         ) {
             violations.push(format!(
                 "protocol/Cargo.toml: impure protocol dependency {dependency}"

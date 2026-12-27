@@ -136,12 +136,12 @@ pub async fn insert_seed(
         let sql = format!(
             "INSERT INTO session_events (logical_session_id, seq, kind, payload) VALUES {placeholders}"
         );
-        let mut params: Vec<turso::Value> = Vec::with_capacity(chunk.len() * 4);
+        let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() * 4);
         for (seq, kind, serialized) in chunk {
-            params.push(turso::Value::Text(session_id.to_owned()));
-            params.push(turso::Value::Integer(*seq));
-            params.push(turso::Value::Text(kind.clone()));
-            params.push(turso::Value::Text(serialized.clone()));
+            params.push(rusqlite::types::Value::Text(session_id.to_owned()));
+            params.push(rusqlite::types::Value::Integer(*seq));
+            params.push(rusqlite::types::Value::Text(kind.clone()));
+            params.push(rusqlite::types::Value::Text(serialized.clone()));
         }
         if let Err(error) = connection.execute(&sql, params).await {
             outcome = Err(error);
@@ -154,7 +154,7 @@ pub async fn insert_seed(
         }
         Err(error) => {
             let _ = connection.execute("ROLLBACK", ()).await;
-            return Err(error.into());
+            return Err(error);
         }
     }
     Ok(())
