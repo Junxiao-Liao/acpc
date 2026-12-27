@@ -83,6 +83,7 @@ impl<Input: BufRead> HostedAgent<Input> {
             "session/new" => self.start_session(request_id),
             "session/set_model" => {
                 if let Some(selected) = params.get("modelId").and_then(Value::as_str) {
+                    self.delay_change_when_asked_to(selected);
                     selected.clone_into(&mut self.model);
                 }
                 write(&json!({"jsonrpc":"2.0","id":request_id,"result":{}}));
@@ -123,6 +124,14 @@ impl<Input: BufRead> HostedAgent<Input> {
         }));
     }
 
+    fn delay_change_when_asked_to(&self, chosen: &str) {
+        let slow_changes = self.fixture.join("slow-changes.txt");
+        if slow_changes.exists() {
+            append_text(&slow_changes, &format!("{chosen}\n"));
+            std::thread::sleep(Duration::from_millis(700));
+        }
+    }
+
     fn set_config_option(&mut self, request_id: &Value, params: &Value) {
         let config_id = params.get("configId").and_then(Value::as_str).unwrap_or("");
         let value = params.get("value").cloned().unwrap_or(Value::Null);
@@ -130,6 +139,7 @@ impl<Input: BufRead> HostedAgent<Input> {
             &self.fixture.join("prompts.jsonl"),
             &json!({"config_write":{"id":config_id,"value":value}}),
         );
+        self.delay_change_when_asked_to(value.as_str().unwrap_or(""));
         if config_id == "thought_level" {
             let current_value = params
                 .get("value")

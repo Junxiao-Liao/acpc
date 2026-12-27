@@ -1,3 +1,4 @@
+mod a_changed_choice_is_kept_after_a_disconnect;
 pub mod cloud_capacity_requires_target_model_budgets;
 pub mod cloud_chat_creation_is_idempotent_per_owner;
 pub mod cloud_compaction_reuses_summaries_and_enforces_capacity;

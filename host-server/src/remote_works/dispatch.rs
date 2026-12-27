@@ -28,6 +28,8 @@ use super::strings::{
     INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_RESEARCH, REMOTE_WORK_DISCONNECTED,
     REMOTE_WORK_NOT_FOUND,
 };
+#[cfg(target_os = "linux")]
+use crate::mutation::commit;
 use crate::strings::RESEARCH_NEEDS_WEB_ACCESS;
 #[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
@@ -76,7 +78,12 @@ impl RemoteWorks {
             Target::Bridged(state, request_id, rx) => {
                 bridge_rpc(state, request_id, rx, command).await
             }
-            Target::Hosted(session) => self.hosted_dispatch(owner, id, session, command).await,
+            Target::Hosted(session) => {
+                let works = self.clone();
+                let owner = owner.to_owned();
+                commit(async move { works.hosted_dispatch(&owner, id, session, command).await })
+                    .await
+            }
         }
     }
 
