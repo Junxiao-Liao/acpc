@@ -27,7 +27,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
     let output = timeout(
         Duration::from_secs(30),
         Command::new(resolve_acpc_host_bin())
-            .arg("--check-hosted-runtime")
+            .arg("--check-agents-config")
             .arg(&real.runtime)
             .env("ACPC_HOST_TEST_SENTINEL", "host-only-test-value")
             .output(),
@@ -42,7 +42,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
     assert_container_set(&real.initial_containers).await?;
     let root = real.runtime.parent().context("runtime has no parent")?;
     let podman = find_podman()?;
-    let image = serde_json::from_str::<Value>(&std::fs::read_to_string(&real.runtime)?)?["image"]
+    let image = serde_json::from_str::<Value>(&std::fs::read_to_string(&real.runtime)?)?["own_harnesses"]["fixture"]["image"]
         .as_str()
         .context("runtime image missing")?
         .to_owned();
@@ -53,12 +53,12 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         &image,
         "/usr/bin/false",
         &[],
-        None,
+        &real.folder,
     )?;
     let output = timeout(
         Duration::from_secs(20),
         Command::new(resolve_acpc_host_bin())
-            .arg("--check-hosted-runtime")
+            .arg("--check-agents-config")
             .arg(&false_config)
             .output(),
     )
@@ -70,11 +70,18 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     let early_config = root.join("early-runtime.json");
-    write_runtime(&early_config, &podman, &image, "/usr/bin/false", &[], None)?;
+    write_runtime(
+        &early_config,
+        &podman,
+        &image,
+        "/usr/bin/false",
+        &[],
+        &real.folder,
+    )?;
     let output = timeout(
         Duration::from_secs(20),
         Command::new(resolve_acpc_host_bin())
-            .arg("--check-hosted-runtime")
+            .arg("--check-agents-config")
             .arg(&early_config)
             .output(),
     )

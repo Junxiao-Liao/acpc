@@ -20,10 +20,10 @@ use clap::{Args, Parser};
 use rust_i18n::t;
 
 use cli_strings::{
-    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, HELP_AUTH_CONFIG,
-    HELP_CHECK_HEALTH, HELP_CHECK_HOSTED_RUNTIME, HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT,
-    HELP_SECRET_CHAT_RUNTIME, HELP_SEND_TEST_MAIL, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR,
-    HELP_TRACE_ACP, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
+    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL,
+    HELP_AGENTS_CONFIG, HELP_AUTH_CONFIG, HELP_CHECK_AGENTS_CONFIG, HELP_CHECK_HEALTH,
+    HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_SEND_TEST_MAIL, HELP_SHUTDOWN_ON_STDIN_EOF,
+    HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
     LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID, OPERATOR_TOKEN_LINE_TOO_LONG,
 };
 use tokio::net::TcpListener;
@@ -59,7 +59,7 @@ struct LocalArguments {
     #[arg(
         long,
         requires = "workspace_root",
-        conflicts_with_all = ["auth_config", "check_hosted_runtime"],
+        conflicts_with_all = ["auth_config", "check_agents_config"],
         help = t!(HELP_SHUTDOWN_ON_STDIN_EOF).into_owned()
     )]
     shutdown_on_stdin_eof: bool,
@@ -80,24 +80,24 @@ struct HostedArguments {
         long,
         value_name = "FILE",
         requires = "auth_config",
-        help = t!(HELP_SECRET_CHAT_RUNTIME).into_owned()
+        help = t!(HELP_AGENTS_CONFIG).into_owned()
     )]
-    secret_chat_runtime: Option<PathBuf>,
+    agents_config: Option<PathBuf>,
     #[arg(
         long,
         value_name = "EMAIL",
         requires = "auth_config",
-        conflicts_with_all = ["web_app", "secret_chat_runtime", "port"],
+        conflicts_with_all = ["web_app", "agents_config", "port"],
         help = t!(HELP_SEND_TEST_MAIL).into_owned()
     )]
     send_test_mail: Option<String>,
     #[arg(
         long,
         value_name = "FILE",
-        conflicts_with_all = ["auth_config", "data_dir", "workspace_root", "port", "secret_chat_runtime"],
-        help = t!(HELP_CHECK_HOSTED_RUNTIME).into_owned()
+        conflicts_with_all = ["auth_config", "data_dir", "workspace_root", "port", "agents_config"],
+        help = t!(HELP_CHECK_AGENTS_CONFIG).into_owned()
     )]
-    check_hosted_runtime: Option<PathBuf>,
+    check_agents_config: Option<PathBuf>,
     #[arg(
         long,
         value_name = "PORT",
@@ -125,8 +125,8 @@ async fn main() -> anyhow::Result<ExitCode> {
 }
 
 async fn run(args: Arguments) -> anyhow::Result<()> {
-    if let Some(config) = args.hosted.check_hosted_runtime {
-        return hosted_entry::check_hosted_runtime(&config).await;
+    if let Some(config) = args.hosted.check_agents_config {
+        return hosted_entry::check_agents_config(&config).await;
     }
     if let Some(port) = args.hosted.check_health {
         return hosted_entry::check_health(port).await;
@@ -142,7 +142,7 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         }
         return hosted_entry::run_hosted(
             &auth_config,
-            args.hosted.secret_chat_runtime.as_deref(),
+            args.hosted.agents_config.as_deref(),
             args.hosted.web_app.as_deref(),
             args.port,
         )

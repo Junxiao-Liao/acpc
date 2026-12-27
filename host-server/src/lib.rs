@@ -1,5 +1,6 @@
 rust_i18n::i18n!("locales");
 
+#[cfg(feature = "hosted")]
 mod administration;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod agent_gateway;
@@ -10,6 +11,8 @@ pub(crate) mod cloud_catalog;
 mod config_file;
 mod event_cursor;
 mod extract;
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+mod harnesses;
 #[cfg(feature = "hosted")]
 pub mod health;
 #[cfg(feature = "hosted")]

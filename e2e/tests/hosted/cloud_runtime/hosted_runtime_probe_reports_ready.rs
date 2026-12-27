@@ -7,7 +7,7 @@ async fn hosted_runtime_probe_reports_ready() -> anyhow::Result<()> {
     let output = timeout(
         Duration::from_secs(15),
         tokio::process::Command::new(resolve_acpc_host_bin())
-            .arg("--check-hosted-runtime")
+            .arg("--check-agents-config")
             .arg(&runtime)
             .output(),
     )

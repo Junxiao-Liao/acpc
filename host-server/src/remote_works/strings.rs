@@ -49,3 +49,4 @@ pub(super) const WORK_REPLAY_FAILED: &str = "cloud.work_replay_failed";
 pub(super) const BRIDGE_SNAPSHOT_UNAVAILABLE: &str = "cloud.bridge_snapshot_unavailable";
 
 pub(super) const REMOTE_WORK_REGISTRATION_FAILED: &str = "cloud.remote_work_registration_failed";
+pub(super) const NO_MODEL_TO_USE: &str = "cloud.no_model_to_use";

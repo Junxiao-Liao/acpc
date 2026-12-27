@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_EFFORTS_NOT_READ;
-use crate::hosted_runtime::HostedRuntime;
+use crate::hosted_runtime::{AgentStart, HostedRuntime};
 
 const NO_OPTIONS: &str = "[]";
 
@@ -88,9 +88,12 @@ async fn learn(
     if matches!(catalog.effort_options(harness, model).await, Ok(Some(_))) {
         return Ok(());
     }
-    let (_, target) = runtime.target(Some(harness))?;
+    let offers = runtime.offers_for(owner);
+    let Some(target) = offers.targets.get(harness) else {
+        return Ok(());
+    };
     let _place = runtime.places().take(owner, target.memory_mb, |_| {}).await;
-    let session = runtime.start_target(target, model, None, false).await?;
+    let session = runtime.start(AgentStart::with_model(target, model)).await?;
     let (options, current) = options_of(&session).unwrap_or_else(|| (NO_OPTIONS.to_owned(), None));
     session.shutdown().await;
     if catalog

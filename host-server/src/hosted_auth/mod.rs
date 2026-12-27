@@ -115,6 +115,22 @@ impl HostedAuth {
     }
 
     #[cfg(target_os = "linux")]
+    pub(crate) async fn forget_harness_settings_of(
+        &self,
+        email: &str,
+    ) -> Result<(), crate::ApiError> {
+        match &self.runtime {
+            Some(runtime) => runtime.harnesses().forget_person(email).await,
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) async fn forget_harness_settings_of(&self, _: &str) -> Result<(), crate::ApiError> {
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
     pub(crate) fn end_secret_chats_of(&self, owner: String) {
         if let Some(secret_chats) = self.secret_chats.clone() {
             tokio::spawn(async move { secret_chats.end_all_of(&owner).await });
@@ -127,7 +143,15 @@ impl HostedAuth {
     #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
-        let runtime = crate::hosted_runtime::HostedRuntime::open(runtime_path).await?;
+        let stored = match auth.catalog.server_records() {
+            Ok(records) => Some(crate::harnesses::StoredSettings::new(
+                records,
+                &auth.signing_key,
+            )?),
+            Err(_) => None,
+        };
+        let opening = crate::hosted_runtime::HostedRuntime::open(runtime_path, stored);
+        let runtime = Box::pin(opening).await?;
         sweep_cloud_orphans(&runtime, &auth.catalog).await;
         auth.secret_chats = Some(SecretChats::new(runtime.clone(), auth.web_push.clone()));
         auth.runtime = Some(runtime);

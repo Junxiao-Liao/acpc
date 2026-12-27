@@ -31,13 +31,16 @@ pub(super) async fn cloud_targets(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<crate::cloud_catalog::chat_turns::routing::TargetsResponse>, ApiError> {
-    hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
     let runtime = auth
         .runtime
         .clone()
         .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
-    let response =
-        crate::cloud_catalog::chat_turns::routing::targets_response(&runtime, None, None)?;
+    let response = crate::cloud_catalog::chat_turns::routing::targets_response(
+        &runtime.offers_for(&owner),
+        None,
+        None,
+    );
     Ok(Json(response))
 }
 
@@ -83,10 +86,10 @@ pub(super) async fn chat_targets(
         None => None,
     };
     let response = crate::cloud_catalog::chat_turns::routing::targets_response(
-        &runtime,
+        &runtime.offers_for(&owner),
         effective.as_ref(),
         discovered,
-    )?;
+    );
     Ok(Json(response))
 }
 
@@ -114,9 +117,11 @@ pub(super) async fn switch_chat(
         .runtime
         .clone()
         .ok_or(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))?;
-    let (_, target) = runtime
-        .target(Some(&harness))
-        .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
+    let offers = runtime.offers_for(&owner);
+    let target = offers.targets.get(&harness).ok_or(ApiError(
+        StatusCode::CONFLICT,
+        REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+    ))?;
     let model = match model {
         Some(model) if target.models.contains_key(&model) => model,
         Some(_) => {
@@ -187,42 +192,32 @@ pub(super) async fn set_chat_effort() -> Result<Json<serde_json::Value>, ApiErro
 #[cfg(target_os = "linux")]
 pub(super) fn validate_project_defaults(
     auth: &HostedAuth,
+    owner: &str,
     harness: Option<&str>,
     model: Option<&str>,
 ) -> Result<(), ApiError> {
     let Some(runtime) = &auth.runtime else {
         return Ok(());
     };
-    let host_default = runtime.target(None).ok().map(|(harness, _)| harness);
-    let effective_harness = harness.or(host_default);
-    if let Some(harness) = effective_harness {
-        runtime
-            .target(Some(harness))
-            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
+    if harness.is_none() && model.is_none() {
+        return Ok(());
     }
-    if let Some(model) = model {
-        let Some(harness) = effective_harness else {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
-            ));
-        };
-        let (_, target) = runtime
-            .target(Some(harness))
-            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
-        if !target.models.contains_key(model) {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
-            ));
+    let offers = runtime.offers_for(owner);
+    let refusal = match (offers.target(harness), model) {
+        (None, _) if harness.is_some() => REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+        (None, _) => PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
+        (Some((_, target)), Some(model)) if !target.models.contains_key(model) => {
+            REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET
         }
-    }
-    Ok(())
+        _ => return Ok(()),
+    };
+    Err(ApiError(StatusCode::CONFLICT, refusal))
 }
 
 #[cfg(not(target_os = "linux"))]
 pub(super) fn validate_project_defaults(
     _auth: &HostedAuth,
+    _owner: &str,
     _harness: Option<&str>,
     _model: Option<&str>,
 ) -> Result<(), ApiError> {

@@ -93,7 +93,7 @@ pub(super) async fn prepare_workspace_removal(
     if let Some(runtime) = auth.runtime.as_ref() {
         for chat in chats {
             match runtime.acquire_workspace(*chat).await {
-                Ok(lease) => removal.leases.extend(lease),
+                Ok(lease) => removal.leases.push(lease),
                 Err(error) => {
                     let _ = finish_workspace_removal(removal).await;
                     return Err(error);

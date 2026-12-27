@@ -76,20 +76,19 @@ pub(crate) async fn turn_snapshot(
     if head != expected_seq {
         return Err(crate::cloud_catalog::store::stale_cursor());
     }
+    let offers = runtime.offers_for(owner);
     let choice = routing::resolve_choice(
-        runtime,
+        &offers,
         effort,
         chat_harness,
         chat_model,
         project_harness,
         project_model,
     )?;
-    let (_, target) = runtime
-        .target(Some(&choice.harness))
-        .map_err(|_| unavailable_target())?;
-    let budget = target
-        .models
-        .get(&choice.model)
+    let budget = offers
+        .targets
+        .get(&choice.harness)
+        .and_then(|target| target.models.get(&choice.model))
         .ok_or_else(unavailable_target)?;
     let budget_profile_hash = derived::budget_profile_hash(budget);
     let stored = stored_summary(
@@ -143,7 +142,7 @@ pub(crate) async fn chosen_target(
     let (_, chat_harness, chat_model, project_harness, project_model, effort, _) =
         load_control_state(&mut transaction, owner, &chat.to_string()).await?;
     routing::resolve_choice(
-        runtime,
+        &runtime.offers_for(owner),
         effort,
         chat_harness,
         chat_model,

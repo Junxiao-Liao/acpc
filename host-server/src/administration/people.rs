@@ -73,6 +73,7 @@ pub(super) async fn remove(
         auth.catalog.server_records()?.remove_person(&email).await?;
         auth.people.remove(&email);
         auth.end_everything_of(&email).await;
+        auth.forget_harness_settings_of(&email).await?;
         Ok(everybody(&auth))
     })
     .await

@@ -183,6 +183,34 @@ const CREATE_SERVER_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS server_settings
     value TEXT NOT NULL
 )";
 
+const CREATE_PROVIDER_KEYS: &str = "CREATE TABLE IF NOT EXISTS provider_keys (
+    owner TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    sealed TEXT NOT NULL,
+    PRIMARY KEY (owner, provider)
+)";
+
+const CREATE_HARNESS_MODEL_RULES: &str = "CREATE TABLE IF NOT EXISTS harness_model_rules (
+    owner TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    rule TEXT NOT NULL,
+    PRIMARY KEY (owner, harness, place)
+)";
+
+const CREATE_HARNESS_MODELS: &str = "CREATE TABLE IF NOT EXISTS harness_models (
+    owner TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    place INTEGER NOT NULL,
+    model TEXT NOT NULL,
+    PRIMARY KEY (owner, harness, place)
+)";
+
+const CREATE_HARNESS_SWITCHES: &str = "CREATE TABLE IF NOT EXISTS harness_switches (
+    harness TEXT NOT NULL PRIMARY KEY,
+    is_on INTEGER NOT NULL
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -265,7 +293,14 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
 
 const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
     from_version: 3,
-    ddl: &[CREATE_PEOPLE, CREATE_SERVER_SETTINGS],
+    ddl: &[
+        CREATE_PEOPLE,
+        CREATE_SERVER_SETTINGS,
+        CREATE_PROVIDER_KEYS,
+        CREATE_HARNESS_MODEL_RULES,
+        CREATE_HARNESS_MODELS,
+        CREATE_HARNESS_SWITCHES,
+    ],
     legacy_columns: &[],
     backfills: &[],
 };

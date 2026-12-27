@@ -51,6 +51,25 @@ pub fn is_private_directory(metadata: &Metadata) -> bool {
     directory_is_private(metadata)
 }
 
+pub fn remove_locked_dir_all(folder: &Path) -> io::Result<()> {
+    std::fs::remove_dir_all(folder).or_else(|error| {
+        if error.kind() != io::ErrorKind::PermissionDenied {
+            return Err(error);
+        }
+        unlock_folders(folder);
+        std::fs::remove_dir_all(folder)
+    })
+}
+
+fn unlock_folders(folder: &Path) {
+    let _ = set_executable_private(folder);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            unlock_folders(&entry.path());
+        }
+    }
+}
+
 pub fn restrict_dir_mode(builder: &mut DirBuilder) {
     restrict_builder_mode(builder);
 }

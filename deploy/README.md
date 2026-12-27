@@ -62,7 +62,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Caveats
 
-- No agent sandbox is present in the host container: there is no runtime socket, so `--secret-chat-runtime` must not be configured here.
+- No agent sandbox is present in the host container: there is no runtime socket, so `--agents-config` must not be configured here.
 - The host counts sign-in requests per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
 - There is no live public reference deployment.
 
@@ -116,19 +116,9 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 
 
-## Optional hosted agent runtime
+## Agents
 
-The Compose templates intentionally omit agent execution. Durable hosted chat turns, temporary chats, target validation, context budgeting, and hosted compaction require a separate rootless-Podman runtime configuration passed with `--secret-chat-runtime`; without it those routes fail closed with `404 hosted runtime unavailable` while sign-in, catalog, replay, and live bridge control remain available.
-
-Copy `runtime.example.json` privately, replace the image digest, command, model IDs, and token budgets, then validate it on the host before enabling it:
-
-```sh
-acpc-host --check-hosted-runtime /path/to/runtime.json
-```
-
-The top-level `image`, `command`, and `args` remain required compatibility launch fields and must use the same digest-pinned image and absolute in-container entrypoint shape even when all durable turns use named targets. Each target declares its exact digest-pinned image, entrypoint, default model, and per-model `tokenizer`, `context_tokens`, and `reserve_tokens`. Supported tokenizers are `cl100k_base` and `o200k_base`; `reserve_tokens` must leave room for the response. `default_target` must name a configured target. `workspace_root` is optional, but when present hosted durable turns mount one per-chat workspace. Runtime containers have no network of their own: all traffic goes through `acpc-host`, which [adds the keys and limits where an agent may send data](../docs/hosting/agents.md#keys-and-the-internet). They are launched with a read-only root, all capabilities dropped, a 1 GB tmpfs workspace unless a lease is mounted, 1 GB of temporary files, two CPUs, 2 GB memory (the temporary files count toward it), and a 1024-process limit; plan 2 GB for every chat that answers at the same time. A container runs until its answer is ready, its chat is closed or the host ends; the host removes what an earlier host left behind when it starts and every ten minutes.
-
-Rootless Podman must be available to the host-server process as the same user that runs it. The provided read-only Compose image does not bundle or mount a working rootless Podman environment; run the host binary natively for hosted turns or deliberately extend the deployment image and user namespace setup. Do not expose a rootful Docker or Podman socket as a substitute.
+The Compose templates leave the agents out, because their containers need rootless Podman on the machine itself. Run `acpc-host` directly on the machine for chats that answer, as [Run agents on the server](../docs/hosting/agents.md) describes. Never give the host a socket of a rootful Docker or Podman instead.
 
 ## OpenTofu or Terraform
 

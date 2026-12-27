@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use acpc_e2e::fake_acp_spec::{
     FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step, finish,
 };
+use acpc_e2e::hosted_support::cloud_runtime::private_folder;
 use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
 use acpc_e2e::target_binary;
 use anyhow::{Context, ensure};
@@ -61,13 +62,17 @@ fn write_fixture(prompts: Vec<PromptScript>) -> anyhow::Result<SecretFixture> {
         &runtime_path,
         serde_json::to_vec(&json!({
             "podman": target_binary("mock_podman").display().to_string(),
-            "image": format!("sha256:{}", "ab".repeat(32)),
-            "command": target_binary("container_agent").display().to_string(),
+            "folder": private_folder(&root.path().join("agents"))?,
+            "harnesses": [],
             "agents_memory_mb": 64 * 1024,
-            "args": [
-                scenario_path.display().to_string(),
-                target_binary("fake_acp").display().to_string(),
-            ],
+            "own_harnesses": {"agent": {
+                "image": format!("sha256:{}", "ab".repeat(32)),
+                "command": target_binary("container_agent").display().to_string(),
+                "args": [
+                    scenario_path.display().to_string(),
+                    target_binary("fake_acp").display().to_string(),
+                ],
+            }},
         }))?,
     )?;
     Ok(SecretFixture {

@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -170,6 +170,20 @@ impl Session {
         }
     }
 
+    pub fn offer_only(&mut self, models: BTreeSet<String>) {
+        self.controls.offer_only(models);
+    }
+
+    pub(crate) fn with_offered_models(&mut self, update: Value) -> Value {
+        let lists_models =
+            update.get("sessionUpdate").and_then(Value::as_str) == Some("config_option_update");
+        if self.controls.offered_models.is_none() || !lists_models {
+            return update;
+        }
+        self.follow_update(&update);
+        self.controls.to_update()
+    }
+
     pub(crate) fn with_delegation(mut self, delegation: Option<SessionDelegation>) -> Self {
         self.delegation = delegation;
         self
@@ -186,7 +200,8 @@ impl Session {
         };
         match message {
             RpcMessage::Notification { method, params } if method == "session/update" => {
-                let update = own_session_update(&params, &self.native_id);
+                let update = own_session_update(&params, &self.native_id)
+                    .map(|update| self.with_offered_models(update));
                 if let Some(update) = update.as_ref() {
                     self.follow_update(update);
                 }

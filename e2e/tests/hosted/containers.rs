@@ -48,7 +48,7 @@ impl Containers {
 
     async fn check(&self) -> anyhow::Result<std::process::Output> {
         Ok(tokio::process::Command::new(resolve_acpc_host_bin())
-            .arg("--check-hosted-runtime")
+            .arg("--check-agents-config")
             .arg(&self.runtime)
             .env("HOME", self.root.path())
             .output()
@@ -116,8 +116,8 @@ async fn a_container_has_room_and_no_end_time_and_goes_with_its_chat() -> anyhow
         "\"--memory=1024m\"",
         "\"--cpus=2\"",
         "\"--pids-limit=1024\"",
-        "/tmp:rw,nosuid,nodev,noexec,mode=1777,size=1g",
-        "/workspace:rw,nosuid,nodev,noexec,mode=1777,size=1g",
+        "/home:/tmp:rw,Z,nodev,nosuid,noexec",
+        "/workspace:/workspace:rw,Z,nodev,nosuid,noexec",
         "\"--network=none\"",
         "\"--read-only\"",
         "\"--cap-drop=all\"",
@@ -145,7 +145,7 @@ async fn a_container_that_ran_out_of_memory_says_so() -> anyhow::Result<()> {
     let containers = Containers::new()?;
     let runtime: &Path = &containers.runtime;
     let mut config: Value = serde_json::from_slice(&std::fs::read(runtime)?)?;
-    config["args"] = json!(["--out-of-memory"]);
+    config["own_harnesses"]["agent"]["args"] = json!(["--out-of-memory"]);
     std::fs::write(runtime, serde_json::to_vec(&config)?)?;
     let output = containers.check().await?;
     let problem = String::from_utf8_lossy(&output.stderr);

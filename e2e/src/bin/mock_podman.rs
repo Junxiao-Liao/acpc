@@ -10,6 +10,7 @@ use std::process::exit;
 
 use serde_json::{Value, json};
 
+const HARNESS: &str = "/opt/harness";
 const KNOWN_CONTAINERS: &str = "mock-podman";
 
 fn main() {
@@ -35,7 +36,7 @@ fn dispatch(argv: &[String]) -> i32 {
             println!("true");
             0
         }
-        "wait" => 0,
+        "wait" | "pull" => 0,
         "rm" => remove_container(args),
         "ps" => list_containers(),
         "inspect" => inspect_container(args),
@@ -135,8 +136,13 @@ fn outside_of(args: &[String], path: &str) -> String {
     args.iter()
         .filter_map(|arg| arg.strip_prefix("--volume="))
         .filter_map(|volume| volume.split_once(':'))
-        .find(|(_, inside)| inside.split(':').next() == Some(path))
-        .map_or_else(|| path.to_owned(), |(outside, _)| outside.to_owned())
+        .find_map(|(outside, inside)| {
+            let inside = inside.split(':').next()?;
+            let rest = path.strip_prefix(inside)?;
+            let is_part = rest.is_empty() || (inside == HARNESS && rest.starts_with('/'));
+            is_part.then(|| format!("{outside}{rest}"))
+        })
+        .unwrap_or_else(|| path.to_owned())
 }
 
 fn run_container(args: &[String]) -> i32 {

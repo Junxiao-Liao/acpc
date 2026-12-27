@@ -9,14 +9,12 @@ use uuid::Uuid;
 
 use crate::ApiError;
 use crate::config_file::invalid;
-use crate::hosted_runtime::strings::{
-    INVALID_WORKSPACE_ROOT, WORKSPACE_BUSY, WORKSPACE_UNAVAILABLE,
-};
+use crate::hosted_runtime::strings::{INVALID_FOLDER, WORKSPACE_BUSY, WORKSPACE_UNAVAILABLE};
 
 pub(super) async fn validate_root(root: &Path) -> anyhow::Result<()> {
     ensure!(
         is_private_folder(root).await.unwrap_or(false),
-        invalid("workspace_root", INVALID_WORKSPACE_ROOT)
+        invalid("folder", INVALID_FOLDER)
     );
     Ok(())
 }
@@ -44,10 +42,12 @@ pub(crate) struct WorkspaceLease {
 
 impl WorkspaceLease {
     pub(crate) async fn clear_for_removal(&self) -> Result<(), ApiError> {
-        match tokio::fs::remove_dir_all(&self.mount).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(_) => return Err(unavailable()),
+        let mount = self.mount.clone();
+        let removing = move || acpc_core::private_fs::remove_locked_dir_all(&mount);
+        match tokio::task::spawn_blocking(removing).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err(unavailable()),
         }
         let Some(root) = self.mount.parent() else {
             return Err(unavailable());
@@ -197,19 +197,21 @@ fn remove_orphan(root: &Path, chat: Uuid) {
     }
     let mount = root.join(chat.to_string());
     let mount_cleared = match std::fs::symlink_metadata(&mount) {
-        Ok(metadata) if metadata.is_dir() => std::fs::remove_dir_all(&mount).is_ok(),
+        Ok(metadata) if metadata.is_dir() => {
+            acpc_core::private_fs::remove_locked_dir_all(&mount).is_ok()
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
         _ => false,
     };
     if !mount_cleared {
         return;
     }
-    remove_cidfiles(root, chat);
+    remove_cidfiles_of(root, chat);
     drop(file);
     let _ = std::fs::remove_file(lock_path);
 }
 
-fn remove_cidfiles(root: &Path, chat: Uuid) {
+fn remove_cidfiles_of(root: &Path, chat: Uuid) {
     let prefix = format!("{chat}-");
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -221,6 +223,21 @@ fn remove_cidfiles(root: &Path, chat: Uuid) {
             .is_some_and(|name| name.starts_with(&prefix) && name.ends_with(".cid"));
         if removable {
             let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
+pub(super) async fn remove_cidfiles(root: &Path) {
+    let Ok(mut entries) = tokio::fs::read_dir(root).await else {
+        return;
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|extension| extension == "cid")
+        {
+            let _ = tokio::fs::remove_file(entry.path()).await;
         }
     }
 }

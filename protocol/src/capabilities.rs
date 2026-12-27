@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -92,6 +94,8 @@ pub struct SessionControls {
     pub mode_uses_v1_rpc: bool,
     #[serde(default)]
     pub takes_input_during_turn: bool,
+    #[serde(skip)]
+    pub offered_models: Option<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -137,6 +141,11 @@ impl HarnessLoginStatus {
 
 impl SessionControls {
     pub fn apply_session_response(&mut self, value: &Value) {
+        self.apply_response_fields(value);
+        self.keep_offered_models();
+    }
+
+    fn apply_response_fields(&mut self, value: &Value) {
         if let Some(models) = value.get("models") {
             self.apply_models_value(models);
         }
@@ -190,6 +199,7 @@ impl SessionControls {
                 if let Some(options) = update.get("configOptions").and_then(Value::as_array) {
                     self.apply_config_options(options);
                 }
+                self.keep_offered_models();
             }
             _ => {}
         }

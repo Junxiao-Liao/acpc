@@ -1,0 +1,101 @@
+[providers.openrouter]
+name = "OpenRouter"
+origins = ["https://openrouter.ai"]
+key_page = "https://openrouter.ai/settings/keys"
+check = { address = "https://openrouter.ai/api/v1/key", header = "authorization", before_key = "Bearer " }
+
+[providers.anthropic]
+name = "Anthropic"
+origins = ["https://api.anthropic.com"]
+key_page = "https://platform.claude.com/settings/keys"
+check = { address = "https://api.anthropic.com/v1/models", header = "x-api-key", headers = { anthropic-version = "2023-06-01" } }
+
+[providers.openai]
+name = "OpenAI"
+origins = ["https://api.openai.com"]
+key_page = "https://platform.openai.com/api-keys"
+check = { address = "https://api.openai.com/v1/models", header = "authorization", before_key = "Bearer " }
+
+[providers.gemini]
+name = "Google Gemini"
+origins = ["https://generativelanguage.googleapis.com"]
+key_page = "https://aistudio.google.com/apikey"
+check = { address = "https://generativelanguage.googleapis.com/v1beta/models", header = "x-goog-api-key" }
+
+[harnesses.lh]
+name = "lh"
+command = "lh"
+args = ["acp"]
+memory_mb = 256
+
+[harnesses.lh.download.github]
+repository = "Junxiao-Liao/lh"
+assets = { x86_64 = "lh-slim-x86_64-unknown-linux-gnu.tar.gz" }
+
+[[harnesses.lh.keys]]
+provider = "openrouter"
+variable = "OPENROUTER_API_KEY"
+models_start_with = "openrouter/"
+
+[[harnesses.lh.keys]]
+provider = "anthropic"
+variable = "ANTHROPIC_API_KEY"
+models_start_with = "anthropic/"
+
+[[harnesses.lh.keys]]
+provider = "openai"
+variable = "OPENAI_API_KEY"
+models_start_with = "openai/"
+
+[[harnesses.lh.keys]]
+provider = "gemini"
+variable = "GEMINI_API_KEY"
+models_start_with = "gemini/"
+
+[harnesses.opencode]
+name = "OpenCode"
+command = "opencode"
+args = ["acp"]
+memory_mb = 768
+environment = { OPENCODE_DISABLE_AUTOUPDATE = "1" }
+may_send_to = ["https://mcp.exa.ai"]
+
+[harnesses.opencode.download.registry]
+agent = "opencode"
+
+[[harnesses.opencode.keys]]
+provider = "openrouter"
+variable = "OPENROUTER_API_KEY"
+models_start_with = "openrouter/"
+
+[[harnesses.opencode.keys]]
+provider = "anthropic"
+variable = "ANTHROPIC_API_KEY"
+models_start_with = "anthropic/"
+
+[[harnesses.opencode.keys]]
+provider = "openai"
+variable = "OPENAI_API_KEY"
+models_start_with = "openai/"
+
+[[harnesses.opencode.keys]]
+provider = "gemini"
+variable = "GOOGLE_GENERATIVE_AI_API_KEY"
+models_start_with = "google/"
+
+[harnesses.agy]
+name = "Antigravity"
+command = "antigravity"
+args = ["acp"]
+memory_mb = 512
+
+[harnesses.agy.download.registry]
+agent = "antigravity-acp"
+
+[harnesses.agy.home_files]
+".gemini/antigravity-cli/settings.json" = '{"modelProvider":"gemini","enableTelemetry":false}'
+
+[[harnesses.agy.keys]]
+provider = "gemini"
+variable = "GEMINI_API_KEY"
+models_start_with = ""

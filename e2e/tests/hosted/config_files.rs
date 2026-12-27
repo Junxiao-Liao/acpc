@@ -81,35 +81,48 @@ async fn a_wrong_runtime_config_names_the_field() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let config = write_runtime_fixture(root.path(), true, false)?;
     let valid: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
-    let mut without_model = valid["targets"].clone();
-    without_model["beta"]["default_model"] = json!("gone");
-    let mut too_small = valid["targets"].clone();
-    too_small["alpha"]["models"]["alpha-fast"]["reserve_tokens"] = json!(9_000);
+    let with_alpha = |field: &str, value: Value| {
+        let mut harnesses = valid["own_harnesses"].clone();
+        harnesses["alpha"][field] = value;
+        harnesses
+    };
+    let mut models = valid["own_harnesses"]["alpha"]["models"].clone();
+    models["alpha-fast"]["reserve_tokens"] = json!(9_000);
     for (field, value, expected) in [
-        ("image", json!("latest"), "image: must be sha256:"),
         (
-            "args",
-            json!(["x".repeat(40_000), "a\0b"]),
-            "args[1]: must not contain a NUL character",
+            "folder",
+            json!("/"),
+            "folder: must be the real absolute path of a folder with mode 700",
+        ),
+        ("harnesses", json!(["nobody"]), "harness not known: nobody"),
+        (
+            "own_harnesses",
+            with_alpha("image", json!("latest")),
+            "own_harnesses.alpha.image: must be sha256:",
         ),
         (
-            "default_target",
+            "own_harnesses",
+            with_alpha("args", json!(["x".repeat(40_000), "a\0b"])),
+            "own_harnesses.alpha.args[1]: must not contain a NUL character",
+        ),
+        (
+            "default_harness",
             json!("gamma"),
-            "default_target: is not one of the targets",
+            "default_harness: is not one of the harnesses",
         ),
         (
-            "targets",
-            without_model,
-            "targets.beta.default_model: is not one of the models",
+            "own_harnesses",
+            with_alpha("default_model", json!("gone")),
+            "own_harnesses.alpha.default_model: is not one of the models",
         ),
         (
-            "targets",
-            too_small,
-            "targets.alpha.models.alpha-fast.reserve_tokens: must be smaller than context_tokens",
+            "own_harnesses",
+            with_alpha("models", models),
+            "own_harnesses.alpha.models.alpha-fast.reserve_tokens: must be smaller than context_tokens",
         ),
     ] {
         let settings = changed(&valid, field, value);
-        assert_refused("--check-hosted-runtime", &config, &settings, expected).await?;
+        assert_refused("--check-agents-config", &config, &settings, expected).await?;
     }
     Ok(())
 }

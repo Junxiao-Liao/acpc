@@ -1,0 +1,17 @@
+pub(super) const UNKNOWN_HARNESS: &str = "harnesses.unknown_harness";
+pub(super) const UNKNOWN_PROVIDER: &str = "harnesses.unknown_provider";
+pub(super) const SECRET_NOT_SEALED: &str = "harnesses.secret_not_sealed";
+pub(super) const ANSWERED: &str = "harnesses.answered";
+pub(super) const NO_CHECKSUM: &str = "harnesses.no_checksum";
+pub(super) const NOT_FOR_THIS_MACHINE: &str = "harnesses.not_for_this_machine";
+pub(super) const WRONG_CHECKSUM: &str = "harnesses.wrong_checksum";
+pub(super) const ARCHIVE_WITHOUT_COMMAND: &str = "harnesses.archive_without_command";
+pub(super) const NOT_INSTALLED: &str = "harnesses.not_installed";
+pub(super) const NO_MODELS: &str = "harnesses.no_models";
+pub(super) const NOT_PREPARED: &str = "harnesses.not_prepared";
+pub(super) const RECORDS_UNREADABLE: &str = "harnesses.records_unreadable";
+pub(super) const HARNESS_UNKNOWN: &str = "harnesses.harness_unknown";
+pub(super) const PROVIDER_UNKNOWN: &str = "harnesses.provider_unknown";
+pub(super) const KEY_REFUSED: &str = "harnesses.key_refused";
+pub(super) const NOT_A_KEY: &str = "harnesses.not_a_key";
+pub(super) const NOT_RULES: &str = "harnesses.not_rules";

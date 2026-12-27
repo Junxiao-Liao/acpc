@@ -19,7 +19,7 @@ use crate::cloud_catalog::strings::{
     REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
 };
 use crate::hosted_auth::HostedAuth;
-use crate::hosted_runtime::{AgentPlace, HostedRuntime, ModelBudget, Target};
+use crate::hosted_runtime::{AgentPlace, AgentStart, HostedRuntime, ModelBudget, Offers, Target};
 use crate::{ApiError, DetailedError};
 
 struct Answered {
@@ -72,13 +72,17 @@ async fn wait_for_place(
     live: &LiveTurn,
 ) -> Result<Result<AgentPlace, ApiError>, TurnEnd> {
     let waiting = async {
-        let runtime = configured_runtime(&request.auth)?;
+        let runtime = configured_runtime(&request.auth, &request.owner)?;
         let choice =
             context::chosen_target(&request.catalog, runtime, &request.owner, request.chat).await?;
         let memory_mb = runtime
-            .target(Some(&choice.harness))
-            .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?
-            .1
+            .offers_for(&request.owner)
+            .targets
+            .get(&choice.harness)
+            .ok_or(ApiError(
+                StatusCode::CONFLICT,
+                REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+            ))?
             .memory_mb;
         let place = runtime
             .places()
@@ -168,12 +172,15 @@ fn turn_events(
         .collect()
 }
 
-pub(crate) fn configured_runtime(auth: &HostedAuth) -> Result<&HostedRuntime, ApiError> {
+pub(crate) fn configured_runtime<'a>(
+    auth: &'a HostedAuth,
+    owner: &str,
+) -> Result<&'a HostedRuntime, ApiError> {
     let runtime = auth.runtime.as_ref().ok_or(ApiError(
         StatusCode::SERVICE_UNAVAILABLE,
         HOSTED_CHAT_RUNTIME_UNAVAILABLE,
     ))?;
-    if !runtime.has_targets() {
+    if !runtime.offers_for(owner).has_models() {
         return Err(ApiError(
             StatusCode::PAYLOAD_TOO_LARGE,
             HOSTED_CHAT_CAPACITY_NOT_CONFIGURED,
@@ -194,11 +201,11 @@ async fn answer(
         chat,
         ..
     } = request;
-    let runtime = configured_runtime(auth)?;
+    let runtime = configured_runtime(auth, owner)?;
     let lease = runtime.acquire_workspace(*chat).await?;
     let snapshot =
         context::turn_snapshot(catalog, runtime, owner, *chat, request.after_seq).await?;
-    let (target, model_budget) = resolve_target(runtime, &snapshot)?;
+    let (target, model_budget) = resolve_target(&runtime.offers_for(owner), &snapshot)?;
     let prepared = Box::pin(prepare_prompt(PreparePromptRequest {
         runtime,
         target: &target,
@@ -218,7 +225,10 @@ async fn answer(
     };
     live.status("starting");
     let choice = &snapshot.choice;
-    let start = runtime.start_target(&target, &choice.model, lease.as_ref(), false);
+    let start = runtime.start(AgentStart {
+        workspace: Some(&lease),
+        ..AgentStart::with_model(&target, &choice.model)
+    });
     let mut session = match live.stop.or_done(Box::pin(start)).await {
         Ok(Ok(session)) => session,
         Ok(Err(error)) => {
@@ -282,13 +292,17 @@ fn reason_of(error: &anyhow::Error) -> String {
 }
 
 fn resolve_target(
-    runtime: &HostedRuntime,
+    offers: &Offers,
     snapshot: &context::TurnSnapshot,
 ) -> Result<(Target, ModelBudget), ApiError> {
-    let (_, target) = runtime
-        .target(Some(&snapshot.choice.harness))
-        .map_err(|_| ApiError(StatusCode::CONFLICT, REQUESTED_HOSTED_TARGET_UNAVAILABLE))?;
-    let target = target.clone();
+    let target = offers
+        .targets
+        .get(&snapshot.choice.harness)
+        .cloned()
+        .ok_or(ApiError(
+            StatusCode::CONFLICT,
+            REQUESTED_HOSTED_TARGET_UNAVAILABLE,
+        ))?;
     let model_budget = target
         .models
         .get(&snapshot.choice.model)

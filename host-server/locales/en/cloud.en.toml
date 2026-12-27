@@ -1,7 +1,5 @@
 _version = 1
 
-"cloud.hosted_runtime_no_default_target" = "hosted runtime has no default target"
-"cloud.hosted_runtime_target_unavailable" = "hosted runtime target is unavailable"
 "cloud.rootless_podman_unavailable" = "rootless Podman is unavailable"
 "cloud.container_out_of_memory" = "Out of memory (%{megabytes} MB)"
 "cloud.hosted_runtime_launch_failed" = "hosted runtime launch failed"
@@ -123,3 +121,4 @@ _version = 1
 "cloud.invalid_push_subscription_keys" = "invalid push subscription keys"
 "cloud.invalid_push_endpoint" = "invalid push endpoint"
 "cloud.web_push_unavailable" = "web push unavailable"
+"cloud.no_model_to_use" = "No model is ready. Add a key in the settings, or ask the admin to."

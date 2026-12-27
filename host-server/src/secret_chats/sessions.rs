@@ -15,10 +15,10 @@ use uuid::Uuid;
 
 use super::giving_way::make_room_when_somebody_waits;
 use super::strings::{
-    SECRET_CHAT_LAUNCH_FAILED, SECRET_CHAT_LIMIT_REACHED, SECRET_CHAT_NOT_FOUND,
+    NO_MODEL_TO_USE, SECRET_CHAT_LAUNCH_FAILED, SECRET_CHAT_LIMIT_REACHED, SECRET_CHAT_NOT_FOUND,
     SECRET_CHAT_RECORDING_FAILED, SECRET_PUSH_APPROVAL_TITLE, SECRET_PUSH_INPUT_TITLE, SERVER_BUSY,
 };
-use crate::hosted_runtime::{AgentPlace, HostedRuntime};
+use crate::hosted_runtime::{AgentPlace, AgentStart, HostedRuntime};
 use crate::local_routes::live_changes::LiveChanges;
 use crate::server_log::write_failure;
 use crate::strings::{PROMPT_NOT_ACCEPTED, PUSH_REVIEW_BODY};
@@ -152,7 +152,10 @@ impl SecretChats {
 
     pub(super) async fn create(&self, owner: String) -> Result<Uuid, DetailedError> {
         let place = self.place_for(&owner).await?;
-        let memory = self.memory_for(&owner).await?;
+        let offers = self.inner.runtime.offers_for(&owner);
+        let start = AgentStart::free_choice(&offers)
+            .ok_or(ApiError(StatusCode::CONFLICT, NO_MODEL_TO_USE))?;
+        let memory = self.memory_for(&owner, start.target.memory_mb).await?;
         let id = Uuid::new_v4();
         let recording_failed = || {
             ApiError(
@@ -163,20 +166,15 @@ impl SecretChats {
         let store = LocalEventStore::open_ephemeral()
             .await
             .map_err(|_| recording_failed())?;
-        let session = self
-            .inner
-            .runtime
-            .start_secret_chat()
-            .await
-            .map_err(|error| {
-                let reason = format!("{error:#}");
-                write_failure(&t!(SECRET_CHAT_LAUNCH_FAILED), &reason);
-                DetailedError::because(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    SECRET_CHAT_LAUNCH_FAILED,
-                    reason,
-                )
-            })?;
+        let session = self.inner.runtime.start(start).await.map_err(|error| {
+            let reason = format!("{error:#}");
+            write_failure(&t!(SECRET_CHAT_LAUNCH_FAILED), &reason);
+            DetailedError::because(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                SECRET_CHAT_LAUNCH_FAILED,
+                reason,
+            )
+        })?;
         let binding = Event::HarnessBound {
             harness_id: "hosted".to_owned(),
             native_session_id: session.native_id.clone(),
@@ -216,11 +214,9 @@ impl SecretChats {
         Ok(id)
     }
 
-    async fn memory_for(&self, owner: &str) -> Result<AgentPlace, ApiError> {
+    async fn memory_for(&self, owner: &str, memory_mb: u64) -> Result<AgentPlace, ApiError> {
         let runtime = &self.inner.runtime;
-        let place = runtime
-            .places()
-            .take(owner, runtime.secret_chat_memory_mb(), |_| {});
+        let place = runtime.places().take(owner, memory_mb, |_| {});
         tokio::time::timeout(LONGEST_WAIT_FOR_MEMORY, place)
             .await
             .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, SERVER_BUSY))

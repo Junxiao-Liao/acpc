@@ -280,6 +280,7 @@ impl Session {
         let Some(update) = own_session_update(&params, &self.native_id) else {
             return Ok(());
         };
+        let update = self.with_offered_models(update);
         (io.on_update)(update.clone()).await?;
         if let Some(tool_call) = runtime.announced_tools.described(&update) {
             follow_limited_tools(self.delegation.as_ref(), &tool_call);

@@ -70,7 +70,7 @@ impl CloudFixture {
             .arg("--auth-config")
             .arg(&self.config)
             .args(["--port", "0"])
-            .arg("--secret-chat-runtime")
+            .arg("--agents-config")
             .arg(runtime)
             .env("ACPC_E2E_SIGNING_KEY", &self.signing_key)
             .env("ACPC_E2E_SMTP_USER", SMTP_USER)
@@ -323,19 +323,28 @@ pub async fn native_login(
     Ok(token.to_owned())
 }
 
+pub fn private_folder(path: &Path) -> anyhow::Result<PathBuf> {
+    use std::os::unix::fs::DirBuilderExt;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)?;
+    Ok(dunce::canonicalize(path)?)
+}
+
 pub fn write_runtime_fixture(
     directory: &Path,
     targets: bool,
     tiny: bool,
 ) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(directory)?;
+    let folder = private_folder(&directory.join("agents"))?;
     let agent = target_binary("hosted_agent").display().to_string();
     let args = json!([directory.display().to_string()]);
     let mut config = json!({
         "podman":target_binary("mock_podman").display().to_string(),
-        "image":digest(1),
-        "command":agent,
-        "args":args,
+        "folder":folder,
+        "harnesses":[],
+        "own_harnesses":{"agent":{"image":digest(1),"command":agent,"args":args}},
         "agents_memory_mb":ROOM_FOR_EVERY_TEST_MB,
     });
     if targets {
@@ -346,8 +355,8 @@ pub fn write_runtime_fixture(
             alpha_models["tiny"] =
                 json!({"tokenizer":"cl100k_base","context_tokens":900,"reserve_tokens":300});
         }
-        config["default_target"] = json!("alpha");
-        config["targets"] = json!({
+        config["default_harness"] = json!("alpha");
+        config["own_harnesses"] = json!({
             "alpha":{
                 "image":digest(1),
                 "command":agent,
@@ -366,7 +375,7 @@ pub fn write_runtime_fixture(
             }
         });
     }
-    let path = directory.join("runtime.json");
+    let path = directory.join("agents.json");
     std::fs::write(&path, serde_json::to_vec(&config)?)?;
     Ok(path)
 }

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use acpc_e2e::deploy_support::run_output;
+use acpc_e2e::hosted_support::cloud_runtime::private_folder;
 use acpc_e2e::target_binary;
 use anyhow::{Context, ensure};
 use serde_json::json;
@@ -29,6 +30,7 @@ impl Drop for ImageGuard {
 pub struct RealRuntime {
     _root: TempDir,
     pub host_root: PathBuf,
+    pub folder: PathBuf,
     pub workspace_root: PathBuf,
     pub runtime: PathBuf,
     pub initial_containers: BTreeSet<String>,
@@ -141,18 +143,13 @@ pub fn write_runtime(
     image: &str,
     command: &str,
     args: &[&str],
-    workspace_root: Option<&Path>,
+    folder: &Path,
 ) -> anyhow::Result<()> {
-    let mut config = json!({
+    let config = json!({
         "podman":podman,
-        "image":image,
-        "command":command,
-        "args":args,
-    });
-    if let Some(root) = workspace_root {
-        config["workspace_root"] = json!(root);
-        config["default_target"] = json!("fixture");
-        config["targets"] = json!({
+        "folder":folder,
+        "harnesses":[],
+        "own_harnesses":{
             "fixture":{
                 "image":image,
                 "command":command,
@@ -162,8 +159,8 @@ pub fn write_runtime(
                     "fixture-model":{"tokenizer":"cl100k_base","context_tokens":16384,"reserve_tokens":2048}
                 }
             }
-        });
-    }
+        }
+    });
     std::fs::write(path, serde_json::to_vec(&config)?)?;
     Ok(())
 }
@@ -173,11 +170,8 @@ pub async fn prepare_real_runtime() -> anyhow::Result<RealRuntime> {
     let podman = find_podman()?;
     let root = acpc_e2e::temporary_folder()?;
     let (image, guard) = build_agent_image(root.path()).await?;
-    let workspace_root = root.path().join("workspaces");
-    std::fs::create_dir(&workspace_root)?;
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&workspace_root, std::fs::Permissions::from_mode(0o700))?;
-    let workspace_root = dunce::canonicalize(&workspace_root)?;
+    let folder = private_folder(&root.path().join("agents"))?;
+    let workspace_root = folder.join("workspaces");
     let runtime = root.path().join("runtime.json");
     write_runtime(
         &runtime,
@@ -185,7 +179,7 @@ pub async fn prepare_real_runtime() -> anyhow::Result<RealRuntime> {
         &image,
         "/usr/local/bin/hosted-agent",
         &["--require-isolation"],
-        Some(&workspace_root),
+        &folder,
     )?;
     let host_root = root.path().join("host-state");
     std::fs::create_dir(&host_root)?;
@@ -193,6 +187,7 @@ pub async fn prepare_real_runtime() -> anyhow::Result<RealRuntime> {
     Ok(RealRuntime {
         _root: root,
         host_root,
+        folder,
         workspace_root,
         runtime,
         initial_containers,

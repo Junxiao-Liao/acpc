@@ -13,7 +13,7 @@ use crate::ApiError;
 use crate::hosted_auth::{HostedAuth, authenticated_email};
 
 pub(crate) fn router(auth: &HostedAuth) -> Router<HostedAuth> {
-    Router::new()
+    harness_routes(Router::new())
         .route("/api/admin/people", get(people::list).post(people::add))
         .route("/api/admin/people/{email}", delete(people::remove))
         .route_layer(middleware::from_fn_with_state(auth.clone(), admin_only))
@@ -29,4 +29,15 @@ async fn admin_only(
         return Err(ApiError(StatusCode::FORBIDDEN, ADMIN_ONLY));
     }
     Ok(next.run(request).await)
+}
+
+#[cfg(target_os = "linux")]
+fn harness_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
+    use crate::harnesses::{self, Scope};
+    router.nest("/api/admin/harnesses", harnesses::router(Scope::Everybody))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn harness_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
+    router
 }

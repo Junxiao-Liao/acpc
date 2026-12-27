@@ -16,6 +16,7 @@ _version = 1
 "bridge_messages.answer_too_large" = "the answer is too large to send"
 
 "session_controls.model_id_empty" = "the model is empty"
+"session_controls.model_not_offered" = "%{model} is not offered here"
 "session_controls.model_echo_mismatch" = "the harness uses %{echo} instead of %{model_id}"
 "session_controls.config_option_empty" = "config option id and value must not be empty"
 "session_controls.thought_level_empty" = "the effort is empty"

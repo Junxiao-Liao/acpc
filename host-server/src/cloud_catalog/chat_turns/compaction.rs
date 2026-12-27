@@ -9,7 +9,7 @@ use crate::cloud_catalog::strings::{
 };
 use crate::cloud_catalog::turn::{TurnStop, run_prompt};
 use crate::hosted_runtime::HostedRuntime;
-use crate::hosted_runtime::{ModelBudget, Target};
+use crate::hosted_runtime::{AgentStart, ModelBudget, Target};
 use crate::{ApiError, DetailedError};
 
 const COMPACTION_SUMMARIZE: &str = include_str!("../../../prompts/cloud/compaction_summarize.md");
@@ -60,7 +60,7 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
         )
     })?;
     crate::cloud_catalog::chat_turns::budget::ensure_fits(budget, &prompt).await?;
-    let start = runtime.start_target(target, model, None, false);
+    let start = runtime.start(AgentStart::with_model(target, model));
     let mut session = stop
         .or_done(Box::pin(start))
         .await

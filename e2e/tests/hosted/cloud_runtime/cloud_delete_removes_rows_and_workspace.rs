@@ -36,13 +36,7 @@ async fn boot_workspace_cloud()
     let directory = acpc_e2e::temporary_folder()?;
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, false, false)?;
-    let workspace_root = directory.path().join("workspaces");
-    std::fs::create_dir_all(&workspace_root)?;
-    set_mode(&workspace_root, 0o700);
-    let workspace_root = dunce::canonicalize(&workspace_root)?;
-    let mut config: Value = serde_json::from_slice(&std::fs::read(&runtime)?)?;
-    config["workspace_root"] = json!(workspace_root.display().to_string());
-    std::fs::write(&runtime, serde_json::to_vec(&config)?)?;
+    let workspace_root = dunce::canonicalize(runtime_dir.join("agents"))?.join("workspaces");
     let mut fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start(&runtime).await?;
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
@@ -331,7 +325,7 @@ async fn cloud_host_startup_sweeps_orphaned_workspace_artifacts_without_touching
     std::fs::write(&orphan_lock, "orphaned workspace lease")?;
     host.stop().await?;
 
-    let runtime = directory.path().join("runtime").join("runtime.json");
+    let runtime = directory.path().join("runtime").join("agents.json");
     let restarted = fixture.start(&runtime).await?;
     wait_paths_removed(&[orphan_mount, orphan_lock]).await?;
     assert!(

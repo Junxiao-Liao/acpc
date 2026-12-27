@@ -155,7 +155,10 @@ async fn skip(body: Body) {
 #[cfg(target_os = "linux")]
 fn merge_secret_chats(router: Router<HostedAuth>, auth: &HostedAuth) -> Router<HostedAuth> {
     if auth.secret_chats.is_some() {
-        router.merge(crate::secret_chats::router())
+        router.merge(crate::secret_chats::router()).nest(
+            "/api/my-harnesses",
+            crate::harnesses::router(crate::harnesses::Scope::Mine),
+        )
     } else {
         router
     }

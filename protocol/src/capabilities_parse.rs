@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde_json::{Value, json};
 
 use crate::capabilities::{
@@ -6,6 +8,32 @@ use crate::capabilities::{
 };
 
 impl SessionControls {
+    pub fn offer_only(&mut self, models: BTreeSet<String>) {
+        self.offered_models = Some(models);
+        self.keep_offered_models();
+    }
+
+    pub fn offers_model(&self, model: &str) -> bool {
+        self.offered_models
+            .as_ref()
+            .is_none_or(|offered| offered.contains(model))
+    }
+
+    pub(crate) fn keep_offered_models(&mut self) {
+        let Some(offered) = &self.offered_models else {
+            return;
+        };
+        self.models.retain(|model| offered.contains(&model.id));
+        let is_model_option = |option: &&mut SessionConfigOption| {
+            self.model_config_id.as_deref() == Some(option.id.as_str())
+        };
+        if let Some(option) = self.config_options.iter_mut().find(is_model_option)
+            && let SessionConfigOptionKind::Select { options, .. } = &mut option.kind
+        {
+            options.retain(|choice| offered.contains(&choice.value));
+        }
+    }
+
     pub fn to_update(&self) -> Value {
         let models: Vec<Value> = self
             .models

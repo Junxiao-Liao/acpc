@@ -5,60 +5,86 @@ Without this step, sign-in, saved chats and sessions of your computers work, but
 ## What you need
 
 - Linux with rootless Podman, for the user that runs `acpc-host`
-- An image that contains a harness
-- 512 MB of memory for the server, and 1 GB for each chat that answers at the same time
+- 512 MB of memory for the server, and the memory of one harness for each chat that answers at the same time
 
 ## The settings file
 
-Copy [`runtime.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/runtime.example.json).
+Copy [`agents.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/agents.example.json).
 
 | Field | Meaning |
 |---|---|
-| `podman` | Path of Podman |
-| `targets` | The harnesses you offer |
-| `default_target` | The one used if nothing is chosen |
-| `memory_mb` | Memory of one temporary chat, 1024 if left out; a target can have its own |
+| `folder` | Folder with mode 700 for harnesses, files of the chats and temporary files |
+| `harnesses` | The harnesses to have; only `lh` if left out |
+| `default_harness` | The one used if nothing is chosen |
 | `agents_memory_mb` | Memory for all agents together; left out, it is the memory of the machine less 512 MB for the server |
-| `workspace_root` | Optional folder for the files of the chats, with mode 700 |
+| `podman` | Path of Podman, `/usr/bin/podman` if left out |
+| `base_image` | Image the harnesses run on, `docker.io/library/debian:trixie-slim` if left out |
 
-Each target has an `image` with its exact digest, a `command`, a `default_model` and its `models`. A model has a `tokenizer` (`cl100k_base` or `o200k_base`), its size in `context_tokens`, and `reserve_tokens`, the room kept for the answer.
+| Harness | Name in the file | Memory | Keys it can use |
+|---|---|---|---|
+| [lh](https://github.com/Junxiao-Liao/lh) | `lh` | 256 MB | OpenRouter, Anthropic, OpenAI, Google Gemini |
+| [OpenCode](https://opencode.ai) | `opencode` | 768 MB | OpenRouter, Anthropic, OpenAI, Google Gemini |
+| Antigravity | `agy` | 512 MB | Google Gemini |
 
-## Keys and the internet
+The server downloads each harness from its maker, checks the checksum and keeps one version. An update in the settings page downloads the new version for new chats and deletes the old one once its last chat ends.
 
-An agent never sees a key. `access` of a target names the variables that hold keys; the container gets placeholders, and the server puts the real key into requests to the addresses you list:
-
-```json
-"access": {
-  "secrets": [
-    {
-      "variable": "OPENROUTER_API_KEY",
-      "value_env": "ACPC_OPENROUTER_KEY",
-      "origins": ["https://openrouter.ai"]
-    }
-  ],
-  "may_send_to": ["https://search.example.com"]
-}
-```
-
-`variable` is the name inside the container and `value_env` the variable of `acpc-host` with the key.
-
-| An agent may | Where |
-|---|---|
-| Read pages | Every public address |
-| Send data | The addresses of its keys and those in `may_send_to` |
-| Reach private addresses | Only those in `trusted_origins`, such as a model server of your own |
-
-The address of a page that an agent reads can itself carry some text of the chat.
+A harness that needs more memory than the agents have starts switched off.
 
 ## Check and start
 
 ```sh
-acpc-host --check-hosted-runtime /path/to/runtime.json
-acpc-host --auth-config auth.json --secret-chat-runtime /path/to/runtime.json
+acpc-host --check-agents-config agents.json
+acpc-host --auth-config auth.json --agents-config agents.json
 ```
+
+## Keys and models
+
+The admin adds keys for everybody under **Settings → Shared models**, and each person can add their own under **Settings → My models**. A person's own key comes first. Keys are stored encrypted with the signing key and are never shown again; a new signing key makes them unreadable, so they have to be entered again.
+
+The models of a harness can be limited by rules. `*` stands for any text, so `openrouter/*:free` offers what OpenRouter gives away, and the list follows by itself. The first model of the first rule is the one a new chat starts with.
+
+## What an agent can reach
+
+An agent never sees a key. Its container gets a placeholder, and the server puts the real key into requests to the address of the provider.
+
+| An agent may | Where |
+|---|---|
+| Read pages | Every public address |
+| Send data | The addresses of its providers and those in `may_send_to` |
+| Reach private addresses | Only those in `trusted_origins`, such as a model server of your own |
+
+The address of a page that an agent reads can itself carry some text of the chat.
 
 ## What an agent can do there
 
-Each chat runs in its own container with a read-only system, two processors, the memory of its target and at most 1024 processes. The container ends with the answer.
+Each chat runs in its own container with a read-only system, two processors, the memory of its harness and at most 1024 processes. The container ends with the answer.
 
 When the memory for agents is used up, messages wait in line, and the chat shows how many are before it. The person with the fewest running answers comes first. Messages in line survive a restart of the server. A temporary chat that nobody has open gives its memory to a waiting message; one that is open does so after ten quiet minutes.
+
+## A harness of your own
+
+`harness_list` names a file with further harnesses and providers, in the shape of [`known_harnesses.toml`](https://github.com/Junxiao-Liao/acpc/blob/main/host-server/src/harnesses/known_harnesses.toml) but as JSON. A harness comes from an ACP registry or from the releases of a GitHub repository.
+
+`own_harnesses` starts a container image you built. It names the exact digest, the command, the models and, under `access`, the variables with its keys:
+
+```json
+"own_harnesses": {
+  "mine": {
+    "image": "sha256:…",
+    "command": "/usr/local/bin/my-agent",
+    "args": ["acp"],
+    "memory_mb": 512,
+    "default_model": "my-model",
+    "models": {
+      "my-model": { "tokenizer": "o200k_base", "context_tokens": 32768, "reserve_tokens": 4096 }
+    },
+    "access": {
+      "secrets": [
+        { "variable": "MY_KEY", "value_env": "ACPC_MY_KEY", "origins": ["https://api.example.com"] }
+      ]
+    }
+  }
+}
+```
+
+`variable` is the name inside the container and `value_env` the variable of `acpc-host` with the key.

@@ -9,7 +9,7 @@ mod projects_store;
 mod records;
 mod routes;
 mod schema;
-mod server_records;
+pub(crate) mod server_records;
 mod store;
 mod store_helpers;
 mod strings;
@@ -17,6 +17,9 @@ mod strings;
 mod turn;
 #[cfg(target_os = "linux")]
 mod turn_payload;
+
+#[cfg(target_os = "linux")]
+pub(crate) use store::unavailable;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

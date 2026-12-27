@@ -14,6 +14,15 @@ pub(crate) struct AgentAccess {
     pub secrets: Vec<SecretVariable>,
     pub may_send_to: BTreeSet<String>,
     pub trusted_origins: BTreeSet<String>,
+    #[serde(skip)]
+    pub values: Vec<AgentSecret>,
+}
+
+#[derive(Clone)]
+pub(crate) struct AgentSecret {
+    pub variable: String,
+    pub value: String,
+    pub origins: BTreeSet<String>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -44,17 +53,14 @@ impl AgentAccess {
     }
 
     pub(crate) fn pass(&self, field: &str) -> anyhow::Result<AgentPass> {
-        let secrets = self
+        let mut values = self
             .secrets
             .iter()
-            .map(|secret| secret.hide(field))
+            .map(|secret| secret.read(field))
             .collect::<anyhow::Result<Vec<_>>>()?;
-        let variables = self
-            .secrets
-            .iter()
-            .zip(&secrets)
-            .map(|(secret, hidden)| (secret.variable.clone(), hidden.placeholder.clone()))
-            .collect();
+        values.extend(self.values.iter().cloned());
+        let (variables, secrets): (Vec<_>, Vec<_>) =
+            values.into_iter().map(AgentSecret::hide).unzip();
         let origins_of_secrets = secrets.iter().flat_map(|secret| secret.origins.clone());
         Ok(AgentPass {
             variables,
@@ -70,17 +76,31 @@ impl AgentAccess {
 }
 
 impl SecretVariable {
-    fn hide(&self, field: &str) -> anyhow::Result<HiddenSecret> {
+    fn read(&self, field: &str) -> anyhow::Result<AgentSecret> {
         let value = std::env::var(&self.value_env)
             .ok()
             .filter(|value| !value.is_empty())
             .ok_or_else(|| invalid(field, SECRET_NOT_SET))?;
-        acpc_core::diagnostics::register_secret(&value);
-        Ok(HiddenSecret {
-            placeholder: format!("acpc-hidden-{}", Uuid::new_v4().simple()),
+        Ok(AgentSecret {
+            variable: self.variable.clone(),
             value,
             origins: self.origins.clone(),
         })
+    }
+}
+
+impl AgentSecret {
+    fn hide(self) -> ((String, String), HiddenSecret) {
+        acpc_core::diagnostics::register_secret(&self.value);
+        let placeholder = format!("acpc-hidden-{}", Uuid::new_v4().simple());
+        (
+            (self.variable, placeholder.clone()),
+            HiddenSecret {
+                placeholder,
+                value: self.value,
+                origins: self.origins,
+            },
+        )
     }
 }
 

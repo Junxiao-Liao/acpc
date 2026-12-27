@@ -24,11 +24,11 @@ pub(crate) fn start_log(log_file: Option<PathBuf>, trace_acp: bool) -> anyhow::R
 
 pub(crate) async fn run_hosted(
     auth_config: &Path,
-    secret_chat_runtime: Option<&Path>,
+    agents_config: Option<&Path>,
     web_app: Option<&Path>,
     port: u16,
 ) -> anyhow::Result<()> {
-    let result = serve_hosted(auth_config, secret_chat_runtime, web_app, port).await;
+    let result = serve_hosted(auth_config, agents_config, web_app, port).await;
     match &result {
         Ok(()) => log(LogLevel::Info, "server", "stopped", "", &LogFields::new()),
         Err(error) => log_error("server", "stopped", format!("{error:#}"), &LogFields::new()),
@@ -39,7 +39,7 @@ pub(crate) async fn run_hosted(
 #[cfg(feature = "hosted")]
 async fn serve_hosted(
     auth_config: &Path,
-    secret_chat_runtime: Option<&Path>,
+    agents_config: Option<&Path>,
     web_app: Option<&Path>,
     port: u16,
 ) -> anyhow::Result<()> {
@@ -55,7 +55,7 @@ async fn serve_hosted(
         Some(folder) => Some(WebApp::open(folder).await?),
         None => None,
     };
-    let hosted = open_hosted_auth(auth_config, secret_chat_runtime).await?;
+    let hosted = open_hosted_auth(auth_config, agents_config).await?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
     let address = listener.local_addr()?;
     #[expect(
@@ -133,7 +133,7 @@ async fn open_secret_chat_hosting(
 }
 
 #[cfg(all(feature = "hosted", target_os = "linux"))]
-pub(crate) async fn check_hosted_runtime(path: &Path) -> anyhow::Result<()> {
+pub(crate) async fn check_agents_config(path: &Path) -> anyhow::Result<()> {
     acpc_host_server::hosted_runtime::check(path).await?;
     #[expect(clippy::print_stdout, reason = "hosted runtime readiness CLI output")]
     {
@@ -143,14 +143,14 @@ pub(crate) async fn check_hosted_runtime(path: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(all(feature = "hosted", not(target_os = "linux")))]
-pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
+pub(crate) async fn check_agents_config(_: &Path) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX).to_string()
     ))
 }
 
 #[cfg(not(feature = "hosted"))]
-pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
+pub(crate) async fn check_agents_config(_: &Path) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))

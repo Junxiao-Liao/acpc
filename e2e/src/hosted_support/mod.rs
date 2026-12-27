@@ -282,10 +282,7 @@ impl HostedHost {
 }
 
 fn secret_chat_args(runtime: &Path) -> [String; 2] {
-    [
-        "--secret-chat-runtime".to_owned(),
-        runtime.display().to_string(),
-    ]
+    ["--agents-config".to_owned(), runtime.display().to_string()]
 }
 
 const OTP_REQUEST_PATH: &str = "/api/auth/otp/request";

@@ -1,4 +1,5 @@
 pub(crate) const MODEL_ID_EMPTY: &str = "session_controls.model_id_empty";
+pub(crate) const MODEL_NOT_OFFERED: &str = "session_controls.model_not_offered";
 pub(crate) const MODEL_ECHO_MISMATCH: &str = "session_controls.model_echo_mismatch";
 pub(crate) const CONFIG_OPTION_EMPTY: &str = "session_controls.config_option_empty";
 pub(crate) const THOUGHT_LEVEL_EMPTY: &str = "session_controls.thought_level_empty";

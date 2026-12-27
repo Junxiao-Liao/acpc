@@ -7,7 +7,7 @@ use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::store::writer::{CatalogWrite, CatalogWriter, TurnWrite};
 use crate::cloud_catalog::strings::{CHAT_NOT_FOUND, REQUESTED_HOSTED_TARGET_UNAVAILABLE};
-use crate::hosted_runtime::HostedRuntime;
+use crate::hosted_runtime::{HostedRuntime, Offers};
 
 #[derive(Clone)]
 pub(crate) struct EffectiveTarget {
@@ -42,23 +42,22 @@ pub(crate) struct TargetInfo {
 }
 
 pub(crate) fn targets_response(
-    runtime: &HostedRuntime,
+    offers: &Offers,
     effective: Option<&EffectiveTarget>,
     discovered: Option<(Vec<EffortChoice>, Option<String>)>,
-) -> Result<TargetsResponse, ApiError> {
-    let mut targets = Vec::new();
-    for name in runtime.target_names() {
-        let (_, target) = runtime
-            .target(Some(&name))
-            .map_err(|_| unavailable_target())?;
-        targets.push(TargetInfo {
-            harness: name,
+) -> TargetsResponse {
+    let targets = offers
+        .targets
+        .iter()
+        .filter(|(_, target)| !target.models.is_empty())
+        .map(|(name, target)| TargetInfo {
+            harness: name.clone(),
             models: target.models.keys().cloned().collect(),
             default_model: target.default_model.clone(),
-        });
-    }
+        })
+        .collect();
     let (effort_options, current_effort) = discovered.unwrap_or((Vec::new(), None));
-    Ok(TargetsResponse {
+    TargetsResponse {
         targets,
         harness: effective.map(|choice| choice.harness.clone()),
         model: effective.map(|choice| choice.model.clone()),
@@ -66,7 +65,7 @@ pub(crate) fn targets_response(
         effort: effective.and_then(|choice| choice.effort.clone()),
         effort_options,
         current_effort,
-    })
+    }
 }
 
 pub(crate) fn parse_effort_options(encoded: &str) -> Vec<EffortChoice> {
@@ -116,77 +115,37 @@ pub(crate) async fn effective_target(
     let project_model = crate::cloud_catalog::store::optional_text(row, 3)?;
     let effort = crate::cloud_catalog::store::optional_text(row, 4)?
         .filter(|value| !value.trim().is_empty());
-    let (harness, model, source) = if let Some(harness) = chat_harness {
-        (harness, chat_model, "chat")
-    } else if project_harness.is_some() || project_model.is_some() {
-        let host = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        let harness = project_harness.unwrap_or(host);
-        (harness, project_model, "project")
-    } else {
-        let harness = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        (harness, None, "host")
-    };
-    let (_, target) = runtime
-        .target(Some(&harness))
-        .map_err(|_| unavailable_target())?;
-    let model = match model {
-        Some(model) if target.models.contains_key(&model) => model,
-        Some(_) => return Err(unavailable_target()),
-        None if source == "chat" => target.default_model.clone(),
-        None => target.default_model.clone(),
-    };
-    Ok(EffectiveTarget {
-        harness,
-        model,
-        source,
+    resolve_choice(
+        &runtime.offers_for(owner),
         effort,
-    })
+        chat_harness,
+        chat_model,
+        project_harness,
+        project_model,
+    )
 }
 
 pub(crate) fn resolve_choice(
-    runtime: &HostedRuntime,
+    offers: &Offers,
     effort: Option<String>,
     chat_harness: Option<String>,
     chat_model: Option<String>,
     project_harness: Option<String>,
     project_model: Option<String>,
 ) -> Result<EffectiveTarget, ApiError> {
-    let (harness, model, source) = if let Some(harness) = chat_harness {
-        (harness, chat_model, "chat")
+    let (harness, model, source) = if chat_harness.is_some() {
+        (chat_harness, chat_model, "chat")
     } else if project_harness.is_some() || project_model.is_some() {
-        let host = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        (project_harness.unwrap_or(host), project_model, "project")
+        (project_harness, project_model, "project")
     } else {
-        let host = runtime
-            .target(None)
-            .map_err(|_| unavailable_target())?
-            .0
-            .to_owned();
-        (host, None, "host")
+        (None, None, "host")
     };
-    let (_, target) = runtime
-        .target(Some(&harness))
-        .map_err(|_| unavailable_target())?;
-    let model = match model {
-        Some(model) if target.models.contains_key(&model) => model,
-        Some(_) => return Err(unavailable_target()),
-        None => target.default_model.clone(),
-    };
+    let (harness, _, model) = offers
+        .with_model(harness.as_deref(), model.as_deref())
+        .ok_or_else(unavailable_target)?;
     Ok(EffectiveTarget {
-        harness,
-        model,
+        harness: harness.to_owned(),
+        model: model.to_owned(),
         source,
         effort,
     })

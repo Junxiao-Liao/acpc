@@ -55,7 +55,7 @@ pub(crate) async fn accept(request: TurnRequest) -> Result<AttemptState, ApiErro
         let running = catalog.live_turns.state(owner, *chat, *request_id);
         return Ok(running.unwrap_or_else(|| known.into()));
     }
-    configured_runtime(auth)?;
+    configured_runtime(auth, owner)?;
     catalog
         .validate_turn_admission(owner, *chat, *after_seq)
         .await?;

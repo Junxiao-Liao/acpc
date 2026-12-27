@@ -12,7 +12,7 @@ use crate::session::{ChosenMode, Session};
 use crate::session_notice::session_notice;
 use crate::strings::session_controls::{
     CONFIG_OPTION_EMPTY, MODE_ID_EMPTY, MODE_NOT_ADVERTISED, MODEL_ECHO_MISMATCH, MODEL_ID_EMPTY,
-    NAMELESS_MODE_NOT_AS_STRICT, NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY,
+    MODEL_NOT_OFFERED, NAMELESS_MODE_NOT_AS_STRICT, NO_MODE_AS_STRICT, THOUGHT_LEVEL_EMPTY,
     THOUGHT_LEVEL_OPTION_MISSING, THOUGHT_LEVEL_UNAVAILABLE,
 };
 
@@ -20,6 +20,10 @@ impl Session {
     pub async fn set_model(&mut self, model_id: &str) -> anyhow::Result<()> {
         let model_id = model_id.trim();
         ensure!(!model_id.is_empty(), t!(MODEL_ID_EMPTY).to_string());
+        ensure!(
+            self.controls.offers_model(model_id),
+            t!(MODEL_NOT_OFFERED, model = model_id).into_owned()
+        );
         let prefer_config = self.controls.model_config_id.is_some()
             || (self.controls.models.is_empty() && self.negotiated.version == Version::V2);
         if prefer_config {

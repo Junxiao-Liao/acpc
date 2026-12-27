@@ -1,127 +1,89 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::anyhow;
 use anyhow::ensure;
-use rust_i18n::t;
 use serde::Deserialize;
 
 use super::strings::{
     NAME, NOT_A_COMMAND, NOT_A_PROGRAM, NOT_AN_IMAGE_DIGEST, NOT_ENOUGH_MEMORY, NUL_CHARACTER,
-    RESERVE_TOKENS, TOKENIZER, UNKNOWN_MODEL, UNKNOWN_TARGET,
+    RESERVE_TOKENS, TOKENIZER, UNKNOWN_HARNESS, UNKNOWN_MODEL,
 };
-use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
-use crate::agent_gateway::AgentAccess;
+use super::target::Target;
 use crate::config_file::{self, invalid};
+use crate::harnesses::HarnessList;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct RuntimeConfig {
+pub(crate) struct AgentSettings {
+    #[serde(default = "usual_podman")]
     pub podman: PathBuf,
-    pub image: String,
-    pub command: String,
+    pub folder: PathBuf,
+    #[serde(default = "usual_harnesses")]
+    pub harnesses: Vec<String>,
+    pub default_harness: Option<String>,
+    pub harness_list: Option<PathBuf>,
     #[serde(default)]
-    pub args: Vec<String>,
-    #[serde(default)]
-    pub default_target: Option<String>,
-    #[serde(default)]
-    pub access: AgentAccess,
-    #[serde(default = "usual_memory_mb")]
-    pub memory_mb: u64,
+    pub own_harnesses: BTreeMap<String, Target>,
+    #[serde(default = "usual_image")]
+    pub base_image: String,
     pub agents_memory_mb: Option<u64>,
-    #[serde(default)]
-    pub targets: BTreeMap<String, Target>,
-    pub workspace_root: Option<PathBuf>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Target {
-    pub image: String,
-    pub command: String,
-    #[serde(default)]
-    pub args: Vec<String>,
-    pub default_model: String,
-    #[serde(default)]
-    pub access: AgentAccess,
-    #[serde(default = "usual_memory_mb")]
-    pub memory_mb: u64,
-    pub models: BTreeMap<String, ModelBudget>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ModelBudget {
-    pub tokenizer: String,
-    pub context_tokens: usize,
-    pub reserve_tokens: usize,
 }
 
 const LEAST_MEMORY_MB: u64 = 64;
 
-const fn usual_memory_mb() -> u64 {
-    1024
+fn usual_podman() -> PathBuf {
+    PathBuf::from("/usr/bin/podman")
 }
 
-pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
-    let mut config: RuntimeConfig = config_file::read(path).await?;
-    config.podman = program(&config.podman).await?;
-    validate_launch("", &config.image, &config.command, &config.args)?;
-    config.access.check("access")?;
-    validate_memory("memory_mb", config.memory_mb)?;
-    for (name, target) in &config.targets {
+fn usual_harnesses() -> Vec<String> {
+    vec!["lh".to_owned()]
+}
+
+fn usual_image() -> String {
+    "docker.io/library/debian:trixie-slim".to_owned()
+}
+
+impl AgentSettings {
+    pub(crate) async fn harness_list(&self) -> anyhow::Result<HarnessList> {
+        let mut list = HarnessList::open(self.harness_list.as_deref(), &self.harnesses).await?;
+        list.own.clone_from(&self.own_harnesses);
+        list.order = self
+            .default_harness
+            .iter()
+            .chain(&self.harnesses)
+            .chain(self.own_harnesses.keys())
+            .cloned()
+            .collect();
+        Ok(list)
+    }
+
+    pub(super) fn workspaces(&self) -> PathBuf {
+        self.folder.join("workspaces")
+    }
+
+    pub(super) fn temporary(&self) -> PathBuf {
+        self.folder.join("temporary")
+    }
+}
+
+pub(super) async fn read(path: &Path) -> anyhow::Result<AgentSettings> {
+    let mut settings: AgentSettings = config_file::read(path).await?;
+    settings.podman = program(&settings.podman).await?;
+    for (name, target) in &settings.own_harnesses {
         validate_target(name, target)?;
     }
+    let is_known = |name: &String| {
+        settings.own_harnesses.contains_key(name) || settings.harnesses.contains(name)
+    };
     ensure!(
-        config
-            .default_target
-            .as_ref()
-            .is_none_or(|default| config.targets.contains_key(default)),
-        invalid("default_target", UNKNOWN_TARGET)
+        settings.default_harness.as_ref().is_none_or(is_known),
+        invalid("default_harness", UNKNOWN_HARNESS)
     );
-    validate_workspace_root(&config).await?;
-    Ok(config)
-}
-
-impl RuntimeConfig {
-    pub(crate) fn target(&self, name: Option<&str>) -> anyhow::Result<(&str, &Target)> {
-        let name = match name {
-            Some(name) => name,
-            None => self
-                .default_target
-                .as_deref()
-                .ok_or_else(|| anyhow!(t!(NO_DEFAULT_TARGET).to_string()))?,
-        };
-        self.targets
-            .get_key_value(name)
-            .map(|(name, target)| (name.as_str(), target))
-            .ok_or_else(|| anyhow!(t!(TARGET_UNAVAILABLE).to_string()))
+    super::workspace::validate_root(&settings.folder).await?;
+    for folder in [settings.workspaces(), settings.temporary()] {
+        acpc_core::private_fs::create_private_dir_all(&folder)?;
     }
-
-    pub(crate) fn has_targets(&self) -> bool {
-        !self.targets.is_empty()
-    }
-
-    pub(crate) fn target_names(&self) -> Vec<String> {
-        self.targets.keys().cloned().collect()
-    }
-
-    pub(crate) fn legacy(&self) -> Self {
-        let mut legacy = self.clone();
-        legacy.targets.clear();
-        legacy.default_target = None;
-        legacy
-    }
-
-    pub(crate) fn with_target(&self, target: &Target) -> Self {
-        let mut selected = self.clone();
-        selected.image.clone_from(&target.image);
-        selected.command.clone_from(&target.command);
-        selected.args.clone_from(&target.args);
-        selected.access.clone_from(&target.access);
-        selected.memory_mb = target.memory_mb;
-        selected
-    }
+    Ok(settings)
 }
 
 async fn program(path: &Path) -> anyhow::Result<PathBuf> {
@@ -146,13 +108,13 @@ fn validate_memory(field: &str, memory_mb: u64) -> anyhow::Result<()> {
 }
 
 fn validate_target(name: &str, target: &Target) -> anyhow::Result<()> {
-    let field = format!("targets.{name}.");
-    ensure!(is_name(name), invalid("targets", NAME));
+    let field = format!("own_harnesses.{name}.");
+    ensure!(is_name(name), invalid("own_harnesses", NAME));
     validate_launch(&field, &target.image, &target.command, &target.args)?;
     target.access.check(&format!("{field}access"))?;
     validate_memory(&format!("{field}memory_mb"), target.memory_mb)?;
     ensure!(
-        target.models.contains_key(&target.default_model),
+        target.models.is_empty() || target.models.contains_key(&target.default_model),
         invalid(&format!("{field}default_model"), UNKNOWN_MODEL)
     );
     for (model, budget) in &target.models {
@@ -203,11 +165,4 @@ fn is_command(command: &str) -> bool {
         && !command.ends_with('/')
         && Path::new(command).file_name().is_some()
         && !command.chars().any(char::is_control)
-}
-
-async fn validate_workspace_root(config: &RuntimeConfig) -> anyhow::Result<()> {
-    if let Some(root) = &config.workspace_root {
-        super::workspace::validate_root(root).await?;
-    }
-    Ok(())
 }

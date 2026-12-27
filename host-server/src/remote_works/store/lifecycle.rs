@@ -10,7 +10,7 @@ use rust_i18n::t;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::hosted_runtime::HostedRuntime;
+use crate::hosted_runtime::{AgentStart, HostedRuntime};
 use crate::local_routes::live_changes::LiveChanges;
 use crate::remote_works::notifications::push_request;
 use crate::remote_works::store::{
@@ -18,7 +18,7 @@ use crate::remote_works::store::{
 };
 use crate::remote_works::strings::{
     FALLBACK_HOSTED_WORK_TITLE, HOSTED_WORK_LAUNCH_FAILED, HOSTED_WORK_RECORDING_FAILED,
-    REMOTE_WORK_NOT_FOUND,
+    NO_MODEL_TO_USE, REMOTE_WORK_NOT_FOUND,
 };
 use crate::web_push::WebPushService;
 use crate::{ApiError, DetailedError};
@@ -39,7 +39,10 @@ impl RemoteWorks {
                 HOSTED_WORK_RECORDING_FAILED,
             )
         })?;
-        let session = runtime.start_secret_chat().await.map_err(|error| {
+        let offers = runtime.offers_for(&owner);
+        let start = AgentStart::free_choice(&offers)
+            .ok_or(ApiError(StatusCode::CONFLICT, NO_MODEL_TO_USE))?;
+        let session = runtime.start(start).await.map_err(|error| {
             DetailedError::because(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 HOSTED_WORK_LAUNCH_FAILED,

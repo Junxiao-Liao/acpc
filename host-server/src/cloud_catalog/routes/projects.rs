@@ -35,7 +35,12 @@ pub(super) async fn create_project(
         .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_HARNESS))?;
     let default_model = valid_optional_identifier(body.default_model)
         .ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_DEFAULT_MODEL))?;
-    validate_project_defaults(&auth, default_harness.as_deref(), default_model.as_deref())?;
+    validate_project_defaults(
+        &auth,
+        &owner,
+        default_harness.as_deref(),
+        default_model.as_deref(),
+    )?;
     let record = commit(async move {
         catalog
             .create_project(owner, title, instructions, default_harness, default_model)
@@ -79,7 +84,12 @@ pub(super) async fn update_project(
         Some(value) => value.clone(),
         None => current_model,
     };
-    validate_project_defaults(&auth, merged_harness.as_deref(), merged_model.as_deref())?;
+    validate_project_defaults(
+        &auth,
+        &owner,
+        merged_harness.as_deref(),
+        merged_model.as_deref(),
+    )?;
     let record = commit(async move {
         catalog
             .update_project(owner, id, instructions, default_harness, default_model)
