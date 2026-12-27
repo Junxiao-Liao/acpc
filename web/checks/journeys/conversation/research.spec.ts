@@ -258,6 +258,8 @@ test('a shared session is asked for research only when its computer can do it', 
     return route.fulfill({ status: 202, json: ACCEPTED })
   })
   await message(page).pressSequentially('/deep-research ')
+  await expect(page.getByRole('button', { name: /Remove Deep research/ })).toBeVisible()
+  await expect(message(page)).toHaveValue('')
   await message(page).fill(TOPIC)
   await message(page).press('Enter')
   await expect.poll(() => bodies).toEqual([{ text: TOPIC, research: { depth: 'standard' } }])
