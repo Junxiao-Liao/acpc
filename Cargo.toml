@@ -62,10 +62,10 @@ dunce = "1"
 tempfile = "3"
 unicode-segmentation = "1.13"
 tiktoken-rs = "0.7"
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
 tokio-rustls = { version = "0.26", default-features = false }
-jsonschema = "0.62"
+jsonschema = { version = "0.62", default-features = false }
 regex = "1"
 portable-pty = "0.9"
 vt100 = "0.18"
