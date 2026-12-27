@@ -59,7 +59,7 @@ impl RemoteWorks {
             if asks_for_research(&command) {
                 require_research(&entry.summary)?;
             }
-            resolve_target(entry, &command).await?
+            resolve_target(entry, &command)?
         };
         self.dispatch_target(owner, id, target, command).await
     }
@@ -121,40 +121,31 @@ fn resolve_target_sync(entry: &WorkEntry) -> Option<LiveSession> {
 }
 
 #[cfg(target_os = "linux")]
-async fn resolve_target(
-    entry: &WorkEntry,
-    command: &BridgeServerMessage,
-) -> Result<Target, ApiError> {
+fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
     if let Some(session) = resolve_target_sync(entry) {
         return Ok(Target::Hosted(session));
     }
     let WorkBackend::Bridged(bridged) = &entry.backend else {
         return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
     };
-    bridged_target(&bridged.state, command).await
+    bridged_target(&bridged.state, command)
 }
 
 #[cfg(not(target_os = "linux"))]
-async fn resolve_target(
-    entry: &WorkEntry,
-    command: &BridgeServerMessage,
-) -> Result<Target, ApiError> {
+fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
     let WorkBackend::Bridged(bridged) = &entry.backend;
-    bridged_target(&bridged.state, command).await
+    bridged_target(&bridged.state, command)
 }
 
-async fn bridged_target(
+fn bridged_target(
     state: &Arc<BridgedState>,
     command: &BridgeServerMessage,
 ) -> Result<Target, ApiError> {
     let Some(request_id) = bridge_command_request_id(command) else {
         return Err(ApiError(StatusCode::BAD_REQUEST, INVALID_REMOTE_COMMAND));
     };
-    let (tx, rx) = oneshot::channel();
-    let mut pending = state.pending.lock().await;
-    pending.retain(|_, reply| !reply.is_closed());
-    pending.insert(request_id, tx);
-    Ok(Target::Bridged(Arc::clone(state), request_id, rx))
+    let answer = state.expect_reply(request_id);
+    Ok(Target::Bridged(Arc::clone(state), request_id, answer))
 }
 
 async fn bridge_rpc(
@@ -164,7 +155,7 @@ async fn bridge_rpc(
     command: BridgeServerMessage,
 ) -> Result<Value, DetailedError> {
     if state.outbound.send(command).await.is_err() {
-        state.pending.lock().await.remove(&request_id);
+        drop(state.take_pending(request_id));
         return Err(ApiError(StatusCode::GONE, REMOTE_WORK_DISCONNECTED).into());
     }
     rx.await

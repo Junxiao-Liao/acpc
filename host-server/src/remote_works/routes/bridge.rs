@@ -202,7 +202,7 @@ impl Bridge {
                 ok,
                 payload,
             }) => {
-                RemoteWorks::complete_bridged_response(&self.state, request_id, ok, payload).await;
+                RemoteWorks::complete_bridged_response(&self.state, request_id, ok, payload);
                 true
             }
             BridgeInput::Message(_) | BridgeInput::Unreadable => true,

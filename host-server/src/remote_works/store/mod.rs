@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "linux")]
@@ -80,7 +80,47 @@ pub(super) struct Bridged {
 
 pub(crate) struct BridgedState {
     pub(super) outbound: mpsc::Sender<BridgeServerMessage>,
-    pub(super) pending: Mutex<HashMap<Uuid, PendingReply>>,
+    pending: StdMutex<HashMap<Uuid, PendingReply>>,
+}
+
+impl BridgedState {
+    fn new(outbound: mpsc::Sender<BridgeServerMessage>) -> Self {
+        Self {
+            outbound,
+            pending: StdMutex::default(),
+        }
+    }
+
+    fn pending(&self) -> MutexGuard<'_, HashMap<Uuid, PendingReply>> {
+        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub(super) fn expect_reply(
+        &self,
+        request_id: Uuid,
+    ) -> oneshot::Receiver<Result<Value, DetailedError>> {
+        let (reply, answer) = oneshot::channel();
+        let mut pending = self.pending();
+        pending.retain(|_, reply| !reply.is_closed());
+        pending.insert(request_id, reply);
+        answer
+    }
+
+    pub(super) fn take_pending(&self, request_id: Uuid) -> Option<PendingReply> {
+        self.pending().remove(&request_id)
+    }
+
+    fn reject_pending(&self, status: StatusCode, error: &'static str) {
+        let rejected = std::mem::take(&mut *self.pending());
+        for reply in rejected.into_values() {
+            let _ = reply.send(Err(ApiError(status, error).into()));
+        }
+    }
+
+    fn close(&self, status: StatusCode, error: &'static str) {
+        let _ = self.outbound.try_send(BridgeServerMessage::Close);
+        self.reject_pending(status, error);
+    }
 }
 
 pub(super) fn summary_control_update(update: &Value) -> bool {
@@ -138,7 +178,9 @@ impl WorkEntry {
         match self.backend.bridged() {
             Some(bridged) => {
                 self.closed.send_replace(true);
-                reject_pending(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+                bridged
+                    .state
+                    .reject_pending(StatusCode::GONE, REMOTE_WORK_CLOSED);
             }
             None => self.stop().await,
         }
@@ -175,28 +217,12 @@ impl WorkBackend {
     }
 }
 
-pub(super) async fn close_bridged(
-    state: &Arc<BridgedState>,
-    status: StatusCode,
-    error: &'static str,
-) {
-    let _ = state.outbound.try_send(BridgeServerMessage::Close);
-    reject_pending(state, status, error).await;
-}
-
-pub(super) async fn reject_pending(state: &BridgedState, status: StatusCode, error: &'static str) {
-    let mut pending = state.pending.lock().await;
-    for (_, reply) in pending.drain() {
-        let _ = reply.send(Err(ApiError(status, error).into()));
-    }
-}
-
 #[cfg(target_os = "linux")]
 impl WorkBackend {
     async fn stop(self) {
         match self {
             WorkBackend::Bridged(bridged) => {
-                close_bridged(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+                bridged.state.close(StatusCode::GONE, REMOTE_WORK_CLOSED);
             }
             WorkBackend::Hosted { session, .. } => {
                 session.stop().await;
@@ -209,7 +235,7 @@ impl WorkBackend {
 impl WorkBackend {
     async fn stop(self) {
         let WorkBackend::Bridged(bridged) = self;
-        close_bridged(&bridged.state, StatusCode::GONE, REMOTE_WORK_CLOSED).await;
+        bridged.state.close(StatusCode::GONE, REMOTE_WORK_CLOSED);
     }
 }
 
