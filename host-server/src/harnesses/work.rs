@@ -10,9 +10,9 @@ use tokio::sync::mpsc;
 use super::Harnesses;
 use super::definitions::HarnessDefinition;
 use super::installed::HarnessFolder;
-use super::releases::{self, Release};
 use super::state::{Progress, Work};
 use super::strings::{NO_MODELS, NOT_INSTALLED, NOT_PREPARED};
+use crate::downloads::{self, Release};
 use crate::hosted_runtime::{AgentPlaces, AgentStart, AgentStarter};
 
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(24 * 60 * 60);
@@ -68,7 +68,7 @@ pub(super) fn start(
         harnesses,
         starter,
         places,
-        client: releases::client()?,
+        client: downloads::client()?,
         folders,
     };
     if !worker.folders.is_empty() {
@@ -164,7 +164,7 @@ impl Worker {
     }
 
     async fn newest(&self, name: &str, definition: &HarnessDefinition) -> anyhow::Result<Release> {
-        let newest = releases::newest(&self.client, &definition.download).await?;
+        let newest = downloads::newest(&self.client, &definition.download).await?;
         let version = newest.version.clone();
         self.harnesses
             .change(|state| state.newest.insert(name.to_owned(), version));

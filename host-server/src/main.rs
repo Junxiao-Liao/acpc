@@ -20,10 +20,11 @@ use clap::{Args, Parser};
 use rust_i18n::t;
 
 use cli_strings::{
-    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL,
+    ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, GROUP_SERVER,
     HELP_AGENTS_CONFIG, HELP_AUTH_CONFIG, HELP_CHECK_AGENTS_CONFIG, HELP_CHECK_HEALTH,
-    HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_SEND_TEST_MAIL, HELP_SHUTDOWN_ON_STDIN_EOF,
-    HELP_SKILLS_DIR, HELP_TRACE_ACP, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
+    HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_RESTORE, HELP_SEND_TEST_MAIL, HELP_SERVE,
+    HELP_SERVER_FOLDER, HELP_SETUP, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP,
+    HELP_UPDATE, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
     LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID, OPERATOR_TOKEN_LINE_TOO_LONG,
 };
 use tokio::net::TcpListener;
@@ -42,10 +43,51 @@ struct Arguments {
     log_file: Option<PathBuf>,
     #[arg(long, help = t!(HELP_TRACE_ACP).into_owned())]
     trace_acp: bool,
+    #[command(flatten, next_help_heading = t!(GROUP_SERVER).into_owned())]
+    server: ServerArguments,
     #[command(flatten, next_help_heading = t!(GROUP_LOCAL).into_owned())]
     local: LocalArguments,
     #[command(flatten, next_help_heading = t!(GROUP_HOSTED).into_owned())]
     hosted: HostedArguments,
+}
+
+#[derive(Args)]
+struct ServerArguments {
+    #[arg(long, group = "server_command", help = t!(HELP_SETUP).into_owned())]
+    setup: bool,
+    #[arg(long, group = "server_command", conflicts_with = "port", help = t!(HELP_SERVE).into_owned())]
+    serve: bool,
+    #[arg(long, group = "server_command", conflicts_with = "port", help = t!(HELP_UPDATE).into_owned())]
+    update: bool,
+    #[arg(
+        long,
+        value_name = "FILE",
+        group = "server_command",
+        conflicts_with = "port",
+        help = t!(HELP_RESTORE).into_owned()
+    )]
+    restore: Option<PathBuf>,
+    #[arg(
+        long,
+        value_name = "FOLDER",
+        requires = "server_command",
+        help = t!(HELP_SERVER_FOLDER).into_owned()
+    )]
+    server_folder: Option<PathBuf>,
+}
+
+impl ServerArguments {
+    fn command(&self, port: u16) -> Option<hosted_entry::ServerCommand> {
+        use hosted_entry::ServerCommand;
+        match self {
+            Self { setup: true, .. } => Some(ServerCommand::SetUp {
+                port: (port != 0).then_some(port),
+            }),
+            Self { serve: true, .. } => Some(ServerCommand::Serve),
+            Self { update: true, .. } => Some(ServerCommand::Update),
+            Self { restore, .. } => restore.clone().map(ServerCommand::Restore),
+        }
+    }
 }
 
 #[derive(Args)]
@@ -125,6 +167,10 @@ async fn main() -> anyhow::Result<ExitCode> {
 }
 
 async fn run(args: Arguments) -> anyhow::Result<()> {
+    if let Some(command) = args.server.command(args.port) {
+        hosted_entry::start_log(args.log_file, args.trace_acp)?;
+        return hosted_entry::run_server_command(command, args.server.server_folder).await;
+    }
     if let Some(config) = args.hosted.check_agents_config {
         return hosted_entry::check_agents_config(&config).await;
     }
@@ -140,12 +186,13 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
         if let Some(recipient) = args.hosted.send_test_mail {
             return hosted_entry::send_test_mail(&auth_config, &recipient).await;
         }
-        return hosted_entry::run_hosted(
-            &auth_config,
-            args.hosted.agents_config.as_deref(),
-            args.hosted.web_app.as_deref(),
-            args.port,
-        )
+        return hosted_entry::run_hosted(hosted_entry::Hosting {
+            auth_config,
+            agents_config: args.hosted.agents_config,
+            web_app: args.hosted.web_app,
+            port: args.port,
+            server_folder: None,
+        })
         .await;
     }
     let Some(workspace_root) = args.local.workspace_root else {

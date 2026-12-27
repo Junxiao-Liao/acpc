@@ -1,15 +1,10 @@
 # Run agents on the server
 
-Without this step, sign-in, saved chats and sessions of your computers work, but the server cannot answer a chat. The container templates leave it out; run `acpc-host` directly on the machine for it.
-
-## What you need
-
-- Linux with rootless Podman, for the user that runs `acpc-host`
-- 512 MB of memory for the server, and the memory of one harness for each chat that answers at the same time
+The setup asks which harnesses to have. Each answer runs in a container of its own, which rootless Podman starts for the user of the server.
 
 ## The settings file
 
-Copy [`agents.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/agents.example.json).
+The setup writes `~/acpc-server/agents.json`. After a change, run the setup again.
 
 | Field | Meaning |
 |---|---|
@@ -29,13 +24,6 @@ Copy [`agents.example.json`](https://github.com/Junxiao-Liao/acpc/blob/main/depl
 The server downloads each harness from its maker, checks the checksum and keeps one version. An update in the settings page downloads the new version for new chats and deletes the old one once its last chat ends.
 
 A harness that needs more memory than the agents have starts switched off.
-
-## Check and start
-
-```sh
-acpc-host --check-agents-config agents.json
-acpc-host --auth-config auth.json --agents-config agents.json
-```
 
 ## Keys and models
 
@@ -73,7 +61,7 @@ When the memory for agents is used up, messages wait in line, and the chat shows
 
 At a limit nothing is deleted. The chat goes on, but its folder is read-only and the answer says why; new project files are refused. An agent that writes past the limit, or fills the disk up to its last 512 MB, is stopped with the reason.
 
-The server removes by itself what nobody needs: temporary files, containers left behind by a crash, earlier versions of harnesses and earlier base images.
+The server removes by itself what nobody needs: temporary files, containers left behind by a crash, earlier versions of harnesses, earlier base images and old backups.
 
 ## A harness of your own
 

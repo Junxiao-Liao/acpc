@@ -1,3 +1,6 @@
+use std::path::Path;
+use std::time::SystemTime;
+
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Json, State};
 use serde::Serialize;
@@ -15,6 +18,7 @@ pub(super) struct ServerReport {
     memory: Amount,
     disk: Amount,
     parts: Vec<Part>,
+    last_backup_at: Option<u64>,
     limits: SpaceLimits,
     people: Vec<PersonSpace>,
 }
@@ -46,6 +50,12 @@ fn memory() -> Amount {
     }
 }
 
+fn last_backup(folder: &Path) -> Option<u64> {
+    let made = crate::server_folder::newest_backup(folder)?;
+    let since_1970 = made.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+    Some(since_1970.as_secs())
+}
+
 async fn report(auth: &HostedAuth) -> Result<Json<ServerReport>, DetailedError> {
     let space = auth.space.report().await?;
     let mut people: Vec<_> = space
@@ -66,6 +76,7 @@ async fn report(auth: &HostedAuth) -> Result<Json<ServerReport>, DetailedError> 
             .into_iter()
             .map(|(name, bytes)| Part { name, bytes })
             .collect(),
+        last_backup_at: auth.space.backups().and_then(last_backup),
         limits: space.limits,
         people,
     }))

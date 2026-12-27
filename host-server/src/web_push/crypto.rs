@@ -30,6 +30,29 @@ pub(crate) struct VapidKeys {
     pub subject: String,
 }
 
+pub(crate) struct NewVapidKeys {
+    pub public_key: String,
+    pub private_key: String,
+}
+
+impl NewVapidKeys {
+    pub(crate) fn make() -> anyhow::Result<Self> {
+        let mut bytes = [0_u8; 32];
+        let secret = loop {
+            getrandom::fill(&mut bytes)
+                .map_err(|_| anyhow!(t!(RANDOM_GENERATION_FAILED).to_string()))?;
+            if let Ok(secret) = SecretKey::from_slice(&bytes) {
+                break secret;
+            }
+        };
+        let public_key = secret.public_key().to_encoded_point(false);
+        Ok(Self {
+            public_key: URL_SAFE_NO_PAD.encode(public_key.as_bytes()),
+            private_key: hex::encode(secret.to_bytes()),
+        })
+    }
+}
+
 impl VapidKeys {
     pub(crate) fn load(
         public_key_b64: &str,

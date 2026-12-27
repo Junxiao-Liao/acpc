@@ -19,6 +19,7 @@ export const ADMINISTRATION_STRINGS = {
   },
   server: {
     version: 'Version',
+    lastBackup: 'Last backup',
     memory: 'Memory',
     disk: 'Disk',
     of: (used: string, total: string) => `${used} of ${total}`,

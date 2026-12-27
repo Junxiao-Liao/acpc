@@ -31,6 +31,7 @@ struct Space {
     records: Option<ServerRecords>,
     data: PathBuf,
     agents: OnceLock<PathBuf>,
+    backups: OnceLock<PathBuf>,
     limits: watch::Sender<SpaceLimits>,
     used: Mutex<Option<UsedSpace>>,
 }
@@ -75,6 +76,7 @@ impl ServerSpace {
             records,
             data,
             agents: OnceLock::new(),
+            backups: OnceLock::new(),
             limits: watch::Sender::new(limits),
             used: Mutex::default(),
         })))
@@ -82,6 +84,14 @@ impl ServerSpace {
 
     pub(crate) fn count_agents_in(&self, folder: &Path) {
         let _ = self.0.agents.set(folder.to_path_buf());
+    }
+
+    pub(crate) fn count_backups_in(&self, folder: PathBuf) {
+        let _ = self.0.backups.set(folder);
+    }
+
+    pub(crate) fn backups(&self) -> Option<&Path> {
+        self.0.backups.get().map(PathBuf::as_path)
     }
 
     pub(crate) fn limits(&self) -> SpaceLimits {
@@ -162,6 +172,9 @@ impl ServerSpace {
             ] {
                 parts.push((name, used::space_of(agents.join(folder)).await));
             }
+        }
+        if let Some(backups) = self.backups() {
+            parts.push(("backups", used::space_of(backups.to_owned()).await));
         }
         Ok(SpaceReport {
             disk: self.disk(),

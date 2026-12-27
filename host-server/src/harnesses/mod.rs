@@ -2,7 +2,6 @@ mod definitions;
 mod installed;
 mod key_check;
 mod model_rules;
-mod releases;
 mod routes;
 mod sealed;
 mod sign_in_routes;

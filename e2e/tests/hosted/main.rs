@@ -19,6 +19,8 @@ pub mod podman_runtime;
 #[cfg(target_os = "linux")]
 pub mod remote_works;
 pub mod secret_chat_stress;
+#[cfg(target_os = "linux")]
+pub mod server_folder;
 pub mod sign_ins;
 pub mod stream_limits;
 pub mod test_mail;

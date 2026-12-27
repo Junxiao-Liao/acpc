@@ -10,6 +10,14 @@ pub(crate) const HOSTED_RUNTIME_CHECKS_REQUIRE_LINUX: &str =
 pub(crate) const OPERATOR_TOKEN_LINE_TOO_LONG: &str = "cli.operator_token_line_too_long";
 pub(crate) const OPERATOR_TOKEN_INVALID: &str = "cli.operator_token_invalid";
 pub(crate) const INVALID_WORKSPACE_ROOT: &str = "cli.invalid_workspace_root";
+#[cfg(not(all(feature = "hosted", target_os = "linux")))]
+pub(crate) const SERVER_FOLDER_REQUIRES_LINUX: &str = "cli.server_folder_requires_linux";
+pub(crate) const GROUP_SERVER: &str = "cli.group_server";
+pub(crate) const HELP_SETUP: &str = "cli.help_setup";
+pub(crate) const HELP_SERVE: &str = "cli.help_serve";
+pub(crate) const HELP_UPDATE: &str = "cli.help_update";
+pub(crate) const HELP_RESTORE: &str = "cli.help_restore";
+pub(crate) const HELP_SERVER_FOLDER: &str = "cli.help_server_folder";
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const HOSTED_RUNTIME_READY: &str = "cli.hosted_runtime_ready";
 #[cfg(not(feature = "hosted"))]

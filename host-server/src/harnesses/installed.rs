@@ -2,15 +2,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use acpc_core::private_fs::create_private_dir_all;
-use anyhow::{Context, ensure};
+use anyhow::ensure;
 use reqwest::Client;
 use rust_i18n::t;
-use sha2::{Digest, Sha256};
-use tempfile::NamedTempFile;
-use tokio::io::AsyncWriteExt;
 
-use super::releases::Release;
-use super::strings::{ANSWERED, ARCHIVE_WITHOUT_COMMAND, WRONG_CHECKSUM};
+use super::strings::ARCHIVE_WITHOUT_COMMAND;
+use crate::downloads::{Release, download, unpack};
 
 pub(crate) struct InstalledVersion {
     pub version: String,
@@ -84,8 +81,7 @@ impl HarnessFolder {
             let unpacked = tempfile::Builder::new()
                 .prefix("unpacking-")
                 .tempdir_in(&parent)?;
-            tar::Archive::new(flate2::read::GzDecoder::new(archive.reopen()?))
-                .unpack(unpacked.path())?;
+            unpack(&archive, unpacked.path())?;
             ensure!(
                 unpacked.path().join(&command).is_file(),
                 t!(ARCHIVE_WITHOUT_COMMAND, command = command).into_owned()
@@ -106,40 +102,4 @@ impl HarnessFolder {
 fn version_of(folder: &Path) -> Option<String> {
     let name = folder.file_name()?.to_str()?;
     name.strip_prefix('v').map(str::to_owned)
-}
-
-async fn download(
-    client: &Client,
-    release: &Release,
-    folder: &Path,
-) -> anyhow::Result<NamedTempFile> {
-    let mut answer = client.get(&release.address).send().await?;
-    ensure!(
-        answer.status().is_success(),
-        t!(
-            ANSWERED,
-            address = release.address,
-            status = answer.status()
-        )
-        .into_owned()
-    );
-    let archive = tempfile::Builder::new()
-        .prefix("downloading-")
-        .tempfile_in(folder)?;
-    let mut file = tokio::fs::File::from_std(archive.reopen()?);
-    let mut sum = Sha256::new();
-    while let Some(part) = answer
-        .chunk()
-        .await
-        .with_context(|| release.address.clone())?
-    {
-        sum.update(&part);
-        file.write_all(&part).await?;
-    }
-    file.shutdown().await?;
-    ensure!(
-        hex::encode(sum.finalize()).eq_ignore_ascii_case(&release.sha256),
-        t!(WRONG_CHECKSUM).into_owned()
-    );
-    Ok(archive)
 }

@@ -121,7 +121,7 @@ pub(crate) fn normalize_email(input: &str) -> Option<String> {
     Some(normalized)
 }
 
-fn normalize_origin(input: &str) -> anyhow::Result<(String, String)> {
+pub(crate) fn normalize_origin(input: &str) -> anyhow::Result<(String, String)> {
     reqwest::Url::parse(input)
         .ok()
         .filter(is_public_origin)

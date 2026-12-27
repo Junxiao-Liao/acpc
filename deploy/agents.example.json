@@ -1,5 +1,0 @@
-{
-  "folder": "/var/lib/acpc/agents",
-  "harnesses": ["lh", "opencode", "agy"],
-  "default_harness": "lh"
-}

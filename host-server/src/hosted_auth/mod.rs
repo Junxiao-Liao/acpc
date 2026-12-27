@@ -36,6 +36,8 @@ use self::open_streams::OpenStreams;
 use self::people::People;
 use self::sign_ins::SignIns;
 use self::state::AuthState;
+#[cfg(target_os = "linux")]
+pub(crate) use config::normalize_origin;
 
 #[derive(Clone)]
 pub struct HostedAuth {
@@ -113,6 +115,14 @@ impl HostedAuth {
     pub async fn shutdown(&self) {
         self.catalog.shutdown().await;
         self.remote_works.stop_all().await;
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn back_up_daily(&self, server: crate::server_folder::ServerFolder) {
+        self.space.count_backups_in(server.backups());
+        if let Ok(records) = self.catalog.server_records() {
+            tokio::spawn(crate::server_folder::back_up_daily(server, records));
+        }
     }
 
     pub(crate) async fn end_everything_of(&self, email: &str) {

@@ -1,31 +1,46 @@
 # The server
 
-The server is a program called `acpc-host`. It serves the web app and connects it with your computers. You need it only for the web app and for [remote control](../remote/remote-control.md). The terminal and the desktop app work without it.
+The server is a program called `acpc-host`. It serves the web app, answers chats there with agents, and connects the web app with your computers. The terminal and the desktop app work without it.
 
 ```text
-browser ── Cloudflare ──┬── tunnel ─────────────── acpc-host
-                        └── Pages ── Caddy ─────── acpc-host
-your computer ── acpc ── bridge ────────────────── acpc-host
+browser ── Cloudflare ── tunnel ── acpc-host ── agents in containers
+your computer ── acpc ── bridge ── acpc-host
 ```
 
 ## What you need
 
-- A Linux machine, x86-64 or ARM, with Podman and Podman Compose
-- An account at Cloudflare, for one of two [ways to the internet](network.md)
-- A [mail service](sign-in.md#mail-service) that sends the sign-in codes: Resend, Brevo or an SMTP account
+- A Linux machine with x86-64 or ARM, such as the smallest one of a cloud provider, and an ordinary user on it who may use `sudo`
+- A domain at Cloudflare and a [tunnel](network.md)
+- An account at [Resend](https://resend.com/), which sends the sign-in codes, or [another mail service](sign-in.md#mail-service)
 
-## Steps
+## Set up
 
-1. Get the folder [`deploy/`](https://github.com/Junxiao-Liao/acpc/tree/main/deploy) of the [latest release](https://github.com/Junxiao-Liao/acpc/releases/latest). Its templates run the published image `ghcr.io/junxiao-liao/acpc-host`, which contains the server and the web app.
-2. Write the [sign-in settings](sign-in.md).
-3. Choose a [network setup](network.md) and start it.
-4. Let it [start after a reboot](operate.md#start-after-a-reboot) and make backups.
-5. Optionally let the server [run agents](agents.md).
+```sh
+curl -fsSL "https://github.com/Junxiao-Liao/acpc/releases/latest/download/acpc-host-$(uname -m)-unknown-linux-gnu.tar.gz" | tar -xz
+./acpc-host --setup
+```
 
-## Containers
+The setup first names what the machine still needs, such as Podman, with the commands for it. Then it asks for the address, your email address, the address the codes come from, the key of the mail service, the token of the tunnel and the [harnesses](agents.md) to have. It creates the rest, starts the server and sends you a test mail. Keys do not appear on the screen.
 
-The containers are read-only, have no special rights and do not run as root. The chats and projects are in a volume that stays when you update.
+Open the address and sign in. Add people under **Settings → People** and keys or subscriptions under **Settings → Shared models**.
 
-## With OpenTofu or Terraform
+To change an answer later, run `~/acpc-server/programs/acpc-host --setup` again. Enter keeps what is there.
 
-[`deploy/tofu`](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/README.md#opentofu-or-terraform) sets up the same on an existing machine. It does not create the machine, the firewall or anything at Cloudflare.
+## What is where
+
+Everything is in `~/acpc-server`, and only your user can read it.
+
+| Name | Content |
+|---|---|
+| `auth.json`, `agents.json`, `server.json` | [Sign-in settings](sign-in.md), [agents](agents.md) and the port |
+| `secrets.env`, `tunnel-token` | The keys |
+| `data` | Chats, projects and the settings made in the web app |
+| `agents` | Harnesses and the files of the chats |
+| `backups` | The [backups](operate.md#backups) |
+| `programs` | The server, the web app and the tunnel |
+
+Two services of your user, `acpc-server` and `acpc-tunnel`, start with the machine and again after a crash.
+
+## Only for your own computers
+
+To use the web app only for [remote control](../remote/remote-control.md), without agents on the server, there are also [templates for containers](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/README.md).

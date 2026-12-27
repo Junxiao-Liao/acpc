@@ -13,6 +13,12 @@ import { useServerValue } from './useServerValue'
 
 const TEXT = STRINGS.administration.server
 
+const timeText = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleString(STRINGS.common.locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+
 const Value = ({ text }: { text: string }) => (
   <span className="text-text-secondary tabular-nums">{text}</span>
 )
@@ -32,7 +38,7 @@ export function ServerSettings() {
   const [changing, setChanging] = useState(false)
   if (server.value === null)
     return server.failed ? <LoadProblem text={TEXT.notLoaded} retry={server.load} /> : null
-  const { version, memory, disk, parts, limits, people } = server.value
+  const { version, last_backup_at: lastBackup, memory, disk, parts, limits, people } = server.value
 
   return (
     <>
@@ -40,6 +46,11 @@ export function ServerSettings() {
         <SettingRow title={TEXT.version}>
           <Value text={version} />
         </SettingRow>
+        {lastBackup !== null && (
+          <SettingRow title={TEXT.lastBackup}>
+            <Value text={timeText(lastBackup)} />
+          </SettingRow>
+        )}
         <Amount title={TEXT.memory} {...memory} />
         <Amount title={TEXT.disk} {...disk} />
       </SettingGroup>

@@ -66,6 +66,7 @@ const QUIET_STREAM = {
 const MEGABYTE = 1024 * 1024
 const SERVER = {
   version: '0.5.0',
+  last_backup_at: Math.floor(SAMPLE_NOW / 1000) - 5 * 3600,
   memory: { used: 1240 * MEGABYTE, total: 1960 * MEGABYTE },
   disk: { used: 17_300 * MEGABYTE, total: 39_000 * MEGABYTE },
   parts: [

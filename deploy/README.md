@@ -1,6 +1,6 @@
 # Hosted ingress
 
-The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. Both are smoke-scope templates: the container launches no agent runtime (no Podman or runtime sockets are mounted), so temporary chats and durable hosted turns stay disabled even though the catalog, replay, and stream endpoints work.
+The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. They serve only people who control their own computers from the web app: the containers run no agents, so chats on the server get no answer. For those, [set up the server](../docs/hosting/server.md) directly on the machine instead.
 
 Two ingress modes are available:
 
@@ -41,7 +41,18 @@ In `.env`:
 
 Create the tunnel token file with the token issued for your named tunnel. It must be readable by UID 65532 inside the container: with rootless Podman `chmod 400 tunnel-token && podman unshare chown 65532 tunnel-token`, never world-readable. `auth.json` embeds no secrets and may be world-readable.
 
-`host.env` holds the secrets that `auth.json` refers to; set its mode to `0600`. [Sign-in settings](../docs/hosting/sign-in.md) describes the signing key, the three mail services, the test mail and the keys for notifications, and [Look after the server](../docs/hosting/operate.md) covers reboots, backups, updates and mails that do not arrive.
+`host.env` holds the secrets that `auth.json` refers to; set its mode to `0600`. Create it so that only you can read it, with a new signing key:
+
+```sh
+(umask 077; sed "s/^ACPC_SIGNING_KEY=.*/ACPC_SIGNING_KEY=$(openssl rand -hex 32)/" host.env.example > host.env)
+```
+
+[Sign-in settings](../docs/hosting/sign-in.md) describes the mail services. This checks both files and sends one mail before the server is started:
+
+```sh
+podman compose --env-file .env -f compose.tunnel.yml run --rm host \
+  --auth-config /etc/acpc/auth.json --send-test-mail you@example.com
+```
 
 In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the admin, sender, and delivery provider. The admin adds and removes people in the settings of the web app. People stay signed in when the server restarts; a new signing key signs everyone out. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
@@ -62,9 +73,30 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Caveats
 
-- No agent sandbox is present in the host container: there is no runtime socket, so `--agents-config` must not be configured here.
 - The host counts sign-in requests per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
 - There is no live public reference deployment.
+
+### Notifications
+
+The web app can notify a phone when an agent needs an answer. For that the server needs a pair of keys:
+
+```sh
+openssl ecparam -name prime256v1 -genkey -noout -out vapid.pem
+openssl ec -in vapid.pem -pubout -outform DER | tail -c 65 | basenc --base64url -w 0 | tr -d =
+openssl ec -in vapid.pem -outform DER | tail -c +8 | head -c 32 | basenc --base16 -w 0
+```
+
+The second command prints the public key for `auth.json`, the third the private key for `ACPC_VAPID_PRIVATE_KEY` in `host.env`:
+
+```json
+"vapid": {
+  "public_key": "<public key>",
+  "private_key_env": "ACPC_VAPID_PRIVATE_KEY",
+  "subject": "mailto:you@example.com"
+}
+```
+
+Delete `vapid.pem` afterwards. With new keys, or after a restart of the server, notifications start again when the web app is opened.
 
 ## Zero-domain Cloudflare Pages ingress
 
@@ -116,9 +148,76 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 
 
+## Look after the containers
+
+The commands run in the folder `deploy`. With Pages, use `.env.pages` and `compose.pages.yml`. `podman compose --env-file .env -f compose.tunnel.yml logs host` shows the log.
+
+### Start after a reboot
+
+Containers of an ordinary user end when that user logs out, and do not come back after a reboot by themselves. Allow them to stay, and let systemd start them:
+
+```sh
+sudo loginctl enable-linger "$USER"
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/acpc.service <<EOF
+[Unit]
+Description=acpc server
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=$PWD
+ExecStart=podman compose --env-file .env -f compose.tunnel.yml up -d
+ExecStop=podman compose --env-file .env -f compose.tunnel.yml stop
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user enable --now acpc.service
+```
+
+### Back up
+
+The chats, the projects and the list of ended sign-ins are in the volume `deploy_catalog`. Its name starts with the name of the folder. Stop the server first, so that the copy is complete:
+
+```sh
+podman compose --env-file .env -f compose.tunnel.yml stop
+podman volume export deploy_catalog --output catalog.tar
+podman compose --env-file .env -f compose.tunnel.yml start
+```
+
+Keep `auth.json`, `host.env`, `.env` and the tunnel token as well, in a safe place: they contain the secrets. To restore, put the files back and fill the volume before the first start:
+
+```sh
+podman volume create deploy_catalog
+podman volume import deploy_catalog catalog.tar
+```
+
+### Update
+
+1. Back up.
+2. Set `ACPC_HOST_IMAGE` in `.env` to the new release.
+3. Start it: `podman compose --env-file .env -f compose.tunnel.yml up -d`
+
+People stay signed in. Update `cloudflared` or Caddy in the same way with `CLOUDFLARED_IMAGE` or `CADDY_IMAGE`. Name a fixed version for each, not `latest`, so that a restart never changes them.
+
+### Go back
+
+An older server may not understand the data of a newer one. Stop the containers, set `ACPC_HOST_IMAGE` to the release you had, and restore the backup from before the update:
+
+```sh
+podman compose --env-file .env -f compose.tunnel.yml down
+podman volume rm deploy_catalog
+podman volume create deploy_catalog
+podman volume import deploy_catalog catalog.tar
+podman compose --env-file .env -f compose.tunnel.yml up -d
+```
+
+Chats written since that backup are lost.
+
 ## Agents
 
-The Compose templates leave the agents out, because their containers need rootless Podman on the machine itself. Run `acpc-host` directly on the machine for chats that answer, as [Run agents on the server](../docs/hosting/agents.md) describes. Never give the host a socket of a rootful Docker or Podman instead.
+These templates leave the agents out, because their containers need rootless Podman on the machine itself. Never give the host a socket of a rootful Docker or Podman instead. For chats that answer, [set up the server](../docs/hosting/server.md) without the templates.
 
 ## OpenTofu or Terraform
 

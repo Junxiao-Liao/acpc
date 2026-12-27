@@ -21,6 +21,7 @@ export type ServerReport = {
   memory: Amount
   disk: Amount
   parts: { name: keyof typeof STRINGS.administration.server.parts; bytes: number }[]
+  last_backup_at: number | null
   limits: SpaceLimits
   people: { email: string; bytes: number }[]
 }

@@ -22,13 +22,34 @@ pub(crate) fn start_log(log_file: Option<PathBuf>, trace_acp: bool) -> anyhow::R
     Ok(())
 }
 
-pub(crate) async fn run_hosted(
-    auth_config: &Path,
-    agents_config: Option<&Path>,
-    web_app: Option<&Path>,
-    port: u16,
-) -> anyhow::Result<()> {
-    let result = serve_hosted(auth_config, agents_config, web_app, port).await;
+#[cfg_attr(
+    not(feature = "hosted"),
+    expect(dead_code, reason = "a build without hosting only refuses the command")
+)]
+pub(crate) struct Hosting {
+    pub auth_config: PathBuf,
+    pub agents_config: Option<PathBuf>,
+    pub web_app: Option<PathBuf>,
+    pub port: u16,
+    pub server_folder: Option<PathBuf>,
+}
+
+#[cfg_attr(
+    not(all(feature = "hosted", target_os = "linux")),
+    expect(
+        dead_code,
+        reason = "only Linux can host; elsewhere the command is refused"
+    )
+)]
+pub(crate) enum ServerCommand {
+    SetUp { port: Option<u16> },
+    Serve,
+    Update,
+    Restore(PathBuf),
+}
+
+pub(crate) async fn run_hosted(hosting: Hosting) -> anyhow::Result<()> {
+    let result = serve_hosted(hosting).await;
     match &result {
         Ok(()) => log(LogLevel::Info, "server", "stopped", "", &LogFields::new()),
         Err(error) => log_error("server", "stopped", format!("{error:#}"), &LogFields::new()),
@@ -37,12 +58,7 @@ pub(crate) async fn run_hosted(
 }
 
 #[cfg(feature = "hosted")]
-async fn serve_hosted(
-    auth_config: &Path,
-    agents_config: Option<&Path>,
-    web_app: Option<&Path>,
-    port: u16,
-) -> anyhow::Result<()> {
+async fn serve_hosted(hosting: Hosting) -> anyhow::Result<()> {
     use std::io::Write;
     use std::net::{Ipv4Addr, SocketAddr};
 
@@ -51,12 +67,15 @@ async fn serve_hosted(
     use tokio::net::TcpListener;
 
     install_tls_provider();
-    let web_app = match web_app {
+    let web_app = match &hosting.web_app {
         Some(folder) => Some(WebApp::open(folder).await?),
         None => None,
     };
-    let hosted = open_hosted_auth(auth_config, agents_config).await?;
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await?;
+    let hosted = open_hosted_auth(&hosting.auth_config, hosting.agents_config.as_deref()).await?;
+    if let Some(folder) = hosting.server_folder {
+        back_up_daily(&hosted, folder)?;
+    }
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, hosting.port)).await?;
     let address = listener.local_addr()?;
     #[expect(
         clippy::print_stdout,
@@ -97,9 +116,60 @@ async fn serve_hosted(
 }
 
 #[cfg(not(feature = "hosted"))]
-async fn serve_hosted(_: &Path, _: Option<&Path>, _: Option<&Path>, _: u16) -> anyhow::Result<()> {
+async fn serve_hosted(_: Hosting) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
+}
+
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+fn back_up_daily(
+    hosted: &acpc_host_server::hosted_auth::HostedAuth,
+    folder: PathBuf,
+) -> anyhow::Result<()> {
+    let server = acpc_host_server::server_folder::ServerFolder::open(Some(folder))?;
+    hosted.back_up_daily(server);
+    Ok(())
+}
+
+#[cfg(all(feature = "hosted", not(target_os = "linux")))]
+fn back_up_daily(_: &acpc_host_server::hosted_auth::HostedAuth, _: PathBuf) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::SERVER_FOLDER_REQUIRES_LINUX).to_string()
+    ))
+}
+
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+pub(crate) async fn run_server_command(
+    command: ServerCommand,
+    folder: Option<PathBuf>,
+) -> anyhow::Result<()> {
+    use acpc_host_server::server_folder::{self, ServerFolder};
+
+    let server = ServerFolder::open(folder.clone())?;
+    install_tls_provider();
+    match command {
+        ServerCommand::SetUp { port } => Box::pin(server_folder::set_up(&server, port)).await,
+        ServerCommand::Update => Box::pin(server_folder::update(&server)).await,
+        ServerCommand::Restore(backup) => server_folder::restore(&server, &backup).await,
+        ServerCommand::Serve => {
+            let settings = server.settings().await?;
+            run_hosted(Hosting {
+                auth_config: server.auth_config(),
+                agents_config: Some(server.agents_config()),
+                web_app: Some(server.web_app()),
+                port: settings.port,
+                server_folder: Some(server.folder()),
+            })
+            .await
+        }
+    }
+}
+
+#[cfg(not(all(feature = "hosted", target_os = "linux")))]
+pub(crate) async fn run_server_command(_: ServerCommand, _: Option<PathBuf>) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::SERVER_FOLDER_REQUIRES_LINUX).to_string()
     ))
 }
 

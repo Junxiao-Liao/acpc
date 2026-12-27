@@ -22,6 +22,8 @@ use crate::ApiError;
 use crate::extract::json_body;
 use crate::hosted_auth::{self, HostedAuth};
 
+#[cfg(target_os = "linux")]
+pub(crate) use self::crypto::NewVapidKeys;
 use self::crypto::{VapidKeys, encrypt_aes128gcm};
 use self::strings::{
     INVALID_PUSH_ENDPOINT, INVALID_PUSH_SUBSCRIPTION_KEYS, INVALID_VAPID_SUBJECT,

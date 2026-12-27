@@ -1,0 +1,12 @@
+[Unit]
+Description=acpc server
+
+[Service]
+EnvironmentFile={folder}/secrets.env
+ExecStart="{folder}/programs/acpc-host" --serve --server-folder "{folder}"
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

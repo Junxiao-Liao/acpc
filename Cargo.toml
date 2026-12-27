@@ -44,13 +44,15 @@ toasty-driver-sqlite = "0.12"
 async-trait = "0.1"
 ignore = "0.4"
 ratatui = { version = "0.30", default-features = false, features = ["crossterm", "layout-cache"] }
+rpassword = "7"
+time = { version = "0.3", default-features = false, features = ["std"] }
 crossterm = { version = "0.29", features = ["event-stream"] }
 base64 = "0.23"
 p256 = { version = "0.13", features = ["ecdh", "ecdsa", "pkcs8"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 rust-i18n = "4"
-rustix = { version = "1", default-features = false, features = ["fs", "std"] }
+rustix = { version = "1", default-features = false, features = ["process", "fs", "std"] }
 process-wrap = { version = "10", default-features = false, features = ["tokio1", "process-group", "job-object", "creation-flags", "kill-on-drop"] }
 sysinfo = { version = "=0.37.2", default-features = false, features = ["system"] }
 tar = "=0.4.46"

@@ -1,4 +1,6 @@
 #[cfg(target_os = "linux")]
+mod copy;
+#[cfg(target_os = "linux")]
 pub(crate) mod harnesses;
 mod people;
 #[cfg(target_os = "linux")]

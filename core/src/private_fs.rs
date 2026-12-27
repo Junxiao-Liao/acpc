@@ -41,6 +41,10 @@ pub fn create_private_file(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+pub fn keep_on_disk(file: &File) -> io::Result<()> {
+    file.sync_all()
+}
+
 pub fn set_executable_private(path: &Path) -> io::Result<()> {
     set_executable_private_mode(path)
 }

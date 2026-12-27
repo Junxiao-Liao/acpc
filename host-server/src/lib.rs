@@ -9,6 +9,8 @@ mod auth;
 pub(crate) mod cloud_catalog;
 #[cfg(feature = "hosted")]
 mod config_file;
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+mod downloads;
 mod event_cursor;
 mod extract;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
@@ -29,6 +31,8 @@ mod mutation;
 mod remote_works;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+pub mod server_folder;
 #[cfg(feature = "hosted")]
 mod server_log;
 #[cfg(all(feature = "hosted", target_os = "linux"))]

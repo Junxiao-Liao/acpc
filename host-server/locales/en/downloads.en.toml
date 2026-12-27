@@ -1,0 +1,6 @@
+_version = 1
+
+"downloads.answered" = "%{address} answered %{status}"
+"downloads.no_checksum" = "the download has no checksum"
+"downloads.not_for_this_machine" = "there is no download for %{machine}"
+"downloads.wrong_checksum" = "the download is damaged: its checksum is wrong"

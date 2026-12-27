@@ -6,6 +6,7 @@ use rust_i18n::t;
 use serde::Deserialize;
 
 use super::strings::{UNKNOWN_HARNESS, UNKNOWN_PROVIDER};
+use crate::downloads::Download;
 use crate::hosted_runtime::{ModelBudget, Target};
 
 const KNOWN: &str = include_str!("known_harnesses.toml");
@@ -92,24 +93,6 @@ pub(crate) struct SignInUse {
     pub takes_answer: bool,
 }
 
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum Download {
-    Registry {
-        agent: String,
-        #[serde(default = "official_registry")]
-        address: String,
-    },
-    Github {
-        repository: String,
-        assets: BTreeMap<String, String>,
-    },
-}
-
-fn official_registry() -> String {
-    acpc_core::acp_registry::OFFICIAL_ACP_REGISTRY_URL.to_owned()
-}
-
 fn usual_budget() -> ModelBudget {
     ModelBudget {
         tokenizer: "o200k_base".to_owned(),
@@ -119,8 +102,12 @@ fn usual_budget() -> ModelBudget {
 }
 
 impl HarnessList {
+    pub(crate) fn known() -> anyhow::Result<Self> {
+        Ok(toml::from_str(KNOWN)?)
+    }
+
     pub(crate) async fn open(own: Option<&Path>, wanted: &[String]) -> anyhow::Result<Self> {
-        let mut list: Self = toml::from_str(KNOWN)?;
+        let mut list = Self::known()?;
         if let Some(own) = own {
             let own: Self = crate::config_file::read(own).await?;
             list.providers.extend(own.providers);
