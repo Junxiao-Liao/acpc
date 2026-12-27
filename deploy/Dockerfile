@@ -10,7 +10,7 @@ RUN apt-get update \
 RUN install -d -m 0700 -o 65532 -g 65532 /var/lib/acpc
 
 COPY --chmod=0755 ${HOST_BINARY} /usr/local/bin/acpc-host
-COPY --chmod=a=rX ${WEB_APP} /usr/share/acpc/web
+COPY --chmod=0755 ${WEB_APP} /usr/share/acpc/web
 
 USER 65532:65532
 

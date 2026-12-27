@@ -22,13 +22,12 @@ variable "project_name" {
 }
 
 variable "build_profile" {
-  description = "Profile of the prebuilt Linux host binary."
+  description = "Build the image from the local release or debug binary; leave it out to run the published image of the env file."
   type        = string
-  default     = "release"
-  nullable    = false
+  default     = null
 
   validation {
-    condition     = contains(["release", "debug"], var.build_profile)
+    condition     = contains(["release", "debug"], coalesce(var.build_profile, "release"))
     error_message = "build_profile must be release or debug."
   }
 }

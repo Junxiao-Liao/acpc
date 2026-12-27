@@ -50,6 +50,7 @@ pub fn stage_deploy_fixture() -> anyhow::Result<TempDir> {
         "Caddyfile",
         "compose.tunnel.yml",
         "compose.pages.yml",
+        "compose.build.yml",
         "auth.example.json",
     ] {
         std::fs::copy(

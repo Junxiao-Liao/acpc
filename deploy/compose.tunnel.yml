@@ -1,11 +1,6 @@
 services:
   host:
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile
-      args:
-        HOST_BINARY: ${ACPC_HOST_BINARY:-target/release/acpc-host}
-    image: acpc-host:local
+    image: ${ACPC_HOST_IMAGE:?set ACPC_HOST_IMAGE}
     restart: unless-stopped
     init: true
     read_only: true

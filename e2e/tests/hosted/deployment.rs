@@ -52,6 +52,10 @@ async fn wait_until_healthy(container: &str) -> anyhow::Result<()> {
 
 fn base_env(fixture: &Path) -> Vec<(String, String)> {
     vec![
+        (
+            "ACPC_HOST_IMAGE".into(),
+            "unused.example.test/acpc-host:0".into(),
+        ),
         ("ACPC_HOST_BINARY".into(), "target/debug/acpc-host".into()),
         (
             "CLOUDFLARED_IMAGE".into(),
@@ -85,7 +89,11 @@ async fn tunnel_template_uses_isolated_unpublished_host() -> anyhow::Result<()> 
         ),
     )?;
     let project = project_name("tunnel");
-    let files = vec![deploy.join("compose.tunnel.yml"), probe_override];
+    let files = vec![
+        deploy.join("compose.tunnel.yml"),
+        deploy.join("compose.build.yml"),
+        probe_override,
+    ];
     let env = base_env(fixture.path());
     let _guard = ComposeGuard::new(project.clone(), files.clone(), env.clone());
     run_ok(
@@ -216,7 +224,11 @@ async fn pages_template_enforces_origin_secret_through_caddy() -> anyhow::Result
         ),
     )?;
     let project = project_name("pages");
-    let files = vec![deploy.join("compose.pages.yml"), override_path];
+    let files = vec![
+        deploy.join("compose.pages.yml"),
+        deploy.join("compose.build.yml"),
+        override_path,
+    ];
     let mut env = base_env(fixture.path());
     env.extend([
         ("ACPC_ORIGIN_HOST".into(), origin_host.into()),

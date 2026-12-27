@@ -303,11 +303,11 @@ jobs:
           if [ "$current_cargo" != "$tag" ] || [ "$current_desktop" != "$tag" ]; then
             git checkout -B acpc-release-version
             node scripts/release_version.cjs "$tag"
-            git diff --exit-code -- Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json >/dev/null && {
+            git diff --exit-code -- Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json deploy/.env.example deploy/.env.pages.example >/dev/null && {
               echo "Version sync helper produced no release changes" >&2
               exit 1
             }
-            git add Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json
+            git add Cargo.toml Cargo.lock desktop/package.json desktop/package-lock.json deploy/.env.example deploy/.env.pages.example
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "chore: bump version to $tag [skip ci]" -m "Align the Rust workspace and desktop package manifests and lockfiles so every published binary and installer reports $tag."
             git push origin "acpc-release-version:${GITHUB_REF_NAME}"
             release_sha="$(git rev-parse HEAD)"
@@ -345,15 +345,15 @@ jobs:
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             archive: tar.gz
-            build_host: true
+            runs_checks: true
           - runner: macos-latest
             target: aarch64-apple-darwin
             archive: tar.gz
-            build_host: false
+            runs_checks: false
           - runner: windows-latest
             target: x86_64-pc-windows-msvc
             archive: zip
-            build_host: false
+            runs_checks: false
     steps:
       - uses: actions/checkout@v7
         with:
@@ -365,19 +365,19 @@ jobs:
         with:
           key: release-tui-${{ matrix.target }}
       - name: Install cargo-nextest
-        if: matrix.build_host
+        if: matrix.runs_checks
         uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
         with:
           tool: cargo-nextest
       - name: Check formatting and lint
-        if: matrix.build_host
+        if: matrix.runs_checks
         run: |
           cargo fmt --all -- --check
           cargo clippy --workspace --locked --all-targets -- -D warnings
       - name: Build release TUI
         run: cargo build --locked --release -p acpc
       - name: Check release static rules
-        if: matrix.build_host
+        if: matrix.runs_checks
         run: cargo nextest run --locked -p acpc-e2e --test code_rules
       - name: Check TUI version
         shell: bash
@@ -410,13 +410,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/release/acpc.exe -DestinationPath "dist/acpc-${{ matrix.target }}.zip" -Force
-      - name: Build and package Linux host server
-        if: matrix.build_host
-        shell: bash
-        run: |
-          cargo build --locked --release -p acpc-host-server --features cloud-catalog
-          mkdir -p dist
-          tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
       - uses: actions/upload-artifact@v7
         with:
           name: tui-${{ matrix.target }}
@@ -448,11 +441,93 @@ jobs:
       - name: Archive Web PWA dist
         run: |
           mkdir -p dist
+          cp deploy/pages/public/_routes.json web/dist/
           tar -czf dist/acpc-web-dist.tar.gz -C web/dist .
       - uses: actions/upload-artifact@v7
         with:
           name: web-dist
           path: dist/acpc-web-dist.tar.gz
+          if-no-files-found: error
+
+  build-host:
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    name: Build host server and image (${{ matrix.architecture }})
+    needs: [prepare, build-web]
+    timeout-minutes: 60
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            architecture: amd64
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            architecture: arm64
+            target: aarch64-unknown-linux-gnu
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.release_sha }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-host-${{ matrix.target }}
+      - name: Build and package host server
+        run: |
+          cargo build --locked --release -p acpc-host-server --features cloud-catalog
+          mkdir -p dist
+          tar -czf "dist/acpc-host-${{ matrix.target }}.tar.gz" -C target/release acpc-host
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: web-archive
+      - name: Build image
+        env:
+          IMAGE: acpc-host:${{ matrix.architecture }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p web/dist
+          tar -xzf web-archive/acpc-web-dist.tar.gz -C web/dist
+          docker buildx build --load --provenance=false \
+            --file deploy/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$RELEASE_TAG" \
+            --tag "$IMAGE" .
+      - name: Check image
+        env:
+          IMAGE: acpc-host:${{ matrix.architecture }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          test "$(docker run --rm "$IMAGE" --version)" = "acpc-host $RELEASE_TAG"
+          cp deploy/auth.example.json auth.json
+          chmod 0644 auth.json
+          docker run --detach --name host --read-only --cap-drop ALL \
+            --env ACPC_SIGNING_KEY="$(openssl rand -hex 32)" --env ACPC_RESEND_API_KEY=not-a-key \
+            --volume "$PWD/auth.json:/etc/acpc/auth.json:ro" --volume catalog:/var/lib/acpc "$IMAGE"
+          for _ in $(seq 20); do
+            if docker exec host acpc-host --check-health 8080; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs host
+          exit 1
+      - name: Archive image
+        run: docker save "acpc-host:${{ matrix.architecture }}" | gzip > "image-${{ matrix.architecture }}.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: host-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.architecture }}
+          path: image-${{ matrix.architecture }}.tar.gz
           if-no-files-found: error
 
   build-desktop:
@@ -524,20 +599,26 @@ jobs:
 
   publish:
     name: Create GitHub Release
-    needs: [prepare, build-tui, build-web, build-desktop]
+    needs: [prepare, build-tui, build-web, build-host, build-desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write
       id-token: write
       attestations: write
+      packages: write
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.release_sha }}
       - uses: actions/download-artifact@v8
         with:
-          pattern: '{tui-*,web-dist,desktop-*}'
+          pattern: '{tui-*,web-dist,host-*,desktop-*}'
           path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: 'image-*'
+          path: images
           merge-multiple: true
       - name: Prepare release assets and checksums
         shell: bash
@@ -564,6 +645,22 @@ jobs:
         uses: actions/attest-build-provenance@v4
         with:
           subject-path: 'dist/*'
+      - name: Publish container image
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-host"
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
+          for architecture in amd64 arm64; do
+            docker load --input "images/image-$architecture.tar.gz"
+            docker tag "acpc-host:$architecture" "$image:$RELEASE_TAG-$architecture"
+            docker push "$image:$RELEASE_TAG-$architecture"
+          done
+          docker buildx imagetools create --tag "$image:$RELEASE_TAG" --tag "$image:latest" \
+            "$image:$RELEASE_TAG-amd64" "$image:$RELEASE_TAG-arm64"
+          docker buildx imagetools inspect "$image:$RELEASE_TAG"
       - name: Publish GitHub release
         shell: bash
         env:

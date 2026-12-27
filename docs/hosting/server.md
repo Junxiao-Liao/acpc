@@ -10,17 +10,16 @@ your computer ── acpc ── bridge ─────────────�
 
 ## What you need
 
-- A Linux machine with Podman and Podman Compose
+- A Linux machine, x86-64 or ARM, with Podman and Podman Compose
 - An account at Cloudflare, for one of two [ways to the internet](network.md)
 - An account at [Resend](https://resend.com/), which sends the sign-in codes
 
 ## Steps
 
-1. Download `acpc-host-x86_64-unknown-linux-gnu.tar.gz` and `acpc-web-dist.tar.gz` from the [latest release](https://github.com/Junxiao-Liao/acpc/releases/latest).
-2. Get the templates in [`deploy/`](https://github.com/Junxiao-Liao/acpc/tree/main/deploy), and put the program and the web app where its [guide](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/README.md#build-the-server-and-the-web-app) says.
-3. Write the [sign-in settings](sign-in.md).
-4. Choose a [network setup](network.md) and start it.
-5. Optionally let the server [run agents](agents.md).
+1. Get the folder [`deploy/`](https://github.com/Junxiao-Liao/acpc/tree/main/deploy) of the [latest release](https://github.com/Junxiao-Liao/acpc/releases/latest). Its templates run the published image `ghcr.io/junxiao-liao/acpc-host`, which contains the server and the web app.
+2. Write the [sign-in settings](sign-in.md).
+3. Choose a [network setup](network.md) and start it.
+4. Optionally let the server [run agents](agents.md).
 
 ## Containers
 

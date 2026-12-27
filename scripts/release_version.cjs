@@ -101,9 +101,20 @@ function jsonVersion(file, nestedRoot) {
   writeIfChanged(file, `${JSON.stringify(data, null, 2)}\n`);
 }
 
+function hostImage(file) {
+  const before = fs.readFileSync(file, 'utf8');
+  const image = /^(ACPC_HOST_IMAGE=ghcr\.io\/junxiao-liao\/acpc-host:).+$/m;
+  if (!image.test(before)) {
+    fail(`${path.relative(root, file)} is missing ACPC_HOST_IMAGE`);
+  }
+  writeIfChanged(file, before.replace(image, `$1${version}`));
+}
+
 workspaceCargoToml(path.join(root, 'Cargo.toml'));
 cargoLock(path.join(root, 'Cargo.lock'));
 jsonVersion(path.join(root, 'desktop', 'package.json'), false);
 jsonVersion(path.join(root, 'desktop', 'package-lock.json'), true);
+hostImage(path.join(root, 'deploy', '.env.example'));
+hostImage(path.join(root, 'deploy', '.env.pages.example'));
 
 console.log(changed ? `synced ${version}` : `already ${version}`);

@@ -7,7 +7,11 @@ Two ingress modes are available:
 - `compose.tunnel.yml`: named Cloudflare Tunnel, documented first below.
 - `compose.pages.yml`: zero-domain ingress using Cloudflare Pages in front of a Caddy origin, documented second.
 
-## Build the server and the web app
+## The image
+
+Every release publishes `ghcr.io/junxiao-liao/acpc-host` for amd64 and arm64, with the server and the web app inside. `ACPC_HOST_IMAGE` in `.env` or `.env.pages` names the one to run; the examples name the release they belong to.
+
+### Build it yourself
 
 The image packages a prebuilt Linux glibc binary and the built web app; no compilation happens inside the container build. Build on Linux for the target architecture, with glibc no newer than 2.41 (the `debian:trixie-slim` runtime):
 
@@ -16,7 +20,7 @@ cargo build --release --locked -p acpc-host-server --features cloud-catalog
 npm --prefix web ci && npm --prefix web run build
 ```
 
-Instead of building the web app you can unpack `acpc-web-dist.tar.gz` of the same release into `web/dist`. The container build context includes only `target/release/acpc-host`, `target/debug/acpc-host` and `web/dist`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
+Then add `-f compose.build.yml` after the template and `--build` after `up` in the commands below. It replaces the published image with `acpc-host:local`. The container build context includes only `target/release/acpc-host`, `target/debug/acpc-host` and `web/dist`. If you use a different Cargo target directory, put the Linux binary at one of these paths. Set `ACPC_HOST_BINARY=target/debug/acpc-host` in `.env` to package the debug build.
 
 ## Named Cloudflare Tunnel
 
@@ -53,7 +57,7 @@ In the Cloudflare dashboard, create or edit the named tunnel and add a public ho
 
 ```sh
 podman compose --env-file .env -f compose.tunnel.yml config --quiet
-podman compose --env-file .env -f compose.tunnel.yml up -d --build
+podman compose --env-file .env -f compose.tunnel.yml up -d
 ```
 
 `podman ps` shows the server as healthy once it answers. The check runs `acpc-host --check-health 8080` inside the container, which asks `/healthz`. That path needs no sign-in, says only that the server is up and accepts any host name; with Pages, Caddy does not pass it on.
@@ -90,21 +94,22 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
    wrangler pages deploy public --project-name <project>
    ```
 
-   Web app build:
+   Web app, from the same release as the image:
 
    ```sh
-   npm --prefix web ci && npm --prefix web run build
-   cp deploy/pages/public/_routes.json web/dist/_routes.json
+   mkdir -p web/dist && tar -xzf acpc-web-dist.tar.gz -C web/dist
    cd deploy/pages
    wrangler pages deploy ../../web/dist --project-name <project>
    ```
+
+   If you build the web app yourself, copy `deploy/pages/public/_routes.json` into `web/dist` first; the archive of the release has it.
 
    The Pages project root must include `functions/`; `_routes.json` limits middleware execution to `/api/*` and `/ws`. The deployed static copy is served same-origin behind the existing proxy middleware; no cross-origin configuration is added.
 6. Validate the Compose file and start the stack from `deploy`:
 
    ```sh
    podman compose --env-file .env.pages -f compose.pages.yml config --quiet
-   podman compose --env-file .env.pages -f compose.pages.yml up -d --build
+   podman compose --env-file .env.pages -f compose.pages.yml up -d
    ```
 
 ### Zero-domain caveats
@@ -131,7 +136,7 @@ Rootless Podman must be available to the host-server process as the same user th
 
 ## OpenTofu or Terraform
 
-The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Podman Compose (`podman` + `podman-compose`; set `PODMAN_COMPOSE_PROVIDER=podman-compose` if `docker-compose` is also installed without a running Podman socket) and the prebuilt host binary (release by default). Copy the example variables and edit them:
+The `deploy/tofu` configuration can drive either ingress template on an existing Linux machine with local Podman Compose (`podman` + `podman-compose`; set `PODMAN_COMPOSE_PROVIDER=podman-compose` if `docker-compose` is also installed without a running Podman socket) installed. It runs the published image of the env file; with `build_profile` set to `release` or `debug` it builds the image from the local binary instead. Copy the example variables and edit them:
 
 ```sh
 cp deploy/tofu/example.tfvars.example deploy/tofu/local.tfvars
@@ -149,7 +154,7 @@ OpenTofu 1.6+ is expected; Terraform CLI 1.6+ can substitute for `tofu` with the
 
 Keep credentials in `host.env`, the tunnel token file, or `.env.pages` as described for each ingress mode. Do not use `TF_VAR_*` for secrets; the plan and state store nonsecret names, the revision marker, and hashes of the build artifacts and public templates only.
 
-Apply invokes Compose config and up, rebuilding or recreating under the same project while retaining the named volumes. A second unchanged plan is a no-op. Increment `deployment_revision` privately when the env file, auth config, or token file changes, or when you need to retry or reconcile drift.
+Apply invokes Compose config and up, recreating the containers, and rebuilding the image if `build_profile` is set, under the same project while retaining the named volumes. A second unchanged plan is a no-op. Increment `deployment_revision` privately when the env file, auth config, or token file changes, or when you need to retry or reconcile drift.
 
 Use separate state, directories, and Compose project names for different installations; do not change a project name in place because the volumes belong to the project. Switching ingress mode under the same project retains the catalog volume but removes the old ingress container, so expect a momentary interruption. `tofu destroy` removes only the deployment marker; it deletes no Compose resources or data. To stop a deployment, use the Compose command for the selected template with the same `--project-name`, `--env-file`, and `-f` values plus `stop`.
 

@@ -17,7 +17,7 @@ There are two ways to make the server reachable. Both use HTTPS.
 4. Start it in the folder `deploy`:
 
 ```sh
-podman compose --env-file .env -f compose.tunnel.yml up -d --build
+podman compose --env-file .env -f compose.tunnel.yml up -d
 ```
 
 The token file must be readable by user 65532 and not by everyone. Open the hostname in a browser to sign in.
