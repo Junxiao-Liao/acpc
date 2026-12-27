@@ -171,7 +171,7 @@ impl SparseState {
                     .get("sessionId")
                     .or_else(|| update.get("subagentId"))
                     .and_then(Value::as_str)
-                    .unwrap_or(scope.map_or("worker", String::as_str))
+                    .unwrap_or_else(|| scope.map_or("worker", String::as_str))
                     .to_owned();
                 let key = (scope.cloned(), worker);
                 let previous = self
@@ -224,7 +224,10 @@ fn event_turn_id(event: &SessionEvent) -> Option<Uuid> {
         Event::PromptSubmitted { turn_id, .. }
         | Event::PromptFinished { turn_id }
         | Event::PromptFailed { turn_id, .. } => *turn_id,
-        _ => research_key(event).and_then(|(turn_id, ..)| Uuid::parse_str(turn_id).ok()),
+        _ => {
+            let (turn_id, ..) = research_key(event)?;
+            Uuid::parse_str(turn_id).ok()
+        }
     }
 }
 
@@ -288,7 +291,7 @@ fn worker_key(event: &SessionEvent) -> Option<(Option<String>, String)> {
         .get("sessionId")
         .or_else(|| update.get("subagentId"))
         .and_then(Value::as_str)
-        .unwrap_or(scope.as_deref().unwrap_or("worker"))
+        .unwrap_or_else(|| scope.as_deref().unwrap_or("worker"))
         .to_owned();
     Some((scope, worker))
 }

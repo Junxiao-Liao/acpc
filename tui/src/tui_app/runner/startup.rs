@@ -105,7 +105,7 @@ async fn saved_bridge(
 async fn open_resume_picker(store: &LocalEventStore, state: &mut TuiState) {
     match store.recent_sessions().await {
         Ok(sessions) => {
-            state.session.cached_sessions = sessions.clone();
+            state.session.cached_sessions.clone_from(&sessions);
             state.overlay.overlay = Some(Overlay::sessions(sessions, None));
         }
         Err(error) => {

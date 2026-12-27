@@ -288,7 +288,7 @@ impl SessionControls {
             .find(|option| option.id == config_id)
             && let SessionConfigOptionKind::Select { current_value, .. } = &mut option.kind
         {
-            *current_value = value.to_owned();
+            value.clone_into(current_value);
         }
     }
 

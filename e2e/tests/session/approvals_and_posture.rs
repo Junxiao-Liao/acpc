@@ -45,7 +45,7 @@ fn assert_permission_history(events: &[Value]) {
         .filter(|event| {
             matches!(
                 event["kind"].as_str(),
-                Some("permission_requested") | Some("permission_resolved")
+                Some("permission_requested" | "permission_resolved")
             )
         })
         .collect();
@@ -195,7 +195,7 @@ async fn transport_loss_cancels_pending_permission() {
         .filter(|event| {
             matches!(
                 event["kind"].as_str(),
-                Some("permission_requested") | Some("permission_resolved")
+                Some("permission_requested" | "permission_resolved")
             )
         })
         .collect();

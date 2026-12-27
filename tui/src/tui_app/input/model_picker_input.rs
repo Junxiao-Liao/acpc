@@ -4,10 +4,8 @@ use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::{ModelPickerState, ModelPickerTarget, non_empty};
 
 fn selected_effort(picker: &ModelPickerState) -> Option<String> {
-    picker
-        .effort_options
-        .get(picker.effort_selected)
-        .and_then(|choice| (!choice.value.is_empty()).then(|| choice.value.clone()))
+    let choice = picker.effort_options.get(picker.effort_selected)?;
+    (!choice.value.is_empty()).then(|| choice.value.clone())
 }
 
 pub(crate) fn apply_model_picker_choice(

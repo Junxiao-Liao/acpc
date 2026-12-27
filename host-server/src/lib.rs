@@ -145,7 +145,7 @@ impl From<ApiError> for DetailedError {
 
 pub(crate) fn localized_text(text: &str) -> String {
     crate::_rust_i18n_try_translate(&rust_i18n::locale(), text)
-        .map_or_else(|| text.to_owned(), |text| text.into_owned())
+        .map_or_else(|| text.to_owned(), std::borrow::Cow::into_owned)
 }
 
 impl IntoResponse for DetailedError {

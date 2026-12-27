@@ -16,7 +16,7 @@ use crate::tui_app::state::{ToastKind, TuiState};
 
 pub(crate) async fn open_bridge_overlay(
     store: &LocalEventStore,
-    bridge_config: &Option<(String, String)>,
+    bridge_config: Option<&(String, String)>,
     state: &mut TuiState,
 ) {
     let (settings, error) = match load_bridge_settings(store).await {
@@ -28,7 +28,7 @@ pub(crate) async fn open_bridge_overlay(
     let active_origin = bridge_config
         .as_ref()
         .map(|(host, _)| host.clone())
-        .or(settings.bridge_origin.clone());
+        .or_else(|| settings.bridge_origin.clone());
     let overlay = BridgeOverlay::new(
         active_origin,
         settings.bridge_enabled,

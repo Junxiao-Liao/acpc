@@ -157,7 +157,10 @@ fn session_row(
         .filter(|text| !text.trim().is_empty())
         .map_or_else(|| format!("#{short}"), str::to_owned);
     let unknown_harness = t!(overlays::UNKNOWN_HARNESS);
-    let harness = item.harness.as_deref().unwrap_or(unknown_harness.as_ref());
+    let harness = item
+        .harness
+        .as_deref()
+        .unwrap_or_else(|| unknown_harness.as_ref());
     let last_used = if state.open_session_id() == Some(item.id) {
         t!(overlays::SESSION_IS_OPEN).into_owned()
     } else {

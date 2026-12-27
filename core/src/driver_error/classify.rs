@@ -87,7 +87,10 @@ pub(crate) fn classify_rpc_error(error: &RpcError, detail: String) -> DriverErro
         |data| format!("{message} {}", data.to_string().to_lowercase()),
     );
     let status = http_status(error.code)
-        .or_else(|| data.and_then(|data| field(data, status_field, DEEPEST_ERROR_FIELD)))
+        .or_else(|| {
+            let data = data?;
+            field(data, status_field, DEEPEST_ERROR_FIELD)
+        })
         .or_else(|| status_in(&text));
     let retry_after = data
         .and_then(|data| field(data, retry_field, DEEPEST_ERROR_FIELD))
@@ -166,7 +169,7 @@ fn field<T>(value: &Value, read: fn(&str, &Value) -> Option<T>, depth: usize) ->
 
 fn plain_name(name: &str) -> String {
     name.chars()
-        .filter(|character| character.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .collect::<String>()
         .to_lowercase()
 }

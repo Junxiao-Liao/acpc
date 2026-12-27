@@ -100,7 +100,8 @@ impl ControlShared {
     }
 
     pub(crate) fn parent(&self) -> Option<ParentLink> {
-        self.parent.lock().ok().and_then(|parent| parent.clone())
+        let parent = self.parent.lock().ok()?;
+        parent.clone()
     }
 
     pub(crate) fn take_research_seat(&self, seat: ResearchSeat) {

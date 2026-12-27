@@ -55,7 +55,8 @@ impl StderrCapture {
     }
 
     pub(crate) fn last_line_at(&self) -> Option<Instant> {
-        self.inner.lock().ok().and_then(|guard| guard.last_line_at)
+        let guard = self.inner.lock().ok()?;
+        guard.last_line_at
     }
 
     pub fn push_line(&self, raw: &str) {

@@ -102,7 +102,10 @@ impl ReceivedImage {
         let mime_type = text(&["mimeType", "mime_type", "media_type"])?.to_ascii_lowercase();
         let meta = fields.get("_meta");
         let size = |key: &str| {
-            let of_meta = || meta.and_then(|meta| meta.get(key));
+            let of_meta = || {
+                let meta = meta?;
+                meta.get(key)
+            };
             fields.get(key).or_else(of_meta).and_then(Value::as_u64)
         };
         Some(Self {

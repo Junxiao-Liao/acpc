@@ -26,7 +26,7 @@ impl Drop for SessionLease {
         }
         self.owners
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&self.id);
     }
 }
@@ -48,7 +48,7 @@ pub(super) fn try_claim(
     let file = options.open(&path)?;
     let mut owned = owners
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if owned.contains(&id) {
         return Ok(None);
     }

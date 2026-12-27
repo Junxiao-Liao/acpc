@@ -40,7 +40,7 @@ pub(crate) fn allowed_local_origin(origin: &str) -> bool {
     {
         return false;
     }
-    let Some(host) = url.host_str().map(|host| host.to_ascii_lowercase()) else {
+    let Some(host) = url.host_str().map(str::to_ascii_lowercase) else {
         return false;
     };
     matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1")

@@ -97,7 +97,7 @@ fn assert_redacted_form_history(events: &[Value]) {
         .filter(|event| {
             matches!(
                 event["kind"].as_str(),
-                Some("elicitation_requested") | Some("elicitation_resolved")
+                Some("elicitation_requested" | "elicitation_resolved")
             )
         })
         .collect();

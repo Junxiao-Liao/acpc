@@ -216,11 +216,7 @@ fn native_import_scenario(world: &AcpcWorld, version: FakeVersion) -> Scenario {
     scenario.attach = Some(AttachScript {
         expect_session_id: Some("native-import".into()),
         forbid_replay_from: version == FakeVersion::V1,
-        expect_replay_from: if version == FakeVersion::V2 {
-            Some(json!({"type": "start"}))
-        } else {
-            None
-        },
+        expect_replay_from: (version == FakeVersion::V2).then(|| json!({"type": "start"})),
         require_file: None,
         steps,
     });

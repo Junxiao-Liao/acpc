@@ -93,7 +93,7 @@ impl StreamCapture {
     fn append(&self, bytes: &[u8]) {
         self.buffer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .extend_from_slice(bytes);
         self.notify.notify_waiters();
     }
@@ -101,7 +101,7 @@ impl StreamCapture {
     fn snapshot(&self) -> Vec<u8> {
         self.buffer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -130,7 +130,7 @@ impl StreamCapture {
                     let buffer = self
                         .buffer
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if let Some(value) = predicate(&buffer) {
                         return value;
                     }

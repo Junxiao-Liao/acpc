@@ -87,7 +87,11 @@ pub(super) fn apply_fusion_applied(
         && !lead.is_empty()
     {
         state.session.harness = lead;
-        state.session.controls.current_model = apply.setup.lead_model.clone();
+        state
+            .session
+            .controls
+            .current_model
+            .clone_from(&apply.setup.lead_model);
     }
     mark_tiers_saved(state, &apply);
     match model_error {
@@ -168,8 +172,8 @@ fn cache_tier_preference(snapshot: &mut SetupSnapshot, tier: Tier, candidate: &T
         .entry((tier, candidate.harness_id.clone()))
         .or_default();
     let changed = entry.model_id != candidate.model_id || entry.effort != candidate.effort;
-    entry.model_id = candidate.model_id.clone();
-    entry.effort = candidate.effort.clone();
+    entry.model_id.clone_from(&candidate.model_id);
+    entry.effort.clone_from(&candidate.effort);
     if changed {
         entry.revision += 1;
     }

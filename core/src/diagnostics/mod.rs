@@ -136,7 +136,7 @@ pub fn initialize_from_environment(
     let verbose_level = std::env::var("ACPC_LOG")
         .ok()
         .and_then(|value| LogLevel::parse(&value))
-        .or(log_file.is_some().then_some(LogLevel::Debug));
+        .or_else(|| log_file.is_some().then_some(LogLevel::Debug));
     let trace_acp = trace_flag || std::env::var("ACPC_LOG_ACP").ok().as_deref() == Some("1");
     initialize(DiagnosticsConfig {
         data_dir,
@@ -241,5 +241,6 @@ pub fn propagated_environment() -> Vec<(String, String)> {
 }
 
 pub(crate) fn wire_logs_dir() -> Option<PathBuf> {
-    diagnostics().and_then(|diagnostics| diagnostics.logs_dir.clone())
+    let diagnostics = diagnostics()?;
+    diagnostics.logs_dir.clone()
 }

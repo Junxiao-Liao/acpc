@@ -120,13 +120,12 @@ async fn is_busy(active: Option<&ActiveSession>) -> bool {
 }
 
 fn running_task(state: &TuiState) -> String {
-    let latest = state.streaming.transcript.iter().rev();
+    let mut latest = state.streaming.transcript.iter().rev();
     let text = latest
-        .filter_map(|row| match row {
+        .find_map(|row| match row {
             TranscriptItem::User(text) => Some(text.as_str()),
             _ => None,
         })
-        .next()
         .unwrap_or_default();
     let line = text.lines().next().unwrap_or_default();
     let Some((end, _)) = line.char_indices().nth(TASK_CHARACTERS) else {

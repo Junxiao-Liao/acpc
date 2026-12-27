@@ -184,13 +184,17 @@ fn show_probe_on_connect(connect: &mut ConnectScreen, probed: &ProbedHarness<'_>
         }
         form.status = result.models.is_empty().then(|| Ok(model_count_label(0)));
         if !result.models.is_empty() {
-            form.probed_models = result.models.clone();
+            form.probed_models.clone_from(&result.models);
         }
-        form.probed_effort_options = result.effort_options.clone();
-        form.probed_current_effort = result.current_effort.clone();
-        form.probed_effort_model = result.current_model.clone();
+        form.probed_effort_options
+            .clone_from(&result.effort_options);
+        form.probed_current_effort
+            .clone_from(&result.current_effort);
+        form.probed_effort_model.clone_from(&result.current_model);
         if form.fields.default_effort.is_none() {
-            form.fields.default_effort = result.current_effort.clone();
+            form.fields
+                .default_effort
+                .clone_from(&result.current_effort);
         }
         return;
     }
@@ -204,7 +208,9 @@ fn show_probe_on_model_picker(picker: &mut ModelPickerState, probed: &ProbedHarn
         replace_picker_models(picker, &result.models);
     }
     if !result.effort_options.is_empty() {
-        picker.fallback_effort_options = result.effort_options.clone();
+        picker
+            .fallback_effort_options
+            .clone_from(&result.effort_options);
     }
     if let Some(model_id) = result.current_model.as_ref() {
         picker

@@ -250,7 +250,7 @@ fn collect_dependency_names(
         let workspace = value
             .as_table()
             .and_then(|dependency| dependency.get("workspace"))
-            .and_then(|workspace| workspace.as_bool())
+            .and_then(toml::Value::as_bool)
             == Some(true);
         if !nonworkspace_only || !workspace {
             dependencies.insert(name.clone());

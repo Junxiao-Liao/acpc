@@ -119,12 +119,12 @@ pub fn process_tree(root_pid: u32) -> Vec<ProcessSnapshot> {
     let mut snapshots = HashMap::new();
     for (pid, process) in system.processes() {
         let pid = pid.as_u32();
-        parents.insert(pid, process.parent().map(|parent| parent.as_u32()));
+        parents.insert(pid, process.parent().map(sysinfo::Pid::as_u32));
         snapshots.insert(
             pid,
             ProcessSnapshot {
                 pid,
-                parent_pid: process.parent().map(|parent| parent.as_u32()),
+                parent_pid: process.parent().map(sysinfo::Pid::as_u32),
                 name: process.name().to_string_lossy().into_owned(),
                 rss_bytes: process.memory(),
                 start_time: process.start_time(),

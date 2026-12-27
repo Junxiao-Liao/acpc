@@ -34,7 +34,7 @@ pub(crate) fn fake_config_options(shared: &Shared) -> Vec<Value> {
     let runtime = shared
         .control_state
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let mut options = Vec::new();
     if !shared.scenario.controls.models.is_empty() {
@@ -87,7 +87,7 @@ pub(crate) fn session_result_fields(shared: &Shared) -> Value {
     let runtime = shared
         .control_state
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let mut result = json!({});
     if !shared.scenario.controls.models.is_empty() {
@@ -127,15 +127,15 @@ pub(crate) fn handle_set_model(shared: &Arc<Shared>, id: Option<Value>, params: 
         let mut runtime = shared
             .control_state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        runtime.current_model = model.to_owned();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        model.clone_into(&mut runtime.current_model);
         let efforts = effort_options_for(shared, &runtime.current_model);
         if let Some(first) = efforts.first()
             && !efforts
                 .iter()
                 .any(|option| option.value == runtime.current_effort)
         {
-            runtime.current_effort = first.value.clone();
+            runtime.current_effort.clone_from(&first.value);
         }
     }
     if let Some(id) = id {
@@ -181,7 +181,7 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
         let mut runtime = shared
             .control_state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match config_id.as_str() {
             "model" => {
                 runtime.current_model = value;
@@ -191,7 +191,7 @@ pub(crate) fn handle_set_config_option(shared: &Arc<Shared>, id: Option<Value>, 
                         .iter()
                         .any(|option| option.value == runtime.current_effort)
                 {
-                    runtime.current_effort = first.value.clone();
+                    runtime.current_effort.clone_from(&first.value);
                 }
             }
             "effort" => {
@@ -240,11 +240,13 @@ pub(crate) fn handle_set_mode(shared: &Arc<Shared>, id: Option<Value>, params: &
     {
         shared.violation(format!("unknown mode requested: {mode}"));
     }
-    shared
-        .control_state
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .current_mode = mode.to_owned();
+    mode.clone_into(
+        &mut shared
+            .control_state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .current_mode,
+    );
     if let Some(id) = id {
         shared.send(json!({"jsonrpc":"2.0","id":id,"result":{}}));
     }

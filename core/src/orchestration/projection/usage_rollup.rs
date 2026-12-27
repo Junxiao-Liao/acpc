@@ -148,7 +148,7 @@ impl UsageRollup {
     fn project_ancestors(&mut self, session_id: &str) -> Vec<OrchestrationUpdate> {
         let mut projected = Vec::new();
         let mut id = Some(session_id.to_owned());
-        while let Some(current) = id {
+        while let Some(current) = id.take() {
             let snapshot = self
                 .sessions
                 .get(&current)
@@ -161,7 +161,7 @@ impl UsageRollup {
             let Some(session) = self.sessions.get_mut(&current) else {
                 break;
             };
-            id = session.parent.clone();
+            id.clone_from(&session.parent);
             if let Some((context, cost, partial_cost)) = snapshot
                 && session.last_projected.as_ref() != Some(&(context, cost.clone(), partial_cost))
             {

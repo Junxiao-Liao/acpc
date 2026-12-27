@@ -91,7 +91,10 @@ impl TiersScreen {
         let names: Vec<String> = self.configured.iter().map(|(id, _)| id.clone()).collect();
         if self.draft.uses_tier(Tier::Worker) && self.draft.worker.is_empty() {
             let lead = &self.draft.lead.harness_id;
-            let harness = names.iter().find(|id| *id != lead).or(names.first());
+            let harness = names
+                .iter()
+                .find(|id| *id != lead)
+                .or_else(|| names.first());
             self.draft.worker = harness
                 .map(|id| self.recalled_candidate(Tier::Worker, id))
                 .into_iter()

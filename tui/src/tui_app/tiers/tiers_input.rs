@@ -41,7 +41,10 @@ fn build_fusion_apply(screen: &TiersScreen, apply_to_session: bool) -> FusionApp
         .collect();
     FusionApply {
         setup: draft.setup(),
-        opened_setup: screen.saved_draft.as_ref().map(|opened| opened.setup()),
+        opened_setup: screen
+            .saved_draft
+            .as_ref()
+            .map(super::tiers_state::TiersDraft::setup),
         harness_defaults,
         apply_to_session,
     }
@@ -138,7 +141,7 @@ fn open_tiers_model_picker(
 ) -> UiAction {
     let action = if picker.loading {
         let model_id = picker.highlighted_model_id();
-        picker.probing_model = model_id.clone();
+        picker.probing_model.clone_from(&model_id);
         UiAction::ProbeActiveHarnessForPicker {
             harness_id: picker.harness_id.clone(),
             model_id,

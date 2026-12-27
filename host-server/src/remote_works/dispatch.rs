@@ -294,7 +294,10 @@ impl RemoteWorks {
             .map_err(|error| {
                 DetailedError::because(StatusCode::CONFLICT, MODE_CHANGE_REJECTED, error)
             })?;
-        let active_mode = session.active_mode().await.unwrap_or(mode_id.to_owned());
+        let active_mode = session
+            .active_mode()
+            .await
+            .unwrap_or_else(|| mode_id.to_owned());
         self.update_hosted_controls(owner, id, session.controls().await)
             .await?;
         Ok(json!({"mode_id": active_mode}))

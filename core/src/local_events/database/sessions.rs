@@ -146,7 +146,10 @@ impl LocalEventStore {
             .await?;
         let mut sessions = Vec::new();
         for row in &rows {
-            let field = |index: usize| row.as_record().and_then(|record| record.fields.get(index));
+            let field = |index: usize| {
+                let record = row.as_record()?;
+                record.fields.get(index)
+            };
             let id = crate::db::value_as_string(
                 field(0).ok_or_else(|| anyhow!("session row is missing its id"))?,
             )
@@ -168,12 +171,11 @@ impl LocalEventStore {
                 .and_then(|first_prompt| title_of(&first_prompt));
             let binding_payload = field(5).and_then(crate::db::value_as_string);
             let harness = binding_payload.and_then(|payload| {
-                serde_json::from_str::<Event>(&payload)
-                    .ok()
-                    .and_then(|event| match event {
-                        Event::HarnessBound { harness_id, .. } => Some(harness_id),
-                        _ => None,
-                    })
+                let event = serde_json::from_str::<Event>(&payload).ok()?;
+                match event {
+                    Event::HarnessBound { harness_id, .. } => Some(harness_id),
+                    _ => None,
+                }
             });
             sessions.push(LocalSessionSummary {
                 id: Uuid::parse_str(&id)?,

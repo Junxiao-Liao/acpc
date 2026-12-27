@@ -73,8 +73,14 @@ pub fn negotiate(response: &Value) -> Result<Negotiated, &'static str> {
         let session = session.filter(|value| value.is_object());
         let mcp = capabilities
             .and_then(|capabilities| capabilities.get("mcpCapabilities"))
-            .or_else(|| session.and_then(|session| session.get("mcpCapabilities")))
-            .or_else(|| session.and_then(|session| session.get("mcp")));
+            .or_else(|| {
+                let session = session?;
+                session.get("mcpCapabilities")
+            })
+            .or_else(|| {
+                let session = session?;
+                session.get("mcp")
+            });
         return Ok(Negotiated {
             version: Version::V2,
             capabilities: Capabilities {

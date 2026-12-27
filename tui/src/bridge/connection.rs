@@ -426,7 +426,7 @@ fn apply_registration_event(registration: &mut BridgeRegistration, event: &Sessi
             if registration.harness != *harness_id {
                 registration.controls.commands.clear();
             }
-            registration.harness = harness_id.clone();
+            registration.harness.clone_from(harness_id);
             if let Some(model) = model_id {
                 registration.controls.current_model = Some(model.clone());
             }

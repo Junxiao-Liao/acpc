@@ -25,7 +25,7 @@ pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
             let sender = shared
                 .pending
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&key);
             if let Some(sender) = sender {
                 let _ = sender.send(message);
@@ -300,7 +300,7 @@ async fn handle_session_new(shared: &Arc<Shared>, id: Option<Value>, params: &Va
     *shared
         .active_session
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session_id.clone());
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session_id.clone());
     let mut result = session_result_fields(shared);
     result["sessionId"] = json!(session_id);
     shared.send(json!({
@@ -459,7 +459,7 @@ fn handle_attach(shared: &Arc<Shared>, id: Option<Value>, params: &Value, method
         *shared
             .active_session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session.to_owned());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session.to_owned());
     }
     let session = params
         .get("sessionId")
@@ -491,7 +491,7 @@ fn keep_mcp_servers(shared: &Shared, servers: Option<&Value>) {
         shared
             .mcp_servers
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone_from(configs);
     }
 }

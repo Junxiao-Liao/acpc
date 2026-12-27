@@ -226,7 +226,7 @@ pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str,
 
 pub(crate) fn apply_worker_metadata(node: &mut WorkerNode, update: &Value) {
     if let Some(tier) = update.get("tier").and_then(Value::as_str) {
-        node.tier = tier.to_owned();
+        tier.clone_into(&mut node.tier);
     }
     if let Some(name) = update
         .get("worker_name")
@@ -234,11 +234,11 @@ pub(crate) fn apply_worker_metadata(node: &mut WorkerNode, update: &Value) {
         .and_then(Value::as_str)
         .filter(|value| !value.is_empty())
     {
-        node.name = name.to_owned();
-        node.title = name.to_owned();
+        name.clone_into(&mut node.name);
+        name.clone_into(&mut node.title);
     }
     if let Some(cwd) = update.get("cwd").and_then(Value::as_str) {
-        node.cwd = cwd.to_owned();
+        cwd.clone_into(&mut node.cwd);
     }
     if let Some(harness) = update
         .get("harness_id")
@@ -272,9 +272,8 @@ pub(crate) fn apply_worker_controls(state: &mut TuiState, session_id: &str, upda
         .get("currentModelId")
         .or_else(|| update.get("modelId"))
         .or_else(|| {
-            update
-                .get("models")
-                .and_then(|models| models.get("currentModelId"))
+            let models = update.get("models")?;
+            models.get("currentModelId")
         })
         .and_then(Value::as_str)
     {

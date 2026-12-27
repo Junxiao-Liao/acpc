@@ -158,7 +158,10 @@ impl LocalEventStore {
         .await?;
         let mut sessions = Vec::with_capacity(rows.len());
         for row in &rows {
-            let field = |index: usize| row.as_record().and_then(|record| record.fields.get(index));
+            let field = |index: usize| {
+                let record = row.as_record()?;
+                record.fields.get(index)
+            };
             let id = value_as_string(
                 field(0).ok_or_else(|| anyhow::anyhow!("session row is missing its id"))?,
             )
@@ -184,7 +187,10 @@ impl LocalEventStore {
         .await?;
         let mut sessions = Vec::with_capacity(rows.len());
         for row in &rows {
-            let field = |index: usize| row.as_record().and_then(|record| record.fields.get(index));
+            let field = |index: usize| {
+                let record = row.as_record()?;
+                record.fields.get(index)
+            };
             let id = value_as_string(
                 field(0).ok_or_else(|| anyhow::anyhow!("session row is missing its id"))?,
             )

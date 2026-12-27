@@ -46,7 +46,7 @@ impl Follower {
                     .data(encoded);
                 Some(event)
             }
-            problem = changed_problem(&mut self.problems, &self.shown_problem) => {
+            problem = changed_problem(&mut self.problems, self.shown_problem.as_ref()) => {
                 self.shown_problem.clone_from(&problem);
                 let update = json!({
                     "logical_session_id": self.id,
@@ -62,11 +62,11 @@ impl Follower {
 
 async fn changed_problem(
     problems: &mut Option<watch::Receiver<Option<String>>>,
-    shown: &Option<String>,
+    shown: Option<&String>,
 ) -> Option<String> {
     let changed = match problems {
         Some(problems) => problems
-            .wait_for(|problem| problem != shown)
+            .wait_for(|problem| problem.as_ref() != shown)
             .await
             .map(|problem| problem.clone())
             .ok(),

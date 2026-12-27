@@ -55,7 +55,7 @@ impl RequestLog {
     pub fn push(&self, request: RecordedRequest) {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(request);
         self.notify.notify_waiters();
     }
@@ -63,7 +63,7 @@ impl RequestLog {
     pub fn all(&self) -> Vec<RecordedRequest> {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -244,7 +244,7 @@ impl MockServer {
         self.state
             .routes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert((parsed, path.into()), endpoint);
     }
 
@@ -275,7 +275,7 @@ async fn mock_ws_upgrade(
     let endpoint = state
         .routes
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&(Method::GET, "/ws".into()))
         .cloned();
     match endpoint {
@@ -357,7 +357,7 @@ async fn mock_fallback(
     let endpoint = state
         .routes
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&(method, path))
         .cloned();
     match endpoint {

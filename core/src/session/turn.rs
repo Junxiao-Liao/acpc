@@ -29,7 +29,7 @@ pub(super) struct TurnRuntime {
 pub(super) struct TurnContext<'a> {
     pub(super) broker: Option<&'a DecisionBroker>,
     pub(super) cancellation: &'a CancellationToken,
-    pub(super) steer_tx: &'a Option<mpsc::UnboundedSender<SteerOutcome>>,
+    pub(super) steer_tx: Option<&'a mpsc::UnboundedSender<SteerOutcome>>,
     pub(super) version: Version,
 }
 

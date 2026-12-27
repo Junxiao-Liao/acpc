@@ -253,7 +253,8 @@ pub async fn table_exists(
 }
 
 fn record_field(row: &toasty::stmt::Value) -> Option<&toasty::stmt::Value> {
-    row.as_record().and_then(|record| record.fields.first())
+    let record = row.as_record()?;
+    record.fields.first()
 }
 
 pub fn value_as_i64(value: &toasty::stmt::Value) -> Option<i64> {

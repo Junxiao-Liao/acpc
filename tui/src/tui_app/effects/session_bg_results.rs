@@ -258,7 +258,7 @@ async fn apply_switched_harness(ctx: &mut SessionBgContext<'_>, target: &str) {
             ctx.state.session.enter_mode(mode);
         }
     }
-    ctx.state.session.harness = target.to_owned();
+    target.clone_into(&mut ctx.state.session.harness);
     show_setup_status(
         ctx.state,
         t!(app::SWITCHED_TO, target = target).into_owned(),

@@ -114,8 +114,8 @@ fn ipc_join_prompt() -> PromptScript {
 fn hex_secret_text(text: &str) -> bool {
     let bytes = text.as_bytes();
     bytes.windows(64).any(|window| {
-        window.iter().all(|byte| byte.is_ascii_hexdigit())
-            && window.iter().any(|byte| byte.is_ascii_digit())
+        window.iter().all(u8::is_ascii_hexdigit)
+            && window.iter().any(u8::is_ascii_digit)
             && window.iter().any(|byte| matches!(byte, b'a'..=b'f'))
     })
 }

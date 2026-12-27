@@ -72,11 +72,9 @@ pub(crate) fn open_tiers(
     });
     screen.loading = true;
     state.overlay.overlay = Some(Overlay::Tiers(screen));
-    let op_id = if state.notifications.pending_op.is_none() {
+    let op_id = state.notifications.pending_op.is_none().then(|| {
         let (op_id, _) = state.start_pending_op(PendingOpKind::LoadingSetup, t!(app::OP_LOADING));
-        Some(op_id)
-    } else {
-        None
-    };
+        op_id
+    });
     spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
 }

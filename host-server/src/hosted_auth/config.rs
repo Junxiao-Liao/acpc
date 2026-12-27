@@ -70,7 +70,7 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
         .collect::<anyhow::Result<BTreeSet<_>>>()?;
     let sender = parse_sender(&config.sender)?;
     let signing_key = read_signing_key(&config.signing_key_env)?;
-    let config_dir = path.parent().unwrap_or(Path::new("."));
+    let config_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let delivery = delivery::build(&config.delivery, config_dir).await?;
     let web_push = config
         .vapid

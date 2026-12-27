@@ -70,7 +70,7 @@ impl InteractiveRun {
         let bytes = self
             .stderr
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -79,7 +79,7 @@ impl InteractiveRun {
         let bytes = self
             .stdout
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         String::from_utf8_lossy(&bytes).into_owned()
     }
@@ -184,7 +184,7 @@ fn spawn_reader(
                 }
                 Ok(count) => {
                     sink.lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .extend_from_slice(buffer.get(..count).unwrap_or(&[]));
                     notify.notify_waiters();
                 }

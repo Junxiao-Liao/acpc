@@ -18,7 +18,7 @@ impl LocalEventStore {
     }
 
     pub async fn load_bridge_token(&self) -> anyhow::Result<Option<String>> {
-        let Some(dir) = self.data_dir().map(|path| path.to_path_buf()) else {
+        let Some(dir) = self.data_dir().map(std::path::Path::to_path_buf) else {
             return Ok(None);
         };
         tokio::task::spawn_blocking(move || read_token_file(&dir))
@@ -27,7 +27,7 @@ impl LocalEventStore {
     }
 
     pub async fn clear_bridge_token(&self) -> anyhow::Result<()> {
-        let Some(dir) = self.data_dir().map(|path| path.to_path_buf()) else {
+        let Some(dir) = self.data_dir().map(std::path::Path::to_path_buf) else {
             return Ok(());
         };
         tokio::task::spawn_blocking(move || {

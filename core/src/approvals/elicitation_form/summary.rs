@@ -57,12 +57,11 @@ impl ValidatedForm {
             let note = self
                 .part_text(field, QuestionPart::Note, content)
                 .or_else(|| {
-                    notes.and_then(|notes| {
-                        notes
-                            .iter()
-                            .find(|entry| entry.key == field.name)
-                            .map(|entry| entry.note.clone())
-                    })
+                    let notes = notes?;
+                    notes
+                        .iter()
+                        .find(|entry| entry.key == field.name)
+                        .map(|entry| entry.note.clone())
                 });
             let value = content.get(&field.name);
             let Some(answer) = whole_answer(value, other_text.as_deref(), str::to_owned) else {

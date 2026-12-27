@@ -90,7 +90,7 @@ async fn run_cancel_case(version: FakeVersion) {
         .filter(|event| {
             !matches!(
                 event["kind"].as_str(),
-                Some("session_created") | Some("harness_bound") | Some("agent_update")
+                Some("session_created" | "harness_bound" | "agent_update")
             )
         })
         .collect();

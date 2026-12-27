@@ -214,21 +214,21 @@ impl LocalEventStore {
     pub(crate) fn mark_ephemeral_owner(&self, logical_session_id: Uuid) {
         self.lease_owners
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(logical_session_id);
     }
 
     pub(crate) fn unmark_ephemeral_owner(&self, logical_session_id: Uuid) {
         self.lease_owners
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&logical_session_id);
     }
 
     pub(crate) fn owns_lease(&self, logical_session_id: Uuid) -> bool {
         self.lease_owners
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains(&logical_session_id)
     }
 }

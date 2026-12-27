@@ -77,8 +77,8 @@ impl ValidatedForm {
         part: QuestionPart,
         content: &Map<String, Value>,
     ) -> Option<String> {
-        field_for_part(&self.fields, question, part)
-            .and_then(|field| non_empty_string(content, &field.name))
+        let field = field_for_part(&self.fields, question, part)?;
+        non_empty_string(content, &field.name)
     }
 }
 

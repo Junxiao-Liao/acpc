@@ -178,11 +178,7 @@ pub(crate) fn verify_checksum(
             let hash = parts.next()?;
             let raw_file = parts.next()?;
             let cleaned = raw_file.trim_start_matches('*').trim_start_matches("./");
-            if cleaned == asset_name {
-                Some(hash.to_ascii_lowercase())
-            } else {
-                None
-            }
+            (cleaned == asset_name).then(|| hash.to_ascii_lowercase())
         })
         .ok_or_else(|| anyhow!(t!(cli::UPDATE_CHECKSUM_MISSING, asset = asset_name).to_string()))?;
     ensure!(

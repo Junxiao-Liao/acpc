@@ -150,7 +150,7 @@ fn apply_summary_control_event(
             if summary.harness != *harness_id {
                 summary.controls.commands.clear();
             }
-            summary.harness = harness_id.clone();
+            summary.harness.clone_from(harness_id);
             if let Some(model) = model_id {
                 summary.controls.current_model = Some(model.clone());
             }

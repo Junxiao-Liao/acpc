@@ -161,7 +161,7 @@ fn accept_content(schema: &Value) -> serde_json::Map<String, Value> {
         let kind = field.get("type").and_then(Value::as_str).unwrap_or("");
         let value = match kind {
             "boolean" => json!(true),
-            "integer" | "number" => field.get("minimum").cloned().unwrap_or(json!(0)),
+            "integer" | "number" => field.get("minimum").cloned().unwrap_or_else(|| json!(0)),
             "array" => json!([]),
             "object" => json!({}),
             _ => json!("allow"),

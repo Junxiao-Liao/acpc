@@ -158,7 +158,7 @@ pub fn read_pid(path: &Path) -> anyhow::Result<u32> {
 pub async fn auto_mode(world: &AcpcWorld) -> anyhow::Result<()> {
     let store = LocalEventStore::open(&world.data_dir).await?;
     let mut settings = store.load_settings().await?;
-    settings.approval_mode = "auto".to_owned();
+    "auto".clone_into(&mut settings.approval_mode);
     store.save_settings(&settings).await?;
     Ok(())
 }

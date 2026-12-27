@@ -99,7 +99,7 @@ impl<'a> ShownLines<'a> {
     pub(crate) fn last_shown_item(&self) -> Option<FocusMove> {
         let stops = self.stops();
         let shown = stops.iter().rfind(|(row, _)| self.is_shown(self.top, *row));
-        let (row, item) = shown.or(stops.last())?;
+        let (row, item) = shown.or_else(|| stops.last())?;
         Some(FocusMove {
             focused: Some(item.clone()),
             top: self.top_showing(*row),
@@ -125,7 +125,9 @@ impl<'a> ShownLines<'a> {
             stop.map(|(row, _)| *row)
         });
         let moved = |top: usize, item: Option<&(usize, FocusedTranscriptItem)>| FocusMove {
-            focused: item.map(|(_, item)| item.clone()).or(focused.cloned()),
+            focused: item
+                .map(|(_, item)| item.clone())
+                .or_else(|| focused.cloned()),
             top,
         };
         match step {

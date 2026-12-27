@@ -345,7 +345,7 @@ impl PathIndex {
             let guard = self
                 .entries
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(entry) = guard.get(binary).cloned() {
                 return entry;
             }
@@ -354,7 +354,7 @@ impl PathIndex {
         let mut guard = self
             .entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.insert(binary.to_owned(), resolved.clone());
         resolved
     }
@@ -366,7 +366,7 @@ fn cached_path_index() -> Arc<PathIndex> {
     {
         let guard = cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some((created, index)) = guard.as_ref()
             && now.duration_since(*created) < PATH_INDEX_TTL
         {
@@ -376,7 +376,7 @@ fn cached_path_index() -> Arc<PathIndex> {
     let scanned = Arc::new(PathIndex::new());
     let mut guard = cache
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     *guard = Some((now, Arc::clone(&scanned)));
     scanned
 }
@@ -385,7 +385,7 @@ fn invalidate_path_index() {
     if let Some(cache) = PATH_INDEX_CACHE.get() {
         cache
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
     }
 }

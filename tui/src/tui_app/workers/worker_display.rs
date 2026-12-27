@@ -82,10 +82,10 @@ fn worker_composition(node: &WorkerNode, state: &TuiState) -> (Option<String>, O
         .harness_id
         .clone()
         .or_else(|| configured.map(|candidate| candidate.harness_id.clone()));
-    let model = node
-        .model_id
-        .clone()
-        .or_else(|| configured.and_then(|candidate| candidate.model_id.clone()));
+    let model = node.model_id.clone().or_else(|| {
+        let candidate = configured?;
+        candidate.model_id.clone()
+    });
     (harness, model)
 }
 

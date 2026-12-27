@@ -26,7 +26,7 @@ impl WorkerStatus {
         match stop_reason {
             _ if matches!(state, "waiting" | "pending") => Self::Waiting,
             Some("cancelled") => Self::Cancelled,
-            Some("end_turn") | Some("completed") | Some("done") => Self::Done,
+            Some("end_turn" | "completed" | "done") => Self::Done,
             Some(_) => Self::Failed,
             None if state == "idle" => Self::Done,
             None => Self::Waiting,

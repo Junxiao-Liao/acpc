@@ -17,7 +17,7 @@ pub(crate) fn handle_steer(shared: &Arc<Shared>, id: Option<Value>, params: &Val
         let active = shared
             .active_session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(active) = active
             && params.get("sessionId").and_then(Value::as_str) != Some(active.as_str())
@@ -74,7 +74,7 @@ pub(crate) fn handle_cancel(shared: &Arc<Shared>, id: Option<&Value>, params: &V
         let active = shared
             .active_session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(active) = active {
             let expected = json!({"sessionId": active});
@@ -164,7 +164,7 @@ fn validate_prompt_target(shared: &Shared, script: &PromptScript, text: &str, se
     if let Some(active) = shared
         .active_session
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         && !session.is_empty()
         && session != active

@@ -53,7 +53,7 @@ impl LocalEventStore {
             let mut schedules = self
                 .checkpoint_schedules
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let schedule = schedules.entry(logical_session_id).or_default();
             if schedule.running {
                 schedule.pending = true;
@@ -80,7 +80,7 @@ impl LocalEventStore {
         let mut schedules = self
             .checkpoint_schedules
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let runs_again = !abandoned
             && schedules
                 .get_mut(&logical_session_id)

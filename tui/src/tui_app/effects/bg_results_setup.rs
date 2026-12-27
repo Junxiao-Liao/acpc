@@ -25,7 +25,7 @@ fn remember_setup(state: &mut TuiState, snapshot: &SetupSnapshot) {
     if state.session.harness.is_empty()
         && let Some(lead) = snapshot.lead_harness()
     {
-        state.session.harness = lead.to_owned();
+        lead.clone_into(&mut state.session.harness);
         state.session.controls.current_model = snapshot.lead_model(lead).map(str::to_owned);
     }
     state.session.cached_setup = Some(snapshot.clone());

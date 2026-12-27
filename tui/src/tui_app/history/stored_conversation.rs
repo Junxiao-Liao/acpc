@@ -51,9 +51,11 @@ fn conversation_markdown(shown: &TuiState) -> String {
         };
         match item {
             TranscriptItem::Assistant { actor, .. } => {
-                name_speaker(&mut blocks, &mut speaker, actor);
+                name_speaker(&mut blocks, &mut speaker, actor.as_ref());
             }
-            TranscriptItem::Tool(call) => name_speaker(&mut blocks, &mut speaker, &call.actor),
+            TranscriptItem::Tool(call) => {
+                name_speaker(&mut blocks, &mut speaker, call.actor.as_ref());
+            }
             _ => speaker = None,
         }
         blocks.push(block);
@@ -64,10 +66,10 @@ fn conversation_markdown(shown: &TuiState) -> String {
 fn name_speaker<'a>(
     blocks: &mut Vec<String>,
     speaker: &mut Option<&'a String>,
-    actor: &'a Option<String>,
+    actor: Option<&'a String>,
 ) {
-    if *speaker != actor.as_ref() {
-        *speaker = actor.as_ref();
+    if *speaker != actor {
+        *speaker = actor;
         blocks.extend(actor.iter().map(|name| format!("### {name}")));
     }
 }

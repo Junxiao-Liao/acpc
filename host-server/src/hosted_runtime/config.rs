@@ -105,9 +105,9 @@ impl RuntimeConfig {
     #[cfg(feature = "cloud-catalog")]
     pub(crate) fn with_target(&self, target: &Target) -> Self {
         let mut selected = self.clone();
-        selected.image = target.image.clone();
-        selected.command = target.command.clone();
-        selected.args = target.args.clone();
+        selected.image.clone_from(&target.image);
+        selected.command.clone_from(&target.command);
+        selected.args.clone_from(&target.args);
         selected
     }
 }

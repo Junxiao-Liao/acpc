@@ -120,9 +120,7 @@ fn parse_headers(request: &Request, token: &str) -> ParsedRequest {
     }
     let authorization_values: Vec<_> = headers.get_all(header::AUTHORIZATION).iter().collect();
     let authorized = matches!(authorization_values.as_slice(), [value] if value
-        .to_str()
-        .ok()
-        .is_some_and(|value| bearer_token_matches(value, token)));
+        .to_str().is_ok_and(|value| bearer_token_matches(value, token)));
     let bad_framing = if method == Method::POST {
         if chunked_encoding {
             !content_length_values.is_empty()
@@ -255,10 +253,9 @@ async fn handle_http_request(
     let body = match to_bytes(request.into_body(), MAX_BODY_BYTES).await {
         Ok(body) => body,
         Err(error) => {
-            let status = if error
-                .source()
-                .is_some_and(|source| source.is::<http_body_util::LengthLimitError>())
-            {
+            let status = if error.source().is_some_and(
+                <dyn std::error::Error + 'static>::is::<http_body_util::LengthLimitError>,
+            ) {
                 StatusCode::PAYLOAD_TOO_LARGE
             } else {
                 StatusCode::BAD_REQUEST

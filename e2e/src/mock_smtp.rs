@@ -25,7 +25,7 @@ impl CapturedMail {
             let Some(window) = bytes.get(window_start..end) else {
                 break;
             };
-            if window.iter().all(|byte| byte.is_ascii_digit()) {
+            if window.iter().all(u8::is_ascii_digit) {
                 let preceded =
                     window_start > 0 && bytes.get(window_start - 1).is_some_and(u8::is_ascii_digit);
                 let followed = bytes.get(end).is_some_and(u8::is_ascii_digit);
@@ -61,7 +61,7 @@ impl MailLog {
     pub fn push(&self, mail: CapturedMail) {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push(mail);
         self.notify.notify_waiters();
     }
@@ -69,7 +69,7 @@ impl MailLog {
     pub fn all(&self) -> Vec<CapturedMail> {
         self.inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 

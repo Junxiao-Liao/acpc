@@ -12,7 +12,7 @@ fn mcp_server_config(shared: &Shared, index: usize, label: &str) -> Option<Value
     let configs = shared
         .mcp_servers
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone();
     let config = configs.get(index).cloned();
     if config.is_none() {

@@ -114,7 +114,7 @@ impl Session {
             let context = TurnContext {
                 broker,
                 cancellation: &cancellation,
-                steer_tx: &steer_tx,
+                steer_tx: steer_tx.as_ref(),
                 version: self.negotiated.version,
             };
             let mut runtime = TurnRuntime {

@@ -195,7 +195,7 @@ pub async fn started_assignments(world: &AcpcWorld) -> anyhow::Result<Vec<Starte
 pub async fn auto_mode_session(world: &AcpcWorld) -> anyhow::Result<CliSession> {
     let store = db::open_store(&world.data_dir).await?;
     let mut settings = store.load_settings().await?;
-    settings.approval_mode = "auto".to_owned();
+    "auto".clone_into(&mut settings.approval_mode);
     store.save_settings(&settings).await?;
     drop(store);
     let mut command = world.command();

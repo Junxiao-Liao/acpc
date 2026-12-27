@@ -22,10 +22,10 @@ struct RecordedOrigin {
 
 impl RecordedOrigin {
     fn find(&self) -> Option<CancellationOrigin> {
-        self.own
-            .get()
-            .copied()
-            .or_else(|| self.parent.as_ref().and_then(|parent| parent.find()))
+        self.own.get().copied().or_else(|| {
+            let parent = self.parent.as_ref()?;
+            parent.find()
+        })
     }
 }
 

@@ -53,12 +53,12 @@ impl FakeBridgeHost {
         let mut socket = tokio_tungstenite::accept_hdr_async_with_config(
             stream,
             |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
-                authorization = request
+                request
                     .headers()
                     .get("authorization")
                     .and_then(|value| value.to_str().ok())
                     .unwrap_or("")
-                    .to_owned();
+                    .clone_into(&mut authorization);
                 Ok(response)
             },
             Some(WebSocketConfig::default().max_message_size(Some(BRIDGE_MESSAGE_BYTES))),

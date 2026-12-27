@@ -114,9 +114,10 @@ fn end_of_provider_key(text: &str) -> Option<usize> {
 
 fn start_of_secret_value(text: &str, at_word_start: bool) -> Option<usize> {
     let after = |name: &str| {
-        text.get(..name.len())
-            .filter(|start| start.eq_ignore_ascii_case(name))
-            .and_then(|_| text.get(name.len()..))
+        let _ = text
+            .get(..name.len())
+            .filter(|start| start.eq_ignore_ascii_case(name))?;
+        text.get(name.len()..)
     };
     let value = after("bearer ")
         .filter(|_| at_word_start)

@@ -73,7 +73,7 @@ fn first_meaningful_line(script: &str) -> (&str, bool) {
         .filter(|line| !line.is_empty())
         .collect();
     let says_something = |line: &&&str| !line.starts_with('#') && !line.starts_with("set -");
-    let shown = lines.iter().find(says_something).or(lines.first());
+    let shown = lines.iter().find(says_something).or_else(|| lines.first());
     (shown.copied().unwrap_or_default(), lines.len() > 1)
 }
 

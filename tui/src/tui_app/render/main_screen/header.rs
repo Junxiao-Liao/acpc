@@ -120,7 +120,10 @@ fn lead_parts(state: &TuiState, detail: TierDetail) -> Vec<TierPart> {
     let setup = state.session.cached_setup.as_ref();
     let harness = Some(state.session.harness.as_str())
         .filter(|harness| !harness.is_empty())
-        .or_else(|| setup.and_then(|setup| setup.settings.lead_harness.as_deref()))
+        .or_else(|| {
+            let setup = setup?;
+            setup.settings.lead_harness.as_deref()
+        })
         .filter(|harness| !harness.is_empty());
     let Some(harness) = harness else {
         return vec![TierPart::new(

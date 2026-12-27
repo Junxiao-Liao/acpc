@@ -160,7 +160,7 @@ fn current_approval_card(
 
 fn approval_origin(card: &PermissionCard, state: &TuiState) -> String {
     let lead = t!(app::LEAD_LABEL);
-    let origin = card.origin.as_deref().unwrap_or(lead.as_ref());
+    let origin = card.origin.as_deref().unwrap_or_else(|| lead.as_ref());
     match approval_actor_label(card, state) {
         Some(actor) => format!("{origin} · {actor}"),
         None => origin.to_owned(),

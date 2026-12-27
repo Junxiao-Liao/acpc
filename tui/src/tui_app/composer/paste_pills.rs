@@ -63,9 +63,8 @@ impl PastePills {
     }
 
     fn pasted_as(&self, character: char) -> Option<&PastedText> {
-        u32::from(character)
-            .checked_sub(u32::from(FIRST_PILL))
-            .and_then(|index| self.pasted.get(index as usize))
+        let index = u32::from(character).checked_sub(u32::from(FIRST_PILL))?;
+        self.pasted.get(index as usize)
     }
 }
 

@@ -106,11 +106,10 @@ pub(crate) fn word_selection(rendered: &RenderedLine, column: usize) -> Option<(
         .iter()
         .position(|(start, end, _)| column >= *start && column < *end)
         .or_else(|| {
-            column.checked_sub(1).and_then(|prev| {
-                cells
-                    .iter()
-                    .position(|(start, end, _)| prev >= *start && prev < *end)
-            })
+            let prev = column.checked_sub(1)?;
+            cells
+                .iter()
+                .position(|(start, end, _)| prev >= *start && prev < *end)
         })?;
     let &(start, end, ch) = cells.get(index)?;
     if !is_word_char(ch) {

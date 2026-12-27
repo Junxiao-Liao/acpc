@@ -275,7 +275,7 @@ pub(crate) async fn orphan_running_assignments_tx(
     let mut orphaned = Vec::with_capacity(rows.len());
     for row in rows {
         let mut record = record_from_row(row);
-        record.status = STATUS_ORPHANED.to_owned();
+        STATUS_ORPHANED.clone_into(&mut record.status);
         record.failure_class = Some(SubagentFailureClass::TransientCrash.as_str().to_owned());
         record.last_summary = Some(summary(&record));
         record.outcome_consumed = false;

@@ -75,7 +75,8 @@ impl LocalEventStore {
 
 async fn next_problem(problem: &mut watch::Receiver<Option<String>>) -> String {
     while problem.changed().await.is_ok() {
-        if let Some(message) = problem.borrow_and_update().clone() {
+        let current = problem.borrow_and_update().clone();
+        if let Some(message) = current {
             return message;
         }
     }

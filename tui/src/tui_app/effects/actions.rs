@@ -129,7 +129,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::LoadOlderHistory => load_older_history(ctx.store, ctx.state, ctx.metrics).boxed(),
         UiAction::StartLogin(harness_name) => start_login(&mut ctx, harness_name).boxed(),
         UiAction::OpenBridgeOverlay => {
-            open_bridge_overlay(ctx.store, ctx.bridge_config, ctx.state).boxed()
+            open_bridge_overlay(ctx.store, ctx.bridge_config.as_ref(), ctx.state).boxed()
         }
         UiAction::EnableBridge { origin, token } => {
             enable_bridge(origin, token, bridge_enabling_context(&mut ctx)).boxed()
@@ -169,14 +169,12 @@ pub(crate) fn open_connect(
     let mut connect = ConnectScreen::from_snapshot(snapshot, first_run);
     connect.loading = true;
     state.overlay.overlay = Some(Overlay::Connect(Box::new(connect)));
-    let op_id = if state.notifications.pending_op.is_none() {
+    let op_id = state.notifications.pending_op.is_none().then(|| {
         let (op_id, _) = state.start_pending_op(
             PendingOpKind::LoadingSetup,
             t!(app::OP_LOADING).into_owned(),
         );
-        Some(op_id)
-    } else {
-        None
-    };
+        op_id
+    });
     spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
 }

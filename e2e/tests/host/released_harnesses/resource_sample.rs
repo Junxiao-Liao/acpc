@@ -573,7 +573,7 @@ async fn sample_released_harness_process_trees() -> anyhow::Result<()> {
         "machine": {
             "platform": sysinfo::System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into()),
             "cpu": cpu_info(),
-            "logical_cpus": std::thread::available_parallelism().map(|count| count.get()).ok(),
+            "logical_cpus": std::thread::available_parallelism().map(std::num::NonZero::get).ok(),
         },
         "sha256": {
             "acpc": sha256(&acpc)?,

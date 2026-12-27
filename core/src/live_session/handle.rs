@@ -285,7 +285,9 @@ impl LiveSession {
 
     async fn driver_finished(&self) -> bool {
         let driver = self.inner.driver.lock().await;
-        driver.as_ref().is_none_or(|driver| driver.is_finished())
+        driver
+            .as_ref()
+            .is_none_or(tokio::task::JoinHandle::is_finished)
     }
 
     pub async fn stop(&self) {

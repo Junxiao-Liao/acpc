@@ -62,7 +62,7 @@ pub fn consumer_subscription_warning(
         let id = candidate.harness_id.as_str();
         let is_consumer = registry
             .harness(id)
-            .is_ok_and(|harness| harness.consumer_subscription());
+            .is_ok_and(crate::registry::Harness::consumer_subscription);
         if is_consumer && !flagged.contains(&id) {
             flagged.push(id);
         }

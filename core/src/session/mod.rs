@@ -219,7 +219,7 @@ impl Session {
     pub(crate) fn delegation_control(&self) -> Option<SubagentControl> {
         self.delegation
             .as_ref()
-            .map(|delegation| delegation.control())
+            .map(super::orchestration::control::SessionDelegation::control)
     }
 
     pub async fn shutdown(self) {

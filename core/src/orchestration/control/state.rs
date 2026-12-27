@@ -205,7 +205,7 @@ impl ControlShared {
     pub(crate) fn first_warning_about(&self, harness_id: &str) -> bool {
         self.warned_harnesses
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(harness_id.to_owned())
     }
 }

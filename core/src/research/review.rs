@@ -334,7 +334,11 @@ fn problems_in(draft: &ReportDraft, saved: &[ResearchPassage]) -> Vec<String> {
             .chain(text.bare_addresses.iter().map(String::as_str))
             .map(|link| format!("remove the link {}", place(link))),
     );
-    let ids: Vec<&String> = text.marks.iter().flat_map(|mark| mark.passages()).collect();
+    let ids: Vec<&String> = text
+        .marks
+        .iter()
+        .flat_map(super::statements::Mark::passages)
+        .collect();
     if ids.is_empty() && !saved.is_empty() {
         problems.push("no statement cites a passage".to_owned());
     }

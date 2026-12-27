@@ -61,10 +61,12 @@ pub(super) fn scroll_zone_by(
             crate::tui_app::pointer_tiers_clicks::scroll_tiers_focus(state, delta.signum());
         }
         ScrollZone::OverlayList => match state.overlay.overlay.as_mut() {
-            Some(Overlay::Help { scroll })
-            | Some(Overlay::ModePicker { scroll, .. })
-            | Some(Overlay::Sessions { scroll, .. })
-            | Some(Overlay::WorkerInspector { scroll, .. }) => {
+            Some(
+                Overlay::Help { scroll }
+                | Overlay::ModePicker { scroll, .. }
+                | Overlay::Sessions { scroll, .. }
+                | Overlay::WorkerInspector { scroll, .. },
+            ) => {
                 *scroll = apply(*scroll);
             }
             Some(Overlay::ModelPicker(picker)) => {
@@ -112,10 +114,12 @@ pub(super) fn set_zone_scroll(
             let _ = clamped;
         }
         ScrollZone::OverlayList => match state.overlay.overlay.as_mut() {
-            Some(Overlay::Help { scroll })
-            | Some(Overlay::ModePicker { scroll, .. })
-            | Some(Overlay::Sessions { scroll, .. })
-            | Some(Overlay::WorkerInspector { scroll, .. }) => {
+            Some(
+                Overlay::Help { scroll }
+                | Overlay::ModePicker { scroll, .. }
+                | Overlay::Sessions { scroll, .. }
+                | Overlay::WorkerInspector { scroll, .. },
+            ) => {
                 *scroll = clamped;
             }
             Some(Overlay::ModelPicker(picker)) => {

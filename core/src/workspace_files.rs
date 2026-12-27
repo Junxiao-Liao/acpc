@@ -61,8 +61,8 @@ fn load_ignore_file(dir: &Path, parent: Option<Rc<IgnoreNode>>) -> Option<Rc<Ign
     }
 }
 
-fn ignored_by_chain(chain: &Option<Rc<IgnoreNode>>, path: &Path, is_dir: bool) -> bool {
-    let mut node = chain.as_ref();
+fn ignored_by_chain(chain: Option<&Rc<IgnoreNode>>, path: &Path, is_dir: bool) -> bool {
+    let mut node = chain;
     while let Some(current) = node {
         let decision = current.matcher.matched(path, is_dir);
         if decision.is_ignore() {
@@ -113,7 +113,7 @@ pub fn find_workspace_files(
             Err(_) => continue,
         };
         let mut children = read_dir.flatten().collect::<Vec<_>>();
-        children.sort_by_key(|child| child.file_name());
+        children.sort_by_key(std::fs::DirEntry::file_name);
         for (child_index, child) in children.iter().enumerate() {
             if child_index % 64 == 0 && cancellation.is_cancelled() {
                 truncated = true;
@@ -140,7 +140,7 @@ pub fn find_workspace_files(
                 continue;
             }
             let path = child.path();
-            let ignored = ignored_by_chain(&ignores, &path, is_dir);
+            let ignored = ignored_by_chain(ignores.as_ref(), &path, is_dir);
             let heavy = is_dir && HEAVY_DIRECTORIES.contains(&name.as_str());
             let deprioritized = directory.deprioritized || ignored || heavy;
             if is_file {

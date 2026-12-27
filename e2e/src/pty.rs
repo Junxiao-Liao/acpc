@@ -214,7 +214,7 @@ impl PtySessionHandle {
             .inner
             .writer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if cfg!(windows) {
             write_like_a_windows_terminal(&mut *writer, &String::from_utf8_lossy(bytes))?;
             return Ok(());
@@ -232,7 +232,7 @@ impl PtySessionHandle {
         self.inner
             .screen
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .text()
     }
 
@@ -253,7 +253,7 @@ impl PtySessionHandle {
         self.inner
             .capture
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .len()
     }
 
@@ -262,7 +262,7 @@ impl PtySessionHandle {
             .inner
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match child.try_wait() {
             Ok(Some(status)) => format!("exited {status:?}"),
             Ok(None) => "running".to_owned(),
@@ -276,7 +276,7 @@ impl PtySessionHandle {
                 .inner
                 .screen
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (screen.text(), screen.cursor_position())
         };
         let capture_len = self.captured_length();
@@ -284,7 +284,7 @@ impl PtySessionHandle {
             .inner
             .tail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let raw_tail: String = String::from_utf8_lossy(&tail).escape_default().collect();
         let numbered = screen
@@ -315,7 +315,7 @@ impl PtySessionHandle {
         self.inner
             .capture
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -323,7 +323,7 @@ impl PtySessionHandle {
         self.inner
             .tap
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .sequences
             .iter()
             .map(|raw| {
@@ -403,7 +403,7 @@ impl PtySessionHandle {
                     .inner
                     .child
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 if let Some(status) = child.try_wait()? {
                     finished = Some(status);
                 } else if Instant::now() >= deadline {
@@ -434,7 +434,7 @@ impl PtySessionHandle {
         self.inner
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .process_id()
     }
 
@@ -443,7 +443,7 @@ impl PtySessionHandle {
             .inner
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         matches!(child.try_wait(), Ok(Some(_)))
     }
 
@@ -452,7 +452,7 @@ impl PtySessionHandle {
             .inner
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = child.kill();
     }
 }
@@ -477,7 +477,7 @@ impl PtyReaderTargets {
         let mut captured = self
             .capture
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.len() < 16 * 1024 * 1024 {
             captured.extend_from_slice(bytes);
         }
@@ -487,7 +487,7 @@ impl PtyReaderTargets {
         let mut tail = self
             .tail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if bytes.len() >= RAW_OUTPUT_TAIL_BYTES {
             tail.clear();
             tail.extend_from_slice(&bytes[bytes.len() - RAW_OUTPUT_TAIL_BYTES..]);
@@ -504,7 +504,7 @@ impl PtyReaderTargets {
         let mut screen = self
             .screen
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         screen.process(bytes);
         (cursor_queries > 0).then(|| {
             let (row, col) = screen.cursor_position();
@@ -516,7 +516,7 @@ impl PtyReaderTargets {
         let mut writer = self
             .writer
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = writer.write_all(reply.as_bytes());
         let _ = writer.flush();
     }
@@ -535,7 +535,7 @@ fn run_pty_reader(mut reader: Box<dyn Read + Send>, targets: &PtyReaderTargets) 
         targets
             .tap
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .feed(bytes);
         if let Some(reply) = targets.process_screen(bytes, cursor_queries) {
             targets.answer_cursor_queries(&reply);
@@ -545,7 +545,7 @@ fn run_pty_reader(mut reader: Box<dyn Read + Send>, targets: &PtyReaderTargets) 
     targets
         .screen
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .end_unfinished_frame();
     targets.notify.notify_waiters();
 }

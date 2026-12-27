@@ -27,18 +27,14 @@ pub(crate) struct ToolDetailPatch {
 }
 
 pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
-    let kind = if update.get("kind").is_some() {
-        Some(
-            update
-                .get("kind")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
-                .unwrap_or("other")
-                .to_owned(),
-        )
-    } else {
-        None
-    };
+    let kind = update.get("kind").is_some().then(|| {
+        update
+            .get("kind")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("other")
+            .to_owned()
+    });
     let raw_input = update.get("rawInput").or_else(|| update.get("input"));
     let input = raw_input.and_then(format_input);
     let title_kind = update
@@ -72,9 +68,8 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
                 .get("exitCode")
                 .or_else(|| output.get("exit_code"))
                 .or_else(|| {
-                    output
-                        .get("exitStatus")
-                        .and_then(|status| status.get("exitCode"))
+                    let status = output.get("exitStatus")?;
+                    status.get("exitCode")
                 })
         })
         .or_else(|| update.get("exitCode"))
@@ -141,9 +136,8 @@ pub(crate) fn patch_from_chunk(update: &Value) -> ToolDetailPatch {
         .get("exitCode")
         .or_else(|| update.get("exit_code"))
         .or_else(|| {
-            update
-                .get("output")
-                .and_then(|output| output.get("exitCode"))
+            let output = update.get("output")?;
+            output.get("exitCode")
         })
         .and_then(Value::as_i64)
         .map(|code| code as i32);
@@ -278,7 +272,7 @@ pub(crate) fn patch_from_terminal_event(update: &Value) -> Option<TerminalEventP
         .or_else(|| update.get("exit_code"))
         .and_then(Value::as_i64)
         .map(|code| code as i32);
-    let exited = update.get("exitStatus").map(|status| status.is_object());
+    let exited = update.get("exitStatus").map(serde_json::Value::is_object);
     if kind == "terminal_output_chunk" {
         return Some(TerminalEventPatch {
             terminal_id,

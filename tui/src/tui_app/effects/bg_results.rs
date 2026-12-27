@@ -118,7 +118,7 @@ fn apply_sessions_loaded(state: &mut TuiState, sessions: Result<Vec<LocalSession
             return;
         }
     };
-    state.session.cached_sessions = sessions.clone();
+    state.session.cached_sessions.clone_from(&sessions);
     let open_session = state.open_session_id();
     if let Some(Overlay::Sessions {
         sessions: shown,

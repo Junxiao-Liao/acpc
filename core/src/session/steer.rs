@@ -34,7 +34,7 @@ impl SteerState {
         peer: &mut Peer,
         session_id: &str,
         text: String,
-        sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     ) {
         if !self.immediate_ack && self.inflight.is_some() {
             self.waiting.push_back(text);
@@ -47,7 +47,7 @@ impl SteerState {
         &mut self,
         peer: &mut Peer,
         session_id: &str,
-        sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     ) {
         let Some((_, text, _)) = self.inflight.take() else {
             return;
@@ -61,7 +61,7 @@ impl SteerState {
         peer: &mut Peer,
         session_id: &str,
         outcome: &Result<Value, rpc::RpcError>,
-        sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     ) {
         let Some((_, text, _)) = self.inflight.take() else {
             return;
@@ -98,7 +98,7 @@ impl SteerState {
         &mut self,
         peer: &mut Peer,
         session_id: &str,
-        sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     ) {
         if let Some(next) = self.waiting.pop_front() {
             self.start_or_report(peer, session_id, next, sender).await;
@@ -110,7 +110,7 @@ impl SteerState {
         peer: &mut Peer,
         session_id: &str,
         text: String,
-        sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     ) {
         match start_steer_request(peer, session_id, &text, self.method).await {
             Ok(id) if self.immediate_ack => {
@@ -146,7 +146,7 @@ pub(super) async fn start_steer_request(
 }
 
 pub(super) fn report_steer(
-    sender: &Option<mpsc::UnboundedSender<SteerOutcome>>,
+    sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
     outcome: SteerOutcome,
 ) {
     if let Some(sender) = sender {

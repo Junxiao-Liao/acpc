@@ -32,7 +32,7 @@ pub(crate) fn current_model(shared: &Shared) -> String {
     shared
         .control_state
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .current_model
         .clone()
 }
@@ -89,7 +89,7 @@ pub(crate) fn expand_with_vars(shared: &Shared, template: &str, context: &StepCo
     let vars = shared
         .vars
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     expand_variables(&fixed, &vars)
 }
 
@@ -108,7 +108,7 @@ pub(crate) fn expand_value_with_vars(
                 let vars = shared
                     .vars
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 return vars.get(name).cloned().unwrap_or(Value::Null);
             }
             Value::String(expand_with_vars(shared, template, context))
@@ -258,7 +258,7 @@ impl Shared {
         let (tx, rx) = oneshot::channel();
         self.pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id.to_owned(), tx);
         self.send(json!({
             "jsonrpc": "2.0",

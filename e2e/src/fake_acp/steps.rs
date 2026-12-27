@@ -154,7 +154,7 @@ pub(crate) fn store_var(shared: &Shared, name: &str, value: Value) {
     shared
         .vars
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .insert(name.to_owned(), value);
 }
 

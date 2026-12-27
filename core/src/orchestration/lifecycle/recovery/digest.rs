@@ -372,13 +372,12 @@ fn update_text(update: &Value) -> Option<String> {
     if let Some(text) = content.get("text").and_then(Value::as_str) {
         return Some(text.to_owned());
     }
-    content.as_array().and_then(|items| {
-        items.iter().find_map(|item| {
-            if let Some(text) = item.as_str() {
-                return Some(text.to_owned());
-            }
-            item.get("text").and_then(Value::as_str).map(str::to_owned)
-        })
+    let items = content.as_array()?;
+    items.iter().find_map(|item| {
+        if let Some(text) = item.as_str() {
+            return Some(text.to_owned());
+        }
+        item.get("text").and_then(Value::as_str).map(str::to_owned)
     })
 }
 
