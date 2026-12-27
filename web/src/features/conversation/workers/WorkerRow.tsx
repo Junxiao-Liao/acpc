@@ -8,15 +8,7 @@ import { ListRow } from '../../../interface/layout/ListRow'
 import { joinParts, STRINGS } from '../../../strings'
 import { useClock } from '../panel/useClock'
 import type { WorkerStatus } from '../timeline/workerStatus'
-import {
-  type WorkerNode,
-  workerActive,
-  workerActivity,
-  workerAsks,
-  workerElapsedLabel,
-  workerModel,
-  workerStateLabel,
-} from '.'
+import { type WorkerNode, workerActive, workerAsks, workerElapsedLabel, workerStateLabel } from '.'
 
 const DOTS: Record<Exclude<WorkerStatus, 'done'>, DotState> = {
   running: 'working',
@@ -78,30 +70,21 @@ export function WorkerWithoutConversation({
 export function WorkerRow({
   worker,
   detail,
-  showsActivity = true,
   onOpen,
 }: {
   worker: WorkerNode
   detail?: ReactNode
-  showsActivity?: boolean
   onOpen: (workerId: string) => void
 }) {
   return (
     <ListRow
       title={worker.title}
-      detail={detail ?? ((showsActivity && workerActivity(worker)) || undefined)}
+      detail={detail}
       leading={<WorkerMark status={worker.status} asks={workerAsks(worker)} />}
       trailing={
-        <>
-          {detail === undefined && showsActivity && (
-            <span className="max-w-2/5 truncate text-meta text-text-tertiary @max-xl:hidden">
-              {workerModel(worker)}
-            </span>
-          )}
-          <span className={STATE_COLUMN}>
-            <ElapsedState worker={worker} />
-          </span>
-        </>
+        <span className={STATE_COLUMN}>
+          <ElapsedState worker={worker} />
+        </span>
       }
       onSelect={() => onOpen(worker.id)}
     />

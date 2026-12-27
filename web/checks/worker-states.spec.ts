@@ -86,7 +86,8 @@ test('worker rows tell how each worker ended, and a failure leads to its failed 
     .getByRole('list', { name: 'Transcript' })
     .getByRole('region', { name: 'Workers' })
     .getByRole('listitem')
-  await expect(anchors.nth(1)).toContainText('Waiting for a free place · 1 at once')
+  await expect(rows.nth(1)).toContainText('Waiting for a free place · 1 at once')
+  await expect(anchors.nth(1)).not.toContainText('Waiting for a free place')
   await expect(page.getByRole('button', { name: 'Workers: 2 running', exact: true })).toBeVisible()
   await page.setViewportSize(PHONE)
   const row = await rows.nth(1).boundingBox()
@@ -104,7 +105,9 @@ test('worker rows tell how each worker ended, and a failure leads to its failed 
 
   await expect(anchors.nth(0)).toContainText('alpha')
   await expect(anchors.nth(1)).toContainText('beta')
-  await expect(anchors.nth(2)).toContainText('Inspect gamma.')
+  await expect(rows.nth(2)).toContainText('Inspect gamma.')
+  await expect(anchors.nth(2)).toContainText('gamma')
+  await expect(anchors.nth(2)).not.toContainText('Inspect gamma.')
   await expect(anchors.nth(2)).not.toContainText('Read gamma files')
   await anchors.first().click()
   const alpha = page.getByLabel('Worker alpha')
@@ -131,9 +134,12 @@ test('a worker row says the last thing the worker wrote, however much that was',
     chunk(4, 'alpha-worker', 'notes', '\nComparing the last two tables.\n'),
   ])
   await openTemporaryChat(page)
-  const row = page.getByRole('region', { name: 'Workers' }).getByRole('listitem')
+  const row = (await openWorkerRows(page)).first()
   await expect(row).toContainText('Comparing the last two tables.')
   await expect(row).not.toContainText('Reading the plan.')
+  const transcript = page.getByRole('list', { name: 'Transcript' })
+  await expect(transcript.getByRole('region', { name: 'Workers' })).toContainText('alpha')
+  await expect(transcript).not.toContainText('Comparing the last two tables.')
 })
 
 test('time in the queue is not counted as working time', async ({ page }) => {

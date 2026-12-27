@@ -1,13 +1,20 @@
 import { joinParts, STRINGS } from '../../../strings'
-import { type WorkerNode, type WorkerTreeRow, workerModel, workerUsageLabel } from '../workers'
+import {
+  type WorkerNode,
+  type WorkerTreeRow,
+  workerActivity,
+  workerModel,
+  workerUsageLabel,
+} from '../workers'
 import { WorkerRow } from '../workers/WorkerRow'
 
 const INDENT_REM = 1.125
 
 function WorkerFacts({ worker }: { worker: WorkerNode }) {
+  const news = worker.failure ?? workerActivity(worker)
   return (
     <>
-      {worker.failure !== undefined && <span className="block truncate">{worker.failure}</span>}
+      {news !== '' && <span className="block truncate">{news}</span>}
       <span className="block truncate">
         {joinParts([workerModel(worker), workerUsageLabel(worker)])}
       </span>

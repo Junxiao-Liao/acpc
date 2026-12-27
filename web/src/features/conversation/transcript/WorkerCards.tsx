@@ -26,7 +26,7 @@ function WorkerOfRow({ row }: { row: RowOf<'worker'> }) {
           status={row.status}
         />
       ) : (
-        <WorkerRow worker={worker} showsActivity={false} onOpen={openWorker} />
+        <WorkerRow worker={worker} onOpen={openWorker} />
       )}
     </li>
   )
