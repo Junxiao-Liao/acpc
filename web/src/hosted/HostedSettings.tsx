@@ -1,4 +1,4 @@
-import { CircleUser, Settings2, UsersRound } from 'lucide-react'
+import { CircleUser, KeyRound, Settings2, Sparkles, UsersRound } from 'lucide-react'
 
 import type { ThemeChoice } from '../features/appearance/theme'
 import type { SettingsSection } from '../features/navigation/routes'
@@ -10,9 +10,23 @@ import { Button } from '../interface/actions/Button'
 import { Switch } from '../interface/fields/Switch'
 import { STRINGS } from '../strings'
 import { PeopleSettings } from './administration/PeopleSettings'
+import { ModelsSettings } from './models/ModelsSettings'
 import type { Identity } from './types'
 
 const TEXT = STRINGS.settings
+
+const adminEntries = (you: string) => [
+  {
+    section: 'shared-models' as const,
+    icon: KeyRound,
+    content: () => <ModelsSettings key="everybody" scope="everybody" />,
+  },
+  {
+    section: 'people' as const,
+    icon: UsersRound,
+    content: () => <PeopleSettings you={you} />,
+  },
+]
 
 export default function HostedSettings({
   section,
@@ -66,15 +80,12 @@ export default function HostedSettings({
             </SettingGroup>
           ),
         },
-        ...(identity?.admin === true
-          ? [
-              {
-                section: 'people' as const,
-                icon: UsersRound,
-                content: () => <PeopleSettings you={identity.email} />,
-              },
-            ]
-          : []),
+        {
+          section: 'my-models',
+          icon: Sparkles,
+          content: () => <ModelsSettings key="mine" scope="mine" />,
+        },
+        ...(identity?.admin === true ? adminEntries(identity.email) : []),
       ]}
     />
   )

@@ -124,6 +124,17 @@ const HOSTED: GalleryState[] = [
   hosted('settings-general', '#/settings/general'),
   hosted('settings-account', '#/settings/account'),
   hosted('settings-people', '#/settings/people', nothing, { admin: true }),
+  hosted('settings-my-models', '#/settings/my-models'),
+  hosted('settings-shared-models', '#/settings/shared-models', nothing, { admin: true }),
+  hosted('key-add', '#/settings/shared-models', press('Add key for Anthropic'), { admin: true }),
+  hosted('models-choose', '#/settings/my-models', press('Choose models of lh')),
+  hosted(
+    'models-found',
+    '#/settings/my-models',
+    inTurn(press('Choose models of lh'), async (page) => {
+      await page.getByRole('searchbox').fill('openrouter/*:free')
+    }),
+  ),
   hosted('person-add', '#/settings/people', press('Add person'), { admin: true }),
   hosted('person-options', '#/settings/people', press('Options for ada@example.test'), {
     admin: true,

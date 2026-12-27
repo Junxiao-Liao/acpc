@@ -1,5 +1,13 @@
 export type SettingsSection =
-  'general' | 'harnesses' | 'tiers' | 'models' | 'remote' | 'account' | 'people'
+  | 'general'
+  | 'harnesses'
+  | 'tiers'
+  | 'models'
+  | 'remote'
+  | 'account'
+  | 'people'
+  | 'my-models'
+  | 'shared-models'
 
 export type Route =
   | { page: 'new' }
@@ -20,6 +28,8 @@ const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   'remote',
   'account',
   'people',
+  'my-models',
+  'shared-models',
 ]
 
 const EARLIER_SECTIONS: Record<string, SettingsSection> = {

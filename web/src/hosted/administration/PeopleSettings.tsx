@@ -27,8 +27,8 @@ function detailOf(person: Person, you: string): string | undefined {
 }
 
 const Address = ({ email }: { email: string }) =>
-  email.split(/(?=[.@])/).map((part, place) => (
-    <Fragment key={`${place}${part}`}>
+  email.split(/(?=[.@])/).map((part, place, parts) => (
+    <Fragment key={parts.slice(0, place + 1).join('')}>
       <wbr />
       {part}
     </Fragment>

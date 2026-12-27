@@ -1,11 +1,10 @@
 import { Check } from 'lucide-react'
-
+import { HarnessTile } from '../../features/models/HarnessTile'
 import { matchesEveryWord } from '../../features/search/matchesEveryWord'
 import { Button } from '../../interface/actions/Button'
 import { Icon } from '../../interface/Icon'
 import { STRINGS } from '../../strings'
 import type { RegistryAgentCandidate } from '../api'
-import { HarnessTile } from './HarnessTile'
 
 const TEXT = STRINGS.harnesses
 

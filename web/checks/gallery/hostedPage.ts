@@ -24,6 +24,7 @@ import {
 } from './samples/conversations'
 import { approvalConversation, questionConversation, questionForm } from './samples/decisions'
 import type { SampleEvent } from './samples/eventLog'
+import { MY_MODELS, SHARED_MODELS } from './samples/serverModels'
 import { workerConversation } from './samples/workers'
 
 export type HostedState = {
@@ -124,6 +125,8 @@ const ROUTES: Record<string, Handler> = {
   '/api/live/changes': () => QUIET_STREAM,
   '/api/secret-chats': list([{ id: SECRET_ID, title: null }]),
   '/api/admin/people': () => json(PEOPLE),
+  '/api/admin/harnesses': () => json(SHARED_MODELS),
+  '/api/my-harnesses': () => json(MY_MODELS),
   '/api/auth/otp/request': () => ({
     status: 202,
     json: { status: 'accepted', resend_after_seconds: 60 },

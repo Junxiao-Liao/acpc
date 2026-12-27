@@ -1,6 +1,7 @@
 import { LogIn, MoreHorizontal, Pencil, RotateCw, Trash2 } from 'lucide-react'
 
 import { harnessName } from '../../features/models/agentNames'
+import { HarnessTile } from '../../features/models/HarnessTile'
 import { Button } from '../../interface/actions/Button'
 import { IconButton } from '../../interface/actions/IconButton'
 import { classNames } from '../../interface/classNames'
@@ -9,7 +10,6 @@ import { Menu, MenuItem, MenuSeparator } from '../../interface/overlays/Menu'
 import { joinParts, STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { HarnessStateMark } from './HarnessStateMark'
-import { HarnessTile } from './HarnessTile'
 import type { HarnessState } from './harnessChecks'
 import { formatCommandLine } from './harnessDraft'
 

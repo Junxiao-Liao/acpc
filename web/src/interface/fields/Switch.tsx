@@ -7,22 +7,26 @@ export function Switch({
   checked,
   onChange,
   disabled = false,
+  hideLabel = false,
 }: {
   label: string
   detail?: string
   checked: boolean
   onChange: (checked: boolean) => void
   disabled?: boolean
+  hideLabel?: boolean
 }) {
   const id = useId()
   return (
     <label htmlFor={id} className="flex min-h-9 items-center gap-4 touch:min-h-11">
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{label}</span>
-        {detail !== undefined && (
-          <span className="block text-meta text-text-tertiary">{detail}</span>
-        )}
-      </span>
+      {!hideLabel && (
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{label}</span>
+          {detail !== undefined && (
+            <span className="block text-meta text-text-tertiary">{detail}</span>
+          )}
+        </span>
+      )}
       <BaseSwitch.Root
         id={id}
         aria-label={label}

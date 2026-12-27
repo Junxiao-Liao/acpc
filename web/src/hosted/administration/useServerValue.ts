@@ -42,5 +42,6 @@ export function useServerValue<T>(read: (signal?: AbortSignal) => Promise<T>): S
       setWorking(false)
     }
   }
-  return { value, failed, working, load: () => load(), change }
+  const loadAgain = useCallback(() => load(), [load])
+  return { value, failed, working, load: loadAgain, change }
 }

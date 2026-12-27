@@ -36,7 +36,11 @@ export async function request<T>(
     method = 'GET',
     body,
     signal,
-  }: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {},
+  }: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
+    body?: unknown
+    signal?: AbortSignal
+  } = {},
 ): Promise<T> {
   const response = await fetch(path, {
     method,
