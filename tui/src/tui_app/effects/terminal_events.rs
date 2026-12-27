@@ -8,7 +8,9 @@ use futures_util::StreamExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-const PAUSE_THAT_ENDS_A_PASTE: Duration = Duration::from_millis(8);
+const PAUSE_THAT_ENDS_A_KEY: Duration = Duration::from_millis(8);
+const PAUSE_THAT_ENDS_A_PASTE: Duration = Duration::from_millis(30);
+const KEYS_NOBODY_TYPES_TOGETHER: usize = 3;
 const KEYS_THAT_CAN_ACT: [char; 2] = ['\n', '\t'];
 
 pub(crate) fn push_coalesced(batch: &mut Vec<TermEvent>, ev: TermEvent) {
@@ -84,7 +86,12 @@ async fn join_pasted_keys(first: TermEvent, events: &mut EventStream) -> Vec<Ter
             typed.push(event);
             text.push(character);
         }
-        next = tokio::time::timeout(PAUSE_THAT_ENDS_A_PASTE, events.next())
+        let pause = if typed.len() < KEYS_NOBODY_TYPES_TOGETHER {
+            PAUSE_THAT_ENDS_A_KEY
+        } else {
+            PAUSE_THAT_ENDS_A_PASTE
+        };
+        next = tokio::time::timeout(pause, events.next())
             .await
             .ok()
             .flatten()

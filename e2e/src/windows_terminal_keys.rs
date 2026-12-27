@@ -4,7 +4,7 @@ use std::time::Duration;
 
 const PASTE_START: &str = "\x1b[200~";
 const PASTE_END: &str = "\x1b[201~";
-const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(40);
+const PAUSE_BETWEEN_KEYS: Duration = Duration::from_millis(70);
 const PAUSE_AFTER_A_PASTE: Duration = Duration::from_millis(400);
 const KEYS_IN_THE_WINDOWS_FORMAT: [(&str, &str); 4] = [
     ("\x1b\r", "\x1b[13;28;13;1;2;1_\x1b[13;28;13;0;2;1_"),
