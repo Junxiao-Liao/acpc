@@ -161,7 +161,7 @@ async fn interactive_ux_upgrades() -> anyhow::Result<()> {
     settle(500).await;
     let screen = pty.screen_text();
     assert!(
-        screen.contains("[Pasted #1 · 30 lines]"),
+        screen.contains("[Pasted 30 lines]"),
         "large paste did not collapse into a chip:\n{screen}"
     );
     pty.write_str(" chip probe\r")?;

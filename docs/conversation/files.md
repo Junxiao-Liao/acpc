@@ -17,7 +17,7 @@ This works in the terminal, in the desktop app, and in the web app for sessions 
 
 ## Paste a long text
 
-In the terminal, a pasted text of more than 10 lines or 1,000 characters is shown as a short label such as `[Pasted #1 · 42 lines]`. The agent receives the whole text.
+In the terminal, a pasted text of more than 10 lines or 1,000 characters is shown as one element, such as `[Pasted 42 lines]`. The cursor steps over it, one press of `Backspace` removes it, and the agent receives the whole text.
 
 ## Other folders
 

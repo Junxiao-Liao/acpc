@@ -1,4 +1,5 @@
-use crate::tui_app::selection::cell_width;
+use super::paste_pills::PastePills;
+use crate::tui_app::word_boundary::is_pill;
 
 pub(super) fn prev_char_boundary(text: &str, index: usize) -> usize {
     let mut i = index.saturating_sub(1);
@@ -22,19 +23,23 @@ pub(super) fn byte_index_at_char_col(line: &str, col: usize) -> usize {
         .map_or(line.len(), |(idx, _)| idx)
 }
 
-pub(super) fn wrap_typed_words(text: &str, max_width: usize) -> Vec<Vec<char>> {
+pub(super) fn wrap_typed_words(text: &str, max_width: usize, pills: &PastePills) -> Vec<Vec<char>> {
     let mut rows = Vec::new();
     let mut current = Vec::new();
     let mut width = 0usize;
     for ch in text.chars() {
-        let cw = cell_width(ch);
+        let cw = pills.width_of(ch);
         if ch != ' ' && !current.is_empty() && cw > 0 && width + cw > max_width {
             let word_start = current
                 .iter()
-                .rposition(|character| *character == ' ')
-                .map_or(current.len(), |space| space + 1);
+                .rposition(|character| *character == ' ' || is_pill(*character))
+                .filter(|_| !is_pill(ch))
+                .map_or(current.len(), |boundary| boundary + 1);
             let word = current.split_off(word_start);
-            width = word.iter().map(|character| cell_width(*character)).sum();
+            width = word
+                .iter()
+                .map(|character| pills.width_of(*character))
+                .sum();
             rows.push(std::mem::replace(&mut current, word));
         }
         current.push(ch);

@@ -5,5 +5,6 @@ pub(crate) mod composer_commands;
 pub(crate) mod editor;
 mod editor_wrap;
 pub(crate) mod file_completion;
+mod paste_pills;
 pub(crate) mod submitted_prompt;
 pub(crate) mod text_sanitize;

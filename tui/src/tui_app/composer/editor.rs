@@ -1,78 +1,29 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use rust_i18n::t;
-
 use super::editor_wrap::{
     byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_typed_words,
 };
-use crate::strings::app;
-use crate::tui_app::selection::cell_width;
+use super::paste_pills::PastePills;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
 };
-use crate::tui_app::word_boundary::{boundary_left, boundary_right};
+use crate::tui_app::word_boundary::{boundary_left, boundary_right, is_pill};
 
-const MAX_INLINE_PASTE_LINES: usize = 10;
-const MAX_INLINE_PASTE_CHARS: usize = 1000;
 const UNDO_CAP: usize = 200;
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct PasteChips {
-    next_id: usize,
-    entries: Vec<(String, std::sync::Arc<str>)>,
-}
-
-impl PasteChips {
-    pub(crate) fn should_collapse(text: &str) -> bool {
-        text.lines().count() > MAX_INLINE_PASTE_LINES
-            || text.chars().count() > MAX_INLINE_PASTE_CHARS
-    }
-
-    pub(crate) fn register(&mut self, text: &str) -> String {
-        self.next_id += 1;
-        let line_count = text.lines().count();
-        let token = if line_count > 1 {
-            t!(app::PASTED_LINES, id = self.next_id, count = line_count).into_owned()
-        } else {
-            t!(
-                app::PASTED_CHARS,
-                id = self.next_id,
-                count = text.chars().count()
-            )
-            .into_owned()
-        };
-        self.entries
-            .push((token.clone(), std::sync::Arc::from(text)));
-        token
-    }
-
-    pub(crate) fn expand(&self, text: &str) -> String {
-        let mut expanded = text.to_owned();
-        for (token, content) in &self.entries {
-            expanded = expanded.replace(token, content.as_ref());
-        }
-        expanded
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.next_id = 0;
-        self.entries.clear();
-    }
-}
 
 #[derive(Clone)]
 struct EditorSnapshot {
     text: String,
     cursor: usize,
-    chips: PasteChips,
+    pills: PastePills,
 }
 
 #[derive(Default, Clone)]
 pub(crate) struct ComposerEditor {
     text: String,
     cursor: usize,
-    chips: PasteChips,
+    pills: PastePills,
     undo: Vec<EditorSnapshot>,
     redo: Vec<EditorSnapshot>,
 }
@@ -118,11 +69,11 @@ impl ComposerEditor {
         }
         self.text.clear();
         self.cursor = 0;
-        self.chips.clear();
+        self.pills.clear();
     }
 
     pub(crate) fn take_trimmed(&mut self) -> String {
-        let value = self.chips.expand(&self.text).trim().to_owned();
+        let value = self.pills.expand(&self.text).trim().to_owned();
         self.clear();
         self.undo.clear();
         self.redo.clear();
@@ -155,14 +106,12 @@ impl ComposerEditor {
             return;
         }
         self.snapshot();
-        if PasteChips::should_collapse(&normalized) {
-            let token = self.chips.register(&normalized);
-            self.text.insert_str(self.cursor, &token);
-            self.cursor += token.len();
-            return;
-        }
-        self.text.insert_str(self.cursor, &normalized);
-        self.cursor += normalized.len();
+        let inserted = self
+            .pills
+            .pill_for(&normalized)
+            .map_or(normalized, String::from);
+        self.text.insert_str(self.cursor, &inserted);
+        self.cursor += inserted.len();
     }
 
     pub(crate) fn backspace(&mut self) {
@@ -276,7 +225,7 @@ impl ComposerEditor {
         let rows: usize = self
             .text
             .split('\n')
-            .map(|line| wrap_typed_words(line, body_width).len())
+            .map(|line| wrap_typed_words(line, body_width, &self.pills).len())
             .sum();
         rows.clamp(1, max_height.max(1)) as u16
     }
@@ -314,7 +263,7 @@ impl ComposerEditor {
         let mut cursor_vcol = 2usize;
 
         for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_typed_words(line, body_width);
+            let chunks = wrap_typed_words(line, body_width, &self.pills);
             let mut char_start = 0usize;
             for (chunk_idx, chunk) in chunks.iter().enumerate() {
                 let chunk_len = chunk.len();
@@ -332,8 +281,11 @@ impl ComposerEditor {
                     };
                     if let Some(local_col) = in_chunk {
                         cursor_vrow = visual_rows.len();
-                        let col_w: usize =
-                            chunk.iter().take(local_col).map(|c| cell_width(*c)).sum();
+                        let col_w: usize = chunk
+                            .iter()
+                            .take(local_col)
+                            .map(|c| self.pills.width_of(*c))
+                            .sum();
                         cursor_vcol = 2 + col_w;
                     }
                 }
@@ -360,18 +312,9 @@ impl ComposerEditor {
                 } else {
                     EMPTY_GUTTER
                 };
-                let body: String = chunk
-                    .iter()
-                    .map(|ch| match ch {
-                        '\t' => "    ".to_owned(),
-                        c if c.is_control() => String::new(),
-                        c => c.to_string(),
-                    })
-                    .collect();
-                Line::from(vec![
-                    Span::styled(gutter, prompt_style),
-                    Span::styled(body, Style::default().fg(text_color())),
-                ])
+                std::iter::once(Span::styled(gutter, prompt_style))
+                    .chain(typed_spans(chunk, &self.pills))
+                    .collect()
             })
             .collect();
 
@@ -394,7 +337,7 @@ impl ComposerEditor {
         let mut visual_rows = Vec::new();
         let mut cursor_vrow = 0usize;
         for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_typed_words(line, body_width);
+            let chunks = wrap_typed_words(line, body_width, &self.pills);
             let mut char_start = 0usize;
             for chunk in chunks {
                 let chunk_len = chunk.len();
@@ -425,7 +368,7 @@ impl ComposerEditor {
         let mut used = 0usize;
         let mut char_col = 0usize;
         for ch in chunk {
-            let ch_w = cell_width(*ch);
+            let ch_w = self.pills.width_of(*ch);
             if used + ch_w / 2 >= target_width {
                 break;
             }
@@ -458,7 +401,7 @@ impl ComposerEditor {
         EditorSnapshot {
             text: self.text.clone(),
             cursor: self.cursor,
-            chips: self.chips.clone(),
+            pills: self.pills.clone(),
         }
     }
 
@@ -476,6 +419,33 @@ impl ComposerEditor {
         while !self.text.is_char_boundary(self.cursor) {
             self.cursor -= 1;
         }
-        self.chips = snapshot.chips;
+        self.pills = snapshot.pills;
     }
+}
+
+fn typed_spans<'a>(
+    characters: &'a [char],
+    pills: &'a PastePills,
+) -> impl Iterator<Item = Span<'static>> + 'a {
+    characters
+        .chunk_by(|left, right| !is_pill(*left) && !is_pill(*right))
+        .map(|run| {
+            run.first()
+                .and_then(|character| pills.label(*character))
+                .map_or_else(
+                    || Span::styled(printable(run), text_color()),
+                    |label| Span::styled(label.to_owned(), accent_style()),
+                )
+        })
+}
+
+fn printable(characters: &[char]) -> String {
+    characters
+        .iter()
+        .map(|character| match character {
+            '\t' => "    ".to_owned(),
+            control if control.is_control() => String::new(),
+            other => other.to_string(),
+        })
+        .collect()
 }
