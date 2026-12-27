@@ -41,7 +41,8 @@ use acpc_core::{LiveSession, LocalEventStore};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Router, middleware};
-use tokio::sync::{Mutex, RwLock};
+use tokio::sync::Mutex;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::auth::authorize;
@@ -57,7 +58,7 @@ pub struct HostState {
     pub(crate) sessions: Arc<Mutex<BTreeMap<Uuid, LiveSession>>>,
     login_attempts: LoginAttempts,
     file_scans: WorkspaceFileScans,
-    local_lifecycle: Arc<RwLock<bool>>,
+    session_operations: TaskTracker,
     token: Arc<str>,
     authority: Arc<str>,
 }
@@ -77,7 +78,7 @@ impl HostState {
             sessions: Arc::new(Mutex::new(BTreeMap::new())),
             login_attempts: LoginAttempts::default(),
             file_scans: WorkspaceFileScans::default(),
-            local_lifecycle: Arc::new(RwLock::new(false)),
+            session_operations: TaskTracker::new(),
             token: Arc::from(token),
             authority: Arc::from(address.to_string()),
         }

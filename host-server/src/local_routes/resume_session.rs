@@ -40,7 +40,7 @@ async fn resume_session_inner(
     state: HostState,
     id: Uuid,
 ) -> Result<(StatusCode, Json<OpenedSession>), DetailedError> {
-    let _operation = state.local_session_operation().await?;
+    let _operation = state.local_session_operation()?;
     if state.sessions.lock().await.contains_key(&id) {
         return Err(DetailedError::message(StatusCode::CONFLICT, SESSION_ACTIVE));
     }

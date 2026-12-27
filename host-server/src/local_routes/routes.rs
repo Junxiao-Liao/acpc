@@ -22,9 +22,9 @@ use crate::strings::{
 use crate::{ApiError, DetailedError, HostState};
 
 pub(crate) async fn attention(State(state): State<HostState>) -> Json<Value> {
-    let sessions = state.sessions.lock().await;
+    let sessions = state.sessions.lock().await.clone();
     let mut items = Vec::new();
-    for (id, session) in sessions.iter() {
+    for (id, session) in &sessions {
         for card in session.broker().cards().await {
             let mut item = match card {
                 BrokerCard::Permission(card) => json!({
