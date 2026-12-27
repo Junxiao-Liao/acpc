@@ -177,3 +177,35 @@ async fn only_candidate_waits_until_its_rate_limit_ends() -> anyhow::Result<()> 
     assert_eq!(started_assignments(&world).await?.len(), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn trouble_that_a_worker_got_over_does_not_explain_a_later_failure() -> anyhow::Result<()> {
+    let (world, _) = Box::pin(run(
+        offered_workers(),
+        script(vec![
+            Step::Notice {
+                severity: "warning".into(),
+                title: "Usage limit reached for the first key".into(),
+                description: None,
+            },
+            text("went on with the second key"),
+            Step::Finish {
+                stop_reason: Some("error".into()),
+            },
+        ]),
+        vec![
+            first_delegation(Some(SMALL)),
+            after_update(vec![delegate(task("second", Some(SMALL)), "second")]),
+            join_and_finish(),
+        ],
+    ))
+    .await?;
+    assert_eq!(
+        started_assignments(&world).await?,
+        [
+            started("first", "worker", Some("small"), 1),
+            started("second", "worker", Some("small"), 1),
+        ]
+    );
+    Ok(())
+}

@@ -18,6 +18,7 @@ pub(super) struct TurnRuntime {
     pub(super) completion: Option<TurnOutcome>,
     pub(super) prompt_evidence: bool,
     pub(super) failure_notices: Vec<String>,
+    pub(super) went_on_after_notice: bool,
     pub(super) refusals_told: HashSet<String>,
     pub(super) cancel_requested: bool,
     pub(super) cancel_deadline: Option<Instant>,
@@ -123,7 +124,7 @@ pub(super) fn prompt_response_effect(
                     Some("error") => Err(stop_failure(
                         "error",
                         &result,
-                        &runtime.failure_notices,
+                        runtime,
                         t!(AGENT_STOPPED_WITH_ERROR).to_string(),
                     )),
                     Some("refusal") => {
@@ -150,17 +151,23 @@ pub(super) fn prompt_response_effect(
 }
 
 pub(super) fn record_failure_notice(runtime: &mut TurnRuntime, update: &Value) {
-    if let Some(notice) = failure_notice(update)
-        && !runtime
-            .failure_notices
-            .iter()
-            .any(|existing| existing == &notice)
-    {
+    if let Some(notice) = failure_notice(update) {
+        runtime.failure_notices.retain(|known| *known != notice);
         runtime.failure_notices.push(notice);
         if runtime.failure_notices.len() > 4 {
             runtime.failure_notices.remove(0);
         }
+        runtime.went_on_after_notice = false;
+    } else if shows_work_of_the_agent(update) {
+        runtime.went_on_after_notice = true;
     }
+}
+
+fn shows_work_of_the_agent(update: &Value) -> bool {
+    update
+        .get("sessionUpdate")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| is_prompt_evidence(kind) && !kind.starts_with("user_message"))
 }
 
 pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> anyhow::Result<()> {
@@ -183,12 +190,7 @@ pub(super) fn apply_state_update(runtime: &mut TurnRuntime, update: &Value) -> a
             } else {
                 t!(AGENT_PROMPT_ERROR).to_string()
             };
-            return Err(stop_failure(
-                stop_reason,
-                update,
-                &runtime.failure_notices,
-                fallback,
-            ));
+            return Err(stop_failure(stop_reason, update, runtime, fallback));
         }
         Some("idle") if runtime.prompt_evidence => {
             match update.get("stopReason").and_then(Value::as_str) {
@@ -235,18 +237,20 @@ pub(crate) fn failure_notice(update: &Value) -> Option<String> {
 fn stop_failure(
     stop_reason: &str,
     stopped: &Value,
-    notices: &[String],
+    runtime: &TurnRuntime,
     fallback: String,
 ) -> anyhow::Error {
-    let error = stopped
+    let named = stopped
         .get("error")
-        .and_then(|error| serde_json::from_value::<rpc::RpcError>(error.clone()).ok());
-    let failure = match (notices.last(), error) {
-        (Some(notice), _) => classify_stop_or_notice(Some(stop_reason), notice),
-        (None, Some(error)) => {
-            let detail = crate::peer::format_rpc_error(&error);
-            classify_rpc_error(&error, detail)
+        .and_then(|error| serde_json::from_value::<rpc::RpcError>(error.clone()).ok())
+        .map(|error| classify_rpc_error(&error, crate::peer::format_rpc_error(&error)));
+    let failure = match (named, runtime.failure_notices.last()) {
+        (Some(named), _) if !matches!(named, DriverError::Transient(_)) => named,
+        (_, Some(notice)) if !runtime.went_on_after_notice => {
+            classify_stop_or_notice(Some(stop_reason), notice)
         }
+        (Some(named), _) => named,
+        (None, Some(notice)) => DriverError::Transient(notice.clone()),
         (None, None) => DriverError::Transient(fallback),
     };
     failure.into()

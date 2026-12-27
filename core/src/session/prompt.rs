@@ -122,6 +122,7 @@ impl Session {
                 completion: None,
                 prompt_evidence: false,
                 failure_notices: Vec::new(),
+                went_on_after_notice: false,
                 refusals_told: HashSet::new(),
                 cancel_requested: false,
                 cancel_deadline: None,
