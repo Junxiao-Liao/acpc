@@ -43,7 +43,9 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            desktop/package-lock.json
+            web/package-lock.json
       - run: npm ci
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -202,6 +204,7 @@ jobs:
           name: acpc-linux-resource-sample
           path: ${{ runner.temp }}/acpc-resource.json
           if-no-files-found: error
+          retention-days: 7
 
   hosted:
     name: test hosted server
@@ -299,6 +302,7 @@ jobs:
           name: acpc-desktop-${{ runner.os }}-${{ runner.arch }}
           path: desktop/acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar
           if-no-files-found: error
+          retention-days: 7
 
   prepare:
     if: >-
@@ -429,6 +433,7 @@ jobs:
           name: tui-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+          retention-days: 3
 
   build-web:
     name: Build Web PWA bundle
@@ -442,8 +447,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - name: Build Web PWA
         working-directory: web
         run: |
@@ -459,6 +462,7 @@ jobs:
           name: web-dist
           path: dist/acpc-web-dist.tar.gz
           if-no-files-found: error
+          retention-days: 3
 
   build-host:
     name: Build host server and image (${{ matrix.architecture }})
@@ -529,11 +533,13 @@ jobs:
           name: host-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
+          retention-days: 3
       - uses: actions/upload-artifact@v7
         with:
           name: image-${{ matrix.architecture }}
           path: image-${{ matrix.architecture }}.tar.gz
           if-no-files-found: error
+          retention-days: 3
 
   build-desktop:
     name: Build Desktop installers (${{ matrix.os }})
@@ -551,10 +557,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: |
-            desktop/package-lock.json
-            web/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
       - name: Build release host sidecar
         run: cargo build --locked --release -p acpc-host-server --no-default-features
@@ -595,6 +597,7 @@ jobs:
           name: desktop-${{ matrix.os }}
           path: release-out/*
           if-no-files-found: error
+          retention-days: 3
 
   publish:
     name: Create GitHub Release
