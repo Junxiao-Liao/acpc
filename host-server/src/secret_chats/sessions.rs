@@ -54,13 +54,71 @@ struct Chat {
 }
 
 impl Chat {
-    async fn is_in_use(&self) -> bool {
-        self.closed.receiver_count() > 0 || !self.session.is_idle().await
+    fn is_followed(&self) -> bool {
+        self.closed.receiver_count() > 0
     }
 
     async fn stop(self) {
         self.closed.send_replace(true);
         self.session.stop().await;
+    }
+}
+
+struct SeenChat {
+    id: Uuid,
+    session: LiveSession,
+    is_followed: bool,
+    last_used: Instant,
+}
+
+impl SeenChat {
+    async fn is_in_use(&self) -> bool {
+        self.is_followed || !self.session.is_idle().await
+    }
+}
+
+impl Inner {
+    async fn chats_seen_now(&self, belongs: impl Fn(&Chat) -> bool) -> Vec<SeenChat> {
+        self.sessions
+            .lock()
+            .await
+            .iter()
+            .filter(|(_, chat)| belongs(chat))
+            .map(|(id, chat)| SeenChat {
+                id: *id,
+                session: chat.session.clone(),
+                is_followed: chat.is_followed(),
+                last_used: chat.last_used,
+            })
+            .collect()
+    }
+
+    async fn take_if_still_unused(&self, seen: &SeenChat) -> Option<Chat> {
+        let mut sessions = self.sessions.lock().await;
+        sessions
+            .get(&seen.id)
+            .is_some_and(|chat| chat.last_used == seen.last_used && !chat.is_followed())
+            .then(|| sessions.remove(&seen.id))
+            .flatten()
+    }
+
+    async fn note_use(&self, id: Uuid, now: Instant) {
+        if let Some(chat) = self.sessions.lock().await.get_mut(&id) {
+            chat.last_used = chat.last_used.max(now);
+        }
+    }
+
+    async fn take_abandoned(&self) -> Vec<Chat> {
+        let now = Instant::now();
+        let mut abandoned = Vec::new();
+        for seen in self.chats_seen_now(|_| true).await {
+            if seen.is_in_use().await {
+                self.note_use(seen.id, now).await;
+            } else if now.duration_since(seen.last_used) >= ABANDONED_AFTER {
+                abandoned.extend(self.take_if_still_unused(&seen).await);
+            }
+        }
+        abandoned
     }
 }
 
@@ -171,15 +229,18 @@ impl SecretChats {
     }
 
     async fn longest_unused(&self, owner: &str) -> Option<Chat> {
-        let mut sessions = self.inner.sessions.lock().await;
-        let mut unused = None;
-        for (id, chat) in sessions.iter().filter(|(_, chat)| chat.owner == owner) {
-            let older = unused.is_none_or(|(_, last_used)| chat.last_used < last_used);
-            if older && !chat.is_in_use().await {
-                unused = Some((*id, chat.last_used));
+        let mut chats = self.inner.chats_seen_now(|chat| chat.owner == owner).await;
+        chats.sort_by_key(|seen| seen.last_used);
+        for seen in chats {
+            if seen.is_in_use().await {
+                continue;
+            }
+            let unused = self.inner.take_if_still_unused(&seen).await;
+            if unused.is_some() {
+                return unused;
             }
         }
-        unused.and_then(|(id, _)| sessions.remove(&id))
+        None
     }
 
     pub(crate) async fn stop_all(&self) {
@@ -339,28 +400,12 @@ async fn end_abandoned_chats(inner: Weak<Inner>) {
         let Some(inner) = inner.upgrade() else {
             return;
         };
-        let abandoned = take_abandoned(&mut *inner.sessions.lock().await, Instant::now()).await;
-        for chat in abandoned {
+        for chat in inner.take_abandoned().await {
             let owner = chat.owner.clone();
             chat.stop().await;
             inner.live.notify(&owner);
         }
     }
-}
-
-async fn take_abandoned(sessions: &mut BTreeMap<Uuid, Chat>, now: Instant) -> Vec<Chat> {
-    let mut abandoned = Vec::new();
-    for (id, chat) in sessions.iter_mut() {
-        if chat.is_in_use().await {
-            chat.last_used = now;
-        } else if now.duration_since(chat.last_used) >= ABANDONED_AFTER {
-            abandoned.push(*id);
-        }
-    }
-    abandoned
-        .iter()
-        .filter_map(|id| sessions.remove(id))
-        .collect()
 }
 
 async fn watch_decisions(
