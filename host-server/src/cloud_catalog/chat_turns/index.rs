@@ -8,6 +8,7 @@ use crate::ApiError;
 use crate::cloud_catalog::chat_turns::context::Exchange;
 use crate::cloud_catalog::chat_turns::derived;
 use crate::cloud_catalog::orm;
+use crate::cloud_catalog::store::writer::{CatalogWrite, CatalogWriter, TurnWrite};
 use crate::cloud_catalog::store::{CloudCatalog, unavailable};
 
 pub(crate) struct IndexRow {
@@ -191,7 +192,17 @@ pub(crate) async fn ensure_index(
     {
         return Ok(());
     }
-    repair_index(catalog, owner, chat, head).await
+    let owner = owner.to_owned();
+    catalog
+        .write(|reply| {
+            CatalogWrite::Turn(TurnWrite::RepairIndex {
+                owner,
+                chat,
+                head,
+                reply,
+            })
+        })
+        .await
 }
 
 fn index_hash(index: &[IndexRow]) -> String {
@@ -236,15 +247,14 @@ async fn index_state_matches(
     Ok(row.head == head && row.index_version == 2 && row.index_hash == index_hash(index))
 }
 
-async fn repair_index(
-    catalog: &CloudCatalog,
+pub(crate) async fn repair_index(
+    writer: &CatalogWriter,
     owner: &str,
     chat: Uuid,
     head: i64,
 ) -> Result<(), ApiError> {
-    let _guard = catalog.writer.lock().await;
     let key = chat.to_string();
-    let mut db = catalog.db();
+    let mut db = writer.db();
     let mut transaction = crate::cloud_catalog::store::immediate_transaction(&mut db).await?;
     let current_head = chat_events_head(&mut transaction, owner, &key).await?;
     if current_head != head {

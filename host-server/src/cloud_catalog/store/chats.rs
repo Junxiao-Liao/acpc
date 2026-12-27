@@ -1,6 +1,7 @@
 use axum::http::StatusCode;
 use uuid::Uuid;
 
+use super::writer::{CatalogWrite, CatalogWriter, RecordWrite};
 use super::{
     CloudCatalog, delete_chat_rows, ensure_project_exists, immediate_transaction, int_field,
     now_ms, optional_text, text_field, unavailable,
@@ -33,7 +34,77 @@ impl CloudCatalog {
         project_id: Option<Uuid>,
         title: String,
     ) -> Result<ChatRecord, ApiError> {
-        let _guard = self.writer.lock().await;
+        self.write(|reply| {
+            CatalogWrite::Record(RecordWrite::CreateChat {
+                owner,
+                requested_id,
+                project_id,
+                title,
+                reply,
+            })
+        })
+        .await
+    }
+
+    pub(crate) async fn delete_chat(&self, owner: String, chat: Uuid) -> Result<(), ApiError> {
+        self.write(|reply| CatalogWrite::Record(RecordWrite::DeleteChat { owner, chat, reply }))
+            .await
+    }
+
+    pub(crate) async fn list_chats(
+        &self,
+        owner: String,
+        page: CatalogPage,
+    ) -> Result<Vec<ChatRecord>, ApiError> {
+        let mut db = self.db();
+        let rows = match page.project_id {
+            Some(project) => toasty::sql::query(
+                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND project_id = ?5 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+            )
+            .bind(owner)
+            .bind(page.created_at_ms)
+            .bind(page.id)
+            .bind(page.limit)
+            .bind(project.to_string())
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?,
+            None => toasty::sql::query(
+                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
+            )
+            .bind(owner)
+            .bind(page.created_at_ms)
+            .bind(page.id)
+            .bind(page.limit)
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?,
+        };
+        let mut chats = Vec::new();
+        for row in &rows {
+            let id = text_field(row, 0)?;
+            let project = optional_text(row, 1)?;
+            chats.push(ChatRecord {
+                id: Uuid::parse_str(&id).map_err(|_| unavailable())?,
+                project_id: project
+                    .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
+                    .transpose()?,
+                title: text_field(row, 2)?,
+                created_at_ms: int_field(row, 3)?,
+            });
+        }
+        Ok(chats)
+    }
+}
+
+impl CatalogWriter {
+    pub(in crate::cloud_catalog) async fn create_chat(
+        &self,
+        owner: String,
+        requested_id: Option<Uuid>,
+        project_id: Option<Uuid>,
+        title: String,
+    ) -> Result<ChatRecord, ApiError> {
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
         let project_text = project_id.map(|id| id.to_string());
@@ -96,12 +167,15 @@ impl CloudCatalog {
                 .map_err(|_| unavailable())?;
         }
         transaction.commit().await.map_err(|_| unavailable())?;
-        self.catalog_changes.notify(&owner);
+        self.notices.notify_catalog(&owner);
         Ok(record)
     }
 
-    pub(crate) async fn delete_chat(&self, owner: String, chat: Uuid) -> Result<(), ApiError> {
-        let _guard = self.writer.lock().await;
+    pub(in crate::cloud_catalog) async fn delete_chat(
+        &self,
+        owner: String,
+        chat: Uuid,
+    ) -> Result<(), ApiError> {
         let mut db = self.db();
         let mut transaction = immediate_transaction(&mut db).await?;
         let chat_key = chat.to_string();
@@ -125,52 +199,7 @@ impl CloudCatalog {
             return Err(unavailable());
         }
         transaction.commit().await.map_err(|_| unavailable())?;
-        self.notify_owner(&owner);
+        self.notices.notify_owner(&owner);
         Ok(())
-    }
-
-    pub(crate) async fn list_chats(
-        &self,
-        owner: String,
-        page: CatalogPage,
-    ) -> Result<Vec<ChatRecord>, ApiError> {
-        let mut db = self.db();
-        let rows = match page.project_id {
-            Some(project) => toasty::sql::query(
-                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND project_id = ?5 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
-            )
-            .bind(owner)
-            .bind(page.created_at_ms)
-            .bind(page.id)
-            .bind(page.limit)
-            .bind(project.to_string())
-            .exec(&mut db)
-            .await
-            .map_err(|_| unavailable())?,
-            None => toasty::sql::query(
-                "SELECT id, project_id, title, created_at_ms FROM chats WHERE owner = ?1 AND created_at_ms <= ?2 AND (created_at_ms < ?2 OR id < ?3) ORDER BY created_at_ms DESC, id DESC LIMIT ?4",
-            )
-            .bind(owner)
-            .bind(page.created_at_ms)
-            .bind(page.id)
-            .bind(page.limit)
-            .exec(&mut db)
-            .await
-            .map_err(|_| unavailable())?,
-        };
-        let mut chats = Vec::new();
-        for row in &rows {
-            let id = text_field(row, 0)?;
-            let project = optional_text(row, 1)?;
-            chats.push(ChatRecord {
-                id: Uuid::parse_str(&id).map_err(|_| unavailable())?,
-                project_id: project
-                    .map(|value| Uuid::parse_str(&value).map_err(|_| unavailable()))
-                    .transpose()?,
-                title: text_field(row, 2)?,
-                created_at_ms: int_field(row, 3)?,
-            });
-        }
-        Ok(chats)
     }
 }

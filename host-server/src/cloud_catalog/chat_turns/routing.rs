@@ -5,6 +5,7 @@ use uuid::Uuid;
 use crate::ApiError;
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
+use crate::cloud_catalog::store::writer::{CatalogWrite, CatalogWriter, TurnWrite};
 use crate::cloud_catalog::strings::{CHAT_NOT_FOUND, REQUESTED_HOSTED_TARGET_UNAVAILABLE};
 use crate::hosted_runtime::HostedRuntime;
 
@@ -198,15 +199,35 @@ pub(crate) async fn commit_switch(
     harness: &str,
     model: &str,
 ) -> Result<(), ApiError> {
-    let _guard = catalog.writer.lock().await;
-    let mut db = catalog.db();
-    orm::ChatSettingRow::upsert_by_owner_and_chat_id(owner.to_owned(), chat.to_string())
-        .active_harness(harness.to_owned())
-        .active_model(Some(model.to_owned()))
+    let (owner, harness, model) = (owner.to_owned(), harness.to_owned(), model.to_owned());
+    catalog
+        .write(|reply| {
+            CatalogWrite::Turn(TurnWrite::SwitchTarget {
+                owner,
+                chat,
+                harness,
+                model,
+                reply,
+            })
+        })
+        .await
+}
+
+pub(crate) async fn write_switch(
+    writer: &CatalogWriter,
+    owner: String,
+    chat: Uuid,
+    harness: String,
+    model: String,
+) -> Result<(), ApiError> {
+    let mut db = writer.db();
+    orm::ChatSettingRow::upsert_by_owner_and_chat_id(owner.clone(), chat.to_string())
+        .active_harness(harness)
+        .active_model(Some(model))
         .exec(&mut db)
         .await
         .map_err(|_| unavailable())?;
-    catalog.notify_owner(owner);
+    writer.notices.notify_owner(&owner);
     Ok(())
 }
 

@@ -1,17 +1,18 @@
 #[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::Arc;
 
 use axum::http::StatusCode;
-use tokio::sync::{Mutex, watch};
+use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 mod chats;
 mod controls;
 mod events;
 mod sign_ins;
+pub(super) mod writer;
 
+use self::writer::{CatalogWrite, CatalogWriter, RecordWrite, start_writer};
 use super::changes::CatalogChanges;
 #[cfg(target_os = "linux")]
 use super::chat_turns::live_turns::LiveTurns;
@@ -35,11 +36,39 @@ const CHAT_CHILD_DELETE_STATEMENTS: &[&str] = &[
 ];
 
 #[derive(Clone)]
+pub(crate) struct CatalogNotices {
+    chats: watch::Sender<()>,
+    catalog: CatalogChanges,
+}
+
+impl CatalogNotices {
+    fn new() -> Self {
+        Self {
+            chats: watch::channel(()).0,
+            catalog: CatalogChanges::default(),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn notify_chats(&self) {
+        self.chats.send_replace(());
+    }
+
+    pub(super) fn notify_catalog(&self, owner: &str) {
+        self.catalog.notify(owner);
+    }
+
+    pub(super) fn notify_owner(&self, owner: &str) {
+        self.chats.send_replace(());
+        self.notify_catalog(owner);
+    }
+}
+
+#[derive(Clone)]
 pub(super) struct CloudCatalog {
     db: toasty::Db,
-    pub(super) writer: Arc<Mutex<()>>,
-    changes: watch::Sender<()>,
-    pub(super) catalog_changes: CatalogChanges,
+    writes: mpsc::Sender<CatalogWrite>,
+    notices: CatalogNotices,
     #[cfg(target_os = "linux")]
     pub(super) live_turns: LiveTurns,
     #[cfg(target_os = "linux")]
@@ -55,11 +84,11 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
 
 #[cfg(target_os = "linux")]
 fn over(db: toasty::Db) -> CloudCatalog {
+    let notices = CatalogNotices::new();
     CloudCatalog {
+        writes: start_writer(db.clone(), notices.clone()),
         db,
-        writer: Arc::default(),
-        changes: watch::channel(()).0,
-        catalog_changes: CatalogChanges::default(),
+        notices,
         live_turns: LiveTurns::default(),
         turn_admission: TurnAdmission::default(),
     }
@@ -67,11 +96,11 @@ fn over(db: toasty::Db) -> CloudCatalog {
 
 #[cfg(not(target_os = "linux"))]
 fn over(db: toasty::Db) -> CloudCatalog {
+    let notices = CatalogNotices::new();
     CloudCatalog {
+        writes: start_writer(db.clone(), notices.clone()),
         db,
-        writer: Arc::default(),
-        changes: watch::channel(()).0,
-        catalog_changes: CatalogChanges::default(),
+        notices,
     }
 }
 
@@ -157,7 +186,7 @@ impl CloudCatalog {
     }
 
     pub(super) fn watch(&self) -> watch::Receiver<()> {
-        self.changes.subscribe()
+        self.notices.chats.subscribe()
     }
 
     #[cfg(target_os = "linux")]
@@ -176,20 +205,28 @@ impl CloudCatalog {
     }
 
     pub(super) async fn checkpoint_wal(&self) {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        let _ = toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
-            .exec(&mut db)
+        let _ = self
+            .write(|reply| CatalogWrite::Record(RecordWrite::CheckpointLog { reply }))
             .await;
     }
 
     pub(super) fn watch_catalog(&self, owner: &str) -> watch::Receiver<()> {
-        self.catalog_changes.watch(owner)
+        self.notices.catalog.watch(owner)
     }
 
+    #[cfg(target_os = "linux")]
     pub(super) fn notify_owner(&self, owner: &str) {
-        self.changes.send_replace(());
-        self.catalog_changes.notify(owner);
+        self.notices.notify_owner(owner);
+    }
+}
+
+impl CatalogWriter {
+    async fn checkpoint_log(&self) -> Result<(), ApiError> {
+        toasty::sql::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .exec(&mut self.db())
+            .await
+            .map_err(|_| unavailable())?;
+        Ok(())
     }
 }
 

@@ -3,6 +3,7 @@ use uuid::Uuid;
 use crate::ApiError;
 
 use super::super::orm;
+use super::writer::{CatalogWrite, CatalogWriter, TurnWrite};
 use super::{CloudCatalog, now_ms, unavailable};
 
 impl CloudCatalog {
@@ -13,18 +14,15 @@ impl CloudCatalog {
         chat: Uuid,
         effort: &str,
     ) -> Result<(), ApiError> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        orm::ChatControlPreferenceRow::upsert_by_owner_and_chat_id(
-            owner.to_owned(),
-            chat.to_string(),
-        )
-        .effort(Some(effort.to_owned()))
-        .exec(&mut db)
+        self.write(|reply| {
+            CatalogWrite::Turn(TurnWrite::SetChatEffort {
+                owner: owner.to_owned(),
+                chat,
+                effort: effort.to_owned(),
+                reply,
+            })
+        })
         .await
-        .map_err(|_| unavailable())?;
-        self.changes.send_replace(());
-        Ok(())
     }
 
     #[cfg(target_os = "linux")]
@@ -59,18 +57,52 @@ impl CloudCatalog {
         options: &str,
         current: Option<&str>,
     ) -> Result<(), ApiError> {
-        let _guard = self.writer.lock().await;
-        let mut db = self.db();
-        orm::HostedEffortOptionRow::upsert_by_harness_and_model(
-            harness.to_owned(),
-            model.to_owned(),
-        )
-        .options(options.to_owned())
-        .current_value(current.map(str::to_owned))
-        .updated_at_ms(now_ms())
-        .exec(&mut db)
+        self.write(|reply| {
+            CatalogWrite::Turn(TurnWrite::SaveEffortOptions {
+                harness: harness.to_owned(),
+                model: model.to_owned(),
+                options: options.to_owned(),
+                current: current.map(str::to_owned),
+                reply,
+            })
+        })
         .await
-        .map_err(|_| unavailable())?;
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl CatalogWriter {
+    pub(in crate::cloud_catalog) async fn set_chat_effort(
+        &self,
+        owner: String,
+        chat: Uuid,
+        effort: String,
+    ) -> Result<(), ApiError> {
+        let mut db = self.db();
+        orm::ChatControlPreferenceRow::upsert_by_owner_and_chat_id(owner, chat.to_string())
+            .effort(Some(effort))
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
+        self.notices.notify_chats();
+        Ok(())
+    }
+
+    pub(in crate::cloud_catalog) async fn save_effort_options(
+        &self,
+        harness: String,
+        model: String,
+        options: String,
+        current: Option<String>,
+    ) -> Result<(), ApiError> {
+        let mut db = self.db();
+        orm::HostedEffortOptionRow::upsert_by_harness_and_model(harness, model)
+            .options(options)
+            .current_value(current)
+            .updated_at_ms(now_ms())
+            .exec(&mut db)
+            .await
+            .map_err(|_| unavailable())?;
         Ok(())
     }
 }

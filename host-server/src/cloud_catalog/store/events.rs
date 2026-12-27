@@ -6,6 +6,8 @@ use axum::http::StatusCode;
 use uuid::Uuid;
 
 #[cfg(target_os = "linux")]
+use super::writer::{CatalogWrite, CatalogWriter, TurnWrite};
+#[cfg(target_os = "linux")]
 use super::{SummaryCommit, TurnCommitMeta, immediate_transaction, stale_cursor};
 use super::{chat_instructions, int_field, text_field, unavailable};
 use crate::ApiError;
@@ -84,10 +86,33 @@ impl CloudCatalog {
         events: Vec<Event>,
         meta: TurnCommitMeta,
     ) -> Result<i64, ApiError> {
-        let _guard = self.writer.lock().await;
+        self.write(|reply| {
+            CatalogWrite::Turn(TurnWrite::CommitTurn {
+                owner: owner.to_owned(),
+                chat,
+                expected_seq,
+                events,
+                meta: Box::new(meta),
+                reply,
+            })
+        })
+        .await
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl CatalogWriter {
+    pub(in crate::cloud_catalog) async fn commit_turn(
+        &self,
+        owner: &str,
+        chat: Uuid,
+        expected_seq: i64,
+        events: Vec<Event>,
+        meta: TurnCommitMeta,
+    ) -> Result<i64, ApiError> {
         let mut db = self.db();
         let head = commit_events(&mut db, owner, chat, expected_seq, events, meta).await?;
-        self.notify_owner(owner);
+        self.notices.notify_owner(owner);
         Ok(head)
     }
 }
