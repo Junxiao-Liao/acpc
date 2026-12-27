@@ -10,7 +10,9 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
-use crate::driver_error::{DriverError, classify_rpc_error, enrich_driver_error};
+use crate::driver_error::{
+    DriverError, classify_rpc_error, enrich_driver_error, harness_must_start_again,
+};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
@@ -25,6 +27,7 @@ const LONGEST_SILENCE_OF_A_CONTROL: Duration = Duration::from_secs(30);
 const MOST_BYTES_OF_A_REQUEST: usize = 8 * MEGABYTE;
 const MEGABYTE: usize = 1024 * 1024;
 const TIME_FOR_STDERR_TO_ARRIVE: Duration = Duration::from_millis(50);
+const TIME_FOR_THE_REASON_TO_ARRIVE: Duration = Duration::from_secs(1);
 
 pub struct Peer {
     io: WireTransport,
@@ -87,9 +90,27 @@ impl Peer {
             .checked_add(1)
             .ok_or_else(|| DriverError::protocol_violation(t!(REQUEST_ID_OVERFLOW).to_string()))?;
         let message = rpc::request(id, method, &params);
-        self.send(message).await?;
+        if let Err(closed) = self.send(message).await {
+            return Err(self.reason_for_closing(closed).await);
+        }
         self.next_id = id;
         Ok(id)
+    }
+
+    async fn reason_for_closing(&mut self, closed: anyhow::Error) -> anyhow::Error {
+        if !harness_must_start_again(&closed) {
+            return closed;
+        }
+        let reason = async {
+            loop {
+                if let Err(reason) = self.next_line().await {
+                    return reason;
+                }
+            }
+        };
+        timeout(TIME_FOR_THE_REASON_TO_ARRIVE, reason)
+            .await
+            .unwrap_or(closed)
     }
 
     pub async fn receive(&mut self) -> anyhow::Result<Received> {
