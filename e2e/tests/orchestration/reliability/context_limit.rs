@@ -50,6 +50,15 @@ fn count(rows: &[Value], kind: &str) -> usize {
 
 #[tokio::test]
 async fn nearly_full_worker_is_compacted_before_its_next_prompt() -> anyhow::Result<()> {
+    Box::pin(compact_nearly_full_worker(vec![usage(20), finish()])).await
+}
+
+#[tokio::test]
+async fn compaction_without_a_new_usage_report_counts_as_success() -> anyhow::Result<()> {
+    Box::pin(compact_nearly_full_worker(vec![finish()])).await
+}
+
+async fn compact_nearly_full_worker(compaction: Vec<Step>) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
@@ -73,7 +82,7 @@ async fn nearly_full_worker_is_compacted_before_its_next_prompt() -> anyhow::Res
         PromptScript {
             expect_text: Some("/compact".into()),
             ack: None,
-            steps: vec![usage(20), finish()],
+            steps: compaction,
         },
         script(vec![
             Step::ExpectPromptContains {

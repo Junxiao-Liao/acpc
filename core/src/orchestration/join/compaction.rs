@@ -36,6 +36,7 @@ pub(crate) async fn compact(request: CompactionRequest<'_>) -> anyhow::Result<bo
         return Ok(false);
     }
     let version = session.negotiated.version;
+    let usage_before = session.last_context_usage.take();
     let stop = cancellation.child_token();
     let sender = sender.clone();
     let scope = scope.to_owned();
@@ -62,11 +63,14 @@ pub(crate) async fn compact(request: CompactionRequest<'_>) -> anyhow::Result<bo
             }
         }
     };
-    match outcome {
-        Ok(TurnOutcome::Finished) => Ok(session
+    if matches!(outcome, Ok(TurnOutcome::Finished)) {
+        return Ok(session
             .last_context_usage
-            .is_none_or(ContextUsage::has_room_again)),
-        Ok(TurnOutcome::Cancelled | TurnOutcome::Failed) => Ok(false),
+            .is_none_or(ContextUsage::has_room_again));
+    }
+    session.last_context_usage = session.last_context_usage.or(usage_before);
+    match outcome {
+        Ok(_) => Ok(false),
         Err(error) if session_is_still_usable(&error) => Ok(false),
         Err(error) => Err(error),
     }
