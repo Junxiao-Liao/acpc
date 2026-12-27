@@ -55,7 +55,7 @@ The workers pane appears with the first worker and stays when the tiers or the h
 
 `acpc` keeps harnesses from starting their own subagents, swarms or workflows, because their work, limits and approvals would not be visible.
 
-How `acpc` switches them off depends on what the harness offers. The launch command is recognised by its executable or package name in [`core/src/native_delegation/switches.toml`](../core/src/native_delegation/switches.toml), and values you configured yourself are kept and extended.
+How `acpc` switches them off depends on what the harness offers. The launch command is recognised by its executable or package name in [`core/src/native_delegation/switches.toml`](https://github.com/Junxiao-Liao/acpc/blob/main/core/src/native_delegation/switches.toml), and values you configured yourself are kept and extended.
 
 | Harness | Switch | Confirmed by |
 | --- | --- | --- |
