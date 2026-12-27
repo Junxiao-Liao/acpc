@@ -102,3 +102,4 @@ pub(super) const CONFIGURED_MODEL_TOKENIZER_UNSUPPORTED: &str =
 #[cfg(not(feature = "cloud-catalog"))]
 pub(super) const EMBEDDED_CLOUD_CATALOG_NOT_ENABLED: &str =
     "cloud.embedded_cloud_catalog_not_enabled";
+pub(super) const ADMIN_NEEDS_DATABASE: &str = "config.admin_needs_database";

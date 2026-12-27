@@ -87,6 +87,7 @@ pub(crate) fn decode_session(signing_key: &[u8; 32], token: &str) -> anyhow::Res
     Ok(SessionRecord {
         subject: decoded.claims.sub,
         jti: decoded.claims.jti,
+        issued_at: decoded.claims.iat,
         expires_at: decoded.claims.exp,
     })
 }

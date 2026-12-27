@@ -1,5 +1,7 @@
 rust_i18n::i18n!("locales");
 
+#[cfg(feature = "cloud-catalog")]
+mod administration;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod agent_gateway;
 mod auth;

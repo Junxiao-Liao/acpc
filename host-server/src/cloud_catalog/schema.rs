@@ -2,7 +2,7 @@
 
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 3;
+pub(crate) const SCHEMA_VERSION: i64 = 4;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -175,6 +175,16 @@ const CREATE_ENDED_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS ended_sign_ins (
     expires_at INTEGER NOT NULL
 )";
 
+const CREATE_PEOPLE: &str = "CREATE TABLE IF NOT EXISTS people (
+    email TEXT NOT NULL PRIMARY KEY,
+    added_at INTEGER NOT NULL
+)";
+
+const CREATE_SERVER_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS server_settings (
+    name TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -255,8 +265,20 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
+    from_version: 3,
+    ddl: &[CREATE_PEOPLE, CREATE_SERVER_SETTINGS],
+    legacy_columns: &[],
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
-    steps: &[MIGRATE_V0_TO_V1, MIGRATE_V1_TO_V2, MIGRATE_V2_TO_V3],
+    steps: &[
+        MIGRATE_V0_TO_V1,
+        MIGRATE_V1_TO_V2,
+        MIGRATE_V2_TO_V3,
+        MIGRATE_V3_TO_V4,
+    ],
 };

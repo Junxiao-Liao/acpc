@@ -7,6 +7,7 @@ export const SETTINGS_STRINGS = {
     models: 'Models',
     remote: 'Remote control',
     account: 'Account',
+    people: 'People',
   },
   saving: 'Saving',
   saved: 'Saved',

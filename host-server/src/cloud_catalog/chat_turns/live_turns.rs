@@ -145,6 +145,14 @@ impl LiveTurns {
         stop.is_some()
     }
 
+    pub(crate) fn stop_all_of(&self, owner: &str) {
+        self.chats()
+            .iter()
+            .filter(|((belongs_to, _), _)| belongs_to == owner)
+            .filter_map(|(_, live)| live.stop())
+            .for_each(|stop| stop.request(StopReason::Person));
+    }
+
     pub(crate) async fn close(&self, owner: &str, chat: Uuid) -> ClosedChat {
         let chat = (owner.to_owned(), chat);
         let mut ended = self.ended.subscribe();

@@ -19,6 +19,8 @@ mod routes;
 #[cfg(feature = "cloud-catalog")]
 mod schema;
 #[cfg(feature = "cloud-catalog")]
+mod server_records;
+#[cfg(feature = "cloud-catalog")]
 mod store;
 #[cfg(feature = "cloud-catalog")]
 mod store_helpers;
@@ -28,12 +30,14 @@ mod turn;
 #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
 mod turn_payload;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use axum::Router;
 use uuid::Uuid;
 
 use crate::ApiError;
+use crate::config_file::invalid;
 use crate::hosted_auth::HostedAuth;
 
 #[derive(Clone)]
@@ -63,6 +67,44 @@ impl CatalogRoutes {
         );
         Ok(Self {})
     }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn people(
+        &self,
+        allowlist: &BTreeSet<String>,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        self.server_records()
+            .map_err(|_| invalid("admin", strings::ADMIN_NEEDS_DATABASE))?
+            .people_after_taking_over(allowlist)
+            .await
+            .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1)))
+    }
+
+    #[cfg(not(feature = "cloud-catalog"))]
+    pub(crate) async fn people(
+        &self,
+        _: &BTreeSet<String>,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        Err(invalid("admin", strings::ADMIN_NEEDS_DATABASE))
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) fn server_records(&self) -> Result<server_records::ServerRecords, ApiError> {
+        self.catalog
+            .as_ref()
+            .map(|catalog| server_records::ServerRecords::new(catalog.db()))
+            .ok_or_else(store::unavailable)
+    }
+
+    #[cfg(all(feature = "cloud-catalog", target_os = "linux"))]
+    pub(crate) fn stop_turns_of(&self, owner: &str) {
+        if let Some(catalog) = &self.catalog {
+            catalog.live_turns.stop_all_of(owner);
+        }
+    }
+
+    #[cfg(all(feature = "cloud-catalog", not(target_os = "linux")))]
+    pub(crate) fn stop_turns_of(&self, _: &str) {}
 
     #[cfg(feature = "cloud-catalog")]
     pub(crate) async fn ended_sign_ins(&self, now: u64) -> anyhow::Result<Vec<(Uuid, u64)>> {

@@ -2,7 +2,9 @@ _version = 1
 
 "config.unreadable" = "cannot read %{path}"
 "config.too_large" = "%{path} is larger than %{megabytes} MB"
+"config.not_enough_memory" = "needs at least 64"
 "config.not_an_email_address" = "not an e-mail address"
+"config.admin_needs_database" = "needs cloud_database"
 "config.not_a_public_origin" = "must be an https address without a path, such as https://chat.example.org"
 "config.empty" = "must not be empty"
 "config.zero" = "must not be 0"

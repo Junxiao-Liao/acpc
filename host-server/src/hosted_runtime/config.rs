@@ -9,8 +9,8 @@ use rust_i18n::t;
 use serde::Deserialize;
 
 use super::strings::{
-    NAME, NOT_A_COMMAND, NOT_A_PROGRAM, NOT_AN_IMAGE_DIGEST, NUL_CHARACTER, RESERVE_TOKENS,
-    TOKENIZER, UNKNOWN_MODEL, UNKNOWN_TARGET,
+    NAME, NOT_A_COMMAND, NOT_A_PROGRAM, NOT_AN_IMAGE_DIGEST, NOT_ENOUGH_MEMORY, NUL_CHARACTER,
+    RESERVE_TOKENS, TOKENIZER, UNKNOWN_MODEL, UNKNOWN_TARGET,
 };
 #[cfg(feature = "cloud-catalog")]
 use super::strings::{NO_DEFAULT_TARGET, TARGET_UNAVAILABLE};
@@ -61,6 +61,8 @@ pub(crate) struct ModelBudget {
     pub reserve_tokens: usize,
 }
 
+const LEAST_MEMORY_MB: u64 = 64;
+
 const fn usual_memory_mb() -> u64 {
     1024
 }
@@ -70,6 +72,7 @@ pub(super) async fn read(path: &Path) -> anyhow::Result<RuntimeConfig> {
     config.podman = program(&config.podman).await?;
     validate_launch("", &config.image, &config.command, &config.args)?;
     config.access.check("access")?;
+    validate_memory("memory_mb", config.memory_mb)?;
     for (name, target) in &config.targets {
         validate_target(name, target)?;
     }
@@ -142,11 +145,20 @@ async fn program(path: &Path) -> anyhow::Result<PathBuf> {
     Ok(program)
 }
 
+fn validate_memory(field: &str, memory_mb: u64) -> anyhow::Result<()> {
+    ensure!(
+        memory_mb >= LEAST_MEMORY_MB,
+        invalid(field, NOT_ENOUGH_MEMORY)
+    );
+    Ok(())
+}
+
 fn validate_target(name: &str, target: &Target) -> anyhow::Result<()> {
     let field = format!("targets.{name}.");
     ensure!(is_name(name), invalid("targets", NAME));
     validate_launch(&field, &target.image, &target.command, &target.args)?;
     target.access.check(&format!("{field}access"))?;
+    validate_memory(&format!("{field}memory_mb"), target.memory_mb)?;
     ensure!(
         target.models.contains_key(&target.default_model),
         invalid(&format!("{field}default_model"), UNKNOWN_MODEL)

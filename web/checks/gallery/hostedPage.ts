@@ -28,6 +28,7 @@ import { workerConversation } from './samples/workers'
 
 export type HostedState = {
   signedIn?: boolean
+  admin?: boolean
   empty?: boolean
   catalogFails?: boolean
   secret?: SampleEvent[]
@@ -45,6 +46,12 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
   [WORK_IDS.question]: questionConversation(WORK_IDS.question, QUESTION_ID),
   [WORK_IDS.changed]: repairConversation(WORK_IDS.changed),
 }
+
+const PEOPLE = [
+  { email: SAMPLE_EMAIL, admin: true },
+  { email: 'ada@example.test', admin: false },
+  { email: 'grace.with.a.rather.long.address@mail.example.test', admin: false },
+]
 
 const QUIET_STREAM = {
   contentType: 'text/event-stream',
@@ -112,6 +119,7 @@ const ROUTES: Record<string, Handler> = {
   '/api/cloud/catalog/changes': () => QUIET_STREAM,
   '/api/live/changes': () => QUIET_STREAM,
   '/api/secret-chats': list([{ id: SECRET_ID, title: null }]),
+  '/api/admin/people': () => json(PEOPLE),
   '/api/auth/otp/request': () => ({
     status: 202,
     json: { status: 'accepted', resend_after_seconds: 60 },
@@ -142,7 +150,9 @@ export async function openHostedPage(page: Page, state: HostedState = {}, addres
     const method = route.request().method()
     if (url.pathname === '/api/auth/session')
       return route.fulfill(
-        state.signedIn === false ? { status: 401 } : { json: { email: SAMPLE_EMAIL } },
+        state.signedIn === false
+          ? { status: 401 }
+          : { json: { email: SAMPLE_EMAIL, admin: state.admin } },
       )
     const projectFile = /^\/api\/cloud\/projects\/[^/]+\/files\/?(.*)$/.exec(url.pathname)
     if (projectFile !== null)

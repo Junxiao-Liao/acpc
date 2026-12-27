@@ -33,6 +33,7 @@ export {
   HostedError,
   logout,
   registerPushSubscription,
+  request,
   requestCode,
   session,
   unregisterPushSubscription,

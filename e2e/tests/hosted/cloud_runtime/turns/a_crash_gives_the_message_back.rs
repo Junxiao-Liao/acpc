@@ -22,6 +22,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     let mut answer = String::new();
     timeout(TURN_TIMEOUT, sent.read_to_string(&mut answer)).await??;
     ensure!(answer.starts_with("HTTP/1.1 202"), "{answer}");
+    wait_attempt_visible(&host, &chat, &token, request_id, &["generating"]).await?;
     host.stop().await?;
     let host = fixture.start(&runtime).await?;
     let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;

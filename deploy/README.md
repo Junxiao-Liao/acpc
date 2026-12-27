@@ -43,7 +43,7 @@ Create the tunnel token file with the token issued for your named tunnel. It mus
 
 `host.env` holds the secrets that `auth.json` refers to; set its mode to `0600`. [Sign-in settings](../docs/hosting/sign-in.md) describes the signing key, the three mail services, the test mail and the keys for notifications, and [Look after the server](../docs/hosting/operate.md) covers reboots, backups, updates and mails that do not arrive.
 
-In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the allowlist, sender, and delivery provider. People stay signed in when the server restarts; taking an address off the allowlist ends its sign-ins with the next start, and a new signing key ends all of them. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
+In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the admin, sender, and delivery provider. The admin adds and removes people in the settings of the web app. People stay signed in when the server restarts; a new signing key signs everyone out. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
 ### Tunnel route
 

@@ -9,7 +9,8 @@ Copy `auth.example.json` and change it:
 | Field | Meaning |
 |---|---|
 | `public_origin` | The exact public address, for example `https://acpc.example.com` |
-| `allowlist` | The email addresses that may sign in |
+| `admin` | The email address of the admin, who adds and removes people under Settings > People |
+| `allowlist` | Without an admin, the email addresses that may sign in; with one, it is taken over once and then ignored |
 | `sender` | The address the codes come from |
 | `delivery` | The [mail service](#mail-service) |
 | `signing_key_env` | The name of the variable with the signing key |
@@ -93,4 +94,4 @@ Delete `vapid.pem` afterwards. With new keys, or after a restart of the server, 
 
 ## Take access away
 
-Remove the address from `allowlist` and restart the server. Its sign-ins end. A new signing key signs everyone out.
+The admin removes people under Settings > People. They are signed out at once, their running answers stop, and their chats stay on the server. Without an admin, remove the address from `allowlist` and restart the server. A new signing key signs everyone out.

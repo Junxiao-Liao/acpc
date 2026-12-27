@@ -123,6 +123,7 @@ const HOSTED: GalleryState[] = [
   hosted('settings', '#/settings'),
   hosted('settings-general', '#/settings/general'),
   hosted('settings-account', '#/settings/account'),
+  hosted('settings-people', '#/settings/people', nothing, { admin: true }),
   hosted('chat', chat(CHAT_IDS.repair)),
   hosted('chat-menu', chat(CHAT_IDS.repair), openTitleMenu),
   hosted('chat-delete', chat(CHAT_IDS.repair), inTurn(openTitleMenu, choose('Delete chat'))),

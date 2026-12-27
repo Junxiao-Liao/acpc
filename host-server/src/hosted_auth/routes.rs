@@ -114,6 +114,7 @@ fn signed_in_routes(auth: &HostedAuth) -> Router<HostedAuth> {
     let router = crate::remote_works::router()
         .merge(crate::hosted_live::router())
         .merge(crate::web_push::router());
+    let router = merge_administration(router, auth);
     auth.catalog
         .merge(merge_secret_chats(router, auth))
         .route_layer(middleware::from_fn_with_state(
@@ -121,6 +122,16 @@ fn signed_in_routes(auth: &HostedAuth) -> Router<HostedAuth> {
             require_sign_in,
         ))
         .layer(DefaultBodyLimit::max(MESSAGE_BODY_BYTES))
+}
+
+#[cfg(feature = "cloud-catalog")]
+fn merge_administration(router: Router<HostedAuth>, auth: &HostedAuth) -> Router<HostedAuth> {
+    router.merge(crate::administration::router(auth))
+}
+
+#[cfg(not(feature = "cloud-catalog"))]
+fn merge_administration(router: Router<HostedAuth>, _: &HostedAuth) -> Router<HostedAuth> {
+    router
 }
 
 async fn require_sign_in(
@@ -206,7 +217,7 @@ async fn request_otp(
         return Ok(accepted(TIME_BETWEEN_MAILS));
     };
     let mail = state.take_mail(&email, now);
-    if mail.granted && auth.allowlist.contains(&email) {
+    if mail.granted && auth.people.may_sign_in(&email) {
         send_code(&auth, &mut state, email, now);
     }
     Ok(accepted(mail.next_in))
@@ -248,7 +259,7 @@ async fn verify_otp(
     let redeemed = state.redeem_code(&email, now, |digest| {
         token::otp_matches(&auth.otp_key, &email, &body.code, digest)
     });
-    if !redeemed {
+    if !redeemed || !auth.people.may_sign_in(&email) {
         return Err(unauthorized().into());
     }
     let session_token =
@@ -263,11 +274,19 @@ async fn verify_otp(
     let body = if native {
         json!({"email":email,"token":session_token})
     } else {
-        json!({"email":email})
+        identity(&auth, &email)
     };
     let mut response = (StatusCode::OK, Json(body)).into_response();
     response.headers_mut().insert(SET_COOKIE, cookie);
     Ok(response)
+}
+
+fn identity(auth: &HostedAuth, email: &str) -> Value {
+    if auth.people.is_admin(email) {
+        json!({"email":email,"admin":true})
+    } else {
+        json!({"email":email})
+    }
 }
 
 async fn session(
@@ -275,7 +294,7 @@ async fn session(
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
     let identity = authenticate_session(&auth, &headers).await?;
-    Ok(Json(json!({"email":identity.subject})))
+    Ok(Json(self::identity(&auth, &identity.subject)))
 }
 
 async fn end_sign_in(auth: HostedAuth, identity: SessionRecord) -> Result<(), ApiError> {
@@ -309,7 +328,7 @@ pub(crate) async fn authenticate_session(
     let credential = credential_token(headers)?;
     let record =
         token::decode_session(&auth.signing_key, &credential).map_err(|_| unauthorized())?;
-    if !auth.allowlist.contains(&record.subject) || !auth.state.lock().await.recognise(&record) {
+    if !auth.people.accept(&record) || !auth.state.lock().await.recognise(&record) {
         return Err(unauthorized());
     }
     Ok(record)

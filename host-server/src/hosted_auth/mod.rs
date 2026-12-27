@@ -5,6 +5,7 @@ mod mail_allowance;
 mod mail_queue;
 mod open_codes;
 mod open_streams;
+mod people;
 mod routes;
 mod sign_ins;
 mod smtp;
@@ -14,7 +15,6 @@ mod test_mail;
 mod token;
 mod visitor;
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -31,19 +31,20 @@ use crate::web_push::WebPushService;
 
 use self::mail_queue::MailQueue;
 use self::open_streams::OpenStreams;
+use self::people::People;
 use self::sign_ins::SignIns;
 use self::state::AuthState;
 
 #[derive(Clone)]
 pub struct HostedAuth {
     pub(crate) state: Arc<Mutex<AuthState>>,
-    pub(crate) allowlist: Arc<BTreeSet<String>>,
+    pub(crate) people: People,
     pub(crate) signing_key: Arc<[u8; 32]>,
     pub(crate) otp_key: Arc<[u8; 32]>,
     pub(crate) mails: MailQueue,
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
-    catalog: CatalogRoutes,
+    pub(crate) catalog: CatalogRoutes,
     pub(crate) open_streams: OpenStreams,
     pub(crate) remote_works: RemoteWorks,
     pub(crate) web_push: Option<WebPushService>,
@@ -59,7 +60,7 @@ impl HostedAuth {
         let parts = open_parts(path).await?;
         Ok(Self {
             state: parts.state,
-            allowlist: parts.allowlist,
+            people: parts.people,
             signing_key: parts.signing_key,
             otp_key: parts.otp_key,
             mails: parts.mails,
@@ -79,7 +80,7 @@ impl HostedAuth {
         let parts = open_parts(path).await?;
         Ok(Self {
             state: parts.state,
-            allowlist: parts.allowlist,
+            people: parts.people,
             signing_key: parts.signing_key,
             otp_key: parts.otp_key,
             mails: parts.mails,
@@ -107,6 +108,13 @@ impl HostedAuth {
         self.remote_works.stop_all().await;
     }
 
+    #[cfg(feature = "cloud-catalog")]
+    pub(crate) async fn end_everything_of(&self, email: &str) {
+        self.state.lock().await.end_all_of(email);
+        self.catalog.stop_turns_of(email);
+        self.end_secret_chats_of(email.to_owned());
+    }
+
     #[cfg(target_os = "linux")]
     pub(crate) fn end_secret_chats_of(&self, owner: String) {
         if let Some(secret_chats) = self.secret_chats.clone() {
@@ -131,7 +139,7 @@ impl HostedAuth {
 
 struct AuthParts {
     state: Arc<Mutex<AuthState>>,
-    allowlist: Arc<BTreeSet<String>>,
+    people: People,
     signing_key: Arc<[u8; 32]>,
     otp_key: Arc<[u8; 32]>,
     mails: MailQueue,
@@ -146,6 +154,10 @@ struct AuthParts {
 async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     let settings = config::load(path).await?;
     let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
+    let people = match &settings.admin {
+        Some(admin) => People::managed_by(admin, catalog.people(&settings.allowlist).await?),
+        None => People::from_settings(settings.allowlist),
+    };
     let otp_key = token::derive_otp_key(&settings.signing_key)?;
     let ended = catalog
         .ended_sign_ins(jsonwebtoken::get_current_timestamp())
@@ -154,7 +166,7 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     let mails = MailQueue::start(settings.delivery, settings.sender, Arc::clone(&state));
     Ok(AuthParts {
         state,
-        allowlist: Arc::new(settings.allowlist),
+        people,
         signing_key: Arc::new(settings.signing_key),
         otp_key: Arc::new(otp_key),
         mails,
@@ -177,6 +189,8 @@ async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
 #[cfg(all(target_os = "linux", not(feature = "cloud-catalog")))]
 async fn sweep_cloud_orphans(_: &HostedRuntime, _: &CatalogRoutes) {}
 
+#[cfg(feature = "cloud-catalog")]
+pub(crate) use config::normalize_email;
 pub(crate) use open_streams::OpenStream;
 pub(crate) use routes::{authenticate_session, authenticated_email};
 pub(crate) use state::SessionRecord;

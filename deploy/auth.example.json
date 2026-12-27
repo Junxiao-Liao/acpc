@@ -1,6 +1,6 @@
 {
   "public_origin": "https://acpc.example.com",
-  "allowlist": ["operator@example.com"],
+  "admin": "operator@example.com",
   "signing_key_env": "ACPC_SIGNING_KEY",
   "sender": "otp@example.com",
   "delivery": {

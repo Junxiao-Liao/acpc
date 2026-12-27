@@ -2,7 +2,7 @@ import type { HistoryPage, SessionEvent } from '../features/conversation/types'
 
 export type { HistoryPage, SessionEvent }
 
-export type Identity = { email: string }
+export type Identity = { email: string; admin?: boolean }
 export type ListItem = { id: string; created_at_ms: number }
 export type Project = ListItem & {
   title: string

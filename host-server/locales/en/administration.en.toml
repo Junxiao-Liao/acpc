@@ -1,0 +1,5 @@
+_version = 1
+
+"administration.admin_only" = "only the admin can do this"
+"administration.admin_cannot_be_removed" = "the admin is set in the settings of the server"
+"administration.not_an_email_address" = "not an e-mail address"

@@ -19,7 +19,7 @@ The sign-in page shows the same for every address. The server tries three times 
 sign-in mail to you@example.com not sent: the mail service answered 403 Forbidden: …
 ```
 
-If the log says nothing, the address is not in `allowlist`, or the mail is in the spam folder. [`--send-test-mail`](sign-in.md#check-the-mail) gives the reason at once.
+If the log says nothing, the address is not among the people, or the mail is in the spam folder. [`--send-test-mail`](sign-in.md#check-the-mail) gives the reason at once.
 
 ## Start after a reboot
 

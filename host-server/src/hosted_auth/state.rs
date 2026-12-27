@@ -13,6 +13,7 @@ use super::sign_ins::{LeftSignIns, SignIns};
 pub(crate) struct SessionRecord {
     pub subject: String,
     pub jti: Uuid,
+    pub issued_at: u64,
     pub expires_at: u64,
 }
 
@@ -95,6 +96,12 @@ impl AuthState {
     pub(crate) fn watch_session(&mut self, record: &SessionRecord) -> Option<watch::Receiver<()>> {
         self.sign_ins
             .watch(record, jsonwebtoken::get_current_timestamp())
+    }
+
+    #[cfg(feature = "cloud-catalog")]
+    pub(super) fn end_all_of(&mut self, email: &str) {
+        self.open_codes.forget(email);
+        self.sign_ins.end_all_of(email);
     }
 
     pub(super) fn end_session(&mut self, record: &SessionRecord) -> LeftSignIns {

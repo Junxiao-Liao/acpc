@@ -181,7 +181,7 @@ export function WorkspacePage({
       return (
         <HostedSettings
           section={route.section}
-          email={identity?.email ?? ''}
+          identity={identity}
           theme={theme}
           onTheme={onTheme}
           notifications={{

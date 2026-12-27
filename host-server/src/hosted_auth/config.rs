@@ -18,6 +18,9 @@ use crate::web_push::{VapidConfig, WebPushService};
 #[serde(deny_unknown_fields)]
 pub(crate) struct AuthConfigFile {
     public_origin: String,
+    #[serde(default)]
+    admin: Option<String>,
+    #[serde(default)]
     allowlist: Vec<String>,
     signing_key_env: String,
     sender: String,
@@ -48,6 +51,7 @@ pub(crate) enum DeliveryConfig {
 pub(crate) struct AuthSettings {
     pub public_origin: String,
     pub authority: String,
+    pub admin: Option<String>,
     pub allowlist: BTreeSet<String>,
     pub signing_key: [u8; 32],
     pub sender: String,
@@ -68,6 +72,10 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
                 .ok_or_else(|| invalid(&format!("allowlist[{index}]"), NOT_AN_EMAIL_ADDRESS))
         })
         .collect::<anyhow::Result<BTreeSet<_>>>()?;
+    let admin = config
+        .admin
+        .map(|email| normalize_email(&email).ok_or_else(|| invalid("admin", NOT_AN_EMAIL_ADDRESS)))
+        .transpose()?;
     let sender = parse_sender(&config.sender)?;
     let signing_key = read_signing_key(&config.signing_key_env)?;
     let config_dir = path.parent().unwrap_or_else(|| Path::new("."));
@@ -81,6 +89,7 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
     Ok(AuthSettings {
         public_origin,
         authority,
+        admin,
         allowlist,
         signing_key,
         sender,

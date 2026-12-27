@@ -1,4 +1,4 @@
-import { CircleUser, Settings2 } from 'lucide-react'
+import { CircleUser, Settings2, UsersRound } from 'lucide-react'
 
 import type { ThemeChoice } from '../features/appearance/theme'
 import type { SettingsSection } from '../features/navigation/routes'
@@ -9,19 +9,21 @@ import { SettingsPage } from '../features/settings/SettingsPage'
 import { Button } from '../interface/actions/Button'
 import { Switch } from '../interface/fields/Switch'
 import { STRINGS } from '../strings'
+import { PeopleSettings } from './administration/PeopleSettings'
+import type { Identity } from './types'
 
 const TEXT = STRINGS.settings
 
 export default function HostedSettings({
   section,
-  email,
+  identity,
   theme,
   onTheme,
   notifications,
   onSignOut,
 }: {
   section: SettingsSection | null
-  email: string
+  identity: Identity | null
   theme: ThemeChoice
   onTheme: (choice: ThemeChoice) => void
   notifications: { available: boolean; on: boolean; working: boolean; toggle: () => void }
@@ -58,12 +60,15 @@ export default function HostedSettings({
           icon: CircleUser,
           content: () => (
             <SettingGroup>
-              <SettingRow title={email} detail={TEXT.signedIn}>
+              <SettingRow title={identity?.email ?? ''} detail={TEXT.signedIn}>
                 <Button onClick={onSignOut}>{STRINGS.works.sidebar.signOut}</Button>
               </SettingRow>
             </SettingGroup>
           ),
         },
+        ...(identity?.admin === true
+          ? [{ section: 'people' as const, icon: UsersRound, content: () => <PeopleSettings /> }]
+          : []),
       ]}
     />
   )

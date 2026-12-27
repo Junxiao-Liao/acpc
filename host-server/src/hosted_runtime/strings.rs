@@ -1,6 +1,7 @@
 pub(super) const NOT_A_PROGRAM: &str = "config.not_a_program";
 pub(super) const NOT_AN_IMAGE_DIGEST: &str = "config.not_an_image_digest";
 pub(super) const NOT_A_COMMAND: &str = "config.not_a_command";
+pub(super) const NOT_ENOUGH_MEMORY: &str = "config.not_enough_memory";
 pub(super) const NUL_CHARACTER: &str = "config.nul_character";
 pub(super) const NAME: &str = "config.name";
 pub(super) const UNKNOWN_MODEL: &str = "config.unknown_model";
