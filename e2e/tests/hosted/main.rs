@@ -10,6 +10,7 @@ pub mod cloud_runtime;
 pub mod config_files;
 pub mod containers;
 pub mod deployment;
+pub mod health_and_log;
 pub mod many_addresses;
 pub mod podman_probe;
 pub mod podman_runtime;

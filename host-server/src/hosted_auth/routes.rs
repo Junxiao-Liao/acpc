@@ -79,7 +79,7 @@ impl IntoResponse for SignInRefusal {
 const SIGN_IN_BODY_BYTES: usize = 64 * 1024;
 
 pub(crate) fn router(auth: HostedAuth, web_app: Option<WebApp>) -> Router {
-    let api = api_routes(auth.clone());
+    let api = api_routes(auth.clone()).merge(crate::health::router());
     match web_app {
         Some(web_app) => api.merge(
             web_app

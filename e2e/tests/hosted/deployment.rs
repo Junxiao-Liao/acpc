@@ -37,6 +37,19 @@ async fn compose_container(project: &str, service: &str, all: bool) -> anyhow::R
     Ok(container)
 }
 
+async fn wait_until_healthy(container: &str) -> anyhow::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !run_output(&mut podman_command(&["healthcheck", "run", container]))
+        .await?
+        .status
+        .success()
+    {
+        ensure!(Instant::now() < deadline, "the server never became healthy");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    Ok(())
+}
+
 fn base_env(fixture: &Path) -> Vec<(String, String)> {
     vec![
         ("ACPC_HOST_BINARY".into(), "target/debug/acpc-host".into()),
@@ -86,6 +99,7 @@ async fn tunnel_template_uses_isolated_unpublished_host() -> anyhow::Result<()> 
     )
     .await?;
     let container = compose_container(&project, "host", false).await?;
+    wait_until_healthy(&container).await?;
     let mut port = podman_command(&["port", &container]);
     let port = run_output(&mut port).await?;
     ensure!(

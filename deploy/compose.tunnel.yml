@@ -18,6 +18,12 @@ services:
     volumes:
       - ./auth.json:/etc/acpc/auth.json:ro
       - catalog:/var/lib/acpc
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/acpc-host", "--check-health", "8080"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   tunnel:
     image: ${CLOUDFLARED_IMAGE:?set CLOUDFLARED_IMAGE}

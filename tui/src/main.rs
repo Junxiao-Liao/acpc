@@ -100,7 +100,7 @@ async fn run() -> anyhow::Result<()> {
     }
     let data_dir = resolve_data_dir(args.data.data_dir.clone())?;
     acpc_core::diagnostics::initialize_from_environment(
-        data_dir.clone(),
+        Some(data_dir.clone()),
         args.data.log_file.clone(),
         args.data.trace_acp,
     );

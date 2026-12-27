@@ -7,7 +7,7 @@ use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Certificate, Tls, TlsParameters};
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
-use super::config::read_variable;
+use super::config::{read_secret, read_variable};
 use super::delivery::TIME_PER_TRY;
 use super::strings::{EMPTY, NOT_A_CERTIFICATE, UNREADABLE, ZERO};
 use crate::config_file::invalid;
@@ -27,7 +27,7 @@ pub(crate) async fn build(
     ensure!(!hostname.is_empty(), invalid("delivery.hostname", EMPTY));
     ensure!(port > 0, invalid("delivery.port", ZERO));
     let username = read_variable("delivery.username_env", username_env)?;
-    let password = read_variable("delivery.password_env", password_env)?;
+    let password = read_secret("delivery.password_env", password_env)?;
     let mut tls = TlsParameters::builder(hostname.to_owned());
     if let Some(path) = ca_certificate {
         let path = if path.is_absolute() {

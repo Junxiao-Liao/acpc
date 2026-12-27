@@ -8,6 +8,8 @@ mod config_file;
 mod event_cursor;
 mod extract;
 #[cfg(feature = "hosted")]
+pub mod health;
+#[cfg(feature = "hosted")]
 pub mod hosted_auth;
 #[cfg(feature = "hosted")]
 mod hosted_live;

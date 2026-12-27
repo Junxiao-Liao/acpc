@@ -4,7 +4,7 @@ mod sink;
 mod strings;
 mod wire;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -81,12 +81,18 @@ impl LogFields {
 }
 
 struct Diagnostics {
-    data_dir: PathBuf,
-    logs_dir: PathBuf,
+    data_dir: Option<PathBuf>,
+    logs_dir: Option<PathBuf>,
     verbose_level: Option<LogLevel>,
     log_file: Option<PathBuf>,
     trace_acp: bool,
     state: Mutex<DiagnosticsState>,
+}
+
+impl Diagnostics {
+    fn open_in_logs_dir(&self, name: &str) -> Option<sink::JsonlSink> {
+        sink::JsonlSink::open(&self.logs_dir.as_ref()?.join(name)).ok()
+    }
 }
 
 struct DiagnosticsState {
@@ -97,7 +103,7 @@ struct DiagnosticsState {
 static DIAGNOSTICS: OnceLock<Diagnostics> = OnceLock::new();
 
 pub struct DiagnosticsConfig {
-    pub data_dir: PathBuf,
+    pub data_dir: Option<PathBuf>,
     pub verbose_level: Option<LogLevel>,
     pub log_file: Option<PathBuf>,
     pub trace_acp: bool,
@@ -105,8 +111,8 @@ pub struct DiagnosticsConfig {
 
 pub fn initialize(config: DiagnosticsConfig) {
     let diagnostics = Diagnostics {
-        logs_dir: config.data_dir.join("logs"),
-        data_dir: config.data_dir.clone(),
+        logs_dir: config.data_dir.as_ref().map(|folder| folder.join("logs")),
+        data_dir: config.data_dir,
         verbose_level: config.verbose_level,
         log_file: config.log_file,
         trace_acp: config.trace_acp,
@@ -118,7 +124,15 @@ pub fn initialize(config: DiagnosticsConfig) {
     let _ = DIAGNOSTICS.set(diagnostics);
 }
 
-pub fn initialize_from_environment(data_dir: PathBuf, log_file: Option<PathBuf>, trace_flag: bool) {
+pub fn check_log_file(path: &Path) -> std::io::Result<()> {
+    sink::JsonlSink::open(path).map(drop)
+}
+
+pub fn initialize_from_environment(
+    data_dir: Option<PathBuf>,
+    log_file: Option<PathBuf>,
+    trace_flag: bool,
+) {
     let verbose_level = std::env::var("ACPC_LOG")
         .ok()
         .and_then(|value| LogLevel::parse(&value))
@@ -171,8 +185,7 @@ pub fn log(
     if let Ok(mut state) = diagnostics.state.lock() {
         if level == LogLevel::Error {
             if state.error_sink.is_none() {
-                let path = diagnostics.logs_dir.join("errors.jsonl");
-                state.error_sink = sink::JsonlSink::open(&path).ok();
+                state.error_sink = diagnostics.open_in_logs_dir("errors.jsonl");
             }
             if let Some(sink) = state.error_sink.as_mut() {
                 let _ = sink.write_line(&line);
@@ -180,11 +193,10 @@ pub fn log(
         }
         if verbose_enabled {
             if state.verbose_sink.is_none() {
-                let path = diagnostics
-                    .log_file
-                    .clone()
-                    .unwrap_or_else(|| diagnostics.logs_dir.join("acpc.jsonl"));
-                state.verbose_sink = sink::JsonlSink::open(&path).ok();
+                state.verbose_sink = match &diagnostics.log_file {
+                    Some(path) => sink::JsonlSink::open(path).ok(),
+                    None => diagnostics.open_in_logs_dir("acpc.jsonl"),
+                };
             }
             if let Some(sink) = state.verbose_sink.as_mut() {
                 let _ = sink.write_line(&line);
@@ -212,10 +224,12 @@ pub(crate) fn wire_tracing_enabled() -> bool {
 pub fn propagated_environment() -> Vec<(String, String)> {
     let mut variables = Vec::new();
     if let Some(diagnostics) = diagnostics() {
-        variables.push((
-            "ACPC_DATA_DIR".to_owned(),
-            diagnostics.data_dir.to_string_lossy().into_owned(),
-        ));
+        if let Some(data_dir) = &diagnostics.data_dir {
+            variables.push((
+                "ACPC_DATA_DIR".to_owned(),
+                data_dir.to_string_lossy().into_owned(),
+            ));
+        }
         if let Some(level) = diagnostics.verbose_level {
             variables.push(("ACPC_LOG".to_owned(), level.label().to_owned()));
         }
@@ -227,5 +241,5 @@ pub fn propagated_environment() -> Vec<(String, String)> {
 }
 
 pub(crate) fn wire_logs_dir() -> Option<PathBuf> {
-    diagnostics().map(|diagnostics| diagnostics.logs_dir.clone())
+    diagnostics().and_then(|diagnostics| diagnostics.logs_dir.clone())
 }

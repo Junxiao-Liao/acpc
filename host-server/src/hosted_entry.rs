@@ -1,9 +1,42 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use acpc_core::diagnostics::{
+    LogFields, LogLevel, check_log_file, initialize_from_environment, log, log_error,
+};
+use anyhow::Context;
 
 use rust_i18n::t;
 
-#[cfg(feature = "hosted")]
+pub(crate) fn start_log(log_file: Option<PathBuf>, trace_acp: bool) -> anyhow::Result<()> {
+    if let Some(path) = &log_file {
+        check_log_file(path).with_context(|| {
+            t!(
+                crate::cli_strings::LOG_FILE_UNWRITABLE,
+                path = path.display()
+            )
+            .into_owned()
+        })?;
+    }
+    initialize_from_environment(None, log_file, trace_acp);
+    Ok(())
+}
+
 pub(crate) async fn run_hosted(
+    auth_config: &Path,
+    secret_chat_runtime: Option<&Path>,
+    web_app: Option<&Path>,
+    port: u16,
+) -> anyhow::Result<()> {
+    let result = serve_hosted(auth_config, secret_chat_runtime, web_app, port).await;
+    match &result {
+        Ok(()) => log(LogLevel::Info, "server", "stopped", "", &LogFields::new()),
+        Err(error) => log_error("server", "stopped", format!("{error:#}"), &LogFields::new()),
+    }
+    result
+}
+
+#[cfg(feature = "hosted")]
+async fn serve_hosted(
     auth_config: &Path,
     secret_chat_runtime: Option<&Path>,
     web_app: Option<&Path>,
@@ -32,6 +65,13 @@ pub(crate) async fn run_hosted(
         println!("Listening: http://{address}");
     }
     std::io::stdout().flush()?;
+    log(
+        LogLevel::Info,
+        "server",
+        "listening",
+        address.to_string(),
+        &LogFields::new(),
+    );
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {
         let server = axum::serve(
@@ -56,12 +96,7 @@ pub(crate) async fn run_hosted(
 }
 
 #[cfg(not(feature = "hosted"))]
-pub(crate) async fn run_hosted(
-    _: &Path,
-    _: Option<&Path>,
-    _: Option<&Path>,
-    _: u16,
-) -> anyhow::Result<()> {
+async fn serve_hosted(_: &Path, _: Option<&Path>, _: Option<&Path>, _: u16) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))
@@ -115,6 +150,18 @@ pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
 
 #[cfg(not(feature = "hosted"))]
 pub(crate) async fn check_hosted_runtime(_: &Path) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(
+        t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
+    ))
+}
+
+#[cfg(feature = "hosted")]
+pub(crate) async fn check_health(port: u16) -> anyhow::Result<()> {
+    acpc_host_server::health::check(port).await
+}
+
+#[cfg(not(feature = "hosted"))]
+pub(crate) async fn check_health(_: u16) -> anyhow::Result<()> {
     Err(anyhow::anyhow!(
         t!(crate::cli_strings::HOSTED_FEATURES_NOT_ENABLED).to_string()
     ))

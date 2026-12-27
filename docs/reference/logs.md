@@ -13,6 +13,10 @@ ACPC_LOG=debug acpc
 
 `ACPC_LOG` can be `error`, `warn`, `info`, `debug` or `trace`. Without `--log-file` the log goes to `logs/acpc.jsonl`.
 
+## The log of a server
+
+`acpc-host --auth-config auth.json --log-file server.jsonl` writes when the server starts and stops and what went wrong, such as a sign-in mail that was not sent. Failures also go to the standard error output, which `podman logs` shows.
+
 ## Messages between acpc and the harness
 
 ```sh

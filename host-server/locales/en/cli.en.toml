@@ -24,3 +24,5 @@ _version = 1
 "cli.help_secret_chat_runtime" = "Settings file of the containers for secret chats"
 "cli.help_check_hosted_runtime" = "Only check this settings file of the containers"
 "cli.help_port" = "Port on 127.0.0.1; 0 takes a free one"
+"cli.help_check_health" = "Only check that the hosted acpc on this port answers"
+"cli.log_file_unwritable" = "The log file %{path} cannot be written"

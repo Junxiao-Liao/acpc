@@ -5,7 +5,7 @@ use rust_i18n::t;
 use serde_json::json;
 use tokio::time::Instant;
 
-use super::config::{DeliveryConfig, read_variable};
+use super::config::{DeliveryConfig, read_secret};
 use super::open_codes::CODE_LIFETIME;
 use super::smtp;
 use super::strings::{MAIL_SERVICE_ANSWERED, SIGN_IN_BODY, SIGN_IN_SUBJECT};
@@ -34,11 +34,11 @@ pub(crate) async fn build(config: &DeliveryConfig, config_dir: &Path) -> anyhow:
     match config {
         DeliveryConfig::Resend { api_key_env } => Ok(Delivery::Resend {
             client: fixed_client()?,
-            api_key: read_variable("delivery.api_key_env", api_key_env)?,
+            api_key: read_secret("delivery.api_key_env", api_key_env)?,
         }),
         DeliveryConfig::Brevo { api_key_env } => Ok(Delivery::Brevo {
             client: fixed_client()?,
-            api_key: read_variable("delivery.api_key_env", api_key_env)?,
+            api_key: read_secret("delivery.api_key_env", api_key_env)?,
         }),
         DeliveryConfig::Smtp {
             hostname,

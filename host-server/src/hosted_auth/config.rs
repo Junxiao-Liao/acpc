@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use acpc_core::diagnostics::register_secret;
 use anyhow::Context;
 use lettre::Address;
 use lettre::message::Mailbox;
@@ -144,11 +145,17 @@ fn parse_sender(input: &str) -> anyhow::Result<String> {
 }
 
 fn read_signing_key(environment_name: &str) -> anyhow::Result<[u8; 32]> {
-    let encoded = read_variable("signing_key_env", environment_name)?;
+    let encoded = read_secret("signing_key_env", environment_name)?;
     hex::decode(encoded)
         .ok()
         .and_then(|key| key.try_into().ok())
         .ok_or_else(|| invalid("signing_key_env", SIGNING_KEY_FORMAT))
+}
+
+pub(super) fn read_secret(field: &str, environment_name: &str) -> anyhow::Result<String> {
+    let secret = read_variable(field, environment_name)?;
+    register_secret(&secret);
+    Ok(secret)
 }
 
 pub(super) fn read_variable(field: &str, environment_name: &str) -> anyhow::Result<String> {

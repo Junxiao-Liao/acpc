@@ -56,6 +56,8 @@ podman compose --env-file .env -f compose.tunnel.yml config --quiet
 podman compose --env-file .env -f compose.tunnel.yml up -d --build
 ```
 
+`podman ps` shows the server as healthy once it answers. The check runs `acpc-host --check-health 8080` inside the container, which asks `/healthz`. That path needs no sign-in, says only that the server is up and accepts any host name; with Pages, Caddy does not pass it on.
+
 Both containers run read-only as UID 65532 with all capabilities dropped and no new privileges. The tunnel shares the host container's network namespace, so nothing else is exposed.
 
 ### Caveats

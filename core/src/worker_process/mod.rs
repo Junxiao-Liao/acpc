@@ -32,6 +32,6 @@ fn initialize_diagnostics() {
         .ok()
         .map(std::path::PathBuf::from)
     {
-        crate::diagnostics::initialize_from_environment(data_dir, None, false);
+        crate::diagnostics::initialize_from_environment(Some(data_dir), None, false);
     }
 }
