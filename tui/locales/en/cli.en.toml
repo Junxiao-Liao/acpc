@@ -114,8 +114,8 @@ Examples:
 "cli.group_tiers" = "Tiers of this session, instead of the saved ones"
 "cli.group_hosted" = "Hosted acpc"
 "cli.group_data" = "Data and logs"
-"cli.candidate_fields" = "FIELDS of a candidate: harness=ID[,model=ID][,effort=LEVEL][,intelligence=1-10]\n  The agent above picks one candidate per task; 10 is the smartest."
-"cli.tier_fields" = "FIELDS\n  of a candidate: harness=ID[,model=ID][,effort=LEVEL][,intelligence=1-10]\n                  The agent above picks one candidate per task; 10 is the smartest.\n  of a limit:     harness=ID[,model=ID],max=COUNT|none"
+"cli.candidate_fields" = "FIELDS of a candidate: harness=ID[,model=ID][,effort=LEVEL][,intelligence=1-10][,note=TEXT]\n  The agent above picks one candidate per task; 10 is the smartest.\n  TEXT says when to use it and runs to the end: note=use for exploration"
+"cli.tier_fields" = "FIELDS\n  of a candidate: harness=ID[,model=ID][,effort=LEVEL][,intelligence=1-10][,note=TEXT]\n                  The agent above picks one candidate per task; 10 is the smartest.\n                  TEXT says when to use it and runs to the end: note=use for exploration\n  of a limit:     harness=ID[,model=ID],max=COUNT|none"
 "cli.help_configured_harness" = "Name of the harness"
 
 "cli.harness.cache_empty" = "The ACP Registry is not loaded yet; `acpc harness sync` loads it."
@@ -143,6 +143,7 @@ Examples:
 "cli.tiers.field_session_brief" = "session brief"
 "cli.tiers.limit" = "%{agents} · %{max} at once"
 "cli.tiers.task_timeout" = "%{seconds}s"
+"cli.tiers.candidate_note" = " · %{note}"
 "cli.tiers.candidate_intelligence" = " · intelligence %{intelligence}/10"
 "cli.tiers.workers_authorized" = "yes"
 "cli.tiers.workers_not_authorized" = "no"

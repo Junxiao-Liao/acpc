@@ -105,8 +105,9 @@ pub(super) async fn load_candidates(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| {
-            candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
+        .map(|row| TierCandidate {
+            note: optional_text(&row.note),
+            ..candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
         })
         .collect())
 }
@@ -133,6 +134,7 @@ pub(super) async fn store_candidates(
             .model_id(candidate.model_id.clone().unwrap_or_default())
             .effort(candidate.effort.clone().unwrap_or_default())
             .intelligence(i64::from(candidate.intelligence))
+            .note(candidate.note.clone().unwrap_or_default())
             .exec(&mut *executor)
             .await?;
     }
@@ -298,6 +300,6 @@ pub(super) fn candidate_from_columns(
     }
 }
 
-fn optional_text(value: &str) -> Option<String> {
+pub(super) fn optional_text(value: &str) -> Option<String> {
     nullable_text(Some(value))
 }

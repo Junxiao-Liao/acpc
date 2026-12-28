@@ -43,6 +43,9 @@ impl TiersScreen {
                 if self.has_own_limit(slot) {
                     rows.push(TiersRow::CandidateLimit(slot));
                 }
+                if tier != Tier::Lead {
+                    rows.push(TiersRow::Note(slot));
+                }
                 if several {
                     rows.push(TiersRow::RemoveCandidate(slot));
                 }

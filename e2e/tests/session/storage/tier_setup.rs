@@ -77,7 +77,10 @@ fn setup_with_candidates() -> TierSetup {
         worker_candidates: vec![
             candidate("gamma", "gamma-small", None, 3),
             candidate("gamma", "gamma-large", Some("high"), 9),
-            candidate("beta", "beta-large", None, 9),
+            TierCandidate {
+                note: Some("use for exploration".to_owned()),
+                ..candidate("beta", "beta-large", None, 9)
+            },
         ],
         concurrency_limits: vec![
             limit("gamma", None, 4),
@@ -122,7 +125,7 @@ async fn version_5_tiers_become_one_candidate_each() -> anyhow::Result<()> {
     assert!(profiles[0].middle_candidates.is_empty());
     drop(store);
 
-    assert_eq!(db::user_version(&world.data_dir).await?, 11);
+    assert_eq!(db::user_version(&world.data_dir).await?, 12);
     for table in ["local_settings", "fusion_profiles"] {
         let columns = db::table_columns(&world.data_dir, table).await?;
         assert!(
@@ -264,7 +267,7 @@ async fn deleting_a_harness_removes_its_candidates_and_limits() -> anyhow::Resul
         .await?;
     assert!(store.delete_harness("gamma").await?);
     let settings = store.load_settings().await?;
-    let left = [candidate("beta", "beta-large", None, 9)];
+    let left = setup_with_candidates().worker_candidates.split_off(2);
     assert_eq!(settings.worker_candidates, left);
     assert!(settings.concurrency_limits.is_empty());
     assert_eq!(store.list_profiles().await?[0].worker_candidates, left);

@@ -1,6 +1,7 @@
 use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 
+use super::candidate_note::render_note;
 use super::tiers_rows::{FieldValue, TiersRows};
 use crate::strings::tiers;
 use crate::tui_app::theme::text_strong_style;
@@ -50,6 +51,9 @@ fn render_candidate(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
                 candidate_summary(screen, slot)
             },
         );
+        if !screen.shows_details(slot) {
+            rows.push_note(TiersRow::Candidate(slot), screen.note(slot));
+        }
         if screen.draft.repeats_earlier_candidate(slot) {
             rows.push_warning(t!(tiers::REPEATED_CANDIDATE).as_ref());
         }
@@ -66,6 +70,9 @@ fn render_candidate(rows: &mut TiersRows<'_>, slot: CandidateSlot) {
             &nested_label(&t!(tiers::FIELD_MODEL_LIMIT), depth),
             &limit_value(screen.draft.limit(&candidate.harness_id, model)),
         );
+    }
+    if slot.tier != Tier::Lead {
+        render_note(rows, slot, depth);
     }
     if several {
         rows.push_action(

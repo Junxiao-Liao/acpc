@@ -15,6 +15,7 @@ pub(crate) struct OfferedCandidate {
     pub free_slots: Option<u32>,
     pub cooling_down_secs: Option<u64>,
     pub unhealthy_reason: Option<String>,
+    pub note: Option<String>,
 }
 
 impl From<&TierCandidate> for OfferedCandidate {
@@ -25,6 +26,7 @@ impl From<&TierCandidate> for OfferedCandidate {
             free_slots: None,
             cooling_down_secs: None,
             unhealthy_reason: None,
+            note: candidate.note.clone(),
         }
     }
 }
@@ -86,13 +88,26 @@ pub(crate) fn choose_candidate_rule(
     };
     let argument = prompts::render_static(source, template)?;
     let offered: Vec<_> = candidates.iter().map(OfferedCandidate::from).collect();
-    prompts::render(
+    let rule = prompts::render(
         "delegation/choose_candidate.md",
         prompts::CHOOSE_CANDIDATE,
         &[
             ("argument", argument.trim_end()),
             ("candidates", &candidate_list(&offered)?),
         ],
+    )?;
+    if offered.iter().all(|candidate| candidate.note.is_none()) {
+        return Ok(rule);
+    }
+    let notes = prompts::render_static("delegation/candidate_notes.md", prompts::CANDIDATE_NOTES)?;
+    Ok(rule + &notes)
+}
+
+pub(crate) fn sole_candidate_note(note: &str) -> anyhow::Result<String> {
+    prompts::render(
+        "delegation/sole_candidate_note.md",
+        prompts::SOLE_CANDIDATE_NOTE,
+        &[("note", note)],
     )
 }
 
@@ -199,6 +214,14 @@ fn candidate_list(candidates: &[OfferedCandidate]) -> anyhow::Result<String> {
                     ],
                 ),
             }?;
+            let line = match &candidate.note {
+                None => line,
+                Some(note) => render_line(
+                    "delegation/candidate_line_note.md",
+                    prompts::CANDIDATE_LINE_NOTE,
+                    &[("line", &line), ("note", note)],
+                )?,
+            };
             match (candidate.cooling_down_secs, &candidate.unhealthy_reason) {
                 (Some(seconds), Some(reason)) => render_line(
                     "delegation/candidate_line_cooling_down.md",

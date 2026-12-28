@@ -102,6 +102,7 @@ export type TierCandidate = {
   model_id: string | null
   effort: string | null
   intelligence: number
+  note: string | null
 }
 export type ConcurrencyLimit = {
   harness_id: string

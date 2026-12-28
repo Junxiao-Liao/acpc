@@ -244,6 +244,7 @@ pub(crate) struct FusionProfileCandidateRow {
     pub(crate) model_id: String,
     pub(crate) effort: String,
     pub(crate) intelligence: i64,
+    pub(crate) note: String,
 }
 
 #[derive(Debug, Model)]
@@ -256,6 +257,7 @@ pub(crate) struct TierCandidateRow {
     pub(crate) model_id: String,
     pub(crate) effort: String,
     pub(crate) intelligence: i64,
+    pub(crate) note: String,
 }
 
 #[derive(Debug, Model)]

@@ -1,7 +1,7 @@
 use acpc_protocol::orchestration::Tier;
 
 use super::nullable_text;
-use super::tier_setup::{candidate_from_columns, usable_candidates};
+use super::tier_setup::{candidate_from_columns, optional_text, usable_candidates};
 use crate::local_events::database::{LocalEventStore, immediate_transaction};
 use crate::local_events::orm;
 use crate::registry::{
@@ -103,8 +103,9 @@ async fn load_profile_candidates(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|row| {
-            candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
+        .map(|row| TierCandidate {
+            note: optional_text(&row.note),
+            ..candidate_from_columns(row.harness_id, &row.model_id, &row.effort, row.intelligence)
         })
         .collect())
 }
@@ -138,6 +139,7 @@ async fn store_profile_candidates(
             .model_id(candidate.model_id.unwrap_or_default())
             .effort(candidate.effort.unwrap_or_default())
             .intelligence(i64::from(candidate.intelligence))
+            .note(candidate.note.unwrap_or_default())
             .exec(&mut *executor)
             .await?;
     }

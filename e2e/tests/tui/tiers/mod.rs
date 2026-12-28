@@ -1,3 +1,4 @@
+pub mod candidate_note;
 pub mod candidates;
 pub mod closing;
 pub mod connect;

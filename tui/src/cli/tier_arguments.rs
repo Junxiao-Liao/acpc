@@ -7,7 +7,8 @@ use rust_i18n::t;
 use super::tiers_cmd::non_empty;
 use crate::strings::cli;
 
-const CANDIDATE_FIELDS: &[&str] = &["harness", "model", "effort", "intelligence"];
+const CANDIDATE_FIELDS: &[&str] = &["harness", "model", "effort", "intelligence", "note"];
+const NOTE_AT_THE_END: &str = ",note=";
 const LIMIT_FIELDS: &[&str] = &["harness", "model", "max"];
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,7 @@ impl LimitChange {
 }
 
 pub(super) fn parse_candidate(text: &str) -> anyhow::Result<TierCandidate> {
+    let (text, note) = split_off_note(text);
     let mut fields = parse_fields(text, CANDIDATE_FIELDS)?;
     let candidate = TierCandidate::new(required(&mut fields, "harness")?)
         .with_model(fields.remove("model").and_then(non_empty))
@@ -42,8 +44,14 @@ pub(super) fn parse_candidate(text: &str) -> anyhow::Result<TierCandidate> {
     };
     Ok(TierCandidate {
         intelligence,
+        note: note.or_else(|| fields.remove("note")).and_then(non_empty),
         ..candidate
     })
+}
+
+fn split_off_note(text: &str) -> (&str, Option<&str>) {
+    text.split_once(NOTE_AT_THE_END)
+        .map_or((text, None), |(fields, note)| (fields, Some(note)))
 }
 
 pub(super) fn parse_limit(text: &str) -> anyhow::Result<LimitChange> {

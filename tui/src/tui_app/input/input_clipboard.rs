@@ -31,6 +31,7 @@ pub(crate) fn handle_paste(state: &mut TuiState, text: &str) {
                     input.insert_str(text);
                 }
             }
+            Overlay::Tiers(screen) => screen.paste_into_note(text),
             Overlay::Form(form) => handle_form_paste(form, text),
             Overlay::Sessions {
                 sessions,

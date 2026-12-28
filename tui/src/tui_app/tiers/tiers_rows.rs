@@ -6,6 +6,7 @@ use ratatui::text::{Line, Span};
 use unicode_width::UnicodeWidthStr;
 
 use crate::tui_app::markdown::{wrap_name, wrap_words};
+use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
     accent_color, filled_style, surface_bg, text_color, text_muted_style, text_strong_style,
     warn_color,
@@ -126,6 +127,29 @@ impl<'a> TiersRows<'a> {
         let mut lines = self.value_lines(value, focused, arrows).into_iter();
         self.push_field(row, label, lines.next().unwrap_or_default());
         self.push_wrapped(row, lines);
+    }
+
+    pub(super) fn push_input(
+        &mut self,
+        row: TiersRow,
+        label: &str,
+        input: &TextInput,
+        placeholder: &str,
+    ) {
+        let width = self.width.saturating_sub(LABEL_COLUMN + 2);
+        let spans = input.render_spans(true, placeholder, false, width, surface_bg());
+        let parts = iter::once(Span::styled(" ", Style::default().bg(surface_bg())))
+            .chain(spans)
+            .map(ValuePart::from)
+            .collect();
+        self.push_field(row, label, parts);
+    }
+
+    pub(super) fn push_note(&mut self, row: TiersRow, note: &str) {
+        for line in wrap_words(note, self.width.saturating_sub(LABEL_COLUMN + 2).max(12)) {
+            let text = Span::styled(format!(" {}", line.text.trim_end()), text_muted_style());
+            self.push_line(row, false, "", LABEL_WIDTH, vec![text.into()]);
+        }
     }
 
     pub(super) fn push_candidate(&mut self, row: TiersRow, intelligence: &str, summary: &str) {

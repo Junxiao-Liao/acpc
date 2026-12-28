@@ -109,6 +109,7 @@ fn candidate(harness_id: &str, intelligence: u8) -> Value {
         "model_id": null,
         "effort": null,
         "intelligence": intelligence,
+        "note": null,
     })
 }
 

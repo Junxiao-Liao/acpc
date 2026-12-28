@@ -1,6 +1,6 @@
 use acpc_protocol::orchestration::Tier;
 
-use super::candidates::choose_candidate_rule;
+use super::candidates::{choose_candidate_rule, sole_candidate_note};
 use crate::prompts;
 use crate::registry::{ActiveOrchestration, DelegationPolicy};
 use crate::turn_queue::CancellationOrigin;
@@ -47,8 +47,12 @@ pub(crate) fn role_prompt(
             ("channel_rules", &channel_rules),
         ],
     )?;
-    match active.candidates_to_choose_from(active.tier_below(tier)) {
+    match active.candidates(active.tier_below(tier)) {
         [] => Ok(role),
+        [sole] => match &sole.note {
+            None => Ok(role),
+            Some(note) => Ok(role + &sole_candidate_note(note)?),
+        },
         candidates => Ok(role + &choose_candidate_rule(candidates, channel)?),
     }
 }

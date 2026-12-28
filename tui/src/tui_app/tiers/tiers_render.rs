@@ -85,7 +85,9 @@ fn render_tiers_chrome(
         hints.push(("←→", t!(app::HINT_CHANGE), None));
     }
     hints.extend(enter_hint(screen).map(|hint| ("Enter", hint, None)));
-    let leave = if picks_harness || !screen.dirty() {
+    let leave = if screen.edits_note() {
+        t!(app::HINT_CANCEL)
+    } else if picks_harness || !screen.dirty() {
         t!(app::HINT_CLOSE)
     } else if !screen.has_edits_to_apply() {
         t!(app::HINT_DISCARD)
@@ -109,6 +111,8 @@ fn enter_hint(screen: &TiersScreen) -> Option<Cow<'static, str>> {
                 app::HINT_EDIT
             }
         }
+        TiersRow::Note(_) if screen.edits_note() => tiers::HINT_DONE,
+        TiersRow::Note(_) => app::HINT_EDIT,
         TiersRow::AddCandidate(_) => app::HINT_ADD,
         TiersRow::RemoveCandidate(_) => tiers::HINT_REMOVE,
         TiersRow::ProbeModels(_) => app::HINT_LOAD,

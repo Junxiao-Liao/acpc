@@ -17,8 +17,8 @@ mod tiers;
 
 pub(crate) use candidates::candidate_that_ran;
 pub use candidates::{
-    ConcurrencyLimit, DEFAULT_INTELLIGENCE, HarnessDefaults, MAX_INTELLIGENCE, TierCandidate,
-    TierSetup, validate_concurrency_limits, validate_tier_candidates,
+    ConcurrencyLimit, DEFAULT_INTELLIGENCE, HarnessDefaults, MAX_INTELLIGENCE, MAX_NOTE_CHARACTERS,
+    TierCandidate, TierSetup, validate_concurrency_limits, validate_tier_candidates,
 };
 pub use settings::{LocalSettings, StorageSettings, default_delegation_include_session_brief};
 pub use tiers::{ActiveOrchestration, DelegationPolicy, FusionProfile, TierMode};

@@ -1,3 +1,4 @@
+mod candidate_note;
 mod saved_lead;
 pub(crate) mod tiers_actions;
 mod tiers_assignments_render;

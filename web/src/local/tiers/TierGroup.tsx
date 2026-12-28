@@ -66,7 +66,7 @@ export function LeadGroup({
 
 type TierRow = { tier: DownstreamTier; index: number }
 
-function noteOf(setup: TierSetup, row: TierRow, unlimited: TierRow | undefined) {
+function warningOf(setup: TierSetup, row: TierRow, unlimited: TierRow | undefined) {
   if (repeatsEarlierCandidate(setup, row.tier, row.index)) return TEXT.repeated
   return unlimited?.tier === row.tier && unlimited.index === row.index
     ? TEXT.subscription
@@ -101,12 +101,15 @@ export function TierGroup({
           name={name}
           value={candidate}
           harnesses={harnesses}
-          note={noteOf(setup, { tier, index }, unlimited)}
+          warning={warningOf(setup, { tier, index }, unlimited)}
           standing={{
             intelligence: candidate.intelligence,
             atOnce: limitOf(setup, candidate.harness_id, candidate.model_id),
             onIntelligence: (intelligence) =>
               onChange((current) => changeCandidate(current, tier, index, { intelligence })),
+            note: candidate.note,
+            onNote: (note) =>
+              onChange((current) => changeCandidate(current, tier, index, { note })),
             onAtOnce: (count) =>
               onChange((current) =>
                 withLimit(current, candidate.harness_id, candidate.model_id, count),

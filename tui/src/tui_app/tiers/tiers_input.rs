@@ -75,7 +75,7 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
-        if screen.dropdown.take().is_some() {
+        if screen.dropdown.take().is_some() || screen.undo_note_edit() {
             state.overlay.overlay = Some(Overlay::Tiers(screen));
             return UiAction::None;
         }
@@ -84,6 +84,12 @@ pub(crate) fn handle_tiers_key(state: &mut TuiState, key: KeyEvent) -> UiAction 
 
     if let Some(dropdown) = screen.dropdown {
         handle_dropdown_key(&mut screen, dropdown, key.code);
+        state.overlay.overlay = Some(Overlay::Tiers(screen));
+        return UiAction::None;
+    }
+
+    if screen.edits_note() {
+        screen.handle_note_key(key);
         state.overlay.overlay = Some(Overlay::Tiers(screen));
         return UiAction::None;
     }
@@ -251,6 +257,7 @@ pub(crate) fn step_row_value(screen: &mut TiersScreen, row: TiersRow, delta: isi
             }
         }
         TiersRow::TierModel(_)
+        | TiersRow::Note(_)
         | TiersRow::RemoveCandidate(_)
         | TiersRow::AddCandidate(_)
         | TiersRow::HarnessDefaults(_)
@@ -271,6 +278,7 @@ fn activate_row(screen: &mut TiersScreen, row: TiersRow) -> TiersRowOutcome {
         | TiersRow::OtherLimit(_) => step_row_value(screen, row, 1),
         TiersRow::Candidate(_) | TiersRow::HarnessDefaults(_) => screen.toggle_opened(row),
         TiersRow::RemoveCandidate(slot) => screen.remove_candidate(slot),
+        TiersRow::Note(slot) => screen.edit_note(slot),
         TiersRow::AddCandidate(tier) => screen.add_candidate(tier),
         TiersRow::TierHarness(slot) => open_harness_dropdown(screen, slot),
         TiersRow::TierModel(slot) => {

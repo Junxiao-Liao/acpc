@@ -10,6 +10,7 @@ import { STRINGS } from '../../strings'
 import type { Harness } from '../api'
 import { modelChoiceOf, modelGroups } from '../models/harnessModels'
 import { atOnceOptions } from './atOnceOptions'
+import { NoteField } from './NoteField'
 import { type Composition, effortOptions, INTELLIGENCE_LEVELS } from './tierSetup'
 
 const TEXT = STRINGS.tiers
@@ -38,8 +39,10 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
 type Standing = {
   intelligence: number
   atOnce: number
+  note: string | null
   onIntelligence: (level: number) => void
   onAtOnce: (count: number) => void
+  onNote: (note: string | null) => void
   onRemove?: () => void
 }
 
@@ -48,14 +51,14 @@ export function CandidateRow({
   value,
   harnesses,
   standing,
-  note,
+  warning,
   onChange,
 }: {
   name: string
   value: Composition
   harnesses: Harness[]
   standing?: Standing
-  note?: string
+  warning?: string
   onChange: (change: Composition) => void
 }) {
   const harness = harnesses.find(({ id }) => id === value.harness_id)
@@ -137,7 +140,12 @@ export function CandidateRow({
           </div>
         )}
       </div>
-      {note !== undefined && <p className="mt-2 text-meta text-warning">{note}</p>}
+      {standing !== undefined && (
+        <div className="mt-2">
+          <NoteField name={name} note={standing.note} onChange={standing.onNote} />
+        </div>
+      )}
+      {warning !== undefined && <p className="mt-2 text-meta text-warning">{warning}</p>}
     </div>
   )
 }

@@ -10,10 +10,11 @@ type Candidate = {
   model_id: string | null
   effort: string | null
   intelligence: number
+  note: string | null
 }
 
 function candidate(harness: string, intelligence = 5): Candidate {
-  return { harness_id: harness, model_id: null, effort: null, intelligence }
+  return { harness_id: harness, model_id: null, effort: null, intelligence, note: null }
 }
 
 function harness(id: string, consumer: boolean) {
@@ -163,6 +164,7 @@ test('candidates, intelligence and limits are saved as they are changed', async 
           model_id: 'alpha-large',
           effort: 'alpha-low',
           intelligence: 9,
+          note: null,
         },
       ]),
       delegation_policy: 'coordinator',
@@ -174,6 +176,22 @@ test('candidates, intelligence and limits are saved as they are changed', async 
   const revisions = (await saves(page)).map(({ revision }) => revision)
   expect(revisions[0]).toBe('first')
   expect(new Set(revisions.slice(1))).toEqual(new Set(['saved']))
+})
+
+test('a note about a candidate is saved, changed and removed', async ({ page }) => {
+  await openTiers(page, [candidate('beta'), candidate('alpha')])
+  await expect(page.getByRole('textbox', { name: 'Lead note' })).toHaveCount(0)
+  const note = page.getByRole('textbox', { name: 'Worker 2 note' })
+  const savedNotes = async () =>
+    (await saves(page)).at(-1)?.setup.worker_candidates.map((worker) => worker.note)
+  await note.fill('  use for exploration ')
+  await note.press('Enter')
+  await expect.poll(savedNotes).toEqual([null, 'use for exploration'])
+  await expect(note).toHaveValue('use for exploration')
+  await note.fill('')
+  await note.blur()
+  await expect.poll(savedNotes).toEqual([null, null])
+  await expectNoSidewaysScroll(page)
 })
 
 test('Tab reaches the fields of a candidate before the button that removes it', async ({

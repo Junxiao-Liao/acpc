@@ -9,6 +9,8 @@ export const TIER_STRINGS = {
   effortOf: (name: string) => `${name} effort`,
   intelligenceOf: (name: string) => `${name} intelligence`,
   atOnceOf: (name: string) => `${name} at once`,
+  noteOf: (name: string) => `${name} note`,
+  noteExample: 'Note, for example: use for exploration',
   intelligence: (level: number) => `${level}/10`,
   columns: { effort: 'Effort', intelligence: 'Intelligence', atOnce: 'At once' },
   usualEffort: 'Default',

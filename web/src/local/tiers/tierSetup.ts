@@ -65,6 +65,7 @@ export function addCandidate(
       model_id: null,
       effort: null,
       intelligence: DEFAULT_INTELLIGENCE,
+      note: null,
     },
   ])
 }

@@ -159,11 +159,18 @@ export const REGISTRY = {
   ],
 }
 
-const candidate = (harness_id: string, model_id: string, effort: string, intelligence: number) => ({
+const candidate = (
+  harness_id: string,
+  model_id: string,
+  effort: string,
+  intelligence: number,
+  note: string | null = null,
+) => ({
   harness_id,
   model_id,
   effort,
   intelligence,
+  note,
 })
 
 export const TIER_SETUP = {
@@ -175,7 +182,7 @@ export const TIER_SETUP = {
   worker_candidates: [
     candidate('codex', 'gpt-5.5', 'high', 9),
     candidate('claude', 'claude-sonnet-5', 'medium', 7),
-    candidate('codex', 'gpt-5.5-mini', 'low', 5),
+    candidate('codex', 'gpt-5.5-mini', 'low', 5, 'Use for exploration'),
   ],
   concurrency_limits: [{ harness_id: 'claude', model_id: 'claude-sonnet-5', max_concurrent: 1 }],
   delegation_policy: 'flexible',

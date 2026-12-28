@@ -123,6 +123,7 @@ pub(crate) const TIERS_FIELD_AUTOMATED_WORKERS: &str = "cli.tiers.field_automate
 pub(crate) const TIERS_FIELD_SESSION_BRIEF: &str = "cli.tiers.field_session_brief";
 pub(crate) const TIERS_LIMIT: &str = "cli.tiers.limit";
 pub(crate) const TIERS_TASK_TIMEOUT: &str = "cli.tiers.task_timeout";
+pub(crate) const TIERS_CANDIDATE_NOTE: &str = "cli.tiers.candidate_note";
 pub(crate) const TIERS_CANDIDATE_INTELLIGENCE: &str = "cli.tiers.candidate_intelligence";
 pub(crate) const TIER_FIELD_MISSING: &str = "cli.tier.field_missing";
 pub(crate) const TIER_FIELD_WITHOUT_VALUE: &str = "cli.tier.field_without_value";

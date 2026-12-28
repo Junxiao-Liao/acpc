@@ -29,6 +29,7 @@ impl TiersScreen {
             focused: TiersRow::Mode,
             opened: None,
             dropdown: None,
+            note_edit: None,
             status: String::new(),
             status_is_error: false,
         }
@@ -119,13 +120,8 @@ impl TiersScreen {
         let Some(candidate) = self.draft.candidate_mut(slot) else {
             return;
         };
-        let previous = std::mem::replace(
-            candidate,
-            TierCandidate {
-                intelligence: candidate.intelligence,
-                ..recalled
-            },
-        );
+        let changed = recalled.with_standing_of(candidate);
+        let previous = std::mem::replace(candidate, changed);
         let remembered = self
             .tier_preferences
             .entry((slot.tier, previous.harness_id))

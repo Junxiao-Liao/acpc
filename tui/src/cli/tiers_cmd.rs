@@ -62,6 +62,8 @@ fn write_candidates(name: &str, candidates: &[TierCandidate]) -> std::io::Result
                 intelligence = candidate.intelligence
             ));
         }
+        let note = candidate.note.iter();
+        shown.extend(note.map(|note| t!(cli::TIERS_CANDIDATE_NOTE, note = note)));
         write_field(name, shown)
     })
 }
@@ -252,10 +254,9 @@ async fn chosen_candidates(
         (Some(None), _) => TierCandidate::new(harness_id),
         (Some(model_id), _) => remembered_candidate(store, tier, harness_id, model_id).await,
     };
-    let intelligence = unchanged.map_or(candidate.intelligence, |sole| sole.intelligence);
-    Ok(Some(vec![TierCandidate {
-        intelligence,
-        ..candidate
+    Ok(Some(vec![match unchanged {
+        Some(sole) => candidate.with_standing_of(sole),
+        None => candidate,
     }]))
 }
 

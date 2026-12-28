@@ -284,3 +284,39 @@ async fn a_worker_without_an_effort_keeps_following_the_harness() -> anyhow::Res
     assert_eq!(settings.worker_candidates, [candidate("worker", None, 5)]);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_note_about_a_candidate_is_set_shown_and_kept() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    seed_answering_workers(&world, &world.path("unused-gate"));
+    let with_note = "harness=worker,intelligence=3,note=use for exploration, never for edits";
+    let saved = fusion(
+        &world,
+        &[
+            "set",
+            "--mode",
+            "2-tier",
+            "--lead",
+            "other",
+            "--worker-candidate",
+            with_note,
+        ],
+    )
+    .await;
+    assert!(saved.success(), "{}", saved.stderr);
+    let shown = "worker:            worker · use for exploration, never for edits\n";
+    assert!(saved.stdout.contains(shown), "{}", saved.stdout);
+
+    let changed = fusion(&world, &["set", "--worker-model", "large"]).await;
+    let shown = "worker:            worker · large · use for exploration, never for edits\n";
+    assert!(changed.stdout.contains(shown), "{}", changed.stdout);
+
+    let too_long = format!("harness=worker,note={}", "long ".repeat(80));
+    assert_refused(
+        &world,
+        &["--worker-candidate", &too_long],
+        "is longer than 300 characters",
+    )
+    .await;
+    Ok(())
+}

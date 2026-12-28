@@ -23,6 +23,12 @@ pub(crate) const CANDIDATE_ARGUMENT_IPC: &str =
 pub(crate) const CANDIDATE_ARGUMENT_FALLBACK: &str =
     include_str!("../../prompts/delegation/candidate_argument_fallback.md");
 pub(crate) const CANDIDATE_LINE: &str = include_str!("../../prompts/delegation/candidate_line.md");
+pub(crate) const CANDIDATE_LINE_NOTE: &str =
+    include_str!("../../prompts/delegation/candidate_line_note.md");
+pub(crate) const CANDIDATE_NOTES: &str =
+    include_str!("../../prompts/delegation/candidate_notes.md");
+pub(crate) const SOLE_CANDIDATE_NOTE: &str =
+    include_str!("../../prompts/delegation/sole_candidate_note.md");
 pub(crate) const CANDIDATE_LINE_WITH_SLOTS: &str =
     include_str!("../../prompts/delegation/candidate_line_with_slots.md");
 pub(crate) const CANDIDATE_LINE_COOLING_DOWN: &str =

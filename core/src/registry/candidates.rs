@@ -8,11 +8,12 @@ use sha2::{Digest, Sha256};
 use super::{ActiveOrchestration, DelegationPolicy, TierMode};
 use crate::strings::registry::{
     CANDIDATE_HARNESS_EMPTY, CANDIDATE_LISTED_TWICE, CONCURRENCY_LIMIT_LISTED_TWICE,
-    CONCURRENCY_LIMIT_TOO_LOW, INTELLIGENCE_OUT_OF_RANGE,
+    CONCURRENCY_LIMIT_TOO_LOW, INTELLIGENCE_OUT_OF_RANGE, NOTE_TOO_LONG,
 };
 
 pub const DEFAULT_INTELLIGENCE: u8 = 5;
 pub const MAX_INTELLIGENCE: u8 = 10;
+pub const MAX_NOTE_CHARACTERS: usize = 300;
 
 fn default_intelligence() -> u8 {
     DEFAULT_INTELLIGENCE
@@ -27,6 +28,8 @@ pub struct TierCandidate {
     pub effort: Option<String>,
     #[serde(default = "default_intelligence")]
     pub intelligence: u8,
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 impl TierCandidate {
@@ -36,6 +39,7 @@ impl TierCandidate {
             model_id: None,
             effort: None,
             intelligence: DEFAULT_INTELLIGENCE,
+            note: None,
         }
     }
 
@@ -47,6 +51,14 @@ impl TierCandidate {
     pub fn with_effort(mut self, effort: Option<String>) -> Self {
         self.effort = effort;
         self
+    }
+
+    pub fn with_standing_of(self, other: &Self) -> Self {
+        Self {
+            intelligence: other.intelligence,
+            note: other.note.clone(),
+            ..self
+        }
     }
 
     pub fn name(&self) -> String {
@@ -76,6 +88,7 @@ impl TierCandidate {
             model_id: non_empty(self.model_id.as_deref()),
             effort: non_empty(self.effort.as_deref()),
             intelligence: self.intelligence,
+            note: self.note.as_deref().and_then(on_one_line),
         }
     }
 }
@@ -224,6 +237,18 @@ pub fn validate_tier_candidates(candidates: &[TierCandidate]) -> anyhow::Result<
             .to_string()
         );
         ensure!(
+            candidate
+                .note
+                .as_ref()
+                .is_none_or(|note| note.chars().count() <= MAX_NOTE_CHARACTERS),
+            t!(
+                NOTE_TOO_LONG,
+                candidate = candidate.name(),
+                max = MAX_NOTE_CHARACTERS
+            )
+            .to_string()
+        );
+        ensure!(
             names.insert(candidate.name()),
             t!(CANDIDATE_LISTED_TWICE, candidate = candidate.name()).to_string()
         );
@@ -251,6 +276,11 @@ pub fn validate_concurrency_limits(limits: &[ConcurrencyLimit]) -> anyhow::Resul
         );
     }
     Ok(())
+}
+
+fn on_one_line(note: &str) -> Option<String> {
+    let words: Vec<&str> = note.split_whitespace().collect();
+    non_empty(Some(&words.join(" ")))
 }
 
 fn non_empty(value: Option<&str>) -> Option<String> {

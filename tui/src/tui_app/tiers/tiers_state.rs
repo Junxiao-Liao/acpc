@@ -8,6 +8,8 @@ use acpc_core::{
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
 use acpc_protocol::orchestration::Tier;
 
+use crate::tui_app::text_input::TextInput;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct CandidateSlot {
     pub tier: Tier,
@@ -32,6 +34,7 @@ pub(crate) enum TiersRow {
     TierModel(CandidateSlot),
     TierEffort(CandidateSlot),
     CandidateLimit(CandidateSlot),
+    Note(CandidateSlot),
     RemoveCandidate(CandidateSlot),
     AddCandidate(Tier),
     HarnessDefaults(usize),
@@ -47,6 +50,7 @@ impl TiersRow {
         !matches!(
             self,
             Self::TierModel(_)
+                | Self::Note(_)
                 | Self::RemoveCandidate(_)
                 | Self::AddCandidate(_)
                 | Self::HarnessDefaults(_)
@@ -60,6 +64,13 @@ impl TiersRow {
 pub(crate) struct HarnessDropdown {
     pub slot: CandidateSlot,
     pub selected: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct NoteEdit {
+    pub slot: CandidateSlot,
+    pub input: TextInput,
+    pub before: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -209,6 +220,7 @@ pub(crate) struct TiersScreen {
     pub focused: TiersRow,
     pub opened: Option<TiersRow>,
     pub dropdown: Option<HarnessDropdown>,
+    pub note_edit: Option<NoteEdit>,
     pub status: String,
     pub status_is_error: bool,
 }
