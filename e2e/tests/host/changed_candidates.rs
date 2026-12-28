@@ -8,8 +8,8 @@ use acpc_e2e::orchestration_support::{assert_logs_clean, orchestration_scenario,
 use anyhow::{Context, ensure};
 use serde_json::{Value, json};
 
-const FIRST_LIST: &str = "- alpha (intelligence 9)\n- beta (intelligence 4)";
-const SECOND_LIST: &str = "- gamma (intelligence 6)\n- beta (intelligence 4)";
+const FIRST_LIST: &str = "- beta (intelligence 4)\n- alpha (intelligence 9)";
+const SECOND_LIST: &str = "- beta (intelligence 4)\n- gamma (intelligence 6)";
 
 fn delegate(arguments: Value, record_as: &str, expect_error: bool) -> Step {
     Step::McpCall(McpCallStep {

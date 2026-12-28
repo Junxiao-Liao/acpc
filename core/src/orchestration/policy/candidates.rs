@@ -1,5 +1,3 @@
-use std::cmp::Reverse;
-
 use super::DelegationChannel;
 use crate::orchestration::concurrency::{Availability, CoolingDown};
 use crate::prompts;
@@ -118,8 +116,8 @@ pub(crate) fn queue_note(
             )
         })
         .collect::<anyhow::Result<_>>()?;
-    let free: Vec<&str> = candidates
-        .iter()
+    let free: Vec<&str> = least_intelligent_first(candidates, |offered| offered.intelligence)
+        .into_iter()
         .filter(|candidate| {
             candidate.free_slots != Some(0) && candidate.cooling_down_secs.is_none()
         })
@@ -171,10 +169,17 @@ pub(crate) fn cooling_down_note(
     )
 }
 
+pub(crate) fn least_intelligent_first<Candidate>(
+    candidates: &[Candidate],
+    intelligence: impl Fn(&Candidate) -> u8,
+) -> Vec<&Candidate> {
+    let mut sorted: Vec<&Candidate> = candidates.iter().collect();
+    sorted.sort_by_key(|candidate| intelligence(candidate));
+    sorted
+}
+
 fn candidate_list(candidates: &[OfferedCandidate]) -> anyhow::Result<String> {
-    let mut smartest_first: Vec<&OfferedCandidate> = candidates.iter().collect();
-    smartest_first.sort_by_key(|candidate| Reverse(candidate.intelligence));
-    let lines: Vec<String> = smartest_first
+    let lines: Vec<String> = least_intelligent_first(candidates, |offered| offered.intelligence)
         .into_iter()
         .map(|candidate| {
             let intelligence = candidate.intelligence.to_string();

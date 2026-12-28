@@ -1,6 +1,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::orchestration::control::ControlShared;
+use crate::orchestration::policy::candidates::least_intelligent_first;
 use crate::orchestration::tool_copy::{ToolCopy, delegation_tool_copy, server_instructions};
 use crate::registry::TierCandidate;
 use crate::research::{research_server_instructions, research_tool_definitions};
@@ -55,7 +56,11 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
     let timeout_secs = param_description(delegate, "timeout_secs");
     let native_resume = param_description(delegate, "native_resume");
     let tool_names = |name| json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":param_description(delegate, name)});
-    let names: Vec<String> = candidates.iter().map(TierCandidate::name).collect();
+    let names: Vec<String> =
+        least_intelligent_first(candidates, |candidate| candidate.intelligence)
+            .into_iter()
+            .map(TierCandidate::name)
+            .collect();
     [
         ("label", json!({"type":"string","minLength":1,"maxLength":32,"description":label})),
         ("task", json!({"type":"string","minLength":1,"maxLength":acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES,"description":task})),

@@ -27,6 +27,6 @@ acpc tiers set --mode 2-tier --lead claude \
 
 ## Which one is used
 
-With one candidate, every task goes to it. With several, the lead has to name one for each task. If that one is [not available](failures.md), the task goes to the candidate with the closest intelligence, and the lead is told.
+With one candidate, every task goes to it. With several, the lead has to name one for each task. It sees them from the lowest to the highest intelligence, so that a simple task does not go to the most expensive one just because that is listed first. If that one is [not available](failures.md), the task goes to the candidate with the closest intelligence, and the lead is told.
 
 A worker that is resumed keeps its candidate, unless the lead names another one or you have removed it.

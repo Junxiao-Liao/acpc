@@ -41,7 +41,7 @@ fn release_and_wait(gate: &Path) -> Vec<Step> {
 
 fn assert_schema_offers_the_candidates(tools: &Value) {
     let schema = &tools["response"]["result"]["tools"][0]["inputSchema"];
-    let names = json!([SMALL, LARGE, OTHER]);
+    let names = json!([SMALL, OTHER, LARGE]);
     assert_eq!(schema["properties"]["candidate"]["enum"], names);
     assert_eq!(
         schema["properties"]["tasks"]["items"]["properties"]["candidate"]["enum"],

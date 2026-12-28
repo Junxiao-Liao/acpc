@@ -16,7 +16,7 @@ pub const SMALL: &str = "worker/small";
 pub const LARGE: &str = "worker/large";
 pub const OTHER: &str = "other";
 pub const OFFERED_LIST: &str =
-    "- worker/large (intelligence 9)\n- other (intelligence 5)\n- worker/small (intelligence 3)";
+    "- worker/small (intelligence 3)\n- other (intelligence 5)\n- worker/large (intelligence 9)";
 
 pub fn candidate(harness_id: &str, model: Option<&str>, intelligence: u8) -> TierCandidate {
     TierCandidate {
