@@ -11,7 +11,7 @@ pub const ADMIN: &str = "admin";
 pub const NAME: &str = "allowed";
 pub const SECOND_NAME: &str = "second";
 pub const PASSWORD: &str = "fixture-password";
-const PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$AVIK2h8o1W+EFoWPNdfwNQ$IQEFCa0j253+ShMa1XSE9AMzRng9Jd7fYrCotNhxWWY";
+pub const PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$AVIK2h8o1W+EFoWPNdfwNQ$IQEFCa0j253+ShMa1XSE9AMzRng9Jd7fYrCotNhxWWY";
 
 pub fn auth_settings(admin: &str, cloud_database: Option<&Path>) -> Value {
     json!({

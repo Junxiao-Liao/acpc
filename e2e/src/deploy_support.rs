@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use anyhow::ensure;
 use tempfile::TempDir;
 
+use crate::hosted_support::accounts::PASSWORD_HASH;
+
 pub const WEB_PAGE: &str = "<!doctype html><title>acpc</title>";
 pub const WEB_SCRIPT: &str = "document.title = 'started'";
 
@@ -75,13 +77,13 @@ pub fn write_web_app(folder: &Path) -> anyhow::Result<()> {
 }
 
 pub fn write_auth_fixture(deploy: &Path) -> anyhow::Result<()> {
-    std::fs::copy(deploy.join("auth.example.json"), deploy.join("auth.json"))?;
+    let example = std::fs::read(deploy.join("auth.example.json"))?;
+    let mut settings: serde_json::Value = serde_json::from_slice(&example)?;
+    settings["admin"]["password_hash"] = PASSWORD_HASH.into();
+    std::fs::write(deploy.join("auth.json"), settings.to_string())?;
     std::fs::write(
         deploy.join("host.env"),
-        format!(
-            "ACPC_SIGNING_KEY={}\nACPC_RESEND_API_KEY=fixture-not-a-key\n",
-            "0".repeat(63) + "1"
-        ),
+        format!("ACPC_SIGNING_KEY={}\n", "0".repeat(63) + "1"),
     )?;
     Ok(())
 }
