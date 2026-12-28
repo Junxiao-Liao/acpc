@@ -57,7 +57,7 @@ name = "OpenCode"
 command = "opencode"
 args = ["acp"]
 memory_mb = 768
-environment = { OPENCODE_DISABLE_AUTOUPDATE = "1" }
+environment = { OPENCODE_DISABLE_AUTOUPDATE = "1", OPENCODE_CONFIG_CONTENT = '{"agent":{"title":{"disable":true}}}' }
 may_send_to = ["https://mcp.exa.ai"]
 
 [harnesses.opencode.download.registry]

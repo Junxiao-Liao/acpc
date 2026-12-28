@@ -67,6 +67,9 @@ pub(super) async fn forward(
     match send(clients, rules, url, request).await {
         Ok(answer) => answer,
         Err(Failure::Refused(refusal)) => refused(refusal, &origin),
+        Err(Failure::NotReached(error)) if innermost(&error) == t!(NOT_A_PUBLIC_ADDRESS) => {
+            refused(Refusal::NotPublic, &origin)
+        }
         Err(Failure::NotReached(error)) => plain(
             StatusCode::BAD_GATEWAY,
             &t!(NOT_REACHED, origin = origin, reason = innermost(&error)),
