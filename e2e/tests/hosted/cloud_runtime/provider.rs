@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tokio::net::{TcpListener, TcpStream};
@@ -11,11 +12,18 @@ pub(crate) struct Provider {
     pub origin: String,
     pub certificate: PathBuf,
     token_requests: TokenRequests,
+    refusals: Arc<AtomicUsize>,
 }
 
 type TokenRequests = Arc<Mutex<Vec<String>>>;
 
+const REFUSALS_OF_A_MOMENT: usize = 2;
+
 impl Provider {
+    pub(crate) fn refusals(&self) -> usize {
+        self.refusals.load(Ordering::SeqCst)
+    }
+
     pub(crate) fn token_requests(&self) -> Vec<String> {
         self.token_requests
             .lock()
@@ -30,6 +38,14 @@ pub(crate) fn real_access_token(number: usize) -> String {
 
 pub(crate) fn real_refresh_token(number: usize) -> String {
     format!("real-refresh-{number}")
+}
+
+fn seconds_to_wait(request: &str, refusals: &AtomicUsize) -> Option<u32> {
+    if request.starts_with("POST /busy-for-an-hour ") {
+        return Some(3600);
+    }
+    let is_busy = request.starts_with("POST /busy-for-a-moment ");
+    (is_busy && refusals.fetch_add(1, Ordering::SeqCst) < REFUSALS_OF_A_MOMENT).then_some(1)
 }
 
 fn token_answer(requests: &TokenRequests, body: &str) -> String {
@@ -48,6 +64,7 @@ async fn answer_request(
     stream: TcpStream,
     acceptor: TlsAcceptor,
     token_requests: TokenRequests,
+    refusals: Arc<AtomicUsize>,
 ) -> anyhow::Result<()> {
     let mut stream = acceptor.accept(stream).await?;
     let mut request = vec![0; 16 * 1024];
@@ -64,6 +81,10 @@ async fn answer_request(
         }
     }
     let request = String::from_utf8_lossy(&request[..length]).into_owned();
+    let head = match seconds_to_wait(&request, &refusals) {
+        Some(seconds) => format!("429 Too Many Requests\r\nRetry-After: {seconds}"),
+        None => "200 OK".to_owned(),
+    };
     let content = match request.split_once("\r\n\r\n") {
         Some((head, body)) if head.starts_with("POST /token ") => {
             token_answer(&token_requests, body)
@@ -71,7 +92,7 @@ async fn answer_request(
         _ => request,
     };
     let answer = format!(
-        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",
+        "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{content}",
         content.len()
     );
     stream.write_all(answer.as_bytes()).await?;
@@ -98,13 +119,16 @@ pub(crate) async fn start_provider(folder: &std::path::Path) -> anyhow::Result<P
         listener.local_addr()?.port()
     );
     let token_requests = TokenRequests::default();
+    let refusals = Arc::<AtomicUsize>::default();
     let requests = Arc::clone(&token_requests);
+    let refused = Arc::clone(&refusals);
     tokio::spawn(async move {
         while let Ok((stream, _)) = listener.accept().await {
             tokio::spawn(answer_request(
                 stream,
                 acceptor.clone(),
                 Arc::clone(&requests),
+                Arc::clone(&refused),
             ));
         }
     });
@@ -112,6 +136,7 @@ pub(crate) async fn start_provider(folder: &std::path::Path) -> anyhow::Result<P
         origin,
         certificate,
         token_requests,
+        refusals,
     })
 }
 

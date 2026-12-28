@@ -8,12 +8,13 @@ use axum::http::header::{
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use futures_util::TryStreamExt;
 use http_body_util::combinators::UnsyncBoxBody;
-use http_body_util::{BodyExt, BodyStream, Full, Limited, StreamBody};
+use http_body_util::{BodyExt, BodyStream, Collected, Full, Limited, StreamBody};
 use hyper::body::{Body as _, Bytes, Frame, Incoming};
 use hyper::{Request, Response};
 use reqwest::Url;
 use rust_i18n::t;
 
+use super::rate_limits::{Allowance, RateLimits};
 use super::rules::{Question, Refusal, Rules, origin_of};
 use super::sign_in::SignIn;
 use super::strings::{
@@ -24,6 +25,7 @@ use super::strings::{
 pub(super) type Answer = Response<UnsyncBoxBody<Bytes, reqwest::Error>>;
 
 const LONGEST_TOKEN_REQUEST: usize = 256 * 1024;
+const LONGEST_REPEATABLE_REQUEST: u64 = 16 * 1024 * 1024;
 
 const BETWEEN_NEIGHBOURS_ONLY: [HeaderName; 8] = [
     CONNECTION,
@@ -39,6 +41,7 @@ const BETWEEN_NEIGHBOURS_ONLY: [HeaderName; 8] = [
 pub(super) struct Clients {
     public: reqwest::Client,
     trusted: reqwest::Client,
+    rate_limits: RateLimits,
 }
 
 impl Clients {
@@ -53,6 +56,7 @@ impl Clients {
                 .dns_resolver(std::sync::Arc::new(super::public_names::PublicNames))
                 .build()?,
             trusted: client().build()?,
+            rate_limits: RateLimits::default(),
         })
     }
 }
@@ -118,16 +122,36 @@ async fn send(
         Some(revealed) => Url::parse(&revealed).unwrap_or(url),
         None => url,
     };
+    let not_reached = |error: reqwest::Error| Failure::NotReached(error.without_url());
+    let credential = revealed_values(&parts.headers, &headers);
+    let is_repeatable = parts.method == Method::POST
+        && !credential.is_empty()
+        && length_of(&headers).is_some_and(|length| length <= LONGEST_REPEATABLE_REQUEST);
+    if is_repeatable {
+        let Ok(body) = body.collect().await.map(Collected::to_bytes) else {
+            return Ok(plain(StatusCode::BAD_REQUEST, ""));
+        };
+        let allowance = Allowance::of(origin_of(&target), &credential, target.path(), &body);
+        let send = |body: Bytes| {
+            client
+                .post(target.clone())
+                .headers(headers.clone())
+                .body(body)
+                .send()
+        };
+        let answer = clients
+            .rate_limits
+            .send_in_turn(allowance, body, send)
+            .await;
+        return answer.map(passed_back).map_err(not_reached);
+    }
     let mut outgoing = client.request(parts.method, target).headers(headers);
     if !only_reads {
         let pieces = BodyStream::new(body)
             .try_filter_map(|frame| std::future::ready(Ok(frame.into_data().ok())));
         outgoing = outgoing.body(reqwest::Body::wrap_stream(pieces));
     }
-    let answer = outgoing
-        .send()
-        .await
-        .map_err(|error| Failure::NotReached(error.without_url()))?;
+    let answer = outgoing.send().await.map_err(not_reached)?;
     Ok(passed_back(answer))
 }
 
@@ -184,6 +208,17 @@ fn passed_on(rules: &Rules, url: &Url, headers: &HeaderMap) -> Result<HeaderMap,
             Ok((name.clone(), value))
         })
         .collect()
+}
+
+fn revealed_values(asked: &HeaderMap, sent: &HeaderMap) -> Vec<String> {
+    sent.iter()
+        .filter(|(name, value)| !asked.get_all(*name).iter().any(|before| before == *value))
+        .map(|(_, value)| String::from_utf8_lossy(value.as_bytes()).into_owned())
+        .collect()
+}
+
+fn length_of(headers: &HeaderMap) -> Option<u64> {
+    headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
 }
 
 fn passed_back(answer: reqwest::Response) -> Answer {

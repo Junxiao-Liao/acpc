@@ -3,6 +3,7 @@ mod certificates;
 mod door;
 mod forward;
 mod public_names;
+mod rate_limits;
 pub mod relay;
 mod rules;
 mod sign_in;
