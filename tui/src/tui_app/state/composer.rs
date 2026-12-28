@@ -25,3 +25,14 @@ pub(crate) struct ComposerState {
     pub file_popup_selected: usize,
     pub file_popup_dismissed: Option<(usize, String)>,
 }
+
+impl ComposerState {
+    pub(crate) fn holds_command(&self) -> bool {
+        self.editor.text().starts_with('/')
+    }
+
+    pub(crate) fn reopen_popup_after_edit(&mut self) {
+        self.slash_popup_dismissed
+            .take_if(|dismissed| dismissed != self.editor.text());
+    }
+}

@@ -12,6 +12,7 @@ pub(crate) const DESCRIPTION_FORK: &str = "commands.description.fork";
 pub(crate) const DESCRIPTION_EXPORT: &str = "commands.description.export";
 pub(crate) const DESCRIPTION_TREE: &str = "commands.description.tree";
 pub(crate) const DESCRIPTION_HELP: &str = "commands.description.help";
+pub(crate) const LOADING_HARNESS_COMMANDS: &str = "commands.loading_harness_commands";
 pub(crate) const POPUP_TITLE: &str = "commands.popup_title";
 pub(crate) const FILES_POPUP_TITLE: &str = "commands.files_popup_title";
 pub(crate) const BEST_FILES_POPUP_TITLE: &str = "commands.best_files_popup_title";

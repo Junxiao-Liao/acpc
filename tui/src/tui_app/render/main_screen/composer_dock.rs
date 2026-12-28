@@ -8,12 +8,12 @@ use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
-use crate::strings::{app, research};
+use crate::strings::{app, commands, research};
 use crate::tui_app::commands::visible_slash_matches;
 use crate::tui_app::editor::RenderedComposer;
 use crate::tui_app::render::popups::file_popup::render_file_popup;
-use crate::tui_app::render::render_hairline;
-use crate::tui_app::render_popups::render_slash_popup;
+use crate::tui_app::render::{render_hairline, spinner_frame};
+use crate::tui_app::render_popups::{SlashPopup, render_slash_popup};
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::theme::{accent_color, accent_style, border_color, border_focus_color};
 use crate::tui_app::transcript_folds::line_count_label;
@@ -142,12 +142,25 @@ pub(super) fn render_completion_popup(
         render_slash_popup(
             frame,
             anchor,
-            state.composer.editor.text(),
-            &matches,
-            state.composer.slash_selected,
+            &SlashPopup {
+                input: state.composer.editor.text(),
+                matches: &matches,
+                selected: state.composer.slash_selected,
+                loading: loading_commands(state),
+            },
             hit_map,
         );
     }
+}
+
+fn loading_commands(state: &TuiState) -> Option<String> {
+    let types_a_name = !state.composer.editor.text().contains(char::is_whitespace);
+    (types_a_name && state.session_is_starting() && state.session.controls.commands.is_empty())
+        .then(|| {
+            let harness = state.session.harness.as_str();
+            let text = t!(commands::LOADING_HARNESS_COMMANDS, harness = harness);
+            format!("{} {text}", spinner_frame(state))
+        })
 }
 
 pub(super) fn place_composer_cursor(

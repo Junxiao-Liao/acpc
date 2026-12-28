@@ -99,7 +99,7 @@ pub(super) async fn start_new_session(ctx: &mut IdleActionContext<'_>) {
         return;
     }
     ctx.state.overlay.overlay = None;
-    replace_with_disconnected_new(ctx.active, ctx.bridge, ctx.state).await;
+    replace_with_disconnected_new(ctx.active, ctx.bridge, ctx.store, ctx.state).await;
     if ctx.bridge_config.is_some() {
         spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
     }

@@ -2,7 +2,6 @@ use std::time::Duration;
 
 use acpc_core::LocalEventStore;
 use rust_i18n::t;
-use tokio::time::timeout;
 
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
@@ -17,11 +16,12 @@ const TASK_CHARACTERS: usize = 50;
 pub(crate) async fn replace_with_disconnected_new(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
+    store: &LocalEventStore,
     state: &mut TuiState,
 ) {
     state.cancel_launch();
     state.return_queued_prompts();
-    let stopped = leave_session(active, bridge, state).await;
+    let stopped = leave_session(active, bridge, store, state).await;
     clear_to_disconnected_draft(state);
     let notice = with_stopped_task(t!(app::NEW_LOCAL_CONVERSATION).into_owned(), stopped);
     state.set_toast(notice, ToastKind::Info);
@@ -93,14 +93,15 @@ pub(crate) async fn may_leave(
 pub(crate) async fn leave_session(
     active: &mut Option<ActiveSession>,
     bridge: &mut Option<LiveBridge>,
+    store: &LocalEventStore,
     state: &mut TuiState,
 ) -> Option<String> {
     if let Some(old_bridge) = bridge.take() {
         old_bridge.cancel.cancel();
     }
     let was_busy = is_busy(active.as_ref()).await;
-    let stopping = tokio::spawn(active.take()?.shutdown());
-    let _ = timeout(STOPPING_IS_AWAITED_FOR, stopping).await;
+    let left = active.take()?;
+    left.leave(store, STOPPING_IS_AWAITED_FOR).await;
     state.return_waiting_prompts();
     was_busy.then(|| running_task(state))
 }

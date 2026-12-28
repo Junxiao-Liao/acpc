@@ -27,7 +27,9 @@ The desktop and web app offer those that have no button of their own, such as `/
 
 ## Commands of the harness
 
-The commands of the harness stand below those of `acpc`. If both have the same name, write the harness first: `/codex:review`.
+The commands of the harness stand below those of `acpc`. The first `/` starts the harness if it is not running yet, so they can take a few seconds to appear. If both have the same name, write the harness first: `/codex:review`.
+
+The list holds what the harness offers to other programs. Commands that exist only in its own terminal app are not among them.
 
 ## Search
 

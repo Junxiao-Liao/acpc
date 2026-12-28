@@ -30,7 +30,9 @@ use crate::tui_app::history_actions::load_older_history;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::preference_actions::{apply_set_theme, cycle_mode, open_mode_picker, set_mode};
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, open_pending_form};
+use crate::tui_app::session_ops::{
+    ActiveSession, SessionBgResult, leave_session_started_for_commands, open_pending_form,
+};
 use crate::tui_app::sign_in_actions::spawn_sign_in_request;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
@@ -56,8 +58,8 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
             ctx.quitting.cancel();
             return;
         }
-        UiAction::OpenTiers => return open_tiers(ctx.store, ctx.bg_tx, ctx.state),
-        UiAction::OpenConnect => return open_connect(ctx.store, ctx.bg_tx, ctx.state, false),
+        UiAction::OpenTiers => return open_tiers_screen(&mut ctx).await,
+        UiAction::OpenConnect => return open_connect_screen(&mut ctx).await,
         UiAction::OpenModePicker => return open_mode_picker(ctx.state),
         UiAction::OpenSessionsOverlay => return open_sessions_overlay(&mut ctx),
         UiAction::SyncRegistry => return sync_registry(&mut ctx),
@@ -183,4 +185,14 @@ pub(crate) fn open_connect(
         op_id
     });
     spawn_reload_setup(op_id, store.clone(), bg_tx.clone());
+}
+
+async fn open_tiers_screen(ctx: &mut IdleActionContext<'_>) {
+    leave_session_started_for_commands(ctx).await;
+    open_tiers(ctx.store, ctx.bg_tx, ctx.state);
+}
+
+async fn open_connect_screen(ctx: &mut IdleActionContext<'_>) {
+    leave_session_started_for_commands(ctx).await;
+    open_connect(ctx.store, ctx.bg_tx, ctx.state, false);
 }

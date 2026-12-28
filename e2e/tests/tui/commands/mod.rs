@@ -10,4 +10,5 @@ pub mod refused_saves;
 pub mod screens_during_a_launch;
 pub mod slash_command_aliases;
 pub mod slash_harness_commands;
+pub mod slash_popup;
 pub mod support;

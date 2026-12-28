@@ -128,9 +128,10 @@ async fn slash_harness_commands_fuzzy_badged_and_dispatchable() -> anyhow::Resul
 
     pty.write_str("/")?;
     let (_, models_row, _) = wait_popup_row(&pty, "/models").await?;
+    assert_screen(&pty, "─ main commands ─");
     assert!(
-        models_row.contains("[main]"),
-        "harness models row lacks its source badge: {models_row}"
+        !models_row.contains("[main]"),
+        "the section already names the harness: {models_row}"
     );
     assert!(
         models_row.contains("Search the harness model catalog"),
@@ -206,7 +207,7 @@ async fn slash_harness_command_update_is_live_in_orchestration_mode() -> anyhow:
     pty.write_str("/")?;
     let (_, row, _) = wait_popup_row(&pty, "/latecmd").await?;
     assert!(
-        row.contains("Late live harness command") && row.contains("main"),
+        row.contains("Late live harness command"),
         "live orchestration command row is incomplete: {row}"
     );
     clear_input(&pty, 1).await?;

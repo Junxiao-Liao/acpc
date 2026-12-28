@@ -7,7 +7,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::completion_popup::{
-    CompletionRowStyle, PopupRows, detail_lines, muted_line, open_popup, popup_width, popup_window,
+    CompletionRowStyle, PopupRows, detail_lines, muted_line, open_popup, popup_width,
     render_popup_lines, rule_line,
 };
 use crate::strings::commands;
@@ -18,7 +18,7 @@ use crate::tui_app::theme::{
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, current_choice_mark};
 
-const MAX_VISIBLE_COMMANDS: usize = 18;
+const MOST_DETAIL_ROWS: usize = 6;
 
 struct SlashRow<'a> {
     item: &'a SlashMatch,
@@ -91,8 +91,7 @@ fn harness_name(item: &SlashMatch) -> &str {
 }
 
 fn slash_detail(item: &SlashMatch) -> Vec<String> {
-    let title = format!("{} {}", slash_label(item), slash_source(item));
-    let mut lines = vec![title.trim_end().to_owned()];
+    let mut lines = vec![slash_label(item)];
     if let Some(description) = &item.unified.description
         && !description.trim().is_empty()
     {
@@ -117,10 +116,64 @@ fn is_harness_command(item: &SlashMatch) -> bool {
 }
 
 fn harness_section_start(input: &str, matches: &[SlashMatch]) -> Option<usize> {
-    if input != "/" || matches.iter().all(is_harness_command) {
-        return None;
+    (input == "/")
+        .then(|| matches.iter().position(is_harness_command))
+        .flatten()
+}
+
+struct ShownCommands {
+    start: usize,
+    visible: usize,
+    section_row: Option<usize>,
+}
+
+fn shown_commands(
+    total: usize,
+    focused: usize,
+    rows: usize,
+    section_start: Option<usize>,
+) -> ShownCommands {
+    let first_shown = |visible: usize| focused.saturating_sub(visible.saturating_sub(1));
+    let start = first_shown(rows);
+    let Some(section) = section_start.filter(|section| *section < start + rows) else {
+        return ShownCommands {
+            start,
+            visible: rows.min(total),
+            section_row: None,
+        };
+    };
+    let visible = rows.saturating_sub(1).max(1);
+    let start = first_shown(visible);
+    ShownCommands {
+        start,
+        visible: visible.min(total - start),
+        section_row: (rows > 1).then(|| section.saturating_sub(start)),
     }
-    matches.iter().position(is_harness_command)
+}
+
+fn fixed_detail_lines(
+    matches: &[SlashMatch],
+    focused: &SlashMatch,
+    width: usize,
+    most_rows: usize,
+) -> Vec<Line<'static>> {
+    let lines_of = |item: &SlashMatch| detail_lines(&slash_detail(item), width, usize::MAX);
+    let height = matches
+        .iter()
+        .map(|item| lines_of(item).len())
+        .max()
+        .unwrap_or_default()
+        .min(most_rows);
+    let mut lines = lines_of(focused);
+    if lines.len() > height {
+        lines.truncate(height);
+        if let Some(last) = lines.last_mut() {
+            let text = format!("{last} …");
+            *last = muted_line(truncate_width(&text, width));
+        }
+    }
+    lines.resize(height, Line::default());
+    lines
 }
 
 fn slash_columns(rows: &[SlashRow<'_>], row_width: usize) -> SlashColumns {
@@ -135,14 +188,25 @@ fn slash_columns(rows: &[SlashRow<'_>], row_width: usize) -> SlashColumns {
     }
 }
 
+pub(crate) struct SlashPopup<'a> {
+    pub input: &'a str,
+    pub matches: &'a [SlashMatch],
+    pub selected: usize,
+    pub loading: Option<String>,
+}
+
 pub(crate) fn render_slash_popup(
     frame: &mut Frame<'_>,
     anchor: Rect,
-    input: &str,
-    matches: &[SlashMatch],
-    selected: usize,
+    popup: &SlashPopup<'_>,
     hit_map: &mut HitMap,
 ) {
+    let SlashPopup {
+        input,
+        matches,
+        selected,
+        loading,
+    } = popup;
     let marks_current = matches.iter().any(|item| item.is_current);
     let mark = |item: &SlashMatch| {
         if marks_current {
@@ -151,15 +215,19 @@ pub(crate) fn render_slash_popup(
             ""
         }
     };
+    let section_start = harness_section_start(input, matches);
     let rows = matches
         .iter()
         .map(|item| SlashRow {
             item,
             label: format!("{}{}", mark(item), row_label(item)),
-            source: slash_source(item),
+            source: match section_start {
+                Some(_) => String::new(),
+                None => slash_source(item),
+            },
         })
         .collect::<Vec<_>>();
-    let focused = selected.min(matches.len().saturating_sub(1));
+    let focused = (*selected).min(matches.len().saturating_sub(1));
     let Some(focused_item) = matches.get(focused) else {
         return;
     };
@@ -169,61 +237,61 @@ pub(crate) fn render_slash_popup(
         return;
     }
     let columns = slash_columns(&rows, row_width);
-    let section_start = harness_section_start(input, matches);
-    let detail_capacity =
-        (anchor.y as usize).saturating_sub(5 + usize::from(section_start.is_some()));
-    let detail_rows = detail_lines(&slash_detail(focused_item), row_width, detail_capacity);
-    let window = popup_window(
-        anchor.y,
-        matches.len(),
-        focused,
-        detail_rows.len(),
-        MAX_VISIBLE_COMMANDS,
-        |start, visible| {
-            usize::from(
-                section_start.is_some_and(|index| index >= start && index < start + visible),
-            )
-        },
-    );
-    if anchor.y < window.height {
+    let most_detail_rows = MOST_DETAIL_ROWS.min(anchor.y as usize / 3).max(1);
+    let detail_rows = fixed_detail_lines(matches, focused_item, row_width, most_detail_rows);
+    let rows_around_list = 4 + detail_rows.len() + usize::from(loading.is_some());
+    let Some(free_rows) = (anchor.y as usize)
+        .checked_sub(rows_around_list)
+        .filter(|free| *free > 0)
+    else {
         return;
-    }
-    let popup = Rect::new(x, anchor.y - window.height, width, window.height);
-    open_popup(frame, popup, hit_map);
+    };
+    let list_rows = (matches.len() + usize::from(section_start.is_some())).min(free_rows);
+    let shown = shown_commands(matches.len(), focused, list_rows, section_start);
+    let height = (list_rows + rows_around_list) as u16;
+    let area = Rect::new(x, anchor.y - height, width, height);
+    open_popup(frame, area, hit_map);
 
-    let mut lines = Vec::new();
-    for (index, row) in rows
+    let section_row = shown.section_row.zip(section_start);
+    let section = section_row.and_then(|(row, start)| {
+        let name = harness_name(matches.get(start)?);
+        let label = t!(commands::HARNESS_SECTION, harness = name);
+        Some((row, section_line(&label, row_width)))
+    });
+    let mut lines = rows
         .iter()
         .enumerate()
-        .skip(window.start)
-        .take(window.visible)
-    {
-        if section_start == Some(index) {
-            let section =
-                t!(commands::HARNESS_SECTION, harness = harness_name(row.item)).into_owned();
-            lines.push(section_line(&section, row_width));
-        }
+        .skip(shown.start)
+        .take(shown.visible)
+        .map(|(index, row)| slash_row_line(row, index == focused, &columns))
+        .collect::<Vec<_>>();
+    let section_row = section.map(|(row, line)| {
+        lines.insert(row, line);
+        row
+    });
+    for offset in 0..shown.visible {
+        let row = offset + usize::from(section_row.is_some_and(|section| section <= offset));
         hit_map.push_target(
             Rect::new(
-                popup.x + 1,
-                popup.y + 1 + lines.len() as u16,
-                popup.width.saturating_sub(2),
+                area.x + 1,
+                area.y + 1 + row as u16,
+                area.width.saturating_sub(2),
                 1,
             ),
-            HitTarget::SlashItem(index),
+            HitTarget::SlashItem(shown.start + offset),
         );
-        lines.push(slash_row_line(row, index == focused, &columns));
     }
-    let shown = PopupRows {
+    let popup_rows = PopupRows {
         drawn: lines.len(),
-        start: window.start,
-        visible: window.visible,
+        start: shown.start,
+        visible: shown.visible,
         total: matches.len(),
     };
+    lines.extend(loading.clone().map(muted_line));
     lines.push(rule_line(row_width));
     lines.extend(detail_rows);
     lines.push(muted_line(t!(commands::POPUP_HINTS).into_owned()));
-    render_popup_lines(frame, popup, t!(commands::POPUP_TITLE), lines, &shown);
+    render_popup_lines(frame, area, t!(commands::POPUP_TITLE), lines, &popup_rows);
 }
 
 fn slash_row_line(row: &SlashRow<'_>, selected: bool, columns: &SlashColumns) -> Line<'static> {

@@ -22,6 +22,7 @@ _version = 1
 "commands.files_popup_hints" = "↑↓ move · Tab/Enter insert · Esc close"
 "commands.files_scanning" = "Reading the file names"
 "commands.files_not_all_searched" = "Only the first 500,000 files are searched"
+"commands.loading_harness_commands" = "Loading the commands of %{harness}"
 "commands.harness_section" = "%{harness} commands"
 "commands.copy_usage" = "Usage: /copy [last|code|all]"
 "commands.nothing_to_copy" = "Nothing to copy"

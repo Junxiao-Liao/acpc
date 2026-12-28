@@ -249,6 +249,7 @@ impl TuiState {
         store: &LocalEventStore,
         results: &mpsc::UnboundedSender<SessionBgResult>,
     ) -> LaunchOp {
+        self.session.started_for_commands = false;
         let op = self.new_pending_op(PendingOpKind::StartingSession(harness), label);
         let (op_id, cancel) = (op.id, op.cancel.clone());
         if let Some(previous) = self.notifications.launch.replace(op) {
@@ -399,6 +400,11 @@ impl TuiState {
         };
         self.cancel_op(&launch);
         true
+    }
+
+    pub(crate) fn stop_launch_silently(&mut self) -> bool {
+        let launch = self.notifications.launch.take();
+        launch.inspect(|op| op.cancel.cancel()).is_some()
     }
 
     fn cancel_op(&mut self, op: &PendingOp) {

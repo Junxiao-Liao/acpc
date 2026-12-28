@@ -1,5 +1,6 @@
 mod file_index_refresh;
 mod startup;
+mod terminal_input;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use std::time::Duration;
 use acpc_core::harness_login::HarnessLoginAttempt;
 use acpc_core::{EventSubscription, LocalEventStore};
 use acpc_protocol::events::{Event, SessionEvent};
-use crossterm::event::{Event as TermEvent, KeyCode, KeyEventKind};
+use crossterm::event::Event as TermEvent;
 use rust_i18n::t;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, watch};
@@ -16,13 +17,12 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use self::file_index_refresh::maybe_scan_file_index;
 use self::startup::{StartupOutcome, start_app};
 use super::AppLaunch;
 use super::render;
 use super::runner_support::{
-    BridgeActivity, auto_open_pending_form, drain_and_coalesce_events, driver_failure,
-    next_bridge_activity, next_decision_event, next_history_batch, poll_login,
+    BridgeActivity, auto_open_pending_form, driver_failure, next_bridge_activity,
+    next_decision_event, next_history_batch, poll_login,
 };
 use crate::cli::terminal_output::write_stderr_line;
 use crate::remote_bridge::{BridgeCommand, LiveBridge};
@@ -36,9 +36,8 @@ use crate::tui_app::clipboard::hand_over_os_clipboard;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::file_completion::refresh_file_matches;
 use crate::tui_app::frame_scheduler::FrameScheduler;
-use crate::tui_app::input::{UiAction, handle_key};
-use crate::tui_app::input_clipboard::handle_paste;
-use crate::tui_app::pointer::{PointerState, handle_mouse};
+use crate::tui_app::input::UiAction;
+use crate::tui_app::pointer::PointerState;
 use crate::tui_app::session_bg_results::{
     SessionBgContext, apply_session_bg_result, release_held_prompts,
 };
@@ -375,50 +374,6 @@ impl AppEventLoop {
         self.dirty = true;
     }
 
-    async fn apply_terminal_events(
-        &mut self,
-        first: TermEvent,
-        terminal_events: &mut mpsc::Receiver<TermEvent>,
-    ) {
-        for event in drain_and_coalesce_events(first, terminal_events) {
-            let (action, changed) = self.interpret_terminal_event(event);
-            maybe_scan_file_index(&mut self.state, &self.local_cwd, &self.bg_tx);
-            if matches!(action, UiAction::None) {
-                self.dirty |= changed;
-                continue;
-            }
-            self.apply_action(action).await;
-            if self.quitting.is_cancelled() {
-                break;
-            }
-        }
-    }
-
-    fn interpret_terminal_event(&mut self, event: TermEvent) -> (UiAction, bool) {
-        match event {
-            TermEvent::Resize(_, _) | TermEvent::FocusGained => {
-                self.force_full_redraw = true;
-                (UiAction::None, true)
-            }
-            TermEvent::Paste(text) => {
-                self.state.close_refusal();
-                handle_paste(&mut self.state, &text);
-                (UiAction::None, true)
-            }
-            TermEvent::Mouse(mouse) => {
-                handle_mouse(&mut self.state, mouse, &self.metrics, &mut self.pointer)
-            }
-            TermEvent::Key(key) if key.kind != KeyEventKind::Release => {
-                self.state.close_refusal();
-                if key.code != KeyCode::Enter {
-                    self.state.session.asked_to_leave_for = None;
-                }
-                (handle_key(&mut self.state, key, &self.metrics), true)
-            }
-            _ => (UiAction::None, false),
-        }
-    }
-
     async fn apply_action(&mut self, action: UiAction) {
         apply_idle_action(
             action,
@@ -493,7 +448,7 @@ impl AppEventLoop {
             bridge.close().await;
         }
         if let Some(live) = self.active {
-            let _ = tokio::time::timeout(SESSION_SHUTDOWN_LIMIT, live.shutdown()).await;
+            live.leave(&self.store, SESSION_SHUTDOWN_LIMIT).await;
         }
     }
 }

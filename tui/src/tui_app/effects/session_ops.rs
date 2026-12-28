@@ -1,3 +1,5 @@
+mod active_session;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -5,10 +7,9 @@ use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::diagnostics::redact_secrets;
 use acpc_core::local_events::lineage::{ForkPoint, turn_index};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
-use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -22,20 +23,9 @@ use crate::tui_app::form_state::FormState;
 use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::TuiState;
+pub(crate) use active_session::{ActiveSession, leave_session_started_for_commands};
 
 const COMMANDS_ARRIVE_WITHIN: Duration = Duration::from_secs(1);
-
-pub(crate) struct ActiveSession {
-    pub live: LiveSession,
-    pub logical_session_id: Uuid,
-    pub decision_events: Option<broadcast::Receiver<SessionEvent>>,
-}
-
-impl ActiveSession {
-    pub(crate) async fn shutdown(self) {
-        self.live.stop().await;
-    }
-}
 
 pub(crate) struct StartedOutcome {
     pub launched: launch_session::LaunchedSession,
@@ -404,6 +394,7 @@ pub(crate) async fn finalize_active(
     state: &mut TuiState,
 ) -> ActiveSession {
     let StartedOutcome { launched, history } = started;
+    let is_new = launched.is_new;
     let folder = launched.local_cwd.clone();
     let named_on_command_line = launched
         .orchestration
@@ -442,6 +433,7 @@ pub(crate) async fn finalize_active(
         live,
         logical_session_id,
         decision_events: Some(decision_events),
+        is_kept_without_prompts: !is_new,
     }
 }
 

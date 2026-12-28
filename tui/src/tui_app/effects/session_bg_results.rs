@@ -142,11 +142,12 @@ async fn adopt_launched_session(
     launched: StartedOutcome,
     notice: String,
 ) {
-    let stopped = leave_session(ctx.active, ctx.bridge, ctx.state).await;
+    let stopped = leave_session(ctx.active, ctx.bridge, ctx.store, ctx.state).await;
     let was_shown = ctx
         .state
         .shows_conversation(launched.launched.logical_session_id);
-    let started = finalize_active(launched, ctx.store, ctx.state).await;
+    let mut started = finalize_active(launched, ctx.store, ctx.state).await;
+    started.is_kept_without_prompts |= ctx.bridge_config.is_some();
     let has_prompt = !ctx.state.session.queued_launch_prompts.is_empty();
     submit_waiting_prompts(&started, ctx.store, ctx.state).await;
     attach_configured_bridge(ctx, &started).await;
