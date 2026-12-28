@@ -118,5 +118,5 @@ args = ["acp", "--login"]
 files = [".gemini/antigravity-cli/antigravity-oauth-token", ".gemini/antigravity-cli/cache/acp-auth-state.json"]
 home_files = { ".gemini/antigravity-cli/settings.json" = '{"enableTelemetry":false}' }
 token_address = "https://oauth2.googleapis.com/token"
-token_is_for = ["https://cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com"]
+token_is_for = ["https://cloudcode-pa.googleapis.com", "https://daily-cloudcode-pa.googleapis.com", "https://aicode.googleapis.com"]
 takes_answer = true
