@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acpc"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "acpc-core",
  "acpc-protocol",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-core"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "acpc-protocol",
  "anyhow",
@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-host-server"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "acpc-core",
  "acpc-protocol",
@@ -178,7 +178,7 @@ dependencies = [
 
 [[package]]
 name = "acpc-protocol"
-version = "0.4.3"
+version = "0.5.0"
 dependencies = [
  "serde",
  "serde_json",
