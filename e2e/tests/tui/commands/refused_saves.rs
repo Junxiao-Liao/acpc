@@ -8,7 +8,9 @@ const BACK_TAB: &[u8] = b"\x1b[Z";
 #[tokio::test]
 async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
-    seed_python_trio(&world, &generic_echo_scenario(&world))?;
+    let mut scenario = generic_echo_scenario(&world);
+    scenario.open_delay_ms = 1_500;
+    seed_python_trio(&world, &scenario)?;
     open_store(&world.data_dir)
         .await?
         .set_model_effort("worker", DEFAULT_MODEL_EFFORT_KEY, "high")
@@ -40,6 +42,10 @@ async fn a_choice_that_could_not_be_saved_is_reported() -> anyhow::Result<()> {
 
     type_line(&pty, "/theme light").await?;
     wait_screen(&pty, "The theme applies here but was not saved", 5).await?;
+    assert_screen(&pty, "Connecting to main");
+    wait_screen(&pty, COMPOSER, 10).await?;
+    assert_screen(&pty, "The theme applies here but was not saved");
+    assert_screen(&pty, "The mode applies here but was not saved");
 
     type_line(&pty, "/connect").await?;
     wait_screen(&pty, "Configured", 5).await?;

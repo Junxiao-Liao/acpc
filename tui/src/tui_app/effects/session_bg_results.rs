@@ -150,7 +150,13 @@ async fn adopt_launched_session(
     let was_shown = ctx
         .state
         .shows_conversation(launched.launched.logical_session_id);
+    let only_for_commands = ctx.state.session.started_for_commands;
+    let shown_before = ctx.state.streaming.transcript.clone();
     let mut started = finalize_active(launched, ctx.store, ctx.state).await;
+    if only_for_commands && ctx.state.streaming.transcript.is_empty() {
+        ctx.state.streaming.transcript = shown_before;
+        ctx.state.bump_transcript();
+    }
     started.is_kept_without_prompts |= ctx.bridge_config.is_some();
     let has_prompt = !ctx.state.session.queued_launch_prompts.is_empty();
     submit_waiting_prompts(&started, ctx.store, ctx.state).await;
@@ -160,7 +166,7 @@ async fn adopt_launched_session(
         ctx.state.overlay.close_screens_of_old_session();
     }
     let says_something_else = was_shown && ctx.state.notifications.toast.is_some();
-    if stopped.is_some() || !(has_prompt || says_something_else) {
+    if stopped.is_some() || !(has_prompt || says_something_else || only_for_commands) {
         let notice = with_stopped_task(notice, stopped);
         ctx.state.set_toast(notice, ToastKind::Success);
     }
