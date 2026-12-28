@@ -115,8 +115,8 @@ impl<Input: BufRead> HostedAgent<Input> {
                 "models":{
                     "currentModelId":self.model,
                     "availableModels":[
-                        {"modelId":"alpha-fast","name":"Alpha"},
                         {"modelId":"beta-deep","name":"Beta"},
+                        {"modelId":"alpha-fast","name":"Alpha"},
                         {"modelId":"tiny","name":"Tiny"}
                     ]
                 },

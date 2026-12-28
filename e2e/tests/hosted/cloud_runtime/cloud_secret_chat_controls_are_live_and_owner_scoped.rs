@@ -13,7 +13,7 @@ fn assert_initial_controls(controls: &Value) -> anyhow::Result<()> {
                 .context("secret model id missing")?,
         );
     }
-    ensure!(models == ["alpha-fast", "beta-deep", "tiny"], "{controls}");
+    ensure!(models == ["beta-deep", "alpha-fast", "tiny"], "{controls}");
     ensure!(
         controls.get("current_model") == Some(&json!("alpha-fast")),
         "{controls}"

@@ -222,12 +222,13 @@ impl Worker {
             may_change_model: true,
         });
         let session = tokio::time::timeout(LONGEST_START, Box::pin(starting)).await??;
-        let models: Vec<String> = session
-            .controls()
+        let controls = session.controls();
+        let mut models: Vec<String> = controls
             .models
             .iter()
             .map(|model| model.id.clone())
             .collect();
+        models.sort_by_key(|model| controls.current_model.as_ref() != Some(model));
         session.shutdown().await;
         ensure!(
             !models.is_empty(),

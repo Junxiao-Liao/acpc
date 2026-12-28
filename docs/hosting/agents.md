@@ -29,7 +29,7 @@ A harness that needs more memory than the agents have starts switched off.
 
 The admin adds keys for everybody under **Settings → Shared models**, and each person can add their own under **Settings → My models**. A person's own key comes first. Keys are stored encrypted with the signing key and are never shown again; a new signing key makes them unreadable, so they have to be entered again.
 
-The models of a harness can be limited by rules. `*` stands for any text, so `openrouter/*:free` offers what OpenRouter gives away, and the list follows by itself. The first model of the first rule is the one a new chat starts with.
+The models of a harness can be limited by rules. `*` stands for any text, so `openrouter/*:free` offers what OpenRouter gives away, and the list follows by itself. A new chat starts with the first model of the first rule, or without rules with the one the harness itself would take.
 
 ## Subscriptions
 

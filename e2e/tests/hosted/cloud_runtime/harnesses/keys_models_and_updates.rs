@@ -38,6 +38,8 @@ async fn shared_and_own_keys_decide_which_models_a_person_sees() -> anyhow::Resu
     assert_eq!(saved["providers"][0]["has_key"], true);
     assert!(!saved.to_string().contains(SHARED_KEY), "{saved}");
     boot.wait_for(FOR_EVERYBODY, &admin, has_models).await?;
+    let without_rules = boot.targets(&friend).await?;
+    assert_eq!(without_rules[0]["default_model"], "alpha-fast");
     boot.save_rules(FOR_EVERYBODY, &admin, json!(["tiny", "*-fast"]))
         .await?;
     let shared = json!([{
