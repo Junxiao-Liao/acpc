@@ -18,6 +18,8 @@
 | `Ctrl+C` | Stop, or clear the message; twice to quit |
 | `Ctrl+Z` | Undo in the message box, also after clearing it |
 
+A click in the conversation returns to the message box.
+
 `/help` shows the same list with the commands.
 
 ## Desktop and web

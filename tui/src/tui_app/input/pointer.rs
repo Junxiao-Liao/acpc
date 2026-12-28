@@ -232,6 +232,21 @@ fn pointer_up(
     metrics: &RenderMetrics,
     pointer: &mut PointerState,
 ) -> (UiAction, bool) {
+    let in_conversation = metrics.transcript_area.contains((col, row).into());
+    if in_conversation && state.overlay.overlay.is_none() {
+        state.focus_composer();
+        state.overlay.approvals.focused_over_draft = false;
+    }
+    release_pointer(state, col, row, metrics, pointer)
+}
+
+fn release_pointer(
+    state: &mut TuiState,
+    col: u16,
+    row: u16,
+    metrics: &RenderMetrics,
+    pointer: &mut PointerState,
+) -> (UiAction, bool) {
     if pointer.divider_drag.take().is_some() {
         state.viewport.active_divider_drag = None;
         pointer.press_origin = None;

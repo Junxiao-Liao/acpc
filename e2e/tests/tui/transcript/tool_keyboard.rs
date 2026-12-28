@@ -144,3 +144,29 @@ async fn tools_take_one_row_and_open_with_the_keyboard() -> anyhow::Result<()> {
     world.assert_clean_fixture();
     Ok(())
 }
+
+#[tokio::test]
+async fn a_click_in_the_conversation_returns_to_the_input() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let release = world.path("release-live-tool");
+    std::fs::write(&release, "release")?;
+    world.seed_fake_harness("main", &scenario_with_tools(&world, &release));
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "use tools").await?;
+    wait_screen(&pty, "all tools ended", 8).await?;
+    pty.write(ALT_T)?;
+    wait_screen(&pty, "▸ ✓ $ cargo test", 4).await?;
+    let row = screen_row(&pty.screen_text(), "all tools ended")?;
+    pty.write(&mouse_click(8, row))?;
+    wait_screen_clear(&pty, &["▸ ✓ $ cargo test"], 4).await?;
+
+    let row = screen_row(&pty.screen_text(), "cargo test")?;
+    pty.write(&mouse_click(8, row))?;
+    wait_screen(&pty, "LIVE_01", 4).await?;
+    pty.write_str("typed after the click")?;
+    wait_screen(&pty, "▸ typed after the click", 4).await?;
+    exit_success(pty, "click in the conversation TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
