@@ -270,7 +270,11 @@ async fn cloud_admission_case(
         "touch /tmp/acpc-turn-release".into(),
     ])
     .await?;
-    ensure!(released.status.success(), "held turn release failed");
+    ensure!(
+        released.status.success(),
+        "held turn release failed: {} admission: {admission:?}",
+        String::from_utf8_lossy(&released.stderr)
+    );
     admission?;
     let (status, body) = timeout(Duration::from_secs(30), &mut pending)
         .await
