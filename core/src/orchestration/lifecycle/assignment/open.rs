@@ -311,11 +311,11 @@ async fn warn_about_looser_mode(
     opening: &OpeningProjection,
     child: &ChildSession,
 ) {
-    let Some(notice) = child
-        .native
-        .as_ref()
-        .and_then(crate::session::Session::looser_mode_notice)
+    let (Some(native), Some(broker)) = (child.native.as_ref(), active.sender.broker.as_ref())
     else {
+        return;
+    };
+    let Some(notice) = native.notice_if_looser_than(broker.policy().await) else {
         return;
     };
     if !shared.first_warning_about(&opening.harness) {

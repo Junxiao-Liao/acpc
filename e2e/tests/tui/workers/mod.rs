@@ -6,6 +6,7 @@ pub mod keyboard_focus;
 pub mod lead_answer_in_one_piece;
 pub mod lead_streaming_fallback;
 pub mod long_worker_text;
+pub mod mode_warning;
 pub mod plain_worker_lines;
 pub mod running_time_in_transcript;
 pub mod streaming_tools;

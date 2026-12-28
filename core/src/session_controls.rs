@@ -195,15 +195,19 @@ impl Session {
     }
 
     pub fn looser_mode_notice(&self) -> Option<String> {
+        self.notice_if_looser_than(self.chosen_mode.as_ref()?.policy)
+    }
+
+    pub(crate) fn notice_if_looser_than(&self, policy: ApprovalPolicy) -> Option<String> {
         let chosen = self.chosen_mode.as_ref()?;
-        if self.controls.classify_mode(&chosen.in_effect) <= chosen.policy {
+        if self.controls.classify_mode(&chosen.in_effect) <= policy {
             return None;
         }
         let mode = self
             .native_modes()
             .iter()
             .find(|choice| choice.value == chosen.in_effect);
-        let chosen = chosen.policy.label();
+        let chosen = policy.label();
         let notice = match mode {
             Some(mode) => t!(NO_MODE_AS_STRICT, chosen = chosen, mode = mode.name),
             None => t!(NAMELESS_MODE_NOT_AS_STRICT, chosen = chosen),
