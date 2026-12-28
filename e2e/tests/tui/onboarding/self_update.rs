@@ -3,6 +3,8 @@ use super::support::*;
 pub fn update_asset_name() -> Option<&'static str> {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         Some("acpc-x86_64-unknown-linux-gnu.tar.gz")
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Some("acpc-aarch64-unknown-linux-gnu.tar.gz")
     } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         Some("acpc-aarch64-apple-darwin.tar.gz")
     } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {

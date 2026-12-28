@@ -47,6 +47,11 @@ impl PlatformAsset {
                 format: ArchiveFormat::TarGz,
                 binary_name: "acpc",
             }),
+            ("linux", "aarch64") => Ok(Self {
+                target: "aarch64-unknown-linux-gnu",
+                format: ArchiveFormat::TarGz,
+                binary_name: "acpc",
+            }),
             ("macos", "aarch64") => Ok(Self {
                 target: "aarch64-apple-darwin",
                 format: ArchiveFormat::TarGz,

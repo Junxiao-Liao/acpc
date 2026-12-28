@@ -1,6 +1,6 @@
 # Terminal app
 
-The terminal app is one program called `acpc`.
+The terminal app is one program called `acpc`. It runs on Linux (x64 and ARM), macOS (Apple silicon) and Windows (x64).
 
 ## Linux and macOS
 
