@@ -33,7 +33,7 @@ async fn a_key_stays_outside_of_the_container() -> anyhow::Result<()> {
         ]
         .concat(),
     )?;
-    let mut fixture = CloudFixture::open(directory.path()).await?;
+    let fixture = CloudFixture::open(directory.path()).await?;
     let trusted = trusted.display().to_string();
     let host = fixture
         .start_with(
@@ -44,7 +44,7 @@ async fn a_key_stays_outside_of_the_container() -> anyhow::Result<()> {
             ],
         )
         .await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let chat = create_chat(&host, &token, json!({"title":"keys"})).await?;
     let chat = Chat {
         host: &host,

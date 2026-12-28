@@ -1,6 +1,6 @@
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 4;
+pub(crate) const SCHEMA_VERSION: i64 = 5;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -174,10 +174,22 @@ const CREATE_ENDED_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS ended_sign_ins (
     expires_at INTEGER NOT NULL
 )";
 
-const CREATE_PEOPLE: &str = "CREATE TABLE IF NOT EXISTS people (
-    email TEXT NOT NULL PRIMARY KEY,
+const CREATE_ACCOUNTS: &str = "CREATE TABLE IF NOT EXISTS accounts (
+    name TEXT NOT NULL PRIMARY KEY,
+    password_hash TEXT NOT NULL,
+    password_set_at INTEGER NOT NULL,
     added_at INTEGER NOT NULL
 )";
+
+const CREATE_SERVER_LOG: &str = "CREATE TABLE IF NOT EXISTS server_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at_ms INTEGER NOT NULL,
+    level TEXT NOT NULL,
+    text TEXT NOT NULL,
+    details TEXT NOT NULL
+)";
+
+const DROP_PEOPLE: &str = "DROP TABLE IF EXISTS people";
 
 const CREATE_SERVER_SETTINGS: &str = "CREATE TABLE IF NOT EXISTS server_settings (
     name TEXT NOT NULL PRIMARY KEY,
@@ -303,7 +315,6 @@ const MIGRATE_V2_TO_V3: MigrationStep = MigrationStep {
 const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
     from_version: 3,
     ddl: &[
-        CREATE_PEOPLE,
         CREATE_SERVER_SETTINGS,
         CREATE_PROVIDER_KEYS,
         CREATE_HARNESS_MODEL_RULES,
@@ -319,6 +330,13 @@ const MIGRATE_V3_TO_V4: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const MIGRATE_V4_TO_V5: MigrationStep = MigrationStep {
+    from_version: 4,
+    ddl: &[CREATE_ACCOUNTS, CREATE_SERVER_LOG, DROP_PEOPLE],
+    legacy_columns: &[],
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
@@ -327,5 +345,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V1_TO_V2,
         MIGRATE_V2_TO_V3,
         MIGRATE_V3_TO_V4,
+        MIGRATE_V4_TO_V5,
     ],
 };

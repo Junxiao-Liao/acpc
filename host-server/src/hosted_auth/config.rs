@@ -1,15 +1,14 @@
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use acpc_core::diagnostics::register_secret;
-use anyhow::Context;
-use lettre::Address;
-use lettre::message::Mailbox;
+use anyhow::{Context, ensure};
 use serde::Deserialize;
 
-use super::delivery::{self, Delivery};
+use super::names::normalize_name;
+use super::passwords::is_password_hash;
 use super::strings::{
-    NOT_A_PUBLIC_ORIGIN, NOT_AN_EMAIL_ADDRESS, SIGNING_KEY_FORMAT, VARIABLE_NOT_SET,
+    NOT_A_PASSWORD_HASH, NOT_A_PUBLIC_ORIGIN, NOT_AN_ACCOUNT_NAME, SIGNING_KEY_FORMAT,
+    VARIABLE_NOT_SET,
 };
 use crate::config_file::{self, invalid};
 use crate::web_push::{VapidConfig, WebPushService};
@@ -18,44 +17,26 @@ use crate::web_push::{VapidConfig, WebPushService};
 #[serde(deny_unknown_fields)]
 pub(crate) struct AuthConfigFile {
     public_origin: String,
-    #[serde(default)]
-    admin: Option<String>,
-    #[serde(default)]
-    allowlist: Vec<String>,
+    admin: AdminConfig,
     signing_key_env: String,
-    sender: String,
-    delivery: DeliveryConfig,
     cloud_database: Option<PathBuf>,
     #[serde(default)]
     vapid: Option<VapidConfig>,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum DeliveryConfig {
-    Resend {
-        api_key_env: String,
-    },
-    Brevo {
-        api_key_env: String,
-    },
-    Smtp {
-        hostname: String,
-        port: u16,
-        username_env: String,
-        password_env: String,
-        ca_certificate: Option<PathBuf>,
-    },
+#[serde(deny_unknown_fields)]
+struct AdminConfig {
+    name: String,
+    password_hash: String,
 }
 
 pub(crate) struct AuthSettings {
     pub public_origin: String,
     pub authority: String,
-    pub admin: Option<String>,
-    pub allowlist: BTreeSet<String>,
+    pub admin: String,
+    pub admin_password_hash: String,
     pub signing_key: [u8; 32],
-    pub sender: String,
-    pub delivery: Delivery,
     pub cloud_database: Option<PathBuf>,
     pub web_push: Option<WebPushService>,
 }
@@ -63,23 +44,13 @@ pub(crate) struct AuthSettings {
 pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
     let config: AuthConfigFile = config_file::read(path).await?;
     let (public_origin, authority) = normalize_origin(&config.public_origin)?;
-    let allowlist = config
-        .allowlist
-        .iter()
-        .enumerate()
-        .map(|(index, email)| {
-            normalize_email(email)
-                .ok_or_else(|| invalid(&format!("allowlist[{index}]"), NOT_AN_EMAIL_ADDRESS))
-        })
-        .collect::<anyhow::Result<BTreeSet<_>>>()?;
-    let admin = config
-        .admin
-        .map(|email| normalize_email(&email).ok_or_else(|| invalid("admin", NOT_AN_EMAIL_ADDRESS)))
-        .transpose()?;
-    let sender = parse_sender(&config.sender)?;
+    let admin = normalize_name(&config.admin.name)
+        .ok_or_else(|| invalid("admin.name", NOT_AN_ACCOUNT_NAME))?;
+    ensure!(
+        is_password_hash(&config.admin.password_hash),
+        invalid("admin.password_hash", NOT_A_PASSWORD_HASH)
+    );
     let signing_key = read_signing_key(&config.signing_key_env)?;
-    let config_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let delivery = delivery::build(&config.delivery, config_dir).await?;
     let web_push = config
         .vapid
         .as_ref()
@@ -90,35 +61,11 @@ pub(crate) async fn load(path: &Path) -> anyhow::Result<AuthSettings> {
         public_origin,
         authority,
         admin,
-        allowlist,
+        admin_password_hash: config.admin.password_hash,
         signing_key,
-        sender,
-        delivery,
         cloud_database: config.cloud_database,
         web_push,
     })
-}
-
-pub(crate) fn normalize_email(input: &str) -> Option<String> {
-    let trimmed = input.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 254
-        || !trimmed.is_ascii()
-        || trimmed
-            .chars()
-            .any(|character| character.is_control() || character.is_whitespace())
-    {
-        return None;
-    }
-    let mut parts = trimmed.split('@');
-    let local = parts.next()?;
-    let domain = parts.next()?;
-    if parts.next().is_some() || local.is_empty() || domain.is_empty() {
-        return None;
-    }
-    let normalized = trimmed.to_ascii_lowercase();
-    normalized.parse::<Address>().ok()?;
-    Some(normalized)
 }
 
 pub(crate) fn normalize_origin(input: &str) -> anyhow::Result<(String, String)> {
@@ -141,16 +88,6 @@ fn is_public_origin(url: &reqwest::Url) -> bool {
         && url.fragment().is_none()
         && url.path() == "/"
         && url.domain().is_some_and(|domain| domain != "localhost")
-}
-
-fn parse_sender(input: &str) -> anyhow::Result<String> {
-    input
-        .trim()
-        .parse::<Mailbox>()
-        .ok()
-        .filter(|mailbox| mailbox.name.is_none())
-        .map(|mailbox| mailbox.email.to_string())
-        .ok_or_else(|| invalid("sender", NOT_AN_EMAIL_ADDRESS))
 }
 
 fn read_signing_key(environment_name: &str) -> anyhow::Result<[u8; 32]> {

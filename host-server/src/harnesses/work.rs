@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use acpc_core::diagnostics::{LogFields, log_error, redact_secrets};
+use acpc_core::diagnostics::redact_secrets;
 use anyhow::{anyhow, ensure};
 use reqwest::Client;
 use rust_i18n::t;
@@ -12,9 +12,10 @@ use super::accepted_keys::{AnnouncedProvider, PROVIDERS_ANNOUNCED};
 use super::definitions::HarnessDefinition;
 use super::installed::HarnessFolder;
 use super::state::{EVERYBODY, Progress, Work};
-use super::strings::{NO_MODELS, NOT_INSTALLED, NOT_PREPARED};
+use super::strings::{LOG_INSTALLED, NO_MODELS, NOT_INSTALLED, NOT_PREPARED};
 use crate::downloads::{self, Release};
 use crate::hosted_runtime::{AgentPlaces, AgentStart, AgentStarter};
+use crate::server_log;
 
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(24 * 60 * 60);
 const LONGEST_START: Duration = Duration::from_secs(120);
@@ -115,7 +116,7 @@ impl Worker {
         let failure = result.err().map(|error| {
             let reason = redact_secrets(&format!("{error:#}"));
             let failure = t!(NOT_PREPARED, harness = harness);
-            log_error("harnesses", &failure, &reason, &LogFields::new());
+            server_log::write_failure(&failure, &reason);
             reason
         });
         self.harnesses.change(|state| {
@@ -220,7 +221,13 @@ impl Worker {
         if installed.is_some_and(|installed| installed.version == newest.version) {
             return Ok(());
         }
-        self.install(name, definition, newest).await
+        self.install(name, definition, newest).await?;
+        server_log::write_event(&t!(
+            LOG_INSTALLED,
+            harness = definition.name,
+            version = newest.version
+        ));
+        Ok(())
     }
 
     async fn install(

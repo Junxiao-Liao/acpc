@@ -1,80 +1,69 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
 use super::state::SessionRecord;
 
 #[derive(Clone)]
+pub(crate) struct Account {
+    pub password_hash: String,
+    pub password_set_at: u64,
+    pub added_at: u64,
+}
+
+#[derive(Clone)]
 pub(crate) struct People {
-    admin: Option<Arc<str>>,
-    added: Arc<RwLock<BTreeMap<String, u64>>>,
+    admin: Arc<str>,
+    accounts: Arc<RwLock<BTreeMap<String, Account>>>,
 }
 
 impl People {
-    pub(super) fn from_settings(allowlist: BTreeSet<String>) -> Self {
+    pub(super) fn new(admin: &str, accounts: BTreeMap<String, Account>) -> Self {
         Self {
-            admin: None,
-            added: Arc::new(RwLock::new(
-                allowlist.into_iter().map(|email| (email, 0)).collect(),
-            )),
+            admin: Arc::from(admin),
+            accounts: Arc::new(RwLock::new(accounts)),
         }
     }
 
-    pub(super) fn managed_by(admin: &str, added: BTreeMap<String, u64>) -> Self {
-        Self {
-            admin: Some(Arc::from(admin)),
-            added: Arc::new(RwLock::new(added)),
-        }
-    }
-
-    pub(crate) fn admin(&self) -> Option<&str> {
-        self.admin.as_deref()
-    }
-
-    pub(crate) fn is_admin(&self, email: &str) -> bool {
-        self.admin() == Some(email)
-    }
-
-    pub(crate) fn may_sign_in(&self, email: &str) -> bool {
-        self.is_admin(email) || self.added_at(email).is_some()
+    pub(crate) fn is_admin(&self, name: &str) -> bool {
+        self.admin.as_ref() == name
     }
 
     pub(super) fn accept(&self, sign_in: &SessionRecord) -> bool {
-        self.is_admin(&sign_in.subject)
-            || self
-                .added_at(&sign_in.subject)
-                .is_some_and(|added_at| added_at <= sign_in.issued_at)
+        self.account(&sign_in.subject)
+            .is_some_and(|account| account.password_set_at <= sign_in.issued_at)
     }
 
-    pub(crate) fn add(&self, email: String, now: u64) {
-        self.added
+    pub(crate) fn account(&self, name: &str) -> Option<Account> {
+        self.accounts
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+            .cloned()
+    }
+
+    pub(crate) fn keep(&self, name: String, account: Account) {
+        self.accounts
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .entry(email)
-            .or_insert(now);
+            .insert(name, account);
     }
 
-    pub(crate) fn remove(&self, email: &str) {
-        self.added
+    pub(crate) fn remove(&self, name: &str) {
+        self.accounts
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .remove(email);
+            .remove(name);
     }
 
-    pub(crate) fn everybody_else(&self) -> Vec<(String, u64)> {
-        self.added
+    pub(crate) fn everybody(&self) -> Vec<(String, u64)> {
+        let mut everybody: Vec<_> = self
+            .accounts
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .filter(|(email, _)| !self.is_admin(email))
-            .map(|(email, added_at)| (email.clone(), *added_at))
-            .collect()
-    }
-
-    fn added_at(&self, email: &str) -> Option<u64> {
-        self.added
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(email)
-            .copied()
+            .map(|(name, account)| (name.clone(), account.added_at))
+            .collect();
+        everybody.sort_by_key(|(name, _)| !self.is_admin(name));
+        everybody
     }
 }

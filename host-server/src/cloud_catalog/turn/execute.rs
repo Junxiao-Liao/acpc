@@ -1,4 +1,4 @@
-use acpc_core::diagnostics::{LogFields, log_error, redact_secrets};
+use acpc_core::diagnostics::redact_secrets;
 use acpc_core::turn_queue::TurnOutcome;
 use acpc_protocol::events::Event;
 use axum::http::StatusCode;
@@ -24,7 +24,7 @@ use crate::cloud_catalog::strings::{
 };
 use crate::hosted_auth::HostedAuth;
 use crate::hosted_runtime::{AgentPlace, AgentStart, HostedRuntime, ModelBudget, Offers, Target};
-use crate::{ApiError, DetailedError};
+use crate::{ApiError, DetailedError, server_log};
 
 struct Answered {
     text: String,
@@ -338,7 +338,7 @@ fn end_of_reply(reply: &Reply) -> TurnEnd {
 pub(super) fn reason_of(error: &anyhow::Error) -> String {
     let reason = format!("{error:#}");
     let failure = t!(HOSTED_CHAT_TURN_FAILED);
-    log_error("host", &failure, &reason, &LogFields::new());
+    server_log::write_failure(&failure, &reason);
     redact_secrets(reason.trim())
 }
 

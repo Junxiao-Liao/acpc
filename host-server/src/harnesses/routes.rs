@@ -11,7 +11,7 @@ use super::work::Job;
 use super::{EVERYBODY, Harnesses, key_check, sign_in_routes};
 use crate::ApiError;
 use crate::extract::{json_body, path_value};
-use crate::hosted_auth::{HostedAuth, authenticated_email};
+use crate::hosted_auth::{HostedAuth, authenticated_name};
 use crate::mutation::commit;
 
 const LONGEST_KEY: usize = 512;
@@ -64,7 +64,7 @@ pub(super) async fn owner_and_harnesses(
     headers: &HeaderMap,
     scope: Scope,
 ) -> Result<(String, Harnesses), ApiError> {
-    let person = authenticated_email(auth, headers).await?;
+    let person = authenticated_name(auth, headers).await?;
     let owner = match scope {
         Scope::Mine => person,
         Scope::Everybody => EVERYBODY.to_owned(),

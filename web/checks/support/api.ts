@@ -57,8 +57,7 @@ export async function mockApi(page: Page, handle: ApiHandler) {
     const url = new URL(request.url())
     const handled = handle(url, route, request)
     if (handled !== undefined && handled !== false) return handled
-    if (url.pathname === '/api/auth/session')
-      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { name: 'reader' } })
     if (request.method() === 'GET' && EMPTY_LISTS.has(url.pathname))
       return route.fulfill({ json: [] })
     if (url.pathname.endsWith('/changes') || /\/(?:stream|preview)$/.test(url.pathname))

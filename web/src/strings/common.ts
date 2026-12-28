@@ -78,7 +78,6 @@ export const COMMON_STRINGS = {
   },
   fields: {
     missing: (label: string) => `Enter the ${label.charAt(0).toLowerCase()}${label.slice(1)}.`,
-    notAnEmailAddress: (text: string) => `${quoted(text)} is not an email address.`,
   },
   separators: {
     colon: ': ',

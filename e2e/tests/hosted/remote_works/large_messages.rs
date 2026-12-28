@@ -92,9 +92,9 @@ async fn a_long_prompt_arrives_while_the_computer_sends_much() -> anyhow::Result
 async fn only_a_signed_in_person_may_send_much() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let (host, _) = HostedHost::start_and_login(root.path()).await?;
-    let much = json!({"email":"x".repeat(64 * 1024)});
+    let much = json!({"name":"x".repeat(64 * 1024)});
     let refused = host
-        .raw_request("POST", "/api/auth/otp/request", &[], Some(&much))
+        .raw_request("POST", "/api/auth/sign-in", &[], Some(&much))
         .await?;
     assert_eq!(refused.status, StatusCode::BAD_REQUEST);
     Ok(())

@@ -1,127 +1,71 @@
-import { useState } from 'react'
+import { type FormEvent, useState } from 'react'
 
-import { CodeField } from '../../features/signIn/CodeField'
-import { ResendButton } from '../../features/signIn/ResendButton'
-import { useResendWait } from '../../features/signIn/useResendWait'
 import { Button } from '../../interface/actions/Button'
+import { PasswordField } from '../../interface/fields/PasswordField'
 import { TextField } from '../../interface/fields/TextField'
 import { STRINGS } from '../../strings'
-import { HostedError, requestCode, verifyCode } from '../catalog/api'
+import { HostedError, signIn } from '../catalog/api'
 import { SignInFrame } from './SignInFrame'
 import { useHosted } from './store'
 
 const TEXT = STRINGS.auth
 
-function Problem({ text }: { text: string | null }) {
-  return (
-    <p role="alert" className="mt-3 text-center text-danger empty:hidden">
-      {text}
-    </p>
-  )
-}
-
-function tooManyTries(failure: unknown): string | null {
-  return failure instanceof HostedError && failure.retryAfterSeconds !== null
-    ? TEXT.errors.tryAgainIn(failure.retryAfterSeconds)
-    : null
+function problemOf(failure: unknown): string {
+  if (!(failure instanceof HostedError)) return TEXT.errors.signIn
+  if (failure.status === 401) return TEXT.errors.wrongNameOrPassword
+  return failure.retryAfterSeconds === null
+    ? TEXT.errors.signIn
+    : TEXT.errors.tryAgainIn(failure.retryAfterSeconds)
 }
 
 export function SignIn() {
   const setIdentity = useHosted((state) => state.setIdentity)
-  const [email, setEmail] = useState('')
-  const [code, setCode] = useState('')
-  const [stage, setStage] = useState<'email' | 'code'>('email')
+  const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [wait, startWait] = useResendWait()
 
-  const attempt = async (work: () => Promise<void>, problem: (failure: unknown) => string) => {
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
     if (pending) return
     setPending(true)
     setError(null)
     try {
-      await work()
+      setIdentity(await signIn(name, password))
     } catch (failure) {
-      setError(problem(failure))
-    } finally {
-      setCode('')
+      setError(problemOf(failure))
       setPending(false)
     }
   }
 
-  const sendCode = () =>
-    attempt(
-      async () => {
-        const { resend_after_seconds } = await requestCode(email)
-        setStage('code')
-        startWait(resend_after_seconds)
-      },
-      (failure) => tooManyTries(failure) ?? TEXT.errors.sendCode,
-    )
-
-  const verify = (typed: string) =>
-    attempt(
-      async () => setIdentity(await verifyCode(email, typed)),
-      (failure) =>
-        failure instanceof HostedError && failure.status === 401
-          ? TEXT.errors.invalidOrExpiredCode
-          : (tooManyTries(failure) ?? TEXT.errors.verifyCode),
-    )
-
-  if (stage === 'code')
-    return (
-      <SignInFrame title={TEXT.checkEmail} detail={TEXT.codeSentTo(email)}>
-        <form onSubmit={(event) => event.preventDefault()}>
-          <CodeField
-            value={code}
-            onChange={setCode}
-            onComplete={(typed) => void verify(typed)}
-            disabled={pending}
-          />
-          <Problem text={error} />
-          <div className="mt-6 flex justify-center gap-1">
-            <ResendButton wait={wait} disabled={pending} onSend={() => void sendCode()} />
-            <Button
-              variant="ghost"
-              size="small"
-              disabled={pending}
-              onClick={() => {
-                setError(null)
-                setStage('email')
-              }}
-            >
-              {TEXT.changeEmail}
-            </Button>
-          </div>
-        </form>
-      </SignInFrame>
-    )
-
   return (
     <SignInFrame title={TEXT.signIn}>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault()
-          void sendCode()
-        }}
-        className="flex flex-col gap-3"
-      >
+      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
         <TextField
-          label={TEXT.emailAddress}
-          hideLabel
-          type="email"
-          autoComplete="email"
-          placeholder={TEXT.emailAddress}
+          label={TEXT.name}
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
           autoFocus
           required
-          value={email}
-          onChange={(event) => setEmail(event.currentTarget.value)}
-          className="h-11 text-center"
+          value={name}
+          onChange={(event) => setName(event.currentTarget.value)}
+          className="h-11"
         />
-        <Button type="submit" variant="primary" working={pending} className="h-11 w-full">
-          {TEXT.sendCode}
+        <PasswordField
+          label={TEXT.password}
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(event) => setPassword(event.currentTarget.value)}
+          className="h-11"
+        />
+        <Button type="submit" variant="primary" working={pending} className="mt-2 h-11 w-full">
+          {TEXT.signInButton}
         </Button>
-        <Problem text={error} />
+        <p role="alert" className="text-center text-danger empty:hidden">
+          {error}
+        </p>
       </form>
     </SignInFrame>
   )

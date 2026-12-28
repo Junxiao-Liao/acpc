@@ -47,7 +47,7 @@ test('composer slash commands and file completion are fuzzy accessible and dispa
     return []
   }
   const staticResponses = new Map<string, unknown>([
-    ['/api/auth/session', { email: 'reader@example.test' }],
+    ['/api/auth/session', { name: 'reader' }],
     ['/api/cloud/projects', []],
     ['/api/cloud/chats', []],
     ['/api/attention', []],

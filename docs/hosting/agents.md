@@ -17,7 +17,7 @@ The setup writes `~/acpc-server/agents.json`. After a change, run the setup agai
 
 | Harness | Name in the file | Memory | Keys it can use | Subscription |
 |---|---|---|---|---|
-| [lh](https://github.com/Junxiao-Liao/lh) | `lh` | 256 MB | OpenRouter, Anthropic, OpenAI, Google Gemini | |
+| [lh](https://github.com/Junxiao-Liao/lh) | `lh` | 256 MB | Every provider built into `lh` | |
 | [OpenCode](https://opencode.ai) | `opencode` | 768 MB | OpenRouter, Anthropic, OpenAI, Google Gemini | ChatGPT |
 | Antigravity | `agy` | 512 MB | Google Gemini | Google |
 
@@ -30,6 +30,10 @@ A harness that needs more memory than the agents have starts switched off.
 The admin adds keys for everybody under **Settings → Shared models**, and each person can add their own under **Settings → My models**. A person's own key comes first. Keys are stored encrypted with the signing key and are never shown again; a new signing key makes them unreadable, so they have to be entered again.
 
 The models of a harness can be limited by rules. `*` stands for any text, so `openrouter/*:free` offers what OpenRouter gives away, and the list follows by itself. A new chat starts with the first model of the first rule, or without rules with the one the harness itself would take.
+
+`lh` itself tells the server which providers it knows, so an update of `lh` can bring new ones.
+
+When a provider answers that a key is used too often, all chats with that key and model wait in one line and go on one after the other. After 45 seconds, or at once if the provider names a longer time, the refusal goes to the harness.
 
 ## Subscriptions
 

@@ -36,7 +36,7 @@ export function HostedSidebar({
     'kind' | 'id' | 'origin' | 'title'
   > | null>(null)
   const { attention, attentionItems, catalog, entries, groups, push, works } = workspace
-  const email = workspace.identity?.email ?? ''
+  const accountName = workspace.identity?.name ?? ''
   const selectionOf = (entry: ConversationEntry) => ({
     kind: KINDS[entry.kind],
     id: entry.id,
@@ -105,8 +105,8 @@ export function HostedSidebar({
         }
         account={
           <AccountMenu
-            name={email}
-            mark={email.slice(0, 1).toUpperCase()}
+            name={accountName}
+            mark={accountName.slice(0, 1).toUpperCase()}
             rail={layout.kind === 'rail'}
             theme={theme}
             onTheme={onTheme}

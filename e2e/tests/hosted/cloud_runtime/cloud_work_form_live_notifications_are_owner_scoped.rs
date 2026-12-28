@@ -52,10 +52,10 @@ async fn wait_for_form_attention(
 
 #[tokio::test]
 async fn cloud_work_form_live_notifications_are_owner_scoped() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();
-    let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let foreign = native_login(host, SECOND_NAME).await?;
     let mut owner_live = host.open_sse("/api/live/changes", &token).await?;
     let mut foreign_live = host.open_sse("/api/live/changes", &foreign).await?;
     for reader in [&mut owner_live, &mut foreign_live] {

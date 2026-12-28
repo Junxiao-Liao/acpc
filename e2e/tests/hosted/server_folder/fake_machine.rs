@@ -153,10 +153,6 @@ impl FakeMachine {
         version.clone_into(&mut newest);
     }
 
-    pub(super) fn home(&self) -> &Path {
-        self.home.path()
-    }
-
     pub(super) fn server(&self) -> PathBuf {
         self.home.path().join("acpc-server")
     }

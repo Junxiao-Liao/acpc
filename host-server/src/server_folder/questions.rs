@@ -11,21 +11,30 @@ pub(super) struct Question<'a> {
     pub is_secret: bool,
 }
 
-#[expect(clippy::print_stdout, reason = "questions of a command")]
+#[expect(clippy::print_stderr, reason = "questions of a command")]
 fn show(text: &str) -> anyhow::Result<()> {
-    print!("{text} ");
-    Ok(std::io::stdout().flush()?)
+    eprint!("{text} ");
+    Ok(std::io::stderr().flush()?)
+}
+
+#[expect(clippy::print_stderr, reason = "questions of a command")]
+pub(super) fn show_line(text: &str) {
+    eprintln!("{text}");
 }
 
 fn read(is_secret: bool) -> anyhow::Result<String> {
     let input = std::io::stdin();
     if is_secret && input.is_terminal() {
-        return Ok(rpassword::read_password()?.trim().to_owned());
+        return Ok(rpassword::read_password()?);
     }
     let mut line = String::new();
     let length = input.lock().read_line(&mut line)?;
     ensure!(length > 0, t!(NO_ANSWER).into_owned());
-    Ok(line.trim().to_owned())
+    Ok(if is_secret {
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    } else {
+        line.trim().to_owned()
+    })
 }
 
 impl Question<'_> {
@@ -43,14 +52,14 @@ impl Question<'_> {
                 match &self.usual {
                     Some(usual) => answer.clone_from(usual),
                     None => {
-                        super::say(&t!(ANSWER_MISSING));
+                        show_line(&t!(ANSWER_MISSING));
                         continue;
                     }
                 }
             }
             match understand(&answer) {
                 Some(understood) => return Ok(understood),
-                None => super::say(&t!(NOT_UNDERSTOOD)),
+                None => show_line(&t!(NOT_UNDERSTOOD)),
             }
         }
     }

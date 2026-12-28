@@ -16,7 +16,6 @@ base64.workspace = true
 dunce.workspace = true
 futures-util.workspace = true
 process-wrap.workspace = true
-rcgen.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -44,6 +43,7 @@ nix = { workspace = true, features = ["fs", "process", "signal", "user"] }
 rustix.workspace = true
 
 [dev-dependencies]
+rcgen.workspace = true
 flate2.workspace = true
 tar.workspace = true
 unicode-width.workspace = true

@@ -30,5 +30,5 @@ pub(crate) const HELP_AGENTS_CONFIG: &str = "cli.help_agents_config";
 pub(crate) const HELP_CHECK_AGENTS_CONFIG: &str = "cli.help_check_agents_config";
 pub(crate) const HELP_CHECK_HEALTH: &str = "cli.help_check_health";
 pub(crate) const LOG_FILE_UNWRITABLE: &str = "cli.log_file_unwritable";
-pub(crate) const HELP_SEND_TEST_MAIL: &str = "cli.help_send_test_mail";
+pub(crate) const HELP_HASH_PASSWORD: &str = "cli.help_hash_password";
 pub(crate) const HELP_PORT: &str = "cli.help_port";

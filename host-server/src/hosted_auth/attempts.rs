@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::net::{IpAddr, Ipv6Addr};
@@ -42,6 +43,13 @@ impl<K: Clone + Eq + Hash> AttemptLimit<K> {
         }
         attempts.count += 1;
         Ok(())
+    }
+
+    pub(super) fn forget<Q: Eq + Hash + ?Sized>(&mut self, key: &Q)
+    where
+        K: Borrow<Q>,
+    {
+        self.by_key.remove(key);
     }
 
     fn forget_least_active(&mut self) {

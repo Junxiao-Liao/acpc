@@ -21,7 +21,6 @@ pub mod hosted_support;
 pub mod interactive;
 pub mod mcp_client;
 pub mod mock_http;
-pub mod mock_smtp;
 pub mod orchestration_support;
 pub mod process;
 pub mod process_control;

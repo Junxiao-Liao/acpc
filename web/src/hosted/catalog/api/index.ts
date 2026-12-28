@@ -25,6 +25,7 @@ export {
 export {
   catalogCursor,
   catalogPage,
+  changePassword,
   conversationPath,
   failureStatus,
   failureWithReason,
@@ -34,10 +35,9 @@ export {
   logout,
   registerPushSubscription,
   request,
-  requestCode,
   session,
+  signIn,
   unregisterPushSubscription,
-  verifyCode,
 } from './client'
 export {
   cancelCloudAttempt,

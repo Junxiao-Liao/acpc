@@ -39,6 +39,7 @@ pub(super) async fn serve_hosted(hosting: Hosting) -> anyhow::Result<()> {
         address.to_string(),
         &LogFields::new(),
     );
+    hosted.tell_started();
     let (shutdown_started, shutdown_watch) = tokio::sync::watch::channel(false);
     let result = {
         let server = axum::serve(
@@ -110,12 +111,11 @@ pub(crate) async fn check_health(port: u16) -> anyhow::Result<()> {
     acpc_host_server::health::check(port).await
 }
 
-pub(crate) async fn send_test_mail(auth_config: &Path, recipient: &str) -> anyhow::Result<()> {
-    install_tls_provider();
-    let sent = hosted_auth::send_test_mail(auth_config, recipient).await?;
+pub(crate) fn print_password_hash() -> anyhow::Result<()> {
+    let hash = server_folder::ask_new_password()?;
     #[expect(clippy::print_stdout, reason = "result of a command")]
     {
-        println!("{sent}");
+        println!("{hash}");
     }
     Ok(())
 }

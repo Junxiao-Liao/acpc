@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use acpc_e2e::deploy_support::{WEB_PAGE, WEB_SCRIPT, write_web_app};
-use acpc_e2e::hosted_support::{HostedFixture, HostedHost, native_auth};
+use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, native_auth};
 use acpc_e2e::resolve_acpc_host_bin;
 use reqwest::header::{CACHE_CONTROL, CONTENT_TYPE, HOST};
 use reqwest::{Response, StatusCode};
@@ -25,7 +25,7 @@ fn header(response: &Response, name: impl reqwest::header::AsHeaderName) -> &str
 #[tokio::test]
 async fn the_server_gives_the_web_app_and_its_api_at_one_address() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let mut fixture = HostedFixture::auth(root.path()).await?;
+    let fixture = HostedFixture::auth(root.path()).await?;
     let folder = root.path().join("web-app");
     write_web_app(&folder)?;
     let host = fixture.start_with(&web_app_args(&folder)).await?;
@@ -56,7 +56,7 @@ async fn the_server_gives_the_web_app_and_its_api_at_one_address() -> anyhow::Re
     let session = get(&host, "/api/auth/session").await?;
     assert_eq!(session.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(header(&session, CACHE_CONTROL), "no-store");
-    let token = native_auth(&host, &mut fixture.smtp, "allowed@example.test").await?;
+    let token = native_auth(&host, NAME).await?;
     let (status, _) = host
         .api_json(reqwest::Method::GET, "/api/auth/session", &token, None)
         .await?;

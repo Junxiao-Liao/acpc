@@ -16,7 +16,7 @@ export const useHosted = create<HostedState>()((set) => ({
   active: null,
   catalogChanges: 0,
   setIdentity: (identity) => {
-    if (identity !== null) keepOnlyDraftsOf(identity.email)
+    if (identity !== null) keepOnlyDraftsOf(identity.name)
     set({ identity, active: null })
   },
   select: (active) => set({ active }),

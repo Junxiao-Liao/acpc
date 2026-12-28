@@ -50,7 +50,7 @@ test('secret chat shows queued prompts and stops the active reply', async ({ pag
     `/api/secret-chats/${secret.id}/turns/${turnB}/cancel`,
   ])
   const staticJson = new Map<string, unknown>([
-    ['/api/auth/session', { email: 'reader@example.test' }],
+    ['/api/auth/session', { name: 'reader' }],
     ['/api/cloud/projects', []],
     ['/api/cloud/chats', [chat]],
     [`/api/cloud/chats/${chat.id}/events`, []],

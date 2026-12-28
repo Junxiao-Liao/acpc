@@ -43,6 +43,9 @@ pub mod web_app;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod web_push;
 
+#[cfg(all(feature = "hosted", target_os = "linux"))]
+use server_log::keep_failure;
+
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -129,6 +132,7 @@ impl DetailedError {
             &reason,
             &acpc_core::diagnostics::LogFields::new(),
         );
+        keep_failure(&failure, &reason);
         let reason = last_lines(&acpc_core::diagnostics::redact_secrets(&reason));
         if reason.is_empty() {
             return Self(status, failure);
@@ -137,6 +141,9 @@ impl DetailedError {
         Self(status, text.into_owned())
     }
 }
+
+#[cfg(not(all(feature = "hosted", target_os = "linux")))]
+const fn keep_failure(_failure: &str, _reason: &str) {}
 
 fn last_lines(reason: &str) -> String {
     let reason = reason.trim();

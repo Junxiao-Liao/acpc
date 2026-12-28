@@ -11,6 +11,12 @@ journalctl --user -u acpc-server
 
 The first line of the log is `Listening: http://127.0.0.1:8080`; after that it has only what went wrong. The system limits the size of the log by itself.
 
+## Log
+
+**Settings → Log** shows the admin what happened on the server, newest first: starts and stops, sign-ins and wrong passwords, changed accounts, installed harnesses, backups, and answers that failed with the reason. **Problems** leaves out what went well. Messages, answers and keys are never in it.
+
+If the web app does not open, read the log of the system as shown above.
+
 ## Update
 
 ```sh
@@ -36,13 +42,3 @@ To go back to one:
 ```
 
 What was there before is first saved as a backup of its own, so this can be undone. On a new machine, use the same user name, run the setup first and then restore.
-
-## A code does not arrive
-
-The sign-in page shows the same for every address. The server tries three times and then writes the reason in its log, 35 seconds or more after the request:
-
-```text
-sign-in mail to you@example.com not sent: the mail service answered 403 Forbidden: …
-```
-
-If the log says nothing, the address is not among the people, or the mail is in the spam folder. Run the setup again and let it send a test mail; that gives the reason at once.

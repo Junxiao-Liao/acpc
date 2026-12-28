@@ -14,9 +14,9 @@ use tokio_tungstenite::{
 };
 use uuid::Uuid;
 
-use super::{HOSTNAME, ORIGIN, SmtpServer};
+use super::{ADMIN, HOSTNAME, auth_settings};
 
-pub const OWNER_EMAIL: &str = "owner@example.test";
+pub const OWNER_NAME: &str = "owner";
 pub const TEST_P256_PRIV_HEX: &str =
     "0000000000000000000000000000000000000000000000000000000000000001";
 pub const TEST_P256_PUB_B64: &str =
@@ -26,7 +26,6 @@ pub const TEST_AUTH_B64: &str = "MDEyMzQ1Njc4OWFiY2RlZg";
 const DEADLINE: Duration = Duration::from_secs(40);
 
 pub struct VapidFixture {
-    pub smtp: SmtpServer,
     config: PathBuf,
     signing_key: String,
 }
@@ -34,34 +33,16 @@ pub struct VapidFixture {
 impl VapidFixture {
     pub async fn open(root: &Path) -> anyhow::Result<Self> {
         make_private(root)?;
-        let smtp = SmtpServer::start(root).await?;
         let config = root.join("auth.json");
-        std::fs::write(
-            &config,
-            serde_json::to_vec(&serde_json::json!({
-                "public_origin":ORIGIN,
-                "allowlist":[OWNER_EMAIL, super::SECOND_EMAIL],
-                "signing_key_env":"ACPC_E2E_SIGNING_KEY",
-                "sender":"otp@example.test",
-                "delivery":{
-                    "kind":"smtp",
-                    "hostname":"localhost",
-                    "port":smtp.port,
-                    "username_env":"ACPC_E2E_SMTP_USER",
-                    "password_env":"ACPC_E2E_SMTP_PASSWORD",
-                    "ca_certificate":smtp.certificate,
-                },
-                "cloud_database":root.join("cloud.sqlite3"),
-                "vapid":{
-                    "public_key":TEST_P256_PUB_B64,
-                    "private_key_env":"ACPC_E2E_VAPID_PRIV",
-                    "subject":"mailto:ops@example.test",
-                    "allow_loopback_endpoints":true,
-                },
-            }))?,
-        )?;
+        let mut settings = auth_settings(ADMIN, Some(&root.join("cloud.sqlite3")));
+        settings["vapid"] = serde_json::json!({
+            "public_key":TEST_P256_PUB_B64,
+            "private_key_env":"ACPC_E2E_VAPID_PRIV",
+            "subject":"mailto:ops@example.test",
+            "allow_loopback_endpoints":true,
+        });
+        std::fs::write(&config, serde_json::to_vec(&settings)?)?;
         Ok(Self {
-            smtp,
             config,
             signing_key: new_signing_key(),
         })

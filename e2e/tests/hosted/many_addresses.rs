@@ -2,8 +2,7 @@ use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
 use acpc_e2e::hosted_support::{
-    EMAIL, HostedFixture, HostedHost, ORIGIN, RawResponse, SECOND_EMAIL, otp_verify,
-    post_otp_request,
+    HostedFixture, HostedHost, NAME, ORIGIN, RawResponse, post_sign_in,
 };
 use futures_util::{StreamExt, TryStreamExt, stream};
 use reqwest::StatusCode;
@@ -18,11 +17,17 @@ fn visitor(index: u32) -> String {
 
 async fn request_from(
     host: &HostedHost,
-    email: &str,
+    name: &str,
     header: &str,
     address: &str,
 ) -> anyhow::Result<RawResponse> {
-    post_otp_request(host, email, &[("Origin", ORIGIN), (header, address)]).await
+    post_sign_in(
+        host,
+        name,
+        "wrong",
+        &[("Origin", ORIGIN), (header, address)],
+    )
+    .await
 }
 
 fn assert_try_again_later(answer: &RawResponse) {
@@ -38,39 +43,33 @@ fn assert_try_again_later(answer: &RawResponse) {
 
 #[tokio::test]
 async fn many_visitors_neither_lock_out_a_new_one_nor_free_a_limited_one() -> anyhow::Result<()> {
-    const OTHER_VISITORS: u32 = 1_024;
+    const OTHER_VISITORS: u32 = 600;
     let root = acpc_e2e::temporary_folder()?;
-    let mut fixture = HostedFixture::auth(root.path()).await?;
+    let fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let started = Instant::now();
-    for _ in 0..10 {
-        let answer = request_from(&host, "unknown@example.test", TUNNEL, LIMITED).await?;
-        assert_eq!(answer.status, StatusCode::ACCEPTED);
+    for index in 0..20 {
+        let answer = request_from(&host, &format!("unknown-{index}"), TUNNEL, LIMITED).await?;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
     }
     stream::iter(0..OTHER_VISITORS)
         .map(|index| {
             let host = &host;
-            async move { request_from(host, "unknown@example.test", TUNNEL, &visitor(index)).await }
+            async move { request_from(host, &format!("other-{index}"), TUNNEL, &visitor(index)).await }
         })
         .buffer_unordered(16)
         .try_for_each(|answer| async move {
-            anyhow::ensure!(answer.status == StatusCode::ACCEPTED, "{answer:?}");
+            anyhow::ensure!(answer.status == StatusCode::UNAUTHORIZED, "{answer:?}");
             Ok(())
         })
         .await?;
-    assert_try_again_later(&request_from(&host, SECOND_EMAIL, TUNNEL, LIMITED).await?);
-    let newcomer = request_from(&host, EMAIL, TUNNEL, &visitor(OTHER_VISITORS)).await?;
-    assert_eq!(newcomer.status, StatusCode::ACCEPTED);
+    assert_try_again_later(&request_from(&host, NAME, TUNNEL, LIMITED).await?);
+    let newcomer = request_from(&host, NAME, TUNNEL, &visitor(OTHER_VISITORS)).await?;
+    assert_eq!(newcomer.status, StatusCode::UNAUTHORIZED);
     assert!(
         started.elapsed() < Duration::from_secs(60),
         "the limits of the first requests had already ended"
     );
-    let delivery = fixture.smtp.next_delivery().await?;
-    assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
-    fixture
-        .smtp
-        .expect_no_delivery(Duration::from_secs(1))
-        .await?;
     Ok(())
 }
 
@@ -81,11 +80,11 @@ async fn a_limited_visitor_reads_how_long_to_wait_and_nobody_else_is_limited() -
     let fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
     let from = [("Origin", ORIGIN), (PROXY, LIMITED)];
-    for _ in 0..30 {
-        let answer = otp_verify(&host, "unknown@example.test", "000000", &from).await?;
+    for index in 0..20 {
+        let answer = post_sign_in(&host, &format!("unknown-{index}"), "wrong", &from).await?;
         assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
     }
-    assert_try_again_later(&otp_verify(&host, EMAIL, "000000", &from).await?);
+    assert_try_again_later(&post_sign_in(&host, NAME, "wrong", &from).await?);
     for headers in [
         vec![("Origin", ORIGIN)],
         vec![("Origin", ORIGIN), (PROXY, "198.51.100.2")],
@@ -95,7 +94,7 @@ async fn a_limited_visitor_reads_how_long_to_wait_and_nobody_else_is_limited() -
             (TUNNEL, "2001:db8::1"),
         ],
     ] {
-        let answer = otp_verify(&host, EMAIL, "000000", &headers).await?;
+        let answer = post_sign_in(&host, NAME, "wrong", &headers).await?;
         assert_eq!(answer.status, StatusCode::UNAUTHORIZED, "{headers:?}");
     }
     let unclear = [
@@ -103,12 +102,12 @@ async fn a_limited_visitor_reads_how_long_to_wait_and_nobody_else_is_limited() -
         (TUNNEL, "198.51.100.3"),
         (TUNNEL, "198.51.100.4"),
     ];
-    for _ in 0..30 {
-        let answer = otp_verify(&host, "unknown@example.test", "000000", &unclear).await?;
+    for index in 0..20 {
+        let answer = post_sign_in(&host, &format!("unknown-{index}"), "wrong", &unclear).await?;
         assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
     }
-    assert_try_again_later(&otp_verify(&host, EMAIL, "000000", &unclear).await?);
+    assert_try_again_later(&post_sign_in(&host, NAME, "wrong", &unclear).await?);
     let nonsense = [("Origin", ORIGIN), (TUNNEL, "nobody")];
-    assert_try_again_later(&otp_verify(&host, EMAIL, "000000", &nonsense).await?);
+    assert_try_again_later(&post_sign_in(&host, NAME, "wrong", &nonsense).await?);
     Ok(())
 }

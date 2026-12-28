@@ -165,7 +165,7 @@ test('renders Mermaid SVG, CSV, and JSON previews in opaque sandbox and operates
   ]
 
   const staticGets = new Map<string, unknown>([
-    ['/api/auth/session', { email: 'ops@example.test' }],
+    ['/api/auth/session', { name: 'ops' }],
     ['/api/push/vapid-key', { public_key: 'BTestKey' }],
     ['/api/cloud/projects', [project]],
     [`/api/cloud/projects/${project.id}/files`, files],

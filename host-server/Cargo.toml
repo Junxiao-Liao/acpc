@@ -39,7 +39,7 @@ http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, optional = true }
 hyper-util = { workspace = true, optional = true }
 jsonwebtoken = { workspace = true, optional = true }
-lettre = { workspace = true, optional = true }
+argon2 = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true }
 rcgen = { workspace = true, optional = true }
 rpassword = { workspace = true, optional = true }
@@ -69,7 +69,7 @@ hosted = [
   "dep:hyper",
   "dep:hyper-util",
   "dep:jsonwebtoken",
-  "dep:lettre",
+  "dep:argon2",
   "dep:p256",
   "dep:rcgen",
   "dep:rpassword",

@@ -8,7 +8,6 @@ use super::{ServerFolder, machine};
 use crate::web_push::NewVapidKeys;
 
 pub(super) const SIGNING_KEY: &str = "ACPC_SIGNING_KEY";
-pub(super) const RESEND_KEY: &str = "ACPC_RESEND_API_KEY";
 const VAPID_KEY: &str = "ACPC_VAPID_PRIVATE_KEY";
 const USUAL_PODMAN: &str = "/usr/bin/podman";
 
@@ -72,7 +71,6 @@ impl SettingsFiles {
         let notifications = NewVapidKeys::make()?;
         self.auth = json!({
             "signing_key_env":SIGNING_KEY,
-            "delivery":{"kind":"resend", "api_key_env":RESEND_KEY},
             "cloud_database":server.database(),
             "vapid":{
                 "public_key":notifications.public_key,
@@ -90,8 +88,8 @@ impl SettingsFiles {
         Some(self.auth.get(name)?.as_str()?.to_owned())
     }
 
-    pub(super) fn uses_resend(&self) -> bool {
-        self.auth.pointer("/delivery/kind") == Some(&json!("resend"))
+    pub(super) fn admin_text(&self, name: &str) -> Option<String> {
+        Some(self.auth.get("admin")?.get(name)?.as_str()?.to_owned())
     }
 
     pub(super) fn set_auth(&mut self, name: &str, value: Value) {

@@ -206,7 +206,7 @@ async fn vapid_key(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    hosted_auth::authenticated_email(&auth, &headers).await?;
+    hosted_auth::authenticated_name(&auth, &headers).await?;
     let push = auth
         .web_push
         .as_ref()
@@ -219,7 +219,7 @@ async fn subscribe(
     headers: HeaderMap,
     body: Result<Json<PushSubscription>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let push = auth
         .web_push
         .as_ref()
@@ -234,7 +234,7 @@ async fn unsubscribe(
     headers: HeaderMap,
     body: Result<Json<UnsubscribeBody>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let push = auth
         .web_push
         .as_ref()

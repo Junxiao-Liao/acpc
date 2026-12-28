@@ -57,8 +57,7 @@ test('previews transcript artifacts without active content or network access', a
   })
   await page.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session')
-      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { name: 'reader' } })
     if (url.pathname === '/api/cloud/projects') return route.fulfill({ json: [] })
     if (url.pathname === '/api/cloud/chats') return route.fulfill({ json: [chat] })
     if (url.pathname.endsWith('/events')) {

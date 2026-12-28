@@ -30,6 +30,6 @@ pub(crate) async fn check_health(_: u16) -> anyhow::Result<()> {
     refused()
 }
 
-pub(crate) async fn send_test_mail(_: &Path, _: &str) -> anyhow::Result<()> {
+pub(crate) fn print_password_hash() -> anyhow::Result<()> {
     refused()
 }

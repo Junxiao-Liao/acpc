@@ -4,7 +4,7 @@ pub use acpc_e2e::hosted_support::cloud_runtime::{
     leave_room_for_agents, native_login, post_turn, read_jsonl, read_text_or_empty,
     spawn_post_turn, wait_attempt_finished, write_runtime_fixture,
 };
-pub use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL};
+pub use acpc_e2e::hosted_support::{ADMIN, NAME, SECOND_NAME};
 pub use acpc_e2e::resolve_acpc_host_bin;
 pub use anyhow::{Context, ensure};
 pub use reqwest::{Method, StatusCode};
@@ -48,9 +48,9 @@ async fn boot_with(
     runtime_dir: std::path::PathBuf,
     runtime: std::path::PathBuf,
 ) -> anyhow::Result<CloudBoot> {
-    let mut fixture = CloudFixture::open(directory.path()).await?;
+    let fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     Ok(CloudBoot {
         directory,
         runtime_dir,

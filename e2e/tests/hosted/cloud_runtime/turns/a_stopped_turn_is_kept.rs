@@ -43,9 +43,9 @@ async fn stop(
 
 #[tokio::test]
 async fn a_stopped_turn_is_kept() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let token = boot.token.clone();
-    let foreign = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let foreign = native_login(&boot.host, SECOND_NAME).await?;
     let host = &boot.host;
     let Writing { chat, request_id } = start_writing(host, &token).await?;
     for (token, attempt) in [(&foreign, request_id), (&token, Uuid::new_v4())] {
@@ -116,7 +116,7 @@ async fn a_host_that_stops_keeps_the_reply() -> anyhow::Result<()> {
     let CloudBoot {
         directory: _directory,
         runtime,
-        mut fixture,
+        fixture,
         host,
         token,
         ..
@@ -124,7 +124,7 @@ async fn a_host_that_stops_keeps_the_reply() -> anyhow::Result<()> {
     let Writing { chat, .. } = start_writing(&host, &token).await?;
     host.interrupt().await?;
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let saved = events(&host, &chat, &token, 0).await?;
     let [prompt, _, answer, end] = saved.as_slice() else {
         anyhow::bail!("{saved:?}");

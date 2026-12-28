@@ -63,7 +63,7 @@ pub(super) async fn submit(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<TurnInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<AttemptState>), ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let chat = path_value(id)?;
     let body = json_body(body)?;
     if body.text.trim().is_empty() || body.after_seq < 0 {
@@ -90,7 +90,7 @@ pub(super) async fn cancel(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (chat, attempt) = path_value(ids)?;
     if catalog.live_turns.stop_attempt(&owner, chat, attempt) {
         Ok(StatusCode::NO_CONTENT)

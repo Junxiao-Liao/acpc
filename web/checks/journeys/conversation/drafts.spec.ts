@@ -13,12 +13,12 @@ const message = (page: Page) => page.getByLabel('Message', { exact: true })
 const storedDrafts = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((name) => name.startsWith('acpc-draft')))
 
-async function signIn(page: Page, email: string) {
-  await page.route('**/api/auth/session', (route) => route.fulfill({ json: { email } }))
-  await page.route('**/api/auth/otp/verify', (route) => route.fulfill({ json: { email } }))
-  await page.getByLabel(/email/i).fill(email)
+async function signIn(page: Page, name: string) {
+  await page.route('**/api/auth/session', (route) => route.fulfill({ json: { name } }))
+  await page.route('**/api/auth/sign-in', (route) => route.fulfill({ json: { name } }))
+  await page.getByLabel('Name', { exact: true }).fill(name)
+  await page.getByRole('textbox', { name: 'Password' }).fill('a long password')
   await page.keyboard.press('Enter')
-  await page.getByLabel(/code/i).first().fill('123456')
 }
 
 async function sendAfterTheSignInEnded(page: Page) {
@@ -26,18 +26,18 @@ async function sendAfterTheSignInEnded(page: Page) {
   await page.route('**/prompts', (route) => route.fulfill({ status: 401 }))
   await message(page).fill(DRAFT)
   await message(page).press('Enter')
-  await expect(page.getByLabel(/email/i)).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible()
 }
 
 test('a message is still there after a new sign-in', async ({ page }) => {
   await sendAfterTheSignInEnded(page)
-  await signIn(page, 'reader@example.test')
+  await signIn(page, 'reader')
   await expect(message(page)).toHaveValue(DRAFT)
 })
 
 test('somebody else who signs in does not see the message', async ({ page }) => {
   await sendAfterTheSignInEnded(page)
-  await signIn(page, 'other@example.test')
+  await signIn(page, 'other')
   await expect(message(page)).toHaveValue('')
   expect(await storedDrafts(page)).toEqual([])
 })
@@ -50,7 +50,7 @@ test('a message that was not sent survives a reload until its writer signs out',
   await page.reload()
   await expect(message(page)).toHaveValue(DRAFT)
   await chooseFromAccountMenu(page, 'Sign out')
-  await expect(page.getByLabel(/email/i)).toBeVisible()
+  await expect(page.getByLabel('Name', { exact: true })).toBeVisible()
   expect(await storedDrafts(page)).toEqual([])
 })
 

@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 pub use backups::restore;
 pub(crate) use backups::{back_up_daily, newest_backup};
-pub use setup::set_up;
+pub use setup::{ask_new_password, set_up};
 pub use update::update;
 
 use self::strings::{NO_HOME_FOLDER, NOT_SET_UP};

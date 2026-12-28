@@ -2,7 +2,7 @@ use super::support::*;
 
 #[tokio::test]
 async fn cloud_chat_creation_is_idempotent_per_owner() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();
     let project = create_project(host, &token, json!({"title":"main project"})).await?;
@@ -19,7 +19,7 @@ async fn cloud_chat_creation_is_idempotent_per_owner() -> anyhow::Result<()> {
         .api_json(Method::POST, "/api/cloud/chats", &token, Some(&mismatched))
         .await?;
     ensure!(status == StatusCode::CONFLICT, "{status} {response}");
-    let foreign_token = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let foreign_token = native_login(host, SECOND_NAME).await?;
     let foreign_project =
         create_project(host, &foreign_token, json!({"title":"foreign project"})).await?;
     let foreign_create = json!({

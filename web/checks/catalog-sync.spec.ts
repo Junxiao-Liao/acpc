@@ -85,7 +85,7 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
     request: import('@playwright/test').Request,
   ) => {
     if (url.pathname === '/api/auth/session')
-      return route.fulfill(signedIn ? { json: { email: 'reader@example.test' } } : { status: 401 })
+      return route.fulfill(signedIn ? { json: { name: 'reader' } } : { status: 401 })
     if (url.pathname === '/api/auth/logout' && method === 'POST') {
       signedIn = false
       releaseStreams()
@@ -138,8 +138,8 @@ test('synchronizes catalog invalidations across tabs without stream metadata', a
   await expect(pageA.getByRole('link', { name: /External project/ })).toBeVisible()
 
   await chooseFromAccountMenu(pageA, 'Sign out')
-  await expect(pageA.getByLabel('Email address')).toBeVisible()
-  await expect(pageB.getByLabel('Email address')).toBeVisible()
+  await expect(pageA.getByLabel('Name')).toBeVisible()
+  await expect(pageB.getByLabel('Name')).toBeVisible()
   await expectNothingStored(pageA)
 })
 

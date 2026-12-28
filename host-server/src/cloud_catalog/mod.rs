@@ -17,14 +17,14 @@ mod turn_payload;
 
 pub(crate) use store::unavailable;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use axum::Router;
 use uuid::Uuid;
 
 use crate::ApiError;
-use crate::config_file::invalid;
+use crate::hosted_auth::Account;
 use crate::hosted_auth::HostedAuth;
 
 #[derive(Clone)]
@@ -45,15 +45,24 @@ impl CatalogRoutes {
         Ok(routes_over(catalog, path))
     }
 
-    pub(crate) async fn people(
+    pub(crate) async fn accounts(
         &self,
-        allowlist: &BTreeSet<String>,
-    ) -> anyhow::Result<BTreeMap<String, u64>> {
-        self.server_records()
-            .map_err(|_| invalid("admin", strings::ADMIN_NEEDS_DATABASE))?
-            .people_after_taking_over(allowlist)
-            .await
-            .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1)))
+        admin: &str,
+        password_hash: String,
+    ) -> anyhow::Result<BTreeMap<String, Account>> {
+        let now = jsonwebtoken::get_current_timestamp();
+        let account = Account {
+            password_hash,
+            password_set_at: now,
+            added_at: now,
+        };
+        match self.server_records() {
+            Ok(records) => records
+                .accounts_with_admin(admin, &account)
+                .await
+                .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1))),
+            Err(_) => Ok(BTreeMap::from([(admin.to_owned(), account)])),
+        }
     }
 
     pub(crate) fn folder(&self) -> std::path::PathBuf {

@@ -82,7 +82,7 @@ async fn list_chats(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Value>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     Ok(Json(chats(&auth)?.list(&owner).await))
 }
 
@@ -90,7 +90,7 @@ async fn create_chat(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let chats = chats(&auth)?;
     commit(async move {
         let id = chats.create(owner).await?;
@@ -104,7 +104,7 @@ async fn chat_status(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let chats = chats(&auth)?;
     chats.find(id, &owner).await?;
@@ -116,7 +116,7 @@ async fn close_chat(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let chats = chats(&auth)?;
     commit(async move {
@@ -132,7 +132,7 @@ async fn submit_prompt(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let chats = chats(&auth)?;
@@ -148,7 +148,7 @@ async fn chat_controls(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let chats = chats(&auth)?;
     let (session, _) = chats.find(id, &owner).await?;
@@ -173,7 +173,7 @@ async fn search_models(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<crate::local_routes::login_routes::ModelSearchQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let q = query_value(query)?.q.unwrap_or_default();
     let chats = chats(&auth)?;
@@ -191,7 +191,7 @@ async fn set_model(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetModelBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.model_id.trim().is_empty() {
@@ -217,7 +217,7 @@ async fn set_effort(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetEffortBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
@@ -244,7 +244,7 @@ async fn set_mode(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<crate::local_routes::login_routes::SetModeBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     if body.mode_id.trim().is_empty() {
@@ -270,7 +270,7 @@ async fn cancel_turn(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, turn_id) = path_value(ids)?;
     let chats = chats(&auth)?;
     commit(async move {
@@ -293,7 +293,7 @@ async fn resolve_permission(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let body = json_body(body)?;
     let chats = chats(&auth)?;
@@ -350,7 +350,7 @@ async fn events(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);

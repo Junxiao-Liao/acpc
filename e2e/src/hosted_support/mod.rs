@@ -1,3 +1,4 @@
+mod accounts;
 pub mod agent_sign_in;
 pub mod agent_turns;
 pub mod bridge;
@@ -7,18 +8,17 @@ mod feed;
 pub mod public_address;
 pub mod push;
 mod raw;
-mod smtp;
 #[cfg(target_os = "linux")]
 mod turns;
 
+pub use accounts::{ADMIN, NAME, PASSWORD, SECOND_NAME, auth_settings, sign_in_at};
 pub use feed::EventFeed;
 pub use raw::RawResponse;
-pub use smtp::{SmtpDelivery, SmtpServer, extract_otp};
 
 use crate::{process::CliSession, resolve_acpc_host_bin};
 use anyhow::{Context, ensure};
 use reqwest::{
-    Client, Response, StatusCode,
+    Client, StatusCode,
     header::{CACHE_CONTROL, CONTENT_TYPE, HOST, HeaderMap, HeaderValue},
 };
 use serde_json::{Value, json};
@@ -32,13 +32,6 @@ use uuid::Uuid;
 
 pub const HOSTNAME: &str = "acpc.example.test";
 pub const ORIGIN: &str = "https://acpc.example.test";
-pub const EMAIL: &str = "allowed@example.test";
-pub const SECOND_EMAIL: &str = "second@example.test";
-pub const RACE_EMAIL: &str = "race@example.test";
-pub const CAPPED_EMAIL: &str = "capped@example.test";
-pub const SMTP_USER: &str = "fixture-user";
-pub const SMTP_PASSWORD: &str = "fixture-password";
-const SMTP_TIMEOUT: Duration = Duration::from_secs(10);
 const DEADLINE: Duration = Duration::from_secs(40);
 
 pub struct HostedHost {
@@ -49,14 +42,13 @@ pub struct HostedHost {
 }
 
 pub struct HostedFixture {
-    pub smtp: SmtpServer,
     config: PathBuf,
     signing_key: String,
 }
 
 impl HostedFixture {
     pub async fn auth(root: &Path) -> anyhow::Result<Self> {
-        Self::open(root, None).await
+        Self::cloud(root).await
     }
 
     pub async fn cloud(root: &Path) -> anyhow::Result<Self> {
@@ -65,20 +57,8 @@ impl HostedFixture {
     }
 
     async fn open(root: &Path, cloud_database: Option<&Path>) -> anyhow::Result<Self> {
-        let smtp = SmtpServer::start(root).await?;
-        let config = write_auth_config(
-            root,
-            &smtp,
-            &[
-                "Allowed@Example.TEST",
-                SECOND_EMAIL,
-                RACE_EMAIL,
-                CAPPED_EMAIL,
-            ],
-            cloud_database,
-        )?;
+        let config = write_auth_config(root, ADMIN, cloud_database)?;
         Ok(Self {
-            smtp,
             config,
             signing_key: new_signing_key(),
         })
@@ -132,42 +112,12 @@ impl HostedHost {
         extra_args: &[String],
         extra_env: &[(String, String)],
     ) -> anyhow::Result<(Self, String)> {
-        let mut smtp = SmtpServer::start(root).await?;
-        let config = write_auth_config(root, &smtp, &[EMAIL], None)?;
+        let config = write_auth_config(root, NAME, None)?;
         let signing_key = new_signing_key();
         let command = host_command(&config, &signing_key, extra_args, extra_env);
         let (process, address) = spawn_host(command).await?;
         let host = Self::new(process, address)?;
-        let requested = host
-            .client
-            .post(host.url("/api/auth/otp/request"))
-            .timeout(SMTP_TIMEOUT)
-            .json(&json!({"email":EMAIL}))
-            .send()
-            .await?;
-        assert_eq!(requested.status(), StatusCode::ACCEPTED);
-        let delivery = smtp.next_delivery().await?;
-        ensure!(
-            delivery.recipient.as_deref() == Some(EMAIL),
-            "unexpected SMTP recipient"
-        );
-        ensure!(
-            delivery.authenticated.as_deref() == Some(SMTP_USER),
-            "unexpected SMTP authentication"
-        );
-        let code = extract_otp(&delivery.data)?;
-        let body = json!({"email":EMAIL,"code":code});
-        let verified = host.verify(&body).await?;
-        assert_eq!(verified.status(), StatusCode::OK);
-        let identity: Value = verified.json().await?;
-        assert_eq!(identity.get("email"), Some(&json!(EMAIL)));
-        let token = identity
-            .get("token")
-            .and_then(Value::as_str)
-            .filter(|token| !token.is_empty())
-            .context("missing native session token")?
-            .to_owned();
-        assert_eq!(host.verify(&body).await?.status(), StatusCode::UNAUTHORIZED);
+        let token = sign_in_at(&host.client, &host.base, NAME).await?;
         Ok((host, token))
     }
 
@@ -271,24 +221,11 @@ impl HostedHost {
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         Ok((status, value))
     }
-
-    async fn verify(&self, body: &Value) -> anyhow::Result<Response> {
-        Ok(self
-            .client
-            .post(self.url("/api/auth/otp/verify"))
-            .timeout(SMTP_TIMEOUT)
-            .header("x-acpc-client", "native")
-            .json(body)
-            .send()
-            .await?)
-    }
 }
 
 fn secret_chat_args(runtime: &Path) -> [String; 2] {
     ["--agents-config".to_owned(), runtime.display().to_string()]
 }
-
-const OTP_REQUEST_PATH: &str = "/api/auth/otp/request";
 
 pub async fn raw_request_at(
     address: SocketAddr,
@@ -300,113 +237,30 @@ pub async fn raw_request_at(
     raw::roundtrip(address, method, path, headers, body).await
 }
 
-pub async fn otp_request(
+pub async fn post_sign_in(
     host: &HostedHost,
-    email: &str,
-    headers: &[(&str, &str)],
-) -> anyhow::Result<u64> {
-    let response = post_otp_request(host, email, headers).await?;
-    ensure!(
-        response.status == StatusCode::ACCEPTED,
-        "unexpected OTP request status: {} {:?}",
-        response.status,
-        response.body
-    );
-    accepted_wait(response.body.as_ref())
-}
-
-pub async fn post_otp_request(
-    host: &HostedHost,
-    email: &str,
+    name: &str,
+    password: &str,
     headers: &[(&str, &str)],
 ) -> anyhow::Result<RawResponse> {
-    let body = json!({"email":email});
-    host.raw_request("POST", OTP_REQUEST_PATH, headers, Some(&body))
+    let body = json!({"name":name,"password":password});
+    host.raw_request("POST", "/api/auth/sign-in", headers, Some(&body))
         .await
 }
 
-fn accepted_wait(body: Option<&Value>) -> anyhow::Result<u64> {
-    let body = body.context("OTP request without an answer")?;
-    let seconds = body["resend_after_seconds"]
-        .as_u64()
-        .context("OTP request answer without its wait")?;
-    ensure!(
-        *body == json!({"status":"accepted","resend_after_seconds":seconds}),
-        "unexpected OTP request answer: {body}"
-    );
-    Ok(seconds)
-}
-
-pub async fn otp_verify(
-    host: &HostedHost,
-    email: &str,
-    code: &str,
-    headers: &[(&str, &str)],
-) -> anyhow::Result<RawResponse> {
-    host.raw_request(
-        "POST",
-        "/api/auth/otp/verify",
-        headers,
-        Some(&json!({"email":email,"code":code})),
-    )
-    .await
-}
-
-pub async fn native_auth(
-    host: &HostedHost,
-    smtp: &mut SmtpServer,
-    email: &str,
-) -> anyhow::Result<String> {
-    otp_request(host, email, &[]).await?;
-    let delivery: SmtpDelivery = smtp.next_delivery().await?;
-    ensure!(
-        delivery.recipient.as_deref() == Some(email),
-        "unexpected SMTP recipient"
-    );
-    let code = extract_otp(&delivery.data)?;
-    let response = otp_verify(host, email, &code, &[("X-ACPC-Client", "native")]).await?;
-    ensure!(
-        response.status == StatusCode::OK,
-        "native verify rejected with {}",
-        response.status
-    );
-    let body = response.body.context("missing native verify body")?;
-    ensure!(
-        body.get("email") == Some(&json!(email)),
-        "unexpected verify identity"
-    );
-    let token = body
-        .get("token")
-        .and_then(Value::as_str)
-        .filter(|token| !token.is_empty())
-        .context("missing native session token")?;
-    Ok(token.to_owned())
+pub async fn native_auth(host: &HostedHost, name: &str) -> anyhow::Result<String> {
+    sign_in_at(&host.client, &host.base, name).await
 }
 
 fn write_auth_config(
     root: &Path,
-    smtp: &SmtpServer,
-    allowlist: &[&str],
+    admin: &str,
     cloud_database: Option<&Path>,
 ) -> anyhow::Result<PathBuf> {
     let config = root.join("hosted-auth.json");
     std::fs::write(
         &config,
-        serde_json::to_vec(&json!({
-            "public_origin":ORIGIN,
-            "allowlist":allowlist,
-            "signing_key_env":"ACPC_E2E_SIGNING_KEY",
-            "sender":"otp@example.test",
-            "cloud_database":cloud_database,
-            "delivery":{
-                "kind":"smtp",
-                "hostname":"localhost",
-                "port":smtp.port,
-                "username_env":"ACPC_E2E_SMTP_USER",
-                "password_env":"ACPC_E2E_SMTP_PASSWORD",
-                "ca_certificate":smtp.certificate,
-            },
-        }))?,
+        serde_json::to_vec(&auth_settings(admin, cloud_database))?,
     )?;
     Ok(config)
 }
@@ -427,9 +281,7 @@ fn host_command(
         .arg(config)
         .args(["--port", "0"])
         .args(extra_args)
-        .env("ACPC_E2E_SIGNING_KEY", signing_key)
-        .env("ACPC_E2E_SMTP_USER", SMTP_USER)
-        .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD);
+        .env("ACPC_E2E_SIGNING_KEY", signing_key);
     for (name, value) in extra_env {
         command.env(name, value);
     }

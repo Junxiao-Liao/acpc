@@ -1,5 +1,6 @@
 mod copy;
 pub(crate) mod harnesses;
+pub(crate) mod log_entries;
 mod people;
 pub(crate) mod sign_ins;
 mod space;

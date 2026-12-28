@@ -7,7 +7,7 @@ import { HostedError, listSecrets } from '../catalog/api'
 import type { RemoteWorkSummary, SecretSummary } from '../types'
 
 type WorkspaceSecretsOptions = {
-  email: string | undefined
+  name: string | undefined
   lifetime: RefObject<AbortController | null>
   setWorks: Dispatch<SetStateAction<RemoteWorkSummary[] | null>>
 }
@@ -15,7 +15,7 @@ type WorkspaceSecretsOptions = {
 const without = (secrets: SecretSummary[] | null, id: string) =>
   secrets?.filter((secret) => secret.id !== id) ?? null
 
-export function useWorkspaceSecrets({ email, lifetime, setWorks }: WorkspaceSecretsOptions) {
+export function useWorkspaceSecrets({ name, lifetime, setWorks }: WorkspaceSecretsOptions) {
   const [secrets, setSecrets] = useState<SecretSummary[] | null>(null)
   const newestRequest = useRef(0)
 
@@ -46,11 +46,11 @@ export function useWorkspaceSecrets({ email, lifetime, setWorks }: WorkspaceSecr
 
   const forgetConversation = useCallback(
     (id: string) => {
-      purgeDrafts(draftKey(email ?? 'hosted', 'secret', id))
+      purgeDrafts(draftKey(name ?? 'hosted', 'secret', id))
       setSecrets((known) => without(known, id))
       setWorks((known) => known?.filter((item) => item.id !== id) ?? null)
     },
-    [email, setWorks],
+    [name, setWorks],
   )
 
   const conversationClosed = useCallback(

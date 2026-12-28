@@ -96,7 +96,7 @@ async fn signing_out_ends_every_stream_of_the_sign_in() -> anyhow::Result<()> {
 }
 
 mod many_streams {
-    use acpc_e2e::hosted_support::{EMAIL, HostedFixture, SECOND_EMAIL, native_auth};
+    use acpc_e2e::hosted_support::{HostedFixture, NAME, SECOND_NAME, native_auth};
     use futures_util::future::join_all;
     use reqwest::Response;
     use std::time::Duration;
@@ -117,10 +117,10 @@ mod many_streams {
     #[tokio::test]
     async fn a_person_with_very_many_streams_loses_only_the_oldest() -> anyhow::Result<()> {
         let root = acpc_e2e::temporary_folder()?;
-        let mut fixture = HostedFixture::auth(root.path()).await?;
+        let fixture = HostedFixture::auth(root.path()).await?;
         let host = fixture.start().await?;
-        let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-        let other_token = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+        let token = native_auth(&host, NAME).await?;
+        let other_token = native_auth(&host, SECOND_NAME).await?;
 
         let mut of_the_other = open_live(&host, &other_token).await?;
         let oldest = open_live(&host, &token).await?;

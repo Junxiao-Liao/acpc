@@ -48,16 +48,16 @@ export const search =
     await page.getByRole('dialog').getByRole('combobox').fill(text)
   }
 
-export const enterEmail: Prepare = async (page) => {
-  await page.getByLabel('Email address').fill('reader@example.test')
-  await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('Verification code').fill('418')
+export const addKeyForAnthropic: Prepare = async (page) => {
+  await page.getByRole('button', { name: 'Add key', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Anthropic' }).click()
 }
 
-export const enterWrongCode: Prepare = async (page) => {
-  await enterEmail(page)
-  await page.getByLabel('Verification code').fill('418207')
-  await page.getByRole('alert').waitFor()
+export const enterWrongPassword: Prepare = async (page) => {
+  await page.getByLabel('Name').fill('reader')
+  await page.getByRole('textbox', { name: 'Password' }).fill('not the password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('alert').getByText('wrong').waitFor()
 }
 
 export const openTitleMenu: Prepare = async (page) => {
@@ -109,16 +109,15 @@ export const openProjectModels: Prepare = async (page) => {
   await page.getByPlaceholder('Search models').waitFor()
 }
 
-export const askForRemoteCode: Prepare = async (page) => {
+export const enterRemotePassword: Prepare = async (page) => {
   await press(/^Remote control/)(page)
-  await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('Verification code').waitFor()
+  await page.getByRole('dialog').getByLabel('Password', { exact: true }).fill('a long password')
 }
 
 export const refuseRemoteControl: Prepare = async (page) => {
-  await askForRemoteCode(page)
-  await page.getByLabel('Verification code').fill('418207')
-  await page.getByText('This code is wrong or has expired.').waitFor()
+  await enterRemotePassword(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Sign in' }).click()
+  await page.getByText('The name or the password is wrong.').waitFor()
 }
 
 export const harnessesChecked: Prepare = async (page) => {
@@ -136,9 +135,9 @@ export const addOwnCommand: Prepare = async (page) => {
 
 export const connectToServer: Prepare = async (page) => {
   await press('Connect to a server')(page)
-  await page.getByLabel('Server address').fill('http://acpc.example.com')
+  await page.getByLabel('Web address').fill('http://acpc.example.com')
   await page.getByRole('button', { name: 'Connect', exact: true }).click()
-  await page.getByText('Enter an https address.').waitFor()
+  await page.getByText('Enter a web address such as acpc.example.com.').waitFor()
 }
 
 export const threeTiers: Prepare = async (page) => {

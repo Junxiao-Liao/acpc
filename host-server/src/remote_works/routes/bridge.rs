@@ -29,7 +29,7 @@ pub(super) async fn connect_bridge(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Result<Response, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     Ok(upgrade
         .max_message_size(BRIDGE_MESSAGE_BYTES)
         .max_frame_size(BRIDGE_MESSAGE_BYTES)

@@ -23,7 +23,7 @@ async fn attention(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Value>>, crate::ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let mut items = auth.remote_works.attention(&owner).await;
     items.extend(secret_attention(&auth, &owner).await);
     Ok(Json(items))

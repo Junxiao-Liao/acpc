@@ -25,7 +25,7 @@ pub(super) async fn cloud_targets(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<crate::cloud_catalog::chat_turns::routing::TargetsResponse>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let runtime = auth
         .runtime
         .clone()
@@ -44,7 +44,7 @@ pub(super) async fn chat_targets(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<crate::cloud_catalog::chat_turns::routing::TargetsResponse>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let runtime = auth
         .runtime
@@ -88,7 +88,7 @@ pub(super) async fn switch_chat(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatSwitchInput>, JsonRejection>,
 ) -> Result<Json<Vec<SessionEvent>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let harness =
@@ -138,7 +138,7 @@ pub(super) async fn set_chat_effort(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ChatEffortInput>, JsonRejection>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let effort = valid_name(&body.thought_level)

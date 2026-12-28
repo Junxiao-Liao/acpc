@@ -2,4 +2,8 @@ _version = 1
 
 "administration.admin_only" = "only the admin can do this"
 "administration.admin_cannot_be_removed" = "the admin is set in the settings of the server"
-"administration.not_an_email_address" = "not an e-mail address"
+"administration.not_an_account_name" = "a name has up to 64 letters, digits, dots, hyphens, underscores or @"
+"administration.account_exists" = "this name is already taken"
+"administration.unknown_account" = "there is no such account"
+"administration.log_account_added" = "Account %{name} added"
+"administration.log_account_removed" = "Account %{name} removed"

@@ -63,7 +63,7 @@ pub(super) async fn chat_events(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<SessionEvent>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
     let after_seq = query.after_seq.unwrap_or(0);
@@ -81,7 +81,7 @@ pub(super) async fn chat_history(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Json<acpc_protocol::history::HistoryPage>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
     let page =

@@ -11,10 +11,11 @@ use time::OffsetDateTime;
 
 use super::services::{SERVER, Services};
 use super::strings::{
-    BACKUP_FAILED, CURRENT_DATA_KEPT, CURRENT_DATA_NOT_KEPT, NOT_A_BACKUP, RESTORED,
+    BACKUP_FAILED, CURRENT_DATA_KEPT, CURRENT_DATA_NOT_KEPT, LOG_BACKED_UP, NOT_A_BACKUP, RESTORED,
 };
 use super::{ServerFolder, say};
 use crate::cloud_catalog::server_records::ServerRecords;
+use crate::server_log;
 
 const KEPT_BACKUPS: usize = 5;
 const TIME_BETWEEN_BACKUPS: Duration = Duration::from_secs(24 * 60 * 60);
@@ -114,10 +115,13 @@ pub(super) async fn back_up_stopped(server: &ServerFolder) -> anyhow::Result<Pat
 pub(crate) async fn back_up_daily(server: ServerFolder, records: ServerRecords) {
     loop {
         let age = newest_backup(&server.backups()).and_then(|made| made.elapsed().ok());
-        if age.is_none_or(|age| age >= TIME_BETWEEN_BACKUPS)
-            && let Err(error) = back_up(&server, &records).await
-        {
-            crate::server_log::write_failure(&t!(BACKUP_FAILED), &format!("{error:#}"));
+        if age.is_none_or(|age| age >= TIME_BETWEEN_BACKUPS) {
+            match back_up(&server, &records).await {
+                Ok(_) => server_log::write_event(&t!(LOG_BACKED_UP)),
+                Err(error) => {
+                    server_log::write_failure(&t!(BACKUP_FAILED), &format!("{error:#}"));
+                }
+            }
         }
         tokio::time::sleep(TIME_BETWEEN_LOOKS).await;
     }

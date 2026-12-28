@@ -27,7 +27,7 @@ pub(super) async fn create_project(
     headers: HeaderMap,
     body: Result<Json<ProjectInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProjectRecord>), ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_TITLE))?;
     let instructions = valid_instructions(body.instructions.unwrap_or_default())?;
@@ -57,7 +57,7 @@ pub(super) async fn update_project(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ProjectUpdateInput>, JsonRejection>,
 ) -> Result<Json<ProjectRecord>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let instructions = body.instructions.map(valid_instructions).transpose()?;
@@ -105,7 +105,7 @@ pub(super) async fn list_projects(
     headers: HeaderMap,
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<Vec<ProjectRecord>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let records = catalog.list_projects(owner, page::parse(query)?).await?;
     Ok(Json(records))
 }
@@ -116,7 +116,7 @@ pub(super) async fn delete_project(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     commit(async move {
         let chats = catalog.project_chat_ids(&owner, id).await?;
@@ -141,7 +141,7 @@ pub(super) async fn add_project_file(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ProjectFileInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProjectFileRecord>), DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let name =
@@ -159,7 +159,7 @@ pub(super) async fn list_project_files(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Vec<ProjectFileEntry>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let files = catalog.list_project_files(owner, id).await?;
     Ok(Json(files))
@@ -171,7 +171,7 @@ pub(super) async fn project_file(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<ProjectFileRecord>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (project_id, file_id) = path_value(ids)?;
     let file = catalog.project_file(owner, project_id, file_id).await?;
     Ok(Json(file))
@@ -183,7 +183,7 @@ pub(super) async fn delete_project_file(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (project_id, file_id) = path_value(ids)?;
     commit(async move {
         catalog

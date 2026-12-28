@@ -8,6 +8,7 @@ _version = 1
 "harnesses.not_installed" = "%{harness} is not installed"
 "harnesses.no_models" = "%{harness} offered no models with this key"
 "harnesses.not_prepared" = "%{harness} not ready"
+"harnesses.log_installed" = "%{harness} %{version} installed"
 "harnesses.records_unreadable" = "could not read the harness settings"
 "harnesses.harness_unknown" = "This harness does not exist"
 "harnesses.provider_unknown" = "This provider does not exist"

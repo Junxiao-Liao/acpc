@@ -6,7 +6,7 @@ use acpc_e2e::fake_acp_spec::{
     FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step,
 };
 use acpc_e2e::hosted_support::cloud_runtime::private_folder;
-use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, SECOND_NAME, native_auth};
 use acpc_e2e::target_binary;
 use anyhow::{Context, ensure};
 use reqwest::{Method, Response, StatusCode};
@@ -275,10 +275,10 @@ async fn create_once_one_is_unused(host: &HostedHost, token: &str) -> anyhow::Re
 #[tokio::test]
 async fn one_more_chat_than_a_person_may_have_ends_the_unused_one() -> anyhow::Result<()> {
     let runtime = write_fixture(Vec::new())?;
-    let mut fixture = HostedFixture::auth(runtime.root.path()).await?;
+    let fixture = HostedFixture::auth(runtime.root.path()).await?;
     let host = fixture.start_with_secret_chats(&runtime.runtime).await?;
-    let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let neighbour = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let token = native_auth(&host, NAME).await?;
+    let neighbour = native_auth(&host, SECOND_NAME).await?;
     let mut ids = create_many(&host, &token).await?;
     let mut streams =
         futures_util::future::try_join_all(ids.iter().map(|id| open_stream(&host, &token, id)))
@@ -378,11 +378,11 @@ async fn a_chat_is_found_again_until_the_last_sign_in_is_signed_out() -> anyhow:
         })],
     }];
     let runtime = write_fixture(prompts)?;
-    let mut fixture = HostedFixture::auth(runtime.root.path()).await?;
+    let fixture = HostedFixture::auth(runtime.root.path()).await?;
     let host = fixture.start_with_secret_chats(&runtime.runtime).await?;
-    let laptop = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let phone = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let neighbour = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let laptop = native_auth(&host, NAME).await?;
+    let phone = native_auth(&host, NAME).await?;
+    let neighbour = native_auth(&host, SECOND_NAME).await?;
     let (status, body) = create_chat(&host, &laptop).await?;
     assert_eq!(status, StatusCode::CREATED, "{body}");
     let id = id_of(&body)?.to_owned();
@@ -411,7 +411,7 @@ async fn a_chat_is_found_again_until_the_last_sign_in_is_signed_out() -> anyhow:
     logout(&host, &phone).await?;
     assert_stream_closes(&mut stream).await?;
     assert_no_container_orphans(&runtime.scenario).await?;
-    let again = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
+    let again = native_auth(&host, NAME).await?;
     assert!(running_chats(&host, &again).await?.is_empty());
     assert_eq!(
         chat_status(&host, &again, &id).await?,

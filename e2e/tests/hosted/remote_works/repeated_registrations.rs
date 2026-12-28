@@ -1,4 +1,4 @@
-use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, SECOND_NAME, native_auth};
 
 use super::hosted_bridge_push_and_projects::{
     agent_update_event, snapshot_at_head, spawn_post, work_event,
@@ -62,10 +62,10 @@ async fn long_names_end_with_a_mark() -> anyhow::Result<()> {
 #[tokio::test]
 async fn a_refused_registration_says_why() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let mut fixture = HostedFixture::auth(root.path()).await?;
+    let fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
-    let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let other = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let token = native_auth(&host, NAME).await?;
+    let other = native_auth(&host, SECOND_NAME).await?;
     let (_kept, id) = register_bridge(&host, &token).await?;
     for (rest, reason) in [
         (json!({}), "work identifier unavailable"),
@@ -156,9 +156,9 @@ async fn send_all(bridge: &mut BridgeSocket, events: &[Value]) -> anyhow::Result
 async fn only_requests_that_still_wait_are_pushed() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
-    let mut fixture = VapidFixture::open(root.path()).await?;
+    let fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;
-    let token = native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
+    let token = native_auth(&host, OWNER_NAME).await?;
     let subscription = json!({
         "endpoint":format!("http://127.0.0.1:{}/push",pushes.port),
         "keys":{"p256dh":TEST_P256_PUB_B64,"auth":TEST_AUTH_B64},

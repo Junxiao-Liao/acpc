@@ -94,7 +94,7 @@ function RoutedProject({ id, workspace }: { id: string; workspace: WorkspaceShel
   return (
     <ProjectPage
       key={id}
-      identity={identity?.email ?? 'hosted'}
+      identity={identity?.name ?? 'hosted'}
       project={project}
       entries={entries.filter((entry) => members.has(entry.id))}
       more={
@@ -144,7 +144,7 @@ export function WorkspacePage({
     case 'new':
       return (
         <NewChat
-          identity={identity?.email ?? 'hosted'}
+          identity={identity?.name ?? 'hosted'}
           projects={catalog.projects ?? []}
           onCreated={(chat, shown) => {
             if (shown) workspace.openConversation(chat)

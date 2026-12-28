@@ -297,7 +297,7 @@ async fn assert_history_window(
 
 #[tokio::test]
 async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();
     let project = create_project(
@@ -314,7 +314,7 @@ async fn cloud_targets_turns_and_history() -> anyhow::Result<()> {
     .await?;
     let chat = id_text(&chat)?;
     let targets_path = format!("/api/cloud/chats/{chat}/targets");
-    let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let foreign = native_login(host, SECOND_NAME).await?;
     let launches = boot.runtime_dir.join("launches.txt");
     assert_target_catalog_and_foreign_scope(
         host,

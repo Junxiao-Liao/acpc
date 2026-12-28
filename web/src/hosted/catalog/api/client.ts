@@ -62,19 +62,12 @@ export function session(signal?: AbortSignal): Promise<Identity> {
   return request<Identity>('/api/auth/session', { signal })
 }
 
-export function requestCode(
-  email: string,
-  signal?: AbortSignal,
-): Promise<{ resend_after_seconds: number }> {
-  return request('/api/auth/otp/request', { method: 'POST', body: { email }, signal })
+export function signIn(name: string, password: string): Promise<Identity> {
+  return request<Identity>('/api/auth/sign-in', { method: 'POST', body: { name, password } })
 }
 
-export function verifyCode(email: string, code: string, signal?: AbortSignal): Promise<Identity> {
-  return request<Identity>('/api/auth/otp/verify', {
-    method: 'POST',
-    body: { email, code },
-    signal,
-  })
+export function changePassword(current: string, next: string): Promise<Identity> {
+  return request<Identity>('/api/auth/password', { method: 'POST', body: { current, new: next } })
 }
 
 export function logout(signal?: AbortSignal): Promise<unknown> {

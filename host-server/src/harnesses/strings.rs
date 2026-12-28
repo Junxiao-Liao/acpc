@@ -5,6 +5,7 @@ pub(super) const ARCHIVE_WITHOUT_COMMAND: &str = "harnesses.archive_without_comm
 pub(super) const NOT_INSTALLED: &str = "harnesses.not_installed";
 pub(super) const NO_MODELS: &str = "harnesses.no_models";
 pub(super) const NOT_PREPARED: &str = "harnesses.not_prepared";
+pub(super) const LOG_INSTALLED: &str = "harnesses.log_installed";
 pub(super) const RECORDS_UNREADABLE: &str = "harnesses.records_unreadable";
 pub(super) const HARNESS_UNKNOWN: &str = "harnesses.harness_unknown";
 pub(super) const PROVIDER_UNKNOWN: &str = "harnesses.provider_unknown";

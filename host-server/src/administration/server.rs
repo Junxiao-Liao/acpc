@@ -37,7 +37,7 @@ struct Part {
 
 #[derive(Serialize)]
 struct PersonSpace {
-    email: String,
+    name: String,
     bytes: u64,
 }
 
@@ -61,7 +61,7 @@ async fn report(auth: &HostedAuth) -> Result<Json<ServerReport>, DetailedError> 
     let mut people: Vec<_> = space
         .people
         .into_iter()
-        .map(|(email, bytes)| PersonSpace { email, bytes })
+        .map(|(name, bytes)| PersonSpace { name, bytes })
         .collect();
     people.sort_by_key(|person| std::cmp::Reverse(person.bytes));
     Ok(Json(ServerReport {

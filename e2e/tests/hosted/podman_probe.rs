@@ -6,7 +6,7 @@ use std::time::Duration;
 use acpc_e2e::hosted_support::cloud_runtime::{
     CloudFixture, CloudHost, TurnRequest, events, native_login, post_turn, spawn_post_turn,
 };
-use acpc_e2e::hosted_support::{EMAIL, SECOND_EMAIL};
+use acpc_e2e::hosted_support::{NAME, SECOND_NAME};
 use acpc_e2e::resolve_acpc_host_bin;
 use anyhow::{Context, ensure};
 use reqwest::{Method, StatusCode};
@@ -370,9 +370,9 @@ async fn assert_stale_turn_commits_nothing(
 }
 
 async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
-    let mut fixture = CloudFixture::open(&real.host_root).await?;
+    let fixture = CloudFixture::open(&real.host_root).await?;
     let host = fixture.start(&real.runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let chat = create_project_and_chat(&host, &token, "cloud project").await?;
     ensure!(events(&host, &chat, &token, 0).await?.is_empty());
     let (status, first) = probe_turn(&host, &chat, &token, "cloud first test", 0).await?;
@@ -381,8 +381,8 @@ async fn cloud_workspace_case(real: &RealRuntime) -> anyhow::Result<()> {
     assert_stale_turn_commits_nothing(&host, &chat, &token).await?;
     host.stop().await?;
     let host = fixture.start(&real.runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
-    let foreign = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
+    let foreign = native_login(&host, SECOND_NAME).await?;
     ensure!(
         events(&host, &chat, &token, 0).await?.as_slice() == turn_events(&first)?,
         "durable cloud replay did not survive restart"

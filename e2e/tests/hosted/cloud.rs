@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use acpc_e2e::hosted_support::{EMAIL, HostedFixture, HostedHost, SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{HostedFixture, HostedHost, NAME, SECOND_NAME, native_auth};
 use anyhow::{Context, ensure};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -127,11 +127,11 @@ async fn catalog_pages(
 #[tokio::test]
 async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot_cloud(&root).await?;
+    let (_fixture, host) = boot_cloud(&root).await?;
     let anonymous = host.raw_request("GET", PROJECTS, &[], None).await?;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
-    let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let first = native_auth(&host, NAME).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let instructions = "First line\nSecond line";
     let project = create_project(
         &host,
@@ -201,7 +201,7 @@ async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
         "POST",
         PROJECTS,
         &second,
-        Some(&json!({"title":"spoofed","owner":EMAIL})),
+        Some(&json!({"title":"spoofed","owner":NAME})),
     )
     .await?;
     assert_eq!(spoofed.status, StatusCode::BAD_REQUEST);
@@ -213,9 +213,9 @@ async fn cloud_projects_and_chats_crud_and_isolation() -> anyhow::Result<()> {
 #[tokio::test]
 async fn cloud_catalog_pagination() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot_cloud(&root).await?;
-    let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let (_fixture, host) = boot_cloud(&root).await?;
+    let first = native_auth(&host, NAME).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let mut first_projects = Vec::new();
     let mut first_chats = Vec::new();
     let project = create_project(&host, &first, json!({"title":"First project"})).await?;
@@ -287,9 +287,9 @@ async fn cloud_catalog_pagination() -> anyhow::Result<()> {
 #[tokio::test]
 async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot_cloud(&root).await?;
-    let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let (_fixture, host) = boot_cloud(&root).await?;
+    let first = native_auth(&host, NAME).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let anonymous = host.raw_request("GET", CHANGES, &[], None).await?;
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
     let bearer = format!("Bearer {first}");
@@ -337,9 +337,9 @@ async fn cloud_catalog_changes_feed() -> anyhow::Result<()> {
 #[tokio::test]
 async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot_cloud(&root).await?;
-    let first = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let (fixture, host) = boot_cloud(&root).await?;
+    let first = native_auth(&host, NAME).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let mut first_projects = Vec::new();
     let mut first_chats = Vec::new();
     let project = create_project(
@@ -396,7 +396,7 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
         )
         .await?;
     assert_eq!(session.status, StatusCode::OK);
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let reconnected_bearer = format!("Bearer {first}");
     let mut reconnected = host
         .open_event_feed(CHANGES, &[("Authorization", reconnected_bearer.as_str())])

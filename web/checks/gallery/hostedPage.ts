@@ -9,7 +9,7 @@ import {
   PROJECT_FILES,
   PROJECTS,
   QUESTION_ID,
-  SAMPLE_EMAIL,
+  SAMPLE_NAME,
   SAMPLE_NOW,
   SECRET_ID,
   TARGETS,
@@ -49,14 +49,31 @@ const CONVERSATIONS: Record<string, SampleEvent[]> = {
 }
 
 const PEOPLE = [
-  { email: SAMPLE_EMAIL, admin: true },
-  { email: 'ada@example.test', admin: false, added_at: 1_765_500_000 },
+  { name: SAMPLE_NAME, admin: true, added_at: 1_760_000_000 },
+  { name: 'ada', admin: false, added_at: 1_765_500_000 },
   {
-    email: 'grace.with.a.rather.long.address@mail.example.test',
+    name: 'grace.with.a.rather.long.name@mail.example.test',
     admin: false,
     added_at: 1_760_100_000,
   },
 ]
+
+const LOG = [
+  ['info', 'reader signed in from 203.0.113.24', ''],
+  ['warning', 'Wrong password for ada from 198.51.100.7', ''],
+  ['error', 'OpenCode not ready', 'error sending request for url: connection timed out'],
+  ['error', 'The agent stopped', 'openrouter: 429 too many requests\nretry after 60 seconds'],
+  ['info', 'lh 0.9.4 installed', ''],
+  ['info', 'Backup made', ''],
+  ['info', 'Account grace.with.a.rather.long.name@mail.example.test added', ''],
+  ['info', 'Server 0.5.1 started', ''],
+].map(([level, text, details], place) => ({
+  id: 8 - place,
+  at_ms: SAMPLE_NOW - place * 2_700_000,
+  level,
+  text,
+  details,
+}))
 
 const QUIET_STREAM = {
   contentType: 'text/event-stream',
@@ -78,9 +95,9 @@ const SERVER = {
   ],
   limits: { chat_mb: 500, person_mb: 2000, everybody_mb: 19_500 },
   people: [
-    { email: 'grace.with.a.rather.long.address@mail.example.test', bytes: 1_910 * MEGABYTE },
-    { email: SAMPLE_EMAIL, bytes: 1_480 * MEGABYTE },
-    { email: 'ada@example.test', bytes: 114 * MEGABYTE },
+    { name: 'grace.with.a.rather.long.name@mail.example.test', bytes: 1_910 * MEGABYTE },
+    { name: SAMPLE_NAME, bytes: 1_480 * MEGABYTE },
+    { name: 'ada', bytes: 114 * MEGABYTE },
   ],
 }
 
@@ -152,11 +169,11 @@ const ROUTES: Record<string, Handler> = {
   '/api/my-harnesses': () => json(MY_MODELS),
   '/api/my-harnesses/agy/sign-ins/google/attempt': () => json(WAITING_SIGN_IN),
   '/api/my-harnesses/opencode/sign-ins/chatgpt/attempt': () => json(DEVICE_SIGN_IN),
-  '/api/auth/otp/request': () => ({
-    status: 202,
-    json: { status: 'accepted', resend_after_seconds: 60 },
-  }),
-  '/api/auth/otp/verify': () => ({ status: 401, json: { error: 'invalid code' } }),
+  '/api/auth/sign-in': () => ({ status: 401, body: 'wrong name or password' }),
+  '/api/admin/log': (url) =>
+    json(
+      LOG.filter(({ level }) => url.searchParams.get('problems') !== 'true' || level !== 'info'),
+    ),
   '/api/auth/logout': () => ({ status: 204 }),
 }
 
@@ -184,7 +201,7 @@ export async function openHostedPage(page: Page, state: HostedState = {}, addres
       return route.fulfill(
         state.signedIn === false
           ? { status: 401 }
-          : { json: { email: SAMPLE_EMAIL, admin: state.admin } },
+          : { json: { name: SAMPLE_NAME, admin: state.admin } },
       )
     const projectFile = /^\/api\/cloud\/projects\/[^/]+\/files\/?(.*)$/.exec(url.pathname)
     if (projectFile !== null)

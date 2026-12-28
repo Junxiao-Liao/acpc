@@ -12,17 +12,13 @@ use uuid::Uuid;
 
 pub use super::turns::{TurnRequest, is_attempt_finished, post_turn, spawn_post_turn};
 
-use crate::hosted_support::{
-    CAPPED_EMAIL, HOSTNAME, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_PASSWORD, SMTP_USER, SmtpServer,
-    extract_otp,
-};
+use crate::hosted_support::{ADMIN, HOSTNAME, auth_settings, sign_in_at};
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const ROOM_FOR_EVERY_TEST_MB: u64 = 64 * 1024;
 const API_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct CloudFixture {
-    pub smtp: SmtpServer,
     config: PathBuf,
     signing_key: String,
 }
@@ -47,10 +43,8 @@ pub struct SseReader {
 impl CloudFixture {
     pub async fn open(root: &Path) -> anyhow::Result<Self> {
         make_private(root)?;
-        let smtp = SmtpServer::start(root).await?;
-        let config = write_auth_config(root, &smtp)?;
+        let config = write_auth_config(root)?;
         Ok(Self {
-            smtp,
             config,
             signing_key: new_signing_key(),
         })
@@ -73,8 +67,6 @@ impl CloudFixture {
             .arg("--agents-config")
             .arg(runtime)
             .env("ACPC_E2E_SIGNING_KEY", &self.signing_key)
-            .env("ACPC_E2E_SMTP_USER", SMTP_USER)
-            .env("ACPC_E2E_SMTP_PASSWORD", SMTP_PASSWORD)
             .envs(environment.iter().copied());
         let process = CliSession::spawn_command(command)?;
         process
@@ -269,58 +261,8 @@ fn parse_sse_block(block: &[u8]) -> anyhow::Result<Option<SseFrame>> {
     Ok(Some(SseFrame { event, data }))
 }
 
-pub async fn native_login(
-    host: &CloudHost,
-    smtp: &mut SmtpServer,
-    email: &str,
-) -> anyhow::Result<String> {
-    let response = host
-        .client
-        .post(host.url("/api/auth/otp/request"))
-        .json(&json!({"email":email}))
-        .timeout(API_TIMEOUT)
-        .send()
-        .await?;
-    let status = response.status();
-    let body: Value = response.json().await?;
-    ensure!(
-        status == StatusCode::ACCEPTED && super::accepted_wait(Some(&body)).is_ok(),
-        "unexpected OTP request response: {status} {body}"
-    );
-    let delivery = smtp.next_delivery().await?;
-    ensure!(
-        delivery.recipient.as_deref() == Some(email),
-        "unexpected SMTP recipient"
-    );
-    ensure!(
-        delivery.authenticated.as_deref() == Some(SMTP_USER),
-        "unexpected SMTP authentication"
-    );
-    let code = extract_otp(&delivery.data)?;
-    let response = host
-        .client
-        .post(host.url("/api/auth/otp/verify"))
-        .header("X-ACPC-Client", "native")
-        .json(&json!({"email":email,"code":code}))
-        .timeout(API_TIMEOUT)
-        .send()
-        .await?;
-    let status = response.status();
-    let body: Value = response.json().await?;
-    ensure!(
-        status == StatusCode::OK,
-        "native verify rejected with {status}: {body}"
-    );
-    ensure!(
-        body.get("email") == Some(&json!(email)),
-        "unexpected verify identity"
-    );
-    let token = body
-        .get("token")
-        .and_then(Value::as_str)
-        .filter(|token| !token.is_empty())
-        .context("missing native session token")?;
-    Ok(token.to_owned())
+pub async fn native_login(host: &CloudHost, name: &str) -> anyhow::Result<String> {
+    sign_in_at(&host.client, &host.base, name).await
 }
 
 pub fn private_folder(path: &Path) -> anyhow::Result<PathBuf> {
@@ -517,26 +459,10 @@ pub async fn wait_attempt_finished(
     }
 }
 
-fn write_auth_config(root: &Path, smtp: &SmtpServer) -> anyhow::Result<PathBuf> {
+fn write_auth_config(root: &Path) -> anyhow::Result<PathBuf> {
     let config = root.join("hosted-auth.json");
-    std::fs::write(
-        &config,
-        serde_json::to_vec(&json!({
-            "public_origin":ORIGIN,
-            "allowlist":["Allowed@Example.TEST",SECOND_EMAIL,RACE_EMAIL,CAPPED_EMAIL],
-            "signing_key_env":"ACPC_E2E_SIGNING_KEY",
-            "sender":"otp@example.test",
-            "cloud_database":root.join("cloud.sqlite3"),
-            "delivery":{
-                "kind":"smtp",
-                "hostname":"localhost",
-                "port":smtp.port,
-                "username_env":"ACPC_E2E_SMTP_USER",
-                "password_env":"ACPC_E2E_SMTP_PASSWORD",
-                "ca_certificate":smtp.certificate,
-            },
-        }))?,
-    )?;
+    let settings = auth_settings(ADMIN, Some(&root.join("cloud.sqlite3")));
+    std::fs::write(&config, serde_json::to_vec(&settings)?)?;
     Ok(config)
 }
 

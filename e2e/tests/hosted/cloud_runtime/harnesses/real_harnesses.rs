@@ -29,13 +29,9 @@ async fn real_harnesses_are_downloaded_and_name_their_models() -> anyhow::Result
         })
         .to_string(),
     )?;
-    let mut fixture = CloudFixture::open(directory.path()).await?;
-    let config = directory.path().join("hosted-auth.json");
-    let mut auth: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
-    auth["admin"] = json!(EMAIL);
-    std::fs::write(&config, auth.to_string())?;
+    let fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start(&settings).await?;
-    let admin = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let admin = native_login(&host, ADMIN).await?;
     for provider in ["openrouter", "gemini"] {
         let path = format!("{FOR_EVERYBODY}/keys/{provider}");
         let key = json!({"key":"not-a-real-key"});

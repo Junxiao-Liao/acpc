@@ -4,7 +4,7 @@ The server is a program called `acpc-host`. It serves the web app, answers chats
 
 ```text
 browser ── Cloudflare ── tunnel ── acpc-host ── agents in containers
-your computer ── acpc ── bridge ── acpc-host
+your computer ── acpc ── remote control ── acpc-host
 ```
 
 ## What you need
@@ -12,7 +12,6 @@ your computer ── acpc ── bridge ── acpc-host
 - A Linux machine with x86-64 or ARM and Debian 13, Ubuntu 24.04 or newer, and an ordinary user on it who may use `sudo`
 - 2 GB of memory for all three harnesses, or 1 GB for `lh` alone, and 20 GB of disk
 - A domain at Cloudflare and a [tunnel](network.md)
-- An account at [Resend](https://resend.com/), which sends the sign-in codes, or [another mail service](sign-in.md#mail-service)
 
 On a machine with two processors and 2 GB, two chats with each harness were started at once: all six were answered within 45 seconds and more than 1 GB stayed free. The server itself needs about 65 MB. More memory lets more chats run at the same time instead of waiting in line.
 
@@ -23,7 +22,7 @@ curl -fsSL "https://github.com/Junxiao-Liao/acpc/releases/latest/download/acpc-h
 ./acpc-host --setup
 ```
 
-The setup first names what the machine still needs, such as Podman, with the commands for it. Then it asks for the address, your email address, the address the codes come from, the key of the mail service, the token of the tunnel and the [harnesses](agents.md) to have. It creates the rest, starts the server and sends you a test mail. Keys do not appear on the screen.
+The setup first names what the machine still needs, such as Podman, with the commands for it. Then it asks for the address, a name and a password for you as the admin, the token of the tunnel and the [harnesses](agents.md) to have. It creates the rest and starts the server. Passwords and keys do not appear on the screen.
 
 Open the address and sign in. Add people under **Settings → People** and keys or subscriptions under **Settings → Shared models**.
 
@@ -35,7 +34,7 @@ Everything is in `~/acpc-server`, and only your user can read it.
 
 | Name | Content |
 |---|---|
-| `auth.json`, `agents.json`, `server.json` | [Sign-in settings](sign-in.md), [agents](agents.md) and the port |
+| `auth.json`, `agents.json`, `server.json` | [Accounts](sign-in.md#authjson), [agents](agents.md) and the port |
 | `secrets.env`, `tunnel-token` | The keys |
 | `data` | Chats, projects and the settings made in the web app |
 | `agents` | Harnesses and the files of the chats |

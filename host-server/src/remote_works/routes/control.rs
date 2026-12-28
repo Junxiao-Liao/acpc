@@ -33,7 +33,7 @@ pub(super) async fn set_model(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ModelBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let reply = auth
@@ -57,7 +57,7 @@ pub(super) async fn set_effort(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<EffortBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let thought_level = body.thought_level.trim().to_owned();
@@ -91,7 +91,7 @@ pub(super) async fn set_mode(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<ModeBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let mode_id = body.mode_id.trim().to_owned();

@@ -24,7 +24,7 @@ async fn add_file(
 
 #[tokio::test]
 async fn a_project_keeps_long_texts_and_every_file() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let (host, token) = (&boot.host, &boot.token);
     let instructions = "Höflich antworten.\r\n".repeat(1_100);
     let title = "Ä".repeat(1_000);
@@ -89,7 +89,7 @@ async fn a_project_keeps_long_texts_and_every_file() -> anyhow::Result<()> {
         assert_eq!(answer, (refused, json!(reason)));
     }
 
-    let other = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let other = native_login(&boot.host, SECOND_NAME).await?;
     let (status, _) = boot.host.api_json(Method::GET, &file, &other, None).await?;
     assert_eq!(status, StatusCode::NOT_FOUND);
     Ok(())

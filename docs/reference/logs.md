@@ -15,7 +15,7 @@ ACPC_LOG=debug acpc
 
 ## The log of a server
 
-`acpc-host --auth-config auth.json --log-file server.jsonl` writes when the server starts and stops and what went wrong, such as a sign-in mail that was not sent. Failures also go to the standard error output, which `podman logs` shows.
+`acpc-host --auth-config auth.json --log-file server.jsonl` writes when the server starts and stops and what went wrong, such as a harness that could not be installed. Failures also go to the standard error output, which `podman logs` shows. The admin sees the most important entries under [**Settings → Log**](../hosting/operate.md#log).
 
 ## Messages between acpc and the harness
 

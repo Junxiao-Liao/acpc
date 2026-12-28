@@ -24,7 +24,7 @@ pub(super) async fn create_chat(
     headers: HeaderMap,
     body: Result<Json<ChatInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ChatRecord>), ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = valid_title(&body.title).ok_or(ApiError(StatusCode::BAD_REQUEST, INVALID_TITLE))?;
     let project_id = body.project_id;
@@ -44,7 +44,7 @@ pub(super) async fn list_chats(
     headers: HeaderMap,
     query: Result<Query<PageQuery>, QueryRejection>,
 ) -> Result<Json<Vec<ChatRecord>>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let records = catalog.list_chats(owner, page::parse(query)?).await?;
     Ok(Json(records))
 }
@@ -55,7 +55,7 @@ pub(super) async fn delete_chat(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     commit(async move {
         catalog.chat_exists(&owner, id).await?;

@@ -1,70 +1,75 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::ServerRecords;
 use crate::ApiError;
 use crate::cloud_catalog::store::{immediate_transaction, int_field, text_field, unavailable};
+use crate::hosted_auth::Account;
 
-const ALLOWLIST_TAKEN_OVER: &str = "allowlist_taken_over";
+const ADMIN_OF_THE_SETTINGS: &str = "admin_of_the_settings";
+const KEEP_ACCOUNT: &str = "INSERT INTO accounts (name, password_hash, password_set_at, added_at)
+     VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT (name) DO UPDATE SET
+         password_hash = excluded.password_hash,
+         password_set_at = excluded.password_set_at";
+
+fn time_field(row: &toasty::stmt::Value, index: usize) -> Result<u64, ApiError> {
+    u64::try_from(int_field(row, index)?).map_err(|_| unavailable())
+}
+
+fn keeping(name: &str, account: &Account) -> toasty::sql::Statement {
+    toasty::sql::statement(KEEP_ACCOUNT)
+        .bind(name.to_owned())
+        .bind(account.password_hash.clone())
+        .bind(account.password_set_at.cast_signed())
+        .bind(account.added_at.cast_signed())
+}
 
 impl ServerRecords {
-    pub(crate) async fn people_after_taking_over(
+    pub(crate) async fn accounts_with_admin(
         &self,
-        allowlist: &BTreeSet<String>,
-    ) -> Result<BTreeMap<String, u64>, ApiError> {
-        let mut db = self.db();
-        let mut transaction = immediate_transaction(&mut db).await?;
-        let taken_over = toasty::sql::query("SELECT value FROM server_settings WHERE name = ?1")
-            .bind(ALLOWLIST_TAKEN_OVER.to_owned())
-            .exec(&mut transaction)
-            .await
-            .map_err(|_| unavailable())?;
-        if taken_over.is_empty() {
-            for email in allowlist {
-                toasty::sql::statement(ADD_PERSON)
-                    .bind(email.clone())
-                    .bind(0_i64)
-                    .exec(&mut transaction)
-                    .await
-                    .map_err(|_| unavailable())?;
-            }
-            toasty::sql::statement("INSERT INTO server_settings (name, value) VALUES (?1, 'yes')")
-                .bind(ALLOWLIST_TAKEN_OVER.to_owned())
-                .exec(&mut transaction)
-                .await
-                .map_err(|_| unavailable())?;
+        admin: &str,
+        account: &Account,
+    ) -> Result<BTreeMap<String, Account>, ApiError> {
+        let from_settings = format!("{admin} {}", account.password_hash);
+        if self.setting(ADMIN_OF_THE_SETTINGS).await?.as_ref() != Some(&from_settings) {
+            self.keep_account(admin, account).await?;
+            self.save_settings(&[(ADMIN_OF_THE_SETTINGS, from_settings)])
+                .await?;
         }
-        let rows = toasty::sql::query("SELECT email, added_at FROM people")
-            .exec(&mut transaction)
-            .await
-            .map_err(|_| unavailable())?;
-        transaction.commit().await.map_err(|_| unavailable())?;
+        let rows = toasty::sql::query(
+            "SELECT name, password_hash, password_set_at, added_at FROM accounts",
+        )
+        .exec(&mut self.db())
+        .await
+        .map_err(|_| unavailable())?;
         rows.iter()
             .map(|row| {
-                let added_at = u64::try_from(int_field(row, 1)?).map_err(|_| unavailable())?;
-                Ok((text_field(row, 0)?, added_at))
+                let account = Account {
+                    password_hash: text_field(row, 1)?,
+                    password_set_at: time_field(row, 2)?,
+                    added_at: time_field(row, 3)?,
+                };
+                Ok((text_field(row, 0)?, account))
             })
             .collect()
     }
 
-    pub(crate) async fn add_person(&self, email: &str, now: u64) -> Result<(), ApiError> {
-        toasty::sql::statement(ADD_PERSON)
-            .bind(email.to_owned())
-            .bind(now.cast_signed())
-            .exec(&mut self.db())
+    pub(crate) async fn keep_account(&self, name: &str, account: &Account) -> Result<(), ApiError> {
+        let mut db = self.db();
+        let mut transaction = immediate_transaction(&mut db).await?;
+        keeping(name, account)
+            .exec(&mut transaction)
             .await
             .map_err(|_| unavailable())?;
-        Ok(())
+        transaction.commit().await.map_err(|_| unavailable())
     }
 
-    pub(crate) async fn remove_person(&self, email: &str) -> Result<(), ApiError> {
-        toasty::sql::statement("DELETE FROM people WHERE email = ?1")
-            .bind(email.to_owned())
+    pub(crate) async fn remove_account(&self, name: &str) -> Result<(), ApiError> {
+        toasty::sql::statement("DELETE FROM accounts WHERE name = ?1")
+            .bind(name.to_owned())
             .exec(&mut self.db())
             .await
             .map_err(|_| unavailable())?;
         Ok(())
     }
 }
-
-const ADD_PERSON: &str =
-    "INSERT INTO people (email, added_at) VALUES (?1, ?2) ON CONFLICT (email) DO NOTHING";

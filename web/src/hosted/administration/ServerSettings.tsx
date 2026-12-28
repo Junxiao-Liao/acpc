@@ -81,8 +81,8 @@ export function ServerSettings() {
       </SettingGroup>
       {people.length > 0 && (
         <SettingGroup title={TEXT.people}>
-          {people.map(({ email, bytes }) => (
-            <Amount key={email} title={email} used={bytes} total={limits.person_mb * MEGABYTE} />
+          {people.map(({ name, bytes }) => (
+            <Amount key={name} title={name} used={bytes} total={limits.person_mb * MEGABYTE} />
           ))}
         </SettingGroup>
       )}

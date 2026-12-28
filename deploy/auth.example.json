@@ -1,11 +1,9 @@
 {
   "public_origin": "https://acpc.example.com",
-  "admin": "operator@example.com",
-  "signing_key_env": "ACPC_SIGNING_KEY",
-  "sender": "otp@example.com",
-  "delivery": {
-    "kind": "resend",
-    "api_key_env": "ACPC_RESEND_API_KEY"
+  "admin": {
+    "name": "admin",
+    "password_hash": "$argon2id$..."
   },
+  "signing_key_env": "ACPC_SIGNING_KEY",
   "cloud_database": "/var/lib/acpc/cloud.sqlite3"
 }

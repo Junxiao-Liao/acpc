@@ -34,7 +34,7 @@ pub(crate) async fn get_attempt(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<AttemptQuery>, QueryRejection>,
 ) -> Result<Json<AttemptState>, ApiError> {
-    let owner = crate::hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = crate::hosted_auth::authenticated_name(&auth, &headers).await?;
     let chat = path_value(id)?;
     let AttemptQuery { request_id } = query_value(query)?;
     if let Some(running) = catalog.live_turns.state(&owner, chat, request_id) {

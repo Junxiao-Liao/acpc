@@ -112,7 +112,7 @@ async fn a_shared_sign_in_works_without_showing_its_tokens() -> anyhow::Result<(
 
 #[tokio::test]
 async fn an_own_sign_in_is_for_one_person_and_can_be_cancelled() -> anyhow::Result<()> {
-    let mut boot = Boot::start().await?;
+    let boot = Boot::start().await?;
     let (admin, friend) = (boot.admin.clone(), boot.friend.clone());
     boot.wait_for(FOR_EVERYBODY, &admin, |harness| harness["version"] == "1.0")
         .await?;
@@ -133,13 +133,10 @@ async fn an_own_sign_in_is_for_one_person_and_can_be_cancelled() -> anyhow::Resu
     assert_ne!(boot.targets(&friend).await?, json!([]));
     assert_eq!(boot.targets(&admin).await?, json!([]));
 
-    let person = format!("/api/admin/people/{SECOND_EMAIL}");
+    let person = format!("/api/admin/people/{SECOND_NAME}");
     boot.ask(Method::DELETE, &person, &admin, None).await?;
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    let again = json!({"email":SECOND_EMAIL});
-    boot.ask(Method::POST, "/api/admin/people", &admin, Some(again))
-        .await?;
-    let friend = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let friend = native_login(&boot.host, SECOND_NAME).await?;
     let emptied = boot.ask(Method::GET, MINE, &friend, None).await?;
     let sign_in = &emptied["harnesses"][0]["sign_ins"][0];
     assert_eq!(sign_in["is_signed_in"], false, "{emptied}");

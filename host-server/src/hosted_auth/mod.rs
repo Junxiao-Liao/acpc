@@ -1,38 +1,38 @@
+mod accounts;
 mod attempts;
 mod config;
-mod delivery;
-mod mail_allowance;
-mod mail_queue;
-mod open_codes;
+mod names;
 mod open_streams;
+mod passwords;
 mod people;
 mod routes;
 mod sign_ins;
-mod smtp;
 mod state;
 mod strings;
-mod test_mail;
 mod token;
 mod visitor;
 
 use std::path::Path;
 use std::sync::Arc;
 
+use rust_i18n::t;
 use tokio::sync::Mutex;
 
 use crate::cloud_catalog::CatalogRoutes;
 use crate::hosted_runtime::HostedRuntime;
 use crate::remote_works::RemoteWorks;
 use crate::secret_chats::SecretChats;
+use crate::server_log;
 use crate::server_space::ServerSpace;
 use crate::web_app::WebApp;
 use crate::web_push::WebPushService;
 
-use self::mail_queue::MailQueue;
 use self::open_streams::OpenStreams;
+use self::passwords::Passwords;
 use self::people::People;
 use self::sign_ins::SignIns;
 use self::state::AuthState;
+use self::strings::{LOG_STARTED, LOG_STOPPED};
 pub(crate) use config::normalize_origin;
 
 #[derive(Clone)]
@@ -40,8 +40,7 @@ pub struct HostedAuth {
     pub(crate) state: Arc<Mutex<AuthState>>,
     pub(crate) people: People,
     pub(crate) signing_key: Arc<[u8; 32]>,
-    pub(crate) otp_key: Arc<[u8; 32]>,
-    pub(crate) mails: MailQueue,
+    pub(crate) passwords: Passwords,
     pub(crate) public_origin: Arc<str>,
     pub(crate) authority: Arc<str>,
     pub(crate) catalog: CatalogRoutes,
@@ -63,8 +62,7 @@ impl HostedAuth {
             state: parts.state,
             people: parts.people,
             signing_key: parts.signing_key,
-            otp_key: parts.otp_key,
-            mails: parts.mails,
+            passwords: parts.passwords,
             public_origin: parts.public_origin,
             authority: parts.authority,
             catalog: parts.catalog,
@@ -76,12 +74,21 @@ impl HostedAuth {
         })
     }
 
+    pub fn tell_started(&self) {
+        if let Ok(records) = self.catalog.server_records() {
+            server_log::keep_in(records);
+        }
+        server_log::write_event(&t!(LOG_STARTED, version = env!("CARGO_PKG_VERSION")));
+    }
+
     pub async fn shutdown(&self) {
         self.catalog.shutdown().await;
         self.remote_works.stop_all().await;
         if let Some(secret_chats) = &self.secret_chats {
             secret_chats.stop_all().await;
         }
+        server_log::write_event(&t!(LOG_STOPPED));
+        server_log::finish_writing().await;
     }
 
     pub fn back_up_daily(&self, server: crate::server_folder::ServerFolder) {
@@ -91,18 +98,18 @@ impl HostedAuth {
         }
     }
 
-    pub(crate) async fn end_everything_of(&self, email: &str) {
-        self.state.lock().await.end_all_of(email);
-        self.catalog.stop_turns_of(email);
-        self.end_secret_chats_of(email.to_owned());
+    pub(crate) async fn end_everything_of(&self, name: &str) {
+        self.state.lock().await.end_all_of(name);
+        self.catalog.stop_turns_of(name);
+        self.end_secret_chats_of(name.to_owned());
     }
 
     pub(crate) async fn forget_harness_settings_of(
         &self,
-        email: &str,
+        name: &str,
     ) -> Result<(), crate::ApiError> {
         match &self.runtime {
-            Some(runtime) => runtime.harnesses().forget_person(email).await,
+            Some(runtime) => runtime.harnesses().forget_person(name).await,
             None => Ok(()),
         }
     }
@@ -137,8 +144,7 @@ struct AuthParts {
     state: Arc<Mutex<AuthState>>,
     people: People,
     signing_key: Arc<[u8; 32]>,
-    otp_key: Arc<[u8; 32]>,
-    mails: MailQueue,
+    passwords: Passwords,
     public_origin: Arc<str>,
     authority: Arc<str>,
     catalog: CatalogRoutes,
@@ -150,22 +156,19 @@ struct AuthParts {
 async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     let settings = config::load(path).await?;
     let catalog = CatalogRoutes::open(settings.cloud_database.as_deref()).await?;
-    let people = match &settings.admin {
-        Some(admin) => People::managed_by(admin, catalog.people(&settings.allowlist).await?),
-        None => People::from_settings(settings.allowlist),
-    };
-    let otp_key = token::derive_otp_key(&settings.signing_key)?;
+    let accounts = catalog
+        .accounts(&settings.admin, settings.admin_password_hash)
+        .await?;
+    let people = People::new(&settings.admin, accounts);
     let ended = catalog
         .ended_sign_ins(jsonwebtoken::get_current_timestamp())
         .await?;
     let state = Arc::new(Mutex::new(AuthState::new(SignIns::with_ended(ended))));
-    let mails = MailQueue::start(settings.delivery, settings.sender, Arc::clone(&state));
     Ok(AuthParts {
         state,
         people,
         signing_key: Arc::new(settings.signing_key),
-        otp_key: Arc::new(otp_key),
-        mails,
+        passwords: Passwords::new()?,
         public_origin: Arc::from(settings.public_origin),
         authority: Arc::from(settings.authority),
         catalog,
@@ -181,11 +184,13 @@ async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
     }
 }
 
-pub(crate) use config::normalize_email;
+pub(crate) use names::normalize_name;
 pub(crate) use open_streams::OpenStream;
-pub(crate) use routes::{authenticate_session, authenticated_email};
+pub use passwords::hash_password;
+pub(crate) use passwords::{SHORTEST_PASSWORD, is_long_enough};
+pub(crate) use people::Account;
+pub(crate) use routes::{authenticate_session, authenticated_name};
 pub(crate) use state::SessionRecord;
-pub use test_mail::send_test_mail;
 
 pub fn router(auth: HostedAuth, web_app: Option<WebApp>) -> axum::Router {
     routes::router(auth, web_app)

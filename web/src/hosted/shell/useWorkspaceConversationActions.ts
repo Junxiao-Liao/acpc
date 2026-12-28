@@ -36,7 +36,7 @@ export function useWorkspaceConversationActions({
   const openConversation = useOpenConversation()
 
   const clearIdentity = () => {
-    purgeDrafts(`${identity?.email ?? 'hosted'}\n`)
+    purgeDrafts(`${identity?.name ?? 'hosted'}\n`)
     useActivity.getState().clear()
     goTo({ page: 'new' }, { replace: true })
     setIdentity(null)

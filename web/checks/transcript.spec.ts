@@ -113,7 +113,7 @@ test('projects activity cards and corrected messages in a secret chat transcript
     `id: ${entry.seq}\nevent: session_event\ndata: ${JSON.stringify(entry)}\n\n`
   let firstSecretStream = true
   const staticJson = new Map<string, unknown>([
-    ['/api/auth/session', { email: 'reader@example.test' }],
+    ['/api/auth/session', { name: 'reader' }],
     ['/api/cloud/projects', []],
     ['/api/cloud/chats', [chat]],
     [`/api/cloud/chats/${chat.id}/events`, []],

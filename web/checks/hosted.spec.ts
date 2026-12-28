@@ -4,7 +4,7 @@ import { chooseFromAccountMenu } from './support/actions'
 import { expectNoSidewaysScroll, expectNothingStored } from './support/pageChecks'
 
 test('signs in, continues a durable chat and clears it on sign-out', async ({ page }) => {
-  const email = 'reader@example.test'
+  const name = 'reader'
   const project = {
     id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca',
     title: 'Station notes',
@@ -32,7 +32,6 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
     event(3, { kind: 'prompt_finished' }),
   ]
   let attempt = {}
-  let requested = false
   const requests: string[] = []
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -41,16 +40,10 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
     route: import('@playwright/test').Route,
     request: import('@playwright/test').Request,
   ) => {
-    if (url.pathname === '/api/auth/otp/request' && request.method() === 'POST') {
-      expect(request.postDataJSON()).toEqual({ email })
-      requested = true
-      return route.fulfill({ status: 202, json: { status: 'accepted', resend_after_seconds: 60 } })
-    }
-    if (url.pathname === '/api/auth/otp/verify' && request.method() === 'POST') {
-      expect(requested).toBe(true)
-      expect(request.postDataJSON()).toEqual({ email, code: '123456' })
+    if (url.pathname === '/api/auth/sign-in' && request.method() === 'POST') {
+      expect(request.postDataJSON()).toEqual({ name, password: 'a long password' })
       return route.fulfill({
-        json: { email },
+        json: { name },
         headers: {
           'set-cookie': '__Host-acpc=browser-fixture; Path=/; Secure; HttpOnly; SameSite=Lax',
         },
@@ -106,7 +99,7 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
         },
       })
     }
-    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { email } })
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { name } })
     if (url.pathname === '/api/cloud/projects')
       return route.fulfill({ json: url.searchParams.has('before') ? [] : [project] })
     if (url.pathname === '/api/cloud/chats')
@@ -127,9 +120,9 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   })
 
   await page.goto('/')
-  await page.getByLabel('Email address').fill(email)
-  await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('Verification code').fill('123456')
+  await page.getByLabel('Name').fill(name)
+  await page.getByRole('textbox', { name: 'Password' }).fill('a long password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByRole('link', { name: 'Projects', exact: true }).click()
   await page.getByRole('link', { name: /Station notes/ }).click()
   await page
@@ -147,10 +140,10 @@ test('signs in, continues a durable chat and clears it on sign-out', async ({ pa
   await expectNoSidewaysScroll(page)
   await page.getByRole('button', { name: 'Open navigation' }).click()
   await chooseFromAccountMenu(page, 'Sign out')
-  await expect(page.getByLabel('Email address')).toBeVisible()
+  await expect(page.getByLabel('Name')).toBeVisible()
   await expect(page.getByText('A note from yesterday.')).toHaveCount(0)
   await expectNothingStored(page)
   await page.reload()
-  await expect(page.getByLabel('Email address')).toBeVisible()
+  await expect(page.getByLabel('Name')).toBeVisible()
   expect(errors).toEqual([])
 })

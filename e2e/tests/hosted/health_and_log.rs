@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::process::Output;
 
-use acpc_e2e::hosted_support::{EMAIL, HOSTNAME, HostedFixture, SMTP_PASSWORD, otp_request};
+use acpc_e2e::hosted_support::{HOSTNAME, HostedFixture, NAME, post_sign_in};
 use acpc_e2e::resolve_acpc_host_bin;
 use reqwest::StatusCode;
 use reqwest::header::HOST;
@@ -57,26 +57,7 @@ async fn the_log_file_tells_what_the_server_did() -> anyhow::Result<()> {
     let host = fixture
         .start_with(&["--log-file".to_owned(), log.display().to_string()])
         .await?;
-    for _ in 0..3 {
-        fixture.smtp.refuse_next_mail();
-    }
-    otp_request(&host, EMAIL, &[]).await?;
-    let mut unsent = None;
-    for _ in 0..450 {
-        unsent = log_entries(&log)?
-            .into_iter()
-            .find(|entry| entry["level"] == "error");
-        if unsent.is_some() {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    let unsent = unsent.expect("the mail that was not sent is in the log");
-    assert!(
-        unsent["event"]
-            .as_str()
-            .is_some_and(|event| event.contains(EMAIL))
-    );
+    post_sign_in(&host, NAME, "not-the-password", &[]).await?;
     host.stop_as_an_operator().await?;
     let events = log_entries(&log)?
         .iter()
@@ -86,7 +67,11 @@ async fn the_log_file_tells_what_the_server_did() -> anyhow::Result<()> {
     if cfg!(unix) {
         assert_eq!(events.last().map(String::as_str), Some("stopped"));
     }
-    assert!(!std::fs::read_to_string(&log)?.contains(SMTP_PASSWORD));
+    let refused = events
+        .iter()
+        .any(|event| event.starts_with("Wrong password"));
+    assert!(refused, "{events:?}");
+    assert!(!std::fs::read_to_string(&log)?.contains("not-the-password"));
     Ok(())
 }
 

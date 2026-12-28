@@ -60,7 +60,7 @@ test('a long shared session opens at its newest page and goes back to the oldest
   const snapshotRequests: Array<string | null> = []
   const streamCursors: number[] = []
   const staticRoutes = new Map<string, unknown>([
-    ['/api/auth/session', { email: 'ops@example.test' }],
+    ['/api/auth/session', { name: 'ops' }],
     ['/api/cloud/projects', []],
     ['/api/cloud/chats', []],
   ])

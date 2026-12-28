@@ -6,7 +6,7 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 const ago = (milliseconds: number) => SAMPLE_NOW - milliseconds
 
-export const SAMPLE_EMAIL = 'reader@example.test'
+export const SAMPLE_NAME = 'reader'
 
 const uuid = (group: string, index: number) =>
   `${group}-0000-4000-8000-${String(index).padStart(12, '0')}`

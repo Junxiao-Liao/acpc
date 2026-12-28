@@ -45,8 +45,7 @@ test('secret chat approvals post decisions and dismiss across tabs', async ({ pa
   }
   await context.route('**/api/**', async (route) => {
     const url = new URL(route.request().url())
-    if (url.pathname === '/api/auth/session')
-      return route.fulfill({ json: { email: 'reader@example.test' } })
+    if (url.pathname === '/api/auth/session') return route.fulfill({ json: { name: 'reader' } })
     if (url.pathname === '/api/cloud/projects' || url.pathname === '/api/cloud/chats')
       return route.fulfill({ json: [] })
     if (url.pathname === '/api/secret-chats' && route.request().method() === 'POST')

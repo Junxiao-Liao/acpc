@@ -53,5 +53,3 @@ pub(super) const HOSTED_COMPACTION_RUNTIME_FAILED: &str = "cloud.hosted_compacti
 pub(super) const HOSTED_COMPACTION_FAILED: &str = "cloud.hosted_compaction_failed";
 pub(super) const CONFIGURED_MODEL_TOKENIZER_UNSUPPORTED: &str =
     "cloud.configured_model_tokenizer_unsupported";
-
-pub(super) const ADMIN_NEEDS_DATABASE: &str = "config.admin_needs_database";

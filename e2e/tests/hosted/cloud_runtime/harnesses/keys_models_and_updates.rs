@@ -94,13 +94,10 @@ async fn shared_and_own_keys_decide_which_models_a_person_sees() -> anyhow::Resu
     boot.host = start_host(&boot.fixture, &boot.settings, &boot.provider).await?;
     assert_eq!(boot.targets(&admin).await?, shared);
 
-    let person = format!("/api/admin/people/{SECOND_EMAIL}");
+    let person = format!("/api/admin/people/{SECOND_NAME}");
     boot.ask(Method::DELETE, &person, &admin, None).await?;
-    let again = json!({"email":SECOND_EMAIL});
     tokio::time::sleep(Duration::from_millis(1100)).await;
-    boot.ask(Method::POST, "/api/admin/people", &admin, Some(again))
-        .await?;
-    let friend = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let friend = native_login(&boot.host, SECOND_NAME).await?;
     let emptied = boot.ask(Method::GET, MINE, &friend, None).await?;
     assert_eq!(emptied["providers"][0]["has_key"], false);
     assert_eq!(emptied["harnesses"][0]["rules"], json!([]));

@@ -9,6 +9,7 @@ export const SETTINGS_STRINGS = {
     account: 'Account',
     people: 'People',
     server: 'Server',
+    log: 'Log',
     'my-models': 'My models',
     'shared-models': 'Shared models',
   },

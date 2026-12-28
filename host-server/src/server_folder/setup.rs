@@ -7,16 +7,18 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::programs::{HOST_PROGRAM, Programs};
-use super::questions::Question;
+use super::questions::{Question, show_line};
 use super::services::Services;
-use super::settings_files::{RESEND_KEY, SettingsFiles};
+use super::settings_files::SettingsFiles;
 use super::strings::{
-    ASK_ADDRESS, ASK_ADMIN, ASK_HARNESSES, ASK_MAIL_KEY, ASK_SENDER, ASK_TEST_MAIL, ASK_TUNNEL,
-    CHECKING_AGENTS, READY, SENDING_TEST_MAIL, TEST_MAIL_NOT_SENT, TUNNEL_ROUTE,
+    ASK_ADDRESS, ASK_ADMIN, ASK_HARNESSES, ASK_NEW_PASSWORD, ASK_PASSWORD, ASK_PASSWORD_AGAIN,
+    ASK_TUNNEL, CHECKING_AGENTS, PASSWORDS_DIFFER, READY, TUNNEL_ROUTE,
 };
 use super::{ServerFolder, ServerSettings, machine, say};
 use crate::harnesses::HarnessList;
-use crate::hosted_auth::{normalize_email, normalize_origin};
+use crate::hosted_auth::{
+    SHORTEST_PASSWORD, hash_password, is_long_enough, normalize_name, normalize_origin,
+};
 
 const USUAL_PORT: u16 = 8080;
 
@@ -24,7 +26,6 @@ struct Answers {
     origin: String,
     host: String,
     admin: String,
-    sends_test_mail: bool,
 }
 
 pub async fn set_up(server: &ServerFolder, port: Option<u16>) -> anyhow::Result<()> {
@@ -60,9 +61,6 @@ pub async fn set_up(server: &ServerFolder, port: Option<u16>) -> anyhow::Result<
     let services = Services::find()?;
     services.install(server, settings).await?;
     services.wait_for_server(settings.port).await?;
-    if answers.sends_test_mail {
-        send_test_mail(server, &files, &answers.admin).await;
-    }
     say(&t!(READY, address = answers.origin, admin = answers.admin));
     if settings.has_tunnel {
         say(&t!(TUNNEL_ROUTE, host = answers.host, port = settings.port));
@@ -82,27 +80,11 @@ fn ask(files: &mut SettingsFiles, known: &HarnessList) -> anyhow::Result<Answers
     })?;
     let admin = Question {
         text: &t!(ASK_ADMIN),
-        usual: files.auth_text("admin"),
+        usual: files.admin_text("name"),
         is_secret: false,
     }
-    .ask(normalize_email)?;
-    let sender = Question {
-        text: &t!(ASK_SENDER),
-        usual: files
-            .auth_text("sender")
-            .or_else(|| Some(format!("codes@{host}"))),
-        is_secret: false,
-    }
-    .ask(normalize_email)?;
-    if files.uses_resend() {
-        let key = Question {
-            text: &t!(ASK_MAIL_KEY),
-            usual: files.secrets.get(RESEND_KEY).cloned(),
-            is_secret: true,
-        }
-        .ask(one_word)?;
-        files.secrets.insert(RESEND_KEY.to_owned(), key);
-    }
+    .ask(normalize_name)?;
+    let password_hash = ask_password(files.admin_text("password_hash"))?;
     files.tunnel_token = Question {
         text: &t!(ASK_TUNNEL),
         usual: Some(files.tunnel_token.clone()),
@@ -116,29 +98,58 @@ fn ask(files: &mut SettingsFiles, known: &HarnessList) -> anyhow::Result<Answers
         }
     })?;
     let harnesses = ask_harnesses(files, known)?;
-    let sends_test_mail = Question {
-        text: &t!(ASK_TEST_MAIL, admin = admin),
-        usual: Some("y".to_owned()),
-        is_secret: false,
-    }
-    .ask(|answer| match answer.to_ascii_lowercase().as_str() {
-        "y" | "yes" => Some(true),
-        "n" | "no" => Some(false),
-        _ => None,
-    })?;
     files.set_auth("public_origin", json!(origin));
-    files.set_auth("admin", json!(admin));
-    files.set_auth("sender", json!(sender));
+    files.set_auth(
+        "admin",
+        json!({"name":admin, "password_hash":password_hash}),
+    );
     if let Some(vapid) = files.auth.get_mut("vapid").and_then(Value::as_object_mut) {
-        vapid.insert("subject".to_owned(), json!(format!("mailto:{admin}")));
+        vapid.insert("subject".to_owned(), json!(origin));
     }
     files.set_agents("harnesses", json!(harnesses));
     Ok(Answers {
         origin,
         host,
         admin,
-        sends_test_mail,
     })
+}
+
+fn ask_password(now: Option<String>) -> anyhow::Result<String> {
+    if let Some(now) = now {
+        let password = Question {
+            text: &t!(ASK_NEW_PASSWORD),
+            usual: Some(String::new()),
+            is_secret: true,
+        }
+        .ask(|answer| (answer.is_empty() || is_long_enough(answer)).then(|| answer.to_owned()))?;
+        return if password.is_empty() {
+            Ok(now)
+        } else {
+            hash_password(&password)
+        };
+    }
+    ask_new_password()
+}
+
+pub fn ask_new_password() -> anyhow::Result<String> {
+    loop {
+        let password = Question {
+            text: &t!(ASK_PASSWORD, characters = SHORTEST_PASSWORD),
+            usual: None,
+            is_secret: true,
+        }
+        .ask(|answer| is_long_enough(answer).then(|| answer.to_owned()))?;
+        let repeated = Question {
+            text: &t!(ASK_PASSWORD_AGAIN),
+            usual: None,
+            is_secret: true,
+        }
+        .ask(|answer| Some(answer.to_owned()))?;
+        if repeated == password {
+            return hash_password(&password);
+        }
+        show_line(&t!(PASSWORDS_DIFFER));
+    }
 }
 
 fn ask_harnesses(files: &SettingsFiles, known: &HarnessList) -> anyhow::Result<Vec<String>> {
@@ -174,6 +185,7 @@ fn ask_harnesses(files: &SettingsFiles, known: &HarnessList) -> anyhow::Result<V
 }
 
 fn one_word(answer: &str) -> Option<String> {
+    let answer = answer.trim();
     let is_word = !answer.is_empty() && answer.bytes().all(|byte| byte.is_ascii_graphic());
     let is_plain = !answer.contains(['"', '\'', '\\', '#']);
     (is_word && is_plain).then(|| answer.to_owned())
@@ -189,18 +201,4 @@ async fn run(server: &ServerFolder, files: &SettingsFiles, args: &[&str]) -> any
     let reason = String::from_utf8_lossy(&output.stderr);
     ensure!(output.status.success(), reason.trim().to_owned());
     Ok(())
-}
-
-async fn send_test_mail(server: &ServerFolder, files: &SettingsFiles, admin: &str) {
-    say(&t!(SENDING_TEST_MAIL, admin = admin));
-    let auth = server.auth_config().display().to_string();
-    let sent = run(
-        server,
-        files,
-        &["--auth-config", &auth, "--send-test-mail", admin],
-    )
-    .await;
-    if let Err(error) = sent {
-        say(&t!(TEST_MAIL_NOT_SENT, reason = format!("{error:#}")));
-    }
 }

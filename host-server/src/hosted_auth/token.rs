@@ -1,18 +1,10 @@
-use anyhow::anyhow;
-use hmac::{Hmac, Mac};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use rust_i18n::t;
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
-use subtle::ConstantTimeEq;
 use uuid::Uuid;
 
-use super::strings::INVALID_SIGNING_KEY;
 use crate::hosted_auth::state::SessionRecord;
 
 pub(crate) const SESSION_LIFETIME_SECONDS: u64 = 30 * 24 * 60 * 60;
-
-type HmacSha256 = Hmac<Sha256>;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Claims {
@@ -24,45 +16,10 @@ pub(crate) struct Claims {
     pub aud: String,
 }
 
-pub(crate) fn derive_otp_key(signing_key: &[u8; 32]) -> anyhow::Result<[u8; 32]> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(signing_key)
-        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
-    mac.update(b"acpc-otp-key-v1");
-    let output = mac.finalize().into_bytes();
-    let mut key = [0_u8; 32];
-    key.copy_from_slice(&output);
-    Ok(key)
-}
-
-pub(crate) fn otp_digest(otp_key: &[u8; 32], email: &str, code: &str) -> anyhow::Result<[u8; 32]> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(otp_key)
-        .map_err(|_| anyhow!(t!(INVALID_SIGNING_KEY).to_string()))?;
-    mac.update(b"acpc-otp-v1\0");
-    mac.update(email.as_bytes());
-    mac.update(b"\0");
-    mac.update(code.as_bytes());
-    let output = mac.finalize().into_bytes();
-    let mut digest = [0_u8; 32];
-    digest.copy_from_slice(&output);
-    Ok(digest)
-}
-
-pub(crate) fn otp_matches(
-    otp_key: &[u8; 32],
-    email: &str,
-    code: &str,
-    expected: &[u8; 32],
-) -> bool {
-    let Ok(candidate) = otp_digest(otp_key, email, code) else {
-        return false;
-    };
-    bool::from(candidate.as_slice().ct_eq(expected.as_slice()))
-}
-
-pub(crate) fn sign_session(signing_key: &[u8; 32], email: &str) -> anyhow::Result<String> {
+pub(crate) fn sign_session(signing_key: &[u8; 32], name: &str) -> anyhow::Result<String> {
     let now = jsonwebtoken::get_current_timestamp();
     let claims = Claims {
-        sub: email.to_owned(),
+        sub: name.to_owned(),
         jti: Uuid::new_v4(),
         iat: now,
         exp: now + SESSION_LIFETIME_SECONDS,

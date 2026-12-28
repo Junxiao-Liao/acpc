@@ -1,4 +1,4 @@
-use acpc_e2e::hosted_support::{SECOND_EMAIL, native_auth};
+use acpc_e2e::hosted_support::{SECOND_NAME, native_auth};
 
 use super::hosted_bridge_push_and_projects::{authed, work_event};
 use super::support::*;
@@ -7,10 +7,10 @@ use super::support::*;
 async fn a_browser_gets_the_requests_of_the_person_who_signed_in_last() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
     let mut pushes = PushReceiver::start().await?;
-    let mut fixture = VapidFixture::open(root.path()).await?;
+    let fixture = VapidFixture::open(root.path()).await?;
     let host = fixture.start().await?;
-    let first = native_auth(&host, &mut fixture.smtp, OWNER_EMAIL).await?;
-    let second = native_auth(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let first = native_auth(&host, OWNER_NAME).await?;
+    let second = native_auth(&host, SECOND_NAME).await?;
     let browser = json!({
         "endpoint":format!("http://127.0.0.1:{}/push",pushes.port),
         "keys":{"p256dh":TEST_P256_PUB_B64,"auth":TEST_AUTH_B64},

@@ -1,6 +1,6 @@
 # Hosted ingress
 
-The templates in this directory expose the acpc hosted OTP sign-in, cloud catalog, and cursor streams. They serve only people who control their own computers from the web app: the containers run no agents, so chats on the server get no answer. For those, [set up the server](../docs/hosting/server.md) directly on the machine instead.
+The templates in this directory expose the acpc sign-in, cloud catalog, and cursor streams. They serve only people who control their own computers from the web app: the containers run no agents, so chats on the server get no answer. For those, [set up the server](../docs/hosting/server.md) directly on the machine instead.
 
 Two ingress modes are available:
 
@@ -47,14 +47,13 @@ Create the tunnel token file with the token issued for your named tunnel. It mus
 (umask 077; sed "s/^ACPC_SIGNING_KEY=.*/ACPC_SIGNING_KEY=$(openssl rand -hex 32)/" host.env.example > host.env)
 ```
 
-[Sign-in settings](../docs/hosting/sign-in.md) describes the mail services. This checks both files and sends one mail before the server is started:
+Choose a password for the admin. This asks for it twice and prints the hash for `admin` in `auth.json`:
 
 ```sh
-podman compose --env-file .env -f compose.tunnel.yml run --rm host \
-  --auth-config /etc/acpc/auth.json --send-test-mail you@example.com
+podman compose --env-file .env -f compose.tunnel.yml run --rm --no-deps host --hash-password
 ```
 
-In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and edit the admin, sender, and delivery provider. The admin adds and removes people in the settings of the web app. People stay signed in when the server restarts; a new signing key signs everyone out. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
+In `auth.json` set `public_origin` to the exact public HTTPS origin you will serve and in `admin` the name and the `password_hash`. The admin adds and removes people in the settings of the web app. People stay signed in when the server restarts; a new signing key signs everyone out. `cloud_database` stays at `/var/lib/acpc/cloud.sqlite3` inside the named volume.
 
 ### Tunnel route
 
@@ -73,7 +72,7 @@ Both containers run read-only as UID 65532 with all capabilities dropped and no 
 
 ### Caveats
 
-- The host counts sign-in requests per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
+- The host counts sign-in tries per visitor and takes the visitor's address from `CF-Connecting-IP`, but only on connections from its own machine. Cloudflare sets that header itself; if you put another proxy in front of the host, let it set the header and never pass on the one a client sent.
 - There is no live public reference deployment.
 
 ### Notifications
@@ -92,7 +91,7 @@ The second command prints the public key for `auth.json`, the third the private 
 "vapid": {
   "public_key": "<public key>",
   "private_key_env": "ACPC_VAPID_PRIVATE_KEY",
-  "subject": "mailto:you@example.com"
+  "subject": "https://acpc.example.com"
 }
 ```
 
@@ -142,9 +141,9 @@ Delete `vapid.pem` afterwards. With new keys, or after a restart of the server, 
 
 ### Zero-domain caveats
 
-- The middleware strips client-supplied forwarding headers, hands the visitor's address to the host as `X-Acpc-Visitor-Address` so that sign-in limits count per visitor, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the OTP flow, Origin checks, and cookie security depend on the Pages origin.
+- The middleware strips client-supplied forwarding headers, hands the visitor's address to the host as `X-Acpc-Visitor-Address` so that sign-in limits count per visitor, never follows redirects, and fails closed on any redirect, invalid configuration, or origin error. Never bypass this by pointing clients at the raw origin: the sign-in, Origin checks, and cookie security depend on the Pages origin.
 - The pages follow a conversation as server-sent events. A computer that shares a session keeps one WebSocket open, at `/api/remote-works/connect` or `/ws`. Both pass through without buffering.
-- The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass OTP, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
+- The placeholder remains API-only; the optional Web build adds the client. These Compose templates still do not launch agents, bypass the sign-in, or provide a live deployment, and there is no live Cloudflare verification in this repository yet.
 - Caddy terminates TLS with automatic certificates; do not disable TLS verification or expose additional ports.
 
 

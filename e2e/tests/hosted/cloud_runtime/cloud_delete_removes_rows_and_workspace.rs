@@ -30,9 +30,9 @@ async fn boot_workspace_cloud()
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, false, false)?;
     let workspace_root = dunce::canonicalize(runtime_dir.join("agents"))?.join("workspaces");
-    let mut fixture = CloudFixture::open(directory.path()).await?;
+    let fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     Ok((directory, fixture, host, token, workspace_root))
 }
 
@@ -198,8 +198,8 @@ async fn create_project_with_file(host: &CloudHost, token: &str) -> anyhow::Resu
 #[tokio::test]
 async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace_artifacts()
 -> anyhow::Result<()> {
-    let (directory, mut fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
-    let foreign = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+    let (directory, _fixture, host, token, workspace_root) = boot_workspace_cloud().await?;
+    let foreign = native_login(&host, SECOND_NAME).await?;
     let project_id = create_project_with_file(&host, &token).await?;
     let chat = create_chat(
         &host,
@@ -217,9 +217,9 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
     set_mode(&lock, 0o600);
     assert!(mount.exists() && lock.exists());
     let database = directory.path().join("cloud.sqlite3");
-    seed_probe_rows(&database, EMAIL, &chat_id, &project_id).await?;
-    assert_chat_rows_present(&database, EMAIL, &chat_id).await?;
-    assert_project_rows_present(&database, EMAIL, &project_id).await?;
+    seed_probe_rows(&database, NAME, &chat_id, &project_id).await?;
+    assert_chat_rows_present(&database, NAME, &chat_id).await?;
+    assert_project_rows_present(&database, NAME, &project_id).await?;
 
     let foreign_chat_delete = host
         .api_json(
@@ -230,7 +230,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         )
         .await?;
     assert_eq!(foreign_chat_delete.0, StatusCode::NOT_FOUND);
-    assert_chat_rows_present(&database, EMAIL, &chat_id).await?;
+    assert_chat_rows_present(&database, NAME, &chat_id).await?;
     let deleted = host
         .api_json(
             Method::DELETE,
@@ -245,7 +245,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         "chat delete: {deleted:?}"
     );
     wait_paths_removed(&[mount, lock]).await?;
-    assert_chat_rows_deleted(&database, EMAIL, &chat_id).await?;
+    assert_chat_rows_deleted(&database, NAME, &chat_id).await?;
     let (chats_status, chats) = host
         .api_json(Method::GET, "/api/cloud/chats", &token, None)
         .await?;
@@ -268,7 +268,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         )
         .await?;
     assert_eq!(foreign_project_delete.0, StatusCode::NOT_FOUND);
-    assert_project_rows_present(&database, EMAIL, &project_id).await?;
+    assert_project_rows_present(&database, NAME, &project_id).await?;
     let deleted_project = host
         .api_json(
             Method::DELETE,
@@ -282,7 +282,7 @@ async fn cloud_delete_chat_and_project_remove_rows_catalog_entries_and_workspace
         StatusCode::NO_CONTENT,
         "project delete: {deleted_project:?}"
     );
-    assert_project_rows_deleted(&database, EMAIL, &project_id).await?;
+    assert_project_rows_deleted(&database, NAME, &project_id).await?;
     let (projects_status, projects) = host
         .api_json(Method::GET, "/api/cloud/projects", &token, None)
         .await?;

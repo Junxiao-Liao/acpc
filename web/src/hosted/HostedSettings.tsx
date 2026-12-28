@@ -1,4 +1,12 @@
-import { CircleUser, KeyRound, Server, Settings2, Sparkles, UsersRound } from 'lucide-react'
+import {
+  CircleUser,
+  KeyRound,
+  ScrollText,
+  Server,
+  Settings2,
+  Sparkles,
+  UsersRound,
+} from 'lucide-react'
 
 import type { ThemeChoice } from '../features/appearance/theme'
 import type { SettingsSection } from '../features/navigation/routes'
@@ -9,8 +17,10 @@ import { SettingsPage } from '../features/settings/SettingsPage'
 import { Button } from '../interface/actions/Button'
 import { Switch } from '../interface/fields/Switch'
 import { STRINGS } from '../strings'
+import { LogSettings } from './administration/LogSettings'
 import { PeopleSettings } from './administration/PeopleSettings'
 import { ServerSettings } from './administration/ServerSettings'
+import { PasswordRow } from './auth/PasswordRow'
 import { ModelsSettings } from './models/ModelsSettings'
 import type { Identity } from './types'
 
@@ -31,6 +41,11 @@ const adminEntries = (you: string) => [
     section: 'server' as const,
     icon: Server,
     content: () => <ServerSettings />,
+  },
+  {
+    section: 'log' as const,
+    icon: ScrollText,
+    content: () => <LogSettings />,
   },
 ]
 
@@ -80,9 +95,10 @@ export default function HostedSettings({
           icon: CircleUser,
           content: () => (
             <SettingGroup>
-              <SettingRow title={identity?.email ?? ''} detail={TEXT.signedIn}>
+              <SettingRow title={identity?.name ?? ''} detail={TEXT.signedIn}>
                 <Button onClick={onSignOut}>{STRINGS.works.sidebar.signOut}</Button>
               </SettingRow>
+              <PasswordRow />
             </SettingGroup>
           ),
         },
@@ -91,7 +107,7 @@ export default function HostedSettings({
           icon: Sparkles,
           content: () => <ModelsSettings key="mine" scope="mine" />,
         },
-        ...(identity?.admin === true ? adminEntries(identity.email) : []),
+        ...(identity?.admin === true ? adminEntries(identity.name) : []),
       ]}
     />
   )

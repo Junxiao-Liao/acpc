@@ -27,9 +27,9 @@ async fn ask(host: &CloudHost, token: &str, text: &str) -> anyhow::Result<Asked>
 
 #[tokio::test]
 async fn turns_wait_until_memory_is_free() -> anyhow::Result<()> {
-    let mut boot = boot_cloud_with_room_for(SLOTS).await?;
+    let boot = boot_cloud_with_room_for(SLOTS).await?;
     let busy = boot.token.clone();
-    let other = native_login(&boot.host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let other = native_login(&boot.host, SECOND_NAME).await?;
     let host = &boot.host;
     let mut held = Vec::new();
     for number in 0..SLOTS {

@@ -39,10 +39,10 @@ fn assert_initial_controls(controls: &Value) -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn cloud_secret_chat_controls_are_live_and_owner_scoped() -> anyhow::Result<()> {
-    let mut boot = boot_cloud(true, false).await?;
+    let boot = boot_cloud(true, false).await?;
     let host = &boot.host;
     let token = boot.token.clone();
-    let foreign = native_login(host, &mut boot.fixture.smtp, SECOND_EMAIL).await?;
+    let foreign = native_login(host, SECOND_NAME).await?;
     let (status, secret) = host
         .api_json(Method::POST, "/api/secret-chats", &token, None)
         .await?;

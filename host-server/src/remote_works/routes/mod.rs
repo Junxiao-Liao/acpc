@@ -109,7 +109,7 @@ async fn list_works(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let works = auth.remote_works.list(&owner).await;
     let encoded = works
         .iter()
@@ -123,7 +123,7 @@ async fn create_hosted_work(
     headers: HeaderMap,
     body: Result<Json<CreateWorkBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let body = json_body(body)?;
     let title = body.title.unwrap_or_default();
     let runtime = auth
@@ -152,7 +152,7 @@ async fn close_work(
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
 ) -> Result<StatusCode, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let works = auth.remote_works.clone();
     commit(async move {
@@ -168,7 +168,7 @@ async fn work_events(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<EventsQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let after_seq = query_value(query)?.after_seq.unwrap_or(0);
     if after_seq < 0 {
@@ -186,7 +186,7 @@ async fn work_snapshot(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<HistoryQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let before = query_value(query)?.before;
     if before.is_some_and(|before| before < 1) {
@@ -241,7 +241,7 @@ async fn submit_prompt(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<PromptBody>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let continues_a_run = body
@@ -271,7 +271,7 @@ async fn cancel_turn(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, turn_id) = path_value(ids)?;
     let reply = auth
         .remote_works
@@ -293,7 +293,7 @@ async fn resolve_permission(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<PermissionBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let body = json_body(body)?;
     let reply = auth
@@ -316,7 +316,7 @@ async fn get_form(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let payload = auth
         .remote_works
@@ -338,7 +338,7 @@ async fn resolve_form(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<FormDecision>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let decision = json_body(body)?;
     let reply = auth
@@ -362,7 +362,7 @@ async fn switch_harness(
     id: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<SwitchBody>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let body = json_body(body)?;
     let reply = auth
@@ -385,7 +385,7 @@ async fn search_models(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<ModelQuery>, QueryRejection>,
 ) -> Result<Json<Value>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let q = query_value(query)?.q.unwrap_or_default();
     let summary = auth.remote_works.summary(&owner, id).await?;
@@ -401,7 +401,7 @@ async fn search_files(
     id: Result<Path<Uuid>, PathRejection>,
     query: Result<Query<RemoteFilesQuery>, QueryRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let id = path_value(id)?;
     let query = query_value(query)?;
     let q = query.q.unwrap_or_default();

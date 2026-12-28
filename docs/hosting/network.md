@@ -10,6 +10,6 @@ The setup shows the hostname and the service again when it is done.
 
 ## Without a tunnel
 
-Leave the token empty and put your own proxy with HTTPS in front of port 8080. It has to pass on the `Host` header and to set `CF-Connecting-IP` to the address of the visitor itself, because the server counts sign-in requests by it.
+Leave the token empty and put your own proxy with HTTPS in front of port 8080. It has to pass on the `Host` header and to set `CF-Connecting-IP` to the address of the visitor itself, because the server counts sign-in tries by it.
 
 Without a domain, a Cloudflare Pages project can stand in front of the server. The [deploy guide](https://github.com/Junxiao-Liao/acpc/blob/main/deploy/README.md#zero-domain-cloudflare-pages-ingress) describes it for the container templates.

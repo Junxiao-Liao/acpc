@@ -509,10 +509,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(docker run --rm "$IMAGE" --version)" = "acpc-host $RELEASE_TAG"
-          cp deploy/auth.example.json auth.json
+          password_hash="$(printf '%s\n' check-password check-password \
+            | docker run --rm --interactive "$IMAGE" --hash-password)"
+          jq --arg hash "$password_hash" '.admin.password_hash = $hash' \
+            deploy/auth.example.json > auth.json
           chmod 0644 auth.json
           docker run --detach --name host --read-only --tmpfs /tmp --cap-drop ALL \
-            --env ACPC_SIGNING_KEY="$(openssl rand -hex 32)" --env ACPC_RESEND_API_KEY=not-a-key \
+            --env ACPC_SIGNING_KEY="$(openssl rand -hex 32)" \
             --volume "$PWD/auth.json:/etc/acpc/auth.json:ro" --volume catalog:/var/lib/acpc "$IMAGE"
           for _ in $(seq 20); do
             if docker exec host acpc-host --check-health 8080; then

@@ -1,29 +1,23 @@
-use std::sync::Arc;
-use std::time::Duration;
-
 use acpc_e2e::hosted_support::{
-    CAPPED_EMAIL, EMAIL, HostedFixture, HostedHost, ORIGIN, RACE_EMAIL, SECOND_EMAIL, SMTP_USER,
-    extract_otp, native_auth, otp_request, otp_verify, raw_request_at,
+    ADMIN, HostedFixture, HostedHost, NAME, ORIGIN, PASSWORD, RawResponse, SECOND_NAME,
+    native_auth, post_sign_in,
 };
-use anyhow::{Context, ensure};
-use reqwest::StatusCode;
+use anyhow::Context;
+use reqwest::{Method, StatusCode};
 use serde_json::json;
 use tempfile::TempDir;
-use tokio::sync::Barrier;
 
 const BROWSER: &[(&str, &str)] = &[("Origin", ORIGIN)];
 const BROWSER_NATIVE: &[(&str, &str)] = &[("Origin", ORIGIN), ("X-ACPC-Client", "native")];
 const NATIVE: &[(&str, &str)] = &[("X-ACPC-Client", "native")];
 const THIRTY_DAYS_IN_SECONDS: u64 = 2_592_000;
+const NEW_PASSWORD: &str = "another-long-password";
 
 async fn boot(root: &TempDir) -> anyhow::Result<(HostedFixture, HostedHost)> {
     let fixture = HostedFixture::auth(root.path()).await?;
     let host = fixture.start().await?;
+    native_auth(&host, NAME).await?;
     Ok((fixture, host))
-}
-
-fn wrong_code(code: &str) -> &'static str {
-    if code == "000000" { "000001" } else { "000000" }
 }
 
 fn assert_cookie_flags(cookie: &str, max_age: u64) {
@@ -47,235 +41,116 @@ fn cookie_value(cookie: &str) -> &str {
         .unwrap_or("")
 }
 
-async fn request_and_code(
-    host: &HostedHost,
-    fixture: &mut HostedFixture,
-    email: &str,
-    headers: &[(&str, &str)],
-) -> anyhow::Result<String> {
-    otp_request(host, email, headers).await?;
-    let delivery = fixture.smtp.next_delivery().await?;
-    ensure!(
-        delivery.recipient.as_deref() == Some(email),
-        "unexpected SMTP recipient {:?}",
-        delivery.recipient
-    );
-    extract_otp(&delivery.data)
+async fn session_status(host: &HostedHost, token: &str) -> anyhow::Result<StatusCode> {
+    let session = host.api_json(Method::GET, "/api/auth/session", token, None);
+    Ok(session.await?.0)
+}
+
+fn token_in(answer: &RawResponse) -> anyhow::Result<String> {
+    let body = answer.body.as_ref().context("an answer")?;
+    Ok(body["token"].as_str().context("a token")?.to_owned())
 }
 
 #[tokio::test]
-async fn otp_request_normalizes_email_and_hides_unknown_recipients() -> anyhow::Result<()> {
+async fn a_browser_signs_in_with_name_and_password_and_gets_a_cookie() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    otp_request(&host, " Allowed@Example.TEST ", BROWSER).await?;
-    otp_request(&host, "unknown@example.test", BROWSER).await?;
-    otp_request(&host, "not-an-email", BROWSER).await?;
-    let delivery = fixture.smtp.next_delivery().await?;
-    assert_eq!(delivery.recipient.as_deref(), Some(EMAIL));
-    assert_eq!(delivery.authenticated.as_deref(), Some(SMTP_USER));
-    extract_otp(&delivery.data)?;
-    assert!(delivery.data.contains("15 minutes"), "{}", delivery.data);
-    fixture
-        .smtp
-        .expect_no_delivery(Duration::from_secs(1))
-        .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn four_quick_requests_use_one_mail_and_tell_every_address_the_same_wait()
--> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    for email in [EMAIL, "unknown@example.test"] {
-        assert_eq!(otp_request(&host, email, BROWSER).await?, 60, "{email}");
-        for _ in 0..3 {
-            let wait = otp_request(&host, email, BROWSER).await?;
-            assert!((50..=60).contains(&wait), "{email}: {wait}");
-        }
+    let (_fixture, host) = boot(&root).await?;
+    let wrong = post_sign_in(&host, NAME, "not-the-password", BROWSER).await?;
+    let unknown = post_sign_in(&host, "nobody", PASSWORD, BROWSER).await?;
+    let nonsense = post_sign_in(&host, "no name!", PASSWORD, BROWSER).await?;
+    for refused in [&wrong, &unknown, &nonsense] {
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(refused.body, wrong.body);
+        assert!(refused.header("set-cookie").is_none());
     }
-    for mail in 1..=3 {
-        let code = extract_otp(&fixture.smtp.next_delivery().await?.data)?;
-        let verified = otp_verify(&host, EMAIL, &code, BROWSER).await?;
-        assert_eq!(verified.status, StatusCode::OK, "mail {mail}");
-        let wait = otp_request(&host, EMAIL, BROWSER).await?;
-        assert_eq!(wait > 60, mail >= 2, "mail {mail}: {wait}");
-    }
-    fixture
-        .smtp
-        .expect_no_delivery(Duration::from_secs(1))
-        .await?;
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_second_device_gets_its_code_right_after_a_sign_in() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    for headers in [NATIVE, BROWSER] {
-        let code = request_and_code(&host, &mut fixture, EMAIL, headers).await?;
-        let verified = otp_verify(&host, EMAIL, &code, headers).await?;
-        assert_eq!(verified.status, StatusCode::OK);
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn wrong_code_rejected_then_correct_code_accepted_with_cookie() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    let code = request_and_code(&host, &mut fixture, EMAIL, BROWSER).await?;
-    let wrong = otp_verify(&host, EMAIL, wrong_code(&code), BROWSER).await?;
-    assert_eq!(wrong.status, StatusCode::UNAUTHORIZED);
-    let verified = otp_verify(&host, EMAIL, &code, BROWSER_NATIVE).await?;
-    assert_eq!(verified.status, StatusCode::OK);
-    assert_eq!(verified.body, Some(json!({"email":EMAIL})));
-    let cookie = verified.header("set-cookie").unwrap_or("");
-    assert_cookie_flags(cookie, THIRTY_DAYS_IN_SECONDS);
-    Ok(())
-}
-
-#[tokio::test]
-async fn verify_code_is_single_use() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    let code = request_and_code(&host, &mut fixture, EMAIL, BROWSER).await?;
-    let first = otp_verify(&host, EMAIL, &code, BROWSER).await?;
-    assert_eq!(first.status, StatusCode::OK);
-    let reused = otp_verify(&host, EMAIL, &code, BROWSER).await?;
-    assert_eq!(reused.status, StatusCode::UNAUTHORIZED);
-    Ok(())
-}
-
-#[tokio::test]
-async fn cookie_session_conflict_and_logout_flow() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    let code = request_and_code(&host, &mut fixture, EMAIL, BROWSER).await?;
-    let verified = otp_verify(&host, EMAIL, &code, BROWSER_NATIVE).await?;
-    assert_eq!(verified.status, StatusCode::OK);
-    let cookie = verified.header("set-cookie").unwrap_or("").to_owned();
+    let signed_in = post_sign_in(&host, " Allowed ", PASSWORD, BROWSER_NATIVE).await?;
+    assert_eq!(signed_in.status, StatusCode::OK);
+    assert_eq!(signed_in.body, Some(json!({"name":NAME})));
+    let cookie = signed_in.header("set-cookie").unwrap_or("").to_owned();
     assert_cookie_flags(&cookie, THIRTY_DAYS_IN_SECONDS);
-    let value = cookie_value(&cookie).to_owned();
-    let cookie_header = format!("__Host-acpc={value}");
-    let session_headers: Vec<(&str, &str)> =
-        vec![("Cookie", cookie_header.as_str()), ("Origin", ORIGIN)];
-    let session = host
-        .raw_request("GET", "/api/auth/session", &session_headers, None)
-        .await?;
-    assert_eq!(session.status, StatusCode::OK);
-    assert_eq!(session.body, Some(json!({"email":EMAIL})));
-    let mut conflicting = session_headers.clone();
-    conflicting.push(("Authorization", "Bearer invalid"));
-    let conflict = host
-        .raw_request("GET", "/api/auth/session", &conflicting, None)
-        .await?;
+
+    let cookie_header = format!("__Host-acpc={}", cookie_value(&cookie));
+    let session_headers = [("Cookie", cookie_header.as_str()), ("Origin", ORIGIN)];
+    let ask = async |method: &str, path: &str, headers: &[(&str, &str)]| {
+        host.raw_request(method, path, headers, None).await
+    };
+    let session = ask("GET", "/api/auth/session", &session_headers).await?;
+    assert_eq!(session.body, Some(json!({"name":NAME})));
+    let [cookie_part, origin_part] = session_headers;
+    let conflicting = [
+        cookie_part,
+        origin_part,
+        ("Authorization", "Bearer invalid"),
+    ];
+    let conflict = ask("GET", "/api/auth/session", &conflicting).await?;
     assert_eq!(conflict.status, StatusCode::UNAUTHORIZED);
-    let logout = host
-        .raw_request("POST", "/api/auth/logout", &session_headers, None)
-        .await?;
+    let logout = ask("POST", "/api/auth/logout", &session_headers).await?;
     assert_eq!(logout.status, StatusCode::NO_CONTENT);
     assert_cookie_flags(logout.header("set-cookie").unwrap_or(""), 0);
-    let revoked = host
-        .raw_request("GET", "/api/auth/session", &session_headers, None)
-        .await?;
-    assert_eq!(revoked.status, StatusCode::UNAUTHORIZED);
+    let ended = ask("GET", "/api/auth/session", &session_headers).await?;
+    assert_eq!(ended.status, StatusCode::UNAUTHORIZED);
     Ok(())
 }
 
 #[tokio::test]
-async fn native_verify_issues_bearer_token() -> anyhow::Result<()> {
+async fn a_new_password_ends_every_other_sign_in() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    otp_request(&host, SECOND_EMAIL, &[]).await?;
-    let delivery = fixture.smtp.next_delivery().await?;
-    assert_eq!(delivery.recipient.as_deref(), Some(SECOND_EMAIL));
-    let code = extract_otp(&delivery.data)?;
-    let verified = otp_verify(&host, SECOND_EMAIL, &code, NATIVE).await?;
-    assert_eq!(verified.status, StatusCode::OK);
-    let body = verified.body.clone().context("missing verify body")?;
-    assert_eq!(body["email"], json!(SECOND_EMAIL));
-    let token = body["token"]
-        .as_str()
-        .filter(|token| !token.is_empty())
-        .context("missing native session token")?
-        .to_owned();
-    assert_cookie_flags(
-        verified.header("set-cookie").unwrap_or(""),
-        THIRTY_DAYS_IN_SECONDS,
-    );
-    let bearer = format!("Bearer {token}");
-    let session = host
-        .raw_request(
-            "GET",
-            "/api/auth/session",
-            &[("Authorization", bearer.as_str())],
-            None,
-        )
-        .await?;
-    assert_eq!(session.status, StatusCode::OK);
-    assert_eq!(session.body, Some(json!({"email":SECOND_EMAIL})));
-    Ok(())
-}
-
-#[tokio::test]
-async fn concurrent_verify_has_single_winner() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    otp_request(&host, RACE_EMAIL, &[]).await?;
-    let delivery = fixture.smtp.next_delivery().await?;
-    assert_eq!(delivery.recipient.as_deref(), Some(RACE_EMAIL));
-    let code = extract_otp(&delivery.data)?;
-    let barrier = Arc::new(Barrier::new(3));
-    let address = host.address();
-    let mut handles = Vec::new();
-    for _ in 0..2 {
-        let barrier = Arc::clone(&barrier);
-        let code = code.clone();
-        handles.push(tokio::spawn(async move {
-            barrier.wait().await;
-            let body = json!({"email":RACE_EMAIL,"code":code});
-            raw_request_at(
-                address,
-                "POST",
-                "/api/auth/otp/verify",
-                BROWSER,
-                Some(&body),
-            )
+    let (fixture, host) = boot(&root).await?;
+    let other = native_auth(&host, NAME).await?;
+    let bystander = native_auth(&host, SECOND_NAME).await?;
+    let this = native_auth(&host, NAME).await?;
+    let bearer = format!("Bearer {this}");
+    let headers = [
+        ("Authorization", bearer.as_str()),
+        ("X-ACPC-Client", "native"),
+    ];
+    let change = async |current: &str, new: &str| {
+        let body = json!({"current":current,"new":new});
+        host.raw_request("POST", "/api/auth/password", &headers, Some(&body))
             .await
-        }));
+    };
+    let wrong = change("not-the-password", NEW_PASSWORD).await?;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        change(PASSWORD, "short").await?.status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(session_status(&host, &this).await?, StatusCode::OK);
+
+    let changed = change(PASSWORD, NEW_PASSWORD).await?;
+    assert_eq!(changed.status, StatusCode::OK);
+    let renewed = token_in(&changed)?;
+    let expected = [
+        (&renewed, StatusCode::OK),
+        (&bystander, StatusCode::OK),
+        (&this, StatusCode::UNAUTHORIZED),
+        (&other, StatusCode::UNAUTHORIZED),
+    ];
+    for (token, status) in expected {
+        assert_eq!(session_status(&host, token).await?, status);
     }
-    barrier.wait().await;
-    let mut outcomes = Vec::new();
-    for handle in handles {
-        outcomes.push(handle.await??);
-    }
-    assert_eq!(outcomes.len(), 2);
-    let successes = outcomes
-        .iter()
-        .filter(|outcome| outcome.status == StatusCode::OK)
-        .count();
-    let rejections = outcomes
-        .iter()
-        .filter(|outcome| outcome.status == StatusCode::UNAUTHORIZED)
-        .count();
-    assert_eq!(successes, 1, "{outcomes:?}");
-    assert_eq!(rejections, 1, "{outcomes:?}");
+    let old = post_sign_in(&host, NAME, PASSWORD, NATIVE).await?;
+    assert_eq!(old.status, StatusCode::UNAUTHORIZED);
+    host.stop().await?;
+    let host = fixture.start().await?;
+    assert_eq!(session_status(&host, &renewed).await?, StatusCode::OK);
+    let new = post_sign_in(&host, NAME, NEW_PASSWORD, NATIVE).await?;
+    assert_eq!(new.status, StatusCode::OK);
     Ok(())
 }
 
 #[tokio::test]
-async fn verify_attempts_are_capped_after_five_failures() -> anyhow::Result<()> {
+async fn guessing_the_password_of_one_name_is_stopped() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    let code = request_and_code(&host, &mut fixture, CAPPED_EMAIL, &[]).await?;
-    let wrong = wrong_code(&code);
-    for _ in 0..5 {
-        let attempt = otp_verify(&host, CAPPED_EMAIL, wrong, BROWSER).await?;
-        assert_eq!(attempt.status, StatusCode::UNAUTHORIZED);
+    let (_fixture, host) = boot(&root).await?;
+    for _ in 0..20 {
+        let refused = post_sign_in(&host, NAME, "not-the-password", BROWSER).await?;
+        assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
     }
-    let correct = otp_verify(&host, CAPPED_EMAIL, &code, BROWSER).await?;
-    assert_eq!(correct.status, StatusCode::UNAUTHORIZED);
+    let stopped = post_sign_in(&host, NAME, PASSWORD, BROWSER).await?;
+    assert_eq!(stopped.status, StatusCode::TOO_MANY_REQUESTS);
+    let admin = post_sign_in(&host, ADMIN, PASSWORD, BROWSER).await?;
+    assert_eq!(admin.status, StatusCode::OK);
     Ok(())
 }
 
@@ -286,9 +161,9 @@ async fn invalid_origin_and_host_are_prevalidated() -> anyhow::Result<()> {
     let prevalidate = host
         .raw_request(
             "POST",
-            "/api/auth/otp/request",
+            "/api/auth/sign-in",
             &[("Origin", "https://invalid.test")],
-            Some(&json!({"email":SECOND_EMAIL})),
+            Some(&json!({"name":NAME,"password":PASSWORD})),
         )
         .await?;
     assert_eq!(prevalidate.status, StatusCode::FORBIDDEN);
@@ -322,64 +197,16 @@ async fn unauthenticated_sessions_endpoint_is_not_found() -> anyhow::Result<()> 
 }
 
 #[tokio::test]
-async fn smtp_recipients_stay_within_allowlist() -> anyhow::Result<()> {
+async fn no_password_is_written_in_readable_form() -> anyhow::Result<()> {
     let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    otp_request(&host, "unknown@example.test", BROWSER).await?;
-    otp_request(&host, "not-an-email", BROWSER).await?;
-    for email in [EMAIL, SECOND_EMAIL, RACE_EMAIL, CAPPED_EMAIL] {
-        otp_request(&host, email, &[]).await?;
-    }
-    let mut deliveries = Vec::new();
-    for _ in 0..4 {
-        deliveries.push(fixture.smtp.next_delivery().await?);
-    }
-    fixture
-        .smtp
-        .expect_no_delivery(Duration::from_secs(1))
-        .await?;
-    deliveries.extend(fixture.smtp.drain());
-    let mut expected = [EMAIL, SECOND_EMAIL, RACE_EMAIL, CAPPED_EMAIL];
-    assert_eq!(deliveries.len(), 4, "{deliveries:?}");
-    let mut recipients: Vec<&str> = deliveries
-        .iter()
-        .map(|delivery| delivery.recipient.as_deref().unwrap_or(""))
-        .collect();
-    recipients.sort_unstable();
-    expected.sort_unstable();
-    assert_eq!(recipients, expected, "{deliveries:?}");
-    for delivery in &deliveries {
-        assert_eq!(delivery.authenticated.as_deref(), Some(SMTP_USER));
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn host_writes_nothing_unexpected_into_data_root() -> anyhow::Result<()> {
-    let root = acpc_e2e::temporary_folder()?;
-    let (mut fixture, host) = boot(&root).await?;
-    let token = native_auth(&host, &mut fixture.smtp, EMAIL).await?;
-    let bearer = format!("Bearer {token}");
-    let session = host
-        .raw_request(
-            "GET",
-            "/api/auth/session",
-            &[("Authorization", bearer.as_str())],
-            None,
-        )
-        .await?;
-    assert_eq!(session.status, StatusCode::OK);
-    let expected = ["fixture-smtp.pem", "hosted-auth.json"];
-    let mut unexpected = Vec::new();
+    let (_fixture, host) = boot(&root).await?;
+    host.stop_as_an_operator().await?;
     for entry in std::fs::read_dir(root.path())? {
-        let name = entry?.file_name().to_string_lossy().into_owned();
-        if !expected.contains(&name.as_str()) {
-            unexpected.push(name);
+        let path = entry?.path();
+        if path.is_file() {
+            let text = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
+            assert!(!text.contains(PASSWORD), "{}", path.display());
         }
     }
-    assert!(
-        unexpected.is_empty(),
-        "unexpected data root files: {unexpected:?}"
-    );
     Ok(())
 }

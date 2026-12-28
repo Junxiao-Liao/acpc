@@ -5,13 +5,13 @@ import { type DesktopState, openDesktopPage } from './desktopPage'
 import { type HostedState, openHostedPage } from './hostedPage'
 import { type LauncherState, openLauncherPage } from './launcherPage'
 import {
+  addKeyForAnthropic,
   addOwnCommand,
-  askForRemoteCode,
   choose,
   chooseLargeFile,
   connectToServer,
-  enterEmail,
-  enterWrongCode,
+  enterRemotePassword,
+  enterWrongPassword,
   harnessesChecked,
   inTurn,
   isPhone,
@@ -89,8 +89,7 @@ const session = (id: string) => `#/session/${id}`
 
 const HOSTED: GalleryState[] = [
   hosted('sign-in', '#/', nothing, { signedIn: false }),
-  hosted('sign-in-code', '#/', enterEmail, { signedIn: false }),
-  hosted('sign-in-wrong-code', '#/', enterWrongCode, { signedIn: false }),
+  hosted('sign-in-wrong-password', '#/', enterWrongPassword, { signedIn: false }),
   hosted('new-chat'),
   hosted('new-chat-empty', '#/', showSidebar, { empty: true }),
   hosted('new-chat-models', '#/', openModels),
@@ -123,12 +122,15 @@ const HOSTED: GalleryState[] = [
   hosted('settings', '#/settings'),
   hosted('settings-general', '#/settings/general'),
   hosted('settings-account', '#/settings/account'),
+  hosted('password-change', '#/settings/account', press('Change password')),
   hosted('settings-people', '#/settings/people', nothing, { admin: true }),
+  hosted('settings-log', '#/settings/log', nothing, { admin: true }),
   hosted('settings-server', '#/settings/server', nothing, { admin: true }),
   hosted('limits-change', '#/settings/server', press('Change limits'), { admin: true }),
   hosted('settings-my-models', '#/settings/my-models'),
   hosted('settings-shared-models', '#/settings/shared-models', nothing, { admin: true }),
-  hosted('key-add', '#/settings/shared-models', press('Add key for Anthropic'), { admin: true }),
+  hosted('key-provider', '#/settings/shared-models', press('Add key'), { admin: true }),
+  hosted('key-add', '#/settings/shared-models', addKeyForAnthropic, { admin: true }),
   hosted('models-choose', '#/settings/my-models', press('Choose models of lh')),
   hosted(
     'models-found',
@@ -146,7 +148,7 @@ const HOSTED: GalleryState[] = [
     }),
   ),
   hosted('person-add', '#/settings/people', press('Add person'), { admin: true }),
-  hosted('person-options', '#/settings/people', press('Options for ada@example.test'), {
+  hosted('person-options', '#/settings/people', press('Options for ada'), {
     admin: true,
   }),
   hosted('chat', chat(CHAT_IDS.repair)),
@@ -222,7 +224,7 @@ const DESKTOP: GalleryState[] = [
   desktop('remote-control', session(SESSION_IDS.repair), press(/^Remote control/), {
     newServer: true,
   }),
-  desktop('remote-control-code', session(SESSION_IDS.repair), askForRemoteCode),
+  desktop('remote-control-sign-in', session(SESSION_IDS.repair), enterRemotePassword),
   desktop('remote-control-refused', session(SESSION_IDS.repair), refuseRemoteControl),
   desktop('remote-control-on', session(SESSION_IDS.repair), press(/^Remote control/), {
     remote: 'on',

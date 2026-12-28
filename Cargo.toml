@@ -35,7 +35,7 @@ sha2 = "0.10"
 similar = "2"
 getrandom = "0.4"
 hex = "0.4"
-lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "aws-lc-rs", "webpki-roots"] }
+argon2 = "0.5"
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 rusqlite = { version = "0.43", features = ["bundled"] }
 toasty = { version = "0.12", default-features = false, features = ["sqlite"] }
@@ -139,6 +139,12 @@ await_holding_lock = "deny"
 await_holding_invalid_type = "deny"
 mutex_atomic = "deny"
 rc_mutex = "deny"
+
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

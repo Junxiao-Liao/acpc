@@ -67,7 +67,7 @@ export function useWorkspaceShell(route: Route) {
   )
   const push = useWorkspacePush({ lifetime, beginPending, endPending, toast, setCatalogNotice })
   const { secrets, addSecret, refreshSecrets, forgetConversation, conversationClosed } =
-    useWorkspaceSecrets({ email: identity?.email, lifetime, setWorks })
+    useWorkspaceSecrets({ name: identity?.name, lifetime, setWorks })
   useWorkspaceLiveUpdates(refreshWorks, refreshSecrets, attentionApi.refresh)
   const { signOut, startSecret, startHostedWork } = useWorkspaceConversationActions({
     identity,

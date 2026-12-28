@@ -36,21 +36,22 @@ async fn a_wrong_sign_in_config_names_the_field_and_never_its_value() -> anyhow:
     let _fixture = HostedFixture::auth(root.path()).await?;
     let config = root.path().join("hosted-auth.json");
     let valid: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
-    let many_and_twice: Vec<String> = (0..300)
-        .map(|index| format!("Person{}@example.test", index % 290))
-        .collect();
     for (field, value, expected) in [
         (
-            "allowlist",
-            json!(["one@example.test", "two"]),
-            "allowlist[1]: not an e-mail address",
+            "admin",
+            json!({"name":"no name!","password_hash":valid["admin"]["password_hash"]}),
+            "admin.name: a name has up to 64",
         ),
         (
-            "allowlist",
-            json!(many_and_twice),
+            "admin",
+            json!({"name":"anna","password_hash":"7061990"}),
+            "admin.password_hash: must be what acpc-host --hash-password prints",
+        ),
+        (
+            "cloud_database",
+            Value::Null,
             "signing_key_env: the environment variable named here is not set",
         ),
-        ("sender", json!("nobody"), "sender: not an e-mail address"),
         (
             "public_origin",
             json!("http://example.test"),
@@ -61,11 +62,7 @@ async fn a_wrong_sign_in_config_names_the_field_and_never_its_value() -> anyhow:
             json!(7_061_990),
             "signing_key_env: expected a string",
         ),
-        (
-            "allowed_emails",
-            json!([]),
-            "unknown field `allowed_emails`",
-        ),
+        ("allowlist", json!([]), "unknown field `allowlist`"),
     ] {
         let settings = changed(&valid, field, value);
         assert_refused("--auth-config", &config, &settings, expected).await?;

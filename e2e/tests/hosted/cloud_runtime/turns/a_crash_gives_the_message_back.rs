@@ -7,7 +7,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     let boot = boot_cloud(true, false).await?;
     let CloudBoot {
         runtime,
-        mut fixture,
+        fixture,
         host,
         token,
         ..
@@ -22,7 +22,7 @@ async fn a_crash_gives_the_message_back() -> anyhow::Result<()> {
     wait_attempt_visible(&host, &chat, &token, request_id, &["generating"]).await?;
     host.stop().await?;
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let (status, attempt) = attempt(&host, &chat, &token, request_id).await?;
     ensure!(
         status == StatusCode::OK

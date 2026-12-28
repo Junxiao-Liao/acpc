@@ -49,7 +49,7 @@ test('the production build installs and launches as a standalone app', async ({
       cdp.send('PWA.launch', { manifestId }),
     ])
     await expect(opened).toHaveURL(origin)
-    await expect(opened.getByLabel('Email address')).toBeVisible()
+    await expect(opened.getByLabel('Name')).toBeVisible()
     expect(await opened.evaluate(() => matchMedia('(display-mode: standalone)').matches)).toBe(true)
     expect(await opened.evaluate(() => caches.keys())).toEqual([])
     await cdp.send('PWA.uninstall', { manifestId })

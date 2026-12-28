@@ -19,7 +19,7 @@ pub(super) async fn get(
     headers: HeaderMap,
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Json<FormView>, ApiError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let chats = auth
         .secret_chats
@@ -40,7 +40,7 @@ pub(super) async fn resolve(
     ids: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<FormDecision>, JsonRejection>,
 ) -> Result<Json<Value>, DetailedError> {
-    let owner = hosted_auth::authenticated_email(&auth, &headers).await?;
+    let owner = hosted_auth::authenticated_name(&auth, &headers).await?;
     let (id, decision_id) = path_value(ids)?;
     let decision = json_body(body)?;
     let chats = auth

@@ -26,7 +26,7 @@ export default function App() {
         .then(
           (current) => {
             if (useHosted.getState().identity !== prior || disposed) return
-            if (prior === null || prior.email !== current.email) setIdentity(current)
+            if (prior === null || prior.name !== current.name) setIdentity(current)
           },
           (error: unknown) => {
             if (useHosted.getState().identity !== prior || disposed) return
@@ -95,5 +95,5 @@ export default function App() {
       </div>
     )
   if (identity === null) return <SignIn />
-  return <Workspace key={identity.email} />
+  return <Workspace key={identity.name} />
 }

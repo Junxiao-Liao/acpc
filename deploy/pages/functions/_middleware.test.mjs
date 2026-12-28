@@ -54,14 +54,14 @@ assert.equal(received.headers.get('x-acpc-visitor-address'), '192.0.2.3')
 for (const header of ['forwarded', 'x-forwarded-host', 'cf-connecting-ip']) {
   assert.equal(received.headers.get(header), null)
 }
-await dispatch('/api/auth/otp/request', {
+await dispatch('/api/auth/sign-in', {
   method: 'POST',
-  body: '{"email":"test@example.test"}',
+  body: '{"name":"test"}',
   headers: { 'x-acpc-visitor-address': '198.51.100.7' },
 })
 assert.equal(received.headers.get('x-acpc-visitor-address'), null)
 assert.equal(received.method, 'POST')
-assert.equal(await received.text(), '{"email":"test@example.test"}')
+assert.equal(await received.text(), '{"name":"test"}')
 await dispatch('/ws', { headers: { upgrade: 'websocket' } })
 assert.equal(received.url, 'https://origin.example.test/ws')
 assert.equal(received.headers.get('upgrade'), 'websocket')

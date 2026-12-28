@@ -17,7 +17,7 @@ use elsewhere as here;
 use on_linux as here;
 
 pub(crate) use here::{
-    check_agents_config, check_health, run_agent_relay, run_server_command, send_test_mail,
+    check_agents_config, check_health, print_password_hash, run_agent_relay, run_server_command,
 };
 
 pub(crate) fn start_log(log_file: Option<PathBuf>, trace_acp: bool) -> anyhow::Result<()> {

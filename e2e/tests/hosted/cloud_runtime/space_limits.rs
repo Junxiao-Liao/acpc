@@ -10,13 +10,9 @@ async fn boot_cloud_with_an_admin() -> anyhow::Result<CloudBoot> {
     let home = directory.path().display().to_string();
     let runtime_dir = directory.path().join("runtime");
     let runtime = write_runtime_fixture(&runtime_dir, true, false)?;
-    let mut fixture = CloudFixture::open(directory.path()).await?;
-    let config = directory.path().join("hosted-auth.json");
-    let mut settings: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
-    settings["admin"] = json!(EMAIL);
-    std::fs::write(&config, settings.to_string())?;
+    let fixture = CloudFixture::open(directory.path()).await?;
     let host = fixture.start_with(&runtime, &[("HOME", &home)]).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, ADMIN).await?;
     Ok(CloudBoot {
         directory,
         runtime_dir,
@@ -94,7 +90,7 @@ async fn a_full_chat_keeps_its_files_and_goes_on_without_new_ones() -> anyhow::R
     let (status, report) = host.api_json(Method::GET, SERVER, token, None).await?;
     assert_eq!(status, StatusCode::OK, "{report}");
     let person = &report["people"][0];
-    assert_eq!(person["email"], EMAIL);
+    assert_eq!(person["name"], ADMIN);
     assert!(
         person["bytes"].as_u64() > Some(11 * 1024 * 1024),
         "{report}"

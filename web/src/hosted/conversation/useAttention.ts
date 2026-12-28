@@ -12,7 +12,7 @@ export function useAttention(): {
   clearNotificationDecision: () => void
 } {
   const setIdentity = useHosted((state) => state.setIdentity)
-  const identityEmail = useHosted((state) => state.identity?.email ?? null)
+  const identityName = useHosted((state) => state.identity?.name ?? null)
   const [items, setItems] = useState<AttentionItem[]>([])
   const [stale, setStale] = useState(false)
   const [notificationDecision, setNotificationDecision] = useState<string | null>(null)
@@ -50,7 +50,7 @@ export function useAttention(): {
   }, [setIdentity])
 
   useEffect(() => {
-    if (identityEmail === null) return
+    if (identityName === null) return
     generationRef.current += 1
     controllerRef.current?.abort()
     const controller = new AbortController()
@@ -100,7 +100,7 @@ export function useAttention(): {
       document.removeEventListener('visibilitychange', visible)
       navigator.serviceWorker?.removeEventListener('message', message)
     }
-  }, [identityEmail, refresh])
+  }, [identityName, refresh])
 
   return {
     items,

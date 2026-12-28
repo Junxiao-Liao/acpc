@@ -22,7 +22,7 @@ use rust_i18n::t;
 use cli_strings::{
     ABOUT, AFTER_HELP, AUTH_MODE_CANNOT_COMBINE_LOCAL, GROUP_HOSTED, GROUP_LOCAL, GROUP_SERVER,
     HELP_AGENTS_CONFIG, HELP_AUTH_CONFIG, HELP_CHECK_AGENTS_CONFIG, HELP_CHECK_HEALTH,
-    HELP_DATA_DIR, HELP_LOG_FILE, HELP_PORT, HELP_RESTORE, HELP_SEND_TEST_MAIL, HELP_SERVE,
+    HELP_DATA_DIR, HELP_HASH_PASSWORD, HELP_LOG_FILE, HELP_PORT, HELP_RESTORE, HELP_SERVE,
     HELP_SERVER_FOLDER, HELP_SETUP, HELP_SHUTDOWN_ON_STDIN_EOF, HELP_SKILLS_DIR, HELP_TRACE_ACP,
     HELP_UPDATE, HELP_WEB_APP, HELP_WORKSPACE_ROOT, INVALID_WORKSPACE_ROOT,
     LOCAL_MODE_REQUIRES_WORKSPACE_ROOT, OPERATOR_TOKEN_INVALID, OPERATOR_TOKEN_LINE_TOO_LONG,
@@ -125,14 +125,8 @@ struct HostedArguments {
         help = t!(HELP_AGENTS_CONFIG).into_owned()
     )]
     agents_config: Option<PathBuf>,
-    #[arg(
-        long,
-        value_name = "EMAIL",
-        requires = "auth_config",
-        conflicts_with_all = ["web_app", "agents_config", "port"],
-        help = t!(HELP_SEND_TEST_MAIL).into_owned()
-    )]
-    send_test_mail: Option<String>,
+    #[arg(long, exclusive = true, help = t!(HELP_HASH_PASSWORD).into_owned())]
+    hash_password: bool,
     #[arg(
         long,
         value_name = "FILE",
@@ -177,15 +171,15 @@ async fn run(args: Arguments) -> anyhow::Result<()> {
     if let Some(port) = args.hosted.check_health {
         return hosted_entry::check_health(port).await;
     }
+    if args.hosted.hash_password {
+        return hosted_entry::print_password_hash();
+    }
     if let Some(auth_config) = args.hosted.auth_config {
         ensure!(
             args.local.data_dir.is_none() && args.local.workspace_root.is_none(),
             t!(AUTH_MODE_CANNOT_COMBINE_LOCAL).to_string()
         );
         hosted_entry::start_log(args.log_file, args.trace_acp)?;
-        if let Some(recipient) = args.hosted.send_test_mail {
-            return hosted_entry::send_test_mail(&auth_config, &recipient).await;
-        }
         return hosted_entry::run_hosted(hosted_entry::Hosting {
             auth_config,
             agents_config: args.hosted.agents_config,

@@ -6,7 +6,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
     let CloudBoot {
         directory,
         runtime,
-        mut fixture,
+        fixture,
         host,
         token,
         ..
@@ -44,7 +44,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
             .await?;
     }
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let (status, repaired) = host
         .api_json(
             Method::GET,
@@ -81,7 +81,7 @@ async fn cloud_index_repair_survives_deleted_and_damaged_rows() -> anyhow::Resul
             .await?;
     }
     let host = fixture.start(&runtime).await?;
-    let token = native_login(&host, &mut fixture.smtp, EMAIL).await?;
+    let token = native_login(&host, NAME).await?;
     let (status, repaired) = host
         .api_json(
             Method::GET,

@@ -15,7 +15,7 @@ export function useHostedConversationView(selection: Selection, onClosed: (id: s
   const { liveEvents, everyEvent, rows, ready, closed } = view
   const identity = useHosted((state) => state.identity)
   const setIdentity = useHosted((state) => state.setIdentity)
-  const conversationKey = draftKey(identity?.email ?? 'hosted', selection.kind, selection.id)
+  const conversationKey = draftKey(identity?.name ?? 'hosted', selection.kind, selection.id)
   const parts = useConversationParts({
     conversationKey,
     id: selection.id,
