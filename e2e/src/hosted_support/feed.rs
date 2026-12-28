@@ -1,4 +1,4 @@
-use crate::failure_details::{show_bytes};
+use crate::failure_details::show_bytes;
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};

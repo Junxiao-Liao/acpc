@@ -1,4 +1,4 @@
-use crate::failure_details::{show};
+use crate::failure_details::show;
 use std::time::Duration;
 
 use acpc_protocol::remote_work::BRIDGE_MESSAGE_BYTES;

@@ -1,4 +1,4 @@
-use crate::failure_details::{show};
+use crate::failure_details::show;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
