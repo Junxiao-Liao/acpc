@@ -22,6 +22,9 @@ test('a session in the background is followed again after its stream has ended',
   page,
 }) => {
   await openDesktopPage(page, {}, `#/session/${SESSION_IDS.question}`)
+  await expect(
+    page.getByRole('list', { name: 'Transcript' }).getByRole('listitem').first(),
+  ).toBeVisible()
   await page.evaluate(() => {
     const local = window as unknown as LocalWindow
     local.subscriptions = []

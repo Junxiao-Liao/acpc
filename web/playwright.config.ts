@@ -10,7 +10,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4173',
     browserName: 'chromium',
     screenshot: 'only-on-failure',
-    trace: 'retain-on-failure',
+    trace: { mode: 'retain-on-failure', snapshots: false, screenshots: false },
   },
   webServer: [
     {

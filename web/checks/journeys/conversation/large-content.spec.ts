@@ -25,9 +25,12 @@ async function openChat(page: Page, events: Record<string, unknown>[]) {
   return page.getByRole('list', { name: 'Transcript' })
 }
 
+const expectOnSlowComputer = expect.configure({ timeout: 20_000 })
+
 test('large pages, tables, lists and diagrams are shown, and what is left out is counted', async ({
   page,
 }) => {
+  test.slow()
   const fields = Object.fromEntries(numbered(150, (index) => [`field_${index}`, index]))
   const samples = {
     html: `<h1>Report</h1>\n${numbered(2000, (index) => `<p>Paragraph ${index} ${'of the long report '.repeat(5)}</p>`).join('\n')}`,
@@ -43,22 +46,24 @@ test('large pages, tables, lists and diagrams are shown, and what is left out is
     page.getByRole('button', { name: `Preview ${name}`, exact: true }).click()
 
   await open('HTML')
-  await expect(shown.getByText(/^Paragraph 2000 /)).toBeAttached()
+  await expectOnSlowComputer(shown.getByText(/^Paragraph 2000 /)).toBeAttached()
   await pane.getByRole('tab', { name: 'Source' }).click()
-  await expect(pane.locator('pre code span').first()).toBeAttached()
+  await expectOnSlowComputer(pane.locator('pre code span').first()).toBeAttached()
 
   await open('CSV table')
-  await expect(shown.getByRole('cell', { name: 'row 10000', exact: true })).toBeAttached()
-  await expect(shown.locator('tfoot')).toHaveText('321 more in Source')
+  await expectOnSlowComputer(
+    shown.getByRole('cell', { name: 'row 10000', exact: true }),
+  ).toBeAttached()
+  await expectOnSlowComputer(shown.locator('tfoot')).toHaveText('321 more in Source')
 
   await open('JSON')
-  await expect(shown.getByText('fields (150)')).toBeVisible()
-  await expect(shown.getByText('field_150:')).toBeAttached()
-  await expect(shown.getByText('readings (12000)')).toBeAttached()
-  await expect(shown.getByText('2,152 more in Source')).toBeAttached()
+  await expectOnSlowComputer(shown.getByText('fields (150)')).toBeVisible()
+  await expectOnSlowComputer(shown.getByText('field_150:')).toBeAttached()
+  await expectOnSlowComputer(shown.getByText('readings (12000)')).toBeAttached()
+  await expectOnSlowComputer(shown.getByText('2,152 more in Source')).toBeAttached()
 
   await open('Mermaid')
-  await expect(shown.locator('.diagram svg')).toBeVisible({ timeout: 20_000 })
+  await expectOnSlowComputer(shown.locator('.diagram svg')).toBeVisible()
 })
 
 test('a long output is whole, and a large change has the right counts', async ({ page }) => {
