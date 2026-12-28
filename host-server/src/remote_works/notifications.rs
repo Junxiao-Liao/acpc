@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 use acpc_protocol::events::Event;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -8,7 +7,6 @@ use super::strings::{PUSH_APPROVAL_TITLE, PUSH_INPUT_TITLE};
 use crate::strings::PUSH_REVIEW_BODY;
 use crate::web_push::WebPushService;
 
-#[cfg(target_os = "linux")]
 pub(super) fn push_request(push: &WebPushService, owner: &str, event: &Event) {
     match event {
         Event::PermissionRequested { card } => {

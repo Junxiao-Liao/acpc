@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::time::{Duration, Instant};

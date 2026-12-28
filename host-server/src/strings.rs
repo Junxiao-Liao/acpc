@@ -8,9 +8,9 @@ pub(crate) const EVENT_REPLAY_FAILED: &str = "api.event_replay_failed";
 pub(crate) const UNKNOWN_SESSION: &str = "api.unknown_session";
 pub(crate) const REQUEST_PROCESSING_FAILED: &str = "api.request_processing_failed";
 pub(crate) const LOCAL_HOST_SHUTTING_DOWN: &str = "api.local_host_shutting_down";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const HEALTH_NO_ANSWER: &str = "api.health_no_answer";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const HEALTH_ANSWER: &str = "api.health_answer";
 pub(crate) const FAILED_BECAUSE: &str = "api.failed_because";
 pub(crate) const EARLIER_LINES_LEFT_OUT: &str = "api.earlier_lines_left_out";
@@ -66,14 +66,13 @@ pub(crate) const MODE_UPDATE_REJECTED: &str = "api.mode_update_rejected";
 pub(crate) const HARNESS_LOGIN_NOT_CONFIGURED: &str = "api.harness_login_not_configured";
 pub(crate) const LOGIN_LAUNCH_FAILED: &str = "api.login_launch_failed";
 pub(crate) const LOGIN_ATTEMPT_NOT_FOUND: &str = "api.login_attempt_not_found";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const CONFIG_FILE_UNREADABLE: &str = "config.unreadable";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const CONFIG_FILE_TOO_LARGE: &str = "config.too_large";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const WEB_APP_INCOMPLETE: &str = "config.web_app_incomplete";
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const WEB_APP_HEADERS_INVALID: &str = "config.web_app_headers_invalid";
-#[cfg(feature = "hosted")]
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) const PUSH_REVIEW_BODY: &str = "cloud.push_review_body";

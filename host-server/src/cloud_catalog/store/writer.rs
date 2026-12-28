@@ -1,14 +1,11 @@
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
 use acpc_protocol::events::Event;
 
-#[cfg(target_os = "linux")]
 use super::TurnCommitMeta;
 use super::{CatalogNotices, CloudCatalog, unavailable};
 use crate::ApiError;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::chat_turns::{index, routing};
 use crate::cloud_catalog::records::{ChatRecord, ProjectFileRecord, ProjectRecord};
 
@@ -18,7 +15,6 @@ pub(crate) type Reply<Answer> = oneshot::Sender<Result<Answer, ApiError>>;
 
 pub(crate) enum CatalogWrite {
     Record(RecordWrite),
-    #[cfg(target_os = "linux")]
     Turn(TurnWrite),
 }
 
@@ -84,7 +80,6 @@ pub(crate) enum RecordWrite {
     },
 }
 
-#[cfg(target_os = "linux")]
 pub(crate) enum TurnWrite {
     SetChatEffort {
         owner: String,
@@ -155,18 +150,11 @@ impl CatalogWriter {
         self.db.clone()
     }
 
-    #[cfg(target_os = "linux")]
     async fn perform(&self, write: CatalogWrite) {
         match write {
             CatalogWrite::Record(write) => self.write_record(write).await,
             CatalogWrite::Turn(write) => self.write_turn(write).await,
         }
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    async fn perform(&self, write: CatalogWrite) {
-        let CatalogWrite::Record(write) = write;
-        self.write_record(write).await;
     }
 
     async fn write_record(&self, write: RecordWrite) {
@@ -256,7 +244,6 @@ impl CatalogWriter {
         }
     }
 
-    #[cfg(target_os = "linux")]
     async fn write_turn(&self, write: TurnWrite) {
         match write {
             TurnWrite::SetChatEffort {

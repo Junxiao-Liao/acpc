@@ -54,7 +54,6 @@ async fn a_sign_in_outlives_a_restart_until_its_address_is_taken_off_the_list() 
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_signed_out_sign_in_stays_ended_after_a_restart_of_an_older_database()
 -> anyhow::Result<()> {

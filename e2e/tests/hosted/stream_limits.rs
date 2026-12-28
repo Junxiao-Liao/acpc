@@ -95,7 +95,6 @@ async fn signing_out_ends_every_stream_of_the_sign_in() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 mod many_streams {
     use acpc_e2e::hosted_support::{EMAIL, HostedFixture, SECOND_EMAIL, native_auth};
     use futures_util::future::join_all;

@@ -64,7 +64,6 @@ pub(super) fn catalog_router(catalog: CloudCatalog) -> Router<HostedAuth> {
     configure_turns(router).layer(Extension(catalog))
 }
 
-#[cfg(target_os = "linux")]
 fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
     router
         .route(
@@ -83,9 +82,4 @@ fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
             "/api/cloud/chats/{id}/attempts/{attempt}/cancel",
             routing::post(crate::cloud_catalog::turn::cancel),
         )
-}
-
-#[cfg(not(target_os = "linux"))]
-fn configure_turns(router: Router<HostedAuth>) -> Router<HostedAuth> {
-    router
 }

@@ -1,12 +1,14 @@
 pub mod agent_sign_in;
 pub mod agent_turns;
 pub mod bridge;
+#[cfg(target_os = "linux")]
 pub mod cloud_runtime;
 mod feed;
 pub mod public_address;
 pub mod push;
 mod raw;
 mod smtp;
+#[cfg(target_os = "linux")]
 mod turns;
 
 pub use feed::EventFeed;

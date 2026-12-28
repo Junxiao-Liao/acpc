@@ -1,23 +1,18 @@
 use std::sync::Arc;
 
-#[cfg(target_os = "linux")]
 use acpc_core::LiveSession;
-#[cfg(target_os = "linux")]
 use acpc_protocol::approvals::PermissionDecision;
-#[cfg(target_os = "linux")]
 use acpc_protocol::elicitation::FormDecision;
 use acpc_protocol::remote_work::{
     BridgeServerMessage, DEEP_RESEARCH_CAPABILITY, RemoteWorkSummary,
 };
 use axum::http::StatusCode;
 use serde_json::Value;
-#[cfg(target_os = "linux")]
 use serde_json::json;
 use tokio::sync::oneshot;
 use uuid::Uuid;
 
 use super::store::{BridgedState, RemoteWorks, WorkBackend, WorkEntry};
-#[cfg(target_os = "linux")]
 use super::strings::{
     CANCEL_FAILED, DECISION_FAILED, FORM_ENCODING_FAILED, FORM_FAILED,
     HOSTED_WORK_HARNESS_SWITCHING_UNAVAILABLE, INVALID_COMMAND, MODE_CHANGE_REJECTED,
@@ -28,9 +23,7 @@ use super::strings::{
     INVALID_REMOTE_COMMAND, REMOTE_PEER_NO_RESEARCH, REMOTE_WORK_DISCONNECTED,
     REMOTE_WORK_NOT_FOUND,
 };
-#[cfg(target_os = "linux")]
 use crate::mutation::commit;
-#[cfg(target_os = "linux")]
 use crate::strings::{FORM_UNAVAILABLE, PROMPT_NOT_ACCEPTED};
 use crate::{ApiError, DetailedError};
 
@@ -40,7 +33,6 @@ enum Target {
         Uuid,
         oneshot::Receiver<Result<Value, DetailedError>>,
     ),
-    #[cfg(target_os = "linux")]
     Hosted(LiveSession),
 }
 
@@ -65,7 +57,6 @@ impl RemoteWorks {
         self.dispatch_target(owner, id, target, command).await
     }
 
-    #[cfg(target_os = "linux")]
     async fn dispatch_target(
         &self,
         owner: &str,
@@ -84,18 +75,6 @@ impl RemoteWorks {
                     .await
             }
         }
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    async fn dispatch_target(
-        &self,
-        _: &str,
-        _: Uuid,
-        target: Target,
-        command: BridgeServerMessage,
-    ) -> Result<Value, DetailedError> {
-        let Target::Bridged(state, request_id, rx) = target;
-        bridge_rpc(state, request_id, rx, command).await
     }
 }
 
@@ -117,7 +96,6 @@ fn require_research(work: &RemoteWorkSummary) -> Result<(), ApiError> {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn resolve_target_sync(entry: &WorkEntry) -> Option<LiveSession> {
     match &entry.backend {
         WorkBackend::Hosted { session, .. } => Some(session.clone()),
@@ -125,7 +103,6 @@ fn resolve_target_sync(entry: &WorkEntry) -> Option<LiveSession> {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
     if let Some(session) = resolve_target_sync(entry) {
         return Ok(Target::Hosted(session));
@@ -133,12 +110,6 @@ fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Ta
     let WorkBackend::Bridged(bridged) = &entry.backend else {
         return Err(ApiError(StatusCode::NOT_FOUND, REMOTE_WORK_NOT_FOUND));
     };
-    bridged_target(&bridged.state, command)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn resolve_target(entry: &WorkEntry, command: &BridgeServerMessage) -> Result<Target, ApiError> {
-    let WorkBackend::Bridged(bridged) = &entry.backend;
     bridged_target(&bridged.state, command)
 }
 
@@ -183,7 +154,6 @@ fn bridge_command_request_id(command: &BridgeServerMessage) -> Option<Uuid> {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl RemoteWorks {
     async fn hosted_dispatch(
         &self,
@@ -309,7 +279,6 @@ impl RemoteWorks {
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn hosted_resolve_permission(
     session: &LiveSession,
     decision_id: Uuid,
@@ -325,7 +294,6 @@ async fn hosted_resolve_permission(
     Ok(json!({"status": status}))
 }
 
-#[cfg(target_os = "linux")]
 async fn hosted_resolve_form(
     session: &LiveSession,
     decision_id: Uuid,
@@ -341,7 +309,6 @@ async fn hosted_resolve_form(
     Ok(json!({"status": status}))
 }
 
-#[cfg(target_os = "linux")]
 async fn hosted_get_form(session: &LiveSession, decision_id: Uuid) -> Result<Value, DetailedError> {
     match session.broker().form(decision_id).await {
         Some(form) => Ok(serde_json::to_value(form).map_err(|error| {

@@ -2,7 +2,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex as StdMutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[cfg(target_os = "linux")]
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::{Event, SessionEvent};
@@ -15,13 +14,11 @@ use uuid::Uuid;
 use super::history::BridgeHistory;
 use super::stored_event::StoredEvent;
 use super::strings::REMOTE_WORK_CLOSED;
-#[cfg(target_os = "linux")]
 use super::strings::WORK_REPLAY_FAILED;
 use crate::local_routes::live_changes::LiveChanges;
 use crate::{ApiError, DetailedError};
 
 mod connections;
-#[cfg(target_os = "linux")]
 mod lifecycle;
 mod progress;
 mod room;
@@ -29,7 +26,6 @@ mod works;
 
 const LONGEST_FOLDER: usize = 4096;
 const LONGEST_NAME: usize = 1000;
-#[cfg(target_os = "linux")]
 pub(super) const HOSTED_DEATH_POLL_INTERVAL: std::time::Duration =
     std::time::Duration::from_secs(1);
 
@@ -65,7 +61,6 @@ pub(super) struct WorkEntry {
 
 pub(super) enum WorkBackend {
     Bridged(Bridged),
-    #[cfg(target_os = "linux")]
     Hosted {
         session: LiveSession,
         store: LocalEventStore,
@@ -187,7 +182,6 @@ impl WorkEntry {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl WorkBackend {
     pub(super) fn bridged(&self) -> Option<&Bridged> {
         match self {
@@ -204,20 +198,6 @@ impl WorkBackend {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-impl WorkBackend {
-    pub(super) fn bridged(&self) -> Option<&Bridged> {
-        let Self::Bridged(bridged) = self;
-        Some(bridged)
-    }
-
-    pub(super) fn bridged_mut(&mut self) -> Option<&mut Bridged> {
-        let Self::Bridged(bridged) = self;
-        Some(bridged)
-    }
-}
-
-#[cfg(target_os = "linux")]
 impl WorkBackend {
     async fn stop(self) {
         match self {
@@ -228,14 +208,6 @@ impl WorkBackend {
                 session.stop().await;
             }
         }
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-impl WorkBackend {
-    async fn stop(self) {
-        let WorkBackend::Bridged(bridged) = self;
-        bridged.state.close(StatusCode::GONE, REMOTE_WORK_CLOSED);
     }
 }
 
@@ -274,12 +246,10 @@ impl RemoteWorks {
 
 pub(super) enum Replay {
     Bridged(Vec<StoredEvent>),
-    #[cfg(target_os = "linux")]
     Hosted(LocalEventStore),
 }
 
 impl Replay {
-    #[cfg(target_os = "linux")]
     pub(super) fn of(entry: &WorkEntry, after_seq: i64) -> Self {
         match &entry.backend {
             WorkBackend::Bridged(bridged) => Self::Bridged(bridged.history.replay(after_seq)),
@@ -287,13 +257,6 @@ impl Replay {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub(super) fn of(entry: &WorkEntry, after_seq: i64) -> Self {
-        let WorkBackend::Bridged(bridged) = &entry.backend;
-        Self::Bridged(bridged.history.replay(after_seq))
-    }
-
-    #[cfg(target_os = "linux")]
     pub(super) async fn events(
         self,
         id: Uuid,
@@ -310,12 +273,6 @@ impl Replay {
                 .map(|event| StoredEvent::encode(event).map_err(|_| failed()))
                 .collect(),
         }
-    }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(super) async fn events(self, _: Uuid, _: i64) -> Result<Vec<StoredEvent>, ApiError> {
-        let Self::Bridged(events) = self;
-        Ok(events)
     }
 }
 

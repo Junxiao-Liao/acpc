@@ -74,7 +74,6 @@ pub(super) async fn chat_events(
     Ok(Json(events))
 }
 
-#[cfg(target_os = "linux")]
 pub(super) async fn chat_history(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -89,9 +88,4 @@ pub(super) async fn chat_history(
         crate::cloud_catalog::chat_turns::history::history_page(&catalog, &owner, id, query.before)
             .await?;
     Ok(Json(page))
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn chat_history() -> Result<Json<acpc_protocol::history::HistoryPage>, ApiError> {
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
 }

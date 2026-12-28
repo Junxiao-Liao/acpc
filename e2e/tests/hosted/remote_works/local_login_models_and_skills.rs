@@ -269,7 +269,6 @@ async fn every_skill_of_the_folder_is_listed() -> anyhow::Result<()> {
         &format!("# Title\n\n{}\n", "word ".repeat(60)),
     )?;
     let mut named = vec![("large", "Reads a page and answers.".to_owned())];
-    #[cfg(unix)]
     {
         let elsewhere = world.path("dotfiles/linked");
         write_skill(&elsewhere, "---\ndescription: \"From my dotfiles\"\n---\n")?;

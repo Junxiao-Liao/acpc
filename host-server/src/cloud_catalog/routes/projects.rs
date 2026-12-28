@@ -130,14 +130,8 @@ pub(super) async fn delete_project(
     .await
 }
 
-#[cfg(target_os = "linux")]
 async fn require_room(auth: &HostedAuth, owner: &str, bytes: usize) -> Result<(), DetailedError> {
     auth.space.require_room_for_file(owner, bytes).await
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn require_room(_: &HostedAuth, _: &str, _: usize) -> Result<(), DetailedError> {
-    Ok(())
 }
 
 pub(super) async fn add_project_file(

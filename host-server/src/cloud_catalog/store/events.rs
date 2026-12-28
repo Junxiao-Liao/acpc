@@ -1,22 +1,15 @@
-#[cfg(target_os = "linux")]
 use acpc_protocol::events::Event;
 use acpc_protocol::events::SessionEvent;
-#[cfg(target_os = "linux")]
 use axum::http::StatusCode;
 use uuid::Uuid;
 
-#[cfg(target_os = "linux")]
 use super::writer::{CatalogWrite, CatalogWriter, TurnWrite};
-#[cfg(target_os = "linux")]
 use super::{SummaryCommit, TurnCommitMeta, immediate_transaction, stale_cursor};
 use super::{chat_instructions, int_field, text_field, unavailable};
 use crate::ApiError;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::orm;
 use crate::cloud_catalog::store::CloudCatalog;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::store::now_ms;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::strings::CHAT_NOT_FOUND;
 
 impl CloudCatalog {
@@ -50,7 +43,6 @@ impl CloudCatalog {
         Ok(events)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn validate_turn_admission(
         &self,
         owner: &str,
@@ -77,7 +69,6 @@ impl CloudCatalog {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn commit_turn(
         &self,
         owner: &str,
@@ -100,7 +91,6 @@ impl CloudCatalog {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl CatalogWriter {
     pub(in crate::cloud_catalog) async fn commit_turn(
         &self,
@@ -117,7 +107,6 @@ impl CatalogWriter {
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn commit_events(
     db: &mut toasty::Db,
     owner: &str,
@@ -170,7 +159,6 @@ async fn commit_events(
     Ok(end_seq)
 }
 
-#[cfg(target_os = "linux")]
 async fn write_turn_events(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,
@@ -200,7 +188,6 @@ async fn write_turn_events(
     Ok(committed)
 }
 
-#[cfg(target_os = "linux")]
 async fn write_turn_index(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,
@@ -282,7 +269,6 @@ async fn write_turn_index(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 async fn write_context_summary(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,
@@ -315,7 +301,6 @@ async fn write_context_summary(
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 async fn finalize_prompt_attempt(
     transaction: &mut toasty::Transaction<'_>,
     owner: &str,

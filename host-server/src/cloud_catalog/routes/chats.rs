@@ -1,7 +1,6 @@
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Extension, Json, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
-#[cfg(target_os = "linux")]
 use futures_util::future::join_all;
 use uuid::Uuid;
 
@@ -14,13 +13,10 @@ use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
 
-#[cfg(target_os = "linux")]
 pub(super) struct WorkspaceRemoval {
     leases: Vec<crate::hosted_runtime::WorkspaceLease>,
     _closed: Vec<crate::cloud_catalog::chat_turns::live_turns::ClosedChat>,
 }
-#[cfg(not(target_os = "linux"))]
-type WorkspaceRemoval = ();
 
 pub(super) async fn create_chat(
     State(auth): State<HostedAuth>,
@@ -73,7 +69,6 @@ pub(super) async fn delete_chat(
     .await
 }
 
-#[cfg(target_os = "linux")]
 pub(super) async fn prepare_workspace_removal(
     auth: &HostedAuth,
     catalog: &CloudCatalog,
@@ -116,17 +111,6 @@ pub(super) async fn prepare_workspace_removal(
     Ok(removal)
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn prepare_workspace_removal(
-    _auth: &HostedAuth,
-    _catalog: &CloudCatalog,
-    _owner: &str,
-    _chats: &[Uuid],
-) -> Result<WorkspaceRemoval, ApiError> {
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
 pub(super) async fn finish_workspace_removal(removal: WorkspaceRemoval) -> Result<(), ApiError> {
     let mut failure = None;
     for lease in removal.leases {
@@ -140,9 +124,4 @@ pub(super) async fn finish_workspace_removal(removal: WorkspaceRemoval) -> Resul
         Some(error) => Err(error),
         None => Ok(()),
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn finish_workspace_removal(_removal: WorkspaceRemoval) -> Result<(), ApiError> {
-    Ok(())
 }

@@ -1,5 +1,4 @@
 mod people;
-#[cfg(target_os = "linux")]
 mod server;
 mod strings;
 
@@ -33,7 +32,6 @@ async fn admin_only(
     Ok(next.run(request).await)
 }
 
-#[cfg(target_os = "linux")]
 fn linux_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
     use axum::routing::put;
 
@@ -42,9 +40,4 @@ fn linux_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
         .nest("/api/admin/harnesses", harnesses::router(Scope::Everybody))
         .route("/api/admin/server", get(server::show))
         .route("/api/admin/server/limits", put(server::change_limits))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn linux_routes(router: Router<HostedAuth>) -> Router<HostedAuth> {
-    router
 }

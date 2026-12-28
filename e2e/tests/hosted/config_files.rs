@@ -73,7 +73,6 @@ async fn a_wrong_sign_in_config_names_the_field_and_never_its_value() -> anyhow:
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_wrong_runtime_config_names_the_field() -> anyhow::Result<()> {
     use acpc_e2e::hosted_support::cloud_runtime::write_runtime_fixture;

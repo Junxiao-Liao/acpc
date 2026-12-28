@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 

@@ -21,12 +21,9 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use crate::cloud_catalog::CatalogRoutes;
-#[cfg(target_os = "linux")]
 use crate::hosted_runtime::HostedRuntime;
 use crate::remote_works::RemoteWorks;
-#[cfg(target_os = "linux")]
 use crate::secret_chats::SecretChats;
-#[cfg(target_os = "linux")]
 use crate::server_space::ServerSpace;
 use crate::web_app::WebApp;
 use crate::web_push::WebPushService;
@@ -36,7 +33,6 @@ use self::open_streams::OpenStreams;
 use self::people::People;
 use self::sign_ins::SignIns;
 use self::state::AuthState;
-#[cfg(target_os = "linux")]
 pub(crate) use config::normalize_origin;
 
 #[derive(Clone)]
@@ -52,16 +48,12 @@ pub struct HostedAuth {
     pub(crate) open_streams: OpenStreams,
     pub(crate) remote_works: RemoteWorks,
     pub(crate) web_push: Option<WebPushService>,
-    #[cfg(target_os = "linux")]
     pub(crate) runtime: Option<HostedRuntime>,
-    #[cfg(target_os = "linux")]
     pub(crate) space: ServerSpace,
-    #[cfg(target_os = "linux")]
     pub(crate) secret_chats: Option<SecretChats>,
 }
 
 impl HostedAuth {
-    #[cfg(target_os = "linux")]
     pub async fn open(path: &Path) -> anyhow::Result<Self> {
         let parts = open_parts(path).await?;
         let space =
@@ -84,25 +76,6 @@ impl HostedAuth {
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub async fn open(path: &Path) -> anyhow::Result<Self> {
-        let parts = open_parts(path).await?;
-        Ok(Self {
-            state: parts.state,
-            people: parts.people,
-            signing_key: parts.signing_key,
-            otp_key: parts.otp_key,
-            mails: parts.mails,
-            public_origin: parts.public_origin,
-            authority: parts.authority,
-            catalog: parts.catalog,
-            open_streams: parts.open_streams,
-            remote_works: parts.remote_works,
-            web_push: parts.web_push,
-        })
-    }
-
-    #[cfg(target_os = "linux")]
     pub async fn shutdown(&self) {
         self.catalog.shutdown().await;
         self.remote_works.stop_all().await;
@@ -111,13 +84,6 @@ impl HostedAuth {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub async fn shutdown(&self) {
-        self.catalog.shutdown().await;
-        self.remote_works.stop_all().await;
-    }
-
-    #[cfg(target_os = "linux")]
     pub fn back_up_daily(&self, server: crate::server_folder::ServerFolder) {
         self.space.count_backups_in(server.backups());
         if let Ok(records) = self.catalog.server_records() {
@@ -131,7 +97,6 @@ impl HostedAuth {
         self.end_secret_chats_of(email.to_owned());
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn forget_harness_settings_of(
         &self,
         email: &str,
@@ -142,22 +107,12 @@ impl HostedAuth {
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) async fn forget_harness_settings_of(&self, _: &str) -> Result<(), crate::ApiError> {
-        Ok(())
-    }
-
-    #[cfg(target_os = "linux")]
     pub(crate) fn end_secret_chats_of(&self, owner: String) {
         if let Some(secret_chats) = self.secret_chats.clone() {
             tokio::spawn(async move { secret_chats.end_all_of(&owner).await });
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) fn end_secret_chats_of(&self, _owner: String) {}
-
-    #[cfg(target_os = "linux")]
     pub async fn open_with_secret_chats(path: &Path, runtime_path: &Path) -> anyhow::Result<Self> {
         let mut auth = Self::open(path).await?;
         let stored = match auth.catalog.server_records() {
@@ -220,7 +175,6 @@ async fn open_parts(path: &Path) -> anyhow::Result<AuthParts> {
     })
 }
 
-#[cfg(target_os = "linux")]
 async fn sweep_cloud_orphans(runtime: &HostedRuntime, catalog: &CatalogRoutes) {
     if let Some(chat_ids) = catalog.all_chat_ids().await {
         runtime.sweep_workspace_orphans(&chat_ids).await;

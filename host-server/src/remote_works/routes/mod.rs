@@ -118,7 +118,6 @@ async fn list_works(
     Ok(Json(Value::Array(encoded)))
 }
 
-#[cfg(target_os = "linux")]
 async fn create_hosted_work(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
@@ -146,17 +145,6 @@ async fn create_hosted_work(
                 .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, ENCODING_FAILED))?,
         ),
     ))
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn create_hosted_work(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    body: Result<Json<CreateWorkBody>, JsonRejection>,
-) -> Result<(StatusCode, Json<Value>), DetailedError> {
-    hosted_auth::authenticated_email(&auth, &headers).await?;
-    let _ = json_body(body)?.title;
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_WORKS_RUNTIME_UNAVAILABLE).into())
 }
 
 async fn close_work(

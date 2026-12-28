@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 use acpc_protocol::events::SessionEvent;
 use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Extension, Json, Path, State};
@@ -6,16 +5,13 @@ use axum::http::{HeaderMap, StatusCode};
 use uuid::Uuid;
 
 use crate::ApiError;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::chat_turns::effort_options::ModelToLearn;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::chat_turns::routing::commit_switch;
 use crate::cloud_catalog::records::{
     ChatEffortInput, ChatSwitchInput, valid_name, valid_optional_identifier, valid_title,
 };
 use crate::cloud_catalog::store::CloudCatalog;
 use crate::cloud_catalog::strings::HOSTED_RUNTIME_UNAVAILABLE;
-#[cfg(target_os = "linux")]
 use crate::cloud_catalog::strings::{
     INVALID_HARNESS, INVALID_MODEL, PROJECT_DEFAULT_MODEL_HAS_NO_HOSTED_TARGET,
     REQUESTED_HOSTED_TARGET_UNAVAILABLE, REQUESTED_MODEL_UNAVAILABLE_FOR_TARGET,
@@ -23,10 +19,8 @@ use crate::cloud_catalog::strings::{
 use crate::extract::{json_body, path_value};
 use crate::hosted_auth::{self, HostedAuth};
 use crate::mutation::commit;
-#[cfg(target_os = "linux")]
 use crate::strings::INVALID_THOUGHT_LEVEL;
 
-#[cfg(target_os = "linux")]
 pub(super) async fn cloud_targets(
     State(auth): State<HostedAuth>,
     headers: HeaderMap,
@@ -44,12 +38,6 @@ pub(super) async fn cloud_targets(
     Ok(Json(response))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn cloud_targets() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
-}
-
-#[cfg(target_os = "linux")]
 pub(super) async fn chat_targets(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -93,12 +81,6 @@ pub(super) async fn chat_targets(
     Ok(Json(response))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn chat_targets() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
-}
-
-#[cfg(target_os = "linux")]
 pub(super) async fn switch_chat(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -149,18 +131,6 @@ pub(super) async fn switch_chat(
     Ok(Json(Vec::new()))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn switch_chat(
-    State(auth): State<HostedAuth>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    body: Result<Json<ChatSwitchInput>, JsonRejection>,
-) -> Result<Json<Vec<SessionEvent>>, ApiError> {
-    let _ = (auth, headers, path_value(id)?, json_body(body)?);
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
-}
-
-#[cfg(target_os = "linux")]
 pub(super) async fn set_chat_effort(
     State(auth): State<HostedAuth>,
     Extension(catalog): Extension<CloudCatalog>,
@@ -184,12 +154,6 @@ pub(super) async fn set_chat_effort(
     .await
 }
 
-#[cfg(not(target_os = "linux"))]
-pub(super) async fn set_chat_effort() -> Result<Json<serde_json::Value>, ApiError> {
-    Err(ApiError(StatusCode::NOT_FOUND, HOSTED_RUNTIME_UNAVAILABLE))
-}
-
-#[cfg(target_os = "linux")]
 pub(super) fn validate_project_defaults(
     auth: &HostedAuth,
     owner: &str,
@@ -212,14 +176,4 @@ pub(super) fn validate_project_defaults(
         _ => return Ok(()),
     };
     Err(ApiError(StatusCode::CONFLICT, refusal))
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn validate_project_defaults(
-    _auth: &HostedAuth,
-    _owner: &str,
-    _harness: Option<&str>,
-    _model: Option<&str>,
-) -> Result<(), ApiError> {
-    Ok(())
 }

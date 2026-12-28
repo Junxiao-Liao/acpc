@@ -1,4 +1,3 @@
-#[cfg(target_os = "linux")]
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -14,9 +13,7 @@ pub(super) mod writer;
 
 use self::writer::{CatalogWrite, CatalogWriter, RecordWrite, start_writer};
 use super::changes::CatalogChanges;
-#[cfg(target_os = "linux")]
 use super::chat_turns::effort_options::EffortLearner;
-#[cfg(target_os = "linux")]
 use super::chat_turns::live_turns::LiveTurns;
 use super::strings::PROJECT_NOT_FOUND;
 use crate::ApiError;
@@ -49,7 +46,6 @@ impl CatalogNotices {
         }
     }
 
-    #[cfg(target_os = "linux")]
     fn notify_chats(&self) {
         self.chats.send_replace(());
     }
@@ -69,9 +65,7 @@ pub(super) struct CloudCatalog {
     db: toasty::Db,
     writes: mpsc::Sender<CatalogWrite>,
     notices: CatalogNotices,
-    #[cfg(target_os = "linux")]
     pub(super) live_turns: LiveTurns,
-    #[cfg(target_os = "linux")]
     pub(super) effort_learner: EffortLearner,
 }
 
@@ -82,7 +76,6 @@ pub(super) async fn open(path: &Path) -> anyhow::Result<CloudCatalog> {
     Ok(over(db))
 }
 
-#[cfg(target_os = "linux")]
 fn over(db: toasty::Db) -> CloudCatalog {
     let notices = CatalogNotices::new();
     CloudCatalog {
@@ -91,16 +84,6 @@ fn over(db: toasty::Db) -> CloudCatalog {
         notices,
         live_turns: LiveTurns::default(),
         effort_learner: EffortLearner::start(),
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-fn over(db: toasty::Db) -> CloudCatalog {
-    let notices = CatalogNotices::new();
-    CloudCatalog {
-        writes: start_writer(db.clone(), notices.clone()),
-        db,
-        notices,
     }
 }
 
@@ -160,7 +143,6 @@ pub(super) struct TurnCommitMeta {
     pub summary: Option<SummaryCommit>,
 }
 
-#[cfg(target_os = "linux")]
 #[derive(Clone)]
 pub(super) struct TurnBinding {
     pub harness: String,
@@ -189,7 +171,6 @@ impl CloudCatalog {
         self.notices.chats.subscribe()
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) async fn all_chat_ids(&self) -> Result<HashSet<Uuid>, ApiError> {
         let mut db = self.db();
         let rows = toasty::sql::query("SELECT DISTINCT id FROM chats")
@@ -214,7 +195,6 @@ impl CloudCatalog {
         self.notices.catalog.watch(owner)
     }
 
-    #[cfg(target_os = "linux")]
     pub(super) fn notify_owner(&self, owner: &str) {
         self.notices.notify_owner(owner);
     }

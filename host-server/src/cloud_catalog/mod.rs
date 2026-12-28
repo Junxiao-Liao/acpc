@@ -1,6 +1,5 @@
 mod change_stream;
 mod changes;
-#[cfg(target_os = "linux")]
 mod chat_turns;
 mod orm;
 mod page;
@@ -13,12 +12,9 @@ pub(crate) mod server_records;
 mod store;
 mod store_helpers;
 mod strings;
-#[cfg(target_os = "linux")]
 mod turn;
-#[cfg(target_os = "linux")]
 mod turn_payload;
 
-#[cfg(target_os = "linux")]
 pub(crate) use store::unavailable;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,7 +30,6 @@ use crate::hosted_auth::HostedAuth;
 #[derive(Clone)]
 pub(crate) struct CatalogRoutes {
     catalog: Option<store::CloudCatalog>,
-    #[cfg(target_os = "linux")]
     folder: std::path::PathBuf,
 }
 
@@ -61,7 +56,6 @@ impl CatalogRoutes {
             .map_err(|error| anyhow::anyhow!(crate::localized_text(error.1)))
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn folder(&self) -> std::path::PathBuf {
         self.folder.clone()
     }
@@ -73,15 +67,11 @@ impl CatalogRoutes {
             .ok_or_else(store::unavailable)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn stop_turns_of(&self, owner: &str) {
         if let Some(catalog) = &self.catalog {
             catalog.live_turns.stop_all_of(owner);
         }
     }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) fn stop_turns_of(&self, _: &str) {}
 
     pub(crate) async fn ended_sign_ins(&self, now: u64) -> anyhow::Result<Vec<(Uuid, u64)>> {
         match &self.catalog {
@@ -116,7 +106,6 @@ impl CatalogRoutes {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn all_chat_ids(&self) -> Option<std::collections::HashSet<uuid::Uuid>> {
         match self.catalog.as_ref() {
             Some(catalog) => catalog.all_chat_ids().await.ok(),
@@ -124,7 +113,6 @@ impl CatalogRoutes {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn go_on_waiting(&self, auth: &HostedAuth) -> anyhow::Result<()> {
         match &self.catalog {
             Some(catalog) => chat_turns::attempts::go_on_waiting(auth, catalog).await,
@@ -132,7 +120,6 @@ impl CatalogRoutes {
         }
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn shutdown(&self) {
         if let Some(catalog) = self.catalog.as_ref() {
             catalog.live_turns.end_all().await;
@@ -144,16 +131,8 @@ impl CatalogRoutes {
             catalog.checkpoint_wal().await;
         }
     }
-
-    #[cfg(not(target_os = "linux"))]
-    pub(crate) async fn shutdown(&self) {
-        if let Some(catalog) = self.catalog.as_ref() {
-            catalog.checkpoint_wal().await;
-        }
-    }
 }
 
-#[cfg(target_os = "linux")]
 fn routes_over(catalog: Option<store::CloudCatalog>, path: Option<&Path>) -> CatalogRoutes {
     let folder = path.and_then(Path::parent);
     CatalogRoutes {
@@ -162,21 +141,10 @@ fn routes_over(catalog: Option<store::CloudCatalog>, path: Option<&Path>) -> Cat
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn routes_over(catalog: Option<store::CloudCatalog>, _: Option<&Path>) -> CatalogRoutes {
-    CatalogRoutes { catalog }
-}
-
-#[cfg(target_os = "linux")]
 async fn recover_starting_attempts(catalog: &store::CloudCatalog) -> anyhow::Result<()> {
     chat_turns::attempt_store::fail_starting_attempts(
         catalog,
         strings::HOSTED_CHAT_ATTEMPT_HOST_RESTART,
     )
     .await
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn recover_starting_attempts(_: &store::CloudCatalog) -> anyhow::Result<()> {
-    Ok(())
 }

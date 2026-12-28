@@ -29,17 +29,11 @@ async fn attention(
     Ok(Json(items))
 }
 
-#[cfg(target_os = "linux")]
 async fn secret_attention(auth: &HostedAuth, owner: &str) -> Vec<Value> {
     match &auth.secret_chats {
         Some(secret) => secret.attention(owner).await,
         None => Vec::new(),
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn secret_attention(_auth: &HostedAuth, _owner: &str) -> Vec<Value> {
-    Vec::new()
 }
 
 async fn live_changes(
@@ -85,16 +79,10 @@ async fn live_changes(
         .into_response())
 }
 
-#[cfg(target_os = "linux")]
 fn secret_live(auth: &HostedAuth, owner: &str) -> Option<watch::Receiver<()>> {
     auth.secret_chats
         .as_ref()
         .map(|secret| secret.subscribe_live(owner))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn secret_live(_auth: &HostedAuth, _owner: &str) -> Option<watch::Receiver<()>> {
-    None
 }
 
 async fn wait_secret(secret: &mut Option<watch::Receiver<()>>) -> bool {

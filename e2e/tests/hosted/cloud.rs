@@ -410,7 +410,6 @@ async fn cloud_catalog_persists_across_restart() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(unix)]
 #[tokio::test]
 async fn a_catalog_folder_that_others_can_read_comes_with_the_command_that_closes_it()
 -> anyhow::Result<()> {

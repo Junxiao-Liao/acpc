@@ -1,10 +1,7 @@
 _version = 1
 
-"cli.hosted_features_not_enabled" = "this build cannot serve the hosted acpc"
 "cli.auth_mode_cannot_combine_local" = "--auth-config cannot be combined with --workspace-root or --data-dir"
 "cli.local_mode_requires_workspace_root" = "--workspace-root or --auth-config is missing"
-"cli.secret_chat_hosting_requires_linux" = "temporary chats need Linux"
-"cli.hosted_runtime_checks_require_linux" = "--check-agents-config needs Linux"
 "cli.operator_token_line_too_long" = "the access token on the standard input is too long"
 "cli.operator_token_invalid" = "the first line of the standard input must be the access token, 64 hexadecimal digits"
 "cli.invalid_workspace_root" = "--workspace-root is not a folder"
@@ -27,7 +24,7 @@ _version = 1
 "cli.help_check_health" = "Only check that the hosted acpc on this port answers"
 "cli.log_file_unwritable" = "The log file %{path} cannot be written"
 "cli.help_send_test_mail" = "Only check the settings and send one mail to this address"
-"cli.server_folder_requires_linux" = "this needs Linux"
+"cli.hosting_needs_linux" = "a server needs the Linux version of acpc-host"
 "cli.group_server" = "Hosted acpc on this machine"
 "cli.help_setup" = "Ask a few questions, then install and start the server; run it again to change the answers"
 "cli.help_serve" = "Serve what --setup installed"

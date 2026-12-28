@@ -7,7 +7,6 @@ use super::writer::{CatalogWrite, CatalogWriter, TurnWrite};
 use super::{CloudCatalog, now_ms, unavailable};
 
 impl CloudCatalog {
-    #[cfg(target_os = "linux")]
     pub(crate) async fn set_chat_effort(
         &self,
         owner: &str,
@@ -25,7 +24,6 @@ impl CloudCatalog {
         .await
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn effort_options(
         &self,
         harness: &str,
@@ -49,7 +47,6 @@ impl CloudCatalog {
         Ok(row.map(|row| (row.options, row.current_value)))
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) async fn save_effort_options(
         &self,
         harness: &str,
@@ -70,7 +67,6 @@ impl CloudCatalog {
     }
 }
 
-#[cfg(target_os = "linux")]
 impl CatalogWriter {
     pub(in crate::cloud_catalog) async fn set_chat_effort(
         &self,

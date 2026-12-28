@@ -1,5 +1,3 @@
-#![cfg(target_os = "linux")]
-
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -181,7 +179,6 @@ async fn open_stream(host: &HostedHost, token: &str, id: &str) -> anyhow::Result
     Ok(SseReader::new(response))
 }
 
-#[cfg(target_os = "linux")]
 fn pids_with_environ_needle(needle: &[u8]) -> Vec<u32> {
     let mut hits = Vec::new();
     if let Ok(entries) = std::fs::read_dir("/proc") {
@@ -205,11 +202,6 @@ fn pids_with_environ_needle(needle: &[u8]) -> Vec<u32> {
         }
     }
     hits
-}
-
-#[cfg(not(target_os = "linux"))]
-fn pids_with_environ_needle(_needle: &[u8]) -> Vec<u32> {
-    Vec::new()
 }
 
 async fn assert_no_container_orphans(scenario: &Path) -> anyhow::Result<()> {

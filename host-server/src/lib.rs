@@ -1,13 +1,13 @@
 rust_i18n::i18n!("locales");
 
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod administration;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod agent_gateway;
 mod auth;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub(crate) mod cloud_catalog;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod config_file;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod downloads;
@@ -15,32 +15,32 @@ mod event_cursor;
 mod extract;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod harnesses;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod health;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod hosted_auth;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod hosted_live;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod hosted_runtime;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod hosted_stream;
 mod local_routes;
 mod mutation;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod remote_works;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod secret_chats;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod server_folder;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod server_log;
 #[cfg(all(feature = "hosted", target_os = "linux"))]
 mod server_space;
 mod strings;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 pub mod web_app;
-#[cfg(feature = "hosted")]
+#[cfg(all(feature = "hosted", target_os = "linux"))]
 mod web_push;
 
 use std::collections::BTreeMap;

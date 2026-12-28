@@ -1,6 +1,4 @@
-#[cfg(target_os = "linux")]
 use acpc_core::LiveSession;
-#[cfg(target_os = "linux")]
 use acpc_core::approvals::BrokerCard;
 use serde_json::Value;
 
@@ -9,11 +7,9 @@ use super::store::{RemoteWorks, WorkBackend};
 
 enum Source {
     Bridged(Vec<OpenDecision>),
-    #[cfg(target_os = "linux")]
     Hosted(LiveSession),
 }
 
-#[cfg(target_os = "linux")]
 fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     match &entry.backend {
         WorkBackend::Bridged(bridged) => Source::Bridged(bridged.history.open_decisions().to_vec()),
@@ -21,24 +17,11 @@ fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
-fn attention_source_of(entry: &super::store::WorkEntry) -> Source {
-    let WorkBackend::Bridged(bridged) = &entry.backend;
-    Source::Bridged(bridged.history.open_decisions().to_vec())
-}
-
-#[cfg(target_os = "linux")]
 async fn source_attention(source: &Source) -> Vec<Value> {
     match source {
         Source::Bridged(open) => open.iter().map(OpenDecision::attention).collect(),
         Source::Hosted(session) => hosted_attention(session).await,
     }
-}
-
-#[cfg(not(target_os = "linux"))]
-async fn source_attention(source: &Source) -> Vec<Value> {
-    let Source::Bridged(open) = source;
-    open.iter().map(OpenDecision::attention).collect()
 }
 
 impl RemoteWorks {
@@ -66,7 +49,6 @@ impl RemoteWorks {
     }
 }
 
-#[cfg(target_os = "linux")]
 async fn hosted_attention(session: &LiveSession) -> Vec<Value> {
     session
         .broker()
