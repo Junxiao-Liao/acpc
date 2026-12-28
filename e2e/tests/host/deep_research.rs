@@ -263,14 +263,6 @@ async fn a_research_goes_on_after_its_host_was_closed() -> anyhow::Result<()> {
         vec![script(vec![
             page_opened("open", PAGE, FACT),
             save(PAGE, FACT),
-            delegate(WORKER_QUESTION),
-            finish(),
-        ])],
-    );
-    researcher(
-        &mut agent,
-        WORKER_QUESTION,
-        vec![script(vec![
             mark(&working),
             Step::WaitCancel,
             Step::Finish {
