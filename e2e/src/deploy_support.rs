@@ -1,3 +1,4 @@
+use crate::failure_details::{ShownAsyncCommand, ShownCommand};
 use std::path::{Path, PathBuf};
 
 use anyhow::ensure;
@@ -36,7 +37,7 @@ impl Drop for ComposeGuard {
         for (key, value) in &self.env {
             command.env(key, value);
         }
-        let _ = command.output();
+        let _ = command.shown_output();
     }
 }
 
@@ -91,7 +92,7 @@ pub fn write_auth_fixture(deploy: &Path) -> anyhow::Result<()> {
 pub async fn run_output(
     command: &mut tokio::process::Command,
 ) -> anyhow::Result<std::process::Output> {
-    Ok(command.output().await?)
+    Ok(command.shown_output().await?)
 }
 
 pub async fn run_ok(command: &mut tokio::process::Command, label: &str) -> anyhow::Result<String> {

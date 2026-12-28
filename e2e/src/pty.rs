@@ -6,6 +6,7 @@ use base64::Engine as _;
 use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use tokio::sync::Notify;
 
+use crate::failure_details::show;
 use crate::whole_frames::WholeFrameScreen;
 use crate::windows_terminal_keys::write_like_a_windows_terminal;
 
@@ -165,6 +166,7 @@ impl PtySession {
         let mut command = CommandBuilder::new(program);
         command.args(args);
         command.cwd(cwd);
+        show("start in a terminal", &format!("{program} {args:?}"));
         for (key, value) in env {
             command.env(key, value);
         }
@@ -210,6 +212,7 @@ pub struct PtySessionHandle {
 
 impl PtySessionHandle {
     pub fn write(&self, bytes: &[u8]) -> anyhow::Result<()> {
+        show("typed", &format!("{:?}", String::from_utf8_lossy(bytes)));
         let mut writer = self
             .inner
             .writer
@@ -347,6 +350,7 @@ impl PtySessionHandle {
     }
 
     pub async fn wait_for_text(&self, needle: &str, timeout_secs: u64) -> anyhow::Result<()> {
+        show("wait for screen text", needle);
         let deadline = Instant::now() + Duration::from_secs(timeout_secs);
         loop {
             let notified = self.inner.notify.notified();
@@ -354,6 +358,7 @@ impl PtySessionHandle {
             notified.as_mut().enable();
             if self.screen_text().contains(needle) {
                 self.finish_drawing().await;
+                show("screen", &self.screen_text());
                 return Ok(());
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -459,6 +464,7 @@ impl PtySessionHandle {
 
 impl Drop for PtySessionHandle {
     fn drop(&mut self) {
+        show("terminal at the end", &self.diagnostic_report());
         self.kill();
     }
 }

@@ -9,6 +9,7 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 use super::HOSTNAME;
+use crate::failure_details::show;
 
 const RAW_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -50,6 +51,10 @@ async fn exchange(
     headers: &[(&str, &str)],
     body: Option<&Value>,
 ) -> anyhow::Result<RawResponse> {
+    show(
+        &format!("asked {method} {path} {headers:?}"),
+        &body.map_or_default(Value::to_string),
+    );
     let encoded = body.map(serde_json::to_vec).transpose()?;
     let mut head = format!("{method} {path} HTTP/1.1\r\n");
     if !headers
@@ -84,6 +89,10 @@ async fn exchange(
         response_headers.push((name.trim().to_ascii_lowercase(), value.trim().to_owned()));
     }
     let bytes = read_body(&mut reader, &response_headers, status).await?;
+    show(
+        &format!("answer {status} to {method} {path} {response_headers:?}"),
+        &String::from_utf8_lossy(&bytes),
+    );
     let parsed = parse_body(&bytes);
     Ok(RawResponse {
         status,

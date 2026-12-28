@@ -1,3 +1,4 @@
+use crate::failure_details::{ShownAsyncChild, show};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -185,9 +186,13 @@ impl AcpcWorld {
 }
 
 pub async fn run_capture(command: &mut tokio::process::Command, timeout_secs: u64) -> Completed {
+    show("start", &format!("{:?}", command.as_std()));
     let child = command.spawn().expect("spawn acpc");
-    let waited =
-        tokio::time::timeout(Duration::from_secs(timeout_secs), child.wait_with_output()).await;
+    let waited = tokio::time::timeout(
+        Duration::from_secs(timeout_secs),
+        child.shown_wait_with_output(),
+    )
+    .await;
     match waited {
         Ok(Ok(output)) => Completed {
             code: output.status.code(),

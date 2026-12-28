@@ -50,6 +50,14 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run check:browser -- --shard=${{ matrix.shard }}/4
+      - name: Upload pictures and traces of failed checks
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-browser-checks-${{ matrix.shard }}
+          path: web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
 
   sources:
     name: web, desktop and deployment sources
@@ -128,7 +136,7 @@ jobs:
         with:
           tool: cargo-nextest
       - run: cargo build --workspace --locked
-      - run: cargo nextest run --locked --profile ci -p acpc-e2e --partition slice:${{ matrix.part }} --test-threads 8 --no-fail-fast --failure-output immediate-final --status-level fail
+      - run: cargo nextest run --locked --profile ci -p acpc-e2e --partition slice:${{ matrix.part }} --test-threads 8 --no-fail-fast
 
   released-harnesses:
     name: test with released harnesses
@@ -290,6 +298,14 @@ jobs:
         env:
           DEBUG: pw:browser
         run: xvfb-run --auto-servernum npm run check:desktop
+      - name: Upload pictures and traces of failed checks
+        if: failure() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-desktop-checks
+          path: desktop/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Archive portable package
         working-directory: desktop/dist
         run: tar -cf "../acpc-desktop-${{ runner.os }}-${{ runner.arch }}.tar" .

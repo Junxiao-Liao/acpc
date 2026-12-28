@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::failure_details::ShownChild;
 
 pub fn run_plain(
     world: &AcpcWorld,
@@ -31,7 +32,7 @@ pub fn run_plain(
     loop {
         match child.try_wait()? {
             Some(_) => {
-                let output = child.wait_with_output()?;
+                let output = child.shown_wait_with_output()?;
                 return Ok((
                     output.status.code().unwrap_or(-1),
                     String::from_utf8_lossy(&output.stdout).into_owned(),

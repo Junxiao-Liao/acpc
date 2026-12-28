@@ -1,3 +1,4 @@
+use crate::failure_details::{show_bytes};
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
@@ -81,6 +82,7 @@ impl EventFeed {
                 .chunk()
                 .await?
                 .context("stream ended before a complete line")?;
+            show_bytes("stream received", &chunk);
             self.buffer.extend_from_slice(&chunk);
         }
     }

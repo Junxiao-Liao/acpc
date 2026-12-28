@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncChild;
 use std::process::Stdio;
 
 use acpc_e2e::acpc_world::{AcpcWorld, run_capture, standard_scenario};
@@ -112,7 +113,7 @@ async fn a_reader_that_stops_ends_a_list_quietly() -> anyhow::Result<()> {
         command.args(arguments).current_dir(&world.workspace);
         let mut child = command.spawn()?;
         drop(child.stdout.take());
-        let ended = child.wait_with_output().await?;
+        let ended = child.shown_wait_with_output().await?;
         let errors = String::from_utf8(ended.stderr)?;
         assert!(ended.status.success(), "{arguments:?}: {errors}");
         assert!(!errors.contains("Error"), "{arguments:?}: {errors}");

@@ -3,6 +3,8 @@ dir = "target/nextest"
 
 [profile.default]
 retries = 0
+status-level = "retry"
+failure-output = "immediate-final"
 test-threads = "num-cpus"
 slow-timeout = { period = "15s", terminate-after = 4, grace-period = "5s" }
 leak-timeout = "500ms"
@@ -22,6 +24,8 @@ retries = 0
 test-threads = "num-cpus"
 slow-timeout = { period = "60s", terminate-after = 3, grace-period = "10s" }
 leak-timeout = "1s"
+status-level = "retry"
+failure-output = "immediate-final"
 
 [[profile.default.overrides]]
 filter = 'test(/^stress_/)'

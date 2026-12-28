@@ -9,6 +9,7 @@ pub mod acpc_world;
 pub mod bridge_host;
 pub mod db_fixtures;
 pub mod deploy_support;
+pub mod failure_details;
 pub mod fake_acp;
 pub use fake_acp::{
     controls as fake_acp_controls, runtime as fake_acp_runtime, session as fake_acp_session,
@@ -31,6 +32,7 @@ pub mod unwritable_output;
 mod whole_frames;
 mod windows_terminal_keys;
 
+use crate::failure_details::{ShownAsyncCommand, ShownCommand};
 use std::path::{Path, PathBuf};
 
 pub fn workspace_root() -> PathBuf {
@@ -166,7 +168,9 @@ pub fn seed_harness(
     let (program, rest) = command_line
         .split_first()
         .ok_or_else(|| anyhow::anyhow!("missing harness add program"))?;
-    let output = std::process::Command::new(program).args(rest).output()?;
+    let output = std::process::Command::new(program)
+        .args(rest)
+        .shown_output()?;
     if !output.status.success() {
         anyhow::bail!(
             "harness add {harness_id} failed: {}",
@@ -221,7 +225,7 @@ pub async fn replay_events(
         .ok_or_else(|| anyhow::anyhow!("missing replay program"))?;
     let output = tokio::process::Command::new(program)
         .args(rest)
-        .output()
+        .shown_output()
         .await?;
     if !output.status.success() {
         anyhow::bail!("replay failed: {}", String::from_utf8_lossy(&output.stderr));

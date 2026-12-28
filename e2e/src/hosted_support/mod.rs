@@ -15,6 +15,7 @@ pub use accounts::{ADMIN, NAME, PASSWORD, SECOND_NAME, auth_settings, sign_in_at
 pub use feed::EventFeed;
 pub use raw::RawResponse;
 
+use crate::failure_details::{ShownAsyncCommand, shown_answer};
 use crate::{process::CliSession, resolve_acpc_host_bin};
 use anyhow::{Context, ensure};
 use reqwest::{
@@ -75,7 +76,7 @@ impl HostedFixture {
     pub async fn run_to_end(&self, extra_args: &[String]) -> anyhow::Result<std::process::Output> {
         let mut command = host_command(&self.config, &self.signing_key, extra_args, &[]);
         command.kill_on_drop(true);
-        Ok(timeout(DEADLINE, command.output()).await??)
+        Ok(timeout(DEADLINE, command.shown_output()).await??)
     }
 
     pub async fn start_with(&self, extra_args: &[String]) -> anyhow::Result<HostedHost> {
@@ -215,9 +216,7 @@ impl HostedHost {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await?;
-        let status = response.status();
-        let text = response.text().await?;
+        let (status, text) = shown_answer(request).await?;
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         Ok((status, value))
     }

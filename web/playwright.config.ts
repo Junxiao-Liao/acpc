@@ -9,6 +9,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     browserName: 'chromium',
+    screenshot: 'only-on-failure',
+    trace: 'retain-on-failure',
   },
   webServer: [
     {

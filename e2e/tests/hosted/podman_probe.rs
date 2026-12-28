@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncCommand;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -28,7 +29,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
             .arg("--check-agents-config")
             .arg(&real.runtime)
             .env("ACPC_HOST_TEST_SENTINEL", "host-only-test-value")
-            .output(),
+            .shown_output(),
     )
     .await??;
     ensure!(
@@ -58,7 +59,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&false_config)
-            .output(),
+            .shown_output(),
     )
     .await??;
     ensure!(
@@ -81,7 +82,7 @@ async fn probe_runtime_contract(real: &RealRuntime) -> anyhow::Result<()> {
         Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&early_config)
-            .output(),
+            .shown_output(),
     )
     .await??;
     ensure!(

@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownCommand;
 use std::path::Path;
 
 use super::support::*;
@@ -40,7 +41,7 @@ pub fn seed_demo_harness(world: &AcpcWorld) -> anyhow::Result<()> {
         .arg("--login-arg")
         .arg(login_script.display().to_string())
         .arg("--default");
-    let output = command.output()?;
+    let output = command.shown_output()?;
     ensure!(
         output.status.success(),
         "harness add demo failed: {}",

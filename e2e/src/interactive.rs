@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
+use crate::failure_details::show;
+
 pub struct InteractiveRun {
     child: Box<dyn process_wrap::tokio::ChildWrapper>,
     stdin: Option<tokio::process::ChildStdin>,
@@ -18,6 +20,7 @@ impl InteractiveRun {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped());
+        show("start", &format!("{:?}", command.as_std()));
         let mut wrapped = crate::process_control::wrapped_command(command);
         let mut child = wrapped.spawn()?;
         let stdin = child.stdin().take();
@@ -27,10 +30,10 @@ impl InteractiveRun {
         let stderr = Arc::new(Mutex::new(Vec::new()));
         let notify = Arc::new(Notify::new());
         if let Some(pipe) = stdout_pipe {
-            spawn_reader(pipe, Arc::clone(&stdout), Arc::clone(&notify));
+            spawn_reader("stdout", pipe, Arc::clone(&stdout), Arc::clone(&notify));
         }
         if let Some(pipe) = stderr_pipe {
-            spawn_reader(pipe, Arc::clone(&stderr), Arc::clone(&notify));
+            spawn_reader("stderr", pipe, Arc::clone(&stderr), Arc::clone(&notify));
         }
         Ok(Self {
             child,
@@ -46,6 +49,7 @@ impl InteractiveRun {
             .stdin
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("stdin already closed"))?;
+        show("sent", line);
         stdin.write_all(line.as_bytes()).await?;
         stdin.write_all(b"\n").await?;
         stdin.flush().await?;
@@ -57,6 +61,7 @@ impl InteractiveRun {
             .stdin
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("stdin already closed"))?;
+        show("sent", text);
         stdin.write_all(text.as_bytes()).await?;
         stdin.flush().await?;
         Ok(())
@@ -158,7 +163,11 @@ impl InteractiveRun {
             Err(_) => {
                 let _ = self.child.start_kill();
                 let _ = self.child.wait().await;
-                anyhow::bail!("process timed out after {timeout_secs}s")
+                anyhow::bail!(
+                    "process timed out after {timeout_secs}s; stdout: {} stderr: {}",
+                    self.stdout_text(),
+                    self.stderr_text()
+                )
             }
         }
     }
@@ -170,6 +179,7 @@ impl InteractiveRun {
 }
 
 fn spawn_reader(
+    title: &'static str,
     mut pipe: impl AsyncReadExt + Unpin + Send + 'static,
     sink: Arc<Mutex<Vec<u8>>>,
     notify: Arc<Notify>,
@@ -183,9 +193,11 @@ fn spawn_reader(
                     return;
                 }
                 Ok(count) => {
+                    let bytes = buffer.get(..count).unwrap_or(&[]);
+                    show(title, &String::from_utf8_lossy(bytes));
                     sink.lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .extend_from_slice(buffer.get(..count).unwrap_or(&[]));
+                        .extend_from_slice(bytes);
                     notify.notify_waiters();
                 }
             }

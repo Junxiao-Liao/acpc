@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncCommand;
 use std::path::Path;
 
 use acpc_e2e::deploy_support::{WEB_PAGE, WEB_SCRIPT, write_web_app};
@@ -89,7 +90,7 @@ async fn a_folder_without_the_web_app_is_named() -> anyhow::Result<()> {
     let output = tokio::process::Command::new(resolve_acpc_host_bin())
         .args(["--auth-config", "auth.json"])
         .args(web_app_args(&folder))
-        .output()
+        .shown_output()
         .await?;
     let problem = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{problem}");

@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncCommand;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
@@ -49,7 +50,7 @@ impl Containers {
             .arg("--check-agents-config")
             .arg(&self.runtime)
             .env("HOME", self.root.path())
-            .output()
+            .shown_output()
             .await?)
     }
 }

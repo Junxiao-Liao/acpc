@@ -1,3 +1,4 @@
+use crate::failure_details::{show_bytes, shown_answer};
 use std::net::SocketAddr;
 
 use serde_json::Value;
@@ -91,9 +92,8 @@ impl HostClient {
     }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> anyhow::Result<HostResponse> {
-        let response = request.send().await?;
-        let status = response.status().as_u16();
-        let raw = response.text().await?;
+        let (status, raw) = shown_answer(request).await?;
+        let status = status.as_u16();
         let body = serde_json::from_str(&raw).unwrap_or(Value::Null);
         Ok(HostResponse { status, body, raw })
     }
@@ -219,7 +219,11 @@ impl SseStream {
         }
         let response = request.send().await?;
         if !response.status().is_success() {
-            anyhow::bail!("sse connect failed with status {}", response.status());
+            let status = response.status();
+            anyhow::bail!(
+                "sse connect failed with status {status}: {}",
+                response.text().await.unwrap_or_default()
+            );
         }
         Ok(Self {
             response,
@@ -240,6 +244,7 @@ impl SseStream {
             let chunk = tokio::time::timeout(remaining, self.response.chunk()).await;
             match chunk {
                 Ok(Ok(Some(bytes))) => {
+                    show_bytes("stream received", &bytes);
                     self.buffer.extend_from_slice(&bytes);
                 }
                 Ok(Ok(None)) => return Ok(None),

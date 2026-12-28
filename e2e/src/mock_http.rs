@@ -12,6 +12,8 @@ use axum::routing::any;
 use futures_util::StreamExt;
 use tokio::sync::{Notify, oneshot};
 
+use crate::failure_details::show;
+
 #[derive(Debug, Clone)]
 pub struct RecordedRequest {
     pub method: String,
@@ -53,6 +55,10 @@ impl RequestLog {
     }
 
     pub fn push(&self, request: RecordedRequest) {
+        show(
+            &format!("mock server asked {} {}", request.method, request.path),
+            &String::from_utf8_lossy(&request.body),
+        );
         self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -96,7 +102,10 @@ impl RequestLog {
                 .await
                 .is_err()
             {
-                anyhow::bail!("timed out waiting for {count} requests");
+                anyhow::bail!(
+                    "timed out waiting for {count} requests (got {})",
+                    self.all().len()
+                );
             }
         }
     }

@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncCommand;
 use std::path::Path;
 use std::process::Output;
 
@@ -11,7 +12,7 @@ async fn check_health(port: u16) -> anyhow::Result<Output> {
     Ok(tokio::process::Command::new(resolve_acpc_host_bin())
         .args(["--check-health", &port.to_string()])
         .env("HTTP_PROXY", "http://127.0.0.1:9")
-        .output()
+        .shown_output()
         .await?)
 }
 
@@ -81,7 +82,7 @@ async fn a_log_file_that_cannot_be_written_is_named() -> anyhow::Result<()> {
     let output = tokio::process::Command::new(resolve_acpc_host_bin())
         .args(["--auth-config", "auth.json", "--log-file"])
         .arg(root.path())
-        .output()
+        .shown_output()
         .await?;
     let problem = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{problem}");

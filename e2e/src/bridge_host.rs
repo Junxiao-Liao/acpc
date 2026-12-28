@@ -1,3 +1,4 @@
+use crate::failure_details::{show};
 use std::time::Duration;
 
 use acpc_protocol::remote_work::BRIDGE_MESSAGE_BYTES;
@@ -109,12 +110,13 @@ impl BridgedWork {
             {
                 Some(Ok(Message::Close(_))) => return Ok(()),
                 Some(Ok(_)) => {}
-                Some(Err(_)) | None => bail!("the bridge was dropped without closing its work"),
+                ended => bail!("the bridge was dropped without closing its work: {ended:?}"),
             }
         }
     }
 
     pub async fn send(&mut self, message: Value) -> anyhow::Result<()> {
+        show("web socket sent", &message.to_string());
         self.socket
             .send(Message::Text(message.to_string().into()))
             .await?;
@@ -182,8 +184,13 @@ async fn next_message(
             .await
             .context("the bridge sent nothing more")?
         {
-            Some(Ok(Message::Text(text))) => return Ok(serde_json::from_str(&text)?),
-            Some(Ok(Message::Close(_)) | Err(_)) | None => bail!("the bridge closed"),
+            Some(Ok(Message::Text(text))) => {
+                show("web socket received", &text);
+                return Ok(serde_json::from_str(&text)?);
+            }
+            Some(Ok(Message::Close(frame))) => bail!("the bridge closed: {frame:?}"),
+            Some(Err(error)) => bail!("the bridge failed: {error}"),
+            None => bail!("the bridge closed without saying so"),
             Some(Ok(_)) => {}
         }
     }

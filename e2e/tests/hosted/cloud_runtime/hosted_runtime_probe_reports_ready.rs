@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::failure_details::ShownAsyncCommand;
 
 #[tokio::test]
 async fn hosted_runtime_probe_reports_ready() -> anyhow::Result<()> {
@@ -9,7 +10,7 @@ async fn hosted_runtime_probe_reports_ready() -> anyhow::Result<()> {
         tokio::process::Command::new(resolve_acpc_host_bin())
             .arg("--check-agents-config")
             .arg(&runtime)
-            .output(),
+            .shown_output(),
     )
     .await??;
     ensure!(

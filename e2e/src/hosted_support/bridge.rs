@@ -1,3 +1,4 @@
+use crate::failure_details::{show};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -144,6 +145,7 @@ impl BridgeSocket {
 
     pub async fn send_json(&mut self, message: &Value) -> anyhow::Result<()> {
         let text = serde_json::to_string(message)?;
+        show("web socket sent", &text);
         timeout(DEADLINE, self.sink.send(Message::Text(text.into())))
             .await
             .context("bridge websocket send timed out")??;
@@ -151,10 +153,15 @@ impl BridgeSocket {
     }
 
     pub async fn next_incoming(&mut self) -> anyhow::Result<BridgeIncoming> {
-        timeout(DEADLINE, self.incoming.recv())
+        let incoming = timeout(DEADLINE, self.incoming.recv())
             .await
             .context("timed out waiting for bridge message")?
-            .context("bridge reader channel closed")
+            .context("bridge reader channel closed")?;
+        match &incoming {
+            BridgeIncoming::Message(value) => show("web socket received", &value.to_string()),
+            BridgeIncoming::Closed(reason) => show("web socket closed", reason),
+        }
+        Ok(incoming)
     }
 
     pub async fn next_message(&mut self) -> anyhow::Result<Value> {

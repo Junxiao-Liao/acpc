@@ -1,3 +1,4 @@
+use crate::failure_details::{show_bytes, shown_answer};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -137,9 +138,7 @@ impl CloudHost {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await?;
-        let status = response.status();
-        let text = response.text().await?;
+        let (status, text) = shown_answer(request).await?;
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         Ok((status, value))
     }
@@ -231,7 +230,10 @@ impl SseReader {
                 .await
                 .context("timed out waiting for SSE bytes")??;
             match chunk {
-                Some(bytes) => self.buffer.extend_from_slice(&bytes),
+                Some(bytes) => {
+                    show_bytes("stream received", &bytes);
+                    self.buffer.extend_from_slice(&bytes);
+                }
                 None => return Ok(None),
             }
         }

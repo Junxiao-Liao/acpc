@@ -516,8 +516,13 @@ fn run_out_of_memory() -> ! {
     std::process::exit(137)
 }
 
+#[track_caller]
 fn require(condition: bool) {
     if !condition {
+        acpc_e2e::failure_details::show(
+            "not as required",
+            &std::panic::Location::caller().to_string(),
+        );
         std::process::exit(2);
     }
 }
@@ -538,9 +543,8 @@ fn require_isolation() {
 #[cfg(unix)]
 fn require_unprivileged_read_only_root() {
     require(!nix::unistd::getuid().is_root());
-    let flags =
-        nix::sys::statvfs::statvfs("/").map_or_else(|_| std::process::exit(2), |stat| stat.flags());
-    require(flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY));
+    let flags = nix::sys::statvfs::statvfs("/").map(|stat| stat.flags());
+    require(flags.is_ok_and(|flags| flags.contains(nix::sys::statvfs::FsFlags::ST_RDONLY)));
 }
 
 #[cfg(not(unix))]

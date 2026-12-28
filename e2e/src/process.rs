@@ -6,12 +6,15 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Notify;
 
+use crate::failure_details::{ShownAsyncCommand, show};
+
 pub struct ChildGuard {
     child: Box<dyn process_wrap::tokio::ChildWrapper>,
 }
 
 impl ChildGuard {
     pub fn spawn(command: tokio::process::Command) -> anyhow::Result<(Self, u32)> {
+        show("start", &format!("{:?}", command.as_std()));
         let mut wrapped = crate::process_control::wrapped_command(command);
         let child = wrapped.spawn()?;
         let pid = child.id().unwrap_or(0);
@@ -179,7 +182,11 @@ impl<'a> OccurrenceCounter<'a> {
     }
 }
 
-async fn drain_stream(mut reader: impl AsyncReadExt + Unpin, capture: Arc<StreamCapture>) {
+async fn drain_stream(
+    title: String,
+    mut reader: impl AsyncReadExt + Unpin,
+    capture: Arc<StreamCapture>,
+) {
     let mut chunk = [0u8; 4096];
     loop {
         match reader.read(&mut chunk).await {
@@ -187,7 +194,11 @@ async fn drain_stream(mut reader: impl AsyncReadExt + Unpin, capture: Arc<Stream
                 capture.notify.notify_waiters();
                 return;
             }
-            Ok(read) => capture.append(chunk.get(..read).unwrap_or(&[])),
+            Ok(read) => {
+                let bytes = chunk.get(..read).unwrap_or(&[]);
+                show(&title, &String::from_utf8_lossy(bytes));
+                capture.append(bytes);
+            }
         }
     }
 }
@@ -238,6 +249,7 @@ impl CliSession {
     }
 
     fn from_guard(mut guard: ChildGuard) -> anyhow::Result<Self> {
+        let id = guard.pid();
         let stdin = guard
             .child
             .stdin()
@@ -255,8 +267,16 @@ impl CliSession {
             .ok_or_else(|| anyhow::anyhow!("stderr unavailable"))?;
         let stdout_capture = Arc::new(StreamCapture::new());
         let stderr_capture = Arc::new(StreamCapture::new());
-        tokio::spawn(drain_stream(stdout, Arc::clone(&stdout_capture)));
-        tokio::spawn(drain_stream(stderr, Arc::clone(&stderr_capture)));
+        tokio::spawn(drain_stream(
+            format!("{id} stdout"),
+            stdout,
+            Arc::clone(&stdout_capture),
+        ));
+        tokio::spawn(drain_stream(
+            format!("{id} stderr"),
+            stderr,
+            Arc::clone(&stderr_capture),
+        ));
         Ok(Self {
             guard,
             stdin: Some(stdin),
@@ -274,6 +294,7 @@ impl CliSession {
             .stdin
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("stdin already closed"))?;
+        show("sent", line);
         stdin.write_all(line.as_bytes()).await?;
         stdin.write_all(b"\n").await?;
         stdin.flush().await?;
@@ -360,6 +381,7 @@ impl CliSession {
                 }
             };
         tokio::time::sleep(Duration::from_millis(120)).await;
+        show("ended", &status.to_string());
         Ok(CliOutcome {
             status,
             stdout: self.stdout_so_far(),
@@ -382,6 +404,7 @@ impl CliSession {
                 }
             };
         tokio::time::sleep(Duration::from_millis(120)).await;
+        show("ended", &status.to_string());
         Ok(CliOutcome {
             status,
             stdout: self.stdout_so_far(),
@@ -411,7 +434,7 @@ pub async fn run_acpc_env(
     for (key, value) in env {
         command.env(key, value);
     }
-    let output = tokio::time::timeout(Duration::from_secs(timeout_secs), command.output())
+    let output = tokio::time::timeout(Duration::from_secs(timeout_secs), command.shown_output())
         .await
         .map_err(|_| anyhow::anyhow!("acpc run timed out after {timeout_secs}s"))??;
     Ok(CliOutcome {

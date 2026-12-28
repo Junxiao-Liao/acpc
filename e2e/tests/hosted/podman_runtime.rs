@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownCommand;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,7 +22,7 @@ impl Drop for ImageGuard {
     fn drop(&mut self) {
         let _ = std::process::Command::new("podman")
             .args(["image", "rm", "--force", "--ignore", &self.tag])
-            .output();
+            .shown_output();
     }
 }
 

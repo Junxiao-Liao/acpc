@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncCommand;
 use std::path::Path;
 
 use acpc_e2e::hosted_support::HostedFixture;
@@ -21,7 +22,7 @@ async fn assert_refused(
         .arg(option)
         .arg(config)
         .env_remove("ACPC_E2E_SIGNING_KEY")
-        .output()
+        .shown_output()
         .await?;
     let problem = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{problem}");

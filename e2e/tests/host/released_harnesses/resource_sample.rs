@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::{ShownAsyncCommand, ShownCommand};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -152,7 +153,7 @@ async fn start_provider(kind: HarnessKind) -> anyhow::Result<ProviderFixture> {
 }
 
 async fn run_success(command: &mut Command, label: &str) -> anyhow::Result<()> {
-    let output = command.output().await?;
+    let output = command.shown_output().await?;
     ensure!(
         output.status.success(),
         "{label} failed: stdout={} stderr={}",
@@ -501,7 +502,7 @@ fn summary(samples: &[TrialReport], key: fn(&TrialReport) -> f64) -> Value {
 }
 
 fn cpu_info() -> Value {
-    let output = std::process::Command::new("lscpu").arg("-J").output();
+    let output = std::process::Command::new("lscpu").arg("-J").shown_output();
     output
         .ok()
         .filter(|output| output.status.success())

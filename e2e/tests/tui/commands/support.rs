@@ -1,5 +1,6 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
 pub use acpc_e2e::db_fixtures::connect;
+use acpc_e2e::failure_details::ShownCommand;
 pub use acpc_e2e::fake_acp_spec::{
     AttachScript, ElicitStep, FakeControlSpec, FakeModelSpec, FakeOptionSpec, PromptScript,
     Scenario, Step, finish, state, text,
@@ -150,7 +151,7 @@ pub fn seed_fake_harness_with_options(
     if default {
         command.arg("--default");
     }
-    let output = command.output()?;
+    let output = command.shown_output()?;
     anyhow::ensure!(
         output.status.success(),
         "harness add {id} failed: {}",

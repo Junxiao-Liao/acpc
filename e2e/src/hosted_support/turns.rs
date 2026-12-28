@@ -1,3 +1,4 @@
+use crate::failure_details::shown_answer;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, ensure};
@@ -66,9 +67,7 @@ async fn send_turn(
     }
     let chat = format!("{base}/api/cloud/chats/{}", request.chat);
     let send = async |builder: RequestBuilder| -> anyhow::Result<(StatusCode, Value)> {
-        let response = builder.bearer_auth(request.token).send().await?;
-        let status = response.status();
-        let text = response.text().await?;
+        let (status, text) = shown_answer(builder.bearer_auth(request.token)).await?;
         let value = serde_json::from_str(&text).unwrap_or(Value::String(text));
         Ok((status, value))
     };

@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::failure_details::ShownCommand;
 
 pub fn downgrade_scenario() -> Scenario {
     let mut scenario = Scenario::v1()
@@ -144,7 +145,7 @@ async fn mode_downgrade_clears_grants() -> anyhow::Result<()> {
         .arg(&world.data_dir)
         .arg("--replay")
         .arg(&session_ids[0])
-        .output()?;
+        .shown_output()?;
     ensure!(
         output.status.success(),
         "downgrade replay failed: {}",

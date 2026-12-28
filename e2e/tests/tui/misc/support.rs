@@ -1,4 +1,5 @@
 pub use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::failure_details::ShownCommand;
 pub use acpc_e2e::fake_acp_spec::{
     FakeModelSpec, FakeOptionSpec, PermissionStep, PromptScript, Scenario, Step,
 };
@@ -119,7 +120,7 @@ pub fn seed_demo_harness(world: &AcpcWorld, scenario: &Scenario) -> anyhow::Resu
         .arg("--login-arg")
         .arg(login_script.display().to_string())
         .arg("--default");
-    let output = command.output()?;
+    let output = command.shown_output()?;
     ensure!(
         output.status.success(),
         "harness add main failed: {}",

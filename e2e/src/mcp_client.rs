@@ -1,3 +1,4 @@
+use crate::failure_details::follow_async;
 use serde_json::{Value, json};
 
 pub struct McpToolOutcome {
@@ -249,7 +250,7 @@ async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Va
         .args(&args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
     if let Some(env) = config.get("env").and_then(Value::as_array) {
         for item in env {
@@ -264,6 +265,10 @@ async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Va
     let mut child = process
         .spawn()
         .map_err(|error| format!("stdio MCP spawn failed: {error}"))?;
+    let stderr = tokio::spawn(follow_async(
+        "stdio MCP stderr".to_owned(),
+        child.stderr.take(),
+    ));
     let mut stdin = child
         .stdin
         .take()
@@ -299,9 +304,13 @@ async fn stdio_request(config: &Value, method: &str, params: Value) -> Result<Va
             .map_err(|error| format!("stdio MCP frame invalid: {error}"))
     };
     let initialized = exchange(initialize_payload("fake-init")).await;
-    if initialized.is_err() {
+    if let Err(error) = initialized {
         let _ = child.kill().await;
-        return Err("stdio MCP initialize failed".to_owned());
+        let stderr = stderr.await.unwrap_or_default();
+        return Err(format!(
+            "stdio MCP initialize failed: {error}; stderr: {}",
+            String::from_utf8_lossy(&stderr)
+        ));
     }
     let payload = json!({
         "jsonrpc": "2.0",

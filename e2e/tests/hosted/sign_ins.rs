@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncChild;
 use std::process::Stdio;
 
 use acpc_e2e::db_fixtures::connect_to;
@@ -30,7 +31,7 @@ async fn hash_of(password: &str) -> anyhow::Result<String> {
     let answers = format!("short\n{password}\ndifferent-password\n{password}\n{password}\n");
     input.write_all(answers.as_bytes()).await?;
     drop(input);
-    let output = asking.wait_with_output().await?;
+    let output = asking.shown_wait_with_output().await?;
     anyhow::ensure!(output.status.success(), "{output:?}");
     let said = String::from_utf8(output.stdout)?;
     let start = said.find("$argon2id$").context("a hash")?;

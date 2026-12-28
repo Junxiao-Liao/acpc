@@ -1,3 +1,4 @@
+use acpc_e2e::failure_details::ShownAsyncChild;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -188,7 +189,7 @@ impl FakeMachine {
         let text: String = answers.iter().map(|answer| format!("{answer}\n")).collect();
         let _ = stdin.write_all(text.as_bytes()).await;
         drop(stdin);
-        Ok(tokio::time::timeout(TIME_FOR_A_COMMAND, child.wait_with_output()).await??)
+        Ok(tokio::time::timeout(TIME_FOR_A_COMMAND, child.shown_wait_with_output()).await??)
     }
 }
 
