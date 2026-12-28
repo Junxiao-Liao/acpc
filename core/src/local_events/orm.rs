@@ -169,6 +169,7 @@ pub(crate) struct LocalSettingsRow {
     pub(crate) handoff_summarize_harness_id: Option<String>,
     pub(crate) handoff_minimum_events: i64,
     pub(crate) bridge_origin: Option<String>,
+    pub(crate) bridge_account: Option<String>,
     pub(crate) bridge_enabled: bool,
     pub(crate) delegation_timeout_secs: i64,
     pub(crate) delegation_include_session_brief: bool,

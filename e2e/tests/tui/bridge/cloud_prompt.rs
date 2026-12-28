@@ -70,7 +70,7 @@ async fn a_failed_command_keeps_the_open_chat() -> anyhow::Result<()> {
         world.data_dir.to_str().context("UTF-8 path")?,
         "--remote-host",
         &origin,
-        "--bridge-token",
+        "--remote-control-token",
         "cloud-token",
     ]
     .map(str::to_owned);
@@ -86,7 +86,7 @@ async fn a_failed_command_keeps_the_open_chat() -> anyhow::Result<()> {
         ("/open abc".to_owned(), "Error: invalid".to_owned()),
         (
             "too much".to_owned(),
-            "Error: the host answered with an error (429".to_owned(),
+            "Error: the server answered with an error (429".to_owned(),
         ),
         ("hello".to_owned(), format!("answer for {CHAT}")),
         ("too much".to_owned(), "Error: cut off".to_owned()),
@@ -106,7 +106,12 @@ async fn piped_commands_stop_at_the_first_failure() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let origin = start_cloud_host().await?;
     let mut command = world.command();
-    command.args(["--remote-host", &origin, "--bridge-token", "cloud-token"]);
+    command.args([
+        "--remote-host",
+        &origin,
+        "--remote-control-token",
+        "cloud-token",
+    ]);
     let mut run = InteractiveRun::spawn(command)?;
     for line in [format!("/open {CHAT}"), "/open abc".into(), "hello".into()] {
         run.write_line(&line).await?;

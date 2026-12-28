@@ -4,9 +4,9 @@ import { app, safeStorage } from 'electron'
 
 import { tokenExpired } from './token_expiry'
 
-type RemoteAccount = { address: string; email: string; token: string }
+type RemoteAccount = { address: string; name: string; token: string }
 
-type ShownAccount = { address: string; email: string; hasToken: boolean }
+type ShownAccount = { address: string; name: string; hasToken: boolean }
 
 type StoredAccount = Partial<Record<keyof RemoteAccount, unknown>>
 
@@ -37,13 +37,13 @@ function decrypted(token: unknown): string {
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
 
 function store(account: RemoteAccount): void {
-  const { address, email } = account
+  const { address, name } = account
   const secret =
     account.token !== '' && canKeepSecrets()
       ? { token: safeStorage.encryptString(account.token).toString('base64') }
       : {}
   try {
-    writeFileSync(accountFile(), JSON.stringify({ address, email, ...secret }), { mode: 0o600 })
+    writeFileSync(accountFile(), JSON.stringify({ address, name, ...secret }), { mode: 0o600 })
   } catch {}
 }
 
@@ -51,8 +51,8 @@ export function createRemoteAccount() {
   let known: RemoteAccount | null = null
   const read = (): RemoteAccount => {
     if (known === null) {
-      const { address, email, token } = storedAccount()
-      known = { address: text(address), email: text(email), token: decrypted(token) }
+      const { address, name, token } = storedAccount()
+      known = { address: text(address), name: text(name), token: decrypted(token) }
     }
     return tokenExpired(known.token) ? { ...known, token: '' } : known
   }
@@ -64,8 +64,8 @@ export function createRemoteAccount() {
     read,
     remember,
     shown: (): ShownAccount => {
-      const { address, email, token } = read()
-      return { address, email, hasToken: token !== '' }
+      const { address, name, token } = read()
+      return { address, name, hasToken: token !== '' }
     },
     forgetToken: () => remember({ ...read(), token: '' }),
     forget: () => {

@@ -6,7 +6,7 @@ import { app } from 'electron'
 export type ThemeChoice = 'auto' | 'light' | 'dark'
 export type WindowName = 'launcher' | 'local' | 'server'
 
-export type SharedWith = { address: string; email: string }
+export type SharedWith = { address: string; name: string }
 
 type Remembered = {
   folders: readonly string[]
@@ -51,9 +51,9 @@ function sharedSessions(value: unknown): Remembered['shared'] {
   if (typeof value !== 'object' || value === null) return {}
   return Object.fromEntries(
     Object.entries(value).flatMap(([id, account]) => {
-      const { address, email } = (account ?? {}) as Partial<Record<keyof SharedWith, unknown>>
-      return typeof address === 'string' && typeof email === 'string'
-        ? [[id, { address, email }]]
+      const { address, name } = (account ?? {}) as Partial<Record<keyof SharedWith, unknown>>
+      return typeof address === 'string' && typeof name === 'string'
+        ? [[id, { address, name }]]
         : []
     }),
   )

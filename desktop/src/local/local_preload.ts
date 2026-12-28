@@ -147,10 +147,8 @@ contextBridge.exposeInMainWorld('acpcLocal', {
     }
   },
   remoteAccount: () => ipcRenderer.invoke('local-acpc-bridge-account'),
-  sendRemoteCode: (address: string, email: string) =>
-    ipcRenderer.invoke('local-acpc-bridge-send-code', address, email),
-  signInRemote: (address: string, email: string, code: string) =>
-    ipcRenderer.invoke('local-acpc-bridge-sign-in', address, email, code),
+  signInRemote: (address: string, name: string, password: string) =>
+    ipcRenderer.invoke('local-acpc-bridge-sign-in', address, name, password),
   signInRemoteByToken: (address: string, token: string) =>
     ipcRenderer.invoke('local-acpc-bridge-use-token', address, token),
   signOutRemote: () => ipcRenderer.invoke('local-acpc-bridge-sign-out'),

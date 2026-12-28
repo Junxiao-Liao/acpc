@@ -121,7 +121,6 @@ test('packaged desktop drives local sessions through the sidecar host', async ()
       'saveTierSetup',
       'searchFiles',
       'searchModels',
-      'sendRemoteCode',
       'sessions',
       'setEffort',
       'setMode',

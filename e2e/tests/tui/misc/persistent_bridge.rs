@@ -130,9 +130,9 @@ async fn persistent_bridge() -> anyhow::Result<()> {
 
     let pty = spawn_bridge_tui(&world)?;
     wait_screen(&pty, "Type a message", 20).await?;
-    pty.write_str("/bridge")?;
+    pty.write_str("/remote-control")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Bridge · ", 8).await?;
+    wait_screen(&pty, "Remote control · ", 8).await?;
     type_bridge_token(&pty, &origin, token).await?;
     wait_bridge_registration(&server, 1, 10).await?;
     exit_bridge_tui(pty, "bridge enable TUI").await?;
@@ -187,10 +187,10 @@ async fn persistent_bridge() -> anyhow::Result<()> {
         "/resume attach registered an unexpected session: {ids:?}"
     );
     settle(300).await;
-    pty.write_str("/bridge")?;
+    pty.write_str("/remote-control")?;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Bridge · ", 8).await?;
-    pty.write(UP)?;
+    wait_screen(&pty, "Remote control · ", 8).await?;
+    pty.write(RIGHT)?;
     settle(200).await;
     pty.write(ENTER)?;
     wait_bridge_inactive(&server, 5).await?;

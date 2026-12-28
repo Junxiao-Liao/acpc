@@ -117,9 +117,9 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         choices: &[],
     },
     SlashCommand {
-        name: "/bridge",
-        aliases: &[],
-        description_key: commands::DESCRIPTION_BRIDGE,
+        name: "/remote-control",
+        aliases: &["/rc", "/bridge"],
+        description_key: commands::DESCRIPTION_REMOTE_CONTROL,
         completes_on_enter: false,
         accepts_args: false,
         input_hint_key: None,

@@ -2,9 +2,7 @@ use std::time::Duration;
 
 use acpc_e2e::bridge_host::FakeBridgeHost;
 use acpc_e2e::interactive::InteractiveRun;
-use acpc_e2e::tui_support::{
-    DOWN, ENTER, ESC, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear,
-};
+use acpc_e2e::tui_support::{ENTER, ESC, RIGHT, exit_tui, settle, wait_screen, wait_screen_clear};
 use anyhow::ensure;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -12,10 +10,10 @@ use tokio::time::timeout;
 
 use super::support::{open_bridge_screen, seeded_world, spawn_tui};
 
-const CONNECTING: &str = "bridge: connecting";
-const CANNOT_CONNECT: &str = "bridge: cannot connect";
-const RECONNECTING: &str = "bridge: reconnecting";
-const CLOSED: &str = "bridge: closed by host";
+const CONNECTING: &str = "remote: connecting";
+const CANNOT_CONNECT: &str = "remote: cannot connect";
+const RECONNECTING: &str = "remote: reconnecting";
+const CLOSED: &str = "remote: stopped by server";
 
 #[tokio::test]
 async fn a_silent_bridge_host_does_not_block_the_screen() -> anyhow::Result<()> {
@@ -24,9 +22,9 @@ async fn a_silent_bridge_host_does_not_block_the_screen() -> anyhow::Result<()> 
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "slow-token",
         ],
     )?;
@@ -55,16 +53,16 @@ async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()>
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "slow-token",
         ],
     )?;
     let mut silent = host.accept_silently().await?;
     wait_screen(&pty, CONNECTING, 5).await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
+    for key in [RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
     wait_screen_clear(&pty, &[CONNECTING], 5).await?;
@@ -83,19 +81,19 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "slow-token",
         ],
     )?;
     let mut work = host.receive_registration().await?;
     wait_screen(&pty, CONNECTING, 5).await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
+    for key in [RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
-    wait_screen(&pty, "Host and token forgotten", 5).await?;
+    wait_screen(&pty, "Signed out", 5).await?;
     work.confirm_registration().await?;
     work.wait_unregistered().await?;
     exit_tui(&pty).await?;
@@ -110,9 +108,9 @@ async fn quitting_takes_the_session_off_the_host() -> anyhow::Result<()> {
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "quit-token",
         ],
     )?;
@@ -131,9 +129,9 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "close-token",
         ],
     )?;
@@ -148,9 +146,9 @@ async fn a_bridge_closed_by_the_host_stays_closed() -> anyhow::Result<()> {
         "a closed bridge connected again"
     );
     open_bridge_screen(&pty).await?;
-    wait_screen(&pty, "Bridge · closed by host", 5).await?;
+    wait_screen(&pty, "Remote control · stopped by server", 5).await?;
     pty.write(ESC)?;
-    wait_screen_clear(&pty, &["Bridge · "], 5).await?;
+    wait_screen_clear(&pty, &["Remote control · "], 5).await?;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(8).await?.status.success());
     Ok(())
@@ -163,20 +161,21 @@ async fn a_session_the_host_does_not_accept_is_never_called_connected() -> anyho
     let mut command = world.command();
     command
         .current_dir(&world.workspace)
-        .args(["--plain", "--bridge-host", &host.origin])
-        .args(["--bridge-token", "refused-token"]);
+        .args(["--plain", "--remote-control", &host.origin])
+        .args(["--remote-control-token", "refused-token"]);
     let mut run = InteractiveRun::spawn(command)?;
     for _ in 0..3 {
         let work = host.receive_registration().await?;
         work.refuse("work identifier unavailable").await?;
     }
     let work = host.register_work().await?;
-    run.wait_stderr_count("Bridge: connected", 1, 5).await?;
+    run.wait_stderr_count("Remote control: connected", 1, 5)
+        .await?;
     let shown = run.stderr_text();
-    ensure!(!shown.contains("Bridge: reconnecting"), "{shown}");
+    ensure!(!shown.contains("Remote control: reconnecting"), "{shown}");
     ensure!(
         shown
-            .matches("the host did not accept this session: work identifier unavailable")
+            .matches("the server did not accept this session: work identifier unavailable")
             .count()
             == 1,
         "{shown}"

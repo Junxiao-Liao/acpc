@@ -3,27 +3,26 @@ use std::borrow::Cow;
 use rust_i18n::t;
 use uuid::Uuid;
 
+use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
 use crate::tui_app::text_input::TextInput;
 
-const TOKEN_MASK: &str = "••••••••";
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BridgeField {
-    Host,
-    Email,
-    Code,
+    WebAddress,
+    Name,
+    Password,
     Token,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BridgeButton {
-    SendCode,
     SignIn,
-    SendAgain,
     UseToken,
-    UseEmail,
+    UsePassword,
     Connect,
+    ChangeSignIn,
+    CopyLink,
     Disconnect,
     Forget,
 }
@@ -34,109 +33,126 @@ pub(crate) enum BridgeSlot {
     Button(BridgeButton),
 }
 
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct CodeRecipient {
-    pub host: String,
-    pub email: String,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BridgeView {
+    SavedSignIn,
+    PasswordForm,
+    TokenForm,
 }
 
 pub(crate) struct SignInRequest {
     pub id: Uuid,
     pub origin: String,
-    pub step: SignInStep,
+    pub name: String,
+    pub password: String,
 }
 
-pub(crate) enum SignInStep {
-    SendCode(CodeRecipient),
-    EnterCode { email: String, code: String },
+pub(crate) struct NewSignIn {
+    pub token: String,
+    pub name: Option<String>,
 }
 
-#[derive(Clone)]
-pub(crate) struct PendingAnswer {
-    pub id: Uuid,
-    pub button: BridgeButton,
+pub(crate) struct SavedSignIn {
+    pub origin: Option<String>,
+    pub name: Option<String>,
+    pub enabled: bool,
+    pub has_token: bool,
 }
 
 #[derive(Clone)]
 pub(crate) struct BridgeOverlay {
-    pub origin: TextInput,
-    pub email: TextInput,
-    pub code: TextInput,
+    pub view: BridgeView,
+    pub web_address: TextInput,
+    pub name: TextInput,
+    pub password: TextInput,
     pub token: TextInput,
     pub focused: usize,
     pub enabled: bool,
-    pub has_saved_token: bool,
-    pub enters_token: bool,
-    pub code_sent_to: Option<CodeRecipient>,
-    pub waits_for: Option<PendingAnswer>,
+    pub status: Option<BridgeStatus>,
+    pub waits_for: Option<Uuid>,
     pub error: String,
 }
 
+fn filled(text: Option<String>) -> TextInput {
+    let mut input = TextInput::default();
+    input.set_value(text.unwrap_or_default());
+    input
+}
+
 impl BridgeOverlay {
-    pub(crate) fn new(
-        origin: Option<String>,
-        enabled: bool,
-        has_saved_token: bool,
-        error: String,
-    ) -> Self {
-        let filled = |text: Option<String>| {
-            let mut input = TextInput::default();
-            if let Some(text) = text {
-                input.set_value(text);
-            }
-            input
-        };
+    pub(crate) fn new(saved: SavedSignIn, status: Option<BridgeStatus>, error: String) -> Self {
+        let is_usable = saved.has_token && saved.origin.is_some();
         Self {
-            origin: filled(origin),
-            email: TextInput::default(),
-            code: TextInput::default(),
-            token: filled(has_saved_token.then(|| TOKEN_MASK.to_owned())),
+            view: if is_usable {
+                BridgeView::SavedSignIn
+            } else {
+                BridgeView::PasswordForm
+            },
+            web_address: filled(saved.origin),
+            name: filled(saved.name),
+            password: TextInput::default(),
+            token: TextInput::default(),
             focused: 0,
-            enabled,
-            has_saved_token,
-            enters_token: has_saved_token,
-            code_sent_to: None,
+            enabled: saved.enabled && is_usable,
+            status,
             waits_for: None,
             error,
         }
     }
 
-    pub(crate) fn recipient(&self) -> CodeRecipient {
-        CodeRecipient {
-            host: self.origin.value().trim().to_owned(),
-            email: self.email.value().trim().to_owned(),
-        }
-    }
-
-    fn has_sent_code(&self) -> bool {
-        self.code_sent_to.as_ref() == Some(&self.recipient())
+    pub(crate) fn show_form(&mut self, view: BridgeView) {
+        self.view = view;
+        self.waits_for = None;
+        self.error.clear();
+        self.focused = self
+            .fields()
+            .iter()
+            .position(|field| self.input(*field).value().trim().is_empty())
+            .unwrap_or_default();
     }
 
     pub(crate) fn fields(&self) -> &'static [BridgeField] {
-        match (self.enters_token, self.has_sent_code()) {
-            (true, _) => &[BridgeField::Host, BridgeField::Token],
-            (false, false) => &[BridgeField::Host, BridgeField::Email],
-            (false, true) => &[BridgeField::Host, BridgeField::Email, BridgeField::Code],
+        match self.view {
+            BridgeView::SavedSignIn => &[],
+            BridgeView::PasswordForm => &[
+                BridgeField::WebAddress,
+                BridgeField::Name,
+                BridgeField::Password,
+            ],
+            BridgeView::TokenForm => &[BridgeField::WebAddress, BridgeField::Token],
         }
     }
 
-    pub(crate) fn buttons(&self) -> Vec<BridgeButton> {
-        let entering: &[BridgeButton] = match (self.enters_token, self.has_sent_code()) {
-            (true, _) => &[BridgeButton::Connect, BridgeButton::UseEmail],
-            (false, false) => &[BridgeButton::SendCode, BridgeButton::UseToken],
-            (false, true) => &[BridgeButton::SignIn, BridgeButton::SendAgain],
-        };
-        let leaving = match (self.enabled, self.has_saved_token) {
-            (true, _) => Some(BridgeButton::Disconnect),
-            (false, true) => Some(BridgeButton::Forget),
-            (false, false) => None,
-        };
-        entering.iter().copied().chain(leaving).collect()
+    pub(crate) fn buttons(&self) -> &'static [BridgeButton] {
+        match (self.view, self.enabled, &self.status) {
+            (BridgeView::PasswordForm, ..) => &[BridgeButton::SignIn, BridgeButton::UseToken],
+            (BridgeView::TokenForm, ..) => &[BridgeButton::Connect, BridgeButton::UsePassword],
+            (BridgeView::SavedSignIn, false, _) => &[
+                BridgeButton::Connect,
+                BridgeButton::ChangeSignIn,
+                BridgeButton::Forget,
+            ],
+            (BridgeView::SavedSignIn, true, Some(BridgeStatus::Connected)) => &[
+                BridgeButton::CopyLink,
+                BridgeButton::Disconnect,
+                BridgeButton::Forget,
+            ],
+            (BridgeView::SavedSignIn, true, Some(BridgeStatus::AuthFailed)) => &[
+                BridgeButton::ChangeSignIn,
+                BridgeButton::Disconnect,
+                BridgeButton::Forget,
+            ],
+            (BridgeView::SavedSignIn, true, _) => &[
+                BridgeButton::Connect,
+                BridgeButton::Disconnect,
+                BridgeButton::Forget,
+            ],
+        }
     }
 
     pub(crate) fn slots(&self) -> Vec<BridgeSlot> {
         let fields = self.fields().iter().copied().map(BridgeSlot::Field);
-        let buttons = self.buttons().into_iter().map(BridgeSlot::Button);
+        let buttons = self.buttons().iter().copied().map(BridgeSlot::Button);
         fields.chain(buttons).collect()
     }
 
@@ -152,18 +168,18 @@ impl BridgeOverlay {
 
     pub(crate) fn input(&self, field: BridgeField) -> &TextInput {
         match field {
-            BridgeField::Host => &self.origin,
-            BridgeField::Email => &self.email,
-            BridgeField::Code => &self.code,
+            BridgeField::WebAddress => &self.web_address,
+            BridgeField::Name => &self.name,
+            BridgeField::Password => &self.password,
             BridgeField::Token => &self.token,
         }
     }
 
     pub(crate) fn input_mut(&mut self, field: BridgeField) -> &mut TextInput {
         match field {
-            BridgeField::Host => &mut self.origin,
-            BridgeField::Email => &mut self.email,
-            BridgeField::Code => &mut self.code,
+            BridgeField::WebAddress => &mut self.web_address,
+            BridgeField::Name => &mut self.name,
+            BridgeField::Password => &mut self.password,
             BridgeField::Token => &mut self.token,
         }
     }
@@ -176,43 +192,30 @@ impl BridgeOverlay {
     }
 
     pub(crate) fn button_label(&self, button: BridgeButton) -> Cow<'static, str> {
-        let is_waiting = self
-            .waits_for
-            .as_ref()
-            .is_some_and(|waiting| waiting.button == button);
         match button {
-            BridgeButton::SignIn if is_waiting => t!(bridge::BUTTON_SIGNING_IN),
-            _ if is_waiting => t!(bridge::BUTTON_SENDING),
-            BridgeButton::SendCode => t!(bridge::BUTTON_SEND_CODE),
+            BridgeButton::SignIn if self.waits_for.is_some() => t!(bridge::BUTTON_SIGNING_IN),
             BridgeButton::SignIn => t!(bridge::BUTTON_SIGN_IN),
-            BridgeButton::SendAgain => t!(bridge::BUTTON_SEND_AGAIN),
             BridgeButton::UseToken => t!(bridge::BUTTON_USE_TOKEN),
-            BridgeButton::UseEmail => t!(bridge::BUTTON_USE_EMAIL),
-            BridgeButton::Connect if self.enabled => t!(bridge::PRIMARY_RECONNECT),
-            BridgeButton::Connect => t!(bridge::PRIMARY_CONNECT),
-            BridgeButton::Disconnect => t!(bridge::SECONDARY_DISCONNECT),
-            BridgeButton::Forget => t!(bridge::SECONDARY_FORGET),
+            BridgeButton::UsePassword => t!(bridge::BUTTON_USE_PASSWORD),
+            BridgeButton::Connect if self.enabled => t!(bridge::BUTTON_RECONNECT),
+            BridgeButton::Connect => t!(bridge::BUTTON_CONNECT),
+            BridgeButton::ChangeSignIn if self.enabled => t!(bridge::BUTTON_SIGN_IN_AGAIN),
+            BridgeButton::ChangeSignIn => t!(bridge::BUTTON_CHANGE_SIGN_IN),
+            BridgeButton::CopyLink => t!(bridge::BUTTON_COPY_LINK),
+            BridgeButton::Disconnect => t!(bridge::BUTTON_DISCONNECT),
+            BridgeButton::Forget => t!(bridge::BUTTON_FORGET),
         }
     }
 
-    pub(crate) fn typed_token(&self) -> Option<String> {
-        let value = self.token.value().trim();
-        (value != TOKEN_MASK).then(|| value.to_owned())
-    }
-
-    pub(crate) fn has_token(&self) -> bool {
-        self.typed_token()
-            .map_or(self.has_saved_token, |token| !token.is_empty())
-    }
-
     pub(crate) fn takes_answer(&mut self, id: Uuid) -> bool {
-        let is_expected = self
-            .waits_for
-            .as_ref()
-            .is_some_and(|waiting| waiting.id == id);
+        let is_expected = self.waits_for == Some(id);
         if is_expected {
             self.waits_for = None;
         }
         is_expected
     }
+}
+
+pub(crate) fn session_link(origin: &str, session: Uuid) -> String {
+    format!("{origin}/#/session/{session}")
 }

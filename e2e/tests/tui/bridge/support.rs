@@ -5,7 +5,7 @@ use acpc_e2e::resolve_acpc_bin;
 use acpc_e2e::tui_support::{ENTER, wait_screen};
 use anyhow::Context;
 
-pub const BRIDGE_SCREEN: &str = "Bridge · ";
+pub const BRIDGE_SCREEN: &str = "Remote control · ";
 
 pub fn seeded_world() -> AcpcWorld {
     let world = AcpcWorld::new();
@@ -42,7 +42,7 @@ pub fn spawn_sized_tui(
 
 pub async fn open_bridge_screen(pty: &PtySessionHandle) -> anyhow::Result<()> {
     wait_screen(pty, "Type a message", 10).await?;
-    pty.write_str("/bridge")?;
+    pty.write_str("/remote-control")?;
     pty.write(ENTER)?;
     wait_screen(pty, BRIDGE_SCREEN, 8).await
 }

@@ -16,11 +16,11 @@ const MIME: Record<string, string> = {
   '.json': 'application/json',
 }
 
-export const EMAIL = 'reader@example.test'
-export const ALT_EMAIL = 'second@example.test'
-export const CODE = '123456'
+export const NAME = 'reader'
+export const OTHER_NAME = 'second'
+export const PASSWORD = 'fixture password'
 const ACCOUNTS = {
-  [EMAIL]: {
+  [NAME]: {
     cookie: 'desktop-fixture-reader',
     project: {
       id: '6cf13a75-b566-4af7-9e79-4ab6147fc6ca',
@@ -29,7 +29,7 @@ const ACCOUNTS = {
       created_at_ms: 1,
     },
   },
-  [ALT_EMAIL]: {
+  [OTHER_NAME]: {
     cookie: 'desktop-fixture-second',
     project: {
       id: '7cf13a75-b566-4af7-9e79-4ab6147fc6cb',
@@ -40,9 +40,9 @@ const ACCOUNTS = {
   },
 }
 
-type AccountEmail = keyof typeof ACCOUNTS
+type AccountName = keyof typeof ACCOUNTS
 
-function isAccountEmail(value: unknown): value is AccountEmail {
+function isAccountName(value: unknown): value is AccountName {
   return typeof value === 'string' && value in ACCOUNTS
 }
 
@@ -70,7 +70,6 @@ type FixtureRequestContext = {
   dist: string
   blockedUrl: () => string
   counters: FixtureCounters
-  pendingOtps: Set<AccountEmail>
 }
 
 function createResponseHelpers(response: ServerResponse): FixtureResponseHelpers {
@@ -90,9 +89,9 @@ function createResponseHelpers(response: ServerResponse): FixtureResponseHelpers
   }
 }
 
-function authenticateCookie(cookieHeader: string | undefined): AccountEmail | undefined {
+function authenticateCookie(cookieHeader: string | undefined): AccountName | undefined {
   const cookies = cookieHeader ?? ''
-  return (Object.keys(ACCOUNTS) as AccountEmail[]).find((candidate) =>
+  return (Object.keys(ACCOUNTS) as AccountName[]).find((candidate) =>
     cookies.includes(`__Host-acpc=${ACCOUNTS[candidate].cookie}`),
   )
 }
@@ -101,31 +100,19 @@ async function handleAuthRoute(
   request: IncomingMessage,
   url: URL,
   helpers: FixtureResponseHelpers,
-  pendingOtps: Set<AccountEmail>,
 ): Promise<boolean> {
   if (request.method !== 'POST') return false
-  if (url.pathname === '/api/auth/otp/request') {
-    const body = JSON.parse(await readBody(request)) as { email?: unknown }
-    if (!isAccountEmail(body.email)) {
-      helpers.fail(400, 'unexpected fixture email')
+  if (url.pathname === '/api/auth/sign-in') {
+    const { name, password } = JSON.parse(await readBody(request)) as Record<string, unknown>
+    if (!isAccountName(name) || password !== PASSWORD) {
+      helpers.fail(401, 'unexpected fixture account')
       return true
     }
-    pendingOtps.add(body.email)
-    helpers.json(202, { status: 'accepted' })
-    return true
-  }
-  if (url.pathname === '/api/auth/otp/verify') {
-    const body = JSON.parse(await readBody(request)) as { email?: unknown; code?: unknown }
-    if (!isAccountEmail(body.email) || !pendingOtps.has(body.email) || body.code !== CODE) {
-      helpers.fail(400, 'unexpected fixture verify')
-      return true
-    }
-    pendingOtps.delete(body.email)
     helpers.json(
       200,
-      { email: body.email },
+      { name },
       {
-        'set-cookie': `__Host-acpc=${ACCOUNTS[body.email].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600`,
+        'set-cookie': `__Host-acpc=${ACCOUNTS[name].cookie}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=3600`,
       },
     )
     return true
@@ -137,12 +124,12 @@ function handleAuthenticatedApiRoute(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  email: AccountEmail,
+  name: AccountName,
   helpers: FixtureResponseHelpers,
   counters: FixtureCounters,
 ): void {
   if (url.pathname === '/api/auth/session' && request.method === 'GET') {
-    helpers.json(200, { email })
+    helpers.json(200, { name })
     return
   }
   if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
@@ -157,7 +144,7 @@ function handleAuthenticatedApiRoute(
     return
   }
   if (url.pathname === '/api/cloud/projects' && request.method === 'GET') {
-    helpers.json(200, url.searchParams.has('before') ? [] : [ACCOUNTS[email].project])
+    helpers.json(200, url.searchParams.has('before') ? [] : [ACCOUNTS[name].project])
     return
   }
   if (url.pathname === '/api/cloud/chats' && request.method === 'GET') {
@@ -213,13 +200,13 @@ async function handleFixtureRequest(
     return
   }
   if (url.pathname.startsWith('/api/')) {
-    if (await handleAuthRoute(request, url, helpers, context.pendingOtps)) return
-    const email = authenticateCookie(request.headers.cookie)
-    if (email === undefined) {
+    if (await handleAuthRoute(request, url, helpers)) return
+    const name = authenticateCookie(request.headers.cookie)
+    if (name === undefined) {
       helpers.fail(401, 'unauthorized')
       return
     }
-    handleAuthenticatedApiRoute(request, response, url, email, helpers, context.counters)
+    handleAuthenticatedApiRoute(request, response, url, name, helpers, context.counters)
     return
   }
   if (request.method !== 'GET') {
@@ -249,7 +236,6 @@ export async function openFixture() {
     blockedConnections: 0,
     logoutStarted: false,
   }
-  const pendingOtps = new Set<AccountEmail>()
 
   const blocked = https.createServer({ key, cert }, (_request, response) => {
     response.writeHead(200, { 'cache-control': 'no-store', 'content-type': 'text/plain' })
@@ -263,7 +249,6 @@ export async function openFixture() {
     dist,
     blockedUrl: () => blockedUrl,
     counters,
-    pendingOtps,
   }
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     void handleFixtureRequest(request, response, context).catch((error: unknown) => {

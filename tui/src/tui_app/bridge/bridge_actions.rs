@@ -8,7 +8,8 @@ use rust_i18n::t;
 use crate::remote_bridge::LiveBridge;
 use crate::strings::bridge;
 use crate::tui_app::bridge::open_bridge;
-use crate::tui_app::bridge_overlay::BridgeOverlay;
+use crate::tui_app::bridge_overlay::{BridgeOverlay, NewSignIn, SavedSignIn, session_link};
+use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
@@ -23,19 +24,29 @@ pub(crate) async fn open_bridge_overlay(
         Ok(settings) => (settings, String::new()),
         Err(message) => (LocalSettings::default(), message),
     };
-    let has_saved_token =
-        store.load_bridge_token().await.ok().flatten().is_some() || bridge_config.is_some();
-    let active_origin = bridge_config
-        .as_ref()
-        .map(|(host, _)| host.clone())
-        .or_else(|| settings.bridge_origin.clone());
-    let overlay = BridgeOverlay::new(
-        active_origin,
-        settings.bridge_enabled,
-        has_saved_token,
-        error,
-    );
+    let has_token =
+        bridge_config.is_some() || store.load_bridge_token().await.ok().flatten().is_some();
+    let saved = SavedSignIn {
+        origin: bridge_config
+            .map(|(origin, _)| origin.clone())
+            .or(settings.bridge_origin),
+        name: settings.bridge_account,
+        enabled: settings.bridge_enabled || bridge_config.is_some(),
+        has_token,
+    };
+    show_bridge_overlay(state, saved, error);
+}
+
+fn show_bridge_overlay(state: &mut TuiState, saved: SavedSignIn, error: String) {
+    let overlay = BridgeOverlay::new(saved, state.notifications.bridge.clone(), error);
     state.overlay.overlay = Some(Overlay::Bridge(Box::new(overlay)));
+}
+
+pub(crate) fn copy_bridge_link(bridge_config: Option<&(String, String)>, state: &mut TuiState) {
+    if let Some(((origin, _), session)) = bridge_config.zip(state.session.logical_session_id) {
+        let link = session_link(origin, session);
+        copy_with_notice(state, Some(bridge::THE_LINK), &link);
+    }
 }
 
 pub(crate) struct EnableBridgeContext<'a> {
@@ -50,48 +61,65 @@ pub(crate) struct EnableBridgeContext<'a> {
 
 pub(crate) async fn enable_bridge(
     origin: String,
-    token: Option<String>,
+    new_sign_in: Option<NewSignIn>,
     ctx: EnableBridgeContext<'_>,
 ) {
-    let Some(token) = resolve_bridge_token(token, ctx.bridge_config.as_ref(), ctx.store).await
-    else {
+    let sign_in = match new_sign_in {
+        Some(new_sign_in) => Some(new_sign_in),
+        None => saved_sign_in(ctx.bridge_config.as_ref(), ctx.store).await,
+    };
+    let Some(NewSignIn { token, name }) = sign_in else {
         ctx.state
             .set_toast(t!(bridge::TOKEN_MISSING).into_owned(), ToastKind::Error);
         return;
     };
-    if let Err(message) = save_enabled_bridge(ctx.store, &origin, &token).await {
-        ctx.state.set_toast(message, ToastKind::Error);
+    if let Err(message) = save_enabled_bridge(ctx.store, &origin, name.clone(), &token).await {
+        if let Some(Overlay::Bridge(ov)) = ctx.state.overlay.overlay.as_mut() {
+            ov.error = message;
+        }
         return;
     }
     *ctx.bridge_config = Some((origin.clone(), token.clone()));
+    let saved = SavedSignIn {
+        origin: Some(origin.clone()),
+        name,
+        enabled: true,
+        has_token: true,
+    };
+    show_bridge_overlay(ctx.state, saved, String::new());
     match ctx.active.as_ref() {
         Some(live) => reopen_bridge(live, origin, token, ctx).await,
-        None => connect_session_for_bridge(ctx),
+        None => {
+            spawn_connect_current(ctx.store, ctx.local_cwd, ctx.state, ctx.sess_tx);
+        }
     }
 }
 
-async fn resolve_bridge_token(
-    entered: Option<String>,
+async fn saved_sign_in(
     bridge_config: Option<&(String, String)>,
     store: &LocalEventStore,
-) -> Option<String> {
-    if let Some(token) = entered.filter(|token| !token.is_empty()) {
-        return Some(token);
-    }
-    match bridge_config {
+) -> Option<NewSignIn> {
+    let token = match bridge_config {
         Some((_, saved)) => Some(saved.clone()),
         None => store.load_bridge_token().await.ok().flatten(),
-    }
+    }?;
+    let settings = load_bridge_settings(store).await.unwrap_or_default();
+    Some(NewSignIn {
+        token,
+        name: settings.bridge_account,
+    })
 }
 
 async fn save_enabled_bridge(
     store: &LocalEventStore,
     origin: &str,
+    name: Option<String>,
     token: &str,
 ) -> Result<(), String> {
     let origin = origin.to_owned();
     change_bridge_settings(store, |settings| {
         settings.bridge_origin = Some(origin);
+        settings.bridge_account = name;
         settings.bridge_enabled = true;
     })
     .await?;
@@ -120,33 +148,11 @@ async fn reopen_bridge(
     )
     .await;
     match opened {
-        Ok(opened) => {
-            *ctx.bridge = Some(opened);
-            ctx.state
-                .set_toast(t!(bridge::CONNECTING).into_owned(), ToastKind::Info);
-        }
+        Ok(opened) => *ctx.bridge = Some(opened),
         Err(error) => ctx.state.set_toast(
             t!(bridge::CONNECT_FAILED, error = error).into_owned(),
             ToastKind::Error,
         ),
-    }
-}
-
-fn connect_session_for_bridge(ctx: EnableBridgeContext<'_>) {
-    let EnableBridgeContext {
-        store,
-        local_cwd,
-        sess_tx,
-        state,
-        ..
-    } = ctx;
-    if spawn_connect_current(store, local_cwd, state, sess_tx) {
-        state.set_toast(t!(bridge::CONNECTING), ToastKind::Info);
-    } else {
-        state.set_toast(
-            t!(bridge::CONNECTS_WITH_SESSION).into_owned(),
-            ToastKind::Info,
-        );
     }
 }
 
@@ -178,6 +184,7 @@ pub(crate) async fn clear_bridge(
     let settings_saved = change_bridge_settings(store, |settings| {
         settings.bridge_enabled = false;
         settings.bridge_origin = None;
+        settings.bridge_account = None;
     })
     .await;
     match token_deleted.and(settings_saved) {

@@ -5,7 +5,8 @@ import { openHostedPage } from '../../gallery/hostedPage'
 import { WORK_IDS } from '../../gallery/samples/catalog'
 import { SESSION_IDS } from '../../gallery/samples/desktop'
 
-const EMAIL = 'reader@example.test'
+const NAME = 'reader'
+const PASSWORD = 'a long password'
 
 type SharingWindow = {
   acpcLocal: Record<string, unknown>
@@ -25,14 +26,14 @@ async function openSharedSession(page: Page) {
       }
       const account = { ...sample, hasToken: false }
       sharing.acpcLocal.remoteAccount = () => Promise.resolve({ ...account })
-      for (const name of ['sendRemoteCode', 'signInRemote', 'bridgeConnect', 'bridgeDisconnect'])
+      for (const name of ['signInRemote', 'bridgeConnect', 'bridgeDisconnect'])
         sharing.acpcLocal[name] = (...values: unknown[]) => {
           sharing.sharingCalls.push([name, ...values])
           if (name === 'signInRemote') account.hasToken = true
           return Promise.resolve({ ok: true })
         }
     },
-    { address: REMOTE_ADDRESS, email: EMAIL },
+    { address: REMOTE_ADDRESS, name: NAME },
   )
   await page.evaluate((id) => {
     location.hash = `#/session/${id}`
@@ -57,16 +58,13 @@ test('a session is shared after a sign-in, shows its state and can be stopped', 
   const open = page.getByRole('button', { name: 'Remote control', exact: true })
   await open.click()
   const dialog = page.getByRole('dialog', { name: 'Remote control' })
-  await expect(dialog.getByLabel('Server address')).toHaveValue(REMOTE_ADDRESS)
-  await expect(dialog.getByLabel('Email address')).toHaveValue(EMAIL)
-  await dialog.getByRole('button', { name: 'Send code' }).click()
-  await expect(dialog.getByLabel('Verification code')).toBeFocused()
-  await expect(dialog.getByRole('button', { name: /^Send again in/ })).toBeDisabled()
-  await dialog.getByLabel('Verification code').fill('20 48-16')
+  await expect(dialog.getByLabel('Web address')).toHaveValue(REMOTE_ADDRESS)
+  await expect(dialog.getByLabel('Name')).toHaveValue(NAME)
+  await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await dialog.getByRole('button', { name: 'Sign in' }).click()
   await expect(dialog).toHaveCount(0)
   expect(await host.calls()).toEqual([
-    ['sendRemoteCode', REMOTE_ADDRESS, EMAIL],
-    ['signInRemote', REMOTE_ADDRESS, EMAIL, '204816'],
+    ['signInRemote', REMOTE_ADDRESS, NAME, PASSWORD],
     ['bridgeConnect', SESSION_IDS.repair, 'codex'],
   ])
 
@@ -84,7 +82,7 @@ test('a session is shared after a sign-in, shows its state and can be stopped', 
   expect((await host.calls()).at(-1)).toEqual(['bridgeDisconnect', SESSION_IDS.repair])
 
   await open.click()
-  await expect.poll(async () => (await host.calls()).length).toBe(5)
+  await expect.poll(async () => (await host.calls()).length).toBe(4)
   await expect(dialog).toHaveCount(0)
   expect((await host.calls()).at(-1)).toEqual(['bridgeConnect', SESSION_IDS.repair, 'codex'])
 })

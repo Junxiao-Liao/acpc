@@ -23,8 +23,8 @@ async fn a_very_long_list_of_models_follows_the_registration() -> anyhow::Result
     command
         .current_dir(&world.workspace)
         .args(["--plain", "--harness", "bridged"])
-        .args(["--bridge-host", &host.origin])
-        .args(["--bridge-token", "long-list-token"]);
+        .args(["--remote-control", &host.origin])
+        .args(["--remote-control-token", "long-list-token"]);
     let mut run = InteractiveRun::spawn(command)?;
     let mut work = host.receive_registration().await?;
     assert_eq!(

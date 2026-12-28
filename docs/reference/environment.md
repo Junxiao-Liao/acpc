@@ -4,7 +4,7 @@
 |---|---|---|
 | `ACPC_WORKER_SILENCE_SECS` | Seconds without progress after which a worker is ended | `600` |
 | `ACPC_CONTEXT_STALL_SECS` | The same for a worker whose context is at least 95% full | `120` |
-| `ACPC_BRIDGE_TOKEN` | Token for [`--bridge-host`](../remote/remote-control.md) | |
+| `ACPC_REMOTE_CONTROL_TOKEN` | Token for [`--remote-control`](../remote/remote-control.md) | |
 | `ACPC_LOG` | Level of the [detailed log](logs.md) | off |
 | `ACPC_LOG_ACP` | `1` logs all ACP messages | off |
 

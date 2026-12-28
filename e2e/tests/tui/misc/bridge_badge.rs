@@ -1,6 +1,6 @@
 use super::support::*;
 
-const RECONNECTING: &str = "bridge: reconnecting";
+const RECONNECTING: &str = "remote: reconnecting";
 
 async fn accept_one_bridge(state: Arc<BridgeState>) -> anyhow::Result<(u16, JoinHandle<()>)> {
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -29,9 +29,9 @@ async fn an_idle_screen_shows_that_the_bridge_is_reconnecting() -> anyhow::Resul
             world.workspace.display().to_string(),
             "--data-dir".into(),
             world.data_dir.display().to_string(),
-            "--bridge-host".into(),
+            "--remote-control".into(),
             format!("http://127.0.0.1:{port}"),
-            "--bridge-token".into(),
+            "--remote-control-token".into(),
             "badge-token".into(),
         ],
         &[],
@@ -41,7 +41,7 @@ async fn an_idle_screen_shows_that_the_bridge_is_reconnecting() -> anyhow::Resul
     wait_screen_clear(&pty, &["Connected to main"], 8).await?;
     let connected = pty.screen_text();
     ensure!(
-        connected.contains("bridge") && !connected.contains(RECONNECTING),
+        connected.contains("remote") && !connected.contains(RECONNECTING),
         "the connected bridge has no badge:\n{connected}"
     );
 

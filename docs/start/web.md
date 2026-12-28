@@ -14,7 +14,7 @@ Chats need a server that can [run agents](../hosting/agents.md). Sessions of you
 
 ## Sign in
 
-Open the address of the server and enter your email address. You receive a 6-digit code that is valid for 15 minutes. The address has to be on the server's list. A sign-in lasts 30 days, or until you sign out.
+Open the address of the server and enter the name and the password you got from the admin of the server. A sign-in lasts 30 days, or until you sign out.
 
 ## Install it on a phone
 

@@ -5,10 +5,10 @@ import { expect, type Page, test } from '@playwright/test'
 import { ECHO, startSession, transcript } from './echo_session'
 import { type LocalApp, withLocalApp } from './local_app'
 import {
-  CODE,
-  EMAIL,
   MESSAGE_BYTES,
+  NAME,
   openRemoteControlServer,
+  PASSWORD,
   TOKEN,
 } from './remote_control_fixture'
 
@@ -47,7 +47,7 @@ async function withSharingServer(
 async function share(local: Page, address: string): Promise<void> {
   await local.getByRole('button', { name: 'Remote control', exact: true }).click()
   const dialog = local.getByRole('dialog', { name: 'Remote control' })
-  await dialog.getByLabel('Server address').fill(address)
+  await dialog.getByLabel('Web address').fill(address)
   await dialog.getByRole('button', { name: 'Use an access token' }).click()
   await dialog.getByLabel('Access token').fill(TOKEN)
   await dialog.getByRole('button', { name: 'Connect' }).click()
@@ -123,20 +123,20 @@ test('a local session is shared, steered from the server and stopped again', asy
     const open = local.getByRole('button', { name: 'Remote control', exact: true })
     await open.click()
     const dialog = local.getByRole('dialog', { name: 'Remote control' })
-    await dialog.getByLabel('Server address').fill(server.address)
-    await dialog.getByLabel('Email address').fill(EMAIL)
-    await dialog.getByRole('button', { name: 'Send code' }).click()
-    await dialog.getByLabel('Verification code').fill('111111')
-    await expect(dialog.getByText('This code is wrong or has expired.')).toBeVisible()
-    await dialog.getByLabel('Verification code').fill(CODE)
+    await dialog.getByLabel('Web address').fill(server.address)
+    await dialog.getByLabel('Name').fill(NAME)
+    await dialog.getByLabel('Password', { exact: true }).fill('a wrong password')
+    await dialog.getByRole('button', { name: 'Sign in' }).click()
+    await expect(dialog.getByText('The name or the password is wrong.')).toBeVisible()
+    await dialog.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await dialog.getByRole('button', { name: 'Sign in' }).click()
     await expect(dialog).toHaveCount(0)
     const on = local.getByRole('button', { name: 'Remote control on' })
     await expect(on).toBeVisible()
 
-    expect(server.signIns.map(({ path: address, code }) => [address, code])).toEqual([
-      ['/api/auth/otp/request', undefined],
-      ['/api/auth/otp/verify', '111111'],
-      ['/api/auth/otp/verify', CODE],
+    expect(server.signIns.map(({ path: address, password }) => [address, password])).toEqual([
+      ['/api/auth/sign-in', 'a wrong password'],
+      ['/api/auth/sign-in', PASSWORD],
     ])
     expect(server.signIns.at(-1)?.client).toBe('native')
 
@@ -207,8 +207,8 @@ test('a local session is shared, steered from the server and stopped again', asy
     server.refuseFromNow()
     await stopped.click()
     await expect(dialog.getByText('The server does not accept this sign-in.')).toBeVisible()
-    await expect(dialog.getByLabel('Server address')).toHaveValue(server.address)
-    await expect(dialog.getByLabel('Email address')).toHaveValue(EMAIL)
+    await expect(dialog.getByLabel('Web address')).toHaveValue(server.address)
+    await expect(dialog.getByLabel('Name')).toHaveValue(NAME)
     await dialog.getByRole('button', { name: 'Use an access token' }).click()
     await dialog.getByLabel('Access token').fill('a-wrong-access-token')
     await dialog.getByRole('button', { name: 'Connect' }).click()

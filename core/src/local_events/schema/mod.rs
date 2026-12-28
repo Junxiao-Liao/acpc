@@ -11,7 +11,7 @@ use no_default_limits::MIGRATE_V8_TO_V9;
 use subagent_tool_rights::MIGRATE_V9_TO_V10;
 use tier_candidates::MIGRATE_V5_TO_V6;
 
-pub(crate) const SCHEMA_VERSION: i64 = 10;
+pub(crate) const SCHEMA_VERSION: i64 = 11;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -457,6 +457,19 @@ const MIGRATE_V6_TO_V7: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const V11_LEGACY_COLUMNS: &[LegacyColumn] = &[LegacyColumn {
+    table: "local_settings",
+    column: "bridge_account",
+    alteration: "ALTER TABLE local_settings ADD COLUMN bridge_account TEXT",
+}];
+
+const MIGRATE_V10_TO_V11: MigrationStep = MigrationStep {
+    from_version: 10,
+    ddl: &[],
+    legacy_columns: V11_LEGACY_COLUMNS,
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "acpc.db",
@@ -471,5 +484,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V7_TO_V8,
         MIGRATE_V8_TO_V9,
         MIGRATE_V9_TO_V10,
+        MIGRATE_V10_TO_V11,
     ],
 };

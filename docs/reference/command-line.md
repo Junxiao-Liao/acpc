@@ -70,4 +70,4 @@ See [Update and remove](../start/update.md).
 
 ## Server
 
-`--bridge-host <url>` shares the session with a server, and `--remote-host <url>` opens its projects and chats. See [Remote](../remote/remote-control.md).
+`--remote-control <url>` shares the session with a server, and `--remote-host <url>` opens its projects and chats. See [Remote](../remote/remote-control.md).

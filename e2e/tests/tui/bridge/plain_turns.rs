@@ -78,8 +78,8 @@ async fn registering_plain_session(
     command
         .current_dir(&world.workspace)
         .args(["--plain", "--harness", "bridged"])
-        .args(["--bridge-host", &host.origin])
-        .args(["--bridge-token", "plain-turn-token"]);
+        .args(["--remote-control", &host.origin])
+        .args(["--remote-control-token", "plain-turn-token"]);
     let run = InteractiveRun::spawn(command)?;
     let work = host.receive_registration().await?;
     assert_eq!(work.authorization, "Bearer plain-turn-token");

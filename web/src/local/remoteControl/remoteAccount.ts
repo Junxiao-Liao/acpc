@@ -1,6 +1,6 @@
 import type { RemoteAccount } from '../api'
 
-export const NO_ACCOUNT: RemoteAccount = { address: '', email: '', hasToken: false }
+export const NO_ACCOUNT: RemoteAccount = { address: '', name: '', hasToken: false }
 
 export async function readAccount(): Promise<RemoteAccount> {
   try {

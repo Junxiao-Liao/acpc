@@ -37,6 +37,7 @@ pub(super) fn settings_from_row(row: orm::LocalSettingsRow) -> anyhow::Result<Lo
         handoff,
         additional_directories: Vec::new(),
         bridge_origin: row.bridge_origin,
+        bridge_account: row.bridge_account,
         bridge_enabled: row.bridge_enabled,
         delegation_timeout_secs: u64::try_from(row.delegation_timeout_secs).unwrap_or_default(),
         delegation_include_session_brief: row.delegation_include_session_brief,
@@ -251,6 +252,7 @@ async fn save_settings_row(
         .handoff_summarize_harness_id(nullable_text(handoff_harness))
         .handoff_minimum_events(handoff_min)
         .bridge_origin(nullable_text(settings.bridge_origin.as_deref()))
+        .bridge_account(nullable_text(settings.bridge_account.as_deref()))
         .bridge_enabled(settings.bridge_enabled)
         .delegation_timeout_secs(
             i64::try_from(settings.delegation_timeout_secs).unwrap_or_default(),

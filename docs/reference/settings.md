@@ -9,7 +9,7 @@
 | Default models | `/tiers`, Harness defaults | Settings, Models |
 | Approval mode | `/mode` | Settings, General |
 | Colors | `/theme` | Settings, General |
-| Server | `/bridge` | Settings, Remote control |
+| Server | `/remote-control` | Settings, Remote control |
 
 Settings have no save button. A change counts when you make it or when you leave the page.
 

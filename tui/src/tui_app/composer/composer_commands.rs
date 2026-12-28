@@ -159,7 +159,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                     "/mode" => UiAction::OpenModePicker,
                     "/resume" => UiAction::OpenSessionsOverlay,
                     "/new" => UiAction::NewSession,
-                    "/bridge" => UiAction::OpenBridgeOverlay,
+                    "/remote-control" => UiAction::OpenBridgeOverlay,
                     "/fork" => UiAction::ForkSession { up_to_seq: None },
                     "/tree" => UiAction::OpenTreeOverlay,
                     "/help" => {

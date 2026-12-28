@@ -30,7 +30,7 @@ A temporary chat is never saved. It ends when you close it, when the server rest
 ## From the terminal
 
 ```sh
-acpc --remote-host https://acpc.example.com
+acpc --remote-host acpc.example.com
 ```
 
-You sign in with an email code. `/projects`, `/chats`, `/new-project <title>`, `/new-chat <title>` and `/open <chat-id>` do the rest.
+You sign in with your name and password. `/projects`, `/chats`, `/new-project <title>`, `/new-chat <title>` and `/open <chat-id>` do the rest.

@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use super::controller::{BridgeReplyChannel, parse_bridge_request};
 use super::remote_bridge::{BridgeCommand, BridgeRegistration, BridgeStatus, error_payload};
-use crate::remote_host::validate_origin;
+use crate::bridge::web_address::server_origin;
 use crate::strings::bridge;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -369,14 +369,11 @@ fn retryable(reason: impl std::fmt::Display) -> ConnectFailure {
 pub(super) fn connect_request(
     registration: &BridgeRegistration,
 ) -> anyhow::Result<impl IntoClientRequest> {
-    let origin = validate_origin(&registration.host_origin)?;
-    let ws_url = if let Some(rest) = origin.strip_prefix("https://") {
-        format!("wss://{rest}/api/remote-works/connect")
-    } else if let Some(rest) = origin.strip_prefix("http://") {
-        format!("ws://{rest}/api/remote-works/connect")
-    } else {
-        return Err(anyhow!(t!(bridge::UNSUPPORTED_SCHEME).to_string()));
-    };
+    let origin = server_origin(&registration.host_origin)?;
+    let ws_url = format!(
+        "{}/api/remote-works/connect",
+        origin.replacen("http", "ws", 1)
+    );
     let mut request = ws_url.into_client_request()?;
     let bearer = format!("Bearer {}", registration.bearer_token.trim());
     request.headers_mut().insert(

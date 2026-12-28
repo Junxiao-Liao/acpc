@@ -122,7 +122,7 @@ test('connecting starts at the address and closes with one Escape', async ({ pag
   await expectOneEscape(page, {
     name: 'Connect to a server',
     open: byButton('Connect to a server'),
-    first: field('Server address'),
+    first: field('Web address'),
   })
 })
 

@@ -16,14 +16,14 @@ Type `/` to see them.
 | `/theme [name]` | | Change the [colors](settings.md#colors) |
 | `/resume` | `/sessions` | Open an earlier [session](../sessions/session.md) |
 | `/new` | `/clear` | Start a new session |
-| `/bridge` | | [Control the session from the web](../remote/remote-control.md) |
+| `/remote-control` | `/rc`, `/bridge` | [Control the session from the web](../remote/remote-control.md) |
 | `/copy [last\|code\|all]` | | [Copy](../sessions/export.md) an answer, code or everything |
 | `/fork` | | Continue in a [copy](../sessions/fork.md) |
 | `/export [path]` | | Save the conversation as [Markdown](../sessions/export.md) |
 | `/tree` | `/rewind` | Go back to an [earlier turn](../sessions/tree.md) |
 | `/help` | | Commands and keys |
 
-The desktop and web app offer those that have no button of their own, such as `/tiers`, `/bridge` and `/deep-research`.
+The desktop and web app offer those that have no button of their own, such as `/tiers`, `/remote-control` and `/deep-research`.
 
 ## Commands of the harness
 

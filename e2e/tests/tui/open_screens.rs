@@ -10,7 +10,7 @@ async fn every_screen_names_the_key_that_closes_it_in_a_narrow_window() -> anyho
         ("/tiers", "› Tiers"),
         ("/help", "› Help"),
         ("/resume", "Sessions"),
-        ("/bridge", "Bridge"),
+        ("/remote-control", "Remote control"),
     ] {
         send(&pty, command).await?;
         wait_screen(&pty, title, 5).await?;

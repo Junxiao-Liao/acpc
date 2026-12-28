@@ -5,6 +5,7 @@ use rust_i18n::t;
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
 use crate::tui_app::background::PendingOp;
+use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{TranscriptItem, TuiState, Usage};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,12 +79,15 @@ impl TuiState {
                 self.set_toast(t!(bridge::TOKEN_REFUSED), ToastKind::Error);
             }
             Some(BridgeStatus::Closed) => {
-                self.set_toast(t!(bridge::CLOSED_BY_HOST), ToastKind::Info);
+                self.set_toast(t!(bridge::CLOSED_BY_SERVER), ToastKind::Info);
             }
             Some(
                 BridgeStatus::Connecting | BridgeStatus::Connected | BridgeStatus::Reconnecting,
             )
             | None => {}
+        }
+        if let Some(Overlay::Bridge(ov)) = self.overlay.overlay.as_mut() {
+            ov.status.clone_from(&status);
         }
         self.notifications.bridge = status;
         true

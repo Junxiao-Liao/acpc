@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
-import { CODE, EMAIL } from './https_fixture'
+import { NAME, PASSWORD } from './https_fixture'
 import { connectTo, trustFixture, withRemoteApp } from './remote_app'
 
 test.setTimeout(60_000)
@@ -14,9 +14,9 @@ async function windowFrom(app: ElectronApp, open: () => Promise<void>): Promise<
 }
 
 async function signIn(page: Page): Promise<void> {
-  await page.getByLabel('Email address').fill(EMAIL)
-  await page.getByRole('button', { name: 'Send code' }).click()
-  await page.getByLabel('Verification code').fill(CODE)
+  await page.getByLabel('Name').fill(NAME)
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
 }
 
 const projects = (page: Page) => page.getByRole('link', { name: 'Projects', exact: true })
@@ -43,7 +43,7 @@ test('a server stays signed in until it is forgotten', async () => {
     await next.launcher.getByRole('button', { name: `Remove ${host} from this list` }).click()
     await expect(next.launcher.getByRole('button', { name: host, exact: true })).toHaveCount(0)
     const third = await windowFrom(next.app, () => connectTo(next.launcher, fixture.origin))
-    await expect(third.getByLabel('Email address')).toBeVisible()
+    await expect(third.getByLabel('Name')).toBeVisible()
   })
 })
 
@@ -51,7 +51,7 @@ test('a page opens an address outside only when the person acts', async () => {
   await withRemoteApp(async ({ app, launcher, fixture }) => {
     await trustFixture(app, fixture)
     const page = await windowFrom(app, () => connectTo(launcher, fixture.origin))
-    await expect(page.getByLabel('Email address')).toBeVisible()
+    await expect(page.getByLabel('Name')).toBeVisible()
     await app.evaluate(({ shell }) => {
       const opened: string[] = []
       Object.assign(globalThis, { opened })

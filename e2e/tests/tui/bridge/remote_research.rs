@@ -104,7 +104,12 @@ async fn a_remote_research_shows_its_card_in_the_terminal() -> anyhow::Result<()
     let world = AcpcWorld::new();
     world.seed_fake_harness("lead", &agent_that_is_busy_first(&world));
     let host = FakeBridgeHost::bind().await?;
-    let bridge = ["--bridge-host", &host.origin, "--bridge-token", "remote"];
+    let bridge = [
+        "--remote-control",
+        &host.origin,
+        "--remote-control-token",
+        "remote",
+    ];
     let pty = spawn_tui(&world, &bridge)?;
     let mut work = host.register_work().await?;
     assert_offers_research(&work);
@@ -132,8 +137,8 @@ async fn a_remote_research_prints_its_report_in_a_plain_session() -> anyhow::Res
     let mut command = world.command();
     command
         .current_dir(&world.workspace)
-        .args(["--plain", "--bridge-host", &host.origin])
-        .args(["--bridge-token", "remote"]);
+        .args(["--plain", "--remote-control", &host.origin])
+        .args(["--remote-control-token", "remote"]);
     let mut run = InteractiveRun::spawn(command)?;
     let mut work = host.register_work().await?;
     assert_offers_research(&work);

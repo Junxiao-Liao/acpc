@@ -109,5 +109,5 @@ export const SESSION_LIST_STRINGS = {
   missing: 'This session has ended',
   allSessions: 'All sessions',
   connect: 'To see a session of your computer here, type this in acpc:',
-  connectCommand: '/bridge',
+  connectCommand: '/remote-control',
 } as const

@@ -112,7 +112,7 @@ function samples(state: DesktopState) {
     account:
       state.newServer === true
         ? null
-        : { address: REMOTE_ADDRESS, email: 'reader@example.test', hasToken: false },
+        : { address: REMOTE_ADDRESS, name: 'reader', hasToken: false },
     probes: PROBES,
     controls: Object.fromEntries(shown.map(({ id, harness }) => [id, controlsOf(harness)])),
     lists: {
@@ -162,9 +162,8 @@ export async function openDesktopPage(page: Page, state: DesktopState = {}, addr
       },
       bridgeStatus: () => Promise.resolve(sample.remote),
       remoteAccount: () => Promise.resolve(sample.account),
-      sendRemoteCode: () => Promise.resolve({ ok: true, error: null }),
       signInRemote: () =>
-        Promise.resolve({ ok: false, error: 'This code is wrong or has expired.' }),
+        Promise.resolve({ ok: false, error: 'The name or the password is wrong.' }),
       signOutRemote: () => Promise.resolve(true),
       bridgeConnect: () => Promise.resolve({ ok: true, error: null }),
       hasOwnMenu: () => false,

@@ -18,7 +18,7 @@ export type RemoteApp = {
 export async function connectTo(launcher: Page, address: string): Promise<void> {
   await launcher.getByRole('button', { name: 'Connect to a server' }).click()
   const dialog = launcher.getByRole('dialog', { name: 'Connect to a server' })
-  await dialog.getByLabel('Server address').fill(address)
+  await dialog.getByLabel('Web address').fill(address)
   await dialog.getByRole('button', { name: 'Connect' }).click()
 }
 

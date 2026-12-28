@@ -17,7 +17,8 @@ use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
 use crate::tui_app::background::{BgResult, PendingOpKind, SaveHarnessRequest, spawn_reload_setup};
 use crate::tui_app::bridge_actions::{
-    EnableBridgeContext, clear_bridge, disable_bridge, enable_bridge, open_bridge_overlay,
+    EnableBridgeContext, clear_bridge, copy_bridge_link, disable_bridge, enable_bridge,
+    open_bridge_overlay,
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::conversation_actions::{
@@ -131,8 +132,9 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::OpenBridgeOverlay => {
             open_bridge_overlay(ctx.store, ctx.bridge_config.as_ref(), ctx.state).boxed()
         }
-        UiAction::EnableBridge { origin, token } => {
-            enable_bridge(origin, token, bridge_enabling_context(&mut ctx)).boxed()
+        UiAction::CopyBridgeLink => return copy_link_of_session(&mut ctx),
+        UiAction::EnableBridge { origin, sign_in } => {
+            enable_bridge(origin, sign_in, bridge_enabling_context(&mut ctx)).boxed()
         }
         UiAction::SignInToBridge(request) => {
             return spawn_sign_in_request(request, ctx.sess_tx.clone());
@@ -145,6 +147,10 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         }
     };
     effect.await;
+}
+
+fn copy_link_of_session(ctx: &mut IdleActionContext<'_>) {
+    copy_bridge_link(ctx.bridge_config.as_ref(), ctx.state);
 }
 
 fn bridge_enabling_context<'a>(ctx: &'a mut IdleActionContext<'_>) -> EnableBridgeContext<'a> {

@@ -18,13 +18,10 @@ export function installBridgeRequests(
   ipcMain.handle('local-acpc-bridge-account', async (event) =>
     entryFor(event) === null ? null : account.shown(),
   )
-  ipcMain.handle('local-acpc-bridge-send-code', async (event, address: unknown, email: unknown) =>
-    entryFor(event) === null ? FORBIDDEN : signIn.sendCode(address, email),
-  )
   ipcMain.handle(
     'local-acpc-bridge-sign-in',
-    async (event, address: unknown, email: unknown, code: unknown) =>
-      entryFor(event) === null ? FORBIDDEN : signIn.withCode(address, email, code),
+    async (event, address: unknown, name: unknown, password: unknown) =>
+      entryFor(event) === null ? FORBIDDEN : signIn.withPassword(address, name, password),
   )
   ipcMain.handle('local-acpc-bridge-use-token', async (event, address: unknown, token: unknown) =>
     entryFor(event) === null ? FORBIDDEN : signIn.withToken(address, token),

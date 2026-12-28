@@ -4,7 +4,7 @@ export const LAUNCHER_STRINGS = {
   connect: 'Connect to a server',
   recent: 'Recent',
   forget: (name: string) => `Remove ${name} from this list`,
-  address: 'Server address',
+  address: 'Web address',
   addressExample: 'acpc.example.com',
   connectButton: 'Connect',
   sharedData: 'Data shared with the terminal',

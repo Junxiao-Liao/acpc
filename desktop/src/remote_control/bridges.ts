@@ -36,7 +36,7 @@ export function createLocalBridges(
 
   const keepOpen = (
     request: ConnectRequest,
-    { address, email, token }: ReturnType<RemoteAccounts['read']>,
+    { address, name, token }: ReturnType<RemoteAccounts['read']>,
     first: 'connecting' | 'reconnecting',
   ) =>
     new Promise<{ state: BridgeState; reason: string }>((resolve) => {
@@ -59,7 +59,7 @@ export function createLocalBridges(
         first,
         onState: (state, reason) => {
           bridge.status = { state, address }
-          if (state === 'on') rememberShared(sessionId, { address, email })
+          if (state === 'on') rememberShared(sessionId, { address, name })
           if (state === 'ended') forgetShared(sessionId)
           resolve({ state, reason })
           if (bridges.get(sessionId) === bridge) onChange(sessionId, bridge.status)

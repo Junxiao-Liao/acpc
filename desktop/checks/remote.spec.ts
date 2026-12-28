@@ -5,7 +5,7 @@ import path from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
 import type { ElectronApp } from './desktop_helpers'
 import { packagedExecutable, quit } from './desktop_helpers'
-import { ALT_EMAIL, CODE, EMAIL, openFixture } from './https_fixture'
+import { NAME, OTHER_NAME, openFixture, PASSWORD } from './https_fixture'
 import { trustFixture } from './remote_app'
 
 test.setTimeout(60_000)
@@ -25,17 +25,17 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     const launcher = await app.firstWindow()
     await launcher.getByRole('button', { name: 'Connect to a server' }).click()
     const dialog = launcher.getByRole('dialog', { name: 'Connect to a server' })
-    const input = dialog.getByLabel('Server address')
+    const input = dialog.getByLabel('Web address')
     const connect = dialog.getByRole('button', { name: 'Connect' })
 
     await input.fill('http://example.test')
     await connect.click()
-    await expect(dialog.getByText('Enter an https address.')).toBeVisible()
+    await expect(dialog.getByText('Enter a web address such as acpc.example.com.')).toBeVisible()
 
     await input.fill(fixture.origin)
     await connect.click()
     await expect(
-      dialog.getByText('The server did not open. Check its address and certificate.'),
+      dialog.getByText('The server did not open. Check its web address and certificate.'),
     ).toBeVisible()
     await expect.poll(() => app.windows().length).toBe(1)
 
@@ -46,7 +46,7 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     const remote = await opened
     await remote.waitForLoadState('domcontentloaded')
 
-    await expect(remote.getByLabel('Email address')).toBeVisible()
+    await expect(remote.getByLabel('Name')).toBeVisible()
     const isolation = await remote.evaluate(() => {
       const target = window as unknown as Record<string, unknown>
       return {
@@ -125,9 +125,9 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     expect(app.windows()).toHaveLength(2)
     expect(fixture.counters.blockedConnections).toBe(0)
 
-    await remote.getByLabel('Email address').fill(EMAIL)
-    await remote.getByRole('button', { name: 'Send code' }).click()
-    await remote.getByLabel('Verification code').fill(CODE)
+    await remote.getByLabel('Name').fill(NAME)
+    await remote.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await remote.getByRole('button', { name: 'Sign in' }).click()
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Desktop fixture project/ })).toBeVisible()
     await remote.bringToFront()
@@ -143,11 +143,11 @@ test('packaged desktop opens hosted acpc over HTTPS only', async () => {
     await remote.getByRole('button', { name: /^Account/ }).click()
     await remote.getByRole('menuitem', { name: 'Sign out' }).click()
     await expect.poll(() => fixture.counters.logoutStarted).toBe(true)
-    await expect(remote.getByLabel('Email address')).toBeVisible()
+    await expect(remote.getByLabel('Name')).toBeVisible()
 
-    await remote.getByLabel('Email address').fill(ALT_EMAIL)
-    await remote.getByRole('button', { name: 'Send code' }).click()
-    await remote.getByLabel('Verification code').fill(CODE)
+    await remote.getByLabel('Name').fill(OTHER_NAME)
+    await remote.getByLabel('Password', { exact: true }).fill(PASSWORD)
+    await remote.getByRole('button', { name: 'Sign in' }).click()
     await remote.getByRole('link', { name: 'Projects', exact: true }).click()
     await expect(remote.getByRole('link', { name: /Second fixture project/ })).toBeVisible()
 

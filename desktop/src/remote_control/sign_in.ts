@@ -2,7 +2,7 @@ import { remoteOrigin } from '../remote_origin'
 import { STRINGS } from '../strings'
 import type { BridgeAnswer } from './bridges'
 import type { RemoteAccounts } from './remote_account'
-import { checkToken, exchangeCode, requestCode } from './server_requests'
+import { checkToken, requestToken } from './server_requests'
 
 const TEXT = STRINGS.bridge
 const DONE: BridgeAnswer = { ok: true, error: null }
@@ -13,18 +13,22 @@ const typed = (value: unknown): string => (typeof value === 'string' ? value.tri
 
 export function createSignIn(account: RemoteAccounts) {
   return {
-    sendCode: async (address: unknown, email: unknown): Promise<BridgeAnswer> => {
+    withPassword: async (
+      address: unknown,
+      name: unknown,
+      password: unknown,
+    ): Promise<BridgeAnswer> => {
       const origin = remoteOrigin(address)
       if (origin === null) return refused(STRINGS.serverWindow.invalidAddress)
-      return (await requestCode(origin, typed(email))) ? DONE : refused(TEXT.problems.unreachable)
-    },
-    withCode: async (address: unknown, email: unknown, code: unknown): Promise<BridgeAnswer> => {
-      const origin = remoteOrigin(address)
-      if (origin === null) return refused(STRINGS.serverWindow.invalidAddress)
-      const answer = await exchangeCode(origin, typed(email), typed(code))
+      const answer = await requestToken(
+        origin,
+        typed(name),
+        typeof password === 'string' ? password : '',
+      )
       if (typeof answer === 'string')
-        return refused(answer === 'refused' ? TEXT.wrongCode : TEXT.problems.unreachable)
-      account.remember({ address: origin, email: typed(email), token: answer.token })
+        return refused(answer === 'refused' ? TEXT.wrongNameOrPassword : TEXT.problems.unreachable)
+      if ('tryAgainInSeconds' in answer) return refused(TEXT.tryAgainIn(answer.tryAgainInSeconds))
+      account.remember({ address: origin, name: typed(name), token: answer.token })
       return DONE
     },
     withToken: async (address: unknown, token: unknown): Promise<BridgeAnswer> => {
@@ -32,7 +36,7 @@ export function createSignIn(account: RemoteAccounts) {
       if (origin === null) return refused(STRINGS.serverWindow.invalidAddress)
       const answer = await checkToken(origin, typed(token))
       if (answer !== 'valid') return refused(TEXT.problems[answer])
-      account.remember({ address: origin, email: '', token: typed(token) })
+      account.remember({ address: origin, name: '', token: typed(token) })
       return DONE
     },
   }

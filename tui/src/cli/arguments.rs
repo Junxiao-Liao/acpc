@@ -115,14 +115,20 @@ pub(crate) struct HostedArguments {
     pub remote_host: Option<String>,
 
     #[arg(
-        long,
+        long = "remote-control",
+        alias = "bridge-host",
         value_name = "URL",
         conflicts_with_all = ["replay", "list_native", "prompt", "positional_prompt", "remote_host"],
-        help = t!(cli::HELP_BRIDGE_HOST).into_owned()
+        help = t!(cli::HELP_REMOTE_CONTROL).into_owned()
     )]
     pub bridge_host: Option<String>,
 
-    #[arg(long, value_name = "TOKEN", help = t!(cli::HELP_BRIDGE_TOKEN).into_owned())]
+    #[arg(
+        long = "remote-control-token",
+        alias = "bridge-token",
+        value_name = "TOKEN",
+        help = t!(cli::HELP_REMOTE_CONTROL_TOKEN).into_owned()
+    )]
     pub bridge_token: Option<String>,
 }
 

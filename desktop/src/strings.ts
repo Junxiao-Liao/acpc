@@ -17,8 +17,8 @@ export const STRINGS = {
     homepage: 'acpc on GitHub',
   },
   serverWindow: {
-    invalidAddress: 'Enter an https address.',
-    openFailed: 'The server did not open. Check its address and certificate.',
+    invalidAddress: 'Enter a web address such as acpc.example.com.',
+    openFailed: 'The server did not open. Check its web address and certificate.',
   },
   localMode: {
     openFailed: 'This folder did not open.',
@@ -33,11 +33,12 @@ export const STRINGS = {
   },
   bridge: {
     signInFirst: 'Sign in to the server first.',
-    wrongCode: 'This code is wrong or has expired.',
+    wrongNameOrPassword: 'The name or the password is wrong.',
+    tryAgainIn: (seconds: number) => `Too many tries. Try again in ${seconds} s.`,
     problems: {
       connecting: 'The server did not answer.',
       reconnecting: 'The server did not answer.',
-      unreachable: 'The server did not answer. Check its address.',
+      unreachable: 'The server did not answer. Check its web address.',
       refused: 'The server does not accept this sign-in.',
       not_accepted: 'The server did not accept this session.',
       ended: 'Remote control was stopped.',

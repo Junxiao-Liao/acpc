@@ -3,12 +3,12 @@ use std::path::Path;
 use acpc_e2e::bridge_host::FakeBridgeHost;
 use acpc_e2e::db_fixtures;
 use acpc_e2e::tui_support::{
-    DOWN, ENTER, RIGHT, UP, exit_tui, type_bridge_token, wait_screen, wait_screen_clear,
+    ENTER, ESC, RIGHT, exit_tui, type_bridge_token, wait_screen, wait_screen_clear,
 };
 
 use super::support::{BRIDGE_SCREEN, open_bridge_screen, seeded_world, spawn_tui};
 
-const UNREADABLE: &str = "The bridge settings could not be read";
+const UNREADABLE: &str = "The remote control settings could not be read";
 
 async fn execute(data_dir: &Path, sql: &str) -> anyhow::Result<()> {
     db_fixtures::connect(data_dir)
@@ -33,17 +33,17 @@ async fn unreadable_settings_survive_the_bridge_screen() -> anyhow::Result<()> {
         "UPDATE local_settings SET tier_mode = 'from-a-newer-version'",
     )
     .await?;
-    pty.write(UP)?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, UNREADABLE, 8).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &[BRIDGE_SCREEN], 8).await?;
 
-    pty.write_str("/bridge")?;
+    pty.write_str("/remote-control")?;
     pty.write(ENTER)?;
     wait_screen(&pty, BRIDGE_SCREEN, 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
     type_bridge_token(&pty, "https://acpc.example.invalid", "settings-token").await?;
-    wait_screen_clear(&pty, &[BRIDGE_SCREEN], 8).await?;
     wait_screen(&pty, UNREADABLE, 8).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &[BRIDGE_SCREEN], 8).await?;
     exit_tui(&pty).await?;
     assert!(pty.wait_exit(8).await?.status.success());
 
@@ -65,15 +65,15 @@ async fn a_token_that_cannot_be_deleted_is_reported() -> anyhow::Result<()> {
     let pty = spawn_tui(
         &world,
         &[
-            "--bridge-host",
+            "--remote-control",
             &host.origin,
-            "--bridge-token",
+            "--remote-control-token",
             "given-token",
         ],
     )?;
     let work = host.register_work().await?;
     open_bridge_screen(&pty).await?;
-    for key in [DOWN, DOWN, RIGHT, RIGHT, ENTER] {
+    for key in [RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
     wait_screen(&pty, "The saved token is still on this computer", 8).await?;

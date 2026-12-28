@@ -25,7 +25,7 @@ export function RemoteControlSetting() {
           title={known ? hostOf(account.address) : TEXT.noServer}
           detail={
             known
-              ? joinParts([account.email, !account.hasToken && TEXT.signedOut])
+              ? joinParts([account.name, !account.hasToken && TEXT.signedOut])
               : TEXT.settingPurpose
           }
         >

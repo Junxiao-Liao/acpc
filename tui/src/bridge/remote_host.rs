@@ -8,10 +8,10 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::time::sleep;
-use url::{Host, Url};
 use uuid::Uuid;
 
-use crate::bridge::email_sign_in::{exchange_code, remote_client, request_code};
+use crate::bridge::account_sign_in::{remote_client, sign_in};
+use crate::bridge::web_address::server_origin;
 use crate::cli::terminal_output::{write_stderr_line, write_stdout_line, write_stdout_text};
 use crate::strings::bridge;
 
@@ -64,11 +64,11 @@ pub(crate) async fn run_remote_cloud(
     origin: &str,
     existing_token: Option<String>,
 ) -> anyhow::Result<()> {
-    let origin = validate_origin(origin)?;
+    let origin = server_origin(origin)?;
     let client = remote_client()?;
     let token = match existing_token {
         Some(token) if !token.trim().is_empty() => token,
-        _ => sign_in_otp(&client, &origin).await?,
+        _ => sign_in_with_password(&client, &origin).await?,
     };
     let host = CloudHost {
         client,
@@ -279,43 +279,16 @@ async fn read_cloud_response<T: DeserializeOwned>(request: RequestBuilder) -> an
     Ok(response.json().await?)
 }
 
-pub(crate) fn validate_origin(origin: &str) -> anyhow::Result<String> {
-    Url::parse(origin.trim())
-        .ok()
-        .filter(is_trusted_origin)
-        .map(|url| url.origin().ascii_serialization())
-        .ok_or_else(|| anyhow!(t!(bridge::CLOUD_INVALID_REMOTE_HOST).to_string()))
-}
-
-fn is_trusted_origin(url: &Url) -> bool {
-    let protected = match url.scheme() {
-        "https" => url.host().is_some(),
-        "http" => match url.host() {
-            Some(Host::Ipv4(address)) => address.is_loopback(),
-            Some(Host::Ipv6(address)) => address.is_loopback(),
-            Some(Host::Domain(name)) => name == "localhost",
-            None => false,
-        },
-        _ => false,
-    };
-    let origin_only = url.username().is_empty()
-        && url.password().is_none()
-        && url.path() == "/"
-        && url.query().is_none()
-        && url.fragment().is_none();
-    protected && origin_only
-}
-
-async fn sign_in_otp(client: &Client, origin: &str) -> anyhow::Result<String> {
-    let email = ask_for_line(&t!(bridge::CLOUD_EMAIL_PROMPT))?;
+async fn sign_in_with_password(client: &Client, origin: &str) -> anyhow::Result<String> {
+    let name = ask_for_line(&t!(bridge::CLOUD_NAME_PROMPT))?;
+    let name = name.trim();
     ensure!(
-        !email.is_empty(),
-        t!(bridge::CLOUD_EMAIL_REQUIRED).to_string()
+        !name.is_empty(),
+        t!(bridge::CLOUD_NAME_REQUIRED).to_string()
     );
-    request_code(client, origin, &email).await?;
-    let code = ask_for_line(&t!(bridge::CLOUD_CODE_PROMPT))?;
-    let signed_in = exchange_code(client, origin, &email, &code).await?;
-    write_stderr_line(&t!(bridge::CLOUD_SIGNED_IN, email = signed_in.email));
+    let password = ask_for_password()?;
+    let signed_in = sign_in(client, origin, name, &password).await?;
+    write_stderr_line(&t!(bridge::CLOUD_SIGNED_IN, name = signed_in.name));
     Ok(signed_in.token)
 }
 
@@ -323,7 +296,16 @@ fn ask_for_line(prompt: &str) -> io::Result<String> {
     write_stdout_text(prompt)?;
     let mut answer = String::new();
     io::stdin().read_line(&mut answer)?;
-    Ok(answer.trim().to_owned())
+    Ok(answer.trim_end_matches(['\r', '\n']).to_owned())
+}
+
+fn ask_for_password() -> io::Result<String> {
+    let prompt = t!(bridge::CLOUD_PASSWORD_PROMPT);
+    if io::stdin().is_terminal() {
+        rpassword::prompt_password(prompt)
+    } else {
+        ask_for_line(&prompt)
+    }
 }
 
 fn show_cloud_events(chat: &mut OpenChat, events: &[Value]) -> io::Result<()> {

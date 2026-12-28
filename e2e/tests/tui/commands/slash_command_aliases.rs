@@ -90,7 +90,14 @@ async fn assert_canonical_commands_listed(pty: &PtySessionHandle) -> anyhow::Res
         "/tiers row is clipped: {tiers_row}"
     );
     for command in [
-        "/connect", "/tiers", "/theme", "/resume", "/new", "/bridge", "/copy", "/fork",
+        "/connect",
+        "/tiers",
+        "/theme",
+        "/resume",
+        "/new",
+        "/remote-control",
+        "/copy",
+        "/fork",
     ] {
         assert!(
             !slash_popup_row(&pty.screen_text(), command).is_empty(),

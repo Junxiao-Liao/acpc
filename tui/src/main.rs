@@ -75,11 +75,11 @@ async fn run() -> anyhow::Result<()> {
         return outcome;
     }
     let args = Arguments::parse();
-    let bridge_token = args
-        .hosted
-        .bridge_token
-        .clone()
-        .or_else(|| std::env::var("ACPC_BRIDGE_TOKEN").ok());
+    let bridge_token = args.hosted.bridge_token.clone().or_else(|| {
+        ["ACPC_REMOTE_CONTROL_TOKEN", "ACPC_BRIDGE_TOKEN"]
+            .into_iter()
+            .find_map(|name| std::env::var(name).ok())
+    });
     if let Some(token) = bridge_token.as_deref() {
         acpc_core::diagnostics::register_secret(token);
     }

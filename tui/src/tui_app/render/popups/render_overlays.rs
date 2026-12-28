@@ -78,13 +78,7 @@ pub(crate) fn render_overlay(
             hit_map,
         ),
         Overlay::Bridge(ov) => {
-            render_bridge_dock(
-                frame,
-                area,
-                ov,
-                state.notifications.bridge.as_ref(),
-                hit_map,
-            );
+            render_bridge_dock(frame, area, ov, state.session.logical_session_id, hit_map);
         }
         Overlay::Form(_) | Overlay::WorkerInspector { .. } => {}
         Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),

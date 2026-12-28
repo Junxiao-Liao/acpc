@@ -36,6 +36,8 @@ pub struct LocalSettings {
     #[serde(default)]
     pub bridge_origin: Option<String>,
     #[serde(default)]
+    pub bridge_account: Option<String>,
+    #[serde(default)]
     pub bridge_enabled: bool,
     #[serde(default)]
     pub delegation_timeout_secs: u64,
@@ -61,6 +63,7 @@ impl Default for LocalSettings {
             handoff: None,
             additional_directories: Vec::new(),
             bridge_origin: None,
+            bridge_account: None,
             bridge_enabled: false,
             delegation_timeout_secs: 0,
             delegation_include_session_brief: default_delegation_include_session_brief(),

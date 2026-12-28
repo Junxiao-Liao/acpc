@@ -6,19 +6,24 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
+use uuid::Uuid;
 
 use crate::remote_bridge::BridgeStatus;
 use crate::strings::bridge;
-use crate::tui_app::bridge_overlay::{BridgeButton, BridgeField, BridgeOverlay, BridgeSlot};
+use crate::tui_app::bridge_overlay::{
+    BridgeButton, BridgeField, BridgeOverlay, BridgeSlot, BridgeView, session_link,
+};
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::state::on_one_line;
-use crate::tui_app::theme::{accent_color, err_style, row_focus_bg, surface_bg, warn_color};
+use crate::tui_app::theme::{
+    accent_color, err_style, row_focus_bg, surface_bg, text_strong_style, warn_color,
+};
 use crate::tui_app::ui_chrome::{
     HitMap, HitTarget, button_span, render_dock_chrome, styled_field_row,
 };
 
-const LABEL_WIDTH: usize = 7;
-const ROWS_AROUND_FIELDS: usize = 4;
+const LABEL_WIDTH: usize = 14;
+const ROWS_AROUND_CONTENT: usize = 4;
 pub(crate) const BRIDGE_VALUE_OFFSET: u16 = LABEL_WIDTH as u16 + 2;
 
 pub(crate) fn bridge_input_width(row_width: u16) -> usize {
@@ -29,20 +34,29 @@ pub(crate) fn render_bridge_dock(
     frame: &mut Frame<'_>,
     area: Rect,
     ov: &BridgeOverlay,
-    status: Option<&BridgeStatus>,
+    session: Option<Uuid>,
     hit_map: &mut HitMap,
 ) {
     let error_lines = error_lines(&ov.error, area.width as usize);
-    let rows = ov.fields().len() + ROWS_AROUND_FIELDS + error_lines.len();
+    let saved_lines = if ov.view == BridgeView::SavedSignIn {
+        saved_sign_in_lines(ov, session, area.width)
+    } else {
+        Vec::new()
+    };
+    let rows = saved_lines.len() + ov.fields().len() + ROWS_AROUND_CONTENT + error_lines.len();
+    let hint = match ov.view {
+        BridgeView::SavedSignIn => t!(bridge::DOCK_HINT_BUTTONS),
+        BridgeView::PasswordForm | BridgeView::TokenForm => t!(bridge::DOCK_HINT),
+    };
     let inner = render_dock_chrome(
         frame,
         area,
         rows as u16,
-        &t!(bridge::DOCK_TITLE, state = bridge_state(ov, status)),
-        t!(bridge::DOCK_HINT).as_ref(),
+        &t!(bridge::DOCK_TITLE, state = bridge_state(ov)),
+        hint.as_ref(),
         hit_map,
     );
-    let mut lines = Vec::new();
+    let mut lines = saved_lines;
     for field in ov.fields() {
         let row = Rect::new(inner.x, inner.y + lines.len() as u16, inner.width, 1);
         let is_focused = ov.focused_slot() == Some(BridgeSlot::Field(*field));
@@ -66,9 +80,12 @@ fn field_line(
     width: u16,
 ) -> Line<'static> {
     let (label, placeholder) = match field {
-        BridgeField::Host => (t!(bridge::FIELD_HOST), t!(bridge::HOST_PLACEHOLDER)),
-        BridgeField::Email => (t!(bridge::FIELD_EMAIL), t!(bridge::EMAIL_PLACEHOLDER)),
-        BridgeField::Code => (t!(bridge::FIELD_CODE), t!(bridge::CODE_PLACEHOLDER)),
+        BridgeField::WebAddress => (
+            t!(bridge::FIELD_WEB_ADDRESS),
+            t!(bridge::WEB_ADDRESS_EXAMPLE),
+        ),
+        BridgeField::Name => (t!(bridge::FIELD_NAME), Cow::Borrowed("")),
+        BridgeField::Password => (t!(bridge::FIELD_PASSWORD), Cow::Borrowed("")),
         BridgeField::Token => (t!(bridge::FIELD_TOKEN), t!(bridge::TOKEN_PLACEHOLDER)),
     };
     let background = if is_focused {
@@ -84,7 +101,7 @@ fn field_line(
         ov.input(field).render_spans(
             is_focused,
             placeholder.as_ref(),
-            field == BridgeField::Token,
+            matches!(field, BridgeField::Token | BridgeField::Password),
             bridge_input_width(width),
             background,
         ),
@@ -105,7 +122,7 @@ fn place_cursor(frame: &mut Frame<'_>, row: Rect, ov: &BridgeOverlay, field: Bri
 fn button_line(ov: &BridgeOverlay, x: u16, y: u16, hit_map: &mut HitMap) -> Line<'static> {
     let mut spans = vec![Span::raw("  ")];
     let mut button_x = x + 2;
-    for button in ov.buttons() {
+    for &button in ov.buttons() {
         let color = match button {
             BridgeButton::Disconnect | BridgeButton::Forget => warn_color(),
             _ => accent_color(),
@@ -137,10 +154,49 @@ fn error_lines(error: &str, width: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
-fn bridge_state(ov: &BridgeOverlay, status: Option<&BridgeStatus>) -> Cow<'static, str> {
-    match status {
+fn bridge_state(ov: &BridgeOverlay) -> Cow<'static, str> {
+    match &ov.status {
         Some(status) => status.label(),
         None if ov.enabled => t!(bridge::STATE_WAITS_FOR_SESSION),
         None => t!(bridge::STATE_OFF),
     }
+}
+
+fn saved_sign_in_lines(
+    ov: &BridgeOverlay,
+    session: Option<Uuid>,
+    width: u16,
+) -> Vec<Line<'static>> {
+    let origin = ov.web_address.value();
+    let link = session
+        .filter(|_| ov.status == Some(BridgeStatus::Connected))
+        .map(|session| session_link(origin, session));
+    let address = match link {
+        Some(link) => (t!(bridge::FIELD_THIS_SESSION), link),
+        None => (t!(bridge::FIELD_WEB_ADDRESS), origin.to_owned()),
+    };
+    let name = Some(ov.name.value().to_owned())
+        .filter(|name| !name.is_empty())
+        .map(|name| (t!(bridge::FIELD_NAME), name));
+    std::iter::once(address)
+        .chain(name)
+        .flat_map(|(label, value)| saved_value_lines(&label, &value, width))
+        .collect()
+}
+
+fn saved_value_lines(label: &str, value: &str, width: u16) -> Vec<Line<'static>> {
+    wrap_words(value, bridge_input_width(width))
+        .into_iter()
+        .enumerate()
+        .map(|(index, row)| {
+            styled_field_row(
+                false,
+                usize::from(width),
+                if index == 0 { label } else { "" },
+                LABEL_WIDTH,
+                vec![Span::styled(row.text, text_strong_style())],
+                "",
+            )
+        })
+        .collect()
 }

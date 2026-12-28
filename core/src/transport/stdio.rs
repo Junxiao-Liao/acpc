@@ -33,6 +33,7 @@ const REASON_WORDS: &[&str] = &["error", "exception", "fatal", "failed", "panic"
 
 const SCRUBBED_ENVIRONMENT: &[&str] = &[
     "ACPC_BRIDGE_TOKEN",
+    "ACPC_REMOTE_CONTROL_TOKEN",
     "ACPC_SUBAGENT_SOCK",
     "ACPC_SUBAGENT_TOKEN",
 ];
