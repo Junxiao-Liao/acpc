@@ -21,6 +21,7 @@ use super::strings::{
     NOT_A_PUBLIC_ADDRESS, NOT_A_TOKEN_REQUEST, NOT_REACHED, ONLY_READING,
     SECRET_FOR_ANOTHER_ADDRESS,
 };
+use super::this_server;
 
 pub(super) type Answer = Response<UnsyncBoxBody<Bytes, reqwest::Error>>;
 
@@ -55,7 +56,9 @@ impl Clients {
             public: client()
                 .dns_resolver(std::sync::Arc::new(super::public_names::PublicNames))
                 .build()?,
-            trusted: client().build()?,
+            trusted: client()
+                .resolve_to_addrs(this_server::NAME_IN_CONTAINERS, &this_server::addresses())
+                .build()?,
             rate_limits: RateLimits::default(),
         })
     }

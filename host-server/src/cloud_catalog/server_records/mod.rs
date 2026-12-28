@@ -2,6 +2,7 @@ mod copy;
 pub(crate) mod harnesses;
 pub(crate) mod log_entries;
 mod people;
+mod services;
 pub(crate) mod sign_ins;
 mod space;
 

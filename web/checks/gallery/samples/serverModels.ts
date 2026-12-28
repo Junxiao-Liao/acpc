@@ -44,7 +44,37 @@ const harness = (id: string, name: string, more: object) => ({
 const FREE = OPENROUTER.map((id) => ({ id, is_offered: id.endsWith(':free') }))
 const ALL = OPENROUTER.map((id) => ({ id, is_offered: true }))
 
+const FORMATS = ['responses', 'chat-completions', 'messages', 'gemini']
+
+const own = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  address: `https://${id}.example.test/v1`,
+  format: 'responses',
+  has_key: true,
+  is_shared: false,
+  models: 3,
+  ...more,
+})
+
+const search = (id: string, name: string, more: object = {}) => ({
+  id,
+  name,
+  key_page: `https://${id}.example.test/keys`,
+  needs_key: true,
+  needs_address: false,
+  address: null,
+  is_on: false,
+  ...more,
+})
+
 export const MY_MODELS = {
+  formats: FORMATS,
+  own_providers: [
+    own('my-lab', 'Lab'),
+    own('office', 'Office', { address: null, is_shared: true, models: 1 }),
+  ],
+  web_services: [],
   providers: [
     provider('anthropic', 'Anthropic', false, false),
     provider('gemini', 'Google Gemini', false, true),
@@ -65,6 +95,19 @@ export const MY_MODELS = {
 }
 
 export const SHARED_MODELS = {
+  formats: FORMATS,
+  own_providers: [own('office', 'Office', { is_shared: true, models: 1 })],
+  web_services: [
+    search('brave', 'Brave Search'),
+    search('searxng', 'SearXNG', { key_page: null, needs_key: false, needs_address: true }),
+    search('tavily', 'Tavily'),
+    search('deepseek', 'DeepSeek', { is_on: true }),
+    search('parallel-exa-and-jina', 'Parallel, Exa and Jina', {
+      key_page: null,
+      needs_key: false,
+      is_on: true,
+    }),
+  ],
   providers: [
     provider('anthropic', 'Anthropic', false, false),
     provider('gemini', 'Google Gemini', true, true),

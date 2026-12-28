@@ -6,24 +6,24 @@ use anyhow::ensure;
 use reqwest::Client;
 use rust_i18n::t;
 
-use super::accepted_keys::AnnouncedProvider;
+use super::announcements::Announcements;
 use super::strings::ARCHIVE_WITHOUT_COMMAND;
 use crate::downloads::{Release, download, unpack};
 
-const ANNOUNCED_PROVIDERS: &str = ".acpc-providers.json";
+const ANNOUNCED: &str = ".acpc-announced.json";
 
 pub(crate) struct InstalledVersion {
     pub version: String,
     pub folder: PathBuf,
-    announced: OnceLock<Vec<AnnouncedProvider>>,
+    announced: OnceLock<Announcements>,
     replaced: std::sync::atomic::AtomicBool,
 }
 
 impl InstalledVersion {
     fn at(folder: PathBuf, version: String) -> Arc<Self> {
-        let announced = std::fs::read(folder.join(ANNOUNCED_PROVIDERS))
+        let announced = std::fs::read(folder.join(ANNOUNCED))
             .ok()
-            .and_then(|text| serde_json::from_slice::<Vec<AnnouncedProvider>>(&text).ok())
+            .and_then(|text| serde_json::from_slice::<Announcements>(&text).ok())
             .map_or_else(OnceLock::new, OnceLock::from);
         Arc::new(Self {
             version,
@@ -33,14 +33,14 @@ impl InstalledVersion {
         })
     }
 
-    pub(super) fn announced(&self) -> Option<&[AnnouncedProvider]> {
-        self.announced.get().map(Vec::as_slice)
+    pub(super) fn announced(&self) -> Option<&Announcements> {
+        self.announced.get()
     }
 
-    pub(super) fn keep_announced(&self, providers: Vec<AnnouncedProvider>) -> anyhow::Result<()> {
-        let text = serde_json::to_vec(&providers)?;
-        write_private_file(&self.folder.join(ANNOUNCED_PROVIDERS), &text)?;
-        let _ = self.announced.set(providers);
+    pub(super) fn keep_announced(&self, announced: Announcements) -> anyhow::Result<()> {
+        let text = serde_json::to_vec(&announced)?;
+        write_private_file(&self.folder.join(ANNOUNCED), &text)?;
+        let _ = self.announced.set(announced);
         Ok(())
     }
 

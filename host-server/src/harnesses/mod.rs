@@ -1,4 +1,6 @@
 mod accepted_keys;
+mod added_services;
+mod announcements;
 mod definitions;
 mod installed;
 mod key_check;
@@ -27,6 +29,8 @@ use crate::cloud_catalog::server_records::ServerRecords;
 use crate::cloud_catalog::server_records::harnesses::{HarnessTexts, StoredKey};
 use crate::hosted_runtime::{AgentPlaces, AgentStarter, Offers};
 
+pub(crate) use added_services::own_providers::OwnProvider;
+pub(crate) use added_services::web_services::AddedWebService;
 pub(crate) use definitions::HarnessList;
 pub(crate) use installed::InstalledVersion;
 pub(crate) use routes::{Scope, router};
@@ -166,6 +170,87 @@ impl Harnesses {
         Ok(())
     }
 
+    fn formats_of_providers(&self) -> Vec<String> {
+        let state = self.state();
+        let names = self.list().harnesses.keys();
+        names
+            .filter_map(|name| state.how_to_add_providers(name))
+            .max_by_key(|how| how.formats.len())
+            .map_or_default(|how| how.formats.clone())
+    }
+
+    fn new_provider_id(&self, owner: &str, name: &str) -> String {
+        let built_in: Vec<_> = {
+            let state = self.state();
+            let names = self.list().harnesses.keys();
+            names
+                .flat_map(|name| state.accepted_keys(self.list(), name))
+                .map(|accepted| accepted.key.provider)
+                .collect()
+        };
+        self.state()
+            .new_provider_id(owner, name, |id| built_in.iter().any(|known| known == id))
+    }
+
+    async fn save_own_provider(
+        &self,
+        provider: OwnProvider,
+        key: Option<String>,
+    ) -> Result<(), ApiError> {
+        let (owner, id) = (provider.owner.clone(), provider.id.clone());
+        self.stored()?.records.save_own_provider(&provider).await?;
+        self.change(|state| state.own_providers.insert(at(&owner, &id), provider));
+        if let Some(key) = key {
+            self.save_key(&owner, &id, key).await?;
+        }
+        self.read_models_of_own_providers(&owner);
+        Ok(())
+    }
+
+    async fn forget_own_provider(&self, provider: &OwnProvider) -> Result<(), ApiError> {
+        let (owner, id) = (&provider.owner, &provider.id);
+        self.stored()?
+            .records
+            .forget_own_provider(owner, id)
+            .await?;
+        self.change(|state| state.own_providers.remove(&at(owner, id)));
+        self.forget_key(owner, id).await
+    }
+
+    fn read_models_of_own_providers(&self, owner: &str) {
+        for harness in self.list().harnesses.keys() {
+            if self.state().how_to_add_providers(harness).is_some() {
+                self.ask_for(Job::ReadModels {
+                    harness: harness.clone(),
+                    owner: owner.to_owned(),
+                });
+            }
+        }
+    }
+
+    async fn add_web_service(
+        &self,
+        added: AddedWebService,
+        key: Option<String>,
+    ) -> Result<(), ApiError> {
+        if let Some(key) = key {
+            self.save_key(EVERYBODY, &added.service, key).await?;
+        }
+        self.stored()?.records.save_web_service(&added).await?;
+        self.change(|state| {
+            state
+                .added_web_services
+                .insert(added.service.clone(), added)
+        });
+        Ok(())
+    }
+
+    async fn forget_web_service(&self, service: &str) -> Result<(), ApiError> {
+        self.stored()?.records.forget_web_service(service).await?;
+        self.change(|state| state.added_web_services.remove(service));
+        self.forget_key(EVERYBODY, service).await
+    }
+
     fn read_models_again(&self, owner: &str, provider: Option<&str>) {
         for name in self.list().harnesses.keys() {
             let accepted = self.state().accepted_keys(self.list(), name);
@@ -244,6 +329,18 @@ async fn read(stored: &StoredSettings, list: &HarnessList) -> Result<State, ApiE
                 let value = seal.open(&belongs_to(&key.owner, &key.provider), &key.sealed)?;
                 Some(((key.owner, key.provider), value))
             })
+            .collect(),
+        own_providers: records
+            .own_providers()
+            .await?
+            .into_iter()
+            .map(|provider| (at(&provider.owner, &provider.id), provider))
+            .collect(),
+        added_web_services: records
+            .added_web_services()
+            .await?
+            .into_iter()
+            .map(|added| (added.service.clone(), added))
             .collect(),
         switches: records.harness_switches().await?.into_iter().collect(),
         ..State::default()

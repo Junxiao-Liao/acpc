@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::agent_gateway::{AgentAccess, AgentSecret, SignIn};
 use crate::harnesses::InstalledVersion;
@@ -49,6 +50,16 @@ pub(crate) struct KeyForModels {
 pub(crate) enum Credential {
     Key(AgentSecret),
     SignIn(Arc<HarnessSignIn>),
+    OwnProvider(OwnProviderAccess),
+}
+
+#[derive(Clone)]
+pub(crate) struct OwnProviderAccess {
+    pub id: String,
+    pub announcement: Value,
+    pub origin: String,
+    pub is_trusted: bool,
+    pub secret: Option<AgentSecret>,
 }
 
 pub(crate) struct HarnessSignIn {
@@ -72,7 +83,7 @@ impl Target {
         self.credentials_for(model)
             .find_map(|credential| match credential {
                 Credential::SignIn(sign_in) => Some(sign_in),
-                Credential::Key(_) => None,
+                Credential::Key(_) | Credential::OwnProvider(_) => None,
             })
     }
 
@@ -80,7 +91,18 @@ impl Target {
         let mut access = self.access.clone();
         let mut variables = BTreeSet::new();
         for credential in self.credentials_for(model) {
-            if let Credential::Key(secret) = credential
+            if let Credential::OwnProvider(provider) = credential {
+                access.may_send_to.insert(provider.origin.clone());
+                if provider.is_trusted {
+                    access.trusted_origins.insert(provider.origin.clone());
+                }
+            }
+            let secret = match credential {
+                Credential::Key(secret) => Some(secret),
+                Credential::OwnProvider(provider) => provider.secret.as_ref(),
+                Credential::SignIn(_) => None,
+            };
+            if let Some(secret) = secret
                 && variables.insert(&secret.variable)
             {
                 access.values.push(secret.clone());

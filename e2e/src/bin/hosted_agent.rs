@@ -4,6 +4,9 @@
 )]
 
 use acpc_e2e::hosted_support::agent_sign_in;
+use acpc_e2e::hosted_support::agent_surroundings::{
+    finished, models_of_own_providers, shown_environment, wait_for, web_request,
+};
 use acpc_e2e::hosted_support::agent_turns::{BREAK_IN_THE_MIDDLE, Turn, notify, write};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
@@ -117,6 +120,12 @@ impl<Input: BufRead> HostedAgent<Input> {
             &self.fixture.join("launches.txt"),
             &format!("{}\n", self.target),
         );
+        let mut models = vec![
+            json!({"modelId":"beta-deep","name":"Beta"}),
+            json!({"modelId":"alpha-fast","name":"Alpha"}),
+            json!({"modelId":"tiny","name":"Tiny"}),
+        ];
+        models.extend(models_of_own_providers());
         write(&json!({
             "jsonrpc":"2.0",
             "id":request_id,
@@ -124,11 +133,7 @@ impl<Input: BufRead> HostedAgent<Input> {
                 "sessionId":"mock-session",
                 "models":{
                     "currentModelId":self.model,
-                    "availableModels":[
-                        {"modelId":"beta-deep","name":"Beta"},
-                        {"modelId":"alpha-fast","name":"Alpha"},
-                        {"modelId":"tiny","name":"Tiny"}
-                    ]
+                    "availableModels":models
                 },
                 "configOptions":[{
                     "id":"thought_level",
@@ -383,36 +388,6 @@ impl<Input: BufRead> HostedAgent<Input> {
     }
 }
 
-fn shown_environment() -> String {
-    std::env::vars()
-        .map(|(name, value)| format!("{name}={value}\n"))
-        .collect()
-}
-
-fn web_request(request: &str) -> String {
-    let answer = async {
-        let mut words = request.split_whitespace();
-        let method = words.next().unwrap_or("GET").parse()?;
-        let key = std::env::var("FIXTURE_KEY").unwrap_or_default();
-        let mut outgoing =
-            agent_sign_in::client()?.request(method, words.next().unwrap_or_default());
-        for word in words {
-            outgoing = match word {
-                "with-key" => outgoing.bearer_auth(&key),
-                "with-sign-in" => outgoing.bearer_auth(agent_sign_in::saved_token("access_token")),
-                body => outgoing.body(body.to_owned()),
-            };
-        }
-        let answer = outgoing.send().await?;
-        anyhow::Ok(format!(
-            "{} {}",
-            answer.status().as_u16(),
-            answer.text().await?
-        ))
-    };
-    finished(answer)
-}
-
 fn run_sign_in(address: &str) -> ! {
     let mut input = std::io::stdin().lock();
     let show = |line: &str| {
@@ -425,17 +400,6 @@ fn run_sign_in(address: &str) -> ! {
     };
     let outcome = wait_for(agent_sign_in::sign_in(address, &mut input, show));
     std::process::exit(i32::from(outcome.is_err()))
-}
-
-fn wait_for<T>(work: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?
-        .block_on(work)
-}
-
-fn finished(answer: impl Future<Output = anyhow::Result<String>>) -> String {
-    wait_for(answer).unwrap_or_else(|error| format!("failed: {error:#}"))
 }
 
 fn effort_options() -> Value {

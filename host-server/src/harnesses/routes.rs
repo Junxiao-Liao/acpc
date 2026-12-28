@@ -5,6 +5,7 @@ use axum::routing::{get, post, put};
 use axum::{Extension, Router};
 use serde::Deserialize;
 
+use super::added_services::{own_provider_routes, web_service_routes};
 use super::strings::{HARNESS_UNKNOWN, KEY_REFUSED, NOT_A_KEY, NOT_RULES, PROVIDER_UNKNOWN};
 use super::view::{HarnessSettings, settings_of};
 use super::work::Job;
@@ -49,12 +50,14 @@ pub(crate) fn router(scope: Scope) -> Router<HostedAuth> {
         .route("/", get(show))
         .route("/keys/{provider}", put(save_key).delete(forget_key))
         .route("/{harness}/rules", put(save_rules))
-        .merge(sign_in_routes::routes());
+        .merge(sign_in_routes::routes())
+        .merge(own_provider_routes());
     match scope {
         Scope::Mine => routes,
         Scope::Everybody => routes
             .route("/{harness}/switch", put(switch))
-            .route("/{harness}/update", post(update)),
+            .route("/{harness}/update", post(update))
+            .merge(web_service_routes()),
     }
     .layer(Extension(scope))
 }
@@ -85,6 +88,16 @@ fn known_harness(harnesses: &Harnesses, name: &str) -> Result<(), ApiError> {
         .ok_or(ApiError(StatusCode::NOT_FOUND, HARNESS_UNKNOWN))
 }
 
+pub(super) fn clean_key(typed: &str) -> Result<String, ApiError> {
+    let key = typed.trim();
+    let is_key = !key.is_empty()
+        && key.len() <= LONGEST_KEY
+        && key.bytes().all(|byte| byte.is_ascii_graphic());
+    is_key
+        .then(|| key.to_owned())
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, NOT_A_KEY))
+}
+
 async fn show(
     State(auth): State<HostedAuth>,
     Extension(scope): Extension<Scope>,
@@ -103,11 +116,7 @@ async fn save_key(
 ) -> Settings {
     let (owner, harnesses) = owner_and_harnesses(&auth, &headers, scope).await?;
     let provider = path_value(provider)?;
-    let key = json_body(body)?.key.trim().to_owned();
-    if key.is_empty() || key.len() > LONGEST_KEY || !key.bytes().all(|byte| byte.is_ascii_graphic())
-    {
-        return Err(ApiError(StatusCode::BAD_REQUEST, NOT_A_KEY));
-    }
+    let key = clean_key(&json_body(body)?.key)?;
     let known = harnesses
         .provider(&provider)
         .ok_or(ApiError(StatusCode::NOT_FOUND, PROVIDER_UNKNOWN))?;

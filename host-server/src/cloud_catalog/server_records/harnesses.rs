@@ -51,9 +51,10 @@ impl HarnessTexts {
     }
 }
 
-const TABLES_OF_A_PERSON: [&str; 4] = [
+const TABLES_OF_A_PERSON: [&str; 5] = [
     "DELETE FROM harness_sign_ins WHERE owner = ?1",
     "DELETE FROM provider_keys WHERE owner = ?1",
+    "DELETE FROM own_providers WHERE owner = ?1",
     "DELETE FROM harness_model_rules WHERE owner = ?1",
     "DELETE FROM harness_models WHERE owner = ?1",
 ];

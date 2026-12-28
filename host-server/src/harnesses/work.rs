@@ -8,7 +8,7 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::Harnesses;
-use super::accepted_keys::{AnnouncedProvider, PROVIDERS_ANNOUNCED};
+use super::announcements::Announcements;
 use super::definitions::HarnessDefinition;
 use super::installed::HarnessFolder;
 use super::state::{EVERYBODY, Progress, Work};
@@ -148,7 +148,7 @@ impl Worker {
             Job::Prepare(_) => {
                 let is_installed = harnesses.state().installed.contains_key(&name);
                 if is_installed {
-                    self.learn_providers(&name, definition).await?;
+                    self.learn_announcements(&name, definition).await?;
                 }
                 let newest = self.newest(&name, definition).await;
                 if is_installed && !self.is_too_old(&name, definition) {
@@ -176,10 +176,11 @@ impl Worker {
         let state = self.harnesses.state();
         let installed = state.installed.get(name);
         let announced = installed.and_then(|installed| installed.announced());
-        definition.announces_keys && announced.is_some_and(<[_]>::is_empty)
+        definition.announces_keys
+            && announced.is_some_and(|announced| announced.providers.is_empty())
     }
 
-    async fn learn_providers(
+    async fn learn_announcements(
         &self,
         name: &str,
         definition: &HarnessDefinition,
@@ -203,10 +204,9 @@ impl Worker {
             may_change_model: true,
         });
         let connection = tokio::time::timeout(LONGEST_START, Box::pin(connecting)).await??;
-        let announced = connection.announced(PROVIDERS_ANNOUNCED);
-        let providers = announced.map_or_default(AnnouncedProvider::read_all);
+        let announced = Announcements::read(|name| connection.announced(name));
         connection.shutdown().await;
-        installed.keep_announced(providers)?;
+        installed.keep_announced(announced)?;
         self.harnesses.change(|_| ());
         Ok(())
     }
@@ -253,7 +253,7 @@ impl Worker {
             before.delete_after_last_use();
             tokio::task::spawn_blocking(move || drop(before)).await?;
         }
-        self.learn_providers(name, definition).await?;
+        self.learn_announcements(name, definition).await?;
         let owners = self.harnesses.state().key_owners();
         for owner in owners {
             self.harnesses.ask_for(Job::ReadModels {

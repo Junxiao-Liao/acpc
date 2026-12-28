@@ -5,9 +5,8 @@ use serde_json::Value;
 
 use super::definitions::{HarnessDefinition, HarnessList, KeyCheck, KeyUse, Provider};
 
-pub(super) const PROVIDERS_ANNOUNCED: &str = "acpc/providers";
 const PLACE_OF_THE_KEY: &str = "{key}";
-const HTTPS: &str = "https://";
+pub(super) const HTTPS: &str = "https://";
 
 pub(super) struct AcceptedKey {
     pub key: KeyUse,
@@ -27,7 +26,7 @@ pub(crate) struct AnnouncedProvider {
 }
 
 #[derive(Clone, Deserialize, Serialize)]
-struct AnnouncedCheck {
+pub(super) struct AnnouncedCheck {
     address: String,
     headers: BTreeMap<String, String>,
 }
@@ -70,7 +69,7 @@ impl AnnouncedProvider {
 }
 
 impl AnnouncedCheck {
-    fn key_check(&self) -> Option<KeyCheck> {
+    pub(super) fn key_check(&self) -> Option<KeyCheck> {
         let mut headers = self.headers.clone();
         let (header, before_key) = headers.iter().find_map(|(name, value)| {
             let before_key = value.strip_suffix(PLACE_OF_THE_KEY)?;

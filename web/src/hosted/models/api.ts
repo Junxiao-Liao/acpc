@@ -11,6 +11,28 @@ export type KeyProvider = {
   is_shared: boolean
 }
 
+export type OwnProvider = {
+  id: string
+  name: string
+  address: string | null
+  format: string
+  has_key: boolean
+  is_shared: boolean
+  models: number
+}
+
+export type TypedProvider = { name: string; address: string; format: string; key: string | null }
+
+export type WebService = {
+  id: string
+  name: string
+  key_page: string | null
+  needs_key: boolean
+  needs_address: boolean
+  address: string | null
+  is_on: boolean
+}
+
 export type HarnessSignIn = {
   id: string
   name: string
@@ -35,7 +57,13 @@ export type ServerHarness = {
   models: { id: string; is_offered: boolean }[]
 }
 
-export type ModelSettings = { providers: KeyProvider[]; harnesses: ServerHarness[] }
+export type ModelSettings = {
+  providers: KeyProvider[]
+  own_providers: OwnProvider[]
+  formats: string[]
+  web_services: WebService[]
+  harnesses: ServerHarness[]
+}
 
 const ADDRESSES: Record<ModelScope, string> = {
   mine: '/api/my-harnesses',
@@ -50,6 +78,14 @@ export function modelSettingsApi(scope: ModelScope) {
     read: (signal?: AbortSignal) => request<ModelSettings>(address, { signal }),
     saveKey: (provider: string, key: string) => change(`keys/${provider}`, 'PUT', { key }),
     removeKey: (provider: string) => change(`keys/${provider}`, 'DELETE'),
+    saveProvider: (id: string | null, provider: TypedProvider) =>
+      id === null
+        ? change('providers', 'POST', provider)
+        : change(`providers/${id}`, 'PUT', provider),
+    removeProvider: (id: string) => change(`providers/${id}`, 'DELETE'),
+    saveWebService: (id: string, typed: { key?: string; address?: string }) =>
+      change(`web-services/${id}`, 'PUT', typed),
+    removeWebService: (id: string) => change(`web-services/${id}`, 'DELETE'),
     saveRules: (harness: string, rules: string[]) => change(`${harness}/rules`, 'PUT', { rules }),
     turn: (harness: string, on: boolean) => change(`${harness}/switch`, 'PUT', { is_on: on }),
     update: (harness: string) => change(`${harness}/update`, 'POST'),

@@ -131,6 +131,18 @@ const HOSTED: GalleryState[] = [
   hosted('settings-shared-models', '#/settings/shared-models', nothing, { admin: true }),
   hosted('key-provider', '#/settings/shared-models', press('Add key'), { admin: true }),
   hosted('key-add', '#/settings/shared-models', addKeyForAnthropic, { admin: true }),
+  hosted(
+    'provider-own',
+    '#/settings/my-models',
+    inTurn(press('Add key'), press('Another provider')),
+  ),
+  hosted('web-search-add', '#/settings/shared-models', press('Add a web search'), { admin: true }),
+  hosted(
+    'web-search-address',
+    '#/settings/shared-models',
+    inTurn(press('Add a web search'), press('SearXNG')),
+    { admin: true },
+  ),
   hosted('models-choose', '#/settings/my-models', press('Choose models of lh')),
   hosted(
     'models-found',

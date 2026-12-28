@@ -1,3 +1,4 @@
+mod added_services;
 mod announced_providers;
 mod boot;
 mod keys_models_and_updates;

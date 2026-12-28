@@ -33,7 +33,17 @@ The models of a harness can be limited by rules. `*` stands for any text, so `op
 
 `lh` itself tells the server which providers it knows, so an update of `lh` can bring new ones.
 
+**Add key → Another provider** adds a service that is not in the list, by its address, API format and key. One from the admin is for everybody and may be a server in the private network. One of a person is only for them and needs a public `https://` address. For a server on the same machine enter `http://127.0.0.1` with its port. `lh` uses it; OpenCode and Antigravity do not.
+
 When a provider answers that a key is used too often, all chats with that key and model wait in one line and go on one after the other. After 45 seconds, or at once if the provider names a longer time, the refusal goes to the harness.
+
+## Web search
+
+`lh` searches and reads pages through Parallel, Exa and Jina without a key. They are free up to a limit.
+
+Under **Settings → Shared models → Web search** the admin adds more for everybody: a paid service such as DeepSeek, Tavily or Brave Search with its key, or a SearXNG server of your own with its address. DeepSeek also reads pages.
+
+The agent sees every service that is on and can use several for one question, also in deep research. OpenCode and Antigravity bring their own search.
 
 ## Subscriptions
 
@@ -48,8 +58,8 @@ An agent never sees a key or a token of a subscription. Its container gets a pla
 | An agent may | Where |
 |---|---|
 | Read pages | Every public address |
-| Send data | The addresses of its providers and those in `may_send_to` |
-| Reach private addresses | Only those in `trusted_origins`, such as a model server of your own |
+| Send data | The addresses of its providers, of the web search services that are on, and those in `may_send_to` |
+| Reach private addresses | Only those in `trusted_origins`, and the servers the admin added as a provider or web search |
 
 The address of a page that an agent reads can itself carry some text of the chat.
 

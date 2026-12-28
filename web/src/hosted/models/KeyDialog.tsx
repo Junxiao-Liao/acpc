@@ -6,7 +6,6 @@ import { TextField } from '../../interface/fields/TextField'
 import { Icon } from '../../interface/Icon'
 import { Dialog } from '../../interface/overlays/Dialog'
 import { STRINGS } from '../../strings'
-import type { KeyProvider } from './api'
 
 const TEXT = STRINGS.administration.models
 
@@ -16,7 +15,7 @@ export function KeyDialog({
   onSave,
   onClose,
 }: {
-  provider: KeyProvider
+  provider: { name: string; key_page: string | null }
   working: boolean
   onSave: (key: string) => Promise<boolean>
   onClose: () => void

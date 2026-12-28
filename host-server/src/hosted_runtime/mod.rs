@@ -17,5 +17,7 @@ pub(crate) use agent_starter::{AgentStart, AgentStarter};
 pub(crate) use runtime::HostedRuntime;
 pub use runtime::check;
 pub(crate) use sign_in_run::SignInRun;
-pub(crate) use target::{Credential, HarnessSignIn, KeyForModels, ModelBudget, Offers, Target};
+pub(crate) use target::{
+    Credential, HarnessSignIn, KeyForModels, ModelBudget, Offers, OwnProviderAccess, Target,
+};
 pub(crate) use workspace::WorkspaceLease;

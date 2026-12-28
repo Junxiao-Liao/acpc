@@ -4,6 +4,8 @@ use serde::Serialize;
 
 use super::Harnesses;
 use super::accepted_keys::AcceptedKey;
+use super::added_services::own_providers::OwnProvider;
+use super::added_services::web_services::AnnouncedWebService;
 use super::definitions::HarnessDefinition;
 use super::model_rules;
 use super::state::{EVERYBODY, SignInPlace, State, Work, at};
@@ -11,6 +13,9 @@ use super::state::{EVERYBODY, SignInPlace, State, Work, at};
 #[derive(Serialize)]
 pub(super) struct HarnessSettings {
     providers: Vec<ProviderView>,
+    own_providers: Vec<OwnProviderView>,
+    formats: Vec<String>,
+    web_services: Vec<WebServiceView>,
     harnesses: Vec<HarnessView>,
 }
 
@@ -21,6 +26,62 @@ struct ProviderView {
     key_page: Option<String>,
     has_key: bool,
     is_shared: bool,
+}
+
+#[derive(Serialize)]
+struct OwnProviderView {
+    id: String,
+    name: String,
+    address: Option<String>,
+    format: String,
+    has_key: bool,
+    is_shared: bool,
+    models: usize,
+}
+
+#[derive(Serialize)]
+struct WebServiceView {
+    id: String,
+    name: String,
+    key_page: Option<String>,
+    needs_key: bool,
+    needs_address: bool,
+    address: Option<String>,
+    is_on: bool,
+}
+
+fn own_provider_view(state: &State, provider: &OwnProvider, owner: &str) -> OwnProviderView {
+    let is_own = provider.owner == owner;
+    let start = provider.models_start_with();
+    let models = state
+        .models
+        .iter()
+        .filter(|((owner, _), _)| *owner == provider.owner)
+        .flat_map(|(_, models)| models)
+        .filter(|model| model.starts_with(&start))
+        .count();
+    OwnProviderView {
+        id: provider.id.clone(),
+        name: provider.name.clone(),
+        address: is_own.then(|| provider.address.clone()),
+        format: provider.format.clone(),
+        has_key: state.keys.contains_key(&at(&provider.owner, &provider.id)),
+        is_shared: provider.is_shared(),
+        models,
+    }
+}
+
+fn web_service_view(state: &State, search: &AnnouncedWebService) -> WebServiceView {
+    let added = state.added_web_services.get(&search.id);
+    WebServiceView {
+        id: search.id.clone(),
+        name: search.name.clone(),
+        key_page: search.key_page.clone(),
+        needs_key: search.needs_key(),
+        needs_address: search.needs_address(),
+        address: added.and_then(|added| added.address.clone()),
+        is_on: added.is_some() || search.needs_nothing(),
+    }
 }
 
 #[derive(Serialize)]
@@ -56,6 +117,7 @@ struct ModelView {
 }
 
 pub(super) fn settings_of(harnesses: &Harnesses, owner: &str) -> HarnessSettings {
+    let formats = harnesses.formats_of_providers();
     let list = harnesses.list();
     let state = harnesses.state();
     let accepted: BTreeMap<&String, Vec<AcceptedKey>> = list
@@ -78,6 +140,19 @@ pub(super) fn settings_of(harnesses: &Harnesses, owner: &str) -> HarnessSettings
                 has_key: state.keys.contains_key(&at(owner, id)),
                 is_shared: state.keys.contains_key(&at(EVERYBODY, id)),
             })
+            .collect(),
+        own_providers: state
+            .own_providers
+            .values()
+            .filter(|provider| provider.owner == owner || provider.is_shared())
+            .map(|provider| own_provider_view(&state, provider, owner))
+            .collect(),
+        formats,
+        web_services: state
+            .web_services()
+            .into_values()
+            .filter(|_| owner == EVERYBODY)
+            .map(|search| web_service_view(&state, search))
             .collect(),
         harnesses: list
             .harnesses

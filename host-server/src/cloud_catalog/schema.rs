@@ -1,6 +1,6 @@
 use acpc_core::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
-pub(crate) const SCHEMA_VERSION: i64 = 5;
+pub(crate) const SCHEMA_VERSION: i64 = 6;
 
 const CREATE_CHAT_PROJECTS: &str = "CREATE TABLE IF NOT EXISTS chat_projects (
     owner TEXT NOT NULL,
@@ -231,6 +231,20 @@ const CREATE_HARNESS_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS harness_sign_i
     PRIMARY KEY (owner, harness, sign_in)
 )";
 
+const CREATE_OWN_PROVIDERS: &str = "CREATE TABLE IF NOT EXISTS own_providers (
+    owner TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    format TEXT NOT NULL,
+    PRIMARY KEY (owner, provider)
+)";
+
+const CREATE_WEB_SERVICES: &str = "CREATE TABLE IF NOT EXISTS web_services (
+    service TEXT NOT NULL PRIMARY KEY,
+    address TEXT
+)";
+
 const FRESH_DDL: &[&str] = &[
     CREATE_CHAT_PROJECTS,
     CREATE_CHATS,
@@ -336,6 +350,13 @@ const MIGRATE_V4_TO_V5: MigrationStep = MigrationStep {
     backfills: &[],
 };
 
+const MIGRATE_V5_TO_V6: MigrationStep = MigrationStep {
+    from_version: 5,
+    ddl: &[CREATE_OWN_PROVIDERS, CREATE_WEB_SERVICES],
+    legacy_columns: &[],
+    backfills: &[],
+};
+
 pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
     version: SCHEMA_VERSION,
     label: "cloud.sqlite3",
@@ -345,5 +366,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V2_TO_V3,
         MIGRATE_V3_TO_V4,
         MIGRATE_V4_TO_V5,
+        MIGRATE_V5_TO_V6,
     ],
 };

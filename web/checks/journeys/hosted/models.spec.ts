@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 import { openHostedPage } from '../../gallery/hostedPage'
-import { MY_MODELS, WAITING_SIGN_IN } from '../../gallery/samples/serverModels'
+import { MY_MODELS, SHARED_MODELS, WAITING_SIGN_IN } from '../../gallery/samples/serverModels'
 
 test('a person adds a key of their own', async ({ page }) => {
   await openHostedPage(page, {}, '/#/settings/my-models')
@@ -22,6 +22,54 @@ test('a person adds a key of their own', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'More for Anthropic' })).toBeVisible()
+})
+
+test('a person adds a provider of their own', async ({ page }) => {
+  await openHostedPage(page, {}, '/#/settings/my-models')
+  let sent: unknown = null
+  await page.route('**/api/my-harnesses/providers', (route) => {
+    expect(route.request().method()).toBe('POST')
+    sent = route.request().postDataJSON()
+    return route.fulfill({ json: MY_MODELS })
+  })
+  await page.getByRole('button', { name: 'Add key', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Another provider' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Name').fill('Lab')
+  await dialog.getByLabel('Address').fill('https://models.example.test/v1')
+  await dialog.getByRole('combobox', { name: 'API format' }).click()
+  await page.getByRole('option', { name: 'Messages (Anthropic)' }).click()
+  await dialog.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(sent).toEqual({
+    name: 'Lab',
+    address: 'https://models.example.test/v1',
+    format: 'messages',
+    key: null,
+  })
+})
+
+test('the admin adds a web search and removes one', async ({ page }) => {
+  await openHostedPage(page, { admin: true }, '/#/settings/shared-models')
+  const requests: unknown[] = []
+  await page.route('**/api/admin/harnesses/web-services/*', (route) => {
+    const request = route.request()
+    requests.push([request.method(), new URL(request.url()).pathname, request.postDataJSON()])
+    return route.fulfill({ json: SHARED_MODELS })
+  })
+  await page.getByRole('button', { name: 'Add a web search' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Tavily' }).click()
+  await page.getByRole('dialog').getByLabel('Key', { exact: true }).fill('a-made-up-key')
+  await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: 'More for DeepSeek' }).click()
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(requests).toEqual([
+    ['PUT', '/api/admin/harnesses/web-services/tavily', { key: 'a-made-up-key' }],
+    ['DELETE', '/api/admin/harnesses/web-services/deepseek', null],
+  ])
 })
 
 test('models are chosen one by one and by rule', async ({ page }) => {

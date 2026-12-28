@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::accepted_keys::{AcceptedKey, accepted_keys};
+use super::added_services::own_providers::OwnProvider;
+use super::added_services::web_services::AddedWebService;
 use super::definitions::{HarnessDefinition, HarnessList, SignInUse};
 use super::installed::InstalledVersion;
 use super::model_rules;
@@ -30,6 +32,8 @@ pub(super) struct Progress {
 #[derive(Default)]
 pub(super) struct State {
     pub keys: ByOwner<String>,
+    pub own_providers: ByOwner<OwnProvider>,
+    pub added_web_services: BTreeMap<String, AddedWebService>,
     pub rules: ByOwner<Vec<String>>,
     pub models: ByOwner<Vec<String>>,
     pub sign_ins: BTreeMap<SignInPlace, Arc<HarnessSignIn>>,
@@ -72,7 +76,11 @@ impl State {
             .get(name)
             .filter(|_| definition.announces_keys);
         let announced = installed.and_then(|installed| installed.announced());
-        accepted_keys(list, definition, announced.unwrap_or_default())
+        accepted_keys(
+            list,
+            definition,
+            announced.map_or(&[], |announced| &announced.providers),
+        )
     }
 
     pub(super) fn may_use(
@@ -91,7 +99,9 @@ impl State {
                 && self
                     .sign_ins
                     .contains_key(&SignInPlace::new(owner, name, &sign_in.id))
-        })
+        }) || self
+            .own_providers_of(owner)
+            .any(|provider| model.starts_with(&provider.models_start_with()))
     }
 
     pub(super) fn is_on(&self, name: &str, definition: &HarnessDefinition, room_mb: u64) -> bool {
@@ -142,7 +152,18 @@ impl State {
                 models: models_from(&key.models_start_with),
             })
         });
-        sign_ins.chain(keys).collect()
+        let own_providers = self
+            .how_to_add_providers(name)
+            .into_iter()
+            .flat_map(|_| self.own_providers_of(owner))
+            .filter_map(|provider| {
+                let key = self.keys.get(&at(owner, &provider.id));
+                Some(KeyForModels {
+                    credential: provider.credential(key)?,
+                    models: models_from(&provider.models_start_with()),
+                })
+            });
+        own_providers.chain(sign_ins).chain(keys).collect()
     }
 
     pub(super) fn offers_for(&self, list: &HarnessList, room_mb: u64, person: &str) -> Offers {
@@ -181,7 +202,9 @@ impl State {
         let default_model = [person, EVERYBODY]
             .into_iter()
             .find_map(|owner| self.first_model(owner, name, &taken))?;
-        self.target(list, name, keys, default_model)
+        let mut target = self.target(list, name, keys, default_model)?;
+        self.add_web_services(name, &mut target);
+        Some(target)
     }
 
     fn first_model(&self, owner: &str, name: &str, offered: &BTreeSet<String>) -> Option<String> {
@@ -204,11 +227,13 @@ impl State {
     pub(super) fn key_owners(&self) -> BTreeSet<String> {
         let keys = self.keys.keys().map(|(owner, _)| owner);
         let sign_ins = self.sign_ins.keys().map(|place| &place.owner);
-        keys.chain(sign_ins).cloned().collect()
+        let own_providers = self.own_providers.keys().map(|(owner, _)| owner);
+        keys.chain(sign_ins).chain(own_providers).cloned().collect()
     }
 
     pub(super) fn forget(&mut self, person: &str) {
         self.keys.retain(|(owner, _), _| owner != person);
+        self.own_providers.retain(|(owner, _), _| owner != person);
         self.rules.retain(|(owner, _), _| owner != person);
         self.models.retain(|(owner, _), _| owner != person);
         self.signing_in.retain(|place, _| place.owner != person);
@@ -252,7 +277,9 @@ impl State {
         if keys.is_empty() {
             return None;
         }
-        self.target(list, name, keys, String::new())
+        let mut target = self.target(list, name, keys, String::new())?;
+        target.models.clear();
+        Some(target)
     }
 
     fn target(
@@ -268,7 +295,7 @@ impl State {
             .flat_map(|key| &key.models)
             .map(|model| (model.clone(), definition.budget.clone()))
             .collect();
-        Some(Target {
+        let mut target = Target {
             image: String::new(),
             command: definition.command.clone(),
             args: definition.args.clone(),
@@ -284,6 +311,8 @@ impl State {
             keys,
             environment: definition.environment.clone(),
             home_files: definition.home_files.clone(),
-        })
+        };
+        self.add_own_providers(name, &mut target);
+        Some(target)
     }
 }
