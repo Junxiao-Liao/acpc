@@ -13,13 +13,15 @@ test('a person adds a key of their own', async ({ page }) => {
     )
     return route.fulfill({ json: { ...MY_MODELS, providers } })
   })
-  await page.getByRole('button', { name: 'Add key for Anthropic' }).click()
+  await page.getByRole('button', { name: 'Add key', exact: true }).click()
   const dialog = page.getByRole('dialog')
+  await dialog.getByRole('searchbox').fill('anthro')
+  await dialog.getByRole('button', { name: 'Anthropic' }).click()
   await expect(dialog.getByLabel('Key', { exact: true })).toHaveAttribute('type', 'password')
   await dialog.getByLabel('Key', { exact: true }).fill(' a-made-up-key ')
   await dialog.getByRole('button', { name: 'Save' }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Add key for Anthropic' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'More for Anthropic' })).toBeVisible()
 })
 
 test('models are chosen one by one and by rule', async ({ page }) => {

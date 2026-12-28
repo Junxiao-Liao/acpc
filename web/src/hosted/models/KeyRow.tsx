@@ -8,7 +8,7 @@ const TEXT = STRINGS.administration.models
 
 function detailOf(provider: KeyProvider, scope: ModelScope): string {
   if (provider.has_key) return scope === 'mine' ? TEXT.ownKey : TEXT.sharedWithAll
-  return scope === 'mine' && provider.is_shared ? TEXT.sharedKey : TEXT.noKey
+  return TEXT.sharedKey
 }
 
 export function KeyRow({

@@ -1,12 +1,16 @@
+import { Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 
 import { SettingGroup } from '../../features/settings/SettingGroup'
+import { SettingRow } from '../../features/settings/SettingRow'
+import { Button } from '../../interface/actions/Button'
 import { LoadProblem } from '../../interface/feedback/LoadProblem'
 import { ConfirmDialog } from '../../interface/overlays/ConfirmDialog'
 import { STRINGS } from '../../strings'
 import { useServerValue } from '../administration/useServerValue'
 import { type KeyProvider, type ModelScope, modelSettingsApi, type ServerHarness } from './api'
 import { ChooseModelsDialog } from './ChooseModelsDialog'
+import { ChooseProviderDialog } from './ChooseProviderDialog'
 import { KeyDialog } from './KeyDialog'
 import { KeyRow } from './KeyRow'
 import { ServerHarnessRow, type SharedAccess } from './ServerHarnessRow'
@@ -16,7 +20,9 @@ const TEXT = STRINGS.administration.models
 const TIME_BETWEEN_LOOKS_MS = 1500
 
 type Opened =
-  { kind: 'key' | 'remove'; provider: KeyProvider } | { kind: 'models'; harness: ServerHarness }
+  | { kind: 'choose' }
+  | { kind: 'key' | 'remove'; provider: KeyProvider }
+  | { kind: 'models'; harness: ServerHarness }
 
 function sharedAccess(harness: ServerHarness, providers: readonly KeyProvider[]): SharedAccess {
   if (harness.sign_ins.some((signIn) => signIn.is_shared)) return 'subscription'
@@ -40,11 +46,20 @@ export function ModelsSettings({ scope }: { scope: ModelScope }) {
 
   const managed = scope === 'everybody'
   const harnesses = value.harnesses.filter((harness) => managed || harness.is_on)
+  const usable = value.providers.filter(({ has_key, is_shared }) => has_key || is_shared)
   const close = () => setOpened(null)
   return (
     <>
-      <SettingGroup title={TEXT.keys}>
-        {value.providers.map((provider) => (
+      <SettingGroup
+        title={TEXT.keys}
+        trailing={
+          <Button size="small" icon={Plus} onClick={() => setOpened({ kind: 'choose' })}>
+            {TEXT.addKey}
+          </Button>
+        }
+      >
+        {usable.length === 0 && <SettingRow title={TEXT.noKeyYet} />}
+        {usable.map((provider) => (
           <KeyRow
             key={provider.id}
             provider={provider}
@@ -82,6 +97,13 @@ export function ModelsSettings({ scope }: { scope: ModelScope }) {
           />
         ))}
       </SettingGroup>
+      {opened?.kind === 'choose' && (
+        <ChooseProviderDialog
+          providers={value.providers.filter(({ has_key }) => !has_key)}
+          onClose={close}
+          onChoose={(provider) => setOpened({ kind: 'key', provider })}
+        />
+      )}
       {opened?.kind === 'key' && (
         <KeyDialog
           provider={opened.provider}
