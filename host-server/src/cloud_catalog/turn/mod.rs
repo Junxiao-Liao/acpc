@@ -21,6 +21,7 @@ mod project_notes;
 mod prompt_run;
 mod research;
 mod stop;
+mod unattended;
 
 pub(crate) use execute::{configured_runtime, run_turn};
 pub(crate) use prompt_run::run_prompt;

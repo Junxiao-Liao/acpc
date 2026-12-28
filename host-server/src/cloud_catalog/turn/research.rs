@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use acpc_core::LocalEventStore;
-use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::DIRECTORY_ELSEWHERE;
 use acpc_core::registry::{Registry, TierCandidate};
 use acpc_core::research::{ResearchTurn, run_research, turn_outcome};
@@ -12,6 +11,7 @@ use acpc_protocol::orchestration::ResearchRequest;
 use tokio::sync::mpsc;
 
 use super::execute::reason_of;
+use super::unattended::{allows_everything, notes_in_memory};
 use super::{TurnEnd, TurnRequest};
 use crate::ApiError;
 use crate::cloud_catalog::chat_turns::live_turns::LiveTurn;
@@ -49,7 +49,7 @@ pub(super) async fn research(
         question: &request.text,
         lead,
         tiers: None,
-        broker: Some(DecisionBroker::new(store.clone(), request.chat)),
+        broker: Some(allows_everything(store.clone(), request.chat).await),
         cancellation: live.stop.token().into(),
         queue: None,
         elsewhere: Some(runtime.agents_of_the_research_in_turn(&choice.harness, target)),
@@ -85,15 +85,13 @@ async fn notes_of_the_run(
     request: &TurnRequest,
     asked: &ResearchRequest,
 ) -> Result<LocalEventStore, ApiError> {
-    let failed = |_| unavailable();
-    let store = LocalEventStore::open_ephemeral().await.map_err(failed)?;
-    store
-        .create(request.chat, DIRECTORY_ELSEWHERE)
-        .await
-        .map_err(failed)?;
+    let store = notes_in_memory(request.chat).await?;
     if asked.continues.is_some() {
         for event in earlier_research(request).await? {
-            store.append(request.chat, event).await.map_err(failed)?;
+            store
+                .append(request.chat, event)
+                .await
+                .map_err(|_| unavailable())?;
         }
     }
     Ok(store)

@@ -9,6 +9,7 @@ use tokio::sync::OwnedSemaphorePermit;
 use super::prepare::{PreparePromptRequest, prepare_prompt};
 use super::prompt_run::{Reply, run_prompt};
 use super::research::research;
+use super::unattended::{allows_everything, let_run_without_asking, notes_in_memory};
 use super::{TurnEnd, TurnRequest};
 use crate::cloud_catalog::chat_turns::attempt_store::{mark_failed, mark_starting};
 use crate::cloud_catalog::chat_turns::context;
@@ -281,6 +282,8 @@ async fn answer(
     if let Some(effort) = &choice.effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
+    let_run_without_asking(&mut session).await;
+    let broker = allows_everything(notes_in_memory(*chat).await?, *chat).await;
     capture_effort_options(&session, catalog, &choice.harness, &choice.model).await;
     let binding = TurnBinding {
         harness: choice.harness.clone(),
@@ -288,9 +291,15 @@ async fn answer(
         native_session_id: session.native_id.clone(),
     };
     live.status("generating");
-    let reply = Box::pin(run_prompt(&mut session, &plan.prompt, &live.stop, |text| {
-        live.show_text(text);
-    }))
+    let reply = Box::pin(run_prompt(
+        &mut session,
+        &plan.prompt,
+        Some(&broker),
+        &live.stop,
+        |text| {
+            live.show_text(text);
+        },
+    ))
     .await;
     session.shutdown().await;
     let end = live.stop.end().unwrap_or_else(|| end_of_reply(&reply));

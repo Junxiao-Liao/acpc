@@ -69,7 +69,7 @@ pub(crate) async fn summarize(request: SummarizeRequest<'_>) -> Result<String, D
     if let Some(effort) = effort {
         acpc_core::apply_thought_level_if_available(&mut session, effort).await;
     }
-    let reply = Box::pin(run_prompt(&mut session, &prompt, stop, |_| {})).await;
+    let reply = Box::pin(run_prompt(&mut session, &prompt, None, stop, |_| {})).await;
     session.shutdown().await;
     let outcome = reply
         .outcome

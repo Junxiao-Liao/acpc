@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use acpc_core::Session;
+use acpc_core::approvals::DecisionBroker;
 use acpc_core::orchestration::AnswerCollector;
 use acpc_core::turn_queue::TurnOutcome;
 use serde_json::Value;
@@ -44,7 +45,9 @@ impl Default for Progress {
 
 impl Progress {
     fn take_in(&mut self, update: &Value) -> anyhow::Result<()> {
-        self.last_update = Instant::now();
+        if update["sessionUpdate"] != "notice" {
+            self.last_update = Instant::now();
+        }
         self.is_shown = false;
         self.activities.take_in(update)?;
         self.answer.push(update);
@@ -71,6 +74,7 @@ fn lock(progress: &Mutex<Progress>) -> MutexGuard<'_, Progress> {
 pub(crate) async fn run_prompt(
     session: &mut Session,
     prompt: &str,
+    broker: Option<&DecisionBroker>,
     stop: &TurnStop,
     show_text: impl Fn(&str) + Send,
 ) -> Reply {
@@ -78,7 +82,7 @@ pub(crate) async fn run_prompt(
     let collected = Arc::clone(&progress);
     let collect = async move |update: Value| lock(&collected).take_in(&update);
     let mut response: Pin<Box<dyn Future<Output = anyhow::Result<TurnOutcome>> + Send + '_>> =
-        Box::pin(session.prompt_controlled(prompt, None, stop.token(), collect));
+        Box::pin(session.prompt_controlled(prompt, broker, stop.token(), collect));
     let mut previews = tokio::time::interval(TIME_BETWEEN_PREVIEWS);
     previews.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let outcome = loop {
