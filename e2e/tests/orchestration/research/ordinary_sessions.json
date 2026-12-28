@@ -47,7 +47,7 @@
          "type": "string",
          "minLength": 1
         },
-        "description": "Only these tools may be used. Leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (shell commands), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+        "description": "Only these tools may be used. Set it only when the person asks for such a limit; leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (all shell commands, also ls, rg and git log), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
        },
        "denied_tools": {
         "type": "array",
@@ -56,7 +56,7 @@
          "type": "string",
          "minLength": 1
         },
-        "description": "These tools may not be used; same names as allowed_tools, or all. Shell commands can change files too, so deny edit, delete, move and execute to keep files as they are. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
+        "description": "These tools may not be used; same names as allowed_tools, or all. Set it only when the person asks for such a limit. When an assignment should only look at things, say in its task that it must not change files, and leave the shell usable. Only when the person wants changes to be impossible, deny edit, delete, move and execute, because shell commands can change files too. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
        },
        "tasks": {
         "type": "array",
@@ -100,7 +100,7 @@
             "type": "string",
             "minLength": 1
            },
-           "description": "Only these tools may be used. Leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (shell commands), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+           "description": "Only these tools may be used. Set it only when the person asks for such a limit; leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (all shell commands, also ls, rg and git log), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
           },
           "denied_tools": {
            "type": "array",
@@ -109,7 +109,7 @@
             "type": "string",
             "minLength": 1
            },
-           "description": "These tools may not be used; same names as allowed_tools, or all. Shell commands can change files too, so deny edit, delete, move and execute to keep files as they are. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
+           "description": "These tools may not be used; same names as allowed_tools, or all. Set it only when the person asks for such a limit. When an assignment should only look at things, say in its task that it must not change files, and leave the shell usable. Only when the person wants changes to be impossible, deny edit, delete, move and execute, because shell commands can change files too. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
           }
          },
          "anyOf": [
@@ -376,7 +376,7 @@
         "type": "string",
         "minLength": 1
        },
-       "description": "Only these tools may be used. Leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (shell commands), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+       "description": "Only these tools may be used. Set it only when the person asks for such a limit; leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (all shell commands, also ls, rg and git log), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
       },
       "denied_tools": {
        "type": "array",
@@ -385,7 +385,7 @@
         "type": "string",
         "minLength": 1
        },
-       "description": "These tools may not be used; same names as allowed_tools, or all. Shell commands can change files too, so deny edit, delete, move and execute to keep files as they are. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
+       "description": "These tools may not be used; same names as allowed_tools, or all. Set it only when the person asks for such a limit. When an assignment should only look at things, say in its task that it must not change files, and leave the shell usable. Only when the person wants changes to be impossible, deny edit, delete, move and execute, because shell commands can change files too. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
       },
       "tasks": {
        "type": "array",
@@ -438,7 +438,7 @@
            "type": "string",
            "minLength": 1
           },
-          "description": "Only these tools may be used. Leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (shell commands), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+          "description": "Only these tools may be used. Set it only when the person asks for such a limit; leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (all shell commands, also ls, rg and git log), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
          },
          "denied_tools": {
           "type": "array",
@@ -447,7 +447,7 @@
            "type": "string",
            "minLength": 1
           },
-          "description": "These tools may not be used; same names as allowed_tools, or all. Shell commands can change files too, so deny edit, delete, move and execute to keep files as they are. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
+          "description": "These tools may not be used; same names as allowed_tools, or all. Set it only when the person asks for such a limit. When an assignment should only look at things, say in its task that it must not change files, and leave the shell usable. Only when the person wants changes to be impossible, deny edit, delete, move and execute, because shell commands can change files too. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
          }
         },
         "anyOf": [

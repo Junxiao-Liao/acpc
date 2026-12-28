@@ -37,6 +37,8 @@ A worker may use every tool unless its task limits them. Ask the lead for it in 
 | `other` | Tools without a known kind |
 | `mcp`, `mcp__<server>`, `mcp__<server>__<tool>` | All MCP tools, those of one server, or one tool |
 
+Denying `execute` also takes away harmless commands such as `ls` and `rg`. If a worker should only look at things, "do not change files" is usually enough: the lead writes it into the task, and the worker keeps its shell.
+
 The worker is told its limits with the task. `acpc` also enforces them: it refuses a denied tool in every approval mode, without asking you. A worker that runs a denied tool without asking first is stopped, and its task counts as failed; what the tool did until then stays done. The limits also hold for the workers that a limited worker starts, and they stay when the task is resumed.
 
 `acpc` goes by the kind of tool that the harness reports.
