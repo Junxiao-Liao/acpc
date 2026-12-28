@@ -13,6 +13,7 @@ use crate::strings::tiers;
 use crate::tui_app::bridge_overlay::BridgeOverlay;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::research_view::ResearchView;
+use crate::tui_app::side_question::SideQuestionView;
 use crate::tui_app::state::FocusedTranscriptItem;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::worker_tree::WorkerKey;
@@ -208,6 +209,7 @@ pub(crate) enum Overlay {
         scroll: usize,
         focused: Option<FocusedTranscriptItem>,
     },
+    SideQuestion(SideQuestionView),
     Research(Box<ResearchView>),
     Tree(Box<crate::tui_app::tree_overlay::TreeState>),
 }

@@ -1,5 +1,6 @@
 mod budget;
 mod compile;
+mod side_question;
 mod strings;
 mod summary;
 mod switch_session;
@@ -13,5 +14,6 @@ pub struct HandoffSource<'a> {
     pub is_local: bool,
 }
 
+pub use side_question::{SideQuestion, answer_side_question};
 pub use switch_session::{SwitchContext, prepare_switch, start_handoff_session};
 pub(crate) use switch_session::{record_switch, stage_switch, start_from_history};

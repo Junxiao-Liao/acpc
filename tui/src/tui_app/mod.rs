@@ -52,6 +52,7 @@ pub(crate) use forms::question_form;
 pub(crate) use history::history_actions;
 pub(crate) use history::history_view;
 pub(crate) use history::line_focus;
+pub(crate) use history::side_question;
 pub(crate) use history::stored_conversation;
 pub(crate) use history::transcript_copy;
 pub(crate) use history::transcript_folds;

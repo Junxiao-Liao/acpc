@@ -4,7 +4,8 @@ use rust_i18n::t;
 use crate::strings::{app, commands, research};
 use crate::tui_app::clipboard::copy_with_notice;
 use crate::tui_app::commands::{
-    SlashMatch, harness_qualified_submission, is_unknown_command, resolve_slash_command,
+    SIDE_QUESTION_COMMAND, SlashMatch, harness_qualified_submission, is_unknown_command,
+    resolve_slash_command,
 };
 use crate::tui_app::input::UiAction;
 use crate::tui_app::overlay_state::Overlay;
@@ -88,6 +89,16 @@ fn dispatch_research(state: &mut TuiState, line: &str) -> UiAction {
     }
 }
 
+fn dispatch_side_question(state: &mut TuiState, question: &str) -> UiAction {
+    if question.is_empty() {
+        let command = format!("{SIDE_QUESTION_COMMAND} ");
+        state.composer.editor.set_text(command);
+        state.set_toast(t!(commands::SIDE_QUESTION_USAGE), ToastKind::Info);
+        return UiAction::None;
+    }
+    UiAction::AskSideQuestion(question.to_owned())
+}
+
 pub(crate) fn record_prompt_history(state: &mut TuiState, text: &str) {
     if state.composer.history.last().map(String::as_str) == Some(text) {
         return;
@@ -152,6 +163,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
             }
             "/theme" => return dispatch_theme(state, trimmed, arg),
             RESEARCH_COMMAND => return dispatch_research(state, trimmed),
+            SIDE_QUESTION_COMMAND => return dispatch_side_question(state, arg),
             _ if arg.is_empty() => {
                 return match command.name {
                     "/connect" => UiAction::OpenConnect,

@@ -8,6 +8,7 @@ pub mod model_picker;
 pub mod module05_acceptance;
 pub mod refused_saves;
 pub mod screens_during_a_launch;
+pub mod side_question;
 pub mod slash_command_aliases;
 pub mod slash_harness_commands;
 pub mod slash_popup;

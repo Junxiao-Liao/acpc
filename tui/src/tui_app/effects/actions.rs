@@ -33,6 +33,7 @@ use crate::tui_app::preference_actions::{apply_set_theme, cycle_mode, open_mode_
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, leave_session_started_for_commands, open_pending_form,
 };
+use crate::tui_app::side_question::ask_side_question;
 use crate::tui_app::sign_in_actions::spawn_sign_in_request;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
@@ -58,6 +59,7 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
             ctx.quitting.cancel();
             return;
         }
+        UiAction::AskSideQuestion(question) => return ask_side_question(&mut ctx, question),
         UiAction::OpenTiers => return open_tiers_screen(&mut ctx).await,
         UiAction::OpenConnect => return open_connect_screen(&mut ctx).await,
         UiAction::OpenModePicker => return open_mode_picker(ctx.state),

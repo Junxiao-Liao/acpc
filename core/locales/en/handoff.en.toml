@@ -1,5 +1,5 @@
 _version = 1
 
-"handoff.summary_empty" = "the answer was empty"
+"handoff.answer_empty" = "the answer was empty"
 "handoff.summary_missing" = "Handed over without a summary: %{error}"
-"handoff.summary_timed_out" = "no answer for a minute"
+"handoff.answer_timed_out" = "no answer for %{minutes} min"

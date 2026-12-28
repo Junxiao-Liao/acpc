@@ -13,6 +13,7 @@ Type `/` to see them.
 | `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Set [lead, middle and workers](../teams/tiers.md) with model and effort |
 | `/mode` | | Choose the [approval mode](../approvals/modes.md) |
 | `/deep-research <question>` | | [Research](../research/start.md) on the web and write a report |
+| `/btw <question>` | | Ask a [side question](../conversation/messages.md#ask-something-beside-the-conversation) |
 | `/theme [name]` | | Change the [colors](settings.md#colors) |
 | `/resume` | `/sessions` | Open an earlier [session](../sessions/session.md) |
 | `/new` | `/clear` | Start a new session |

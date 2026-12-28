@@ -69,6 +69,7 @@ pub(super) fn scroll_zone_by(
             ) => {
                 *scroll = apply(*scroll);
             }
+            Some(Overlay::SideQuestion(view)) => view.scroll = apply(view.scroll),
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = apply(picker.scroll);
             }
@@ -122,6 +123,7 @@ pub(super) fn set_zone_scroll(
             ) => {
                 *scroll = clamped;
             }
+            Some(Overlay::SideQuestion(view)) => view.scroll = clamped,
             Some(Overlay::ModelPicker(picker)) => {
                 picker.scroll = clamped;
             }

@@ -85,7 +85,7 @@ pub(super) fn fact_lines(
         .collect()
 }
 
-pub(super) fn plain_lines(lines: Vec<RenderedLine>) -> Vec<Line<'static>> {
+pub(crate) fn plain_lines(lines: Vec<RenderedLine>) -> Vec<Line<'static>> {
     lines
         .into_iter()
         .map(|mut line| {

@@ -17,6 +17,7 @@ use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
 use crate::tui_app::render_docks_misc::render_sessions_dock;
 use crate::tui_app::render_research_view::render_research_view;
+use crate::tui_app::side_question::render_side_question;
 use crate::tui_app::state::TuiState;
 use crate::tui_app::theme::{accent_style, text_muted_style, text_strong_style};
 
@@ -81,6 +82,7 @@ pub(crate) fn render_overlay(
             render_bridge_dock(frame, area, ov, state.session.logical_session_id, hit_map);
         }
         Overlay::Form(_) | Overlay::WorkerInspector { .. } => {}
+        Overlay::SideQuestion(view) => render_side_question(frame, area, state, view, hit_map),
         Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),
         Overlay::Tree(tree) => {
             crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map);

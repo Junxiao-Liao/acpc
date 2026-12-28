@@ -22,6 +22,7 @@ use crate::strings::app;
 use crate::tui_app::form_state::FormState;
 use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::side_question::SideAnswerProgress;
 use crate::tui_app::state::TuiState;
 pub(crate) use active_session::{ActiveSession, leave_session_started_for_commands};
 
@@ -73,6 +74,10 @@ pub(crate) enum SessionBgResult {
         target: String,
         becomes_default: bool,
         outcome: Result<SettingChange, String>,
+    },
+    SideAnswer {
+        id: Uuid,
+        progress: SideAnswerProgress,
     },
     BridgeSignedIn {
         id: Uuid,

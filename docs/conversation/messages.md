@@ -17,6 +17,16 @@ You can send a message during a turn. What happens depends on the harness, and t
 
 In the desktop and web app, the same is written as `Add to the running answer` and `Sending stops the answer`. A message that is still waiting stands above the box, where you can edit or remove it.
 
+## Ask something beside the conversation
+
+In the terminal, `/btw <question>` asks a question without disturbing the conversation, also while the agent works:
+
+```text
+/btw which file held the port number?
+```
+
+A second session of the same harness reads the conversation so far and answers in a panel. It does not get permission for anything that needs your approval. `Esc` closes the panel and stops the answer; neither the question nor the answer becomes part of the conversation.
+
 ## Stop the agent
 
 Press `Esc`, or the stop button in the desktop and web app.

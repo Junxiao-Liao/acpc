@@ -23,6 +23,7 @@ pub(crate) struct FusionApply {
 pub(crate) enum UiAction {
     None,
     SubmitPrompt(SubmittedPrompt),
+    AskSideQuestion(String),
     ForkSession {
         up_to_seq: Option<i64>,
     },

@@ -8,6 +8,8 @@ use rust_i18n::t;
 use crate::strings::commands;
 use crate::tui_app::theme::active_theme;
 
+pub(crate) const SIDE_QUESTION_COMMAND: &str = "/btw";
+
 #[derive(Clone, Copy)]
 pub(crate) struct SlashCommand {
     pub name: &'static str,
@@ -87,6 +89,15 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
         completes_on_enter: true,
         accepts_args: true,
         input_hint_key: Some(commands::HINT_RESEARCH),
+        choices: &[],
+    },
+    SlashCommand {
+        name: SIDE_QUESTION_COMMAND,
+        aliases: &[],
+        description_key: commands::DESCRIPTION_SIDE_QUESTION,
+        completes_on_enter: true,
+        accepts_args: true,
+        input_hint_key: Some(commands::HINT_SIDE_QUESTION),
         choices: &[],
     },
     SlashCommand {

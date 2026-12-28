@@ -8,7 +8,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::time::sleep;
 
-use super::strings::{SUMMARY_EMPTY, SUMMARY_TIMED_OUT};
+use super::strings::{ANSWER_EMPTY, ANSWER_TIMED_OUT};
 use crate::handoff::compile::SUMMARIZE_PREFIX;
 use crate::handoff::shorten_characters;
 use crate::native_connection::{NativeConnection, NewSession};
@@ -32,12 +32,26 @@ pub(crate) async fn summarize(
     let mut session = connection
         .new_session(NewSession::in_directory(wire_cwd))
         .await?;
-    let summary = answer_of(&mut session, &prompt).await;
+    let summary = collect_answer(&mut session, &prompt, LONGEST_SILENCE, |_| {}).await;
     session.shutdown().await;
-    summary
+    summary.map(|text| printable_and_short(&text))
 }
 
-async fn answer_of(session: &mut Session, prompt: &str) -> anyhow::Result<String> {
+fn printable_and_short(answer: &str) -> String {
+    let mut text = answer
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
+        .collect::<String>();
+    shorten_characters(&mut text, SUMMARY_CHARACTERS);
+    text
+}
+
+pub(super) async fn collect_answer(
+    session: &mut Session,
+    prompt: &str,
+    longest_silence: Duration,
+    mut on_text: impl FnMut(String),
+) -> anyhow::Result<String> {
     let (updates, mut received) = mpsc::unbounded_channel::<Value>();
     let mut turn = Box::pin(session.prompt(prompt, async move |update| {
         updates.send(update).map_err(anyhow::Error::from)
@@ -47,15 +61,19 @@ async fn answer_of(session: &mut Session, prompt: &str) -> anyhow::Result<String
         tokio::select! {
             biased;
             update = received.recv() => match update {
-                Some(update) => answer.push(&update),
+                Some(update) => {
+                    answer.push(&update);
+                    on_text(answer.with_text(str::to_owned));
+                }
                 None => break,
             },
             finished = &mut turn => {
                 finished?;
                 break;
             }
-            () = sleep(LONGEST_SILENCE) => {
-                return Err(anyhow!(t!(SUMMARY_TIMED_OUT).to_string()));
+            () = sleep(longest_silence) => {
+                let minutes = longest_silence.as_secs() / 60;
+                return Err(anyhow!(t!(ANSWER_TIMED_OUT, minutes = minutes).to_string()));
             }
         }
     }
@@ -63,12 +81,7 @@ async fn answer_of(session: &mut Session, prompt: &str) -> anyhow::Result<String
     while let Ok(update) = received.try_recv() {
         answer.push(&update);
     }
-    let mut text = answer
-        .into_text()
-        .chars()
-        .filter(|character| !character.is_control() || matches!(character, '\n' | '\t'))
-        .collect::<String>();
-    ensure!(!text.trim().is_empty(), t!(SUMMARY_EMPTY).to_string());
-    shorten_characters(&mut text, SUMMARY_CHARACTERS);
+    let text = answer.into_text();
+    ensure!(!text.trim().is_empty(), t!(ANSWER_EMPTY).to_string());
     Ok(text)
 }

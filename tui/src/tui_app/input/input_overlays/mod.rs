@@ -72,6 +72,10 @@ fn handle_open_overlay_key(
             scroll_text_overlay(scroll, key.code, metrics);
             UiAction::None
         }
+        Overlay::SideQuestion(view) => {
+            scroll_text_overlay(&mut view.scroll, key.code, metrics);
+            UiAction::None
+        }
         Overlay::ModelPicker(picker) => {
             handle_model_picker_overlay_key(state, picker, key, keep_overlay)
         }

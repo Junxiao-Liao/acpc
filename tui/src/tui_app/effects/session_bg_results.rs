@@ -21,6 +21,7 @@ use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, SavedConversation, SessionBgResult, StartedOutcome,
     finalize_active, show_history,
 };
+use crate::tui_app::side_question::show_side_answer;
 use crate::tui_app::sign_in_actions::finish_sign_in;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::join_messages;
@@ -63,6 +64,9 @@ pub(crate) async fn apply_session_bg_result(
                 }
                 LaunchEnd::Cancelled => ctx.state.return_prompts_no_longer_held(),
             }
+        }
+        SessionBgResult::SideAnswer { id, progress } => {
+            show_side_answer(ctx.state, id, progress);
         }
         SessionBgResult::BridgeSignedIn {
             id,
