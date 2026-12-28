@@ -1,13 +1,20 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
+use sha2::{Digest, Sha256};
+
 use super::state::SessionRecord;
 
 #[derive(Clone)]
 pub(crate) struct Account {
     pub password_hash: String,
-    pub password_set_at: u64,
     pub added_at: u64,
+}
+
+impl Account {
+    pub(super) fn password_mark(&self) -> String {
+        hex::encode(Sha256::digest(self.password_hash.as_bytes()))
+    }
 }
 
 #[derive(Clone)]
@@ -30,7 +37,7 @@ impl People {
 
     pub(super) fn accept(&self, sign_in: &SessionRecord) -> bool {
         self.account(&sign_in.subject)
-            .is_some_and(|account| account.password_set_at <= sign_in.issued_at)
+            .is_some_and(|account| account.password_mark() == sign_in.password)
     }
 
     pub(crate) fn account(&self, name: &str) -> Option<Account> {

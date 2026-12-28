@@ -69,7 +69,6 @@ async fn the_admin_adds_and_removes_people() -> anyhow::Result<()> {
     host.stop().await?;
     let host = fixture.start().await?;
     assert_eq!(session(&host, &friend).await?.0, StatusCode::UNAUTHORIZED);
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     assert_eq!(add(&host, &admin, NAME).await?.0, StatusCode::OK);
     assert_eq!(session(&host, &friend).await?.0, StatusCode::UNAUTHORIZED);
     Ok(())

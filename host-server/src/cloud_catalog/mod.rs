@@ -53,7 +53,6 @@ impl CatalogRoutes {
         let now = jsonwebtoken::get_current_timestamp();
         let account = Account {
             password_hash,
-            password_set_at: now,
             added_at: now,
         };
         match self.server_records() {

@@ -10,17 +10,23 @@ pub(crate) const SESSION_LIFETIME_SECONDS: u64 = 30 * 24 * 60 * 60;
 pub(crate) struct Claims {
     pub sub: String,
     pub jti: Uuid,
+    pub password: String,
     pub iat: u64,
     pub exp: u64,
     pub iss: String,
     pub aud: String,
 }
 
-pub(crate) fn sign_session(signing_key: &[u8; 32], name: &str) -> anyhow::Result<String> {
+pub(crate) fn sign_session(
+    signing_key: &[u8; 32],
+    name: &str,
+    password: String,
+) -> anyhow::Result<String> {
     let now = jsonwebtoken::get_current_timestamp();
     let claims = Claims {
         sub: name.to_owned(),
         jti: Uuid::new_v4(),
+        password,
         iat: now,
         exp: now + SESSION_LIFETIME_SECONDS,
         iss: "acpc-host".to_owned(),
@@ -44,7 +50,7 @@ pub(crate) fn decode_session(signing_key: &[u8; 32], token: &str) -> anyhow::Res
     Ok(SessionRecord {
         subject: decoded.claims.sub,
         jti: decoded.claims.jti,
-        issued_at: decoded.claims.iat,
+        password: decoded.claims.password,
         expires_at: decoded.claims.exp,
     })
 }

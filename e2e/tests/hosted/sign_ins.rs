@@ -61,7 +61,6 @@ async fn a_sign_in_outlives_a_restart_until_the_setup_sets_another_admin_passwor
     let admin = native_auth(&host, ADMIN).await?;
     let friend = native_auth(&host, NAME).await?;
     host.stop().await?;
-    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let host = fixture.start().await?;
     assert_eq!(session_status(&host, &admin).await?, StatusCode::OK);
     host.stop().await?;

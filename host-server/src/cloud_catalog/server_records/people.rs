@@ -6,11 +6,10 @@ use crate::cloud_catalog::store::{immediate_transaction, int_field, text_field, 
 use crate::hosted_auth::Account;
 
 const ADMIN_OF_THE_SETTINGS: &str = "admin_of_the_settings";
-const KEEP_ACCOUNT: &str = "INSERT INTO accounts (name, password_hash, password_set_at, added_at)
-     VALUES (?1, ?2, ?3, ?4)
+const KEEP_ACCOUNT: &str = "INSERT INTO accounts (name, password_hash, added_at)
+     VALUES (?1, ?2, ?3)
      ON CONFLICT (name) DO UPDATE SET
-         password_hash = excluded.password_hash,
-         password_set_at = excluded.password_set_at";
+         password_hash = excluded.password_hash";
 
 fn time_field(row: &toasty::stmt::Value, index: usize) -> Result<u64, ApiError> {
     u64::try_from(int_field(row, index)?).map_err(|_| unavailable())
@@ -20,7 +19,6 @@ fn keeping(name: &str, account: &Account) -> toasty::sql::Statement {
     toasty::sql::statement(KEEP_ACCOUNT)
         .bind(name.to_owned())
         .bind(account.password_hash.clone())
-        .bind(account.password_set_at.cast_signed())
         .bind(account.added_at.cast_signed())
 }
 
@@ -36,18 +34,15 @@ impl ServerRecords {
             self.save_settings(&[(ADMIN_OF_THE_SETTINGS, from_settings)])
                 .await?;
         }
-        let rows = toasty::sql::query(
-            "SELECT name, password_hash, password_set_at, added_at FROM accounts",
-        )
-        .exec(&mut self.db())
-        .await
-        .map_err(|_| unavailable())?;
+        let rows = toasty::sql::query("SELECT name, password_hash, added_at FROM accounts")
+            .exec(&mut self.db())
+            .await
+            .map_err(|_| unavailable())?;
         rows.iter()
             .map(|row| {
                 let account = Account {
                     password_hash: text_field(row, 1)?,
-                    password_set_at: time_field(row, 2)?,
-                    added_at: time_field(row, 3)?,
+                    added_at: time_field(row, 2)?,
                 };
                 Ok((text_field(row, 0)?, account))
             })

@@ -177,7 +177,6 @@ const CREATE_ENDED_SIGN_INS: &str = "CREATE TABLE IF NOT EXISTS ended_sign_ins (
 const CREATE_ACCOUNTS: &str = "CREATE TABLE IF NOT EXISTS accounts (
     name TEXT NOT NULL PRIMARY KEY,
     password_hash TEXT NOT NULL,
-    password_set_at INTEGER NOT NULL,
     added_at INTEGER NOT NULL
 )";
 

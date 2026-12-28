@@ -129,7 +129,9 @@ pub(super) async fn sign_in(
 }
 
 fn signed_in(auth: &HostedAuth, name: &str, headers: &HeaderMap) -> Result<Response, ApiError> {
-    let session_token = token::sign_session(&auth.signing_key, name).map_err(|_| unauthorized())?;
+    let account = auth.people.account(name).ok_or_else(unauthorized)?;
+    let session_token = token::sign_session(&auth.signing_key, name, account.password_mark())
+        .map_err(|_| unauthorized())?;
     let cookie = session_cookie(&session_token)
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, RESPONSE_ENCODING_FAILED))?;
     let is_native = headers
@@ -191,7 +193,6 @@ impl HostedAuth {
         let now = jsonwebtoken::get_current_timestamp();
         let account = Account {
             password_hash,
-            password_set_at: now,
             added_at: self
                 .people
                 .account(name)

@@ -135,7 +135,6 @@ async fn an_own_sign_in_is_for_one_person_and_can_be_cancelled() -> anyhow::Resu
 
     let person = format!("/api/admin/people/{SECOND_NAME}");
     boot.ask(Method::DELETE, &person, &admin, None).await?;
-    tokio::time::sleep(Duration::from_millis(1100)).await;
     let friend = native_login(&boot.host, SECOND_NAME).await?;
     let emptied = boot.ask(Method::GET, MINE, &friend, None).await?;
     let sign_in = &emptied["harnesses"][0]["sign_ins"][0];

@@ -96,7 +96,6 @@ async fn shared_and_own_keys_decide_which_models_a_person_sees() -> anyhow::Resu
 
     let person = format!("/api/admin/people/{SECOND_NAME}");
     boot.ask(Method::DELETE, &person, &admin, None).await?;
-    tokio::time::sleep(Duration::from_millis(1100)).await;
     let friend = native_login(&boot.host, SECOND_NAME).await?;
     let emptied = boot.ask(Method::GET, MINE, &friend, None).await?;
     assert_eq!(emptied["providers"][0]["has_key"], false);

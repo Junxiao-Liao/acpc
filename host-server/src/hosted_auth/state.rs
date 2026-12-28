@@ -15,7 +15,7 @@ const MINUTE: Duration = Duration::from_secs(60);
 pub(crate) struct SessionRecord {
     pub subject: String,
     pub jti: Uuid,
-    pub issued_at: u64,
+    pub password: String,
     pub expires_at: u64,
 }
 
