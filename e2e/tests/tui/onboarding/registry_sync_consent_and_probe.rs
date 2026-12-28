@@ -15,6 +15,7 @@ pub fn registry_payload() -> Vec<u8> {
                 "distribution": {
                     "binary": {
                         "linux-x86_64": {"cmd": "./mock-local-acp", "args": ["acp"]},
+                        "linux-aarch64": {"cmd": "./mock-local-acp", "args": ["acp"]},
                         "darwin-aarch64": {"cmd": "./mock-local-acp", "args": ["acp"]},
                         "windows-x86_64": {"cmd": "./mock-local-acp", "args": ["acp"]},
                     }
