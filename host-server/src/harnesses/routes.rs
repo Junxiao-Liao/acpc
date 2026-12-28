@@ -109,9 +109,7 @@ async fn save_key(
         return Err(ApiError(StatusCode::BAD_REQUEST, NOT_A_KEY));
     }
     let known = harnesses
-        .list()
-        .providers
-        .get(&provider)
+        .provider(&provider)
         .ok_or(ApiError(StatusCode::NOT_FOUND, PROVIDER_UNKNOWN))?;
     if let Some(check) = &known.check
         && key_check::is_refused(check, &key).await

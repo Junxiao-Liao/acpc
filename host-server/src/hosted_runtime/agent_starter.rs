@@ -122,7 +122,7 @@ impl AgentStarter {
         commands.behind(door, pass.variables)
     }
 
-    pub(super) async fn connect(&self, start: AgentStart<'_>) -> anyhow::Result<NativeConnection> {
+    pub(crate) async fn connect(&self, start: AgentStart<'_>) -> anyhow::Result<NativeConnection> {
         Box::pin(NativeConnection::open(
             container_transport(self.container(start)?)?,
             start.forms,

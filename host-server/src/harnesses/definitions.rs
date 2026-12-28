@@ -56,6 +56,8 @@ pub(crate) struct HarnessDefinition {
     pub home_files: BTreeMap<String, String>,
     pub memory_mb: u64,
     #[serde(default)]
+    pub announces_keys: bool,
+    #[serde(default)]
     pub keys: Vec<KeyUse>,
     #[serde(default)]
     pub sign_ins: Vec<SignInUse>,

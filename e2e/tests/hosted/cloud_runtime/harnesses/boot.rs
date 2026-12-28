@@ -18,18 +18,22 @@ pub(crate) struct Boot {
 
 impl Boot {
     pub(crate) async fn start() -> anyhow::Result<Self> {
+        Self::start_with(|_| ()).await
+    }
+
+    pub(crate) async fn start_with(change: impl Fn(&mut Value)) -> anyhow::Result<Self> {
         let directory = acpc_e2e::temporary_folder()?;
         let maker = HarnessMaker::start().await?;
         let provider = start_provider(directory.path()).await?;
         let settings = write_settings(&directory.path().join("runtime"), &maker, &provider.origin)?;
-        let mut fixture = CloudFixture::open(directory.path()).await?;
-        let config = directory.path().join("hosted-auth.json");
-        let mut auth: Value = serde_json::from_slice(&std::fs::read(&config)?)?;
-        auth["admin"] = json!(EMAIL);
-        std::fs::write(&config, auth.to_string())?;
+        let list = directory.path().join("runtime/harness-list.json");
+        let mut known: Value = serde_json::from_slice(&std::fs::read(&list)?)?;
+        change(&mut known["harnesses"]["tested"]);
+        std::fs::write(&list, known.to_string())?;
+        let fixture = CloudFixture::open(directory.path()).await?;
         let host = start_host(&fixture, &settings, &provider).await?;
-        let admin = native_login(&host, &mut fixture.smtp, EMAIL).await?;
-        let friend = native_login(&host, &mut fixture.smtp, SECOND_EMAIL).await?;
+        let admin = native_login(&host, ADMIN).await?;
+        let friend = native_login(&host, SECOND_NAME).await?;
         Ok(Self {
             directory,
             maker,

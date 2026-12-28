@@ -85,7 +85,10 @@ impl<Input: BufRead> HostedAgent<Input> {
                 "result":{
                     "protocolVersion":2,
                     "info":{"name":"mock-hosted","version":"1"},
-                    "capabilities":{"session":{"systemPrompt":true}}
+                    "capabilities":{
+                        "session":{"systemPrompt":true},
+                        "_meta":self.announced(),
+                    }
                 }
             })),
             "session/new" => self.start_session(request_id),
@@ -100,6 +103,13 @@ impl<Input: BufRead> HostedAgent<Input> {
             "session/prompt" => self.handle_prompt(request_id, params),
             _ => {}
         }
+    }
+
+    fn announced(&self) -> Value {
+        std::fs::read(self.fixture.join("announced.json"))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_else(|| json!({}))
     }
 
     fn start_session(&self, request_id: &Value) {

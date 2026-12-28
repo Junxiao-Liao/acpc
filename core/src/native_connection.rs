@@ -24,6 +24,14 @@ use crate::transport::WireTransport;
 const MAX_LIST_PAGES: usize = 10_000;
 const MAX_LIST_SESSIONS: usize = 100_000;
 
+fn announced_in(response: &Value) -> Map<String, Value> {
+    ["/capabilities/_meta", "/agentCapabilities/_meta"]
+        .into_iter()
+        .find_map(|place| response.pointer(place)?.as_object())
+        .cloned()
+        .unwrap_or_default()
+}
+
 #[derive(Default)]
 pub struct NativeSessionList {
     pub sessions: Vec<NativeSession>,
@@ -50,6 +58,7 @@ impl<'a> NewSession<'a> {
 pub struct NativeConnection {
     peer: Peer,
     negotiated: Negotiated,
+    announced: Map<String, Value>,
     forms: bool,
     additional_directories: AdditionalDirectories,
 }
@@ -80,6 +89,7 @@ impl NativeConnection {
         Ok(Self {
             peer,
             negotiated,
+            announced: announced_in(response),
             forms,
             additional_directories: AdditionalDirectories::default(),
         })
@@ -95,6 +105,10 @@ impl NativeConnection {
 
     pub fn capabilities(&self) -> Capabilities {
         self.negotiated.capabilities
+    }
+
+    pub fn announced(&self, name: &str) -> Option<&Value> {
+        self.announced.get(name)
     }
 
     pub fn version(&self) -> Version {

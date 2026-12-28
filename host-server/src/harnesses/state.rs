@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use super::accepted_keys::{AcceptedKey, accepted_keys};
 use super::definitions::{HarnessDefinition, HarnessList, SignInUse};
 use super::installed::InstalledVersion;
 use super::model_rules;
@@ -62,14 +63,27 @@ impl SignInPlace {
 }
 
 impl State {
+    pub(super) fn accepted_keys(&self, list: &HarnessList, name: &str) -> Vec<AcceptedKey> {
+        let Some(definition) = list.harnesses.get(name) else {
+            return Vec::new();
+        };
+        let installed = self
+            .installed
+            .get(name)
+            .filter(|_| definition.announces_keys);
+        let announced = installed.and_then(|installed| installed.announced());
+        accepted_keys(list, definition, announced.unwrap_or_default())
+    }
+
     pub(super) fn may_use(
         &self,
+        accepted: &[AcceptedKey],
         harness: &HarnessDefinition,
         name: &str,
         owner: &str,
         model: &str,
     ) -> bool {
-        harness.keys.iter().any(|key| {
+        accepted.iter().any(|AcceptedKey { key, .. }| {
             model.starts_with(&key.models_start_with)
                 && self.keys.contains_key(&at(owner, &key.provider))
         }) || harness.sign_ins.iter().any(|sign_in| {
@@ -115,14 +129,15 @@ impl State {
                 models: models_from(&sign_in.models_start_with),
             })
         });
-        let keys = definition.keys.iter().filter_map(|key| {
+        let accepted = self.accepted_keys(list, name);
+        let keys = accepted.into_iter().filter_map(|accepted| {
+            let AcceptedKey { key, provider } = accepted;
             let value = self.keys.get(&at(owner, &key.provider))?;
-            let provider = list.providers.get(&key.provider)?;
             Some(KeyForModels {
                 credential: Credential::Key(AgentSecret {
-                    variable: key.variable.clone(),
+                    variable: key.variable,
                     value: value.clone(),
-                    origins: provider.origins.clone(),
+                    origins: provider.origins,
                 }),
                 models: models_from(&key.models_start_with),
             })
@@ -221,6 +236,10 @@ impl State {
             .extend(sign_in.signs_in_at.clone());
         target.access.sign_ins.push(Arc::clone(gateway));
         Some(target)
+    }
+
+    pub(super) fn target_without_keys(&self, list: &HarnessList, name: &str) -> Option<Target> {
+        self.target(list, name, Vec::new(), String::new())
     }
 
     pub(super) fn target_to_read_models(

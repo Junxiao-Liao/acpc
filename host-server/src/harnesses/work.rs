@@ -8,9 +8,10 @@ use rust_i18n::t;
 use tokio::sync::mpsc;
 
 use super::Harnesses;
+use super::accepted_keys::{AnnouncedProvider, PROVIDERS_ANNOUNCED};
 use super::definitions::HarnessDefinition;
 use super::installed::HarnessFolder;
-use super::state::{Progress, Work};
+use super::state::{EVERYBODY, Progress, Work};
 use super::strings::{NO_MODELS, NOT_INSTALLED, NOT_PREPARED};
 use crate::downloads::{self, Release};
 use crate::hosted_runtime::{AgentPlaces, AgentStart, AgentStarter};
@@ -145,19 +146,18 @@ impl Worker {
         match job {
             Job::Prepare(_) => {
                 let is_installed = harnesses.state().installed.contains_key(&name);
-                let newest = self.newest(&name, definition).await;
                 if is_installed {
+                    self.learn_providers(&name, definition).await?;
+                }
+                let newest = self.newest(&name, definition).await;
+                if is_installed && !self.is_too_old(&name, definition) {
                     return newest.map(drop);
                 }
-                self.install(&name, definition, &newest?).await
+                self.install_if_newer(&name, definition, &newest?).await
             }
             Job::Update(_) => {
                 let newest = self.newest(&name, definition).await?;
-                let installed = harnesses.state().installed.get(&name).cloned();
-                if installed.is_some_and(|installed| installed.version == newest.version) {
-                    return Ok(());
-                }
-                self.install(&name, definition, &newest).await
+                self.install_if_newer(&name, definition, &newest).await
             }
             Job::ReadModels { owner, .. } => self.read_models(&name, &owner).await,
         }
@@ -169,6 +169,58 @@ impl Worker {
         self.harnesses
             .change(|state| state.newest.insert(name.to_owned(), version));
         Ok(newest)
+    }
+
+    fn is_too_old(&self, name: &str, definition: &HarnessDefinition) -> bool {
+        let state = self.harnesses.state();
+        let installed = state.installed.get(name);
+        let announced = installed.and_then(|installed| installed.announced());
+        definition.announces_keys && announced.is_some_and(<[_]>::is_empty)
+    }
+
+    async fn learn_providers(
+        &self,
+        name: &str,
+        definition: &HarnessDefinition,
+    ) -> anyhow::Result<()> {
+        let installed = self.harnesses.state().installed.get(name).cloned();
+        let unknown = installed
+            .filter(|installed| definition.announces_keys && installed.announced().is_none());
+        let target = self
+            .harnesses
+            .state()
+            .target_without_keys(self.harnesses.list(), name);
+        let (Some(installed), Some(target)) = (unknown, target) else {
+            return Ok(());
+        };
+        let _place = self.places.take(EVERYBODY, target.memory_mb, |_| {}).await;
+        let connecting = self.starter.connect(AgentStart {
+            target: &target,
+            model: None,
+            workspace: None,
+            forms: false,
+            may_change_model: true,
+        });
+        let connection = tokio::time::timeout(LONGEST_START, Box::pin(connecting)).await??;
+        let announced = connection.announced(PROVIDERS_ANNOUNCED);
+        let providers = announced.map_or_default(AnnouncedProvider::read_all);
+        connection.shutdown().await;
+        installed.keep_announced(providers)?;
+        self.harnesses.change(|_| ());
+        Ok(())
+    }
+
+    async fn install_if_newer(
+        &self,
+        name: &str,
+        definition: &HarnessDefinition,
+        newest: &Release,
+    ) -> anyhow::Result<()> {
+        let installed = self.harnesses.state().installed.get(name).cloned();
+        if installed.is_some_and(|installed| installed.version == newest.version) {
+            return Ok(());
+        }
+        self.install(name, definition, newest).await
     }
 
     async fn install(
@@ -194,6 +246,7 @@ impl Worker {
             before.delete_after_last_use();
             tokio::task::spawn_blocking(move || drop(before)).await?;
         }
+        self.learn_providers(name, definition).await?;
         let owners = self.harnesses.state().key_owners();
         for owner in owners {
             self.harnesses.ask_for(Job::ReadModels {

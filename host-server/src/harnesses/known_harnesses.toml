@@ -27,30 +27,11 @@ name = "lh"
 command = "lh"
 args = ["acp"]
 memory_mb = 256
+announces_keys = true
 
 [harnesses.lh.download.github]
 repository = "Junxiao-Liao/lh"
 assets = { x86_64 = "lh-slim-x86_64-unknown-linux-gnu.tar.gz" }
-
-[[harnesses.lh.keys]]
-provider = "openrouter"
-variable = "OPENROUTER_API_KEY"
-models_start_with = "openrouter/"
-
-[[harnesses.lh.keys]]
-provider = "anthropic"
-variable = "ANTHROPIC_API_KEY"
-models_start_with = "anthropic/"
-
-[[harnesses.lh.keys]]
-provider = "openai"
-variable = "OPENAI_API_KEY"
-models_start_with = "openai/"
-
-[[harnesses.lh.keys]]
-provider = "gemini"
-variable = "GEMINI_API_KEY"
-models_start_with = "gemini/"
 
 [harnesses.opencode]
 name = "OpenCode"

@@ -1,3 +1,4 @@
+mod accepted_keys;
 mod definitions;
 mod installed;
 mod key_check;
@@ -16,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rust_i18n::t;
 use tokio::sync::mpsc;
 
+use self::definitions::Provider;
 use self::sealed::Seal;
 use self::state::{State, Work, at};
 use self::strings::RECORDS_UNREADABLE;
@@ -92,6 +94,15 @@ impl Harnesses {
         &self.0.list
     }
 
+    fn provider(&self, id: &str) -> Option<Provider> {
+        let state = self.state();
+        let names = self.list().harnesses.keys();
+        names
+            .flat_map(|name| state.accepted_keys(self.list(), name))
+            .find(|accepted| accepted.key.provider == id)
+            .map(|accepted| accepted.provider)
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -156,11 +167,11 @@ impl Harnesses {
     }
 
     fn read_models_again(&self, owner: &str, provider: Option<&str>) {
-        for (name, harness) in &self.list().harnesses {
-            if harness
-                .keys
+        for name in self.list().harnesses.keys() {
+            let accepted = self.state().accepted_keys(self.list(), name);
+            if accepted
                 .iter()
-                .any(|key| provider.is_none_or(|provider| provider == key.provider))
+                .any(|it| provider.is_none_or(|provider| provider == it.key.provider))
             {
                 self.ask_for(Job::ReadModels {
                     harness: name.clone(),

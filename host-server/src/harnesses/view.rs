@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use super::Harnesses;
+use super::accepted_keys::AcceptedKey;
 use super::definitions::HarnessDefinition;
 use super::model_rules;
 use super::state::{EVERYBODY, SignInPlace, State, Work, at};
@@ -55,17 +58,19 @@ struct ModelView {
 pub(super) fn settings_of(harnesses: &Harnesses, owner: &str) -> HarnessSettings {
     let list = harnesses.list();
     let state = harnesses.state();
-    let is_used = |provider: &str| {
-        list.harnesses
-            .values()
-            .flat_map(|harness| &harness.keys)
-            .any(|key| key.provider == provider)
-    };
+    let accepted: BTreeMap<&String, Vec<AcceptedKey>> = list
+        .harnesses
+        .keys()
+        .map(|name| (name, state.accepted_keys(list, name)))
+        .collect();
+    let providers: BTreeMap<_, _> = accepted
+        .values()
+        .flatten()
+        .map(|accepted| (&accepted.key.provider, &accepted.provider))
+        .collect();
     HarnessSettings {
-        providers: list
-            .providers
-            .iter()
-            .filter(|(id, _)| is_used(id))
+        providers: providers
+            .into_iter()
             .map(|(id, provider)| ProviderView {
                 id: id.clone(),
                 name: provider.name.clone(),
@@ -77,7 +82,10 @@ pub(super) fn settings_of(harnesses: &Harnesses, owner: &str) -> HarnessSettings
         harnesses: list
             .harnesses
             .iter()
-            .map(|(id, harness)| harness_view(&state, harnesses.0.room_mb, id, harness, owner))
+            .map(|(id, harness)| {
+                let accepted = accepted.get(id).map_or(&[][..], Vec::as_slice);
+                harness_view(&state, harnesses.0.room_mb, id, (harness, accepted), owner)
+            })
             .collect(),
     }
 }
@@ -86,14 +94,14 @@ fn harness_view(
     state: &State,
     room_mb: u64,
     id: &str,
-    harness: &HarnessDefinition,
+    (harness, accepted): (&HarnessDefinition, &[AcceptedKey]),
     owner: &str,
 ) -> HarnessView {
     let progress = state.progress.get(id).cloned().unwrap_or_default();
     let rules = State::texts(&state.rules, owner, id);
     let models = State::texts(&state.models, owner, id)
         .iter()
-        .filter(|model| state.may_use(harness, id, owner, model))
+        .filter(|model| state.may_use(accepted, harness, id, owner, model))
         .map(|model| ModelView {
             id: model.clone(),
             is_offered: model_rules::offers(rules, model),
@@ -102,10 +110,9 @@ fn harness_view(
     HarnessView {
         id: id.to_owned(),
         name: harness.name.clone(),
-        providers: harness
-            .keys
+        providers: accepted
             .iter()
-            .map(|key| key.provider.clone())
+            .map(|accepted| accepted.key.provider.clone())
             .collect(),
         sign_ins: harness
             .sign_ins
