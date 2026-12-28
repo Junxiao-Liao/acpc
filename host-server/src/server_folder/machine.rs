@@ -7,7 +7,7 @@ use sysinfo::System;
 use tokio::process::Command;
 
 use super::say;
-use super::strings::{MACHINE_NOT_READY, NO_SWAP, NOT_AS_ROOT};
+use super::strings::{MACHINE_NOT_READY, NO_MEMORY_LIMITS, NO_SWAP, NOT_AS_ROOT};
 
 const INSTALL_PODMAN: &str = "sudo apt install -y podman";
 const INSTALL_SWAP: &str = "sudo apt install -y zram-tools";
@@ -26,6 +26,23 @@ async fn stays_after_sign_out(user: &str) -> bool {
         .output()
         .await;
     answer.is_ok_and(|answer| answer.stdout.trim_ascii() == b"Linger=yes")
+}
+
+async fn podman_limits_memory() -> bool {
+    super::services::start_message_bus().await;
+    let answer = Command::new("podman")
+        .args([
+            "info",
+            "--format",
+            "{{.Host.CgroupManager}} {{.Host.CgroupControllers}}",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .await;
+    answer.is_ok_and(|answer| {
+        let answer = String::from_utf8_lossy(&answer.stdout).into_owned();
+        answer.starts_with("systemd") && answer.contains("memory")
+    })
 }
 
 fn has_swap() -> bool {
@@ -53,6 +70,10 @@ pub(super) async fn check() -> anyhow::Result<()> {
         }
         bail!(t!(MACHINE_NOT_READY, commands = missing.join("\n")).into_owned());
     }
+    ensure!(
+        podman_limits_memory().await,
+        t!(NO_MEMORY_LIMITS).into_owned()
+    );
     if !has_swap() {
         say(&t!(NO_SWAP, command = INSTALL_SWAP));
     }

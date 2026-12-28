@@ -35,7 +35,7 @@ To go back to one:
 ~/acpc-server/programs/acpc-host --restore ~/acpc-server/backups/2026-12-28T03-00-00Z.tar.gz
 ```
 
-What was written since then is lost. On a new machine, use the same user name, run the setup first and then restore.
+What was there before is first saved as a backup of its own, so this can be undone. On a new machine, use the same user name, run the setup first and then restore.
 
 ## A code does not arrive
 

@@ -33,7 +33,15 @@ fn dispatch(argv: &[String]) -> i32 {
     };
     match command.as_str() {
         "info" => {
-            println!("true");
+            let asks_for_limits = args.iter().any(|arg| arg.contains("CgroupManager"));
+            println!(
+                "{}",
+                if asks_for_limits {
+                    "systemd [memory]"
+                } else {
+                    "true"
+                }
+            );
             0
         }
         "wait" | "pull" => 0,

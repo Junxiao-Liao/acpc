@@ -24,7 +24,11 @@ impl Podman {
     pub(super) fn command(&self) -> Command {
         let mut cli = Command::new(&self.0);
         cli.env_clear()
-            .args(["--remote=false", "--default-mounts-file=/dev/null"])
+            .args([
+                "--remote=false",
+                "--events-backend=none",
+                "--default-mounts-file=/dev/null",
+            ])
             .kill_on_drop(true);
         for name in ["HOME", "PATH", "XDG_RUNTIME_DIR"] {
             if let Some(value) = std::env::var_os(name) {

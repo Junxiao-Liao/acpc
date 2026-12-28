@@ -1,12 +1,11 @@
 use anyhow::anyhow;
 use rust_i18n::t;
 
-use super::backups::{back_up, put_back};
+use super::backups::{back_up_stopped, put_back};
 use super::programs::{Exchange, Programs};
 use super::services::{SERVER, Services, TUNNEL};
 use super::strings::{ALREADY_NEWEST, BACKED_UP, UPDATE_UNDONE, UPDATED};
 use super::{ServerFolder, ServerSettings, say};
-use crate::cloud_catalog::server_records::ServerRecords;
 
 pub async fn update(server: &ServerFolder) -> anyhow::Result<()> {
     let settings = server.settings().await?;
@@ -24,11 +23,7 @@ pub async fn update(server: &ServerFolder) -> anyhow::Result<()> {
     }
     let services = Services::find()?;
     services.stop(SERVER).await?;
-    let backup = match ServerRecords::of_database(&server.database()).await {
-        Ok(records) => back_up(server, &records).await,
-        Err(error) => Err(error),
-    };
-    let backup = match backup {
+    let backup = match back_up_stopped(server).await {
         Ok(backup) => backup,
         Err(error) => {
             services.start(SERVER).await?;
@@ -40,7 +35,7 @@ pub async fn update(server: &ServerFolder) -> anyhow::Result<()> {
     if let Err(error) = start(&services, settings).await {
         services.stop(SERVER).await?;
         exchange.swap_back()?;
-        put_back(server, &backup).await?;
+        put_back(server, std::fs::File::open(&backup)?, &backup).await?;
         start(&services, settings).await?;
         let reason = format!("{error:#}");
         return Err(anyhow!(

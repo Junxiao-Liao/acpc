@@ -80,6 +80,10 @@ impl Services {
     }
 }
 
+pub(super) async fn start_message_bus() {
+    drop(ask(&["start", "dbus.socket"]).await);
+}
+
 async fn restarts_of(name: &str) -> anyhow::Result<u32> {
     let answer = ask(&["show", "--property=NRestarts", "--value", name]).await?;
     Ok(answer.trim().parse().unwrap_or(0))

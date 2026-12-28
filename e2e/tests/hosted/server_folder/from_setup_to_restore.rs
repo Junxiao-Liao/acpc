@@ -170,11 +170,15 @@ async fn a_server_is_set_up_updated_and_restored() -> anyhow::Result<()> {
     let mode = std::fs::metadata(&backup)?.permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     std::fs::write(server.join("agents.json"), "{}")?;
-    std::fs::remove_dir_all(server.join("data"))?;
     let backup = backup.display().to_string();
     let restored = machine.run(&program, &["--restore", &backup], &[]).await?;
-    succeeded(&restored)?;
+    assert!(succeeded(&restored)?.contains("Kept what was there"));
     assert_eq!(std::fs::read(server.join("agents.json"))?, settings);
+    server_report(port, &mut smtp).await?;
+
+    std::fs::remove_dir_all(server.join("data"))?;
+    let restored = machine.run(&program, &["--restore", &backup], &[]).await?;
+    assert!(!succeeded(&restored)?.contains("Kept what was there"));
     server_report(port, &mut smtp).await?;
     Ok(())
 }

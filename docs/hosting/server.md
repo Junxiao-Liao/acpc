@@ -9,9 +9,12 @@ your computer ── acpc ── bridge ── acpc-host
 
 ## What you need
 
-- A Linux machine with x86-64 or ARM, such as the smallest one of a cloud provider, and an ordinary user on it who may use `sudo`
+- A Linux machine with x86-64 or ARM and Debian 13, Ubuntu 24.04 or newer, and an ordinary user on it who may use `sudo`
+- 2 GB of memory for all three harnesses, or 1 GB for `lh` alone, and 20 GB of disk
 - A domain at Cloudflare and a [tunnel](network.md)
 - An account at [Resend](https://resend.com/), which sends the sign-in codes, or [another mail service](sign-in.md#mail-service)
+
+On a machine with two processors and 2 GB, two chats with each harness were started at once: all six were answered within 45 seconds and more than 1 GB stayed free. The server itself needs about 65 MB. More memory lets more chats run at the same time instead of waiting in line.
 
 ## Set up
 

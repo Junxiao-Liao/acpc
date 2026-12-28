@@ -10,13 +10,16 @@ use rust_i18n::t;
 use time::OffsetDateTime;
 
 use super::services::{SERVER, Services};
-use super::strings::{BACKUP_FAILED, NOT_A_BACKUP, RESTORED};
+use super::strings::{
+    BACKUP_FAILED, CURRENT_DATA_KEPT, CURRENT_DATA_NOT_KEPT, NOT_A_BACKUP, RESTORED,
+};
 use super::{ServerFolder, say};
 use crate::cloud_catalog::server_records::ServerRecords;
 
 const KEPT_BACKUPS: usize = 5;
 const TIME_BETWEEN_BACKUPS: Duration = Duration::from_secs(24 * 60 * 60);
 const TIME_BETWEEN_LOOKS: Duration = Duration::from_secs(60 * 60);
+const TIME_TO_NEXT_NAME: Duration = Duration::from_millis(100);
 const ENDING: &str = ".tar.gz";
 const DATABASE: &str = "data/cloud.sqlite3";
 
@@ -43,6 +46,16 @@ fn name_of_now() -> String {
     )
 }
 
+fn free_place(folder: &Path) -> PathBuf {
+    loop {
+        let place = folder.join(name_of_now());
+        if !place.exists() {
+            return place;
+        }
+        std::thread::sleep(TIME_TO_NEXT_NAME);
+    }
+}
+
 fn all_backups(folder: &Path) -> Vec<PathBuf> {
     let mut backups: Vec<_> = std::fs::read_dir(folder)
         .into_iter()
@@ -60,10 +73,7 @@ pub(crate) fn newest_backup(folder: &Path) -> Option<SystemTime> {
     newest.metadata().ok()?.modified().ok()
 }
 
-pub(super) async fn back_up(
-    server: &ServerFolder,
-    records: &ServerRecords,
-) -> anyhow::Result<PathBuf> {
+async fn back_up(server: &ServerFolder, records: &ServerRecords) -> anyhow::Result<PathBuf> {
     let folder = server.backups();
     create_private_dir_all(&folder)?;
     let copy = tempfile::Builder::new()
@@ -83,8 +93,8 @@ pub(super) async fn back_up(
         }
         let file = archive.into_inner()?.finish()?;
         keep_on_disk(file.as_file())?;
-        let backup = folder.join(name_of_now());
-        file.persist(&backup)?;
+        let backup = free_place(&folder);
+        file.persist_noclobber(&backup)?;
         let backups = all_backups(&folder);
         let old = backups.len().saturating_sub(KEPT_BACKUPS);
         for path in backups.iter().take(old) {
@@ -94,6 +104,11 @@ pub(super) async fn back_up(
         Ok(backup)
     })
     .await?
+}
+
+pub(super) async fn back_up_stopped(server: &ServerFolder) -> anyhow::Result<PathBuf> {
+    let records = ServerRecords::of_database(&server.database()).await?;
+    back_up(server, &records).await
 }
 
 pub(crate) async fn back_up_daily(server: ServerFolder, records: ServerRecords) {
@@ -108,15 +123,18 @@ pub(crate) async fn back_up_daily(server: ServerFolder, records: ServerRecords) 
     }
 }
 
-pub(super) async fn put_back(server: &ServerFolder, backup: &Path) -> anyhow::Result<()> {
-    let (server, backup) = (server.clone(), backup.to_owned());
+pub(super) async fn put_back(
+    server: &ServerFolder,
+    backup: std::fs::File,
+    name: &Path,
+) -> anyhow::Result<()> {
+    let (server, name) = (server.clone(), name.to_owned());
     tokio::task::spawn_blocking(move || {
-        let not_a_backup = || t!(NOT_A_BACKUP, path = backup.display()).into_owned();
+        let not_a_backup = || t!(NOT_A_BACKUP, path = name.display()).into_owned();
         let unpacked = tempfile::Builder::new()
             .prefix("restoring-")
             .tempdir_in(server.path())?;
-        let file = std::fs::File::open(&backup).with_context(not_a_backup)?;
-        tar::Archive::new(GzDecoder::new(file))
+        tar::Archive::new(GzDecoder::new(backup))
             .unpack(unpacked.path())
             .with_context(not_a_backup)?;
         ensure!(unpacked.path().join(DATABASE).is_file(), not_a_backup());
@@ -137,11 +155,23 @@ pub(super) async fn put_back(server: &ServerFolder, backup: &Path) -> anyhow::Re
     .await?
 }
 
+async fn exchange(server: &ServerFolder, backup: &Path) -> anyhow::Result<()> {
+    let file = std::fs::File::open(backup)
+        .with_context(|| t!(NOT_A_BACKUP, path = backup.display()).into_owned())?;
+    if server.database().exists() {
+        let current = back_up_stopped(server).await.with_context(|| {
+            t!(CURRENT_DATA_NOT_KEPT, path = server.data().display()).into_owned()
+        })?;
+        say(&t!(CURRENT_DATA_KEPT, path = current.display()));
+    }
+    put_back(server, file, backup).await
+}
+
 pub async fn restore(server: &ServerFolder, backup: &Path) -> anyhow::Result<()> {
     let settings = server.settings().await?;
     let services = Services::find()?;
     services.stop(SERVER).await?;
-    let restored = put_back(server, backup).await;
+    let restored = exchange(server, backup).await;
     services.start(SERVER).await?;
     restored?;
     services.wait_for_server(settings.port).await?;
