@@ -40,7 +40,7 @@ fn usual_harnesses() -> Vec<String> {
 }
 
 fn usual_image() -> String {
-    "docker.io/library/debian:trixie-slim".to_owned()
+    "docker.io/library/buildpack-deps:trixie-curl".to_owned()
 }
 
 impl AgentSettings {

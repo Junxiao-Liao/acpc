@@ -13,7 +13,7 @@ The setup writes `~/acpc-server/agents.json`. After a change, run the setup agai
 | `default_harness` | The one used if nothing is chosen |
 | `agents_memory_mb` | Memory for all agents together; left out, it is the memory of the machine less 512 MB for the server |
 | `podman` | Path of Podman, `/usr/bin/podman` if left out |
-| `base_image` | Image the harnesses run on, `docker.io/library/debian:trixie-slim` if left out |
+| `base_image` | Image the harnesses run on, `docker.io/library/buildpack-deps:trixie-curl` if left out, which is Debian with `curl` |
 
 | Harness | Name in the file | Memory | Keys it can use | Subscription |
 |---|---|---|---|---|
