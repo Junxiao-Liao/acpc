@@ -1,0 +1,9 @@
+[tool]
+name = "message_subagent"
+description = "Send a follow-up to a running, queued, or finished assignment."
+
+[params.handle]
+description = "Assignment handle."
+
+[params.message]
+description = "Follow-up message or task."

@@ -7,6 +7,7 @@ use crate::fake_acp_runtime::{
     Frame, Shared, StepContext, expand_value_with_vars, expand_with_vars, extract_embedded_json,
     json_pointer,
 };
+use crate::fake_acp_subagent_update::extract_subagent_update;
 use crate::fake_acp_spec::{ExtractPromptStep, Step};
 use crate::fake_acp_steps_mcp::{allow_reviews, run_mcp_call, run_mcp_http_probe, run_mcp_request};
 use crate::fake_acp_steps_requests::{run_elicit, run_permission};
@@ -177,7 +178,9 @@ pub(crate) fn extract_vars(
 }
 
 fn run_extract_prompt(shared: &Arc<Shared>, spec: &ExtractPromptStep, context: &StepContext) {
-    let Some(payload) = extract_embedded_json(&context.prompt_text) else {
+    let Some(payload) = extract_subagent_update(&context.prompt_text)
+        .or_else(|| extract_embedded_json(&context.prompt_text))
+    else {
         shared.violation("prompt did not contain an embedded JSON payload");
         return;
     };

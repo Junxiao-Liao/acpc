@@ -46,7 +46,7 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
     let tools = tools_row["response"]["result"]["tools"]
         .as_array()
         .expect("tools array");
-    assert_eq!(tools.len(), 3, "delegation surface tool count mismatch");
+    assert_eq!(tools.len(), 4, "delegation surface tool count mismatch");
     let mut seen = Vec::new();
     for tool in tools {
         let name = tool["name"].as_str().expect("tool name");
@@ -65,7 +65,12 @@ pub fn assert_mcp_surface(lead_rows: &[Value]) {
     seen.sort();
     assert_eq!(
         seen,
-        vec!["cancel_subagent", "delegate", "resolve_subagent_review"]
+        vec![
+            "cancel_subagent",
+            "delegate",
+            "message_subagent",
+            "resolve_subagent_review",
+        ]
     );
     let review_schema = tools
         .iter()

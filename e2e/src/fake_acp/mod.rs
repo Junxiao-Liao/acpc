@@ -7,4 +7,5 @@ pub mod steps_mcp;
 pub mod steps_requests;
 pub mod steps_updates;
 pub mod steps_worker;
+pub mod subagent_update;
 pub mod turns;

@@ -329,7 +329,7 @@ async fn an_agent_that_checks_citations_uses_no_tool() {
         .find(|row| {
             row["system_text"]
                 .as_str()
-                .is_some_and(|text| text.starts_with("You check citations."))
+                .is_some_and(|text| text.starts_with("Check citations only:"))
         })
         .expect("session of the checker");
     assert_eq!(checker["mcp_servers"], json!([]), "{checker}");

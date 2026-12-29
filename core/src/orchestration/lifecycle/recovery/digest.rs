@@ -289,6 +289,7 @@ fn collect_child_trace(events: &[Event], handle: &str) -> TraceDigest {
                     if update.get("recipientSessionId").and_then(Value::as_str) == Some(handle) {
                         digest.prompts.push(bounded(&text, TEXT_BUDGET_CHARS));
                     } else if update.get("senderSessionId").and_then(Value::as_str) == Some(handle)
+                        && update.get("terminalStopReason").is_none()
                     {
                         append_assistant_message(
                             &mut digest.assistant_order,

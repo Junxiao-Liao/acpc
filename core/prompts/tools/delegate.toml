@@ -1,33 +1,33 @@
 [server]
-instructions = "Delegation runs asynchronously; results and any review requests are delivered back to you automatically. End your turn when waiting for running children—never guess their output. A resumable failed, cancelled, or orphaned child can be continued by delegating again with its resume_handle."
+instructions = "Async delegation; results and reviews arrive automatically. End turn while waiting. Continue children via message_subagent or resume_handle."
 
 [tool]
 name = "delegate"
-description = "Start bounded downstream assignments asynchronously."
+description = "Start bounded assignments asynchronously."
 
 [params.label]
-description = "Short display slug for one task."
+description = "Short slug; seeds handle."
 
 [params.task]
-description = "One bounded independently checkable assignment."
+description = "Bounded assignment."
 
 [params.tasks]
-description = "Independent assignments to start in parallel."
+description = "Parallel assignments."
 
 [params.candidate]
-description = "Agent that runs the assignment. Required for a new one; your delegation instructions give the intelligence of each agent."
+description = "Agent name (required for new tasks; see instructions)."
 
 [params.resume_handle]
-description = "Handle of a terminal failed, cancelled, or orphaned assignment to resume; task then becomes optional additional guidance."
+description = "Handle of a terminal assignment to continue; task is optional for failed/cancelled/orphaned."
 
 [params.timeout_secs]
-description = "Optional time limit in seconds for this assignment, 0 for none. Leave it out to use the limit that the person has set."
+description = "Seconds limit (0 = none; omit for user default)."
 
 [params.native_resume]
-description = "When true with resume_handle, prefer the harness-native session resume when it is supported and safe, falling back to semantic handoff on any failure."
+description = "Default true with resume_handle (falls back to handoff); false forces handoff."
 
 [params.allowed_tools]
-description = "Only these tools may be used. Set it only when the person asks for such a limit; leave it out to allow all tools, which is the normal case. Names: read, search, fetch, edit, delete, move, execute (all shell commands, also ls, rg and git log), other, mcp (all MCP tools), mcp__<server>, mcp__<server>__<tool>."
+description = "Allow-list (only if requested): read, search, fetch, edit, delete, move, execute, other, mcp, mcp__<server>, mcp__<server>__<tool>."
 
 [params.denied_tools]
-description = "These tools may not be used; same names as allowed_tools, or all. Set it only when the person asks for such a limit. When an assignment should only look at things, say in its task that it must not change files, and leave the shell usable. Only when the person wants changes to be impossible, deny edit, delete, move and execute, because shell commands can change files too. The limits also hold for agents that the subagent starts, and a resumed assignment keeps them."
+description = "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."

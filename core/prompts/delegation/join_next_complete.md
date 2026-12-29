@@ -1,1 +1,1 @@
-All delegated children have terminal outcomes; synthesize them and finish.
+All children finished; synthesize and conclude.

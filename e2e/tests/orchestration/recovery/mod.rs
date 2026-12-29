@@ -1,3 +1,6 @@
+pub mod message;
+pub mod resume;
+
 use std::time::Instant;
 
 use acpc_e2e::acpc_world::{AcpcWorld, harness_is_closed};
@@ -15,11 +18,11 @@ use serde_json::{Value, json};
 const TASK: &str = "inspect crash recovery";
 const GUIDANCE: &str = "continue after the crash";
 const PARTIAL: &str = "partial-progress-marker";
-const RECOVERED: &str = "recovered-worker-report";
-const FINAL: &str = "lead recovered the crashed worker";
+pub(super) const RECOVERED: &str = "recovered-worker-report";
+pub(super) const FINAL: &str = "lead recovered the crashed worker";
 const TIMEOUT_FINAL: &str = "lead observed the timeout";
 
-fn join_capture(kind: &str, pointer: &str, save_as: &str) -> Vec<Step> {
+pub(super) fn join_capture(kind: &str, pointer: &str, save_as: &str) -> Vec<Step> {
     vec![
         Step::ExpectPromptContains {
             text: "ACPC SUBAGENT UPDATE".into(),
@@ -155,7 +158,7 @@ pub async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<V
     Ok(result)
 }
 
-fn recorded_payload(rows: &[Value], kind: &str) -> anyhow::Result<Value> {
+pub(super) fn recorded_payload(rows: &[Value], kind: &str) -> anyhow::Result<Value> {
     rows.iter()
         .find(|row| row["kind"].as_str() == Some(kind))
         .map(|row| row["payload"].clone())
@@ -217,6 +220,7 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
         "{failed}"
     );
     let handle = failed["handle"].as_str().context("missing crash handle")?;
+    assert_eq!(handle, "helper");
     let report = failed["report"].as_str().unwrap_or_default();
     assert!(report.contains(PARTIAL), "{report}");
     let instruction = failed["resume_instruction"].as_str().unwrap_or_default();
@@ -353,6 +357,7 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     assert!(harness_is_closed(&role_paths(&world, "worker").2));
     let assignments = assignment_rows(&world.data_dir).await?;
     assert_eq!(assignments.len(), 1, "{assignments:?}");
+    assert_eq!(assignments[0]["handle"], "wedged");
     assert_eq!(assignments[0]["status"], "failed");
     assert_eq!(assignments[0]["failure_class"], "timeout");
     assert_eq!(assignments[0]["attempt"], 1);

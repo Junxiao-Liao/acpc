@@ -1,18 +1,19 @@
 use super::{
     ActiveContext, Arc, AssignmentFailure, AssignmentLaunch, AssignmentOutcomeStatus,
-    AssignmentSpec, ChildSession, ContextRelief, ControlShared, DriverError, FallbackDirective,
-    FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock, ParentReviewRouter,
-    ProjectionSender, SubagentFailureClass, UnreadableDelegations, WorkingTurn, child_meta,
-    classify_driver_error, classify_subagent_error, collect_answer, continuation_prompt,
+    AssignmentSpec, ChildSession, ChildStepRequest, ContextRelief, ControlShared, DriverError,
+    FallbackDirective, FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock,
+    ParentReviewRouter, ProjectionSender, SubagentFailureClass, UnreadableDelegations, WorkingTurn,
+    append_follow_up, child_follow_up, child_secrets, classify_driver_error,
+    classify_subagent_error, collect_answer, collect_child_step, continuation_prompt,
     enrich_driver_error, error_prompt, finalize_assignment, parse_fallback, redact_text,
-    results_prompt, text_beside_operations,
+    results_prompt, set_child_steer, text_beside_operations,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::answer::{Answer, AnswerCollection};
 use crate::orchestration::control::SubagentControl;
 use crate::orchestration::permission::ToolLimits;
 use crate::orchestration::policy::cancelled_report;
-use crate::research::{ResearchLead, ResearchRole};
+use crate::research::{AddedText, ResearchLead, ResearchRole};
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 use std::ops::ControlFlow;
 
@@ -194,18 +195,26 @@ pub(crate) async fn run_child_prompt(
         &assignment_sender,
     )
     .await;
+    let follow_up = child_follow_up(&parent_control, assignment_handle).await;
+    child.control.shared().set_added_text(follow_up.clone());
     let result = Box::pin(execute_child_prompt(ChildPromptContext {
         child: &mut *child,
         active,
         task,
         turn,
         launch,
-        parent_control,
+        parent_control: Arc::clone(&parent_control),
         assignment_handle,
         assignment_sender: &assignment_sender,
         generation,
+        follow_up: follow_up.as_deref(),
     }))
     .await;
+    set_child_steer(&parent_control, assignment_handle, None).await;
+    if let Some(follow_up) = follow_up.as_deref() {
+        follow_up.close();
+    }
+    child.control.shared().set_added_text(None);
     child.control.deactivate().await;
     result
 }
@@ -220,6 +229,7 @@ struct ChildPromptContext<'a> {
     assignment_handle: &'a str,
     assignment_sender: &'a ProjectionSender,
     generation: uuid::Uuid,
+    follow_up: Option<&'a AddedText>,
 }
 
 async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result<String> {
@@ -233,8 +243,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
         assignment_handle,
         assignment_sender,
         generation,
+        follow_up,
     } = context;
     let mut prompt = child.prompt_for_task(task)?;
+    append_follow_up(&mut prompt, follow_up);
     let review_router = parent_review_router(
         active,
         child,
@@ -252,32 +264,19 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     let mut relief = ContextRelief::new(active, launch, turn);
     loop {
         turn.resume().await;
-        let meta = child_meta(child);
-        let secrets = child_secrets(child);
-        let native = child
-            .native
-            .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("orchestrated child is closed"))?;
-        let limits = child.control.shared().tool_limits().cloned();
-        if limits.is_none() {
-            refresh_policy_mode(native, assignment_sender, &mut applied_policy).await?;
-        }
-        let answer = answer_unless_stopped(
-            turn,
-            limits.as_deref(),
-            AnswerCollection {
-                session: native,
+        let answer = collect_child_step(
+            child,
+            ChildStepRequest {
                 prompt: &prompt,
-                scope: &child.projection_id,
-                sender: assignment_sender,
-                cancellation: turn.cancellation.child_token(),
-                meta: &meta,
-                secrets,
-                fallback_enabled: child.fallback_enabled,
+                turn,
+                parent_control: &parent_control,
+                assignment_handle,
+                assignment_sender,
                 review_router: review_router.clone(),
-                steering: None,
-                research: watched_tools.clone(),
+                watched_tools: &watched_tools,
+                follow_up,
             },
+            &mut applied_policy,
         )
         .await?;
         let answer = match answer {
@@ -301,6 +300,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
             continue;
         }
         let Some(seat) = lead_seat else {
+            if let Some(extra) = follow_up.and_then(AddedText::take_or_close) {
+                prompt = Box::pin(relief.before_next_prompt(child, extra)).await?;
+                continue;
+            }
             return answer.into_report();
         };
         let lead = ResearchLead {
@@ -319,13 +322,6 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
     }
 }
 
-fn child_secrets(child: &ChildSession) -> Vec<String> {
-    vec![
-        child.control.token().to_owned(),
-        child.control.endpoint().location,
-    ]
-}
-
 async fn current_policy(
     sender: &ProjectionSender,
 ) -> Option<acpc_protocol::approval_mode::ApprovalPolicy> {
@@ -335,12 +331,12 @@ async fn current_policy(
     }
 }
 
-enum WorkerAnswer {
+pub(super) enum WorkerAnswer {
     Complete(Answer),
     ContextIsFull(anyhow::Error),
 }
 
-async fn answer_unless_stopped(
+pub(super) async fn answer_unless_stopped(
     turn: &WorkingTurn,
     limits: Option<&ToolLimits>,
     request: AnswerCollection<'_>,
@@ -439,7 +435,7 @@ fn parent_review_router(
     }))
 }
 
-async fn refresh_policy_mode(
+pub(super) async fn refresh_policy_mode(
     native: &mut crate::session::Session,
     assignment_sender: &ProjectionSender,
     applied_policy: &mut Option<acpc_protocol::approval_mode::ApprovalPolicy>,

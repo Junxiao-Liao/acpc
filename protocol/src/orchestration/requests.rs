@@ -67,6 +67,10 @@ pub enum DelegationOperation {
     Delegate {
         tasks: Vec<DelegatedTask>,
     },
+    Message {
+        handle: String,
+        message: String,
+    },
     ResolveReview {
         ticket: String,
         response: ReviewResponse,
@@ -96,10 +100,11 @@ pub fn parse_delegation_operation(
     }
     match operation {
         "delegate" => parse_delegate(operation, arguments),
+        "message_subagent" | "message" => parse_message(operation, arguments),
         "resolve_subagent_review" | "resolve_review" => parse_review(operation, arguments),
         "cancel_subagent" | "cancel" => parse_cancel(operation, arguments),
         _ => Err(format!(
-            "unknown delegation operation '{}'; use delegate, resolve_review, or cancel",
+            "unknown delegation operation '{}'; use delegate, message, resolve_review, or cancel",
             bounded_operation(operation)
         )),
     }
@@ -137,17 +142,17 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
         Some(Value::String(action)) if !action.trim().is_empty() => action.clone(),
         _ => {
             return Err(
-                "missing required string key 'action'; use delegate, resolve_review, or cancel"
+                "missing required string key 'action'; use delegate, message, resolve_review, or cancel"
                     .to_owned(),
             );
         }
     };
     if !matches!(
         action.as_str(),
-        "delegate" | "resolve_review" | "cancel" | "set_plan" | "save_passage"
+        "delegate" | "message" | "resolve_review" | "cancel" | "set_plan" | "save_passage"
     ) {
         return Err(format!(
-            "unknown action '{}'; use delegate, resolve_review, or cancel",
+            "unknown action '{}'; use delegate, message, resolve_review, or cancel",
             bounded_operation(&action)
         ));
     }
@@ -196,13 +201,16 @@ fn parse_batch(tasks: &Value, operation: &str) -> Result<Vec<DelegatedTask>, Str
 }
 
 fn parse_assignment(object: &Map<String, Value>, operation: &str) -> Result<DelegatedTask, String> {
+    let resume_handle = optional_string(object, operation, "resume_handle")?;
+    let default_native_resume = resume_handle.is_some();
     let assignment = DelegatedTask {
         label: optional_string(object, operation, "label")?,
         task: optional_string(object, operation, "task")?,
         candidate: optional_string(object, operation, "candidate")?,
-        resume_handle: optional_string(object, operation, "resume_handle")?,
+        resume_handle,
         timeout_secs: optional_u64(object, operation, "timeout_secs")?,
-        native_resume: optional_bool(object, operation, "native_resume")?.unwrap_or(false),
+        native_resume: optional_bool(object, operation, "native_resume")?
+            .unwrap_or(default_native_resume),
         allowed_tools: optional_strings(object, operation, "allowed_tools")?,
         denied_tools: optional_strings(object, operation, "denied_tools")?,
     };
@@ -273,6 +281,18 @@ fn parse_cancel(operation: &str, value: &Value) -> Result<DelegationOperation, S
         return Err("handle must be non-empty text without control characters".to_owned());
     }
     Ok(DelegationOperation::Cancel { handle })
+}
+
+fn parse_message(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
+    let object = operation_object(operation, value)?;
+    reject_unknown_keys(object, &["handle", "message"], operation)?;
+    let handle = required_string(object, operation, "handle")?;
+    if !valid_identifier(&handle) {
+        return Err("handle must be non-empty text without control characters".to_owned());
+    }
+    let message = required_string(object, operation, "message")?;
+    validate_task_text(&message)?;
+    Ok(DelegationOperation::Message { handle, message })
 }
 
 fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {

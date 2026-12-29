@@ -69,6 +69,12 @@ pub(crate) const CANDIDATE_UNKNOWN: &str =
 pub(crate) const CANDIDATE_GONE: &str = include_str!("../../prompts/delegation/candidate_gone.md");
 pub(crate) const JOIN_WAKEUP: &str = include_str!("../../prompts/delegation/join_wakeup.md");
 pub(crate) const JOIN_STALLED: &str = include_str!("../../prompts/delegation/join_stalled.md");
+pub(crate) const JOIN_OUTCOMES_SECTION: &str =
+    include_str!("../../prompts/delegation/join_outcomes_section.md");
+pub(crate) const JOIN_REVIEWS_SECTION: &str =
+    include_str!("../../prompts/delegation/join_reviews_section.md");
+pub(crate) const JOIN_RUNNING_SECTION: &str =
+    include_str!("../../prompts/delegation/join_running_section.md");
 pub(crate) const JOIN_NEXT_REVIEW: &str =
     include_str!("../../prompts/delegation/join_next_review.md");
 pub(crate) const JOIN_NEXT_COMPLETE: &str =
@@ -143,6 +149,10 @@ pub(crate) const RESEARCH_SAVE_WITH_TEXT: &str =
     include_str!("../../prompts/research/save_with_text.md");
 pub(crate) const RESEARCH_REPORT_AS_ANSWER: &str =
     include_str!("../../prompts/research/report_as_answer.md");
+pub(crate) const DELEGATION_ADDED_BY_USER: &str =
+    include_str!("../../prompts/delegation/added_by_user.md");
+pub(crate) const MESSAGE_FROM_PARENT: &str =
+    include_str!("../../prompts/delegation/message_from_parent.md");
 pub(crate) const RESEARCH_ADDED_BY_USER: &str =
     include_str!("../../prompts/research/added_by_user.md");
 pub(crate) const RESEARCH_CONTINUE_RUN: &str =

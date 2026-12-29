@@ -1,4 +1,4 @@
 {{terminal_report}}
 
-## Done before it stopped
+#### Done before it stopped
 {{progress_snapshot}}

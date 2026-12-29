@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 
@@ -12,9 +14,12 @@ use crate::orchestration::control::{
 use crate::orchestration::fallback::{
     FallbackDirective, UnreadableDelegations, error_prompt, parse_fallback, results_prompt,
 };
-use crate::orchestration::join::{JoinProgress, continuation_prompt};
+use crate::orchestration::join::{
+    ContinuationContext, JoinProgress, continuation_prompt_with_steering,
+};
 use crate::orchestration::projection::{ProjectionMeta, ProjectionSender};
 use crate::registry::{TierCandidate, candidate_that_ran};
+use crate::research::AddedText;
 use crate::session::{PromptSteering, Session};
 use crate::turn_queue::CancellationOrigin;
 
@@ -24,6 +29,7 @@ pub(crate) struct PreparedRoot {
     pub prompt: String,
     pub fallback_enabled: bool,
     pub new_instructions: Option<String>,
+    pub added_text: Option<Arc<AddedText>>,
 }
 
 pub(crate) async fn run_root(
@@ -34,6 +40,8 @@ pub(crate) async fn run_root(
     steering: Option<&mut PromptSteering>,
 ) -> anyhow::Result<()> {
     let runtime = prepared.runtime.clone();
+    let added_text = prepared.added_text.clone();
+    prepared.control.shared().set_added_text(added_text.clone());
     let generation = prepared
         .control
         .activate(
@@ -59,9 +67,14 @@ pub(crate) async fn run_root(
         control: &prepared.control,
         sender: &sender,
         fallback_enabled: prepared.fallback_enabled,
+        added_text: added_text.as_deref(),
         steering,
     }))
     .await;
+    if let Some(added_text) = added_text.as_deref() {
+        added_text.close();
+    }
+    prepared.control.shared().set_added_text(None);
     prepared.control.deactivate().await;
     if result.is_err() {
         prepared
@@ -178,6 +191,15 @@ fn recovered_entry(
     let resume_instruction = resumable
         .then(|| crate::orchestration::policy::resume_instruction(record.handle.as_str()))
         .and_then(Result::ok);
+    let tier = acpc_protocol::orchestration::Tier::parse(&record.tier)
+        .unwrap_or(acpc_protocol::orchestration::Tier::Worker);
+    let meta = ProjectionMeta::child(root_scope, tier, &record.worker_name, record.spawn_seq)
+        .with_execution(
+            &record.harness_id,
+            record.model_id.as_deref(),
+            record.effort.as_deref(),
+        )
+        .with_native_session(record.native_session_id.as_deref());
     AssignmentEntry {
         handle: record.handle.clone(),
         worker: record.worker_name.clone(),
@@ -186,6 +208,9 @@ fn recovered_entry(
         generation,
         state: lifecycle,
         cancellation: sender.cancellation.child(),
+        follow_up: Arc::new(AddedText::new_subagent_message()),
+        steer_tx: None,
+        meta,
         outcome: Some(acpc_protocol::orchestration::SubagentOutcome {
             handle: record.handle.clone(),
             label: record.worker_name.clone(),
@@ -211,6 +236,7 @@ struct RootTurnRequest<'a> {
     control: &'a SubagentControl,
     sender: &'a ProjectionSender,
     fallback_enabled: bool,
+    added_text: Option<&'a AddedText>,
     steering: Option<&'a mut PromptSteering>,
 }
 
@@ -223,6 +249,7 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
         control,
         sender,
         fallback_enabled,
+        added_text,
         steering,
     } = request;
     let mut steering = steering;
@@ -269,17 +296,23 @@ async fn run_root_turn(request: RootTurnRequest<'_>) -> anyhow::Result<()> {
                 FallbackDirective::None => {}
             }
         }
-        if let Some(join) = Box::pin(continuation_prompt(
+        if let Some(join) = Box::pin(continuation_prompt_with_steering(ContinuationContext {
             control,
-            root_scope,
+            scope: root_scope,
             generation,
-            &mut join_progress,
-            &sender.cancellation,
-            None,
-        ))
+            progress: &mut join_progress,
+            cancellation: &sender.cancellation,
+            turn: None,
+            steering: steering.as_deref_mut(),
+        }))
         .await?
         {
             prompt = join;
+            relief.before_next_prompt(lead).await?;
+            continue;
+        }
+        if let Some(text) = added_text.and_then(AddedText::take_or_close) {
+            prompt = text;
             relief.before_next_prompt(lead).await?;
             continue;
         }

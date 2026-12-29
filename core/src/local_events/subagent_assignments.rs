@@ -73,6 +73,11 @@ impl SubagentAssignmentRecord {
 }
 
 impl LocalEventStore {
+    pub(crate) async fn subagent_handle_exists(&self, handle: &str) -> anyhow::Result<bool> {
+        let mut db = self.db();
+        Ok(assignment_by_handle(&mut db, handle).await?.is_some())
+    }
+
     pub(crate) async fn load_subagent_assignment(
         &self,
         session_id: &str,

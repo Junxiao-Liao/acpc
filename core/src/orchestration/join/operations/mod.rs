@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use acpc_protocol::orchestration::{
     AssignmentLifecycle, CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, DelegatedTask,
-    ReviewResolutionOutput, ReviewResolutionStatus, ReviewResponse,
+    MessageSubagentOutput, MessageSubagentStatus, ReviewResolutionOutput, ReviewResolutionStatus,
+    ReviewResponse,
 };
 use serde::Serialize;
 
@@ -30,10 +31,13 @@ fn output(value: impl Serialize) -> Result<String, String> {
 
 mod cancel;
 mod delegate;
+mod delegate_handle;
+mod message;
 mod resolve;
 
 pub(crate) use cancel::*;
 pub(crate) use delegate::*;
+pub(crate) use message::*;
 pub(crate) use resolve::*;
 
 pub(crate) async fn invoke_batch(
@@ -44,6 +48,7 @@ pub(crate) async fn invoke_batch(
     for action in actions {
         let label = match &action {
             WorkerInvocation::Delegate { tasks } => format!("delegate:{}", tasks.len()),
+            WorkerInvocation::Message { handle, .. } => format!("message:{handle}"),
             WorkerInvocation::Cancel { handle } => format!("cancel:{handle}"),
             WorkerInvocation::ResolveReview { ticket, .. } => format!("resolve_review:{ticket}"),
             WorkerInvocation::Research(operation) => operation.action().to_owned(),

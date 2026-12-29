@@ -61,6 +61,7 @@ mod context_relief;
 mod execute;
 mod failure;
 mod finalize;
+mod follow_up;
 mod launch;
 mod open;
 mod time_limits;
@@ -71,6 +72,10 @@ use context_relief::ContextRelief;
 pub(crate) use execute::*;
 pub(crate) use failure::*;
 pub(crate) use finalize::*;
+use follow_up::{
+    ChildStepRequest, append_follow_up, child_follow_up, child_secrets, collect_child_step,
+    set_child_steer,
+};
 pub(crate) use launch::*;
 pub(crate) use open::*;
 use time_limits::TimeLimits;

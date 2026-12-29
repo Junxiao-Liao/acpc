@@ -1,5 +1,7 @@
-use acpc_protocol::orchestration::Tier;
 use std::path::Path;
+use std::sync::Arc;
+
+use acpc_protocol::orchestration::Tier;
 
 use rust_i18n::t;
 
@@ -16,6 +18,7 @@ use crate::orchestration::root_turn::{PreparedRoot, run_root};
 use crate::orchestration::strings::CONSUMER_SUBSCRIPTION_WARNING;
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::registry::{ActiveOrchestration, Registry};
+use crate::research::AddedText;
 use crate::session::{PromptSteering, Session};
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 
@@ -50,6 +53,7 @@ pub(crate) struct StoreTurnRequest<'a> {
     pub logical_session_id: uuid::Uuid,
     pub broker: DecisionBroker,
     pub cancellation: Cancellation,
+    pub added_text: Option<Arc<AddedText>>,
     pub steering: Option<&'a mut PromptSteering>,
 }
 
@@ -158,6 +162,7 @@ impl OrchestrationSession {
             logical_session_id,
             broker,
             cancellation,
+            added_text,
             steering,
         } = request;
         validate_config(config)?;
@@ -170,7 +175,8 @@ impl OrchestrationSession {
             signs_of_life: SignsOfLife::new(),
         };
         let root_scope = logical_session_id.to_string();
-        let prepared = self.prepare_root(lead, config, text, &root_scope).await?;
+        let mut prepared = self.prepare_root(lead, config, text, &root_scope).await?;
+        prepared.added_text = added_text;
         let new_instructions = prepared.new_instructions.clone();
         let usage = usage_for(&mut self.usage, &root_scope);
         let mut updates = TurnUpdates::new(receiver, usage);

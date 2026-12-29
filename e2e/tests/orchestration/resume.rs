@@ -159,6 +159,8 @@ fn assert_delegations_joined(lead: &[Value]) -> anyhow::Result<()> {
         assert_eq!(joined[0].status, AssignmentOutcomeStatus::Done);
         assert_eq!(joined[0].report, ANSWER);
     }
+    assert_eq!(joins[0][0].handle, "helper");
+    assert_eq!(joins[1][0].handle, "helper-2");
     assert_ne!(joins[0][0].handle, joins[1][0].handle);
     Ok(())
 }

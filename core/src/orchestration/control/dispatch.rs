@@ -18,6 +18,7 @@ impl ControlShared {
         Box::pin(async move {
             let operation = match &invocation {
                 WorkerInvocation::Delegate { .. } => "delegate",
+                WorkerInvocation::Message { .. } => "message_subagent",
                 WorkerInvocation::ResolveReview { .. } => "resolve_subagent_review",
                 WorkerInvocation::Cancel { .. } => "cancel_subagent",
                 WorkerInvocation::Research(operation) => operation.action(),
@@ -46,6 +47,15 @@ impl ControlShared {
                         Arc::clone(&shared),
                         active,
                         tasks,
+                    ))
+                    .await
+                }
+                WorkerInvocation::Message { handle, message } => {
+                    Box::pin(operations::message_subagent(
+                        Arc::clone(&shared),
+                        active,
+                        handle,
+                        message,
                     ))
                     .await
                 }
@@ -122,14 +132,27 @@ impl ControlShared {
         researches || tier != Tier::Worker
     }
 
-    pub(crate) fn added_text(&self) -> Option<&AddedText> {
+    pub(crate) fn set_added_text(&self, added_text: Option<Arc<AddedText>>) {
+        *self
+            .root_added_text
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = added_text;
+    }
+
+    pub(crate) fn added_text(&self) -> Option<Arc<AddedText>> {
         self.research_seat()
             .filter(|seat| seat.role == ResearchRole::Lead)
-            .map(|seat| seat.handle.added_text.as_ref())
+            .map(|seat| Arc::clone(&seat.handle.added_text))
+            .or_else(|| {
+                self.root_added_text
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+            })
     }
 
     fn with_added_text(&self, result: Result<String, String>) -> Result<String, String> {
-        let Some(text) = self.added_text().and_then(AddedText::take) else {
+        let Some(text) = self.added_text().as_deref().and_then(AddedText::take) else {
             return result;
         };
         let with_text = |result: String| format!("{result}\n\n{text}");

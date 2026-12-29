@@ -7,8 +7,11 @@ use super::{
 };
 use crate::orchestration::AgentsElsewhere;
 use crate::orchestration::permission::ToolLimits;
+use crate::orchestration::projection::ProjectionMeta;
+use crate::research::AddedText;
 use crate::turn_queue::Cancellation;
 use acpc_protocol::orchestration::ToolRights;
+use tokio::sync::mpsc;
 
 #[derive(Clone)]
 pub(crate) struct RuntimeOrchestration {
@@ -84,6 +87,10 @@ pub enum WorkerInvocation {
     Delegate {
         tasks: Vec<DelegatedTask>,
     },
+    Message {
+        handle: String,
+        message: String,
+    },
     ResolveReview {
         ticket: String,
         response: ReviewResponse,
@@ -98,6 +105,7 @@ impl From<DelegationOperation> for WorkerInvocation {
     fn from(operation: DelegationOperation) -> Self {
         match operation {
             DelegationOperation::Delegate { tasks } => Self::Delegate { tasks },
+            DelegationOperation::Message { handle, message } => Self::Message { handle, message },
             DelegationOperation::ResolveReview { ticket, response } => {
                 Self::ResolveReview { ticket, response }
             }
@@ -115,6 +123,9 @@ pub(crate) struct AssignmentEntry {
     pub generation: Uuid,
     pub state: AssignmentLifecycle,
     pub cancellation: Cancellation,
+    pub follow_up: Arc<AddedText>,
+    pub steer_tx: Option<mpsc::UnboundedSender<String>>,
+    pub meta: ProjectionMeta,
     pub outcome: Option<SubagentOutcome>,
     pub outcome_consumed: bool,
     pub reviews: BTreeMap<String, AssignmentReview>,
@@ -184,6 +195,7 @@ pub(crate) struct ControlShared {
     pub(crate) endpoint: StdMutex<IpcEndpoint>,
     pub(crate) parent: StdMutex<Option<ParentLink>>,
     pub(crate) research: OnceLock<ResearchSeat>,
+    pub(crate) root_added_text: StdMutex<Option<Arc<AddedText>>>,
     pub(crate) tool_limits: OnceLock<Arc<ToolLimits>>,
     pub(crate) warned_harnesses: StdMutex<BTreeSet<String>>,
 }

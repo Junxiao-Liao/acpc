@@ -42,7 +42,7 @@ async fn a_crashed_worker_is_reported_to_the_lead_and_the_run_goes_on() {
             ]),
             script(vec![
                 Step::ExpectPromptContains {
-                    text: "\"status\":\"failed\"".into(),
+                    text: "(failed · ".into(),
                 },
                 publish("It is 330 metres tall [p1]."),
                 finish(),

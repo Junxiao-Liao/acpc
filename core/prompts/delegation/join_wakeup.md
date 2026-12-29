@@ -1,2 +1,5 @@
-ACPC SUBAGENT UPDATE {{payload}}
+ACPC SUBAGENT UPDATE
+
+{{sections}}
+
 {{next_step}}

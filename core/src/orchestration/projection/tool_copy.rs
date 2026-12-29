@@ -28,6 +28,7 @@ pub(crate) struct ParameterDescription {
 
 pub(crate) struct DelegationToolCopy {
     pub delegate: ToolCopy,
+    pub message: ToolCopy,
     pub resolve_review: ToolCopy,
     pub cancel: ToolCopy,
 }
@@ -35,6 +36,7 @@ pub(crate) struct DelegationToolCopy {
 pub(crate) fn delegation_tool_copy() -> anyhow::Result<DelegationToolCopy> {
     Ok(DelegationToolCopy {
         delegate: delegate_copy()?,
+        message: message_copy()?,
         resolve_review: resolve_copy()?,
         cancel: cancel_copy()?,
     })
@@ -59,6 +61,18 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
             "denied_tools",
         ],
         true,
+    )
+}
+
+fn message_copy() -> anyhow::Result<ToolCopy> {
+    static COPY: OnceLock<Result<ToolCopy, String>> = OnceLock::new();
+    load_copy(
+        &COPY,
+        "tools/message_subagent.toml",
+        include_str!("../../../prompts/tools/message_subagent.toml"),
+        "message_subagent",
+        &["handle", "message"],
+        false,
     )
 }
 

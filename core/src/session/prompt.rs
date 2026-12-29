@@ -134,8 +134,11 @@ impl Session {
                 pending_replies: &mut pending_replies,
                 on_update: &mut on_update,
             };
-            self.run_prompt_loop(&context, &mut runtime, &mut steer_rx, &mut io)
-                .await
+            let outcome = self
+                .run_prompt_loop(&context, &mut runtime, &mut steer_rx, &mut io)
+                .await;
+            runtime.steer.drain_pending(context.steer_tx);
+            outcome
         }
         .await;
         let cancellation = match broker {

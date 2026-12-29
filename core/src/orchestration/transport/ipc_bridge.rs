@@ -81,6 +81,10 @@ fn invocation_request(invocation: &WorkerInvocation) -> anyhow::Result<Map<Strin
                 tasks => json!({ "tasks": tasks }),
             },
         ),
+        WorkerInvocation::Message { handle, message } => (
+            "message",
+            json!({"handle": handle, "message": message}),
+        ),
         WorkerInvocation::ResolveReview { ticket, response } => (
             "resolve_review",
             json!({"ticket": ticket, "response": response}),

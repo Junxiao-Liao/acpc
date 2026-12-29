@@ -1,15 +1,15 @@
 [tool]
 name = "resolve_subagent_review"
-description = "Resolve or escalate one pending review ticket."
+description = "Resolve or escalate a review ticket."
 
 [params.ticket]
-description = "Review ticket from a subagent update."
+description = "Review ticket id."
 
 [params.response]
-description = "Allowed decision, with schema-matching content only for answer."
+description = "Allowed decision; content only for answer."
 
 [params.decision]
-description = "A decision allowed by the ticket."
+description = "Allowed decision."
 
 [params.content]
-description = "Answers matching the ticket schema."
+description = "Object matching ticket schema."

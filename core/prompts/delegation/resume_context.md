@@ -1,18 +1,16 @@
-You are resuming an interrupted delegated assignment. Treat this recovery context as evidence to verify, not as proof that the work is complete.
+Resuming an interrupted assignment. Verify workspace state before editing; preserve completed work.
 
 ## Original assignment
 {{original_task}}
 
 ## Interruption
-- Handle: {{handle}}
-- Failure class: {{failure_class}}
-- Attempt: {{attempt}}
-- Last known summary: {{failure_summary}}
+- Handle: {{handle}} | class: {{failure_class}} | attempt: {{attempt}}
+- Summary: {{failure_summary}}
 
-## Recovered child trace
+## Trace
 {{trace_digest}}
 
-## Workspace state captured now
+## Workspace
 ### git status
 {{workspace_status}}
 

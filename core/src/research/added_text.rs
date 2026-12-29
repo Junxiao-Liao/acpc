@@ -1,16 +1,27 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use acpc_protocol::events::{Event, SessionEvent};
-use tokio::sync::Notify;
+use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::instructions::added_by_user;
+use crate::prompts;
 use crate::turn_queue::TurnQueue;
 
 #[derive(Default)]
+enum AddedTextKind {
+    #[default]
+    Research,
+    Orchestration,
+    SubagentMessage,
+}
+
+#[derive(Default)]
 pub(crate) struct AddedText {
+    kind: AddedTextKind,
     waiting: Mutex<WaitingText>,
     arrived: Notify,
 }
@@ -22,7 +33,21 @@ struct WaitingText {
 }
 
 impl AddedText {
-    pub(super) fn add(&self, text: &str) -> bool {
+    pub(crate) fn new_orchestration() -> Self {
+        Self {
+            kind: AddedTextKind::Orchestration,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn new_subagent_message() -> Self {
+        Self {
+            kind: AddedTextKind::SubagentMessage,
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn add(&self, text: &str) -> bool {
         let mut waiting = self.waiting();
         if waiting.closed {
             return false;
@@ -35,23 +60,27 @@ impl AddedText {
 
     pub(crate) fn take(&self) -> Option<String> {
         let texts = std::mem::take(&mut self.waiting().texts);
-        for_the_lead(&texts)
+        for_the_lead(&self.kind, &texts)
     }
 
-    pub(super) fn take_or_close(&self) -> Option<String> {
+    pub(crate) fn take_or_close(&self) -> Option<String> {
         let texts = {
             let mut waiting = self.waiting();
             waiting.closed = waiting.texts.is_empty();
             std::mem::take(&mut waiting.texts)
         };
-        for_the_lead(&texts)
+        for_the_lead(&self.kind, &texts)
+    }
+
+    pub(crate) fn format(&self, text: &str) -> String {
+        for_the_lead_single(&self.kind, text)
     }
 
     pub(super) fn reopen(&self) {
         self.waiting().closed = false;
     }
 
-    pub(super) fn close(&self) {
+    pub(crate) fn close(&self) {
         self.waiting().closed = true;
     }
 
@@ -64,12 +93,30 @@ impl AddedText {
     }
 }
 
-fn for_the_lead(texts: &[String]) -> Option<String> {
+fn for_the_lead(kind: &AddedTextKind, texts: &[String]) -> Option<String> {
     if texts.is_empty() {
         return None;
     }
     let text = texts.join("\n\n");
-    Some(added_by_user(&text).unwrap_or(text))
+    Some(for_the_lead_single(kind, &text))
+}
+
+fn for_the_lead_single(kind: &AddedTextKind, text: &str) -> String {
+    match kind {
+        AddedTextKind::Research => added_by_user(text).unwrap_or_else(|_| text.to_owned()),
+        AddedTextKind::Orchestration => prompts::render(
+            "delegation/added_by_user.md",
+            prompts::DELEGATION_ADDED_BY_USER,
+            &[("text", text)],
+        )
+        .unwrap_or_else(|_| text.to_owned()),
+        AddedTextKind::SubagentMessage => prompts::render(
+            "delegation/message_from_parent.md",
+            prompts::MESSAGE_FROM_PARENT,
+            &[("text", text)],
+        )
+        .unwrap_or_else(|_| text.to_owned()),
+    }
 }
 
 pub(super) async fn take_from_queue(
@@ -78,7 +125,17 @@ pub(super) async fn take_from_queue(
     added_text: &AddedText,
     over: &CancellationToken,
 ) {
-    let mut events = queue.subscribe();
+    let events = queue.subscribe();
+    take_from_events(queue, events, run, added_text, over).await;
+}
+
+pub(crate) async fn take_from_events(
+    queue: &TurnQueue,
+    mut events: Receiver<SessionEvent>,
+    run: Uuid,
+    added_text: &AddedText,
+    over: &CancellationToken,
+) {
     while let Some(event) = over.run_until_cancelled(events.recv()).await {
         let (id, text) = match event {
             Ok(SessionEvent {

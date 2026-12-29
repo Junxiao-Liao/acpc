@@ -100,7 +100,7 @@ pub(crate) fn choose_candidate_rule(
         return Ok(rule);
     }
     let notes = prompts::render_static("delegation/candidate_notes.md", prompts::CANDIDATE_NOTES)?;
-    Ok(rule + &notes)
+    Ok(format!("{}\n{}", rule.trim_end(), notes.trim_end()))
 }
 
 pub(crate) fn sole_candidate_note(note: &str) -> anyhow::Result<String> {

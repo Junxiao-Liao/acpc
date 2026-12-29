@@ -15,7 +15,8 @@ pub use fake_acp::{
     controls as fake_acp_controls, runtime as fake_acp_runtime, session as fake_acp_session,
     spec as fake_acp_spec, steps as fake_acp_steps, steps_mcp as fake_acp_steps_mcp,
     steps_requests as fake_acp_steps_requests, steps_updates as fake_acp_steps_updates,
-    steps_worker as fake_acp_steps_worker, turns as fake_acp_turns,
+    steps_worker as fake_acp_steps_worker, subagent_update as fake_acp_subagent_update,
+    turns as fake_acp_turns,
 };
 pub mod host_client;
 pub mod hosted_support;

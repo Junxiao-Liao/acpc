@@ -1,15 +1,15 @@
 [server]
-instructions = "Save each passage you want to cite and use its id. acpc checks every citation against the saved passage."
+instructions = "Save cited passages verbatim; acpc verifies every citation."
 
 [tool]
 name = "save_passage"
-description = "Save one passage of a page you opened. Returns its id for citations."
+description = "Save a verbatim page passage; returns citation id."
 
 [params.url]
-description = "Address of the page the text was read on."
+description = "Page URL."
 
 [params.title]
-description = "Title of the page."
+description = "Page title."
 
 [params.excerpt]
-description = "The passage, copied word for word."
+description = "Verbatim passage."

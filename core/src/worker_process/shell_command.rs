@@ -21,6 +21,7 @@ struct WorkerCli {
 #[derive(Subcommand)]
 enum WorkerCommand {
     Delegate(DelegateArgs),
+    Message(MessageArgs),
     Cancel(CancelArgs),
     #[command(name = "resolve-review", alias = "resolve_review")]
     ResolveReview(ResolveReviewArgs),
@@ -44,8 +45,10 @@ struct DelegateArgs {
     resume_handle: Option<String>,
     #[arg(long = "timeout-secs")]
     timeout_secs: Option<u64>,
-    #[arg(long = "native-resume")]
+    #[arg(long = "native-resume", conflicts_with = "no_native_resume")]
     native_resume: bool,
+    #[arg(long = "no-native-resume", conflicts_with = "native_resume")]
+    no_native_resume: bool,
     #[arg(long = "allowed-tools", value_delimiter = ',')]
     allowed_tools: Option<Vec<String>>,
     #[arg(long = "denied-tools", value_delimiter = ',')]
@@ -54,6 +57,12 @@ struct DelegateArgs {
     use_stdin: bool,
     #[arg(num_args = 0..)]
     positional: Vec<String>,
+}
+
+#[derive(Args)]
+struct MessageArgs {
+    handle: String,
+    message: String,
 }
 
 #[derive(Args)]
@@ -79,7 +88,10 @@ pub(super) fn is_valid(arguments: &[String]) -> bool {
     match WorkerCli::try_parse_from(argv).map(|parsed| parsed.command) {
         Ok(WorkerCommand::Delegate(arguments)) => validate_delegate_arguments(&arguments).is_ok(),
         Ok(
-            WorkerCommand::Cancel(_) | WorkerCommand::SetPlan(_) | WorkerCommand::SavePassage(_),
+            WorkerCommand::Message(_)
+            | WorkerCommand::Cancel(_)
+            | WorkerCommand::SetPlan(_)
+            | WorkerCommand::SavePassage(_),
         ) => true,
         Ok(WorkerCommand::ResolveReview(arguments)) => {
             arguments.use_stdin != arguments.response_json.is_some()
@@ -101,6 +113,7 @@ pub(super) async fn run_shell_command(arguments: &[String]) -> anyhow::Result<()
     let parsed = WorkerCli::try_parse_from(argv).map_err(|error| anyhow!(error.to_string()))?;
     let invocation = match parsed.command {
         WorkerCommand::Delegate(arguments) => delegate_invocation(arguments)?,
+        WorkerCommand::Message(arguments) => message_invocation(&arguments)?,
         WorkerCommand::Cancel(arguments) => cancel_invocation(&arguments)?,
         WorkerCommand::ResolveReview(arguments) => resolve_review_invocation(arguments)?,
         WorkerCommand::SetPlan(arguments) => research_invocation("set_plan", &arguments)?,
@@ -141,6 +154,7 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
             || arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
             || arguments.native_resume
+            || arguments.no_native_resume
             || arguments.allowed_tools.is_some()
             || arguments.denied_tools.is_some())
     {
@@ -200,6 +214,8 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     }
     if arguments.native_resume {
         object.insert("native_resume".to_owned(), Value::Bool(true));
+    } else if arguments.no_native_resume {
+        object.insert("native_resume".to_owned(), Value::Bool(false));
     }
     for (name, tools) in [
         ("allowed_tools", arguments.allowed_tools),
@@ -210,6 +226,13 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
         }
     }
     Ok(Value::Object(object))
+}
+
+fn message_invocation(arguments: &MessageArgs) -> anyhow::Result<WorkerInvocation> {
+    parse_worker_operation(
+        "message",
+        &json!({"handle": arguments.handle, "message": arguments.message}),
+    )
 }
 
 fn cancel_invocation(arguments: &CancelArgs) -> anyhow::Result<WorkerInvocation> {

@@ -61,6 +61,7 @@ impl OrchestrationSession {
             prompt,
             fallback_enabled,
             new_instructions,
+            added_text: None,
         })
     }
 

@@ -37,6 +37,7 @@ fn delegation_tool_definitions(candidates: &[TierCandidate]) -> anyhow::Result<V
     let copy = delegation_tool_copy()?;
     Ok(vec![
         delegate_tool_definition(&copy.delegate, candidates),
+        message_tool_definition(&copy.message),
         resolve_review_tool_definition(&copy.resolve_review),
         cancel_tool_definition(&copy.cancel),
     ])
@@ -167,6 +168,24 @@ fn resolve_review_tool_definition(resolve: &ToolCopy) -> Value {
                 "response":resolve_response_schema(resolve)
             },
             "required":["ticket","response"],
+            "additionalProperties":false
+        }
+    })
+}
+
+fn message_tool_definition(message: &ToolCopy) -> Value {
+    let handle = param_description(message, "handle");
+    let text = param_description(message, "message");
+    json!({
+        "name":message.tool.name,
+        "description":message.tool.description,
+        "inputSchema":{
+            "type":"object",
+            "properties":{
+                "handle":{"type":"string","minLength":1,"maxLength":128,"description":handle},
+                "message":{"type":"string","minLength":1,"maxLength":acpc_protocol::orchestration::DELEGATION_TASK_LIMIT_BYTES,"description":text}
+            },
+            "required":["handle","message"],
             "additionalProperties":false
         }
     })

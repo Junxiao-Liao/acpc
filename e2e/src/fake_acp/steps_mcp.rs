@@ -4,6 +4,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::fake_acp_runtime::{Shared, StepContext, expand_value_with_vars, extract_embedded_json};
+use crate::fake_acp_subagent_update::extract_subagent_update;
 use crate::fake_acp_spec::{McpCallStep, McpHttpProbeStep, McpRequestStep};
 use crate::fake_acp_steps::{extract_vars, store_var};
 use crate::mcp_client;
@@ -72,7 +73,9 @@ pub(crate) async fn run_mcp_call(shared: &Arc<Shared>, spec: &McpCallStep, conte
 }
 
 pub(crate) async fn allow_reviews(shared: &Arc<Shared>, context: &StepContext) {
-    let payload = extract_embedded_json(&context.prompt_text).unwrap_or_default();
+    let payload = extract_subagent_update(&context.prompt_text)
+        .or_else(|| extract_embedded_json(&context.prompt_text))
+        .unwrap_or_default();
     for review in payload["reviews"].as_array().into_iter().flatten() {
         let call = McpCallStep {
             tool: "resolve_subagent_review".into(),

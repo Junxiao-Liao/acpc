@@ -64,3 +64,18 @@ pub struct CancelSubagentOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_state: Option<AssignmentLifecycle>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageSubagentStatus {
+    Delivered,
+    Queued,
+    Continued,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MessageSubagentOutput {
+    pub handle: String,
+    pub status: MessageSubagentStatus,
+}

@@ -2,8 +2,9 @@ use serde_json::Value;
 
 use crate::orchestration::control::WorkerInvocation;
 
-pub(crate) const DELEGATION_TOOLS: [&str; 6] = [
+pub(crate) const DELEGATION_TOOLS: [&str; 7] = [
     "delegate",
+    "message_subagent",
     "resolve_subagent_review",
     "cancel_subagent",
     "set_plan",

@@ -1,22 +1,24 @@
+use super::delegate_handle::{AssignmentReservation, assignment_handle, check_claim_limits};
 use super::{
     ActiveContext, Arc, AssignmentEntry, AssignmentLaunch, AssignmentLifecycle, AssignmentSpec,
-    ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, MAX_CHILDREN,
-    STATUS_RUNNING, SubagentAssignmentRecord, normalize_worker, now_ms, output, sanitize_task,
+    ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, STATUS_RUNNING,
+    SubagentAssignmentRecord, normalize_worker, now_ms, output, sanitize_task,
 };
 use crate::orchestration::assignment::{
     AssignmentStart, ResolvedLaunch, offered_candidates, resolve_downstream_assignment,
     spawn_assignment,
 };
 use crate::orchestration::policy::queue_note;
-use crate::research::{ResearchHandle, time_nearly_up};
+use crate::orchestration::projection::ProjectionMeta;
+use crate::research::{AddedText, ResearchHandle, time_nearly_up};
 use crate::turn_queue::Cancellation;
 use acpc_protocol::orchestration::{SubagentDescriptor, ToolRights};
 
 pub(crate) struct PreparedAssignment {
-    requested_label: Option<String>,
+    pub(super) requested_label: Option<String>,
     task: String,
     stored_task: String,
-    resume_record: Option<SubagentAssignmentRecord>,
+    pub(super) resume_record: Option<SubagentAssignmentRecord>,
     native_resume: bool,
     timeout_secs: u64,
     launch: AssignmentLaunch,
@@ -173,7 +175,7 @@ async fn start_or_queue(
     Ok(DelegateOutput { delegated, note })
 }
 
-async fn prepare_assignment(
+pub(super) async fn prepare_assignment(
     shared: &ControlShared,
     active: &ActiveContext,
     item: DelegatedTask,
@@ -222,10 +224,8 @@ async fn prepare_assignment(
                     "child handle '{handle}' belongs to a different parent scope"
                 ));
             }
-            if !record.resumable() {
-                return Err(format!(
-                    "child handle '{handle}' is not a failed, cancelled, or orphaned assignment"
-                ));
+            if !record.terminal() {
+                return Err(format!("child handle '{handle}' is still running"));
             }
             if !resume_handles.insert(record.handle.clone()) {
                 return Err(format!(
@@ -255,8 +255,11 @@ async fn prepare_assignment(
         (Some(record), guidance) => {
             let task = match guidance {
                 Some(guidance) => guidance,
-                None => crate::orchestration::policy::resume_default_guidance()
-                    .map_err(|_| "failed to render subagent resume guidance".to_owned())?,
+                None if record.resumable() => {
+                    crate::orchestration::policy::resume_default_guidance()
+                        .map_err(|_| "failed to render subagent resume guidance".to_owned())?
+                }
+                None => return Err("completed handle requires 'task'".to_owned()),
             };
             (task, record.task_text.clone())
         }
@@ -288,85 +291,80 @@ async fn claim_assignments(
     active: &ActiveContext,
     prepared: Vec<PreparedAssignment>,
 ) -> Result<ClaimedAssignments, String> {
-    let mut state = shared.state.lock().await;
-    if state.active.as_ref().is_none_or(|current| {
-        current.generation != active.generation || current.scope != active.scope
-    }) {
-        return Err("subagent delegation is not active for the current turn".to_owned());
-    }
-    if state.shutting_down {
-        return Err("subagent control is shutting down".to_owned());
-    }
-    for item in &prepared {
-        if let Some(record) = item.resume_record.as_ref()
-            && state
-                .assignments
-                .get(&record.handle)
-                .is_some_and(AssignmentEntry::live)
-        {
-            return Err(format!(
-                "child handle '{}' is still running and cannot be resumed",
-                record.handle
-            ));
-        }
-    }
-    let live = state
-        .assignments
-        .values()
-        .filter(|entry| {
-            entry.parent_scope == active.scope
-                && entry.generation == active.generation
-                && entry.live()
-        })
-        .count();
-    let research = active.led_research().map(|research| research.limits);
-    if research.is_some_and(|limits| limits.one_agent()) {
-        return Err("this research has no workers; research the question yourself".to_owned());
-    }
-    let at_once = research.map_or(MAX_CHILDREN, |limits| limits.workers_at_once);
-    if live + prepared.len() > at_once {
-        return Err(format!(
-            "active child limit reached ({live}/{at_once}); wait for running children to finish or cancel an unneeded child before delegating more"
-        ));
-    }
-    if let Some(in_total) = research.map(|limits| limits.workers_in_total)
-        && state.next_spawn_seq + prepared.len() as u64 > in_total as u64
-    {
-        return Err(format!(
-            "worker limit of this research reached ({}/{in_total}); continue with the results you have",
-            state.next_spawn_seq
-        ));
-    }
     let timestamp = now_ms().map_err(|_| "system clock unavailable".to_owned())?;
-    let mut planned = Vec::with_capacity(prepared.len());
-    let mut replaced_entries = Vec::new();
-    for item in prepared {
-        let (assignment, replaced) = plan_assignment(&mut state, active, item, timestamp);
-        planned.push(assignment);
-        if let Some(replaced) = replaced {
-            replaced_entries.push(replaced);
+    loop {
+        let (known_handles, mut next_spawn_seq) = {
+            let state = shared.state.lock().await;
+            check_claim_limits(&state, active, &prepared)?;
+            (
+                state.assignments.keys().cloned().collect::<HashSet<_>>(),
+                state.next_spawn_seq,
+            )
+        };
+        let mut reserved_handles = HashSet::with_capacity(prepared.len());
+        let mut reservations = Vec::with_capacity(prepared.len());
+        for item in &prepared {
+            let (spawn_seq, advance_spawn_seq) = match item.resume_record.as_ref() {
+                Some(record) if record.spawn_seq > 0 => (record.spawn_seq, false),
+                _ => {
+                    next_spawn_seq += 1;
+                    (next_spawn_seq, true)
+                }
+            };
+            let handle =
+                assignment_handle(active, &known_handles, &reserved_handles, item, spawn_seq)
+                    .await?;
+            if item.resume_record.is_none() {
+                reserved_handles.insert(handle.clone());
+            }
+            reservations.push(AssignmentReservation {
+                handle,
+                spawn_seq,
+                advance_spawn_seq,
+            });
         }
+        let mut state = shared.state.lock().await;
+        check_claim_limits(&state, active, &prepared)?;
+        let collided = reserved_handles
+            .iter()
+            .any(|handle| state.assignments.contains_key(handle));
+        if collided {
+            continue;
+        }
+        let mut planned = Vec::with_capacity(prepared.len());
+        let mut replaced_entries = Vec::new();
+        for (item, reservation) in prepared.into_iter().zip(reservations) {
+            let (assignment, replaced) =
+                plan_assignment(&mut state, active, item, reservation, timestamp);
+            planned.push(assignment);
+            if let Some(replaced) = replaced {
+                replaced_entries.push(replaced);
+            }
+        }
+        return Ok(ClaimedAssignments {
+            planned,
+            replaced_entries,
+        });
     }
-    Ok(ClaimedAssignments {
-        planned,
-        replaced_entries,
-    })
 }
 
 fn plan_assignment(
     state: &mut ControlState,
     active: &ActiveContext,
     item: PreparedAssignment,
+    reservation: AssignmentReservation,
     timestamp: i64,
 ) -> (PlannedAssignment, Option<(String, AssignmentEntry)>) {
+    let AssignmentReservation {
+        handle,
+        spawn_seq,
+        advance_spawn_seq,
+    } = reservation;
     let launch = item.launch;
-    state.next_spawn_seq += 1;
-    let spawn_seq = state.next_spawn_seq;
+    if advance_spawn_seq {
+        state.next_spawn_seq = spawn_seq;
+    }
     let mut resume_record = item.resume_record;
-    let handle = resume_record.as_ref().map_or_else(
-        || uuid::Uuid::new_v4().to_string(),
-        |record| record.handle.clone(),
-    );
     let attempt = resume_record
         .as_ref()
         .map_or(1, |record| record.attempt.saturating_add(1).max(1));
@@ -383,8 +381,14 @@ fn plan_assignment(
                 .as_ref()
                 .map(|record| record.worker_name.clone())
         })
-        .unwrap_or_else(|| format!("worker-{spawn_seq}"));
+        .unwrap_or_else(|| handle.clone());
     let cancellation = active.sender.cancellation.child();
+    let meta = ProjectionMeta::child(&active.scope, launch.tier, &worker, spawn_seq)
+        .with_execution(
+            &launch.harness_id,
+            launch.model_id.as_deref(),
+            launch.effort.as_deref(),
+        );
     let previous = state.assignments.insert(
         handle.clone(),
         AssignmentEntry {
@@ -395,6 +399,9 @@ fn plan_assignment(
             generation: active.generation,
             state: AssignmentLifecycle::Starting,
             cancellation: cancellation.clone(),
+            follow_up: Arc::new(AddedText::new_subagent_message()),
+            steer_tx: None,
+            meta,
             outcome: None,
             outcome_consumed: false,
             reviews: Default::default(),

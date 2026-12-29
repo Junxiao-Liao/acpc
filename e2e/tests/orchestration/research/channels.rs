@@ -57,6 +57,62 @@ fn assert_report(completed: &Completed) {
     );
 }
 
+fn assert_mcp_surface(rows: &[Value]) {
+    let row = |kind: &str| {
+        rows.iter()
+            .find(|row| row["kind"] == kind)
+            .expect("record of the tool server")
+    };
+    assert_eq!(
+        names(row("lead_tools")),
+        [
+            "delegate",
+            "message_subagent",
+            "resolve_subagent_review",
+            "cancel_subagent",
+            "set_plan",
+            "save_passage",
+            "publish_report",
+        ]
+    );
+    assert_eq!(names(row("researcher_tools")), ["save_passage"]);
+    for tool in row("lead_tools")["response"]["result"]["tools"]
+        .as_array()
+        .expect("tools")
+    {
+        jsonschema::draft202012::meta::validate(&tool["inputSchema"]).expect("tool schema");
+        let name = tool["name"].as_str().expect("tool name");
+        let changes_nothing = ["set_plan", "save_passage", "publish_report"].contains(&name);
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"] == true,
+            changes_nothing,
+            "{tool}"
+        );
+    }
+    let (_, _, delegation) = tool_copy("delegate");
+    let (_, _, saving) = tool_copy("save_passage");
+    let (delegation, saving) = (delegation.expect("text"), saving.expect("text"));
+    let server = |kind: &str| row(kind)["response"]["result"]["instructions"].clone();
+    assert_eq!(server("lead_server"), format!("{delegation}\n{saving}"));
+    assert_eq!(server("researcher_server"), saving);
+    assert_eq!(
+        answers(rows, "refused"),
+        [
+            "Unknown tool: set_plan",
+            "worker tiers cannot delegate further"
+        ]
+    );
+    let lead = told(rows, "Lead one research run and publish a cited report.");
+    assert!(lead.contains("3-12 questions"), "{lead}");
+    assert!(lead.contains("≤3 at once, ≤8 total"), "{lead}");
+    assert!(
+        !lead.contains("save-passage") && !lead.contains("{{"),
+        "{lead}"
+    );
+    let researcher = told(rows, "Research one question for the research lead.");
+    assert!(!researcher.contains("acpc-delegate"), "{researcher}");
+}
+
 async fn over_mcp(mcp_http: bool) {
     let world = AcpcWorld::new();
     let mut agent = channel(&world, mcp_http, !mcp_http);
@@ -103,61 +159,7 @@ async fn over_mcp(mcp_http: bool) {
     assert_logs_clean(&[role_paths(&world, "lead").0]);
     assert_report(&completed);
     let rows = records(&world, "lead");
-    let row = |kind: &str| {
-        rows.iter()
-            .find(|row| row["kind"] == kind)
-            .expect("record of the tool server")
-    };
-    assert_eq!(
-        names(row("lead_tools")),
-        [
-            "delegate",
-            "resolve_subagent_review",
-            "cancel_subagent",
-            "set_plan",
-            "save_passage",
-            "publish_report",
-        ]
-    );
-    assert_eq!(names(row("researcher_tools")), ["save_passage"]);
-    for tool in row("lead_tools")["response"]["result"]["tools"]
-        .as_array()
-        .expect("tools")
-    {
-        jsonschema::draft202012::meta::validate(&tool["inputSchema"]).expect("tool schema");
-        let name = tool["name"].as_str().expect("tool name");
-        let changes_nothing = ["set_plan", "save_passage", "publish_report"].contains(&name);
-        assert_eq!(
-            tool["annotations"]["readOnlyHint"] == true,
-            changes_nothing,
-            "{tool}"
-        );
-    }
-    let (_, _, delegation) = tool_copy("delegate");
-    let (_, _, saving) = tool_copy("save_passage");
-    let (delegation, saving) = (delegation.expect("text"), saving.expect("text"));
-    let server = |kind: &str| row(kind)["response"]["result"]["instructions"].clone();
-    assert_eq!(server("lead_server"), format!("{delegation}\n{saving}"));
-    assert_eq!(server("researcher_server"), saving);
-    assert_eq!(
-        answers(&rows, "refused"),
-        [
-            "Unknown tool: set_plan",
-            "worker tiers cannot delegate further"
-        ]
-    );
-    let lead = told(&rows, "You lead one research run.");
-    assert!(lead.contains("3 to 12 questions"), "{lead}");
-    assert!(
-        lead.contains("at most 3 at a time and 8 in total"),
-        "{lead}"
-    );
-    assert!(
-        !lead.contains("save-passage") && !lead.contains("{{"),
-        "{lead}"
-    );
-    let researcher = told(&rows, "You research one question for a research lead.");
-    assert!(!researcher.contains("acpc-delegate"), "{researcher}");
+    assert_mcp_surface(&rows);
 }
 
 #[tokio::test]
@@ -228,10 +230,10 @@ async fn a_harness_with_only_a_shell_plans_saves_and_answers_with_the_report() {
         saved,
         json!({"id":"p1","origin":"tool_output","saved":1,"limit":60})
     );
-    let lead = told(&rows, "You lead one research run.");
+    let lead = told(&rows, "Lead one research run and publish a cited report.");
     assert!(lead.contains("acpc-worker set-plan '"), "{lead}");
     assert!(lead.contains("You have no publish_report tool."), "{lead}");
-    let researcher = told(&rows, "You research one question for a research lead.");
+    let researcher = told(&rows, "Research one question for the research lead.");
     assert!(
         researcher.contains("acpc-worker save-passage '"),
         "{researcher}"

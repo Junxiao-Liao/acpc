@@ -121,13 +121,16 @@ fn lead_instructions(
             ],
         );
     }
-    let mut rules = common_delegation_rules()?;
-    rules.push_str(&channel_instructions(channel, command)?);
-    rules.push_str(&record_rules(channel, command)?);
+    let mut rules = vec![
+        common_delegation_rules()?,
+        channel_instructions(channel, command)?,
+        record_rules(channel, command)?,
+    ];
     let candidates = active.candidates_to_choose_from(Tier::Worker);
     if !candidates.is_empty() {
-        rules.push_str(&choose_candidate_rule(candidates, channel)?);
+        rules.push(choose_candidate_rule(candidates, channel)?);
     }
+    let rules = join_sections(rules);
     prompts::render(
         "research/lead.md",
         prompts::RESEARCH_LEAD,
@@ -141,12 +144,20 @@ fn lead_instructions(
 }
 
 fn record_rules(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {
-    let mut rules = plan_rule(channel, command)?;
-    rules.push_str(&save_rule(channel, command)?);
+    let mut rules = vec![plan_rule(channel, command)?, save_rule(channel, command)?];
     if channel != DelegationChannel::Mcp {
-        rules.push_str(prompts::RESEARCH_REPORT_AS_ANSWER);
+        rules.push(prompts::RESEARCH_REPORT_AS_ANSWER.to_owned());
     }
-    Ok(rules)
+    Ok(join_sections(rules))
+}
+
+fn join_sections(parts: impl IntoIterator<Item = String>) -> String {
+    parts
+        .into_iter()
+        .map(|part| part.trim_end().to_owned())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn plan_rule(channel: DelegationChannel, command: &str) -> anyhow::Result<String> {

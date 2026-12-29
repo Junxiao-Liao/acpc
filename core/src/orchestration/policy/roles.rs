@@ -51,9 +51,17 @@ pub(crate) fn role_prompt(
         [] => Ok(role),
         [sole] => match &sole.note {
             None => Ok(role),
-            Some(note) => Ok(role + &sole_candidate_note(note)?),
+            Some(note) => Ok(format!(
+                "{}\n\n{}",
+                role.trim_end(),
+                sole_candidate_note(note)?.trim_end()
+            )),
         },
-        candidates => Ok(role + &choose_candidate_rule(candidates, channel)?),
+        candidates => Ok(format!(
+            "{}\n\n{}",
+            role.trim_end(),
+            choose_candidate_rule(candidates, channel)?.trim_end()
+        )),
     }
 }
 

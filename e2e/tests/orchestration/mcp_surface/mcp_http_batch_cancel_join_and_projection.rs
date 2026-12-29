@@ -474,7 +474,7 @@ fn assert_prompt_hygiene(lead_rows: &[Value], worker_rows: &[Value]) {
     );
     let lead_prompt = new["system_text"].as_str().expect("lead system prompt");
     assert!(
-        lead_prompt.contains("acpc-subagents MCP delegation tools"),
+        lead_prompt.contains("`acpc-subagents` MCP tools"),
         "system prompt lacks delegation instructions: {new}"
     );
     assert!(
