@@ -1,3 +1,4 @@
+pub mod composer_drawn_rows;
 pub mod composer_keyboard_parity;
 pub mod help_scrolling;
 pub mod hover_highlight;

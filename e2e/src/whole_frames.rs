@@ -18,6 +18,14 @@ impl WholeFrameScreen {
         }
     }
 
+    pub(crate) fn resize(&mut self, rows: u16, columns: u16) {
+        self.terminal.set_size(nonzero(rows), nonzero(columns));
+    }
+
+    pub(crate) fn size(&self) -> (NonZero<u16>, NonZero<u16>) {
+        self.terminal.screen().size()
+    }
+
     pub(crate) fn process(&mut self, bytes: &[u8]) {
         let mut processed = 0;
         for (index, &byte) in bytes.iter().enumerate() {

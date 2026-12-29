@@ -1,4 +1,5 @@
 use crossterm::event::{Event as TermEvent, KeyCode, KeyEventKind};
+use ratatui::layout::Rect;
 use tokio::sync::mpsc;
 
 use super::AppEventLoop;
@@ -47,7 +48,12 @@ impl AppEventLoop {
 
     fn interpret_terminal_event(&mut self, event: TermEvent) -> (UiAction, bool) {
         match event {
-            TermEvent::Resize(_, _) | TermEvent::FocusGained => {
+            TermEvent::Resize(width, height) => {
+                self.metrics.screen_area = Rect::new(0, 0, width, height);
+                self.force_full_redraw = true;
+                (UiAction::None, true)
+            }
+            TermEvent::FocusGained => {
                 self.force_full_redraw = true;
                 (UiAction::None, true)
             }

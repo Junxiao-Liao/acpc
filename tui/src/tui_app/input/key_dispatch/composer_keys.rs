@@ -60,8 +60,8 @@ pub(super) fn handle_composer_key(
         KeyCode::End => return move_to_end(state),
         KeyCode::Left => state.composer.editor.move_left(),
         KeyCode::Right => state.composer.editor.move_right(),
-        KeyCode::Up => move_up_or_recall_older_prompt(state),
-        KeyCode::Down => move_down_or_recall_newer_prompt(state),
+        KeyCode::Up => move_up_or_recall_older_prompt(state, metrics),
+        KeyCode::Down => move_down_or_recall_newer_prompt(state, metrics),
         KeyCode::Enter if key.modifiers.contains(KeyModifiers::SHIFT) => {
             state.composer.editor.insert_char('\n');
         }
@@ -148,9 +148,12 @@ fn move_to_end(state: &mut TuiState) -> UiAction {
     UiAction::None
 }
 
-fn move_up_or_recall_older_prompt(state: &mut TuiState) {
-    if !state.composer.editor.is_on_first_line() {
-        state.composer.editor.move_up();
+fn move_up_or_recall_older_prompt(state: &mut TuiState, metrics: &RenderMetrics) {
+    if state
+        .composer
+        .editor
+        .move_up(metrics.screen_area.width as usize)
+    {
         return;
     }
     let Some(last) = state.composer.history.len().checked_sub(1) else {
@@ -169,9 +172,12 @@ fn move_up_or_recall_older_prompt(state: &mut TuiState) {
     }
 }
 
-fn move_down_or_recall_newer_prompt(state: &mut TuiState) {
-    if !state.composer.editor.is_on_last_line() {
-        state.composer.editor.move_down();
+fn move_down_or_recall_newer_prompt(state: &mut TuiState, metrics: &RenderMetrics) {
+    if state
+        .composer
+        .editor
+        .move_down(metrics.screen_area.width as usize)
+    {
         return;
     }
     let Some(index) = state.composer.history_index else {

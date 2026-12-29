@@ -123,10 +123,8 @@ pub struct PtySession {
     notify: Arc<Notify>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Mutex<Box<dyn portable_pty::Child + Send + Sync>>,
-    cols: u16,
-    rows: u16,
     started: Instant,
-    _master: Box<dyn portable_pty::MasterPty + Send>,
+    master: Box<dyn portable_pty::MasterPty + Send>,
 }
 
 pub struct PtyOutcome {
@@ -188,10 +186,8 @@ impl PtySession {
             notify: Arc::clone(&notify),
             writer: Arc::clone(&writer),
             child: Mutex::new(child),
-            cols,
-            rows,
             started: Instant::now(),
-            _master: pair.master,
+            master: pair.master,
         };
         let targets = PtyReaderTargets {
             screen,
@@ -229,6 +225,21 @@ impl PtySessionHandle {
 
     pub fn write_str(&self, text: &str) -> anyhow::Result<()> {
         self.write(text.as_bytes())
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) -> anyhow::Result<()> {
+        show("resize the terminal", &format!("{cols}x{rows}"));
+        self.inner
+            .screen
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .resize(rows, cols);
+        self.inner.master.resize(PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
     }
 
     pub fn screen_text(&self) -> String {
@@ -274,13 +285,13 @@ impl PtySessionHandle {
     }
 
     pub fn diagnostic_report(&self) -> String {
-        let (screen, cursor) = {
+        let (screen, cursor, (rows, columns)) = {
             let screen = self
                 .inner
                 .screen
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            (screen.text(), screen.cursor_position())
+            (screen.text(), screen.cursor_position(), screen.size())
         };
         let capture_len = self.captured_length();
         let tail = self
@@ -301,8 +312,8 @@ impl PtySessionHandle {
                 "pty diagnostics: size={}x{} cursor=(row {}, col {}) elapsed={:?} child={}",
                 "\nnumbered screen:\n{}\nraw output tail (last {} of {} captured bytes):\n{}"
             ),
-            self.inner.cols,
-            self.inner.rows,
+            columns,
+            rows,
             cursor.0,
             cursor.1,
             self.inner.started.elapsed(),

@@ -1,9 +1,7 @@
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
-use super::editor_wrap::{
-    byte_index_at_char_col, next_char_boundary, prev_char_boundary, wrap_typed_words,
-};
+use super::drawn_rows::{GUTTER_WIDTH, drawn_rows, first_visible_row, row_of_index};
 use super::paste_pills::PastePills;
 use crate::tui_app::theme::{
     EMPTY_GUTTER, FOCUS_GUTTER, accent_style, text_color, text_faint_color,
@@ -11,6 +9,21 @@ use crate::tui_app::theme::{
 use crate::tui_app::word_boundary::{boundary_left, boundary_right, is_pill};
 
 const UNDO_CAP: usize = 200;
+
+#[derive(Clone, Copy, Default)]
+struct Cursor {
+    index: usize,
+    wanted_column: Option<usize>,
+}
+
+impl From<usize> for Cursor {
+    fn from(index: usize) -> Self {
+        Self {
+            index,
+            wanted_column: None,
+        }
+    }
+}
 
 #[derive(Clone)]
 struct EditorSnapshot {
@@ -22,7 +35,7 @@ struct EditorSnapshot {
 #[derive(Default, Clone)]
 pub(crate) struct ComposerEditor {
     text: String,
-    cursor: usize,
+    cursor: Cursor,
     pills: PastePills,
     undo: Vec<EditorSnapshot>,
     redo: Vec<EditorSnapshot>,
@@ -40,11 +53,11 @@ impl ComposerEditor {
     }
 
     pub(crate) fn cursor(&self) -> usize {
-        self.cursor
+        self.cursor.index
     }
 
     pub(crate) fn set_cursor(&mut self, cursor: usize) {
-        self.cursor = cursor.min(self.text.len());
+        self.cursor = cursor.min(self.text.len()).into();
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -52,7 +65,7 @@ impl ComposerEditor {
     }
 
     pub(crate) fn set_text(&mut self, value: String) {
-        self.cursor = value.len();
+        self.cursor = value.len().into();
         self.text = value;
     }
 
@@ -60,7 +73,7 @@ impl ComposerEditor {
         self.snapshot();
         let separator = if self.text.is_empty() { "" } else { "\n\n" };
         self.text.insert_str(0, &format!("{earlier}{separator}"));
-        self.cursor += earlier.len() + separator.len();
+        self.cursor = (self.cursor.index + earlier.len() + separator.len()).into();
     }
 
     pub(crate) fn clear(&mut self) {
@@ -68,7 +81,7 @@ impl ComposerEditor {
             self.snapshot();
         }
         self.text.clear();
-        self.cursor = 0;
+        self.cursor = 0.into();
         self.pills.clear();
     }
 
@@ -96,8 +109,8 @@ impl ComposerEditor {
 
     pub(crate) fn insert_char(&mut self, ch: char) {
         self.snapshot();
-        self.text.insert(self.cursor, ch);
-        self.cursor += ch.len_utf8();
+        self.text.insert(self.cursor.index, ch);
+        self.cursor = (self.cursor.index + ch.len_utf8()).into();
     }
 
     pub(crate) fn insert_str(&mut self, value: &str) {
@@ -110,124 +123,112 @@ impl ComposerEditor {
             .pills
             .pill_for(&normalized)
             .map_or(normalized, String::from);
-        self.text.insert_str(self.cursor, &inserted);
-        self.cursor += inserted.len();
+        self.text.insert_str(self.cursor.index, &inserted);
+        self.cursor = (self.cursor.index + inserted.len()).into();
     }
 
     pub(crate) fn backspace(&mut self) {
-        if self.cursor == 0 {
+        if self.cursor.index == 0 {
             return;
         }
         self.snapshot();
-        let prev = prev_char_boundary(&self.text, self.cursor);
-        self.text.drain(prev..self.cursor);
-        self.cursor = prev;
+        let prev = prev_char_boundary(&self.text, self.cursor.index);
+        self.text.drain(prev..self.cursor.index);
+        self.cursor = prev.into();
     }
 
     pub(crate) fn delete(&mut self) {
-        if self.cursor >= self.text.len() {
+        if self.cursor.index >= self.text.len() {
             return;
         }
         self.snapshot();
-        let next = next_char_boundary(&self.text, self.cursor);
-        self.text.drain(self.cursor..next);
+        let next = next_char_boundary(&self.text, self.cursor.index);
+        self.text.drain(self.cursor.index..next);
     }
 
     pub(crate) fn move_left(&mut self) {
-        if self.cursor > 0 {
-            self.cursor = prev_char_boundary(&self.text, self.cursor);
-        }
+        self.cursor = prev_char_boundary(&self.text, self.cursor.index).into();
     }
 
     pub(crate) fn move_right(&mut self) {
-        if self.cursor < self.text.len() {
-            self.cursor = next_char_boundary(&self.text, self.cursor);
-        }
+        self.cursor = next_char_boundary(&self.text, self.cursor.index).into();
     }
 
     pub(crate) fn move_word_left(&mut self) {
-        self.cursor = boundary_left(&self.text, self.cursor);
+        self.cursor = boundary_left(&self.text, self.cursor.index).into();
     }
 
     pub(crate) fn move_word_right(&mut self) {
-        self.cursor = boundary_right(&self.text, self.cursor);
+        self.cursor = boundary_right(&self.text, self.cursor.index).into();
     }
 
     pub(crate) fn move_line_start(&mut self) {
-        let start = self.text[..self.cursor]
+        let start = self.text[..self.cursor.index]
             .rfind('\n')
             .map_or(0, |idx| idx + 1);
-        self.cursor = start;
+        self.cursor = start.into();
     }
 
     pub(crate) fn move_line_end(&mut self) {
-        let end = self.text[self.cursor..]
+        let end = self.text[self.cursor.index..]
             .find('\n')
-            .map_or(self.text.len(), |idx| self.cursor + idx);
-        self.cursor = end;
+            .map_or(self.text.len(), |idx| self.cursor.index + idx);
+        self.cursor = end.into();
     }
 
     pub(crate) fn move_document_end(&mut self) {
-        self.cursor = self.text.len();
+        self.cursor = self.text.len().into();
     }
 
     pub(crate) fn delete_word_back(&mut self) {
-        let start = boundary_left(&self.text, self.cursor);
-        if start < self.cursor {
+        let start = boundary_left(&self.text, self.cursor.index);
+        if start < self.cursor.index {
             self.snapshot();
-            self.text.drain(start..self.cursor);
-            self.cursor = start;
+            self.text.drain(start..self.cursor.index);
+            self.cursor = start.into();
         }
     }
 
     pub(crate) fn delete_word_forward(&mut self) {
-        let end = boundary_right(&self.text, self.cursor);
-        if end > self.cursor {
+        let end = boundary_right(&self.text, self.cursor.index);
+        if end > self.cursor.index {
             self.snapshot();
-            self.text.drain(self.cursor..end);
+            self.text.drain(self.cursor.index..end);
         }
     }
 
-    pub(crate) fn is_on_first_line(&self) -> bool {
-        !self.text[..self.cursor].contains('\n')
+    pub(crate) fn move_up(&mut self, width: usize) -> bool {
+        self.move_to_row(width, |row| row.checked_sub(1))
     }
 
-    pub(crate) fn is_on_last_line(&self) -> bool {
-        !self.text[self.cursor..].contains('\n')
+    pub(crate) fn move_down(&mut self, width: usize) -> bool {
+        self.move_to_row(width, |row| row.checked_add(1))
     }
 
-    pub(crate) fn move_up(&mut self) -> bool {
-        let Some(prev_nl) = self.text[..self.cursor].rfind('\n') else {
+    fn move_to_row(&mut self, width: usize, target: impl FnOnce(usize) -> Option<usize>) -> bool {
+        let rows = drawn_rows(&self.text, width, &self.pills);
+        let current = row_of_index(&rows, self.cursor.index);
+        let Some((from, to)) = rows
+            .get(current)
+            .zip(target(current).and_then(|row| rows.get(row)))
+        else {
             return false;
         };
-        let col = self.text[prev_nl + 1..self.cursor].chars().count();
-        let line_start = self.text[..prev_nl].rfind('\n').map_or(0, |i| i + 1);
-        self.cursor = byte_index_at_char_col(&self.text[line_start..prev_nl], col) + line_start;
-        true
-    }
-
-    pub(crate) fn move_down(&mut self) -> bool {
-        let Some(rel_nl) = self.text[self.cursor..].find('\n') else {
-            return false;
+        let column = self
+            .cursor
+            .wanted_column
+            .unwrap_or_else(|| from.column_of(self.cursor.index, &self.pills));
+        self.cursor = Cursor {
+            index: to.index_nearest_to(column, &self.pills),
+            wanted_column: Some(column),
         };
-        let line_start = self.text[..self.cursor].rfind('\n').map_or(0, |i| i + 1);
-        let col = self.text[line_start..self.cursor].chars().count();
-        let next_start = self.cursor + rel_nl + 1;
-        let next_end = self.text[next_start..]
-            .find('\n')
-            .map_or(self.text.len(), |i| next_start + i);
-        self.cursor = byte_index_at_char_col(&self.text[next_start..next_end], col) + next_start;
         true
     }
 
     pub(crate) fn visual_height(&self, width: usize, max_height: usize) -> u16 {
-        let body_width = width.saturating_sub(2).max(1);
-        let rows: usize = self
-            .text
-            .split('\n')
-            .map(|line| wrap_typed_words(line, body_width, &self.pills).len())
-            .sum();
-        rows.clamp(1, max_height.max(1)) as u16
+        drawn_rows(&self.text, width, &self.pills)
+            .len()
+            .clamp(1, max_height.max(1)) as u16
     }
 
     pub(crate) fn render(
@@ -237,7 +238,6 @@ impl ComposerEditor {
         focused: bool,
         placeholder: &str,
     ) -> RenderedComposer {
-        let body_width = width.saturating_sub(2).max(1);
         let prompt_style = if focused {
             accent_style().add_modifier(Modifier::BOLD)
         } else {
@@ -252,76 +252,38 @@ impl ComposerEditor {
                         Style::default().fg(text_faint_color()),
                     ),
                 ])],
-                cursor_col: 2,
+                cursor_col: GUTTER_WIDTH as u16,
                 cursor_row: 0,
             };
         }
 
-        let (cursor_line, cursor_char_col) = self.cursor_line_col();
-        let mut visual_rows: Vec<(bool, Vec<char>)> = Vec::new();
-        let mut cursor_vrow = 0usize;
-        let mut cursor_vcol = 2usize;
-
-        for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_typed_words(line, body_width, &self.pills);
-            let mut char_start = 0usize;
-            for (chunk_idx, chunk) in chunks.iter().enumerate() {
-                let chunk_len = chunk.len();
-                let is_first = line_idx == 0 && chunk_idx == 0;
-                let is_last = chunk_idx + 1 == chunks.len();
-                if line_idx == cursor_line {
-                    let in_chunk = if cursor_char_col >= char_start
-                        && cursor_char_col < char_start + chunk_len
-                    {
-                        Some(cursor_char_col - char_start)
-                    } else if is_last && cursor_char_col == char_start + chunk_len {
-                        Some(chunk_len)
-                    } else {
-                        None
-                    };
-                    if let Some(local_col) = in_chunk {
-                        cursor_vrow = visual_rows.len();
-                        let col_w: usize = chunk
-                            .iter()
-                            .take(local_col)
-                            .map(|c| self.pills.width_of(*c))
-                            .sum();
-                        cursor_vcol = 2 + col_w;
-                    }
-                }
-                visual_rows.push((is_first, chunk.clone()));
-                char_start += chunk_len;
-            }
-        }
-
-        let visible = max_height.max(1);
-        let scroll_top = if visual_rows.len() <= visible {
-            0
-        } else if cursor_vrow >= visible {
-            cursor_vrow + 1 - visible
-        } else {
-            0
-        };
-        let lines = visual_rows
+        let rows = drawn_rows(&self.text, width, &self.pills);
+        let cursor_row = row_of_index(&rows, self.cursor.index);
+        let cursor_column = rows.get(cursor_row).map_or(0, |row| {
+            GUTTER_WIDTH + row.column_of(self.cursor.index, &self.pills)
+        });
+        let scroll_top = first_visible_row(cursor_row, max_height);
+        let lines = rows
             .iter()
+            .enumerate()
             .skip(scroll_top)
-            .take(visible)
-            .map(|(is_first, chunk)| {
-                let gutter = if *is_first {
+            .take(max_height.max(1))
+            .map(|(index, row)| {
+                let gutter = if index == 0 {
                     FOCUS_GUTTER
                 } else {
                     EMPTY_GUTTER
                 };
                 std::iter::once(Span::styled(gutter, prompt_style))
-                    .chain(typed_spans(chunk, &self.pills))
+                    .chain(typed_spans(&row.characters, &self.pills))
                     .collect()
             })
             .collect();
 
         RenderedComposer {
             lines,
-            cursor_col: (cursor_vcol as u16).min(width.saturating_sub(1) as u16),
-            cursor_row: cursor_vrow.saturating_sub(scroll_top) as u16,
+            cursor_col: cursor_column.min(width.saturating_sub(1)) as u16,
+            cursor_row: (cursor_row - scroll_top) as u16,
         }
     }
 
@@ -332,80 +294,26 @@ impl ComposerEditor {
         row: usize,
         col: usize,
     ) {
-        let body_width = width.saturating_sub(2).max(1);
-        let (cursor_line, cursor_char_col) = self.cursor_line_col();
-        let mut visual_rows = Vec::new();
-        let mut cursor_vrow = 0usize;
-        for (line_idx, line) in self.text.split('\n').enumerate() {
-            let chunks = wrap_typed_words(line, body_width, &self.pills);
-            let mut char_start = 0usize;
-            for chunk in chunks {
-                let chunk_len = chunk.len();
-                if line_idx == cursor_line
-                    && cursor_char_col >= char_start
-                    && cursor_char_col <= char_start + chunk_len
-                {
-                    cursor_vrow = visual_rows.len();
-                }
-                visual_rows.push((line_idx, char_start, chunk));
-                char_start += chunk_len;
-            }
-        }
-        let visible = height.max(1);
-        let scroll_top = if visual_rows.len() <= visible {
-            0
-        } else if cursor_vrow >= visible {
-            cursor_vrow + 1 - visible
-        } else {
-            0
-        };
-        let target_row = (scroll_top + row).min(visual_rows.len().saturating_sub(1));
-        let Some((line_idx, char_start, chunk)) = visual_rows.get(target_row) else {
-            self.cursor = 0;
-            return;
-        };
-        let target_width = col.saturating_sub(2);
-        let mut used = 0usize;
-        let mut char_col = 0usize;
-        for ch in chunk {
-            let ch_w = self.pills.width_of(*ch);
-            if used + ch_w / 2 >= target_width {
-                break;
-            }
-            used += ch_w;
-            char_col += 1;
-        }
-        let logical_col = char_start + char_col;
-        let line_start = self
-            .text
-            .split('\n')
-            .take(*line_idx)
-            .map(|line| line.len() + 1)
-            .sum::<usize>();
-        let line_end = self.text[line_start..]
-            .find('\n')
-            .map_or(self.text.len(), |idx| line_start + idx);
-        let line_text = &self.text[line_start..line_end];
-        self.cursor = line_start + byte_index_at_char_col(line_text, logical_col);
-    }
-
-    fn cursor_line_col(&self) -> (usize, usize) {
-        let before = &self.text[..self.cursor];
-        let line = before.bytes().filter(|&b| b == b'\n').count();
-        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-        let col = before[line_start..].chars().count();
-        (line, col)
+        let rows = drawn_rows(&self.text, width, &self.pills);
+        let scroll_top = first_visible_row(row_of_index(&rows, self.cursor.index), height);
+        let clicked = rows.get(scroll_top + row).or_else(|| rows.last());
+        self.cursor = clicked
+            .map_or(0, |row| {
+                row.index_nearest_to(col.saturating_sub(GUTTER_WIDTH), &self.pills)
+            })
+            .into();
     }
 
     fn snapshot_value(&self) -> EditorSnapshot {
         EditorSnapshot {
             text: self.text.clone(),
-            cursor: self.cursor,
+            cursor: self.cursor.index,
             pills: self.pills.clone(),
         }
     }
 
     fn snapshot(&mut self) {
+        self.cursor.wanted_column = None;
         self.undo.push(self.snapshot_value());
         if self.undo.len() > UNDO_CAP {
             self.undo.remove(0);
@@ -415,9 +323,9 @@ impl ComposerEditor {
 
     fn restore(&mut self, snapshot: EditorSnapshot) {
         self.text = snapshot.text;
-        self.cursor = snapshot.cursor.min(self.text.len());
-        while !self.text.is_char_boundary(self.cursor) {
-            self.cursor -= 1;
+        self.cursor = snapshot.cursor.min(self.text.len()).into();
+        while !self.text.is_char_boundary(self.cursor.index) {
+            self.cursor.index -= 1;
         }
         self.pills = snapshot.pills;
     }
@@ -448,4 +356,20 @@ fn printable(characters: &[char]) -> String {
             other => other.to_string(),
         })
         .collect()
+}
+
+fn prev_char_boundary(text: &str, index: usize) -> usize {
+    let mut i = index.saturating_sub(1);
+    while i > 0 && !text.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
+
+fn next_char_boundary(text: &str, index: usize) -> usize {
+    let mut i = (index + 1).min(text.len());
+    while i < text.len() && !text.is_char_boundary(i) {
+        i += 1;
+    }
+    i
 }

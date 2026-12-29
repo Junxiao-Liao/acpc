@@ -38,6 +38,26 @@ async fn focus_and_leave_workers_with_arrow_keys(pty: &PtySessionHandle) -> anyh
     Ok(())
 }
 
+async fn reach_workers_only_from_the_last_drawn_row(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    let wrapped_draft = "n".repeat(usize::from(COLS));
+    pty.write_str(&wrapped_draft)?;
+    pty.write(b"\x1b[1;5H")?;
+    settle(160).await;
+    pty.write(DOWN)?;
+    pty.write(DOWN)?;
+    settle(250).await;
+    assert_screen_absent(pty, "▸ Workers");
+    pty.write(DOWN)?;
+    wait_screen(pty, "▸ Workers", 4).await?;
+    pty.write(ESC)?;
+    settle(250).await;
+    pty.write(b"\x1b[1;5F")?;
+    pty.write_str(&"\x7f".repeat(wrapped_draft.len()))?;
+    settle(250).await;
+    assert_screen_absent(pty, "nn");
+    Ok(())
+}
+
 async fn assert_typing_returns_to_composer(pty: &PtySessionHandle) -> anyhow::Result<()> {
     pty.write_str("zyx")?;
     settle(250).await;
@@ -119,6 +139,7 @@ async fn workers_badge_list_and_inspector_are_keyboard_reachable() -> anyhow::Re
     settle(300).await;
 
     focus_and_leave_workers_with_arrow_keys(&pty).await?;
+    reach_workers_only_from_the_last_drawn_row(&pty).await?;
     pty.write(DOWN)?;
     settle(160).await;
     pty.write(ENTER)?;
