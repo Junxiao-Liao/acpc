@@ -108,10 +108,6 @@ impl WorkerNode {
         }
     }
 
-    pub(crate) fn key(&self) -> WorkerKey {
-        worker_key(&self.parent_session_id, self.spawn_seq, &self.session_id)
-    }
-
     pub(crate) fn push_message(&mut self, dispatched: bool, text: String) {
         if text.is_empty() {
             return;

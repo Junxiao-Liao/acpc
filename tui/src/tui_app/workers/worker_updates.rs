@@ -32,8 +32,16 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
         .and_then(Value::as_u64)
         .or_else(|| existing_key.as_ref().map(|key| key.1))
         .unwrap_or(0);
-    let key = existing_key.unwrap_or_else(|| worker_key(&parent, spawn_seq, child_id));
-    let is_new = !state.streaming.workers.contains_key(&key);
+    let key = worker_key(&parent, spawn_seq, child_id);
+    let is_new = existing_key.is_none();
+    if let Some(old_key) = existing_key.filter(|old| old != &key) {
+        if let Some(existing) = state.streaming.workers.remove(&old_key) {
+            state.streaming.workers.entry(key.clone()).or_insert(existing);
+        }
+        if state.streaming.worker_selected.as_ref() == Some(&old_key) {
+            state.streaming.worker_selected = Some(key.clone());
+        }
+    }
     let node = state
         .streaming
         .workers
@@ -58,6 +66,12 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     node.status = WorkerStatus::from_state(state_name, stop_reason);
     node.stop_reason = stop_reason.map(str::to_owned);
     node.awaited_slot = update.get("state").and_then(awaited_slot);
+    if was_finished && !node.status.terminal() {
+        node.error.clear();
+        node.warning.clear();
+        node.elapsed_ms = None;
+        node.finished_at = None;
+    }
     if let Some(elapsed_ms) = update.get("elapsed_ms").and_then(Value::as_u64) {
         node.elapsed_ms = Some(elapsed_ms);
     }

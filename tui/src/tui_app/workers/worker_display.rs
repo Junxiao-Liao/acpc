@@ -273,9 +273,9 @@ impl TuiState {
     pub(crate) fn worker_key_for_session(&self, session_id: &str) -> Option<WorkerKey> {
         self.streaming
             .workers
-            .values()
-            .find(|w| w.session_id == session_id)
-            .map(WorkerNode::key)
+            .iter()
+            .find(|(_, w)| w.session_id == session_id)
+            .map(|(key, _)| key.clone())
     }
 
     pub(crate) fn worker_mut(&mut self, session_id: &str) -> Option<&mut WorkerNode> {
