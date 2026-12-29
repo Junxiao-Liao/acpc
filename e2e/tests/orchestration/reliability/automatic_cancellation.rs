@@ -188,14 +188,14 @@ async fn follow_up_message_keeps_worker_alive_and_wakes_the_lead() -> anyhow::Re
     assert_eq!(assignments[0]["status"], "completed");
     let events = world.replay_events(&session, None).await;
     assert!(
-        !events.iter().any(|event| event["kind"] == "prompt_cancelled"),
+        !events
+            .iter()
+            .any(|event| event["kind"] == "prompt_cancelled"),
         "{events:?}"
     );
     assert!(
         events.iter().any(|event| {
-            event["kind"] == "prompt_submitted"
-                && event["text"] == NEXT
-                && event["steered"] == true
+            event["kind"] == "prompt_submitted" && event["text"] == NEXT && event["steered"] == true
         }),
         "{events:?}"
     );

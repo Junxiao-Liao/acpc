@@ -4,9 +4,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::fake_acp_runtime::{Shared, StepContext, expand_value_with_vars, extract_embedded_json};
-use crate::fake_acp_subagent_update::extract_subagent_update;
 use crate::fake_acp_spec::{McpCallStep, McpHttpProbeStep, McpRequestStep};
 use crate::fake_acp_steps::{extract_vars, store_var};
+use crate::fake_acp_subagent_update::extract_subagent_update;
 use crate::mcp_client;
 
 fn mcp_server_config(shared: &Shared, index: usize, label: &str) -> Option<Value> {

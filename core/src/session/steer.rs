@@ -94,10 +94,7 @@ impl SteerState {
         self.start_waiting(peer, session_id, sender).await;
     }
 
-    pub(super) fn drain_pending(
-        &mut self,
-        sender: Option<&mpsc::UnboundedSender<SteerOutcome>>,
-    ) {
+    pub(super) fn drain_pending(&mut self, sender: Option<&mpsc::UnboundedSender<SteerOutcome>>) {
         if let Some((_, text, _)) = self.inflight.take() {
             report_steer(sender, SteerOutcome::Idle(text));
         }

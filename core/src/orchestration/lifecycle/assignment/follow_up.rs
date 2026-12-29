@@ -129,7 +129,11 @@ pub(super) fn new_child_steering(
     }
     let (steer_tx, steer_rx) = mpsc::unbounded_channel();
     let (outcome_tx, outcome_rx) = mpsc::unbounded_channel();
-    Some((steer_tx, PromptSteering::new(steer_rx, outcome_tx), outcome_rx))
+    Some((
+        steer_tx,
+        PromptSteering::new(steer_rx, outcome_tx),
+        outcome_rx,
+    ))
 }
 
 pub(super) fn drain_undelivered_steers(

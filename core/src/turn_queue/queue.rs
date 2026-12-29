@@ -99,6 +99,14 @@ impl TurnQueue {
             .await
     }
 
+    pub(crate) async fn can_promote_waiting(&self, active_id: Uuid, id: Uuid) -> bool {
+        ask(&self.questions, |reply| {
+            Question::CanPromote(active_id, id, reply)
+        })
+        .await
+        .unwrap_or(false)
+    }
+
     pub(crate) async fn promote_waiting(&self, active_id: Uuid, id: Uuid) -> anyhow::Result<bool> {
         self.change(|reply| Change::Promote(active_id, WaitingTurn::WithId(id), reply))
             .await

@@ -4,6 +4,7 @@ use super::{
     DriverError, DriverInput, HISTORY_WRITER_CLOSED, STEERING_CHANNEL_CLOSED, SteerOutcome,
     TurnOutcome, TurnQueue, VecDeque, anyhow, mpsc, t,
 };
+use crate::orchestration::control::ControlShared;
 use crate::research::AddedText;
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 
@@ -12,6 +13,7 @@ pub(super) struct SteeringFlow<'a> {
     forwarded: VecDeque<String>,
     sender: mpsc::UnboundedSender<String>,
     added_text: Option<Arc<AddedText>>,
+    live_control: Option<Arc<ControlShared>>,
     interrupting: bool,
 }
 
@@ -22,6 +24,7 @@ impl<'a> SteeringFlow<'a> {
             forwarded: VecDeque::new(),
             sender,
             added_text: None,
+            live_control: None,
             interrupting: false,
         }
     }
@@ -30,9 +33,11 @@ impl<'a> SteeringFlow<'a> {
         queue: &'a TurnQueue,
         sender: mpsc::UnboundedSender<String>,
         added_text: Arc<AddedText>,
+        live_control: Arc<ControlShared>,
     ) -> Self {
         Self {
             added_text: Some(added_text),
+            live_control: Some(live_control),
             ..Self::new(queue, sender)
         }
     }
@@ -89,11 +94,17 @@ impl<'a> SteeringFlow<'a> {
         text: &str,
     ) -> anyhow::Result<()> {
         if let Some(added_text) = self.added_text.as_ref().map(Arc::clone) {
-            self.remove_forwarded(text);
-            if !self.interrupting && !turn.cancellation.is_cancelled() && added_text.add(text) {
-                self.queue.promote_waiting_front(turn.id, text).await?;
+            let has_live = match self.live_control.as_deref() {
+                Some(control) => control.has_live_assignments().await,
+                None => true,
+            };
+            if has_live {
+                self.remove_forwarded(text);
+                if !self.interrupting && !turn.cancellation.is_cancelled() && added_text.add(text) {
+                    self.queue.promote_waiting_front(turn.id, text).await?;
+                }
+                return Ok(());
             }
-            return Ok(());
         }
         if !self.interrupting && !turn.cancellation.is_cancelled() && self.interrupt(turn).await? {
             self.interrupting = true;

@@ -31,7 +31,10 @@ fn recorded_json(rows: &[Value], kind: &str) -> anyhow::Result<Value> {
     Ok(serde_json::from_str(text)?)
 }
 
-fn running_message_lead_prompts(started: &std::path::Path, release: &std::path::Path) -> Vec<PromptScript> {
+fn running_message_lead_prompts(
+    started: &std::path::Path,
+    release: &std::path::Path,
+) -> Vec<PromptScript> {
     let mut join = join_capture("outcome", "/outcomes/0", "outcome");
     join.extend([text(FINAL), finish()]);
     vec![

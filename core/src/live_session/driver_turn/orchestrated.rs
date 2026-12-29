@@ -29,6 +29,8 @@ pub(super) async fn execute_orchestrated_turn(
     let Some(orchestration) = orch_session.as_mut() else {
         return Err(anyhow!(t!(ORCHESTRATION_SESSION_UNAVAILABLE).to_string()));
     };
+    let control = orchestration.ensure_control(session).await?;
+    let control_shared = control.shared();
     let steering_supported = session.negotiated.capabilities.supports_mid_turn_input();
     let added_text = Arc::new(AddedText::new_orchestration());
     let queue_events = input.queue.subscribe();
@@ -71,6 +73,7 @@ pub(super) async fn execute_orchestrated_turn(
                     &input.queue,
                     steer_request_tx,
                     Arc::clone(&added_text),
+                    Arc::clone(&control_shared),
                 ),
             }),
         };
@@ -80,7 +83,15 @@ pub(super) async fn execute_orchestrated_turn(
     };
     let taking_text = async {
         if !steering_supported {
-            take_from_events(&input.queue, queue_events, turn.id, &added_text, &over).await;
+            take_from_events(
+                &input.queue,
+                queue_events,
+                turn.id,
+                &added_text,
+                Some(&control_shared),
+                &over,
+            )
+            .await;
         }
     };
     let (outcome, ()) = tokio::join!(run, taking_text);

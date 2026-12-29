@@ -21,6 +21,7 @@ pub(super) type CancellationWrite = BoxFuture<'static, anyhow::Result<Arc<[Sessi
 pub(super) enum Question {
     IsIdle(Reply<bool>),
     MessageWaitsFirst(Reply<bool>),
+    CanPromote(Uuid, Uuid, Reply<bool>),
     CancelActive(
         Uuid,
         CancellationOrigin,
@@ -95,6 +96,15 @@ impl Owner {
             Question::MessageWaitsFirst(reply) => {
                 let first = self.waiting.front();
                 let _ = reply.send(first.is_some_and(|turn| turn.research.is_none()));
+            }
+            Question::CanPromote(active_id, id, reply) => {
+                let can_promote = self.is_active(active_id)
+                    && self
+                        .waiting
+                        .iter()
+                        .take_while(|turn| turn.research.is_none())
+                        .any(|turn| turn.id == id);
+                let _ = reply.send(can_promote);
             }
             Question::CancelActive(id, origin, reply) => {
                 let _ = reply.send(self.cancel_active(id, origin).await);
@@ -214,7 +224,11 @@ impl Owner {
             WaitingTurn::FirstWithText(text) => {
                 self.waiting.front().filter(|turn| turn.text == *text)
             }
-            WaitingTurn::WithId(id) => self.waiting.iter().find(|turn| turn.id == *id),
+            WaitingTurn::WithId(id) => self
+                .waiting
+                .iter()
+                .take_while(|turn| turn.research.is_none())
+                .find(|turn| turn.id == *id),
         };
         let chosen = chosen
             .filter(|turn| turn.research.is_none() && self.is_active(active_id))

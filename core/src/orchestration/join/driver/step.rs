@@ -65,6 +65,15 @@ impl OrchestrationSession {
         })
     }
 
+    pub(crate) async fn ensure_control(
+        &mut self,
+        lead: &Session,
+    ) -> anyhow::Result<SubagentControl> {
+        let control = self.control_for(lead).await?;
+        self.control = Some(control.clone());
+        Ok(control)
+    }
+
     pub(super) async fn control_for(&mut self, lead: &Session) -> anyhow::Result<SubagentControl> {
         if let Some(control) = lead.delegation_control() {
             if self

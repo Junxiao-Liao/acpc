@@ -88,7 +88,11 @@ async fn try_deliver_live(
     if let Some(status) = delivered {
         let _ = publish(
             &active.sender,
-            scoped_with_meta(handle, &meta, session_message(&active.scope, handle, message)),
+            scoped_with_meta(
+                handle,
+                &meta,
+                session_message(&active.scope, handle, message),
+            ),
         )
         .await;
         return Ok(Some(status));
@@ -108,14 +112,11 @@ async fn wait_until_terminal(
         notified.as_mut().enable();
         let still_live = {
             let state = shared.state.lock().await;
-            state
-                .assignments
-                .get(handle)
-                .is_some_and(|entry| {
-                    entry.parent_scope == active.scope
-                        && entry.generation == active.generation
-                        && entry.live()
-                })
+            state.assignments.get(handle).is_some_and(|entry| {
+                entry.parent_scope == active.scope
+                    && entry.generation == active.generation
+                    && entry.live()
+            })
         };
         if !still_live {
             return Ok(());

@@ -267,6 +267,15 @@ impl ControlShared {
         }
     }
 
+    pub(crate) async fn has_live_assignments(&self) -> bool {
+        self.state
+            .lock()
+            .await
+            .assignments
+            .values()
+            .any(super::AssignmentEntry::live)
+    }
+
     pub(crate) async fn peek_join_state(&self, scope: &str, generation: Uuid) -> Option<JoinState> {
         let state = self.state.lock().await;
         let mut result = JoinState::default();

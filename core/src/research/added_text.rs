@@ -1,13 +1,14 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use acpc_protocol::events::{Event, SessionEvent};
+use tokio::sync::Notify;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::instructions::added_by_user;
+use crate::orchestration::control::ControlShared;
 use crate::prompts;
 use crate::turn_queue::TurnQueue;
 
@@ -126,7 +127,7 @@ pub(super) async fn take_from_queue(
     over: &CancellationToken,
 ) {
     let events = queue.subscribe();
-    take_from_events(queue, events, run, added_text, over).await;
+    take_from_events(queue, events, run, added_text, None, over).await;
 }
 
 pub(crate) async fn take_from_events(
@@ -134,6 +135,7 @@ pub(crate) async fn take_from_events(
     mut events: Receiver<SessionEvent>,
     run: Uuid,
     added_text: &AddedText,
+    live_control: Option<&ControlShared>,
     over: &CancellationToken,
 ) {
     while let Some(event) = over.run_until_cancelled(events.recv()).await {
@@ -150,6 +152,14 @@ pub(crate) async fn take_from_events(
             Ok(_) | Err(RecvError::Lagged(_)) => continue,
             Err(RecvError::Closed) => return,
         };
+        if let Some(control) = live_control
+            && !control.has_live_assignments().await
+        {
+            continue;
+        }
+        if !queue.can_promote_waiting(run, id).await {
+            continue;
+        }
         if added_text.add(&text)
             && let Err(error) = queue.promote_waiting(run, id).await
         {

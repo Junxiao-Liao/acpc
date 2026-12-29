@@ -227,10 +227,7 @@ fn parse_reviews(lines: &[&str]) -> Vec<Value> {
                 if let Some(worker) = line.strip_prefix("- Worker: `") {
                     if let Some((handle, rest)) = worker.split_once('`') {
                         value["handle"] = Value::String(handle.to_owned());
-                        let label = rest
-                            .trim_start()
-                            .strip_prefix("— ")
-                            .unwrap_or(handle);
+                        let label = rest.trim_start().strip_prefix("— ").unwrap_or(handle);
                         value["label"] = Value::String(label.to_owned());
                     }
                 } else if let Some(actor) = line.strip_prefix("- Actor: ") {
@@ -248,16 +245,15 @@ fn parse_reviews(lines: &[&str]) -> Vec<Value> {
                 }
             }
             let rest = body[rest_start..].join("\n");
-            let (detail, schema) = if let Some((before, after)) =
-                rest.split_once("Answer schema:\n```json\n")
-            {
-                let schema = after
-                    .split_once("\n```")
-                    .and_then(|(json_text, _)| serde_json::from_str::<Value>(json_text).ok());
-                (before.trim().to_owned(), schema)
-            } else {
-                (rest.trim().to_owned(), None)
-            };
+            let (detail, schema) =
+                if let Some((before, after)) = rest.split_once("Answer schema:\n```json\n") {
+                    let schema = after
+                        .split_once("\n```")
+                        .and_then(|(json_text, _)| serde_json::from_str::<Value>(json_text).ok());
+                    (before.trim().to_owned(), schema)
+                } else {
+                    (rest.trim().to_owned(), None)
+                };
             value["detail"] = Value::String(detail);
             if let Some(schema) = schema {
                 value["answer_schema"] = schema;

@@ -397,7 +397,10 @@ async fn native_resume_target(
         failure_class,
         Some(SubagentFailureClass::Oom | SubagentFailureClass::FatalError)
     ) || (record.status != STATUS_ORPHANED
-        && failure_class == Some(SubagentFailureClass::TransientCrash))
+        && matches!(
+            failure_class,
+            Some(SubagentFailureClass::TransientCrash | SubagentFailureClass::TransportEof)
+        ))
         || context_was_full(active, &spec.handle).await
     {
         return None;

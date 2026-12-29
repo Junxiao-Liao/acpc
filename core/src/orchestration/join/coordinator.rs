@@ -392,11 +392,7 @@ fn format_running(descriptor: &SubagentDescriptor) -> String {
     if let Some(candidate) = descriptor.candidate.as_deref() {
         meta.push(candidate);
     }
-    format!(
-        "- `{}`{label} ({})",
-        descriptor.handle,
-        meta.join(" · ")
-    )
+    format!("- `{}`{label} ({})", descriptor.handle, meta.join(" · "))
 }
 
 fn format_duration(elapsed_ms: u64) -> String {
