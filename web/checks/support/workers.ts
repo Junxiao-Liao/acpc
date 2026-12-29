@@ -29,6 +29,7 @@ export function workerHistory(root: string) {
       recipient: string,
       text: string,
       parent = root,
+      more: Fields = {},
     ) =>
       update(seq, scope, {
         sessionUpdate: 'session_message',
@@ -36,6 +37,7 @@ export function workerHistory(root: string) {
         senderSessionId: sender,
         recipientSessionId: recipient,
         content: [{ type: 'text', text }],
+        ...more,
       }),
     chunk: (seq: number, scope: string, messageId: string, text: string) =>
       update(seq, scope, {

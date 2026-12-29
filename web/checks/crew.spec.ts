@@ -97,6 +97,47 @@ test('the answer stays free of worker output, and the details show the worker tr
   await expect(total).not.toContainText('helper')
 })
 
+test('what a worker tells the lead stays folded where it arrived until it is opened', async ({
+  page,
+}) => {
+  const reported = [
+    sessionEvent(ROOT, 1, { kind: 'prompt_submitted', text: 'Inspect the branch.' }),
+    chunk(2, ROOT, 'first', 'Two workers look at it.'),
+    worker(3, PLANNER, 'planner', 1, RUNNING),
+    message(4, PLANNER, ROOT, PLANNER, 'Read every file.'),
+    message(5, ROOT, PLANNER, ROOT, 'Two files differ.\n\n- main.rs\n- **parser.rs**', ROOT, {
+      worker_name: 'planner',
+    }),
+    chunk(6, ROOT, 'second', 'The first one reported.'),
+    message(7, ROOT, HELPER, ROOT, "worker 'helper' failed: the provider is overloaded", ROOT, {
+      worker_name: 'helper',
+      terminalStopReason: 'error',
+    }),
+    sessionEvent(ROOT, 8, { kind: 'prompt_finished' }),
+  ]
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockTemporaryChat(page, ROOT, () => reported)
+  await openTemporaryChat(page)
+
+  const transcript = page.getByRole('list', { name: 'Transcript' })
+  await expect(transcript).toContainText(
+    /Two workers look at it\..*planner: Two files differ\..*The first one reported\..*helper: the provider is overloaded.*Failed/s,
+  )
+  await expect(transcript.getByText('Read every file.')).toHaveCount(0)
+  await expect(transcript.getByText('parser.rs')).toHaveCount(0)
+  const report = transcript.getByRole('button', { name: /^planner/, expanded: false })
+  const failure = transcript.getByRole('button', { name: /^helper/, expanded: false })
+  const heights = await Promise.all(
+    [report, failure].map(async (row) => (await row.boundingBox())?.height),
+  )
+  expect(heights[0]).toBe(heights[1])
+  await report.click()
+  await expect(transcript.locator('strong', { hasText: 'parser.rs' })).toBeVisible()
+  await expect(transcript.getByText('Two files differ.')).toHaveCount(1)
+  await transcript.getByRole('button', { name: 'planner', expanded: true }).click()
+  await expect(transcript.getByText('parser.rs')).toHaveCount(0)
+})
+
 test('a worker opens beside the conversation and its name leads to the other workers', async ({
   page,
 }) => {

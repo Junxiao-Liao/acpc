@@ -24,6 +24,8 @@ function belongsTo(scopeId: string, event: SessionEvent, update: Fields): boolea
   if (event.kind === 'agent_update') return isRoot
   if (update.sessionUpdate === 'subagent_update')
     return isRoot || (identifier(update.parent_session_id) ?? event.session_id) === scopeId
+  if (update.sessionUpdate === 'session_message' && isRoot)
+    return update.recipientSessionId === scopeId
   if (update.sessionUpdate === 'session_message')
     return (
       update.parent_session_id !== scopeId &&
@@ -56,7 +58,7 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
 
   const onSessionMessage = (event: SessionEvent, update: Fields) => {
     const text = messageText(true, update.content)?.trim() ?? ''
-    if (scopeId === rootId || text === '') return
+    if (text === '') return
     if (update.recipientSessionId === scopeId) {
       state.turn += 1
       add(event, { kind: 'prompt', text, at: event.receivedAt })
@@ -67,7 +69,8 @@ export function createRowProjection(rootId: string, scopeId = rootId): RowProjec
   const onUpdate = (event: SessionEvent) => {
     const update = record(event.update)
     if (update === null || !belongsTo(scopeId, event, update)) return
-    if (update.sessionUpdate === 'session_message') onSessionMessage(event, update)
+    if (update.sessionUpdate === 'session_message' && scopeId !== rootId)
+      onSessionMessage(event, update)
     else updates[String(update.sessionUpdate)]?.(event, update)
   }
 

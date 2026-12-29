@@ -13,6 +13,13 @@ export type RowBody =
   | { kind: 'tool'; call: ToolCall }
   | { kind: 'plan'; entries: readonly PlanEntry[]; text: string }
   | { kind: 'worker'; workerId: string; title: string; status: WorkerStatus }
+  | {
+      kind: 'worker_message'
+      workerId: string
+      name: string
+      text: string
+      status: WorkerStatus
+    }
   | { kind: 'research'; research: Research }
   | { kind: 'notice'; text: string }
   | { kind: 'harness'; harness: string }

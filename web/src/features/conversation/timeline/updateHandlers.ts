@@ -197,7 +197,22 @@ export function createUpdateHandlers(
     })
   }
 
+  const onWorkerMessage: UpdateHandler = (event, update) => {
+    const workerId = identifier(update.senderSessionId)
+    const text = messageText(true, update.content)?.trim() ?? ''
+    if (workerId === null || text === '' || worksForResearch(workerId, update)) return
+    const stopReason = firstText(update.terminalStopReason)
+    list.add(event, {
+      kind: 'worker_message',
+      workerId,
+      name: firstText(update.worker_name, update.title) ?? workerId,
+      text,
+      status: workerStatusIn({ state: { state: 'idle', stopReason } }).status,
+    })
+  }
+
   return {
+    session_message: onWorkerMessage,
     tool_call: onToolCall,
     tool_call_update: onToolCall,
     tool_call_content_chunk: onToolChunk,

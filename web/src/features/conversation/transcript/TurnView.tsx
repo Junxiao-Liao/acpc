@@ -12,6 +12,7 @@ import { AnswersLine, QuietLine } from './Lines'
 import { AgentMessage, MessageActions, UserMessage } from './Messages'
 import { PlanCard } from './PlanCard'
 import { WorkerCards } from './WorkerCards'
+import { WorkerMessage } from './WorkerMessage'
 
 type TurnViewProps = {
   turn: Turn
@@ -43,6 +44,8 @@ function SingleRow({
       return <UserMessage text={row.text} at={row.at} label={asker} />
     case 'message':
       return <AgentMessage text={row.text} growing={growing} />
+    case 'worker_message':
+      return <WorkerMessage row={row} />
     case 'plan':
       return <PlanCard row={row} />
     case 'research':
