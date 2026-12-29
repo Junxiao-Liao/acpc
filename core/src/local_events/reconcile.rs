@@ -11,7 +11,8 @@ use uuid::Uuid;
 use super::database::{EncodedEvent, append_events, ends_a_turn, numbered_events, session_exists};
 use crate::local_events::LocalEventStore;
 use crate::local_events::subagent_assignments::{
-    SubagentAssignmentRecord, orphan_running_assignments_tx, settle_research_assignments_tx,
+    STATUS_CANCELLED, STATUS_ORPHANED, SubagentAssignmentRecord, orphan_running_assignments_tx,
+    settle_research_assignments_tx,
 };
 use crate::orchestration::strings::ORPHANED_SUBAGENT_NOTICE;
 
@@ -90,7 +91,12 @@ impl PendingReconciliation {
         }
     }
 
-    fn events(self, orphaned: &[SubagentAssignmentRecord], research: &[String]) -> Vec<Event> {
+    fn events(
+        self,
+        orphaned: &[SubagentAssignmentRecord],
+        research: &[String],
+        end_of_workers: &str,
+    ) -> Vec<Event> {
         let mut events = Vec::new();
         for turn_id in self.submitted_prompts.ids {
             events.push(Event::PromptFailed {
@@ -126,7 +132,7 @@ impl PendingReconciliation {
             if let Some(object) = update.as_object_mut() {
                 object.insert(
                     "state".to_owned(),
-                    json!({"state":"idle","stopReason":"orphaned"}),
+                    json!({"state":"idle","stopReason":end_of_workers}),
                 );
                 object.remove("elapsed_ms");
             }
@@ -149,7 +155,7 @@ pub(super) fn events_closing_a_branch(events: &[Event]) -> Vec<Event> {
     unfinished
         .into_iter()
         .map(|turn_id| Event::PromptCancelled { turn_id })
-        .chain(pending.events(&[], &[]))
+        .chain(pending.events(&[], &[], STATUS_CANCELLED))
         .collect()
 }
 
@@ -313,7 +319,7 @@ async fn reconcile_session(
     .await?;
     let research = settle_research_assignments_tx(&mut transaction, &key).await?;
     let turn_was_running = !pending.submitted_prompts.ids.is_empty();
-    let mut events = pending.events(&orphaned, &research);
+    let mut events = pending.events(&orphaned, &research, STATUS_ORPHANED);
     if turn_was_running && changes_were_waiting(&mut transaction, &key).await? {
         let update = NextTurnSettings::default().to_update();
         events.push(Event::AgentUpdate { update });

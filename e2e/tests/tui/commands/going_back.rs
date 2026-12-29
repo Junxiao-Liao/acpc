@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use super::conversation_commands::session_lineage;
 use super::support::*;
+use acpc_core::local_events::branch::{BranchPoint, NewBranch};
 use acpc_e2e::acpc_world::split_earlier_conversation;
 use acpc_e2e::fake_acp_spec::{FakeVersion, RpcErrorSpec};
 use acpc_e2e::orchestration_support::read_jsonl;
@@ -332,5 +333,32 @@ async fn a_branch_holds_only_the_words_of_the_lead_within_the_size_of_a_prompt()
     assert_eq!(states.len(), 1, "{states:?}");
     assert_eq!(states[0]["update"]["state"]["stopReason"], "end_turn");
     assert!(rows.contains("answer 30 "));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_worker_that_was_still_running_is_cancelled_in_a_branch() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let [source, branch] = [Uuid::new_v4(), Uuid::new_v4()];
+    let cwd = world.workspace.display().to_string();
+    let store = acpc_e2e::db_fixtures::open_store(&world.data_dir).await?;
+    store.create(source, &cwd).await?;
+    let events = long_conversation_with_a_worker(source, &cwd);
+    let while_it_runs = events.into_iter().take(6).collect();
+    store.append_batch(source, while_it_runs).await?;
+    let new = NewBranch {
+        id: branch,
+        point: BranchPoint::end_of(source),
+        cwd: &cwd,
+    };
+    let copied = store.create_branch(new, Vec::new()).await?;
+    let copied = serde_json::to_value(&copied[..])?;
+    let ends: Vec<_> = copied
+        .as_array()
+        .context("no events")?
+        .iter()
+        .filter_map(|event| event["update"]["state"]["stopReason"].as_str())
+        .collect();
+    assert_eq!(ends, ["cancelled"], "{copied:#}");
     Ok(())
 }
