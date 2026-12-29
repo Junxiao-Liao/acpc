@@ -1,6 +1,6 @@
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, Step, finish, text,
+    ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Step, finish, text,
 };
 use acpc_e2e::host_client::{HostClient, launch_host};
 use acpc_e2e::orchestration_support::surface::surface_request;
@@ -48,7 +48,7 @@ fn lead_turns() -> Vec<PromptScript> {
                 pointer: "/outcomes/0/handle".into(),
                 save_as: "handle".into(),
             }),
-            text("it crashed"),
+            text("it failed"),
         ]),
         turn(vec![
             Step::ExpectPromptContains {
@@ -88,10 +88,11 @@ async fn a_running_lead_learns_which_agents_it_can_choose_now() -> anyhow::Resul
         let (mut worker, _, _) = orchestration_scenario(&world, role, FakeVersion::V1, false);
         worker.prompts = vec![turn(vec![
             text("half done"),
-            Step::ExitIfFileMissing {
-                path: world.path("never").display().to_string(),
-                code: 9,
-            },
+            Step::Refuse(RpcErrorSpec {
+                code: -32603,
+                message: "the answer was cut off".into(),
+                data: None,
+            }),
         ])];
         world.seed_fake_harness_as(role, &worker, false);
     }

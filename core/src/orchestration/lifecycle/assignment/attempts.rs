@@ -356,7 +356,7 @@ impl Attempts {
 
     async fn tell(&self, notice: &str) {
         let opening = opening_projection(&self.active, &self.spec, &self.launch);
-        publish_notice(&self.active, &opening, "info", notice).await;
+        publish_notice(&self.active, &opening, "warning", notice).await;
     }
 
     async fn save_place(&self) {

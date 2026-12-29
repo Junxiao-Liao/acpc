@@ -173,13 +173,8 @@ async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::R
     assert_eq!(details["affects"], "model", "{entry}");
     assert_eq!(details["moved_to"], "second", "{entry}");
     assert!(details["retry_at_ms"].is_u64(), "{entry}");
-    assert!(
-        json!(run.events)
-            .to_string()
-            .contains("Moved to second: first reached a limit"),
-        "{:?}",
-        run.events
-    );
+    let moved = "Moved to second: first reached a limit";
+    assert!(run.shown.contains(moved), "{}", run.shown);
     Ok(())
 }
 

@@ -108,15 +108,11 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         return;
     };
     let text = without_control_characters(&text);
-    let worker_goes_on = update
+    let warning = update
         .get("severity")
         .and_then(Value::as_str)
-        .is_some_and(|severity| {
-            ["warning", "info"]
-                .iter()
-                .any(|known| severity.eq_ignore_ascii_case(known))
-        });
-    if worker_goes_on {
+        .is_some_and(|severity| severity.eq_ignore_ascii_case("warning"));
+    if warning {
         node.warning = text;
     } else {
         node.error = text;
