@@ -145,7 +145,7 @@ impl AssignmentEntry {
     pub(crate) fn descriptor(&self) -> SubagentDescriptor {
         SubagentDescriptor {
             handle: self.handle.clone(),
-            label: self.worker.clone(),
+            label: label_beside(&self.handle, &self.worker),
             candidate: self.candidate.clone(),
             state: if self.live() && self.open_reviews.any() {
                 AssignmentLifecycle::WaitingForReview
@@ -154,6 +154,10 @@ impl AssignmentEntry {
             },
         }
     }
+}
+
+pub(crate) fn label_beside(handle: &str, label: &str) -> Option<String> {
+    (label != handle).then(|| label.to_owned())
 }
 
 #[derive(Clone, Default)]

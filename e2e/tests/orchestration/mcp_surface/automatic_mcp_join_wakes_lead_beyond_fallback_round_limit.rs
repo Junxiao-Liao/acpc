@@ -69,7 +69,8 @@ fn assert_waves_joined(rows: &[Value]) -> anyhow::Result<()> {
         )?;
         assert_eq!(delegated.delegated.len(), 1);
         let child = &delegated.delegated[0];
-        assert_eq!(child.label, format!("wave-{}", wave + 1));
+        assert_eq!(child.handle, format!("wave-{}", wave + 1));
+        assert_eq!(child.label, None);
         assert!(
             handles.insert(child.handle.clone()),
             "duplicate child handle"

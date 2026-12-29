@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    AttachScript, ExtractPromptStep, FakeVersion, PromptScript, RpcErrorSpec, Scenario, Step,
-    finish, text,
+    AttachScript, ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec,
+    Scenario, Step, finish, text,
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
@@ -299,5 +299,39 @@ async fn a_worker_stored_without_its_candidate_resumes_where_it_ran() -> anyhow:
     let outcome = &row(&rows, "join")["outcomes"][0];
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["candidate"], LARGE, "{outcome}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_a_worker_that_ended_long_ago_tells_its_state() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let gate = world.path("gate").display().to_string();
+    let (session, handle) = failed_large_worker(&world, &gate).await?;
+    let (lead_log, lead_records) = resumable_lead(
+        &world,
+        vec![script(vec![
+            Step::McpCall(McpCallStep {
+                tool: "cancel_subagent".into(),
+                arguments: json!({"handle": handle}),
+                record_as: Some("cancelled".into()),
+                ..McpCallStep::default()
+            }),
+            text(FINAL),
+            finish(),
+        ])],
+    );
+    let resumed = world
+        .run(&["--resume", &session, "--prompt", "stop it"], 30)
+        .await;
+    assert!(resumed.success(), "{}", resumed.stderr);
+    assert_logs_clean(&[lead_log]);
+    let rows = read_jsonl(&lead_records);
+    let answer = row(&rows, "cancelled")["text"]
+        .as_str()
+        .expect("answer of the tool");
+    assert_eq!(
+        serde_json::from_str::<Value>(answer)?,
+        json!({"handle": handle, "state": "failed"})
+    );
     Ok(())
 }

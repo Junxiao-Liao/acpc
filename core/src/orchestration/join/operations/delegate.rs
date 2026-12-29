@@ -2,7 +2,7 @@ use super::delegate_handle::{AssignmentReservation, assignment_handle, check_cla
 use super::{
     ActiveContext, Arc, AssignmentEntry, AssignmentLaunch, AssignmentLifecycle, AssignmentSpec,
     ControlShared, ControlState, DelegateOutput, DelegatedTask, HashSet, STATUS_RUNNING,
-    SubagentAssignmentRecord, normalize_worker, now_ms, output, sanitize_task,
+    SubagentAssignmentRecord, label_beside, normalize_worker, now_ms, output, sanitize_task,
 };
 use crate::orchestration::assignment::{
     AssignmentStart, ResolvedLaunch, offered_candidates, resolve_downstream_assignment,
@@ -64,12 +64,6 @@ pub(crate) async fn delegate_subagents(
 ) -> Result<String, String> {
     if active.sender.cancellation.is_cancelled() {
         return Err("orchestration turn cancelled".to_owned());
-    }
-    if tasks.is_empty() || tasks.len() > acpc_protocol::orchestration::DELEGATION_BATCH_LIMIT {
-        return Err(
-            "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch"
-                .to_owned(),
-        );
     }
     active
         .config
@@ -149,7 +143,7 @@ async fn start_or_queue(
         shared.set_assignment_state(&spec.handle, state).await;
         delegated.push(SubagentDescriptor {
             handle: spec.handle.clone(),
-            label: spec.worker.clone(),
+            label: label_beside(&spec.handle, &spec.worker),
             candidate: launch.shown_candidate(),
             state,
         });

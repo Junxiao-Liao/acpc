@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use acpc_protocol::orchestration::{
-    AssignmentLifecycle, CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, DelegatedTask,
+    AssignmentLifecycle, CancelSubagentOutput, DelegateOutput, DelegatedTask,
     MessageSubagentOutput, MessageSubagentStatus, ReviewResolutionOutput, ReviewResolutionStatus,
     ReviewResponse,
 };
@@ -16,7 +16,7 @@ use crate::orchestration::answer::redact_text;
 use crate::orchestration::assignment::AssignmentSpec;
 use crate::orchestration::control::{
     ActiveContext, AssignmentEntry, AssignmentLaunch, AssignmentReview, ControlShared,
-    ControlState, MAX_CHILDREN, ReviewExpectation, WorkerInvocation,
+    ControlState, MAX_CHILDREN, ReviewExpectation, WorkerInvocation, label_beside,
 };
 use crate::orchestration::review_escalation::{escalate_review, restore_review};
 use crate::orchestration::worker_names::normalize_worker;

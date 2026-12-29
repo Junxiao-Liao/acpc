@@ -47,22 +47,11 @@ pub struct ReviewResolutionOutput {
     pub status: ReviewResolutionStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum CancelSubagentStatus {
-    Cancelled,
-    AlreadyFinished,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CancelSubagentOutput {
     pub handle: String,
-    pub label: String,
-    pub status: CancelSubagentStatus,
-    pub already_finished: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub terminal_state: Option<AssignmentLifecycle>,
+    pub state: AssignmentLifecycle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

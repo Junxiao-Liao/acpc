@@ -322,20 +322,20 @@ fn assert_join_payload(payload: &Value) {
     );
 }
 
-fn assert_delegate_labels(lead_rows: &[Value]) -> String {
+fn assert_delegate_handles(lead_rows: &[Value]) -> String {
     let delegate = lead_rows
         .iter()
         .find(|row| row["kind"].as_str() == Some("delegate"))
         .expect("delegate record");
     let delegated: Value = serde_json::from_str(delegate["text"].as_str().unwrap_or_default())
         .expect("delegate output json");
-    let labels: Vec<&str> = delegated["delegated"]
+    let handles: Vec<&str> = delegated["delegated"]
         .as_array()
         .expect("delegated array")
         .iter()
-        .filter_map(|item| item["label"].as_str())
+        .filter_map(|item| item["handle"].as_str())
         .collect();
-    assert_eq!(labels, vec!["alpha", "beta", "worker-3"]);
+    assert_eq!(handles, vec!["alpha", "beta", "worker-3"]);
     delegated["delegated"][1]["handle"]
         .as_str()
         .expect("beta handle")
@@ -343,14 +343,7 @@ fn assert_delegate_labels(lead_rows: &[Value]) -> String {
 }
 
 fn assert_cancel_records(lead_rows: &[Value], beta: &str) {
-    for (kind, status, terminal_state) in [
-        ("cancel", CancelSubagentStatus::Cancelled, None),
-        (
-            "cancel_again",
-            CancelSubagentStatus::AlreadyFinished,
-            Some(AssignmentLifecycle::Cancelled),
-        ),
-    ] {
+    for kind in ["cancel", "cancel_again"] {
         let record = lead_rows
             .iter()
             .find(|row| row["kind"] == kind)
@@ -361,10 +354,7 @@ fn assert_cancel_records(lead_rows: &[Value], beta: &str) {
             serde_json::from_str(record["text"].as_str().expect("cancel text"))
                 .expect("cancel output JSON");
         assert_eq!(result.handle, beta);
-        assert_eq!(result.label, "beta");
-        assert_eq!(result.status, status);
-        assert_eq!(result.already_finished, kind == "cancel_again");
-        assert_eq!(result.terminal_state, terminal_state);
+        assert_eq!(result.state, AssignmentLifecycle::Cancelled);
     }
     let outcomes = join_payload(lead_rows)["outcomes"]
         .as_array()
@@ -574,7 +564,7 @@ async fn mcp_http_batch_cancel_join_and_projection() {
     let worker_rows = read_jsonl(&worker_records);
     let payload = join_payload(&lead_rows);
     assert_join_payload(payload);
-    let beta = assert_delegate_labels(&lead_rows);
+    let beta = assert_delegate_handles(&lead_rows);
     assert_cancel_records(&lead_rows, &beta);
     assert_beta_reap(&worker_rows, &beta_ready).await;
     assert_validation_records(&lead_rows);

@@ -5,7 +5,7 @@ use acpc_e2e::orchestration_support::{
     read_jsonl, role_paths, simple_join_worker,
 };
 use acpc_protocol::orchestration::{
-    AssignmentOutcomeStatus, CancelSubagentOutput, CancelSubagentStatus, DelegateOutput,
+    AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, DelegateOutput,
     SubagentOutcome,
 };
 use anyhow::Context;
@@ -113,7 +113,7 @@ async fn fallback_delegates_asynchronously_and_delivers_one_join() {
     assert_eq!(payloads[0]["kind"], "results");
     assert_eq!(result["ok"], true);
     let child = &result["result"]["delegated"][0];
-    assert_eq!(child["label"], "helper");
+    assert_eq!(child["handle"], "helper");
     let outcomes = payloads[1]["payload"]["outcomes"]
         .as_array()
         .expect("join outcomes");
@@ -205,8 +205,7 @@ fn assert_cancelled_operations(rows: &[Value]) -> anyhow::Result<()> {
     let cancelled: CancelSubagentOutput = serde_json::from_value(operation(1)?.clone())?;
     assert_eq!(delegated.delegated.len(), 1);
     assert_eq!(cancelled.handle, delegated.delegated[0].handle);
-    assert_eq!(cancelled.status, CancelSubagentStatus::Cancelled);
-    assert!(!cancelled.already_finished);
+    assert_eq!(cancelled.state, AssignmentLifecycle::Cancelled);
     let joined = &envelopes[2]["payload"];
     assert_eq!(joined["complete"], true);
     let outcomes: Vec<SubagentOutcome> = serde_json::from_value(joined["outcomes"].clone())?;

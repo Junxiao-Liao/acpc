@@ -12,8 +12,8 @@ pub use acpc_e2e::orchestration_support::{
     wait_until_workers_reported,
 };
 pub use acpc_protocol::orchestration::{
-    AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, CancelSubagentStatus,
-    DelegateOutput, SubagentOutcome,
+    AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, DelegateOutput,
+    SubagentOutcome,
 };
 pub use anyhow::Context;
 pub use regex::Regex;

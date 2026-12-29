@@ -142,7 +142,7 @@ fn started_worker_handle(lead_rows: &[Value]) -> anyhow::Result<String> {
         .as_array()
         .context("missing delegated workers")?;
     assert_eq!(delegates.len(), 1);
-    assert_eq!(delegates[0]["label"], "helper");
+    assert_eq!(delegates[0]["handle"], "helper");
     assert_eq!(delegates[0]["state"], "starting");
     delegates[0]["handle"]
         .as_str()

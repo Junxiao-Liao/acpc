@@ -11,8 +11,8 @@ use acpc_e2e::{
     },
 };
 use acpc_protocol::orchestration::{
-    AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, CancelSubagentStatus,
-    DelegateOutput, SubagentOutcome,
+    AssignmentLifecycle, AssignmentOutcomeStatus, CancelSubagentOutput, DelegateOutput,
+    SubagentOutcome,
 };
 use anyhow::Context;
 use serde_json::{Value, json};
@@ -169,7 +169,7 @@ async fn cancellation_during_session_open_never_prompts_the_worker() -> anyhow::
     assert_eq!(child.state, AssignmentLifecycle::Starting);
     let cancel: CancelSubagentOutput = serde_json::from_str(operation("cancel")?)?;
     assert_eq!(cancel.handle, child.handle);
-    assert_eq!(cancel.status, CancelSubagentStatus::Cancelled);
+    assert_eq!(cancel.state, AssignmentLifecycle::Cancelled);
     let joins: Vec<_> = rows.iter().filter(|row| row["kind"] == "join").collect();
     assert_eq!(joins.len(), 1);
     let payload = &joins[0]["payload"];

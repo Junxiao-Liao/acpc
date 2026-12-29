@@ -47,7 +47,7 @@ pub(crate) use review::{AssignmentReview, OpenReviews, ReviewExpectation, Review
 pub use state::WorkerInvocation;
 pub(crate) use state::{
     ActiveContext, AssignmentEntry, AssignmentLaunch, ControlShared, ControlState, JoinSnapshot,
-    JoinState, ParentLink, ParentReviewRouter, RuntimeOrchestration,
+    JoinState, ParentLink, ParentReviewRouter, RuntimeOrchestration, label_beside,
 };
 
 struct ControlOwner {

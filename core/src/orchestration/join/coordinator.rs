@@ -391,11 +391,10 @@ fn format_running(descriptor: &SubagentDescriptor) -> String {
         AssignmentLifecycle::Failed => "failed",
         AssignmentLifecycle::Cancelled => "cancelled",
     };
-    let label = if descriptor.label != descriptor.handle {
-        format!(" — {}", descriptor.label)
-    } else {
-        String::new()
-    };
+    let label = descriptor
+        .label
+        .as_ref()
+        .map_or_default(|label| format!(" — {label}"));
     let mut meta = vec![state];
     if let Some(candidate) = descriptor.candidate.as_deref() {
         meta.push(candidate);

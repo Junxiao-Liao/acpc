@@ -175,7 +175,7 @@ fn assert_distinct_workers_cancelled(rows: &[Value]) -> anyhow::Result<()> {
         let output: Value =
             serde_json::from_str(operation_text(rows, &format!("cancel_{index}"))?)?;
         assert_eq!(
-            output["status"], "cancelled",
+            output["state"], "cancelled",
             "per-handle cancel did not report cancellation: {output}"
         );
     }

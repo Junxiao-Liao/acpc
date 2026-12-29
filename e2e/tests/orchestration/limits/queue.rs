@@ -42,7 +42,7 @@ fn states(delegated: &Value) -> Vec<(String, String)> {
         .iter()
         .map(|child| {
             (
-                child["label"].as_str().unwrap_or_default().to_owned(),
+                child["handle"].as_str().unwrap_or_default().to_owned(),
                 child["state"].as_str().unwrap_or_default().to_owned(),
             )
         })

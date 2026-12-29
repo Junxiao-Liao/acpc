@@ -190,16 +190,10 @@ fn assert_ipc_session(lead_rows: &[Value]) {
 }
 
 fn assert_ipc_cancellations(lead_rows: &[Value]) {
-    let initial_cancel = parse_operation_stdout(lead_rows, "ipc_cancel");
-    assert_eq!(initial_cancel["status"].as_str(), Some("cancelled"));
-    assert_eq!(initial_cancel["already_finished"].as_bool(), Some(false));
-    let repeated_cancel = parse_operation_stdout(lead_rows, "ipc_cancel_again");
-    assert_eq!(repeated_cancel["status"].as_str(), Some("already_finished"));
-    assert_eq!(repeated_cancel["already_finished"].as_bool(), Some(true));
-    assert_eq!(
-        repeated_cancel["terminal_state"].as_str(),
-        Some("cancelled")
-    );
+    let first = parse_operation_stdout(lead_rows, "ipc_cancel");
+    let handle = &first["handle"];
+    assert_eq!(first, json!({"handle":handle,"state":"cancelled"}));
+    assert_eq!(parse_operation_stdout(lead_rows, "ipc_cancel_again"), first);
 }
 
 fn assert_ipc_outcomes(lead_rows: &[Value]) {

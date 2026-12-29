@@ -28,7 +28,6 @@ pub use research_updates::{
 };
 pub use tool_rights::{ToolRights, ToolUse, mcp_tool_name};
 pub use updates::{
-    CancelSubagentOutput, CancelSubagentStatus, DelegateOutput, MessageSubagentOutput,
-    MessageSubagentStatus, ReviewResolutionOutput, ReviewResolutionStatus, SubagentReview,
-    SubagentReviewKind,
+    CancelSubagentOutput, DelegateOutput, MessageSubagentOutput, MessageSubagentStatus,
+    ReviewResolutionOutput, ReviewResolutionStatus, SubagentReview, SubagentReviewKind,
 };

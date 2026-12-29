@@ -61,7 +61,8 @@ pub enum AssignmentOutcomeStatus {
 #[serde(deny_unknown_fields)]
 pub struct SubagentDescriptor {
     pub handle: String,
-    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<String>,
     pub state: AssignmentLifecycle,
