@@ -31,7 +31,9 @@ export function FieldFrame({
         </Field.Error>
       )}
       {error === undefined && detail !== undefined && (
-        <Field.Description className="text-meta text-text-tertiary">{detail}</Field.Description>
+        <Field.Description className="text-meta text-text-tertiary italic">
+          {detail}
+        </Field.Description>
       )}
     </Field.Root>
   )

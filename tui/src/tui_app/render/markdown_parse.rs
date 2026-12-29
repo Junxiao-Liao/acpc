@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use crate::tui_app::markdown_inline::InlineAtom;
 use crate::tui_app::markdown_table::MarkdownTable;
 use crate::tui_app::theme::{
-    accent_style, code_color, surface_bg, text_color, text_muted_style, text_strong_style,
+    code_color, notice_style, surface_bg, text_color, text_strong_color, title_style,
     tool_color,
 };
 
@@ -34,7 +34,7 @@ pub(crate) fn plain_style() -> Style {
 }
 
 fn quote_style() -> Style {
-    text_muted_style().add_modifier(Modifier::ITALIC)
+    notice_style()
 }
 
 pub(crate) fn parse_blocks(events: &mut MarkdownEvents<'_>, base: Style) -> Vec<MarkdownBlock> {
@@ -92,9 +92,18 @@ pub(crate) fn parse_blocks(events: &mut MarkdownEvents<'_>, base: Style) -> Vec<
 
 fn heading_style(level: HeadingLevel) -> Style {
     match level {
-        HeadingLevel::H1 => text_strong_style().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
-        _ => accent_style().add_modifier(Modifier::BOLD),
+        HeadingLevel::H1 => title_style().add_modifier(Modifier::UNDERLINED),
+        _ => title_style(),
     }
+}
+
+fn strong_style(current: Style) -> Style {
+    let style = if current.fg.is_none() || current.fg == Some(text_color()) {
+        current.fg(text_strong_color())
+    } else {
+        current
+    };
+    style.add_modifier(Modifier::BOLD)
 }
 
 fn parse_list(events: &mut MarkdownEvents<'_>, start: Option<u64>, base: Style) -> MarkdownBlock {
@@ -133,7 +142,7 @@ fn parse_table_cells(
 ) -> Vec<Vec<InlineAtom>> {
     let mut cells = Vec::new();
     let base = if header {
-        text_strong_style().add_modifier(Modifier::BOLD)
+        title_style()
     } else {
         plain_style()
     };
@@ -295,7 +304,7 @@ impl InlineBuilder {
                 self.push_style(style);
             }
             Event::Start(Tag::Strong) => {
-                let style = self.current_style().add_modifier(Modifier::BOLD);
+                let style = strong_style(self.current_style());
                 self.push_style(style);
             }
             Event::Start(Tag::Strikethrough) => {

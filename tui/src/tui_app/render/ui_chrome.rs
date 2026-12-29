@@ -13,8 +13,8 @@ use crate::tui_app::state::ToastKind;
 pub(super) use crate::tui_app::theme::{
     CRUMB_SEP, DIVIDER_ACTIVE, DIVIDER_IDLE, EMPTY_GUTTER, FOCUS_GUTTER, HAIRLINE, SCROLL_THUMB,
     SCROLL_TRACK, accent_color, accent_style, border_color, border_focus_color, canvas_bg,
-    row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg, text_faint_color,
-    text_muted_color, text_muted_style, text_strong_style,
+    notice_style, row_focus_bg, scroll_thumb_color, scroll_track_color, surface_bg,
+    text_faint_color, text_muted_color, text_muted_style, title_style,
 };
 use crate::tui_app::theme::{err_color, filled_style, ok_color, tool_color};
 
@@ -120,7 +120,7 @@ pub(crate) fn render_screen_chrome<L: AsRef<str>>(
         left_spans.push(Span::styled(
             (*crumb).to_owned(),
             if is_last {
-                text_strong_style().add_modifier(Modifier::BOLD)
+                title_style()
             } else if idx == 0 {
                 accent_style().add_modifier(Modifier::BOLD)
             } else {
@@ -205,7 +205,7 @@ pub(crate) fn render_dock_chrome(
     frame.render_widget(
         Paragraph::new(Span::styled(
             format!(" {title}"),
-            text_strong_style().add_modifier(Modifier::BOLD),
+            title_style(),
         )),
         title_row,
     );
@@ -218,7 +218,7 @@ pub(crate) fn render_dock_chrome(
             frame,
             dock.x + 1,
             row,
-            hint.trim_end_matches([' ', '·']),
+            hint.trim_end(),
             hit_map,
         );
     }
@@ -246,7 +246,7 @@ fn render_dock_hint(
     hit_map: &mut HitMap,
 ) {
     let area = Rect::new(column, row, hint.width() as u16, 1).intersection(frame.area());
-    frame.render_widget(Span::styled(hint.to_owned(), text_muted_style()), area);
+    frame.render_widget(Span::styled(hint.to_owned(), notice_style()), area);
     if let Some((before, from_escape)) = hint
         .find("Esc")
         .map(|start| (hint[..start].width(), &hint[start..]))

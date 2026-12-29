@@ -27,6 +27,14 @@
     isolation: isolate;
   }
 
+  strong {
+    font-weight: var(--font-weight-bold);
+  }
+
+  :is(h1, h2) {
+    font-weight: var(--font-weight-bold);
+  }
+
   button,
   [role="button"],
   summary {

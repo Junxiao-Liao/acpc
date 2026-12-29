@@ -89,7 +89,7 @@ export function Page({
           )}
           {title !== '' && (
             <header className="mb-5 flex min-h-9 items-center gap-3 md:mb-7">
-              <h1 className="min-w-0 flex-1 text-title font-semibold tracking-tight">
+              <h1 className="min-w-0 flex-1 text-title font-bold tracking-tight">
                 {menu === undefined ? (
                   <span className="block truncate">{title}</span>
                 ) : (

@@ -30,8 +30,8 @@ function ToastList() {
         <BaseToast.Title
           className={classNames(
             LONG_TEXT,
-            'min-w-0 flex-1 py-1 font-medium',
-            toast.type === 'error' && 'text-danger',
+            'min-w-0 flex-1 py-1',
+            toast.type === 'error' ? 'font-bold text-danger' : 'font-medium',
           )}
         />
         <BaseToast.Close

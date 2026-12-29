@@ -18,11 +18,11 @@ export function ErrorNotice({
   return (
     <div
       role="alert"
-      className="flex gap-3 rounded-card border border-border bg-surface px-4 py-3 text-interface"
+      className="flex gap-3 rounded-card border border-border border-l-3 border-l-danger bg-danger-soft px-4 py-3 text-interface"
     >
       <Icon icon={CircleAlert} size="medium" className="mt-px text-danger" />
       <div className="min-w-0 flex-1">
-        <p className={classNames(LONG_TEXT, 'font-medium')}>{titleText(title)}</p>
+        <p className={classNames(LONG_TEXT, 'font-bold text-danger')}>{titleText(title)}</p>
         {detail !== undefined && (
           <p className={classNames(LONG_TEXT, 'mt-0.5 text-text-secondary')}>{detail}</p>
         )}

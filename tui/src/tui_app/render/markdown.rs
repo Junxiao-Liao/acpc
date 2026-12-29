@@ -391,22 +391,46 @@ pub(crate) fn wrap_text(text: &str, max_width: usize) -> Vec<String> {
         .collect()
 }
 
+const SEGMENT_SEPARATOR: &str = " · ";
+
 pub(crate) fn wrap_name(name: &str, width: usize) -> Vec<String> {
+    wrap_segments(name.split(SEGMENT_SEPARATOR), width)
+}
+
+pub(crate) fn wrap_segments<'a>(
+    segments: impl IntoIterator<Item = &'a str>,
+    width: usize,
+) -> Vec<String> {
     let width = width.max(8);
-    name.split_inclusive(" · ")
-        .flat_map(|part| wrap_long_part(part, width))
-        .fold(Vec::new(), |mut rows: Vec<String>, part| {
-            match rows.last_mut() {
-                Some(row) if text_width(row) + text_width(part.trim_end()) <= width => {
-                    row.push_str(&part);
-                }
-                _ => rows.push(part),
-            }
-            rows
-        })
+    let mut rows: Vec<String> = Vec::new();
+    for segment in segments
         .into_iter()
-        .map(|row| row.trim_end().to_owned())
-        .collect()
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+    {
+        if let Some(row) = rows.last_mut()
+            && text_width(row) + text_width(SEGMENT_SEPARATOR) + text_width(segment) <= width
+        {
+            row.push_str(SEGMENT_SEPARATOR);
+            row.push_str(segment);
+            continue;
+        }
+        let mut segment_rows: Vec<String> = Vec::new();
+        for piece in wrap_long_part(segment, width) {
+            match segment_rows.last_mut() {
+                Some(row) if text_width(row) + text_width(piece.trim_end()) <= width => {
+                    row.push_str(&piece);
+                }
+                _ => segment_rows.push(piece),
+            }
+        }
+        rows.extend(
+            segment_rows
+                .into_iter()
+                .map(|row| row.trim_end().to_owned()),
+        );
+    }
+    rows
 }
 
 fn wrap_long_part(part: &str, width: usize) -> Vec<String> {

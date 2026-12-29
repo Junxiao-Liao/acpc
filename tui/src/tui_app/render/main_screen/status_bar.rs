@@ -14,11 +14,11 @@ use crate::tui_app::background::PendingOp;
 use crate::tui_app::preference_actions::effective_mode_badge;
 use crate::tui_app::render::popups::message_rows::MessageRows;
 use crate::tui_app::render::{spinner_frame, truncate_width};
-use crate::tui_app::state::{TuiState, WorkersFocus, on_one_line};
+use crate::tui_app::state::{ToastKind, TuiState, WorkersFocus, on_one_line};
 use crate::tui_app::text_sanitize::sanitize_single_line;
 use crate::tui_app::theme::{
-    accent_color, accent_style, err_color, ok_color, text_faint_color, text_muted_color,
-    tool_color, warn_color,
+    accent_style, err_style, notice_style, ok_style, text_faint_color, text_muted_style,
+    tool_color, warn_style,
 };
 use crate::tui_app::ui_chrome::{HitMap, HitTarget, toast_color};
 
@@ -27,15 +27,17 @@ const HELP_COMMAND: &str = "/help";
 
 struct StatusMessage {
     text: String,
+    style: Style,
     color: Color,
     passing: bool,
 }
 
 impl StatusMessage {
-    fn new(text: impl Into<String>, color: Color) -> Self {
+    fn new(text: impl Into<String>, style: Style) -> Self {
         Self {
             text: text.into(),
-            color,
+            color: style.fg.unwrap_or_else(text_faint_color),
+            style,
             passing: false,
         }
     }
@@ -64,16 +66,26 @@ pub(crate) fn pending_op_status(state: &TuiState, op: &PendingOp) -> String {
     .into_owned()
 }
 
+fn toast_message_style(kind: ToastKind) -> Style {
+    match kind {
+        ToastKind::Info => Style::default()
+            .fg(toast_color(kind))
+            .add_modifier(Modifier::BOLD),
+        ToastKind::Success => ok_style(),
+        ToastKind::Error | ToastKind::RefusedInput => err_style(),
+    }
+}
+
 fn status_message(state: &TuiState) -> StatusMessage {
     if let Some(toast) = state.toast_beside_transcript() {
-        return StatusMessage::new(toast.message.clone(), toast_color(toast.kind)).passing();
+        return StatusMessage::new(toast.message.clone(), toast_message_style(toast.kind)).passing();
     }
     if let Some(error) = &state.notifications.storage_problem {
         let error = on_one_line(error);
-        return StatusMessage::new(t!(app::HISTORY_NOT_SAVED_NOW, error = error), err_color());
+        return StatusMessage::new(t!(app::HISTORY_NOT_SAVED_NOW, error = error), err_style());
     }
     if let Some(op) = unscoped_pending_op(state) {
-        return StatusMessage::new(pending_op_status(state, op), accent_color()).passing();
+        return StatusMessage::new(pending_op_status(state, op), accent_style()).passing();
     }
     if state.overlay.form_waits_for_the_user()
         && let Some(form) = state.overlay.pending_forms.first()
@@ -83,16 +95,16 @@ fn status_message(state: &TuiState) -> StatusMessage {
                 forms::OPEN_HINT,
                 message = sanitize_single_line(&form.message)
             ),
-            warn_color(),
+            warn_style(),
         );
     }
     if !state.notifications.notice.is_empty() {
-        return StatusMessage::new(state.notifications.notice.clone(), text_muted_color());
+        return StatusMessage::new(state.notifications.notice.clone(), notice_style());
     }
     if state.session.active_turn.is_some() {
         let waits = state.overlay.approvals.current().is_some();
         if waits && !state.session.cancelling_turn {
-            return StatusMessage::new(t!(app::WAITING_FOR_YOU), warn_color());
+            return StatusMessage::new(t!(app::WAITING_FOR_YOU), warn_style());
         }
         let elapsed = state
             .session
@@ -104,38 +116,42 @@ fn status_message(state: &TuiState) -> StatusMessage {
         } else {
             t!(app::WORKING, spin = spin, elapsed = elapsed)
         };
-        return StatusMessage::new(progress, accent_color());
+        return StatusMessage::new(progress, accent_style());
     }
-    StatusMessage::new(String::new(), text_faint_color())
+    StatusMessage::new(String::new(), Style::default().fg(text_faint_color()))
 }
 
 struct StatusBadge {
     text: String,
-    color: Color,
+    style: Style,
     target: Option<HitTarget>,
 }
 
 impl StatusBadge {
-    fn new(text: impl Into<String>, color: Color, target: Option<HitTarget>) -> Self {
+    fn new(text: impl Into<String>, style: Style, target: Option<HitTarget>) -> Self {
         Self {
             text: text.into(),
-            color,
+            style,
             target,
         }
     }
 }
 
+fn badge_style(color: Color) -> Style {
+    Style::default().fg(color).add_modifier(Modifier::BOLD)
+}
+
 fn mode_badge(state: &TuiState, room: usize) -> StatusBadge {
     let (label, policy) = effective_mode_badge(state);
-    let color = match policy {
-        ApprovalPolicy::Bypass => err_color(),
-        ApprovalPolicy::Auto => tool_color(),
-        ApprovalPolicy::AllowEdits => warn_color(),
-        ApprovalPolicy::Manual => text_faint_color(),
+    let style = match policy {
+        ApprovalPolicy::Bypass => err_style(),
+        ApprovalPolicy::Auto => badge_style(tool_color()),
+        ApprovalPolicy::AllowEdits => warn_style(),
+        ApprovalPolicy::Manual => text_muted_style(),
     };
     StatusBadge::new(
         truncate_width(&t!(app::MODE_BADGE, label = label), room),
-        color,
+        style,
         Some(HitTarget::StatusMode),
     )
 }
@@ -153,7 +169,7 @@ fn pending_form_badge(state: &TuiState) -> Option<StatusBadge> {
     };
     Some(StatusBadge::new(
         text,
-        warn_color(),
+        warn_style(),
         Some(HitTarget::StatusForm),
     ))
 }
@@ -164,16 +180,14 @@ fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
         BridgeStatus::Connected => t!(bridge::BADGE),
         _ => t!(bridge::BADGE_WITH_STATE, state = status.label()),
     };
-    Some(StatusBadge::new(text, bridge_status_color(status), None))
+    Some(StatusBadge::new(text, bridge_status_style(status), None))
 }
 
-fn bridge_status_color(status: &BridgeStatus) -> Color {
+fn bridge_status_style(status: &BridgeStatus) -> Style {
     match status {
-        BridgeStatus::Connected => ok_color(),
-        BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => {
-            warn_color()
-        }
-        BridgeStatus::CannotConnect(_) | BridgeStatus::AuthFailed => err_color(),
+        BridgeStatus::Connected => ok_style(),
+        BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => warn_style(),
+        BridgeStatus::CannotConnect(_) | BridgeStatus::AuthFailed => err_style(),
     }
 }
 
@@ -183,14 +197,14 @@ fn needed_badges(state: &TuiState, room: usize) -> Vec<StatusBadge> {
     let queued = (queued_prompts > 0).then(|| {
         StatusBadge::new(
             t!(app::QUEUED_BADGE, count = queued_prompts),
-            warn_color(),
+            warn_style(),
             None,
         )
     });
     let workers = state.workers_pane_visible().then(|| {
         StatusBadge::new(
             t!(app::WORKERS_BADGE, count = state.streaming.workers.len()),
-            tool_color(),
+            badge_style(tool_color()),
             Some(HitTarget::StatusWorkers),
         )
     });
@@ -207,17 +221,17 @@ fn needed_badges(state: &TuiState, room: usize) -> Vec<StatusBadge> {
 
 fn usage_badges(state: &TuiState) -> impl Iterator<Item = StatusBadge> {
     let usage = &state.notifications.usage;
-    let context_color = if usage.context_is_nearly_full() {
-        warn_color()
+    let context_style = if usage.context_is_nearly_full() {
+        warn_style()
     } else {
-        text_muted_color()
+        text_muted_style()
     };
     let context = usage
         .context_label()
-        .map(|text| StatusBadge::new(text, context_color, None));
+        .map(|text| StatusBadge::new(text, context_style, None));
     let cost = usage
         .cost_label()
-        .map(|text| StatusBadge::new(text, text_muted_color(), None));
+        .map(|text| StatusBadge::new(text, text_muted_style(), None));
     context.into_iter().chain(cost)
 }
 
@@ -248,7 +262,7 @@ impl<'a> StatusRow<'a> {
         self.spans
             .push(Span::raw(" ".repeat(offset.saturating_sub(self.used))));
         self.spans
-            .push(Span::styled(text, Style::default().fg(text_faint_color())));
+            .push(Span::styled(text, text_muted_style()));
         self.hit_map.push_target(
             Rect::new(self.area.x + offset as u16, self.area.y, width as u16, 1),
             target,
@@ -318,7 +332,7 @@ pub(super) fn render_status_bar(
     if !above && !message.text.is_empty() {
         row.push(
             &truncate_width(&message.text, message_room),
-            Style::default().fg(message.color),
+            message.style,
             message.passing.then_some(HitTarget::ToastDismiss),
         );
     }
@@ -328,14 +342,14 @@ pub(super) fn render_status_bar(
         let style = if focused {
             accent_style().add_modifier(Modifier::BOLD)
         } else {
-            Style::default().fg(badge.color)
+            badge.style
         };
         row.push(&badge.text, style, badge.target);
     }
     let help_width = BETWEEN_BADGES.width() + HELP_COMMAND.width() + 1;
     for badge in bridge_badge(state).into_iter().chain(usage_badges(state)) {
         if row.room() >= BETWEEN_BADGES.width() + badge.text.width() + help_width {
-            row.push(&badge.text, Style::default().fg(badge.color), badge.target);
+            row.push(&badge.text, badge.style, badge.target);
         }
     }
     if row.room() >= help_width {

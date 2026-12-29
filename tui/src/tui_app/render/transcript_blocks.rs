@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use rust_i18n::t;
 
@@ -11,8 +11,8 @@ use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{PlanStep, TranscriptItem, TuiState};
 use crate::tui_app::text_sanitize::sanitize_terminal_text;
 use crate::tui_app::theme::{
-    accent_style, err_color, ok_color, text_faint_color, text_muted_color, text_muted_style,
-    tool_color, user_color,
+    accent_style, err_style, notice_style, ok_style, text_faint_color, text_muted_style,
+    title_style, tool_color, user_color,
 };
 
 const COMPLETED_STEP: &str = "completed";
@@ -38,11 +38,11 @@ pub(crate) fn wrap_block(
         TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::Plan(steps) => (plan_lines(steps, wrap_width), Vec::new()),
         TranscriptItem::System(text) => {
-            let lines = marked_lines("·", faint_style(), text, text_muted_style(), wrap_width);
+            let lines = marked_lines("·", faint_style(), text, notice_style(), wrap_width);
             (lines, Vec::new())
         }
         TranscriptItem::Error(text) => {
-            let style = Style::default().fg(err_color());
+            let style = err_style();
             (
                 marked_lines("×", style, text, style, wrap_width),
                 Vec::new(),
@@ -117,7 +117,7 @@ fn thought_lines(text: &str, actor: Option<&str>, wrap_width: usize) -> Vec<Rend
         Some(actor) => t!(app::THINKING_ACTOR, actor = actor).into_owned(),
         None => t!(app::THINKING).into_owned(),
     };
-    let label_style = faint_style().add_modifier(Modifier::ITALIC);
+    let label_style = notice_style();
     let mut lines = vec![gutter_line("  ▾ ", Span::styled(label, label_style), None)];
     lines.extend(thought_body_lines(text, wrap_width));
     lines.push(RenderedLine::empty());
@@ -125,7 +125,7 @@ fn thought_lines(text: &str, actor: Option<&str>, wrap_width: usize) -> Vec<Rend
 }
 
 pub(super) fn thought_body_lines(text: &str, wrap_width: usize) -> Vec<RenderedLine> {
-    let body_style = text_muted_style().add_modifier(Modifier::ITALIC);
+    let body_style = notice_style();
     text.lines()
         .flat_map(|raw| wrap_words(raw, wrap_width.saturating_sub(4).max(8)))
         .map(|row| {
@@ -140,7 +140,7 @@ pub(super) fn assistant_actor_line(actor: &str) -> RenderedLine {
         2,
         vec![
             Span::styled("  ", faint_style()),
-            Span::styled(actor.to_owned(), faint_style()),
+            Span::styled(actor.to_owned(), notice_style()),
         ],
         None,
     )
@@ -223,10 +223,9 @@ fn plan_title(steps: &[PlanStep]) -> String {
 }
 
 fn plan_lines(steps: &[PlanStep], wrap_width: usize) -> Vec<RenderedLine> {
-    let title = Span::styled(plan_title(steps), text_muted_style());
+    let title = Span::styled(plan_title(steps), title_style());
     let body = steps.iter().flat_map(|step| {
-        let (mark, color) = step_mark(&step.status);
-        let style = Style::default().fg(color);
+        let (mark, style) = step_mark(&step.status);
         wrap_words(&step.text, wrap_width.saturating_sub(4).max(8))
             .into_iter()
             .enumerate()
@@ -256,11 +255,16 @@ pub(crate) fn plan_text(steps: &[PlanStep]) -> String {
         .join("\n")
 }
 
-fn step_mark(status: &str) -> (&'static str, Color) {
+fn step_mark(status: &str) -> (&'static str, Style) {
     match status {
-        "" => (" ", text_muted_color()),
-        COMPLETED_STEP => ("✓", ok_color()),
-        "in_progress" => ("●", tool_color()),
-        _ => ("◌", text_muted_color()),
+        "" => (" ", text_muted_style()),
+        COMPLETED_STEP => ("✓", ok_style()),
+        "in_progress" => (
+            "●",
+            Style::default()
+                .fg(tool_color())
+                .add_modifier(Modifier::BOLD),
+        ),
+        _ => ("◌", text_muted_style()),
     }
 }

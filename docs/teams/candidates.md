@@ -10,7 +10,7 @@ A tier can offer several agents. Each one is a candidate, and the agent above pi
 | Model | Left empty, the default of the harness |
 | Effort | Left empty, the default |
 | Intelligence | 1 to 10, where 10 is the smartest; 5 if you do not set it |
-| Note | When to use it, for example `use for exploration`; can stay empty |
+| Note | When to use it, for example `fast code search`; can stay empty |
 
 The intelligence is your own judgement. It tells the lead which agent suits a hard task and which one a simple task. The note goes to the lead as you wrote it, up to 300 characters, and counts before the intelligence. It also helps when a tier has only one agent.
 
@@ -21,7 +21,7 @@ In `/tiers`, choose `Add candidate` in the middle or worker tier. On the command
 ```sh
 acpc tiers set --mode 2-tier --lead claude \
   --worker-candidate harness=codex,model=gpt-5,effort=high,intelligence=9 \
-  --worker-candidate "harness=lh,intelligence=6,note=use for exploration"
+  --worker-candidate "harness=lh,intelligence=6,note=fast code search"
 ```
 
 `note=` comes last: everything behind it belongs to the note, also commas.

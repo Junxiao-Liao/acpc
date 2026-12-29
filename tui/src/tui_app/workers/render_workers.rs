@@ -10,7 +10,7 @@ use unicode_width::UnicodeWidthStr;
 use rust_i18n::t;
 
 use crate::strings::app;
-use crate::tui_app::markdown::{wrap_name, wrap_words};
+use crate::tui_app::markdown::{wrap_name, wrap_segments, wrap_words};
 use crate::tui_app::render::truncate_width;
 use crate::tui_app::state::{TuiState, WorkersFocus};
 use crate::tui_app::theme::{
@@ -292,11 +292,9 @@ fn worker_rows(
     let actor = worker_actor_label(node, state);
     let slot = node.awaited_slot.as_deref().unwrap_or_default();
     let actor = Some(actor).filter(|actor| !slot.starts_with(actor.as_str()));
-    let composition = join_nonempty(vec![
-        actor.unwrap_or_default(),
-        node.usage.context_label().unwrap_or_default(),
-        node.usage.cost_label().unwrap_or_default(),
-    ]);
+    let context = node.usage.context_label().unwrap_or_default();
+    let cost = node.usage.cost_label().unwrap_or_default();
+    let composition = [actor.as_deref().unwrap_or_default(), &context, &cost];
     let activity = worker_activity_text(state, node);
     let activity = match node.status {
         WorkerStatus::Done | WorkerStatus::Cancelled => Vec::new(),
@@ -307,7 +305,7 @@ fn worker_rows(
         WorkerStatus::Queued => within_lines(wrap_name(&activity, text_width), text_width),
         _ => vec![compact_label(&activity, text_width)],
     };
-    let details = within_lines(wrap_name(&composition, text_width), text_width)
+    let details = within_lines(wrap_segments(composition, text_width), text_width)
         .into_iter()
         .map(|left| row(left, text_muted_color()))
         .chain(activity.into_iter().map(|left| row(left, color)))

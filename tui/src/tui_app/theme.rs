@@ -46,6 +46,7 @@ struct Palette {
     row_focus_bg: Color,
     text: Color,
     text_strong: Color,
+    title: Color,
     text_muted: Color,
     text_faint: Color,
     rule: Color,
@@ -66,6 +67,7 @@ const AUTO: Palette = Palette {
     row_focus_bg: Color::Reset,
     text: Color::Reset,
     text_strong: Color::Reset,
+    title: Color::Cyan,
     text_muted: Color::DarkGray,
     text_faint: Color::DarkGray,
     rule: Color::DarkGray,
@@ -86,6 +88,7 @@ const LIGHT: Palette = Palette {
     row_focus_bg: Color::Rgb(232, 223, 200),
     text: Color::Rgb(29, 48, 43),
     text_strong: Color::Rgb(15, 31, 27),
+    title: Color::Rgb(15, 95, 120),
     text_muted: Color::Rgb(89, 104, 98),
     text_faint: Color::Rgb(124, 136, 129),
     rule: Color::Rgb(206, 200, 187),
@@ -106,6 +109,7 @@ const DARK: Palette = Palette {
     row_focus_bg: Color::Rgb(37, 54, 49),
     text: Color::Rgb(238, 235, 226),
     text_strong: Color::Rgb(248, 246, 239),
+    title: Color::Rgb(123, 198, 194),
     text_muted: Color::Rgb(154, 169, 162),
     text_faint: Color::Rgb(105, 122, 114),
     rule: Color::Rgb(56, 72, 66),
@@ -126,6 +130,7 @@ const COLOR16: Palette = Palette {
     row_focus_bg: Color::Reset,
     text: Color::Reset,
     text_strong: Color::Reset,
+    title: Color::Cyan,
     text_muted: Color::DarkGray,
     text_faint: Color::DarkGray,
     rule: Color::DarkGray,
@@ -146,6 +151,7 @@ const HIGH_CONTRAST: Palette = Palette {
     row_focus_bg: Color::Reset,
     text: Color::Reset,
     text_strong: Color::Reset,
+    title: Color::Cyan,
     text_muted: Color::Reset,
     text_faint: Color::Reset,
     rule: Color::Reset,
@@ -211,6 +217,10 @@ pub(super) fn text_color() -> Color {
 
 pub(super) fn text_strong_color() -> Color {
     palette().text_strong
+}
+
+fn title_color() -> Color {
+    palette().title
 }
 
 pub(super) fn text_muted_color() -> Color {
@@ -313,6 +323,12 @@ pub(super) fn text_strong_style() -> ratatui::style::Style {
         .add_modifier(Modifier::BOLD)
 }
 
+pub(super) fn title_style() -> ratatui::style::Style {
+    ratatui::style::Style::default()
+        .fg(title_color())
+        .add_modifier(Modifier::BOLD)
+}
+
 pub(super) fn text_muted_style() -> ratatui::style::Style {
     let style = ratatui::style::Style::default().fg(text_muted_color());
     if active_theme() == ThemeId::HighContrast {
@@ -322,20 +338,30 @@ pub(super) fn text_muted_style() -> ratatui::style::Style {
     }
 }
 
+pub(super) fn notice_style() -> ratatui::style::Style {
+    text_muted_style().add_modifier(Modifier::ITALIC)
+}
+
 pub(super) fn accent_style() -> ratatui::style::Style {
     high_contrast_bold(ratatui::style::Style::default().fg(accent_color()))
 }
 
 pub(super) fn warn_style() -> ratatui::style::Style {
-    high_contrast_bold(ratatui::style::Style::default().fg(warn_color()))
+    ratatui::style::Style::default()
+        .fg(warn_color())
+        .add_modifier(Modifier::BOLD)
 }
 
 pub(super) fn err_style() -> ratatui::style::Style {
-    high_contrast_bold(ratatui::style::Style::default().fg(err_color()))
+    ratatui::style::Style::default()
+        .fg(err_color())
+        .add_modifier(Modifier::BOLD)
 }
 
 pub(super) fn ok_style() -> ratatui::style::Style {
-    high_contrast_bold(ratatui::style::Style::default().fg(ok_color()))
+    ratatui::style::Style::default()
+        .fg(ok_color())
+        .add_modifier(Modifier::BOLD)
 }
 
 fn high_contrast_bold(style: ratatui::style::Style) -> ratatui::style::Style {
