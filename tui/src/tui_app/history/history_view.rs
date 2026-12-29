@@ -157,6 +157,7 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
 
 pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.session.logical_session_id = None;
+    state.session.branch_point = None;
     state.streaming.transcript.clear();
     state.streaming.research_runs.clear();
     state.streaming.expanded_transcript_folds.clear();

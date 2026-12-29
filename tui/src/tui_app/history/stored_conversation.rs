@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
 use acpc_core::LocalEventStore;
+use acpc_core::local_events::branch::BranchPoint;
 use rust_i18n::t;
-use uuid::Uuid;
 
 use crate::strings::app;
 use crate::tui_app::render_transcript::plan_text;
@@ -18,18 +18,22 @@ pub(crate) struct StoredConversation {
 
 pub(crate) async fn stored_conversation(
     store: &LocalEventStore,
-    logical_session_id: Uuid,
+    conversation: BranchPoint,
 ) -> anyhow::Result<StoredConversation> {
     let mut shown = Box::new(TuiState::new(PathBuf::new()));
-    shown.session.logical_session_id = Some(logical_session_id);
+    shown.session.logical_session_id = Some(conversation.session);
     loop {
         let events = store
-            .replay(logical_session_id, shown.session.last_seq)
+            .replay(conversation.session, shown.session.last_seq)
             .await?;
-        if events.is_empty() {
+        let mut wanted = events
+            .iter()
+            .take_while(|event| event.seq <= conversation.up_to_seq)
+            .peekable();
+        if wanted.peek().is_none() {
             break;
         }
-        for event in &events {
+        for event in wanted {
             shown.apply_historical_event(event);
         }
     }

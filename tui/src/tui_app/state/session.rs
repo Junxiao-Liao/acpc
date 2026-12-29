@@ -2,11 +2,13 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::ActiveOrchestration;
+use acpc_core::local_events::branch::BranchPoint;
 use acpc_core::research::research_command_line;
 use acpc_protocol::capabilities::SessionControls;
 use acpc_protocol::events::NextTurnSettings;
 use acpc_protocol::local_sessions::LocalSessionSummary;
 use acpc_protocol::orchestration::ResearchRequest;
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use crate::tui_app::background::SetupSnapshot;
@@ -17,7 +19,8 @@ use crate::tui_app::submitted_prompt::SubmittedPrompt;
 pub(crate) enum NextSession {
     New,
     Saved(Uuid),
-    Fork(Option<i64>),
+    Fork,
+    Branch(BranchPoint),
 }
 
 pub(crate) struct WaitingPrompt {
@@ -38,6 +41,8 @@ impl WaitingPrompt {
 #[derive(Default)]
 pub(crate) struct SessionState {
     pub logical_session_id: Option<Uuid>,
+    pub branch_point: Option<BranchPoint>,
+    pub stopping_session: Option<JoinHandle<()>>,
     pub local_cwd: PathBuf,
     pub harness: String,
     pub approval_mode: String,
@@ -63,6 +68,11 @@ pub(crate) struct SessionState {
 }
 
 impl SessionState {
+    pub(crate) fn stored_conversation(&self) -> Option<BranchPoint> {
+        self.branch_point
+            .or_else(|| self.logical_session_id.map(BranchPoint::end_of))
+    }
+
     pub(crate) fn enter_mode(&mut self, mode_id: String) {
         self.approval_mode = mode_id;
         self.next_mode = None;

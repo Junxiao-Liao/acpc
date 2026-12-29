@@ -22,8 +22,9 @@ use crate::tui_app::bridge_actions::{
 };
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::conversation_actions::{
-    cancel_turn, copy_whole_conversation, export_transcript, fork_session, open_sessions_overlay,
-    open_tree, resolve_permission, resume_session, start_new_session, submit_prompt,
+    cancel_turn, continue_from, copy_whole_conversation, export_transcript, fork_session,
+    open_sessions_overlay, open_tree, resolve_permission, resume_session, start_new_session,
+    submit_prompt,
 };
 use crate::tui_app::form_actions::resolve_form;
 use crate::tui_app::history_actions::load_older_history;
@@ -55,10 +56,7 @@ pub(crate) struct IdleActionContext<'a> {
 pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionContext<'_>) {
     let effect: BoxFuture<'_, ()> = match action {
         UiAction::None | UiAction::OpenFormModelPicker => return,
-        UiAction::Quit => {
-            ctx.quitting.cancel();
-            return;
-        }
+        UiAction::Quit => return ctx.quitting.cancel(),
         UiAction::AskSideQuestion(question) => return ask_side_question(&mut ctx, question),
         UiAction::OpenTiers => return open_tiers_screen(&mut ctx).await,
         UiAction::OpenConnect => return open_connect_screen(&mut ctx).await,
@@ -126,7 +124,8 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::SelectDefaultHarness(id) => select_default_harness(&mut ctx, id).boxed(),
         UiAction::SetTheme(theme) => apply_set_theme(ctx.store, ctx.state, theme).boxed(),
         UiAction::ResumeSession(id) => resume_session(&mut ctx, id).boxed(),
-        UiAction::ForkSession { up_to_seq } => fork_session(&mut ctx, up_to_seq).boxed(),
+        UiAction::ForkSession => fork_session(&mut ctx).boxed(),
+        UiAction::ContinueFrom(point) => continue_from(&mut ctx, point).boxed(),
         UiAction::OpenTreeOverlay => open_tree(&mut ctx).boxed(),
         UiAction::ExportTranscript { path } => export_transcript(&mut ctx, path).boxed(),
         UiAction::CopyConversation => copy_whole_conversation(&mut ctx).boxed(),

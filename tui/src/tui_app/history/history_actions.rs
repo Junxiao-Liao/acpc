@@ -10,7 +10,7 @@ use crate::tui_app::session_ops::ActiveSession;
 use crate::tui_app::state::session::NextSession;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TranscriptItem, TuiState};
 
-const STOPPING_IS_AWAITED_FOR: Duration = Duration::from_secs(1);
+pub(crate) const STOPPING_IS_AWAITED_FOR: Duration = Duration::from_secs(1);
 const TASK_CHARACTERS: usize = 50;
 
 pub(crate) async fn replace_with_disconnected_new(
@@ -96,14 +96,33 @@ pub(crate) async fn leave_session(
     store: &LocalEventStore,
     state: &mut TuiState,
 ) -> Option<String> {
+    let (left, stopped_task) = detach_session(active, bridge, state).await?;
+    left.leave(store, STOPPING_IS_AWAITED_FOR).await;
+    stopped_task
+}
+
+pub(crate) async fn leave_session_in_background(
+    active: &mut Option<ActiveSession>,
+    bridge: &mut Option<LiveBridge>,
+    state: &mut TuiState,
+) -> Option<String> {
+    let (left, stopped_task) = detach_session(active, bridge, state).await?;
+    state.session.stopping_session = Some(left.stop_in_background());
+    stopped_task
+}
+
+async fn detach_session(
+    active: &mut Option<ActiveSession>,
+    bridge: &mut Option<LiveBridge>,
+    state: &mut TuiState,
+) -> Option<(ActiveSession, Option<String>)> {
     if let Some(old_bridge) = bridge.take() {
         old_bridge.cancel.cancel();
     }
     let was_busy = is_busy(active.as_ref()).await;
     let left = active.take()?;
-    left.leave(store, STOPPING_IS_AWAITED_FOR).await;
     state.return_waiting_prompts();
-    was_busy.then(|| running_task(state))
+    Some((left, was_busy.then(|| running_task(state))))
 }
 
 pub(crate) fn with_stopped_task(notice: String, stopped: Option<String>) -> String {

@@ -1,4 +1,5 @@
 use super::key_dispatch::handle_key_impl;
+use acpc_core::local_events::branch::BranchPoint;
 use acpc_core::{Harness, HarnessDefaults, TierSetup};
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::{SessionConfigChoice, SessionModel};
@@ -24,9 +25,8 @@ pub(crate) enum UiAction {
     None,
     SubmitPrompt(SubmittedPrompt),
     AskSideQuestion(String),
-    ForkSession {
-        up_to_seq: Option<i64>,
-    },
+    ForkSession,
+    ContinueFrom(BranchPoint),
     OpenTreeOverlay,
     ExportTranscript {
         path: String,

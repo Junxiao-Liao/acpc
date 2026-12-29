@@ -4,6 +4,7 @@ pub mod connect_switch;
 pub mod conversation_commands;
 pub mod error_details;
 pub mod file_completion;
+pub mod going_back;
 pub mod model_picker;
 pub mod module05_acceptance;
 pub mod refused_saves;

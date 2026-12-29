@@ -258,6 +258,7 @@ impl TuiState {
         LaunchOp {
             op_id,
             cancel,
+            stopping_session: self.session.stopping_session.take(),
             store: store.clone(),
             named_tiers: self
                 .session
@@ -424,6 +425,7 @@ impl TuiState {
     ) {
         self.notifications.notice.clear();
         self.session.logical_session_id = Some(logical_session_id);
+        self.session.branch_point = None;
         self.session.harness = harness;
         self.session.controls = controls;
         self.session.next_turn = NextTurnSettings::default();

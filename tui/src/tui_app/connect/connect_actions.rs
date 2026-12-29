@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use crate::strings::connect;
 use crate::tui_app::session_ops::{
-    ResumeFolder, SessionBgResult, spawn_resume_session, spawn_start_session,
+    ResumeFolder, SessionBgResult, spawn_branch_session, spawn_resume_session, spawn_start_session,
 };
 use crate::tui_app::state::TuiState;
 
@@ -17,6 +17,18 @@ pub(crate) fn spawn_connect_current(
     state: &mut TuiState,
     sess_tx: &mpsc::UnboundedSender<SessionBgResult>,
 ) -> bool {
+    if let Some((branch, point)) = state
+        .session
+        .logical_session_id
+        .zip(state.session.branch_point)
+    {
+        let harness = state.session.harness.clone();
+        let label = t!(connect::CONNECTING_TO, id = harness);
+        let op = state.start_launch(Some(harness.clone()), label, store, sess_tx);
+        let folder = state.session.local_cwd.clone();
+        spawn_branch_session(op, branch, point, harness, folder);
+        return true;
+    }
     if let Some(id) = state.session.logical_session_id {
         let harness = Some(state.session.harness.clone())
             .filter(|harness| !harness.is_empty() && state.shows_conversation(id));

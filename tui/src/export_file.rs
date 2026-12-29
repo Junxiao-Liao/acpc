@@ -2,6 +2,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use acpc_core::LocalEventStore;
+use acpc_core::local_events::branch::BranchPoint;
 use anyhow::{Context, ensure};
 use rust_i18n::t;
 use uuid::Uuid;
@@ -11,14 +12,14 @@ use crate::tui_app::stored_conversation::stored_conversation;
 
 pub(crate) async fn export_conversation(
     store: &LocalEventStore,
-    logical_session_id: Uuid,
+    conversation: BranchPoint,
     session_folder: &Path,
     typed_path: &str,
 ) -> anyhow::Result<PathBuf> {
-    let header = t!(app::EXPORT_DOCUMENT_HEADER, id = logical_session_id);
-    let conversation = stored_conversation(store, logical_session_id).await?;
-    let document = format!("{header}\n\n{}\n", conversation.markdown);
-    let id = logical_session_id.to_string();
+    let header = t!(app::EXPORT_DOCUMENT_HEADER, id = conversation.session);
+    let stored = stored_conversation(store, conversation).await?;
+    let document = format!("{header}\n\n{}\n", stored.markdown);
+    let id = conversation.session.to_string();
     let default_name = format!("acpc-session-{}.md", id.get(..8).unwrap_or(&id));
     let chosen = chosen_file(session_folder, typed_path, &default_name);
     let folder = chosen.parent().unwrap_or(session_folder);

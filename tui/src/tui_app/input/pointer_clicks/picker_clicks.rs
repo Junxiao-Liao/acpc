@@ -48,12 +48,13 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             action
         }
         Some(Overlay::Tree(mut tree)) => {
-            let action = if (tree.selected == idx || is_double) && !tree.confirming {
-                choose_turn(&mut tree)
+            let is_chosen = tree.selected == idx || is_double;
+            tree.selected = idx.min(tree.turns.len().saturating_sub(1));
+            let action = if is_chosen {
+                choose_turn(&tree)
             } else {
                 UiAction::None
             };
-            tree.selected = idx.min(tree.turns.len().saturating_sub(1));
             state.overlay.overlay = Some(Overlay::Tree(tree));
             action
         }

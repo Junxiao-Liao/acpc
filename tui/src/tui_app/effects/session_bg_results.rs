@@ -2,7 +2,9 @@ use std::path::Path;
 
 use acpc_core::{LocalEventStore, SettingChange};
 use acpc_protocol::capabilities::SessionControls;
+use acpc_protocol::history::HistoryPage;
 use tokio::sync::mpsc;
+use uuid::Uuid;
 
 use rust_i18n::t;
 
@@ -50,6 +52,7 @@ pub(crate) async fn apply_session_bg_result(
                 show_saved_conversation(ctx.state, *conversation);
             }
         }
+        SessionBgResult::BranchPage { branch, page } => show_branch(ctx.state, branch, page),
         SessionBgResult::Launch { op_id, end } => {
             let current = ctx.state.finish_pending_op(op_id);
             match end {
@@ -129,6 +132,16 @@ fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation
     if !state.shows_conversation(id) {
         state.reset_for_session(id, harness, SessionControls::default());
         show_history(state, folder, history);
+    }
+}
+
+fn show_branch(state: &mut TuiState, branch: Uuid, page: Result<HistoryPage, String>) {
+    let is_expected = state.session.branch_point.is_some()
+        && state.session.logical_session_id == Some(branch)
+        && state.session.last_seq == 0;
+    if is_expected {
+        let folder = state.session.local_cwd.clone();
+        show_history(state, folder, page);
     }
 }
 

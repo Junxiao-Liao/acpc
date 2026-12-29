@@ -23,5 +23,3 @@ pub(crate) const SIDE_QUESTION_HINT: &str = "overlays.side_question_hint";
 pub(crate) const SIDE_QUESTION_WORKING: &str = "overlays.side_question_working";
 pub(crate) const SIDE_QUESTION_FAILED: &str = "overlays.side_question_failed";
 pub(crate) const TREE_HINT: &str = "overlays.tree_hint";
-pub(crate) const TREE_CONFIRM: &str = "overlays.tree_confirm";
-pub(crate) const TREE_CONFIRM_HINT: &str = "overlays.tree_confirm_hint";

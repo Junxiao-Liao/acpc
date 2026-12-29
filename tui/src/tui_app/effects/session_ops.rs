@@ -5,12 +5,12 @@ use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::diagnostics::redact_secrets;
-use acpc_core::local_events::branch::BranchPoint;
-use acpc_core::local_events::lineage::turn_index;
+use acpc_core::local_events::branch::{BranchPoint, branch_page};
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -25,7 +25,9 @@ use crate::tui_app::history_view::apply_latest_page;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::side_question::SideAnswerProgress;
 use crate::tui_app::state::TuiState;
-pub(crate) use active_session::{ActiveSession, leave_session_started_for_commands};
+pub(crate) use active_session::{
+    ActiveSession, leave_session_started_for_commands, wait_until_stopped,
+};
 
 const COMMANDS_ARRIVE_WITHIN: Duration = Duration::from_secs(1);
 
@@ -62,6 +64,10 @@ pub(crate) struct SavedConversation {
 }
 
 pub(crate) enum SessionBgResult {
+    BranchPage {
+        branch: Uuid,
+        page: Result<HistoryPage, String>,
+    },
     SavedConversation {
         op_id: u64,
         conversation: Box<SavedConversation>,
@@ -90,6 +96,7 @@ pub(crate) enum SessionBgResult {
 pub(crate) struct LaunchOp {
     pub op_id: u64,
     pub cancel: CancellationToken,
+    pub stopping_session: Option<JoinHandle<()>>,
     pub store: LocalEventStore,
     pub named_tiers: Option<ActiveOrchestration>,
     pub results: mpsc::UnboundedSender<SessionBgResult>,
@@ -106,12 +113,14 @@ fn spawn_launch<Launch>(
     let LaunchOp {
         op_id,
         cancel,
+        stopping_session,
         store,
         named_tiers,
         results,
     } = op;
     tokio::spawn(async move {
         let launch = async {
+            wait_until_stopped(stopping_session).await;
             let orchestration = match named_tiers {
                 Some(named) => Some(named),
                 None => store.load_settings().await?.active_orchestration(),
@@ -206,47 +215,43 @@ async fn saved_conversation(
     })
 }
 
-pub(crate) fn spawn_fork_session(
+pub(crate) fn spawn_branch_session(
     op: LaunchOp,
-    source: Uuid,
-    up_to_seq: Option<i64>,
-    turn_is_running: bool,
+    branch: Uuid,
+    point: BranchPoint,
+    harness_id: String,
     local_cwd: PathBuf,
 ) {
     spawn_launch(op, async move |store, orchestration| {
-        let last_finished = if turn_is_running {
-            let turns = turn_index(&store, source).await?;
-            turns.last().map_or(0, |running| running.seq - 1)
-        } else {
-            store.head(source).await?
-        };
-        let up_to_seq = up_to_seq.map_or(last_finished, |seq| seq.min(last_finished));
         let registry = store.load_registry().await?;
-        let binding = store.latest_binding(source).await?;
-        let launched = Box::pin(launch_session::start_branch(
-            LaunchInput {
-                registry: &registry,
-                store: &store,
-                cwd: Some(local_cwd.as_path()),
-                folder_if_missing: None,
-                harness_id: Some(&binding.harness_id),
-                model_id: None,
-                resume: None,
-                forms: true,
-                orchestration: orchestration.as_ref(),
-            },
-            Uuid::new_v4(),
-            BranchPoint {
-                session: source,
-                up_to_seq,
-            },
-        ))
-        .await?;
-        let notice = t!(
-            app::FORKED_NOTICE,
-            short = short_id(launched.logical_session_id)
-        );
+        let input = LaunchInput {
+            registry: &registry,
+            store: &store,
+            cwd: Some(local_cwd.as_path()),
+            folder_if_missing: None,
+            harness_id: Some(&harness_id),
+            model_id: None,
+            resume: None,
+            forms: true,
+            orchestration: orchestration.as_ref(),
+        };
+        let launched = Box::pin(launch_session::start_branch(input, branch, point)).await?;
+        let notice = t!(app::FORKED_NOTICE, short = short_id(branch));
         Ok((launched, notice.into_owned()))
+    });
+}
+
+pub(crate) fn spawn_load_branch_page(
+    store: LocalEventStore,
+    point: BranchPoint,
+    branch: Uuid,
+    results: mpsc::UnboundedSender<SessionBgResult>,
+) {
+    tokio::spawn(async move {
+        let page = branch_page(&store, point, branch)
+            .await
+            .map_err(|error| format!("{error:#}"));
+        let _ = results.send(SessionBgResult::BranchPage { branch, page });
     });
 }
 
@@ -417,6 +422,7 @@ pub(crate) async fn finalize_active(
         state.session.harness = launched.harness_id;
         state.session.controls = controls;
         state.session.local_cwd = folder;
+        state.session.branch_point = None;
     } else {
         state.reset_for_session(logical_session_id, launched.harness_id, controls);
         show_history(state, folder, history);

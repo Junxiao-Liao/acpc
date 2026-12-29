@@ -4,11 +4,12 @@ use acpc_core::local_events::lineage::turn_index;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use tokio::sync::broadcast;
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::tui_app::actions::IdleActionContext;
-use crate::tui_app::history_actions::leave_session;
+use crate::tui_app::history_actions::{STOPPING_IS_AWAITED_FOR, leave_session};
 use crate::tui_app::history_view::clear_to_disconnected_draft;
 
 pub(crate) struct ActiveSession {
@@ -23,14 +24,23 @@ impl ActiveSession {
         self.live.stop().await;
     }
 
+    pub(crate) fn stop_in_background(self) -> JoinHandle<()> {
+        tokio::spawn(self.shutdown())
+    }
+
     pub(crate) async fn leave(self, store: &LocalEventStore, stopping_is_awaited_for: Duration) {
         let id = self.logical_session_id;
         let may_forget = !self.is_kept_without_prompts;
-        let stopping = tokio::spawn(self.shutdown());
-        let _ = timeout(stopping_is_awaited_for, stopping).await;
+        let _ = timeout(stopping_is_awaited_for, self.stop_in_background()).await;
         if may_forget && has_no_prompt(store, id).await {
             let _ = store.delete_session(id).await;
         }
+    }
+}
+
+pub(crate) async fn wait_until_stopped(stopping: Option<JoinHandle<()>>) {
+    if let Some(stopping) = stopping {
+        let _ = timeout(STOPPING_IS_AWAITED_FOR, stopping).await;
     }
 }
 

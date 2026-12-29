@@ -72,6 +72,7 @@ pub(crate) const SAVING_BEFORE_EXIT: &str = "app.saving_before_exit";
 pub(crate) const LOGIN_FROM_CONNECT: &str = "app.login_from_connect";
 pub(crate) const SWITCH_FAILED: &str = "app.switch_failed";
 pub(crate) const RESUMED_NOTICE: &str = "app.resumed_notice";
+pub(crate) const CONTINUES_IN_A_BRANCH: &str = "app.continues_in_a_branch";
 pub(crate) const FORKED_NOTICE: &str = "app.forked_notice";
 pub(crate) const SWITCH_CANCELLED: &str = "app.switch_cancelled";
 pub(crate) const NO_HARNESS_CONFIGURED: &str = "app.no_harness_configured";

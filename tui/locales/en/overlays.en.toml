@@ -25,5 +25,3 @@ _version = 1
 "overlays.side_question_working" = "Answering"
 "overlays.side_question_failed" = "No answer: %{error}"
 "overlays.tree_hint" = "Enter continue from here · Esc close"
-"overlays.tree_confirm" = "Continue from turn %{turn} in a new session? This one stays in /resume, files stay as they are."
-"overlays.tree_confirm_hint" = "Enter continue · Esc back"

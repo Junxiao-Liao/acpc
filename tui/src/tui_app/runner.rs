@@ -41,7 +41,7 @@ use crate::tui_app::pointer::PointerState;
 use crate::tui_app::session_bg_results::{
     SessionBgContext, apply_session_bg_result, release_held_prompts,
 };
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult};
+use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, wait_until_stopped};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
 use crate::tui_app::state::state_events::turn_failure_message;
 use crate::tui_app::state::{RenderMetrics, TuiState};
@@ -450,5 +450,6 @@ impl AppEventLoop {
         if let Some(live) = self.active {
             live.leave(&self.store, SESSION_SHUTDOWN_LIMIT).await;
         }
+        wait_until_stopped(self.state.session.stopping_session).await;
     }
 }

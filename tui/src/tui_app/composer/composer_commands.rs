@@ -172,7 +172,7 @@ pub(crate) fn dispatch_composer_line(state: &mut TuiState, text: &str) -> UiActi
                     "/resume" => UiAction::OpenSessionsOverlay,
                     "/new" => UiAction::NewSession,
                     "/remote-control" => UiAction::OpenBridgeOverlay,
-                    "/fork" => UiAction::ForkSession { up_to_seq: None },
+                    "/fork" => UiAction::ForkSession,
                     "/tree" => UiAction::OpenTreeOverlay,
                     "/help" => {
                         state.overlay.overlay = Some(Overlay::Help { scroll: 0 });

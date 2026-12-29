@@ -1,9 +1,10 @@
 use acpc_core::LocalEventStore;
+use acpc_core::local_events::branch::BranchPoint;
 use acpc_core::local_events::lineage::{LineageNode, lineage_family, turn_index};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::text::{Line, Span};
+use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -11,7 +12,6 @@ use uuid::Uuid;
 use crate::strings::overlays;
 use crate::tui_app::hit_targets::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::input::UiAction;
-use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{text_color, text_muted_color};
@@ -28,18 +28,19 @@ pub(crate) struct TreeTurn {
 
 #[derive(Clone)]
 pub(crate) struct TreeState {
+    pub source: Uuid,
     pub turns: Vec<TreeTurn>,
     pub selected: usize,
     pub scroll: usize,
     pub branches: usize,
-    pub confirming: bool,
 }
 
 pub(crate) async fn open_tree_overlay(store: &LocalEventStore, state: &mut TuiState) {
-    let Some(source) = state.session.logical_session_id else {
+    let Some(point) = state.session.stored_conversation() else {
         state.set_toast(t!(overlays::NO_TURNS).into_owned(), ToastKind::Info);
         return;
     };
+    let source = point.session;
     let marks = match turn_index(store, source).await {
         Ok(marks) => marks,
         Err(error) => {
@@ -63,12 +64,16 @@ pub(crate) async fn open_tree_overlay(store: &LocalEventStore, state: &mut TuiSt
             preview: mark.preview,
         })
         .collect();
+    let turns_shown = turns
+        .iter()
+        .filter(|turn| turn.end_seq <= point.up_to_seq)
+        .count();
     state.overlay.overlay = Some(Overlay::Tree(Box::new(TreeState {
-        selected: turns.len() - 1,
+        source,
+        selected: turns_shown.max(1) - 1,
         turns,
         scroll: 0,
         branches: family.len().saturating_sub(1),
-        confirming: false,
     })));
 }
 
@@ -88,9 +93,6 @@ pub(crate) fn handle_tree_key(tree: &mut TreeState, key: KeyEvent) -> UiAction {
     if key.code == KeyCode::Enter {
         return choose_turn(tree);
     }
-    if tree.confirming {
-        return UiAction::None;
-    }
     let last = tree.turns.len().saturating_sub(1);
     tree.selected = match key.code {
         KeyCode::Up => tree.selected.saturating_sub(1),
@@ -105,17 +107,14 @@ pub(crate) fn handle_tree_key(tree: &mut TreeState, key: KeyEvent) -> UiAction {
     UiAction::None
 }
 
-pub(crate) fn choose_turn(tree: &mut TreeState) -> UiAction {
-    if !tree.confirming {
-        tree.confirming = true;
-        return UiAction::None;
-    }
+pub(crate) fn choose_turn(tree: &TreeState) -> UiAction {
     let Some(turn) = tree.turns.get(tree.selected) else {
         return UiAction::None;
     };
-    UiAction::ForkSession {
-        up_to_seq: Some(turn.end_seq),
-    }
+    UiAction::ContinueFrom(BranchPoint {
+        session: tree.source,
+        up_to_seq: turn.end_seq,
+    })
 }
 
 pub(crate) fn render_tree_overlay(
@@ -124,10 +123,6 @@ pub(crate) fn render_tree_overlay(
     tree: &TreeState,
     hit_map: &mut HitMap,
 ) {
-    if tree.confirming {
-        render_question(frame, area, tree, hit_map);
-        return;
-    }
     let title = match tree.branches {
         0 => t!(overlays::TREE_TITLE).into_owned(),
         count => t!(
@@ -170,24 +165,6 @@ pub(crate) fn render_tree_overlay(
             HitTarget::PickerRow(start + offset),
         );
     }
-    frame.render_widget(Paragraph::new(lines), inner);
-}
-
-fn render_question(frame: &mut Frame<'_>, area: Rect, tree: &TreeState, hit_map: &mut HitMap) {
-    let question = t!(overlays::TREE_CONFIRM, turn = tree.selected + 1);
-    let lines: Vec<Line<'static>> =
-        wrap_words(&question, area.width.saturating_sub(4).max(1) as usize)
-            .into_iter()
-            .map(|line| Line::from(Span::raw(format!("  {}", line.text))))
-            .collect();
-    let inner = render_dock_chrome(
-        frame,
-        area,
-        lines.len() as u16 + 2,
-        t!(overlays::TREE_TITLE).as_ref(),
-        t!(overlays::TREE_CONFIRM_HINT).as_ref(),
-        hit_map,
-    );
     frame.render_widget(Paragraph::new(lines), inner);
 }
 

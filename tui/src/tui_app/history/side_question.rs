@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
 use acpc_core::handoff::{SideQuestion, answer_side_question};
-use acpc_core::local_events::branch::BranchPoint;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -62,7 +61,7 @@ pub(crate) fn ask_side_question(ctx: &mut IdleActionContext<'_>, question: Strin
         open_connect(ctx.store, ctx.bg_tx, ctx.state, false);
         return;
     }
-    let conversation = session.logical_session_id.map(BranchPoint::end_of);
+    let conversation = session.stored_conversation();
     let model = session.controls.current_model.clone();
     let folder = session.local_cwd.clone();
     let id = Uuid::new_v4();

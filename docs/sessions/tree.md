@@ -5,10 +5,12 @@
 ## How
 
 1. Type `/tree`.
-2. Choose the turn after which you want to continue and press `Enter`.
-3. Confirm with `Enter`.
+2. Choose the turn after which you want to continue and press `Enter`. If a turn is running, a second `Enter` stops it.
+3. Write your next message.
 
-`acpc` opens a new session with the conversation up to that turn. The old session stays as it was, and you find it in `/resume`.
+The conversation up to that turn appears at once. Nothing starts and no model gets anything until you send a message. With that message, `acpc` opens a new session that begins with this part of the conversation. If you quit before that, nothing is kept.
+
+The old session stays as it was, and you find it in `/resume`.
 
 ## Your files
 

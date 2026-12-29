@@ -1,4 +1,8 @@
+use acpc_core::LocalEventStore;
+use acpc_core::local_events::branch::BranchPoint;
+use acpc_core::local_events::lineage::turn_index;
 use acpc_protocol::approvals::PermissionDecision;
+use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
 use uuid::Uuid;
 
@@ -8,10 +12,13 @@ use crate::strings::{app, commands};
 use crate::tui_app::background::spawn_load_sessions;
 use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::connect_actions::spawn_connect_current;
-use crate::tui_app::history_actions::{may_leave, replace_with_disconnected_new};
+use crate::tui_app::history_actions::{
+    leave_session_in_background, may_leave, replace_with_disconnected_new, with_stopped_task,
+};
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::ResumeFolder;
-use crate::tui_app::session_ops::{spawn_fork_session, spawn_resume_session};
+use crate::tui_app::session_ops::{
+    ResumeFolder, spawn_branch_session, spawn_load_branch_page, spawn_resume_session,
+};
 use crate::tui_app::state::session::NextSession;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::stored_conversation::stored_conversation;
@@ -112,24 +119,70 @@ fn keep_command(state: &mut TuiState, command: &str) {
     }
 }
 
-pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>, up_to_seq: Option<i64>) {
-    let Some(source) = ctx.state.session.logical_session_id else {
+pub(super) async fn fork_session(ctx: &mut IdleActionContext<'_>) {
+    let Some(shown) = ctx.state.session.stored_conversation() else {
         ctx.state
             .set_toast(t!(app::NOTHING_TO_FORK).into_owned(), ToastKind::Info);
         return;
     };
-    let next = NextSession::Fork(up_to_seq);
-    if !may_leave(ctx.active.as_ref(), ctx.state, next).await {
+    if !may_leave(ctx.active.as_ref(), ctx.state, NextSession::Fork).await {
         keep_command(ctx.state, "/fork");
         return;
     }
-    ctx.state.overlay.overlay = None;
     let turn_is_running = ctx.state.session.active_turn.is_some();
-    let cwd = ctx.state.session.local_cwd.clone();
+    let point = match end_of_finished_turns(ctx.store, shown, turn_is_running).await {
+        Ok(point) => point,
+        Err(error) => {
+            ctx.state.set_toast(
+                t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
+                ToastKind::Error,
+            );
+            return;
+        }
+    };
+    ctx.state.overlay.overlay = None;
+    let harness = ctx.state.session.harness.clone();
+    let folder = ctx.state.session.local_cwd.clone();
     let op = ctx
         .state
         .start_launch(None, t!(app::OP_FORKING), ctx.store, ctx.sess_tx);
-    spawn_fork_session(op, source, up_to_seq, turn_is_running, cwd);
+    spawn_branch_session(op, Uuid::new_v4(), point, harness, folder);
+}
+
+async fn end_of_finished_turns(
+    store: &LocalEventStore,
+    shown: BranchPoint,
+    turn_is_running: bool,
+) -> anyhow::Result<BranchPoint> {
+    let finished = if turn_is_running {
+        let turns = turn_index(store, shown.session).await?;
+        turns.last().map_or(0, |running| running.seq - 1)
+    } else {
+        store.head(shown.session).await?
+    };
+    Ok(BranchPoint {
+        up_to_seq: shown.up_to_seq.min(finished),
+        ..shown
+    })
+}
+
+pub(super) async fn continue_from(ctx: &mut IdleActionContext<'_>, point: BranchPoint) {
+    let next = NextSession::Branch(point);
+    if !may_leave(ctx.active.as_ref(), ctx.state, next).await {
+        return;
+    }
+    let state = &mut *ctx.state;
+    state.overlay.overlay = None;
+    state.cancel_launch();
+    state.return_queued_prompts();
+    let stopped = leave_session_in_background(ctx.active, ctx.bridge, state).await;
+    let branch = Uuid::new_v4();
+    let harness = state.session.harness.clone();
+    state.reset_for_session(branch, harness, SessionControls::default());
+    state.session.branch_point = Some(point);
+    spawn_load_branch_page(ctx.store.clone(), point, branch, ctx.sess_tx.clone());
+    let notice = with_stopped_task(t!(app::CONTINUES_IN_A_BRANCH).into_owned(), stopped);
+    state.set_toast(notice, ToastKind::Info);
 }
 
 pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {
@@ -138,11 +191,11 @@ pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {
 
 pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: String) {
     let IdleActionContext { state, store, .. } = ctx;
-    let Some(id) = state.session.logical_session_id else {
+    let Some(conversation) = state.session.stored_conversation() else {
         state.set_toast(t!(app::NOTHING_TO_EXPORT).into_owned(), ToastKind::Info);
         return;
     };
-    match export_conversation(store, id, &state.session.local_cwd, &path).await {
+    match export_conversation(store, conversation, &state.session.local_cwd, &path).await {
         Ok(path) => state.set_toast(
             t!(app::EXPORTED_TOAST, path = path.display()).into_owned(),
             ToastKind::Success,
@@ -156,8 +209,8 @@ pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: Str
 
 pub(super) async fn copy_whole_conversation(ctx: &mut IdleActionContext<'_>) {
     let IdleActionContext { state, store, .. } = ctx;
-    let stored = match state.session.logical_session_id {
-        Some(id) => stored_conversation(store, id).await.map(Some),
+    let stored = match state.session.stored_conversation() {
+        Some(shown) => stored_conversation(store, shown).await.map(Some),
         None => Ok(None),
     };
     match stored {

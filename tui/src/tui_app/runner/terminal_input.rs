@@ -38,6 +38,7 @@ impl AppEventLoop {
     fn start_harness_for_its_commands(&mut self) {
         let can_start = self.active.is_none()
             && !self.state.session_is_starting()
+            && self.state.session.branch_point.is_none()
             && !self.state.session.harness.is_empty();
         if can_start {
             spawn_connect_current(&self.store, &self.local_cwd, &mut self.state, &self.sess_tx);

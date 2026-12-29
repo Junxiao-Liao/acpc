@@ -1,4 +1,5 @@
 use super::support::*;
+use acpc_e2e::acpc_world::split_earlier_conversation;
 
 pub fn conversation_scenario(world: &AcpcWorld) -> Scenario {
     let mut scenario = pty_mock_scenario(world);
@@ -132,13 +133,7 @@ async fn conversation_commands() -> anyhow::Result<()> {
     pty.write(b"\x1b[H")?;
     settle(200).await;
     pty.write(ENTER)?;
-    wait_screen(&pty, "Continue from turn 1", 5).await?;
-    pty.write(ESC)?;
-    wait_screen(&pty, "Enter continue from here", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, "Continue from turn 1", 5).await?;
-    pty.write(ENTER)?;
-    wait_screen(&pty, ", a copy of the previous one", 6).await?;
+    wait_screen(&pty, "Your next message continues from here", 6).await?;
     settle(800).await;
     anyhow::ensure!(
         std::fs::read_to_string(world.workspace.join("rewind-marker.txt"))? == "untouched",
@@ -148,8 +143,8 @@ async fn conversation_commands() -> anyhow::Result<()> {
     assert_screen_absent(&pty, "turn three");
 
     type_line(&pty, "branch alpha").await?;
-    wait_screen(&pty, "echo(model-alpha): branch alpha", 8).await?;
-    settle(300).await;
+    wait_screen(&pty, "echo(model-alpha): <earlier_conversation>", 8).await?;
+    wait_screen(&pty, COMPOSER, 8).await?;
 
     type_line(&pty, "/tree").await?;
     wait_screen(&pty, "1 branch", 5).await?;
@@ -160,7 +155,7 @@ async fn conversation_commands() -> anyhow::Result<()> {
     wait_screen(&pty, ", a copy of the previous one", 6).await?;
     settle(800).await;
     assert_screen(&pty, "turn one");
-    assert_screen(&pty, "echo(model-alpha): branch alpha");
+    assert_screen(&pty, "branch alpha");
 
     type_line(&pty, "/resume").await?;
     wait_screen(&pty, "Fork at turn 2 · turn one", 5).await?;
@@ -176,8 +171,7 @@ async fn conversation_commands() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn a_fork_hands_the_conversation_to_a_harness_without_a_system_prompt() -> anyhow::Result<()>
-{
+async fn the_first_message_of_a_fork_carries_the_conversation() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let records = world.path("prompts.jsonl");
     let mut scenario = generic_echo_scenario(&world);
@@ -201,13 +195,15 @@ async fn a_fork_hands_the_conversation_to_a_harness_without_a_system_prompt() ->
         .iter()
         .filter_map(|row| row["text"].as_str().map(str::to_owned))
         .collect();
-    let [first, handed_over, second] = prompts.as_slice() else {
+    let [first, second] = prompts.as_slice() else {
         anyhow::bail!("unexpected prompts: {prompts:?}");
     };
-    assert_eq!((first.as_str(), second.as_str()), ("turn one", "turn two"));
+    assert_eq!(first, "turn one");
+    let (earlier, message) = split_earlier_conversation(second);
+    assert_eq!(message, "turn two");
     anyhow::ensure!(
-        handed_over.contains("echo(model-alpha): turn one"),
-        "the fork does not know the conversation: {handed_over}"
+        earlier.contains("echo(model-alpha): turn one"),
+        "the fork does not know the conversation: {earlier}"
     );
     world.assert_clean_fixture();
     Ok(())

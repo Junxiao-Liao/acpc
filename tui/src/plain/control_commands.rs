@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
+use acpc_core::local_events::branch::BranchPoint;
 use acpc_core::model_effort::{
     persist_remembered_thought_level, restore_remembered_thought_level_for_tier,
 };
@@ -152,7 +153,8 @@ pub(super) async fn handle_export_command(
     session_folder: &Path,
     path: &str,
 ) {
-    match export_conversation(store, logical_session_id, session_folder, path).await {
+    let conversation = BranchPoint::end_of(logical_session_id);
+    match export_conversation(store, conversation, session_folder, path).await {
         Ok(path) => write_stderr_line(t!(app::EXPORTED_TOAST, path = path.display())),
         Err(error) => write_stderr_line(t!(app::EXPORT_FAILED, error = format!("{error:#}"))),
     }
