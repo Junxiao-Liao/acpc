@@ -106,6 +106,11 @@ async fn resume_at_harness(
     )
     .await?;
     let resumed = connection
+        .logged_as(
+            LogFields::new()
+                .session(saved.logical_session_id.to_string())
+                .harness(binding.harness_id.clone()),
+        )
         .resume_session(&binding.cwd, &binding.native_session_id, delegation)
         .await;
     match resumed {

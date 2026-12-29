@@ -260,6 +260,16 @@ async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert_eq!(outcome["failure_kind"], "limit_reached", "{outcome}");
     assert_eq!(outcome["retry_in"], "1m", "{outcome}");
+    let entry = logged(&run.world, "worker_failed");
+    assert_eq!(entry["worker"], "helper", "{entry}");
+    assert!(entry["session_id"].is_string(), "{entry}");
+    assert!(
+        ["first", "second"].contains(&entry["harness_id"].as_str().unwrap_or_default()),
+        "{entry}"
+    );
+    let failure = &entry["details"];
+    assert_eq!(failure["kind"], "limit_reached", "{failure}");
+    assert!(failure["native_session_id"].is_string(), "{failure}");
     for seat in ["first", "second"] {
         let prompts = run.prompts_of(seat).len();
         assert!(

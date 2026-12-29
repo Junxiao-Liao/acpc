@@ -46,7 +46,7 @@ impl LogLevel {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct LogFields {
     pub session_id: Option<String>,
     pub worker: Option<String>,

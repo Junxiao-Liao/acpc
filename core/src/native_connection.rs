@@ -8,6 +8,7 @@ use anyhow::{anyhow, bail, ensure};
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
+use crate::diagnostics::LogFields;
 use crate::native_delegation::{initialize, start_harness};
 use crate::orchestration::control::SessionDelegation;
 use crate::peer::Peer;
@@ -100,6 +101,11 @@ impl NativeConnection {
         directories: AdditionalDirectories,
     ) -> Self {
         self.additional_directories = directories;
+        self
+    }
+
+    pub fn logged_as(mut self, fields: LogFields) -> Self {
+        *self.peer.log_fields = fields;
         self
     }
 

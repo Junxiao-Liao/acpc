@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::strings::{
     ANSWER_EMPTY, ANSWER_TIMED_OUT, SUMMARY_HANDED_OVER, SUMMARY_MISSING, SUMMARY_NOT_READY,
 };
+use crate::diagnostics::LogFields;
 use crate::handoff::compile::SUMMARIZE_PREFIX;
 use crate::handoff::shorten_characters;
 use crate::local_events::LocalEventStore;
@@ -89,6 +90,7 @@ async fn summarize(
     let prompt = format!("{SUMMARIZE_PREFIX}{}", serde_json::to_string(artifact)?);
     let connection = NativeConnection::launch(harness, local_cwd, false).await?;
     let mut session = connection
+        .logged_as(LogFields::new().harness(id))
         .new_session(NewSession::in_directory(wire_cwd))
         .await?;
     let summary = collect_answer(&mut session, &prompt, LONGEST_SILENCE, |_| {}).await;

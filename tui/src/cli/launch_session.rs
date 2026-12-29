@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use acpc_core::diagnostics::LogFields;
 use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch};
 use acpc_core::local_events::LocalEventStore;
 use acpc_core::local_events::branch::{BranchPoint, NewBranch};
@@ -167,6 +168,11 @@ async fn start_new(
     )
     .await?;
     let session = connection
+        .logged_as(
+            LogFields::new()
+                .session(logical_session_id.to_string())
+                .harness(target.harness_id),
+        )
         .new_session(NewSession {
             delegation,
             ..NewSession::in_directory(&target.wire_cwd)

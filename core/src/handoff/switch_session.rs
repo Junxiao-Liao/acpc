@@ -3,6 +3,7 @@ use std::path::Path;
 use acpc_protocol::events::{Event, OwedContext};
 use uuid::Uuid;
 
+use crate::diagnostics::LogFields;
 use crate::handoff::HandoffSource;
 use crate::handoff::compile::compile_handoff;
 use crate::handoff::summary::HandoffSummary;
@@ -81,6 +82,11 @@ pub(crate) async fn start_from_history(
     let (connection, delegation) =
         open_lead_connection(registry, target, local_cwd, orchestration.as_ref(), true).await?;
     let mut session = connection
+        .logged_as(
+            LogFields::new()
+                .session(context.logical_session_id.to_string())
+                .harness(to_harness),
+        )
         .new_session(NewSession {
             delegation,
             ..NewSession::in_directory(&wire_cwd)

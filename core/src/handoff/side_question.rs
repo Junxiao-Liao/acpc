@@ -5,6 +5,7 @@ use acpc_protocol::approval_mode::ApprovalPolicy;
 
 use super::earlier_conversation::{conversation_beside, with_earlier_conversation};
 use super::summary::collect_answer;
+use crate::diagnostics::LogFields;
 use crate::local_events::LocalEventStore;
 use crate::local_events::branch::BranchPoint;
 use crate::native_connection::{NativeConnection, NewSession};
@@ -43,6 +44,7 @@ pub async fn answer_side_question(
     let prompt = with_earlier_conversation(&conversation, question.trim())?;
     let connection = NativeConnection::launch(harness, side.local_cwd, false).await?;
     let mut session = connection
+        .logged_as(LogFields::new().harness(side.harness_id))
         .new_session(NewSession::in_directory(wire_cwd))
         .await?;
     let choices = SavedLeadChoices {

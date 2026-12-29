@@ -1,3 +1,4 @@
+use crate::diagnostics::LogFields;
 use crate::failure::refused;
 use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
@@ -67,7 +68,14 @@ impl ChildSession {
         let (connection, mut delegation) =
             open_child_connection(config, &harness, model_id, control.clone(), tier).await?;
         let directories = AdditionalDirectories::of(&config.registry, &config.local_cwd).await;
-        let connection = connection.with_additional_directories(directories);
+        let connection = connection
+            .with_additional_directories(directories)
+            .logged_as(
+                LogFields::new()
+                    .session(config.logical_session_id.clone())
+                    .worker(worker_name.clone())
+                    .harness(harness_id),
+            );
         if !control.shared().checks_citations()
             && let Some(brief) =
                 crate::orchestration::session_brief::session_context_brief(config).await

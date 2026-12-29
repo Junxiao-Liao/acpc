@@ -111,13 +111,14 @@ impl LiveSession {
     }
 
     fn start_driver(
-        session: Session,
+        mut session: Session,
         store: LocalEventStore,
         id: Uuid,
         lease: Option<SessionLease>,
         local_cwd: Option<PathBuf>,
         (orchestration_override, elsewhere): (OrchestrationOverride, Option<AgentsElsewhere>),
     ) -> Self {
+        session.peer.log_fields.session_id = Some(id.to_string());
         let may_research = local_cwd.is_some() || elsewhere.is_some();
         let queue = TurnQueue::new(store.clone(), id);
         let broker = DecisionBroker::with_policy(store.clone(), id, session.decision_policy());

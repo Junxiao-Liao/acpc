@@ -144,6 +144,8 @@ async fn rpc_error_preserves_safe_details_and_redacts_credentials() -> anyhow::R
         .iter()
         .find(|row| row["event"] == "rpc_error")
         .expect("rpc_error log entry");
+    assert_eq!(entry["harness_id"], HARNESS, "{entry}");
+    assert!(entry["session_id"].is_string(), "{entry}");
     let details = entry["details"].to_string();
     assert!(
         details.contains("-32602") && details.contains("diag failure detail"),

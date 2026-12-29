@@ -34,6 +34,7 @@ pub struct Peer {
     trace: Option<WireTracer>,
     untold: VecDeque<String>,
     told_of_an_odd_line: bool,
+    pub(crate) log_fields: Box<LogFields>,
 }
 
 pub enum Received {
@@ -49,6 +50,7 @@ impl Peer {
             trace: WireTracer::new(),
             untold: VecDeque::new(),
             told_of_an_odd_line: false,
+            log_fields: Box::default(),
         }
     }
 
@@ -149,6 +151,31 @@ impl Peer {
         }
     }
 
+    fn log_skipped_line(&self, start: &str, problem: &str) {
+        log_error(
+            "acp",
+            "skipped_line",
+            "a line of the harness was skipped",
+            &LogFields::clone(&self.log_fields)
+                .details(serde_json::json!({"start": start, "problem": problem})),
+        );
+    }
+
+    fn refused_call(&self, method: &str, error: &RpcError) -> anyhow::Error {
+        let rendered = format_rpc_error(error);
+        log_error(
+            "acp",
+            "rpc_error",
+            rendered.clone(),
+            &LogFields::clone(&self.log_fields).details(serde_json::json!({
+                "method": method,
+                "code": error.code,
+                "data": error.data,
+            })),
+        );
+        failure_in_answer(error, rendered).into()
+    }
+
     fn unusable(&mut self, value: &Value, problem: &str) -> Option<Received> {
         let answered = value
             .get("id")
@@ -156,7 +183,7 @@ impl Peer {
         let start = start_of(&redact_json_value(value).to_string());
         match answered {
             Some(id) => {
-                log_skipped_line(&start, problem);
+                self.log_skipped_line(&start, problem);
                 Some(failed_answer(id.clone(), problem.to_owned()))
             }
             None => self.skip(&start, problem).map(Received::Notice),
@@ -164,14 +191,14 @@ impl Peer {
     }
 
     fn skip(&mut self, start: &str, problem: &str) -> Option<String> {
-        log_skipped_line(start, problem);
+        self.log_skipped_line(start, problem);
         let is_first = !std::mem::replace(&mut self.told_of_an_odd_line, true);
         is_first.then(|| t!(LINE_WITHOUT_MESSAGE, start = redact_secrets(start)).into_owned())
     }
 
     fn too_large(&self, message: Option<LargeMessage>) -> Received {
         let notice = t!(MESSAGE_TOO_LARGE).into_owned();
-        log_skipped_line("", &notice);
+        self.log_skipped_line("", &notice);
         match message {
             Some(LargeMessage { id, asks: false }) => failed_answer(id, notice),
             Some(LargeMessage { id, asks: true }) => {
@@ -258,7 +285,7 @@ impl Peer {
             last_sign_of_life = Instant::now();
             match message {
                 RpcMessage::Response { id, outcome } if id == expected_id => {
-                    return outcome.map_err(|error| refused_call(method, &error));
+                    return outcome.map_err(|error| self.refused_call(method, &error));
                 }
                 RpcMessage::Response { .. } => {}
                 RpcMessage::Notification { method, params } => update(&method, &params)?,
@@ -307,30 +334,6 @@ fn failed_answer(id: Value, message: String) -> Received {
             data: None,
         }),
     })
-}
-
-fn log_skipped_line(start: &str, problem: &str) {
-    log_error(
-        "acp",
-        "skipped_line",
-        "a line of the harness was skipped",
-        &LogFields::new().details(serde_json::json!({"start": start, "problem": problem})),
-    );
-}
-
-fn refused_call(method: &str, error: &RpcError) -> anyhow::Error {
-    let rendered = format_rpc_error(error);
-    log_error(
-        "acp",
-        "rpc_error",
-        rendered.clone(),
-        &LogFields::new().details(serde_json::json!({
-            "method": method,
-            "code": error.code,
-            "data": error.data,
-        })),
-    );
-    failure_in_answer(error, rendered).into()
 }
 
 const ERROR_DATA_CHARACTERS: usize = 8_000;

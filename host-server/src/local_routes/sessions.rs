@@ -1,3 +1,4 @@
+use acpc_core::diagnostics::LogFields;
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::{Harness, LiveSession, NewSession, Registry, SavedLeadChoices};
 use acpc_protocol::events::Event;
@@ -171,6 +172,7 @@ async fn open_target_session(
         )
         .await?;
         connection
+            .logged_as(LogFields::new().harness(target.harness_id.clone()))
             .new_session(NewSession {
                 delegation,
                 ..NewSession::in_directory(&target.wire_cwd)
