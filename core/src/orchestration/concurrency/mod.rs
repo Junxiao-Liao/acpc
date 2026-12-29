@@ -6,7 +6,7 @@ mod slots;
 
 pub(crate) use clock::{WorkClock, seconds_from_environment};
 pub(crate) use health::Rest;
-pub(crate) use signs_of_life::SignsOfLife;
+pub(crate) use signs_of_life::{SignsOfLife, Silence, SilenceLimits};
 pub(crate) use slots::{AgentSlots, Availability, QueuedTurn, SlotTicket};
 
 use crate::registry::ConcurrencyLimit;

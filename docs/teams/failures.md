@@ -21,7 +21,7 @@ After a limit, an unknown model, a missing login or a refused start, new tasks d
 
 ## A worker that does nothing
 
-A worker ends when neither it nor its own workers make progress for 10 minutes. Text, thoughts, tool calls, output and plans count as progress. If your workers run long commands that print nothing, raise the [limit](../reference/environment.md).
+A worker ends when neither it nor its own workers make progress for 10 minutes, or for 30 minutes while a command or another tool runs. Text, thoughts, tool calls, output and plans count as progress. If your workers run longer commands that print nothing, raise the [limit](../reference/environment.md).
 
 ## A full context
 

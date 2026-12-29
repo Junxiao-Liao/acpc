@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -6,12 +7,27 @@ use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::orchestration::permission::tool_command_text;
 use crate::orchestration::usage_update::ContextUsage;
+
+const TOOL_NAME_CHARS: usize = 120;
+
+#[derive(Clone, Copy)]
+pub(crate) struct SilenceLimits {
+    pub without_open_tool: Duration,
+    pub with_open_tool: Duration,
+}
+
+pub(crate) struct Silence {
+    pub limit: Duration,
+    pub open_tool: Option<String>,
+}
 
 #[derive(Clone)]
 pub(crate) struct SignsOfLife {
     last: watch::Sender<Instant>,
     context: watch::Sender<Option<ContextUsage>>,
+    open_tools: watch::Sender<BTreeMap<String, String>>,
     leader: Option<Arc<LeaderOfWorker>>,
     progress: Arc<AtomicU64>,
 }
@@ -32,6 +48,7 @@ impl SignsOfLife {
         Self {
             last: watch::Sender::new(Instant::now()),
             context: watch::Sender::new(None),
+            open_tools: watch::Sender::default(),
             leader: None,
             progress: Arc::default(),
         }
@@ -58,10 +75,38 @@ impl SignsOfLife {
         if context.is_some() {
             self.context.send_replace(context);
         }
+        self.follow_tool(update);
         if is_progress_update(update) {
             self.progress.fetch_add(1, Ordering::Relaxed);
             self.show();
         }
+    }
+
+    fn follow_tool(&self, update: &Value) {
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+        let status = update.get("status").and_then(Value::as_str);
+        let Some(id) = update.get("toolCallId").and_then(Value::as_str) else {
+            return;
+        };
+        match (kind, status) {
+            (_, Some("completed" | "failed" | "cancelled")) => {
+                self.open_tools
+                    .send_if_modified(|tools| tools.remove(id).is_some());
+            }
+            (Some("tool_call"), _) | (Some("tool_call_update"), Some(_)) => {
+                self.open_tools.send_modify(|tools| {
+                    let name = tools.entry(id.to_owned()).or_default();
+                    if let Some(shown) = shown_name(update) {
+                        *name = shown;
+                    }
+                });
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn prompt_ended(&self) {
+        self.open_tools.send_replace(BTreeMap::new());
     }
 
     pub(crate) fn progress(&self) -> u64 {
@@ -85,26 +130,51 @@ impl SignsOfLife {
             if context.wait_for(nearly_full).await.is_err() {
                 return std::future::pending().await;
             }
-            self.missing_for(limit, &waits_for_others).await;
+            let limits = SilenceLimits {
+                without_open_tool: limit,
+                with_open_tool: limit,
+            };
+            self.missing_for(limits, &waits_for_others).await;
             if nearly_full(&self.context.borrow()) {
                 return;
             }
         }
     }
 
-    pub(crate) async fn missing_for(&self, limit: Duration, waits_for_others: impl Fn() -> bool) {
+    pub(crate) async fn missing_for(
+        &self,
+        limits: SilenceLimits,
+        waits_for_others: impl Fn() -> bool,
+    ) -> Silence {
+        let mut open_tools = self.open_tools.subscribe();
         loop {
+            let open_tool = open_tools.borrow_and_update().values().last().cloned();
+            let limit = match open_tool {
+                Some(_) => limits.with_open_tool,
+                None => limits.without_open_tool,
+            };
             let left = limit.saturating_sub(self.last.borrow().elapsed());
             if left.is_zero() {
                 let runs_workers = self.last.receiver_count() > 0;
                 if !runs_workers && !waits_for_others() {
-                    return;
+                    return Silence { limit, open_tool };
                 }
                 self.show();
             }
-            tokio::time::sleep(left).await;
+            tokio::select! {
+                _ = tokio::time::sleep(left) => {}
+                _ = open_tools.changed() => {}
+            }
         }
     }
+}
+
+fn shown_name(tool_call: &Value) -> Option<String> {
+    tool_command_text(tool_call)
+        .as_deref()
+        .or_else(|| tool_call.get("title").and_then(Value::as_str))
+        .and_then(|text| text.lines().find(|line| !line.trim().is_empty()))
+        .map(|line| line.trim().chars().take(TOOL_NAME_CHARS).collect())
 }
 
 fn is_progress_update(update: &Value) -> bool {

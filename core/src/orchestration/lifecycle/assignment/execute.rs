@@ -296,6 +296,12 @@ pub(super) enum WorkerAnswer {
     ToolDenied(String),
 }
 
+enum PromptEnding<'a> {
+    Answered(anyhow::Result<Answer>),
+    Stalled(anyhow::Result<Answer>),
+    LimitsBroken(anyhow::Result<Answer>, &'a ToolLimits),
+}
+
 pub(super) async fn answer_unless_stopped(
     turn: &WorkingTurn,
     limits: Option<&ToolLimits>,
@@ -304,21 +310,25 @@ pub(super) async fn answer_unless_stopped(
     let stop = request.cancellation.clone();
     let answering = Box::pin(collect_answer(request));
     tokio::pin!(answering);
-    let (answer, stalled) = tokio::select! {
+    let ending = tokio::select! {
         biased;
-        answer = &mut answering => (answer, false),
+        answer = &mut answering => PromptEnding::Answered(answer),
         _ = turn.stalled_with_full_context() => {
             stop.cancel();
-            (answering.await, true)
+            PromptEnding::Stalled(answering.await)
         }
         limits = limits_broken(limits) => {
             stop.cancel();
-            let answer = answering.await;
-            if turn.cancellation.is_cancelled() {
-                return answer.map(WorkerAnswer::Complete);
-            }
+            PromptEnding::LimitsBroken(answering.await, limits)
+        }
+    };
+    turn.signs_of_life.prompt_ended();
+    let (answer, stalled) = match ending {
+        PromptEnding::LimitsBroken(_, limits) if !turn.cancellation.is_cancelled() => {
             return limits.warn_or_end().map(WorkerAnswer::ToolDenied);
         }
+        PromptEnding::Answered(answer) | PromptEnding::LimitsBroken(answer, _) => (answer, false),
+        PromptEnding::Stalled(answer) => (answer, true),
     };
     match answer {
         Ok(answer) => Ok(WorkerAnswer::Complete(answer)),

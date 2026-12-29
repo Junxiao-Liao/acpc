@@ -8,7 +8,8 @@ use super::{
 };
 use crate::failure::failure_in_notice;
 use crate::orchestration::concurrency::{
-    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
+    CountedAgent, QueuedTurn, SignsOfLife, Silence, SilenceLimits, SlotTicket, WorkClock,
+    seconds_from_environment,
 };
 use crate::orchestration::projection::{queued_state, resting_state};
 use crate::session::failure_notice;
@@ -104,10 +105,10 @@ impl WorkingTurn {
         }
     }
 
-    pub(crate) async fn no_sign_of_life_for(&self, limit: Duration) {
+    pub(crate) async fn no_sign_of_life_for(&self, limits: SilenceLimits) -> Silence {
         self.signs_of_life
-            .missing_for(limit, || self.waits_for_others())
-            .await;
+            .missing_for(limits, || self.waits_for_others())
+            .await
     }
 
     pub(crate) async fn stalled_with_full_context(&self) {

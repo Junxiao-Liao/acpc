@@ -216,8 +216,7 @@ async fn worker_of_a_cancelled_turn_is_reported_to_the_lead_in_the_next_turn() -
     .await
 }
 
-#[tokio::test]
-async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result<()> {
+async fn silent_worker_is_ended(steps: Vec<Step>, report: &str) -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let (mut lead, lead_log, lead_records) =
         orchestration_scenario(&world, "lead", FakeVersion::V1, true);
@@ -230,21 +229,6 @@ async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result
     ];
     world.seed_fake_harness_as("lead", &lead, true);
     let (mut worker, _, _) = orchestration_scenario(&world, "worker", FakeVersion::V1, false);
-    let heartbeat = [
-        Step::Usage {
-            used: 10,
-            size: 100,
-            cost: None,
-        },
-        Step::Delay { ms: 500 },
-    ];
-    let mut steps = [&heartbeat[..]; 8].concat();
-    steps.extend([
-        Step::WaitCancel,
-        Step::Finish {
-            stop_reason: Some("cancelled".into()),
-        },
-    ]);
     worker.prompts = vec![script(steps)];
     world.seed_fake_harness_as("worker", &worker, false);
     save_candidates(&world, Vec::new(), vec![candidate("worker", None, 5)]).await?;
@@ -255,15 +239,75 @@ async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result
         .args(["--harness", "lead", "--prompt", ROOT]);
     let completed = run_capture(&mut command, 30).await;
     assert!(completed.success(), "{}", completed.stderr);
-    assert!(
-        completed.stderr.contains("no sign of life for 2 seconds"),
-        "{}",
-        completed.stderr
-    );
+    assert!(completed.stderr.contains(report), "{}", completed.stderr);
     assert_logs_clean(&[lead_log]);
     let rows = read_jsonl(&lead_records);
     let outcome = &row(&rows, "join")["outcomes"][0];
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert_eq!(outcome["failure_kind"], "timed_out", "{outcome}");
+    assert!(
+        outcome["report"]
+            .as_str()
+            .unwrap_or_default()
+            .contains(report),
+        "{outcome}"
+    );
     Ok(())
+}
+
+fn until_cancelled() -> [Step; 2] {
+    [
+        Step::WaitCancel,
+        Step::Finish {
+            stop_reason: Some("cancelled".into()),
+        },
+    ]
+}
+
+#[tokio::test]
+async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result<()> {
+    let heartbeat = [
+        Step::Usage {
+            used: 10,
+            size: 100,
+            cost: None,
+        },
+        Step::Delay { ms: 500 },
+    ];
+    let mut steps = [&heartbeat[..]; 8].concat();
+    steps.extend(until_cancelled());
+    Box::pin(silent_worker_is_ended(
+        steps,
+        "no sign of life for 2 seconds",
+    ))
+    .await
+}
+
+fn command_update(id: &str, command: &str, status: &str) -> Step {
+    Step::Update {
+        update: json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":id,
+            "title":"bash",
+            "kind":"execute",
+            "rawInput":{"operation":json!({"command":command}).to_string()},
+            "status":status
+        }),
+    }
+}
+
+#[tokio::test]
+async fn the_report_about_a_silent_worker_names_the_command_that_still_runs() -> anyhow::Result<()>
+{
+    let running = [
+        command_update("first", "make", "in_progress"),
+        command_update("first", "make", "completed"),
+        command_update("second", "python3 train.py", "in_progress"),
+    ];
+    let steps = running.into_iter().chain(until_cancelled()).collect();
+    Box::pin(silent_worker_is_ended(
+        steps,
+        "no sign of life for 2 seconds while running `python3 train.py`",
+    ))
+    .await
 }

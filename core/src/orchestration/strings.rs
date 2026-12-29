@@ -6,6 +6,7 @@ pub(super) const WORKER_TRIES_AGAIN: &str = "orchestration.worker_tries_again";
 pub(super) const WORKER_REVIEW_UNANSWERED: &str = "orchestration.worker_review_unanswered";
 pub(super) const WORKER_SILENT_MINUTES: &str = "orchestration.worker_silent_minutes";
 pub(super) const WORKER_SILENT_SECONDS: &str = "orchestration.worker_silent_seconds";
+pub(super) const WORKER_SILENT_WHILE_RUNNING: &str = "orchestration.worker_silent_while_running";
 pub(super) const WORKER_CONTEXT_COMPACTED: &str = "orchestration.worker_context_compacted";
 pub(super) const WORKER_CONTEXT_EXHAUSTED: &str = "orchestration.worker_context_exhausted";
 pub(super) const WORKER_CONTEXT_ROTATED: &str = "orchestration.worker_context_rotated";
