@@ -13,7 +13,7 @@
 
 A task moves to the candidate that is free soonest; among those, to the one with the closest intelligence. It keeps its name and its place in the list, and the new agent gets a summary of what was done and the current changes in the folder. If no other candidate can take it, a task that hit a limit waits until the limit ends.
 
-A candidate that fails twice without getting anything done is not tried again for that task. While the task waits or moves, messages to the worker are kept and its [time limit](delegation.md) stands still.
+A candidate that fails twice without finishing a single tool in between is not tried again for that task. While the task waits or moves, messages to the worker are kept and its [time limit](delegation.md) stands still.
 
 ## Candidates that take a break
 
