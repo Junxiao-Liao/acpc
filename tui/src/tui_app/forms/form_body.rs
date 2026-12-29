@@ -125,7 +125,10 @@ impl FormBody {
         let (lead_style, background) = if row.focused {
             (focused_style(), row_focus_bg())
         } else {
-            (row.lead_style.unwrap_or_else(text_muted_style), surface_bg())
+            (
+                row.lead_style.unwrap_or_else(text_muted_style),
+                surface_bg(),
+            )
         };
         let mut spans = vec![Span::styled(lead, lead_style)];
         spans.extend(row.input.render_spans(

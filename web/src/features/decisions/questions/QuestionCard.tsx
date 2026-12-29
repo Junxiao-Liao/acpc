@@ -67,7 +67,10 @@ function QuestionStrip({
   onSelect: (index: number) => void
 }) {
   return (
-    <nav aria-label={TEXT.questions} className="flex shrink-0 gap-1.5 overflow-x-auto px-4 pt-3">
+    <nav
+      aria-label={TEXT.questions}
+      className="flex shrink-0 gap-1.5 overflow-x-auto px-4 pt-2 pb-1"
+    >
       {questions.map((question, index) => {
         const answered = answerTo(question, answers) !== undefined
         return (
@@ -79,7 +82,7 @@ function QuestionStrip({
             aria-current={index === step ? 'step' : undefined}
             onClick={() => onSelect(index)}
             className={classNames(
-              'flex size-7 shrink-0 items-center justify-center rounded-control border text-meta tabular-nums transition-colors',
+              'flex size-6 shrink-0 items-center justify-center rounded-control border text-meta tabular-nums transition-colors',
               index === step
                 ? 'border-accent bg-accent font-bold text-on-accent'
                 : answered
@@ -109,7 +112,7 @@ function QuestionButtons({
   onDecline: () => void
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-2 px-4 pt-3.5">
+    <div className="flex shrink-0 items-center gap-2 px-4 pt-2.5">
       <Button type="submit" variant="primary" working={busy}>
         {step >= count - 1 ? TEXT.submitAnswers : TEXT.next}
       </Button>
@@ -213,7 +216,10 @@ function QuestionSteps({
         />
       )}
       {question !== undefined && (
-        <div ref={fieldRef} className={classNames(DECISION_BODY, questions.length > 1 && 'pt-2')}>
+        <div
+          ref={fieldRef}
+          className={classNames(DECISION_BODY, 'scroll-py-2 pb-1', questions.length > 1 && 'pt-1')}
+        >
           <QuestionField
             key={question.field.name}
             question={question}

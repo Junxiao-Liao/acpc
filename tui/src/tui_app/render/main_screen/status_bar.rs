@@ -78,7 +78,8 @@ fn toast_message_style(kind: ToastKind) -> Style {
 
 fn status_message(state: &TuiState) -> StatusMessage {
     if let Some(toast) = state.toast_beside_transcript() {
-        return StatusMessage::new(toast.message.clone(), toast_message_style(toast.kind)).passing();
+        return StatusMessage::new(toast.message.clone(), toast_message_style(toast.kind))
+            .passing();
     }
     if let Some(error) = &state.notifications.storage_problem {
         let error = on_one_line(error);
@@ -186,7 +187,9 @@ fn bridge_badge(state: &TuiState) -> Option<StatusBadge> {
 fn bridge_status_style(status: &BridgeStatus) -> Style {
     match status {
         BridgeStatus::Connected => ok_style(),
-        BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => warn_style(),
+        BridgeStatus::Connecting | BridgeStatus::Reconnecting | BridgeStatus::Closed => {
+            warn_style()
+        }
         BridgeStatus::CannotConnect(_) | BridgeStatus::AuthFailed => err_style(),
     }
 }
@@ -261,8 +264,7 @@ impl<'a> StatusRow<'a> {
         let offset = usize::from(self.area.width).saturating_sub(width + 1);
         self.spans
             .push(Span::raw(" ".repeat(offset.saturating_sub(self.used))));
-        self.spans
-            .push(Span::styled(text, text_muted_style()));
+        self.spans.push(Span::styled(text, text_muted_style()));
         self.hit_map.push_target(
             Rect::new(self.area.x + offset as u16, self.area.y, width as u16, 1),
             target,

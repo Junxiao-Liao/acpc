@@ -6,8 +6,7 @@ use ratatui::style::{Modifier, Style};
 use crate::tui_app::markdown_inline::InlineAtom;
 use crate::tui_app::markdown_table::MarkdownTable;
 use crate::tui_app::theme::{
-    code_color, notice_style, surface_bg, text_color, text_strong_color, title_style,
-    tool_color,
+    code_color, notice_style, surface_bg, text_color, text_strong_color, title_style, tool_color,
 };
 
 pub(crate) enum MarkdownBlock {
@@ -141,11 +140,7 @@ fn parse_table_cells(
     header: bool,
 ) -> Vec<Vec<InlineAtom>> {
     let mut cells = Vec::new();
-    let base = if header {
-        title_style()
-    } else {
-        plain_style()
-    };
+    let base = if header { title_style() } else { plain_style() };
     while let Some((event, _)) = events.next() {
         match event {
             Event::Start(Tag::TableCell) => {

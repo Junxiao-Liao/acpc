@@ -203,10 +203,7 @@ pub(crate) fn render_dock_chrome(
     );
     let title_row = Rect::new(dock.x, dock.y + 1, dock.width, 1);
     frame.render_widget(
-        Paragraph::new(Span::styled(
-            format!(" {title}"),
-            title_style(),
-        )),
+        Paragraph::new(Span::styled(format!(" {title}"), title_style())),
         title_row,
     );
     if hint_is_beside_title {
@@ -214,13 +211,7 @@ pub(crate) fn render_dock_chrome(
         render_dock_hint(frame, column, title_row.y, right_hint, hit_map);
     }
     for (row, hint) in (title_row.y + 1..dock.bottom()).zip(&hint_rows) {
-        render_dock_hint(
-            frame,
-            dock.x + 1,
-            row,
-            hint.trim_end(),
-            hit_map,
-        );
+        render_dock_hint(frame, dock.x + 1, row, hint.trim_end(), hit_map);
     }
     let bottom_rule = Rect::new(dock.x, dock.bottom() - 1, dock.width, 1);
     frame.render_widget(

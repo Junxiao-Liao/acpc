@@ -36,7 +36,11 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     let is_new = existing_key.is_none();
     if let Some(old_key) = existing_key.filter(|old| old != &key) {
         if let Some(existing) = state.streaming.workers.remove(&old_key) {
-            state.streaming.workers.entry(key.clone()).or_insert(existing);
+            state
+                .streaming
+                .workers
+                .entry(key.clone())
+                .or_insert(existing);
         }
         if state.streaming.worker_selected.as_ref() == Some(&old_key) {
             state.streaming.worker_selected = Some(key.clone());
