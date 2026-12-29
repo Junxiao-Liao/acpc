@@ -165,19 +165,19 @@ pub(super) fn recorded_payload(rows: &[Value], kind: &str) -> anyhow::Result<Val
         .with_context(|| format!("missing recorded {kind}"))
 }
 
-fn everything_told_to_resumed_worker(rows: &[Value]) -> anyhow::Result<String> {
-    let second = |kind: &str| {
+fn everything_told_to_attempt(rows: &[Value], attempt: usize) -> anyhow::Result<String> {
+    let of_attempt = |kind: &str| {
         rows.iter()
             .filter(|row| row["kind"].as_str() == Some(kind))
-            .nth(1)
-            .with_context(|| format!("missing second {kind} of the resumed worker"))
+            .nth(attempt - 1)
+            .with_context(|| format!("missing {kind} of attempt {attempt}"))
     };
     Ok(format!(
         "{}\n{}",
-        second("session_new")?["system_text"]
+        of_attempt("session_new")?["system_text"]
             .as_str()
             .unwrap_or_default(),
-        second("prompt")?["text"].as_str().unwrap_or_default()
+        of_attempt("prompt")?["text"].as_str().unwrap_or_default()
     ))
 }
 
@@ -239,14 +239,21 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
         .iter()
         .filter(|row| row["kind"].as_str() == Some("prompt"))
         .collect();
-    assert_eq!(prompts.len(), 2, "{worker_rows:?}");
+    assert_eq!(prompts.len(), 3, "{worker_rows:?}");
     assert_ne!(prompts[0]["pid"], prompts[1]["pid"]);
-    let resume_prompt = everything_told_to_resumed_worker(&worker_rows)?;
-    for marker in [TASK, GUIDANCE, PARTIAL, "write recovery note [completed]"] {
-        assert!(
-            resume_prompt.contains(marker),
-            "resume prompt missing {marker:?}: {resume_prompt}"
-        );
+    assert_ne!(prompts[1]["pid"], prompts[2]["pid"]);
+    let progress = "write recovery note [completed]";
+    for (attempt, markers) in [
+        (2, [TASK, PARTIAL, progress].as_slice()),
+        (3, [TASK, GUIDANCE, PARTIAL, progress].as_slice()),
+    ] {
+        let told = everything_told_to_attempt(&worker_rows, attempt)?;
+        for marker in markers {
+            assert!(
+                told.contains(marker),
+                "attempt {attempt} was not told {marker:?}: {told}"
+            );
+        }
     }
 
     let session = completed.session_id().context("missing logical session")?;
@@ -259,7 +266,7 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
     assert_eq!(assignment["tier"], "worker");
     assert_eq!(assignment["harness_id"], "worker");
     assert_eq!(assignment["task_text"], TASK);
-    assert_eq!(assignment["attempt"], 2);
+    assert_eq!(assignment["attempt"], 3);
     assert_eq!(assignment["status"], "completed");
     assert_eq!(assignment["outcome_consumed"], 1);
     assert!(

@@ -4,6 +4,7 @@ use super::{
     SubagentOutcome, Tier, TierCandidate, Uuid, WorkerInvocation, operations,
 };
 use crate::local_events::LocalEventStore;
+use crate::orchestration::projection::ProjectionMeta;
 use crate::orchestration::redaction::redact_text;
 use crate::research::AddedText;
 
@@ -214,6 +215,28 @@ impl ControlShared {
         }
         drop(state);
         self.notify_changed();
+    }
+
+    pub(crate) async fn continue_assignment(
+        &self,
+        handle: &str,
+        candidate: Option<String>,
+        meta: ProjectionMeta,
+    ) {
+        if let Some(entry) = self.state.lock().await.assignments.get_mut(handle) {
+            entry.candidate = candidate;
+            entry.meta = meta;
+            entry.state = AssignmentLifecycle::Starting;
+            entry.reviews.clear();
+            entry.follow_up.reopen();
+        }
+        self.notify_changed();
+    }
+
+    pub(crate) async fn close_follow_up(&self, handle: &str) {
+        if let Some(entry) = self.state.lock().await.assignments.get(handle) {
+            entry.follow_up.close();
+        }
     }
 
     pub(crate) async fn outcome_of(&self, handle: &str) -> SubagentOutcome {

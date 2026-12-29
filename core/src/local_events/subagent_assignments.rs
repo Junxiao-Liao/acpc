@@ -47,6 +47,13 @@ pub(crate) struct AssignmentEnding<'a> {
     pub elapsed_ms: u64,
 }
 
+pub(crate) struct AssignmentPlace {
+    pub harness_id: String,
+    pub model_id: Option<String>,
+    pub effort: Option<String>,
+    pub candidate: String,
+}
+
 impl SubagentAssignmentRecord {
     pub(crate) fn working_time_ms(&self) -> u64 {
         let stored = self.elapsed_ms.unwrap_or_else(|| {
@@ -160,6 +167,33 @@ impl LocalEventStore {
             upsert_assignment_record(&mut transaction, &record).await?;
             transaction.commit().await?;
             Ok(true)
+        })
+        .await
+    }
+
+    pub(crate) async fn continue_subagent_assignment(
+        &self,
+        handle: &str,
+        place: AssignmentPlace,
+    ) -> anyhow::Result<()> {
+        let handle = handle.to_owned();
+        self.write_exclusively(async move |mut db| {
+            let mut transaction = immediate_transaction(&mut db).await?;
+            let Some(mut record) = assignment_by_handle(&mut transaction, &handle).await? else {
+                return Ok(transaction.rollback().await?);
+            };
+            if record.harness_id != place.harness_id {
+                record.native_session_id = None;
+            }
+            record.harness_id = place.harness_id;
+            record.model_id = place.model_id;
+            record.effort = place.effort;
+            record.candidate = Some(place.candidate);
+            record.attempt = record.attempt.saturating_add(1);
+            record.updated_at_ms = now_ms()?;
+            upsert_assignment_record(&mut transaction, &record).await?;
+            transaction.commit().await?;
+            Ok(())
         })
         .await
     }

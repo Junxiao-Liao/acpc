@@ -4,12 +4,12 @@ use acpc_protocol::orchestration::AssignmentLifecycle;
 use rust_i18n::t;
 
 use super::{
-    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, publish_notice,
-    publish_state,
+    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, longest_wait,
+    publish_notice, publish_state,
 };
 use crate::failure::failure_in_notice;
 use crate::orchestration::concurrency::{
-    CountedAgent, QueuedTurn, Rest, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
+    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
 };
 use crate::orchestration::projection::{queued_state, resting_state};
 use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
@@ -43,7 +43,10 @@ impl WorkingTurn {
         let mut waited = false;
         while !self.cancellation.is_cancelled() {
             let availability = slots.availability_of(self.agent.clone()).await;
-            let Some(rest) = availability.rest.filter(Rest::passes_by_itself) else {
+            let Some(rest) = availability.rest.filter(|rest| {
+                rest.passes_by_itself()
+                    && longest_wait(&self.active).is_none_or(|longest| rest.left() <= longest)
+            }) else {
                 break;
             };
             if !waited {

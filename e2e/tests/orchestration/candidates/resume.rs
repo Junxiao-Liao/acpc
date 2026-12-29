@@ -2,7 +2,8 @@ use std::path::PathBuf;
 
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    AttachScript, ExtractPromptStep, FakeVersion, PromptScript, Scenario, Step, finish, text,
+    AttachScript, ExtractPromptStep, FakeVersion, PromptScript, RpcErrorSpec, Scenario, Step,
+    finish, text,
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
@@ -15,19 +16,23 @@ use super::support::{
     seed_offered_workers, started, started_assignments,
 };
 
-fn crash_until_open(gate: &str) -> PromptScript {
+fn fail_until_open(gate: &str) -> PromptScript {
     script(vec![
         text("half done"),
-        Step::ExitIfFileMissing {
+        Step::RefuseIfFileMissing {
             path: gate.to_owned(),
-            code: 9,
+            error: RpcErrorSpec {
+                code: -32603,
+                message: "the answer was cut off".into(),
+                data: None,
+            },
         },
         text("all done"),
         finish(),
     ])
 }
 
-async fn crashed_then_resumed(
+async fn failed_then_resumed(
     named_for_resume: Option<&str>,
 ) -> anyhow::Result<(StartedAssignment, Value)> {
     let world = AcpcWorld::new();
@@ -61,7 +66,7 @@ async fn crashed_then_resumed(
         join_and_finish(),
     ];
     world.seed_fake_harness_as("lead", &lead, true);
-    seed_offered_workers(&world, &crash_until_open(&gate));
+    seed_offered_workers(&world, &fail_until_open(&gate));
     save_candidates(&world, Vec::new(), offered_workers()).await?;
     let completed = run_lead(&world).await;
     assert!(completed.success(), "{}", completed.stderr);
@@ -75,16 +80,16 @@ async fn crashed_then_resumed(
 }
 
 #[tokio::test]
-async fn a_crashed_worker_resumes_on_its_original_candidate() -> anyhow::Result<()> {
-    let (assignment, outcome) = Box::pin(crashed_then_resumed(None)).await?;
+async fn a_failed_worker_resumes_on_its_original_candidate() -> anyhow::Result<()> {
+    let (assignment, outcome) = Box::pin(failed_then_resumed(None)).await?;
     assert_eq!(assignment, started("helper", "worker", Some("large"), 2));
     assert_eq!(outcome["candidate"], LARGE);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_crashed_worker_can_be_resumed_on_another_candidate() -> anyhow::Result<()> {
-    let (assignment, outcome) = Box::pin(crashed_then_resumed(Some(SMALL))).await?;
+async fn a_failed_worker_can_be_resumed_on_another_candidate() -> anyhow::Result<()> {
+    let (assignment, outcome) = Box::pin(failed_then_resumed(Some(SMALL))).await?;
     assert_eq!(assignment, started("helper", "worker", Some("small"), 2));
     assert_eq!(outcome["candidate"], SMALL);
     Ok(())
@@ -199,7 +204,7 @@ fn resumable_lead(world: &AcpcWorld, prompts: Vec<PromptScript>) -> (PathBuf, Pa
     (lead_log, lead_records)
 }
 
-async fn crashed_large_worker(world: &AcpcWorld, gate: &str) -> anyhow::Result<(String, String)> {
+async fn failed_large_worker(world: &AcpcWorld, gate: &str) -> anyhow::Result<(String, String)> {
     let start = delegate(
         json!({"label":"helper","task":"hard work","candidate":LARGE}),
         "first",
@@ -208,10 +213,10 @@ async fn crashed_large_worker(world: &AcpcWorld, gate: &str) -> anyhow::Result<(
         world,
         vec![script(vec![start, finish()]), join_and_finish()],
     );
-    seed_offered_workers(world, &crash_until_open(gate));
+    seed_offered_workers(world, &fail_until_open(gate));
     save_candidates(world, Vec::new(), offered_workers()).await?;
-    let crashed = run_lead(world).await;
-    let session = crashed.session_id().expect("session");
+    let failed = run_lead(world).await;
+    let session = failed.session_id().expect("session");
     let handle = row(&read_jsonl(&lead_records), "join")["outcomes"][0]["handle"]
         .as_str()
         .expect("handle")
@@ -240,7 +245,7 @@ async fn a_worker_never_silently_resumes_on_a_candidate_that_did_not_run_it() ->
 {
     let world = AcpcWorld::new();
     let gate = world.path("gate").display().to_string();
-    let (session, handle) = crashed_large_worker(&world, &gate).await?;
+    let (session, handle) = failed_large_worker(&world, &gate).await?;
     save_candidates(
         &world,
         Vec::new(),
@@ -277,7 +282,7 @@ async fn a_worker_never_silently_resumes_on_a_candidate_that_did_not_run_it() ->
 async fn a_worker_stored_without_its_candidate_resumes_where_it_ran() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let gate = world.path("gate").display().to_string();
-    let (session, handle) = crashed_large_worker(&world, &gate).await?;
+    let (session, handle) = failed_large_worker(&world, &gate).await?;
     acpc_e2e::db_fixtures::connect(&world.data_dir)
         .await?
         .execute("UPDATE subagent_assignments SET candidate = NULL", ())

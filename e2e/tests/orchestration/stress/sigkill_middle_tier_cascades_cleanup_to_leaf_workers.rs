@@ -87,6 +87,37 @@ fn assert_middle_failure_reported(lead_rows: &[Value]) -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn kill_middle_whenever_its_leaf_runs(
+    world: &AcpcWorld,
+    session: &CliSession,
+    middle_pid_path: &std::path::Path,
+) -> anyhow::Result<Vec<u32>> {
+    let leaf_started = world.path("leaf-started");
+    let mut middle_pids = Vec::new();
+    for _ in 0..2 {
+        if let Err(error) = wait_for_file(&leaf_started, 20).await {
+            panic!(
+                "leaf never started: {error}\nstdout: {}\nstderr: {}",
+                session.stdout_so_far(),
+                session.stderr_so_far()
+            );
+        }
+        std::fs::remove_file(&leaf_started)?;
+        let middle_pid = read_pid(middle_pid_path).expect("middle pid file");
+        nix::sys::signal::kill(
+            nix::unistd::Pid::from_raw(middle_pid as i32),
+            nix::sys::signal::Signal::SIGKILL,
+        )
+        .expect("sigkill middle");
+        middle_pids.push(middle_pid);
+    }
+    assert_ne!(
+        middle_pids[0], middle_pids[1],
+        "the middle was not started again"
+    );
+    Ok(middle_pids)
+}
+
 #[tokio::test]
 async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
@@ -121,20 +152,8 @@ async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Resul
             "--allow-automated-workers",
         ]);
     let mut session = CliSession::spawn_command(command)?;
-    let leaf_started = world.path("leaf-started");
-    if let Err(error) = wait_for_file(&leaf_started, 20).await {
-        panic!(
-            "leaf never started: {error}\nstdout: {}\nstderr: {}",
-            session.stdout_so_far(),
-            session.stderr_so_far()
-        );
-    }
-    let middle_pid = read_pid(&middle_pid_path).expect("middle pid file");
-    nix::sys::signal::kill(
-        nix::unistd::Pid::from_raw(middle_pid as i32),
-        nix::sys::signal::Signal::SIGKILL,
-    )
-    .expect("sigkill middle");
+    let middle_pids =
+        kill_middle_whenever_its_leaf_runs(&world, &session, &middle_pid_path).await?;
     if let Err(error) = session.wait_stdout(MIDDLE_FINAL, 1, 25).await {
         panic!(
             "lead never recovered: {error}\nstdout: {}\nstderr: {}",
@@ -145,21 +164,25 @@ async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Resul
     session.close_stdin();
     let completed = session.wait_exit(15).await?;
     assert!(completed.success(), "lead run failed: {}", completed.stderr);
-    assert!(
-        !process_alive(middle_pid),
-        "sigkilled middle process still alive"
-    );
+    for middle_pid in middle_pids {
+        assert!(
+            !process_alive(middle_pid),
+            "sigkilled middle process still alive"
+        );
+    }
     let worker_rows = read_jsonl(&worker_records);
     let leaf_pids = worker_pids(&worker_rows);
     assert_eq!(
         leaf_pids.len(),
-        1,
-        "expected exactly one leaf worker process: {worker_rows:?}"
+        2,
+        "expected one leaf worker process for each start of the middle: {worker_rows:?}"
     );
-    assert!(
-        !process_alive(leaf_pids[0]),
-        "leaf worker survived the middle tier crash"
-    );
+    for leaf_pid in leaf_pids {
+        assert!(
+            !process_alive(leaf_pid),
+            "leaf worker survived the middle tier crash"
+        );
+    }
     assert_reaped(&world, &tmp_dir).await;
     assert_logs_clean(&[lead_log, middle_log, worker_log]);
     let rows = read_jsonl(&lead_records);
@@ -174,7 +197,7 @@ async fn sigkill_middle_tier_cascades_cleanup_to_leaf_workers() -> anyhow::Resul
     );
     assert_eq!(
         terminal_count(&terminals, "worker", "cancelled"),
-        1,
+        2,
         "leaf cancellation projection missing or duplicated: {events:?}"
     );
     Ok(())

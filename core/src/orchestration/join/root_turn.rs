@@ -216,6 +216,7 @@ fn recovered_entry(
             handle: record.handle.clone(),
             label: record.worker_name.clone(),
             candidate,
+            moved_from: None,
             status,
             report: record.last_summary.unwrap_or_default(),
             elapsed_ms,

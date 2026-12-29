@@ -82,9 +82,11 @@ async fn run(
             worker.controls.current_model = "small".into();
         }
         worker.prompts = vec![answering()];
-        worker
-            .prompts_by_task
-            .insert("first task".into(), vec![first_answer.clone()]);
+        if role == "worker" {
+            worker
+                .prompts_by_task
+                .insert("first task".into(), vec![first_answer.clone()]);
+        }
         world.seed_fake_harness_as(role, &worker, false);
         logs.push(log);
     }
@@ -134,7 +136,7 @@ async fn rate_limited_candidate_is_passed_over_until_its_limit_ends() -> anyhow:
     assert_eq!(
         started_assignments(&world).await?,
         [
-            started("first", "worker", Some("small"), 1),
+            started("first", "other", None, 2),
             started("second", "other", None, 1),
             started("third", "worker", Some("small"), 1),
         ]
@@ -181,7 +183,7 @@ async fn harness_that_needs_a_login_is_passed_over_with_all_its_models() -> anyh
     assert_eq!(
         started_assignments(&world).await?,
         [
-            started("first", "worker", Some("small"), 1),
+            started("first", "other", None, 2),
             started("second", "other", None, 1),
         ]
     );

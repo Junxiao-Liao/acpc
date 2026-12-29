@@ -77,7 +77,7 @@ impl AddedText {
         for_the_lead_single(&self.kind, text)
     }
 
-    pub(super) fn reopen(&self) {
+    pub(crate) fn reopen(&self) {
         self.waiting().closed = false;
     }
 

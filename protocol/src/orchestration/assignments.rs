@@ -74,6 +74,8 @@ pub struct SubagentOutcome {
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub candidate: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
     pub status: AssignmentOutcomeStatus,
     pub report: String,
     pub elapsed_ms: u64,

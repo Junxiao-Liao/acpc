@@ -8,6 +8,7 @@ use crate::failure::Failure;
 
 const FIRST_REST: Duration = Duration::from_secs(30);
 const LONGEST_UNSTATED_REST: Duration = Duration::from_mins(10);
+const CRASHES_WITHOUT_A_REST: u32 = 2;
 const MOST_DOUBLINGS: u32 = 5;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -79,7 +80,11 @@ impl CandidateHealth {
             Some(rest) => rest.failures_in_a_row + 1,
             None => 1,
         };
-        let forgiven = u32::from(failure.kind == FailureKind::HarnessLost);
+        let forgiven = if failure.kind == FailureKind::HarnessLost {
+            CRASHES_WITHOUT_A_REST
+        } else {
+            0
+        };
         let until = failure
             .retry_at
             .unwrap_or_else(|| now + rest_after(failures_in_a_row.saturating_sub(forgiven)));

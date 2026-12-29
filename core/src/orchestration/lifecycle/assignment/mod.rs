@@ -54,6 +54,7 @@ impl StartupFailure {
     }
 }
 
+mod attempts;
 mod candidate_choice;
 mod context_relief;
 mod execute;

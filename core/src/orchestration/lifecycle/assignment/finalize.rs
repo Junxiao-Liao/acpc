@@ -1,5 +1,3 @@
-use std::time::{Duration, SystemTime};
-
 use super::{
     ActiveContext, Arc, AssignmentEnding, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared,
     Failure, FailureKind, ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED,
@@ -8,7 +6,7 @@ use super::{
 };
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 
-pub(crate) struct FinalizeAssignmentRequest<'a> {
+pub(crate) struct AssignmentFinish<'a> {
     pub shared: &'a Arc<ControlShared>,
     pub active: &'a ActiveContext,
     pub worker: &'a str,
@@ -23,26 +21,12 @@ pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub status: AssignmentOutcomeStatus,
     pub failure: Option<Failure>,
     pub report: String,
+    pub moved_from: Option<&'a str>,
 }
 
-impl FinalizeAssignmentRequest<'_> {
+impl AssignmentFinish<'_> {
     fn failure_kind(&self) -> Option<FailureKind> {
         self.failure.as_ref().map(|failure| failure.kind)
-    }
-
-    fn report_health(&self) {
-        let slots = &self.active.config.slots;
-        let agent = self.launch.counted_agent();
-        match &self.failure {
-            Some(failure) => slots.report_failure(agent, failure.clone()),
-            None => {
-                let now = SystemTime::now();
-                let started = now
-                    .checked_sub(Duration::from_millis(self.elapsed_ms))
-                    .unwrap_or(now);
-                slots.report_success(agent, started);
-            }
-        }
     }
 }
 
@@ -51,8 +35,7 @@ struct TerminalProjection {
     meta: ProjectionMeta,
 }
 
-pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'_>) {
-    request.report_health();
+pub(crate) async fn finalize_assignment(mut request: AssignmentFinish<'_>) {
     let secrets = [
         request.shared.token.clone(),
         request.shared.endpoint().location,
@@ -105,6 +88,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
                 handle: request.projection_id.to_owned(),
                 label: request.worker.to_owned(),
                 candidate: request.launch.shown_candidate(),
+                moved_from: request.moved_from.map(str::to_owned),
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,
@@ -117,7 +101,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
         .await;
 }
 
-fn nobody_awaits_outcome(request: &FinalizeAssignmentRequest<'_>) -> bool {
+fn nobody_awaits_outcome(request: &AssignmentFinish<'_>) -> bool {
     request.status == AssignmentOutcomeStatus::Cancelled
         && match request.cancellation.origin() {
             CancellationOrigin::SessionShutdown => true,
@@ -133,7 +117,7 @@ fn nobody_awaits_outcome(request: &FinalizeAssignmentRequest<'_>) -> bool {
         }
 }
 
-async fn progress_before_stop(request: &FinalizeAssignmentRequest<'_>) -> Option<String> {
+async fn progress_before_stop(request: &AssignmentFinish<'_>) -> Option<String> {
     if request.status == AssignmentOutcomeStatus::Done {
         return None;
     }
@@ -180,7 +164,7 @@ fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, 
     }
 }
 
-fn terminal_projection(request: &FinalizeAssignmentRequest<'_>) -> TerminalProjection {
+fn terminal_projection(request: &AssignmentFinish<'_>) -> TerminalProjection {
     let harness = request.launch.harness_id.clone();
     let model = request
         .model_id
@@ -209,7 +193,7 @@ fn terminal_projection(request: &FinalizeAssignmentRequest<'_>) -> TerminalProje
     TerminalProjection { wire_cwd, meta }
 }
 
-async fn persist_terminal(request: &FinalizeAssignmentRequest<'_>, report: &str) -> bool {
+async fn persist_terminal(request: &AssignmentFinish<'_>, report: &str) -> bool {
     let status = match request.status {
         AssignmentOutcomeStatus::Done => STATUS_COMPLETED,
         AssignmentOutcomeStatus::Failed => STATUS_FAILED,

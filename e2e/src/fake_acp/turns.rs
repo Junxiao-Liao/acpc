@@ -267,6 +267,15 @@ pub(crate) async fn run_steps(
             (&step, &outcome)
         {
             reject_prompt(&shared, request_id.clone(), error);
+        } else if let (
+            Step::RefuseIfFileMissing { path, error },
+            AttachOutcome::Prompt { request_id, .. },
+        ) = (&step, &outcome)
+        {
+            if !std::path::Path::new(path).exists() {
+                reject_prompt(&shared, request_id.clone(), error);
+                return;
+            }
         } else {
             crate::fake_acp_steps::run_step(&shared, &step, &context, cancel_baseline).await;
         }

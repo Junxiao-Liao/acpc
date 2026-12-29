@@ -1,6 +1,6 @@
 use super::support::*;
 
-const ERROR_LINE: &str = "PROVIDER_429_RATE_LIMIT";
+const ERROR_LINE: &str = "PROVIDER_REFUSED_ANSWER";
 
 fn lead_scripts_with_timeout(final_text: &str) -> Vec<PromptScript> {
     vec![
@@ -72,7 +72,7 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
         vec![
             Step::Notice {
                 severity: "error".into(),
-                title: format!("{ERROR_LINE}\nretry after resetting the provider quota"),
+                title: format!("{ERROR_LINE}\nask again with a shorter task"),
                 description: None,
             },
             Step::Finish {
@@ -143,7 +143,7 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
     );
     let banner: String = lines[..task_index].join("\n");
     assert!(
-        banner.contains("retry after resetting"),
+        banner.contains("ask again with a shorter task"),
         "worker inspector banner omitted a part of the reason:\n{screen}"
     );
     assert!(

@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -12,6 +13,7 @@ pub(crate) struct SignsOfLife {
     last: watch::Sender<Instant>,
     context: watch::Sender<Option<ContextUsage>>,
     leader: Option<Arc<LeaderOfWorker>>,
+    progress: Arc<AtomicU64>,
 }
 
 struct LeaderOfWorker {
@@ -31,6 +33,7 @@ impl SignsOfLife {
             last: watch::Sender::new(Instant::now()),
             context: watch::Sender::new(None),
             leader: None,
+            progress: Arc::default(),
         }
     }
 
@@ -56,8 +59,13 @@ impl SignsOfLife {
             self.context.send_replace(context);
         }
         if is_progress_update(update) {
+            self.progress.fetch_add(1, Ordering::Relaxed);
             self.show();
         }
+    }
+
+    pub(crate) fn progress(&self) -> u64 {
+        self.progress.load(Ordering::Relaxed)
     }
 
     pub(crate) fn start_with_empty_context(&self) {

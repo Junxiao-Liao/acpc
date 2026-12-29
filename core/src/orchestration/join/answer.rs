@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::review_routing::DecisionReviewRouter;
-use crate::failure::Failure;
+use crate::failure::{Failure, failure_in_notice};
 use crate::orchestration::answer_text::{AnswerCollector, end_of_text};
 use crate::orchestration::messages::REPORT_LIMIT_BYTES;
 use crate::orchestration::projection::{
@@ -50,9 +50,11 @@ impl Answer {
             return Ok(self.text);
         }
         match self.failure_context {
-            Some(context) => {
-                anyhow::bail!("the agent's answer was empty; harness reported: {context}")
+            Some(context) => Err(Failure {
+                detail: format!("the agent's answer was empty; harness reported: {context}"),
+                ..failure_in_notice(None, &context)
             }
+            .into()),
             None => anyhow::bail!("the agent's answer was empty"),
         }
     }

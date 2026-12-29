@@ -10,15 +10,15 @@ const SILENCE_SECS_ENV: &str = "ACPC_WORKER_SILENCE_SECS";
 const SILENCE_LIMIT: Duration = Duration::from_mins(10);
 
 pub(super) struct TimeLimits {
-    pub(super) hit: Arc<OnceLock<String>>,
+    hit: Arc<OnceLock<String>>,
     turn: Arc<WorkingTurn>,
     watches: JoinSet<()>,
 }
 
 impl TimeLimits {
-    pub(super) fn new(turn: Arc<WorkingTurn>) -> Self {
+    pub(super) fn new(turn: Arc<WorkingTurn>, hit: Arc<OnceLock<String>>) -> Self {
         Self {
-            hit: Arc::new(OnceLock::new()),
+            hit,
             turn,
             watches: JoinSet::new(),
         }

@@ -1,69 +1,72 @@
+use super::attempts::AttemptEnd;
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, ChildSession,
-    ChildStepRequest, ContextRelief, ControlShared, Failure, FailureKind, FallbackDirective,
-    FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock, ParentReviewRouter,
-    ProjectionSender, UnreadableDelegations, WorkingTurn, append_follow_up, child_follow_up,
-    child_secrets, collect_answer, collect_child_step, continuation_prompt, error_prompt,
-    failure_of, finalize_assignment, kind_of, parse_fallback, redact_text, results_prompt,
+    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ChildStepRequest,
+    ContextRelief, ControlShared, Failure, FailureKind, FallbackDirective, FutureExt, JoinProgress,
+    ParentReviewRouter, ProjectionSender, UnreadableDelegations, WorkingTurn, append_follow_up,
+    child_follow_up, child_secrets, collect_answer, collect_child_step, continuation_prompt,
+    error_prompt, failure_of, kind_of, parse_fallback, redact_text, results_prompt,
     set_child_steer, text_beside_operations, with_detail,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::answer::{Answer, AnswerCollection};
 use crate::orchestration::control::SubagentControl;
 use crate::orchestration::permission::ToolLimits;
-use crate::orchestration::policy::cancelled_report;
 use crate::research::{AddedText, ResearchLead, ResearchRole};
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 use std::ops::ControlFlow;
 
-pub(crate) struct AssignmentExecution {
-    pub shared: Arc<ControlShared>,
-    pub active: ActiveContext,
-    pub spec: AssignmentSpec,
-    pub cancellation: Cancellation,
-    pub launch: AssignmentLaunch,
+pub(super) struct OpenedAttempt<'a> {
+    pub shared: &'a Arc<ControlShared>,
+    pub active: &'a ActiveContext,
+    pub spec: &'a AssignmentSpec,
+    pub cancellation: &'a Cancellation,
+    pub launch: &'a AssignmentLaunch,
     pub child: ChildSession,
-    pub started: Instant,
-    pub timeout_hit: Arc<OnceLock<String>>,
-    pub turn: Arc<WorkingTurn>,
+    pub turn: &'a Arc<WorkingTurn>,
 }
 
-pub(crate) async fn run_assignment(execution: AssignmentExecution) {
-    let AssignmentExecution {
+pub(super) async fn run_opened_attempt(attempt: OpenedAttempt<'_>) -> AttemptEnd {
+    let OpenedAttempt {
         shared,
         active,
         spec,
         cancellation,
         launch,
         mut child,
-        started,
-        timeout_hit,
         turn,
-    } = execution;
-    let worker = spec.worker.clone();
-    let spawn_seq = spec.spawn_seq;
-    let projection_id = spec.handle.clone();
+    } = attempt;
     let first_native_session_id = child.native_session_id().map(str::to_owned);
     let execution =
         std::panic::AssertUnwindSafe(Box::pin(execute_assignment(ExecuteAssignmentRequest {
-            shared: Arc::clone(&shared),
-            active: &active,
-            worker: &worker,
-            projection_id: &projection_id,
+            shared: Arc::clone(shared),
+            active,
+            worker: &spec.worker,
+            projection_id: &spec.handle,
             task: &spec.task,
-            cancellation: &cancellation,
+            cancellation,
             child: &mut child,
-            turn: &turn,
-            launch: &launch,
+            turn,
+            launch,
         })))
         .catch_unwind()
         .await;
-    let model_id = child.model_id.clone();
-    let effort = child.effort.clone();
-    let native_session_id = child
-        .native_session_id()
-        .map(str::to_owned)
-        .or(first_native_session_id);
+    let end = AttemptEnd {
+        result: execution.map_or_else(
+            |_| {
+                let reason = "assignment task panicked";
+                Err(Failure::new(FailureKind::Failed, reason))
+            },
+            |answer| answer.map_err(|error| failure_of(&error)),
+        ),
+        refused_to_start: false,
+        cancelled: false,
+        model_id: child.model_id.clone(),
+        effort: child.effort.clone(),
+        native_session_id: child
+            .native_session_id()
+            .map(str::to_owned)
+            .or(first_native_session_id),
+    };
     child
         .control
         .cancel_children(CancellationOrigin::ParentTurnEnded)
@@ -71,49 +74,8 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     if let (Some(broker), Some(native)) = (active.sender.broker.as_ref(), child.native.as_ref()) {
         broker.forget_closed_worker(native.scope).await;
     }
-    shared.close_in_background(&projection_id, child).await;
-    turn.finish();
-    let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-    let time_is_over = timeout_hit.get();
-    let cancelled = time_is_over.is_none() && (cancellation.is_cancelled());
-    let failed = |kind, report: String| {
-        let failure = Failure::new(kind, report.as_str());
-        (AssignmentOutcomeStatus::Failed, Some(failure), report)
-    };
-    let (status, failure, report) = if let Some(report) = time_is_over {
-        failed(FailureKind::TimedOut, report.clone())
-    } else if cancelled {
-        let report = cancelled_report(&worker, cancellation.origin());
-        let failure = Failure::new(FailureKind::Cancelled, report.as_str());
-        (AssignmentOutcomeStatus::Cancelled, Some(failure), report)
-    } else {
-        match execution {
-            Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, report),
-            Ok(Err(error)) => (
-                AssignmentOutcomeStatus::Failed,
-                Some(failure_of(&error)),
-                format!("{error:#}"),
-            ),
-            Err(_) => failed(FailureKind::Failed, "assignment task panicked".to_owned()),
-        }
-    };
-    finalize_assignment(FinalizeAssignmentRequest {
-        shared: &shared,
-        active: &active,
-        worker: &worker,
-        spawn_seq,
-        projection_id: &projection_id,
-        launch: &launch,
-        model_id: model_id.as_deref(),
-        effort: effort.as_deref(),
-        native_session_id: native_session_id.as_deref(),
-        cancellation: &cancellation,
-        elapsed_ms,
-        status,
-        failure,
-        report,
-    })
-    .await;
+    shared.close_in_background(&spec.handle, child).await;
+    end
 }
 
 struct ExecuteAssignmentRequest<'a> {
@@ -207,9 +169,6 @@ pub(crate) async fn run_child_prompt(
     }))
     .await;
     set_child_steer(&parent_control, assignment_handle, None).await;
-    if let Some(follow_up) = follow_up.as_deref() {
-        follow_up.close();
-    }
     child.control.shared().set_added_text(None);
     child.control.deactivate().await;
     result

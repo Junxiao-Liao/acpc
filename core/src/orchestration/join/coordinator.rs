@@ -308,7 +308,10 @@ fn format_outcome(outcome: &SubagentOutcome) -> String {
     };
     let mut meta = vec![status.to_owned()];
     if let Some(candidate) = outcome.candidate.as_deref() {
-        meta.push(candidate.to_owned());
+        meta.push(match outcome.moved_from.as_deref() {
+            Some(previous) => format!("{candidate}, moved from {previous}"),
+            None => candidate.to_owned(),
+        });
     }
     meta.push(format_duration(outcome.elapsed_ms));
     if let Some(failure_kind) = outcome.failure_kind {

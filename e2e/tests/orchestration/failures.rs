@@ -206,7 +206,11 @@ fn assert_worker_launch(world: &AcpcWorld, worker_rows: &[Value], failure: Failu
             .iter()
             .filter(|row| row["kind"] == "session_new")
             .count(),
-        usize::from(!matches!(failure, Failure::ExitBeforeInitialize))
+        match failure {
+            Failure::ExitBeforeInitialize => 0,
+            Failure::Crash => 2,
+            Failure::Start | Failure::Empty => 1,
+        }
     );
     let prompts: Vec<_> = worker_rows
         .iter()
@@ -214,7 +218,11 @@ fn assert_worker_launch(world: &AcpcWorld, worker_rows: &[Value], failure: Failu
         .collect();
     assert_eq!(
         prompts.len(),
-        usize::from(matches!(failure, Failure::Crash | Failure::Empty))
+        match failure {
+            Failure::Start | Failure::ExitBeforeInitialize => 0,
+            Failure::Crash => 2,
+            Failure::Empty => 1,
+        }
     );
     if !matches!(failure, Failure::ExitBeforeInitialize) {
         assert!(harness_is_closed(&role_paths(world, "worker").2));

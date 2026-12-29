@@ -417,6 +417,10 @@ pub enum Step {
         stop_reason: Option<String>,
     },
     Refuse(RpcErrorSpec),
+    RefuseIfFileMissing {
+        path: String,
+        error: RpcErrorSpec,
+    },
     Record {
         kind: String,
         #[serde(default)]

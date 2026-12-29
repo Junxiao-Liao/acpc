@@ -1,0 +1,267 @@
+use acpc_core::TierCandidate;
+use acpc_e2e::acpc_world::AcpcWorld;
+use acpc_e2e::fake_acp_spec::{
+    AttachScript, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish,
+    text,
+};
+use acpc_e2e::orchestration_support::{
+    assert_logs_clean, orchestration_scenario, read_jsonl, role_paths,
+};
+use serde_json::{Value, json};
+
+use crate::candidates::support::{
+    FINAL, candidate, delegate, join_and_finish, row, run_lead, save_candidates, script, started,
+    started_assignments,
+};
+
+const TASK: &str = "inspect the parser";
+const PROGRESS: &str = "the lexer is fine";
+
+fn limit(retry_after_ms: u64) -> Step {
+    Step::Refuse(RpcErrorSpec {
+        code: -32603,
+        message: "Free usage limit reached. Please try again later.".into(),
+        data: Some(json!({"error": {"status": 429, "retryAfterMs": retry_after_ms}})),
+    })
+}
+
+fn quiet_attach() -> AttachScript {
+    AttachScript {
+        steps: vec![finish()],
+        ..AttachScript::default()
+    }
+}
+
+struct Run {
+    world: AcpcWorld,
+    outcomes: Vec<Value>,
+    events: Vec<Value>,
+}
+
+impl Run {
+    fn prompts_of(&self, role: &str) -> Vec<String> {
+        read_jsonl(&role_paths(&self.world, role).1)
+            .iter()
+            .filter(|row| row["kind"] == "prompt")
+            .filter_map(|row| row["text"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    fn told(&self, role: &str) -> String {
+        json!(read_jsonl(&role_paths(&self.world, role).1)).to_string()
+    }
+
+    fn worker_updates(&self) -> impl Iterator<Item = &Value> {
+        self.events
+            .iter()
+            .map(|event| &event["update"])
+            .filter(|update| update["sessionUpdate"] == "subagent_update")
+    }
+}
+
+async fn run(
+    seats: &[&str],
+    after_delegation: Vec<Step>,
+    configure: impl Fn(&str, &mut Scenario),
+) -> anyhow::Result<Run> {
+    let world = AcpcWorld::new();
+    let (mut lead, lead_log, lead_records) =
+        orchestration_scenario(&world, "lead", FakeVersion::V1, true);
+    let mut first = vec![delegate(
+        json!({"label": "helper", "task": TASK, "candidate": seats[0]}),
+        "first",
+    )];
+    if seats.len() == 1 {
+        first = vec![delegate(json!({"label": "helper", "task": TASK}), "first")];
+    }
+    first.extend(after_delegation);
+    first.push(finish());
+    lead.prompts = vec![script(first), join_and_finish()];
+    world.seed_fake_harness_as("lead", &lead, true);
+    let mut logs = vec![lead_log];
+    let mut workers: Vec<TierCandidate> = Vec::new();
+    for (seat, intelligence) in seats.iter().zip([5, 6, 7]) {
+        let (mut worker, log, _) = orchestration_scenario(&world, seat, FakeVersion::V1, false);
+        worker.capabilities.load = true;
+        worker.attach = Some(quiet_attach());
+        worker.prompts = vec![script(vec![text("answered"), finish()])];
+        configure(seat, &mut worker);
+        world.seed_fake_harness_as(seat, &worker, false);
+        logs.push(log);
+        workers.push(candidate(seat, None, intelligence));
+    }
+    save_candidates(&world, Vec::new(), workers).await?;
+    let completed = run_lead(&world).await;
+    assert!(completed.success(), "{}", completed.stderr);
+    assert_eq!(completed.stdout, FINAL, "{}", completed.stderr);
+    assert_logs_clean(&logs);
+    let session = completed.session_id().expect("session id");
+    let rows = read_jsonl(&lead_records);
+    let wakeups = rows.iter().filter(|row| row["kind"] == "prompt").count();
+    assert_eq!(wakeups, 2, "the lead is woken once: {rows:#?}");
+    let outcomes = row(&rows, "join")["outcomes"].clone();
+    Ok(Run {
+        outcomes: outcomes.as_array().expect("outcomes").clone(),
+        events: world.replay_events(&session, None).await,
+        world,
+    })
+}
+
+fn working_then(steps: Vec<Step>) -> PromptScript {
+    let mut all = vec![
+        Step::Update {
+            update: json!({
+                "sessionUpdate": "tool_call",
+                "toolCallId": "read",
+                "title": "Read lexer.rs",
+                "status": "completed",
+            }),
+        },
+        text(PROGRESS),
+    ];
+    all.extend(steps);
+    script(all)
+}
+
+#[tokio::test]
+async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::Result<()> {
+    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
+        if seat == "first" {
+            worker.prompts = vec![working_then(vec![limit(4_425_000)])];
+        }
+    }))
+    .await?;
+    assert_eq!(run.outcomes.len(), 1, "{:?}", run.outcomes);
+    let outcome = &run.outcomes[0];
+    assert_eq!(outcome["handle"], "helper", "{outcome}");
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(
+        outcome["candidate"], "second, moved from first: limit_reached",
+        "{outcome}"
+    );
+    let told = run.told("second");
+    for part in [TASK, PROGRESS, "Read lexer.rs", "limit_reached"] {
+        assert!(told.contains(part), "{part:?} is missing in {told}");
+    }
+    assert_eq!(
+        started_assignments(&run.world).await?,
+        [started("helper", "second", None, 2)]
+    );
+    let harnesses: Vec<_> = run
+        .worker_updates()
+        .filter_map(|update| update["harness_id"].as_str())
+        .collect();
+    assert_eq!(harnesses, ["first", "second", "second"]);
+    let ended = run
+        .worker_updates()
+        .filter(|update| update["state"]["state"] == "idle")
+        .count();
+    assert_eq!(ended, 1, "the worker ends once");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_task_that_no_work_was_done_for_moves_with_its_own_words() -> anyhow::Result<()> {
+    for refusal in ["prompt", "session"] {
+        let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
+            if seat == "first" && refusal == "prompt" {
+                worker.prompts = vec![script(vec![limit(4_425_000)])];
+            } else if seat == "first" {
+                worker.session_new_error = Some(RpcErrorSpec {
+                    code: -32603,
+                    message: "Internal error".into(),
+                    data: None,
+                });
+            }
+        }))
+        .await?;
+        assert_eq!(run.outcomes[0]["status"], "done", "{:?}", run.outcomes);
+        assert_eq!(
+            run.prompts_of("second"),
+            [TASK],
+            "after a refused {refusal}"
+        );
+        assert!(
+            !run.told("second").contains("Resuming"),
+            "{}",
+            run.told("second")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_worker_waits_for_a_limit_that_is_shorter_than_its_work() -> anyhow::Result<()> {
+    let run = Box::pin(run(&["first", "second"], Vec::new(), |seat, worker| {
+        if seat == "first" {
+            worker.prompts = vec![working_then(vec![Step::Delay { ms: 2_500 }, limit(1_500)])];
+            worker.prompts_by_task = [(
+                "Resume the interrupted assignment using the recovered context.\n\n\
+                 Continue from current workspace state; keep completed work."
+                    .to_owned(),
+                vec![script(vec![text("the parser is fine"), finish()])],
+            )]
+            .into();
+        }
+    }))
+    .await?;
+    let outcome = &run.outcomes[0];
+    assert_eq!(outcome["status"], "done", "{outcome}");
+    assert_eq!(outcome["candidate"], "first", "{outcome}");
+    assert!(run.prompts_of("second").is_empty());
+    assert!(
+        run.told("first").contains("\"session_attach\"")
+            || run.told("first").contains("session/load"),
+        "the session of the worker goes on: {}",
+        run.told("first")
+    );
+    let waits = run
+        .worker_updates()
+        .filter(|update| update["state"]["reason"] == "limit_reached")
+        .collect::<Vec<_>>();
+    assert_eq!(waits.len(), 1, "{waits:?}");
+    assert!(waits[0]["state"]["until_ms"].is_u64(), "{waits:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
+    let run = Box::pin(run(&["first", "second"], Vec::new(), |_, worker| {
+        worker.prompts = vec![script(vec![limit(1_200)])];
+    }))
+    .await?;
+    assert_eq!(run.outcomes.len(), 1, "{:?}", run.outcomes);
+    let outcome = &run.outcomes[0];
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert_eq!(outcome["failure_kind"], "limit_reached", "{outcome}");
+    for seat in ["first", "second"] {
+        let prompts = run.prompts_of(seat).len();
+        assert!(
+            (1..=2).contains(&prompts),
+            "{seat} was asked {prompts} times"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_message_sent_while_a_worker_waits_arrives_with_the_next_attempt() -> anyhow::Result<()> {
+    let message = "also check the comments";
+    let after = vec![
+        Step::Delay { ms: 1_500 },
+        Step::McpCall(McpCallStep {
+            tool: "message_subagent".into(),
+            arguments: json!({"handle": "helper", "message": message}),
+            record_as: Some("sent".into()),
+            ..McpCallStep::default()
+        }),
+    ];
+    let run = Box::pin(run(&["first"], after, |_, worker| {
+        worker.prompts = vec![script(vec![limit(4_000)])];
+    }))
+    .await?;
+    let prompts = run.prompts_of("first");
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert!(!prompts[0].contains(message) && prompts[1].contains(message));
+    Ok(())
+}

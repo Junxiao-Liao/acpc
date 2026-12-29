@@ -4,8 +4,10 @@ use std::time::SystemTime;
 
 use acpc_protocol::orchestration::FailureKind;
 
+mod next_step;
 mod read;
 
+pub(crate) use next_step::{FailedAttempt, NextStep, OtherCandidate, next_step};
 pub(crate) use read::{failure_in_answer, failure_in_notice};
 
 const REASON_CHARACTERS: usize = 200;

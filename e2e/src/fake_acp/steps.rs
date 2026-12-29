@@ -78,7 +78,7 @@ pub(crate) async fn run_step(
         ),
         Step::Exit { code } => shared.request_exit(*code),
         Step::CloseStdout => crate::fake_acp_runtime::close_stdout_now(),
-        Step::Finish { .. } | Step::Refuse(_) => {}
+        Step::Finish { .. } | Step::Refuse(_) | Step::RefuseIfFileMissing { .. } => {}
     }
 }
 
