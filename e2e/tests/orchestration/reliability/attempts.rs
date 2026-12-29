@@ -312,3 +312,39 @@ async fn an_agent_that_only_says_it_is_at_its_limit_is_not_asked_without_end() -
     assert_eq!(prompts.len(), 2, "{prompts:?}");
     Ok(())
 }
+
+#[tokio::test]
+async fn a_task_is_cancelled_once_while_it_waits_or_moves() -> anyhow::Result<()> {
+    for seats in [&["first"][..], &["first", "second"]] {
+        let after = vec![
+            Step::Delay { ms: 1_500 },
+            Step::McpCall(McpCallStep {
+                tool: "cancel_subagent".into(),
+                arguments: json!({"handle": "helper"}),
+                record_as: Some("cancelled".into()),
+                ..McpCallStep::default()
+            }),
+        ];
+        let run = Box::pin(run(seats, after, |seat, worker| {
+            if seat == "first" {
+                worker.prompts = vec![script(vec![limit(4_425_000)])];
+            } else {
+                worker.open_delay_ms = 6_000;
+            }
+        }))
+        .await?;
+        assert_eq!(run.outcomes.len(), 1, "{:?}", run.outcomes);
+        assert_eq!(run.outcomes[0]["status"], "cancelled", "{:?}", run.outcomes);
+        assert_eq!(run.prompts_of("first").len(), 1);
+        assert!(run.prompts_of("second").is_empty());
+        let ends: Vec<_> = run
+            .worker_updates()
+            .filter_map(|update| update["state"]["stopReason"].as_str())
+            .collect();
+        assert_eq!(ends, ["cancelled"]);
+        let last = run.worker_updates().last();
+        let last = last.map(|update| &update["state"]["state"]);
+        assert_eq!(last, Some(&json!("idle")));
+    }
+    Ok(())
+}
