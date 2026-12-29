@@ -12,6 +12,7 @@ use super::model_picker_dock::render_model_picker_dock;
 use crate::strings::{app, help};
 use crate::tui_app::bridge_dock::render_bridge_dock;
 use crate::tui_app::commands::SLASH_COMMANDS;
+use crate::tui_app::conversation_tree::render_tree_screen;
 use crate::tui_app::markdown::wrap_words;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::render::is_fullscreen_overlay;
@@ -84,9 +85,7 @@ pub(crate) fn render_overlay(
         Overlay::Form(_) | Overlay::WorkerInspector { .. } => {}
         Overlay::SideQuestion(view) => render_side_question(frame, area, state, view, hit_map),
         Overlay::Research(view) => render_research_view(frame, area, state, view, hit_map),
-        Overlay::Tree(tree) => {
-            crate::tui_app::tree_overlay::render_tree_overlay(frame, area, tree, hit_map);
-        }
+        Overlay::Tree(view) => render_tree_screen(frame, area, state, view, hit_map),
     }
 }
 

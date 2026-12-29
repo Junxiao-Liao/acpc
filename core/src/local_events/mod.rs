@@ -8,7 +8,7 @@ mod database;
 mod harness_models_store;
 mod history;
 mod lead_events;
-pub mod lineage;
+mod lineage;
 mod orm;
 mod prompt_history_store;
 mod reconcile;

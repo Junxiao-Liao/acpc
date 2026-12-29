@@ -1,6 +1,5 @@
 use acpc_core::LocalEventStore;
 use acpc_core::local_events::branch::BranchPoint;
-use acpc_core::local_events::lineage::turn_index;
 use acpc_protocol::approvals::PermissionDecision;
 use acpc_protocol::capabilities::SessionControls;
 use rust_i18n::t;
@@ -23,7 +22,6 @@ use crate::tui_app::state::session::NextSession;
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::stored_conversation::stored_conversation;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
-use crate::tui_app::tree_overlay::open_tree_overlay;
 
 pub(super) async fn cancel_turn(ctx: &mut IdleActionContext<'_>) {
     if let (Some(active), Some(turn_id)) = (ctx.active.as_ref(), ctx.state.session.active_turn) {
@@ -155,8 +153,8 @@ async fn end_of_finished_turns(
     turn_is_running: bool,
 ) -> anyhow::Result<BranchPoint> {
     let finished = if turn_is_running {
-        let turns = turn_index(store, shown.session).await?;
-        turns.last().map_or(0, |running| running.seq - 1)
+        let running = store.latest_turn_start(shown.session).await?;
+        running.map_or(0, |running| running - 1)
     } else {
         store.head(shown.session).await?
     };
@@ -166,7 +164,11 @@ async fn end_of_finished_turns(
     })
 }
 
-pub(super) async fn continue_from(ctx: &mut IdleActionContext<'_>, point: BranchPoint) {
+pub(super) async fn continue_from(
+    ctx: &mut IdleActionContext<'_>,
+    point: BranchPoint,
+    draft: Option<String>,
+) {
     let next = NextSession::Branch(point);
     if !may_leave(ctx.active.as_ref(), ctx.state, next).await {
         return;
@@ -180,13 +182,12 @@ pub(super) async fn continue_from(ctx: &mut IdleActionContext<'_>, point: Branch
     let harness = state.session.harness.clone();
     state.reset_for_session(branch, harness, SessionControls::default());
     state.session.branch_point = Some(point);
+    if let Some(draft) = draft {
+        state.composer.editor.insert_before_draft(&draft);
+    }
     spawn_load_branch_page(ctx.store.clone(), point, branch, ctx.sess_tx.clone());
     let notice = with_stopped_task(t!(app::CONTINUES_IN_A_BRANCH).into_owned(), stopped);
     state.set_toast(notice, ToastKind::Info);
-}
-
-pub(super) async fn open_tree(ctx: &mut IdleActionContext<'_>) {
-    open_tree_overlay(ctx.store, ctx.state).await;
 }
 
 pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: String) {

@@ -14,6 +14,12 @@ use crate::tui_app::worker_display::active_actor_label;
 use crate::tui_app::worker_tree::WorkerActivity;
 
 impl ToolCall {
+    pub(crate) fn from_update(update: &Value) -> Self {
+        let mut call = Self::new("", None);
+        call.follow(update, &ImageFiles::default());
+        call
+    }
+
     fn new(call_id: &str, actor: Option<String>) -> Self {
         Self {
             call_id: call_id.to_owned(),

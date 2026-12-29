@@ -1,6 +1,5 @@
 use std::time::Duration;
 
-use acpc_core::local_events::lineage::turn_index;
 use acpc_core::{LiveSession, LocalEventStore};
 use acpc_protocol::events::SessionEvent;
 use tokio::sync::broadcast;
@@ -45,9 +44,7 @@ pub(crate) async fn wait_until_stopped(stopping: Option<JoinHandle<()>>) {
 }
 
 async fn has_no_prompt(store: &LocalEventStore, id: Uuid) -> bool {
-    turn_index(store, id)
-        .await
-        .is_ok_and(|turns| turns.is_empty())
+    matches!(store.latest_turn_start(id).await, Ok(None))
 }
 
 pub(crate) async fn leave_session_started_for_commands(ctx: &mut IdleActionContext<'_>) {

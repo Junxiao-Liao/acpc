@@ -8,6 +8,7 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 pub(crate) use crate::tui_app::command_line::{format_cmd_line, non_empty};
+use crate::tui_app::conversation_tree::TreeView;
 
 use crate::strings::tiers;
 use crate::tui_app::bridge_overlay::BridgeOverlay;
@@ -211,7 +212,7 @@ pub(crate) enum Overlay {
     },
     SideQuestion(SideQuestionView),
     Research(Box<ResearchView>),
-    Tree(Box<crate::tui_app::tree_overlay::TreeState>),
+    Tree(Box<TreeView>),
 }
 
 impl Overlay {

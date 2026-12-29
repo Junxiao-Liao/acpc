@@ -12,6 +12,7 @@ use crate::tui_app::background::BgResult;
 use crate::tui_app::bg_results_harness::{
     apply_harness_deleted, apply_harness_saved, show_save_failure,
 };
+use crate::tui_app::conversation_tree::apply_tree_progress;
 use crate::tui_app::overlay_state::{
     Overlay, row_of_session, session_at_row, suggested_session_row,
 };
@@ -48,6 +49,7 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             apply_setup_loaded(state, snapshot);
         }
+        BgResult::Tree { request, progress } => apply_tree_progress(state, request, progress),
         BgResult::SessionsLoaded { sessions } => apply_sessions_loaded(state, sessions),
         BgResult::FusionApplied { op_id, outcome } => {
             state.finish_pending_op(op_id);

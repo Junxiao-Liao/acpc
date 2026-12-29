@@ -14,6 +14,7 @@ use acpc_protocol::orchestration::Tier;
 use rust_i18n::t;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use crate::strings::app;
 
@@ -24,6 +25,7 @@ pub(crate) use super::pending_op::{PendingOp, PendingOpKind};
 pub(crate) use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
 };
+use crate::tui_app::conversation_tree::TreeProgress;
 
 #[derive(Clone, Default)]
 pub(crate) struct SetupSnapshot {
@@ -81,6 +83,10 @@ pub(crate) enum BgResult {
     FusionApplied {
         op_id: u64,
         outcome: Result<Box<FusionOutcome>, String>,
+    },
+    Tree {
+        request: Uuid,
+        progress: TreeProgress,
     },
 }
 

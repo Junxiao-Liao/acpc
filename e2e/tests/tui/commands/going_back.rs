@@ -12,7 +12,7 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 const BACKSPACE: u8 = 0x7f;
-const NEXT_MESSAGE_CONTINUES: &str = "Your next message continues from here, in a new session";
+const NEXT_MESSAGE_CONTINUES: &str = "Your next message continues from here · files unchanged";
 
 fn recorded_echo(world: &AcpcWorld) -> Scenario {
     let mut scenario = generic_echo_scenario(world);
@@ -64,12 +64,14 @@ async fn talk_twice(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
 
 async fn go_back_to_the_first_turn(pty: &PtySessionHandle) -> anyhow::Result<()> {
     type_line(pty, "/tree").await?;
-    wait_screen(pty, "Conversation tree", 5).await?;
+    wait_screen(pty, "acpc › Tree", 5).await?;
+    wait_screen(pty, "here · ", 5).await?;
     pty.write(HOME)?;
+    pty.write(DOWN)?;
     settle(200).await;
     pty.write(ENTER)?;
     wait_screen(pty, NEXT_MESSAGE_CONTINUES, 5).await?;
-    wait_screen_clear(pty, &["Conversation tree", "turn two"], 5).await?;
+    wait_screen_clear(pty, &["acpc › Tree", "turn two"], 5).await?;
     wait_screen(pty, "turn one", 5).await
 }
 

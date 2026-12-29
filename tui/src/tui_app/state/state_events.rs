@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use std::time::Instant;
 
 use acpc_protocol::approvals::{PermissionCard, PermissionDecision};
@@ -260,20 +262,28 @@ fn close_permission(state: &mut TuiState, decision_id: Uuid) {
 
 fn approval_record(state: &TuiState, decision_id: Uuid, decision: PermissionDecision) -> String {
     let subject = state.overlay.decision_subjects.get(&decision_id);
-    let answer = match decision {
+    let answer = decision_text(
+        decision,
+        subject.is_some_and(|subject| subject.web_for_research),
+    );
+    match subject {
+        Some(subject) => format!("{answer} · {}", subject.text),
+        None => answer.into_owned(),
+    }
+}
+
+pub(crate) fn decision_text(
+    decision: PermissionDecision,
+    web_for_research: bool,
+) -> Cow<'static, str> {
+    match decision {
         PermissionDecision::Approve => t!(approvals::RECORD_ALLOWED_ONCE),
-        PermissionDecision::AlwaysThisSession
-            if subject.is_some_and(|subject| subject.web_for_research) =>
-        {
+        PermissionDecision::AlwaysThisSession if web_for_research => {
             t!(approvals::RECORD_WEB_FOR_RESEARCH)
         }
         PermissionDecision::AlwaysThisSession => t!(approvals::RECORD_ALWAYS_ALLOWED),
         PermissionDecision::Deny => t!(approvals::RECORD_DENIED),
         PermissionDecision::Cancel => t!(approvals::RECORD_CANCELLED),
-    };
-    match subject {
-        Some(subject) => format!("{answer} · {}", subject.text),
-        None => answer.into_owned(),
     }
 }
 
@@ -307,12 +317,7 @@ fn form_summary(
             || t!(forms::RECORD_WITHOUT_MESSAGE).into_owned(),
             |subject| subject.text.clone(),
         );
-    let mut summary = match outcome {
-        FormOutcome::Accepted => t!(forms::RECORD_ANSWERED, message = message),
-        FormOutcome::Declined => t!(forms::RECORD_DECLINED, message = message),
-        FormOutcome::Cancelled => t!(forms::RECORD_CANCELLED, message = message),
-    }
-    .into_owned();
+    let mut summary = form_outcome_text(outcome, &message);
     for answer in answers.unwrap_or_default() {
         let shown = answer.answer_label.as_ref().unwrap_or(&answer.answer);
         let shown = shown.trim().lines().collect::<Vec<_>>().join("\n    ");
@@ -333,4 +338,13 @@ fn form_summary(
         }
     }
     summary
+}
+
+pub(crate) fn form_outcome_text(outcome: &FormOutcome, message: &str) -> String {
+    match outcome {
+        FormOutcome::Accepted => t!(forms::RECORD_ANSWERED, message = message),
+        FormOutcome::Declined => t!(forms::RECORD_DECLINED, message = message),
+        FormOutcome::Cancelled => t!(forms::RECORD_CANCELLED, message = message),
+    }
+    .into_owned()
 }

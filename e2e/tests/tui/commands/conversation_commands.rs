@@ -125,12 +125,14 @@ async fn conversation_commands() -> anyhow::Result<()> {
     wait_screen(&pty, "Exported to ", 5).await?;
 
     type_line(&pty, "/tree").await?;
-    wait_screen(&pty, "Conversation tree", 5).await?;
-    for turn in ["1  turn one", "2  code sample", "3  turn three"] {
+    wait_screen(&pty, "acpc › Tree", 5).await?;
+    wait_screen(&pty, "here · ", 5).await?;
+    for turn in ["user   turn one", "user   code sample", "user   turn three"] {
         assert_screen(&pty, turn);
     }
     std::fs::write(world.workspace.join("rewind-marker.txt"), "untouched")?;
     pty.write(b"\x1b[H")?;
+    pty.write(DOWN)?;
     settle(200).await;
     pty.write(ENTER)?;
     wait_screen(&pty, "Your next message continues from here", 6).await?;
@@ -147,9 +149,9 @@ async fn conversation_commands() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 8).await?;
 
     type_line(&pty, "/tree").await?;
-    wait_screen(&pty, "1 branch", 5).await?;
-    assert_screen(&pty, "branch alpha");
-    close_overlay_with_esc(&pty, "Conversation tree").await?;
+    wait_screen(&pty, "├─ ▾ ▌ user   branch alpha", 5).await?;
+    assert_screen(&pty, "└─ ▾   user   code sample");
+    close_overlay_with_esc(&pty, "acpc › Tree").await?;
 
     type_line(&pty, "/fork").await?;
     wait_screen(&pty, ", a copy of the previous one", 6).await?;

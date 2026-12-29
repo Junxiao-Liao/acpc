@@ -15,6 +15,7 @@
 | `Alt+T` | Steps and workers in the conversation |
 | `Alt+W` | List of workers |
 | `Esc` | Stop the answer, or close what is open |
+| `Esc` twice on an empty message | Open the [conversation tree](../sessions/tree.md) |
 | `Ctrl+C` | Stop, or clear the message; twice to quit |
 | `Ctrl+Z` | Undo in the message box, also after clearing it |
 

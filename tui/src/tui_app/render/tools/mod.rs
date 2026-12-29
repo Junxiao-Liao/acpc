@@ -7,4 +7,6 @@ mod fields;
 mod heading;
 pub(crate) mod images;
 
-pub(crate) use card::{ToolDisplay, tool_lines};
+pub(crate) use card::{
+    ToolDisplay, failed as tool_failed, tool_heading, tool_lines, tool_title_row,
+};

@@ -110,8 +110,21 @@ fn cancel_running_work(state: &mut TuiState) -> UiAction {
     if state.session.active_turn.is_some() {
         UiAction::CancelTurn
     } else {
-        UiAction::None
+        escape_on_idle_input(state)
     }
+}
+
+fn escape_on_idle_input(state: &mut TuiState) -> UiAction {
+    let has_conversation =
+        state.session.stored_conversation().is_some() && !state.streaming.transcript.is_empty();
+    if !state.composer.editor.is_empty() || !has_conversation {
+        return UiAction::None;
+    }
+    if state.take_tree_escape_offer() {
+        return UiAction::OpenTreeOverlay;
+    }
+    state.offer_tree_on_next_escape();
+    UiAction::None
 }
 
 pub(super) fn page_transcript_up(state: &mut TuiState, metrics: &RenderMetrics) -> UiAction {

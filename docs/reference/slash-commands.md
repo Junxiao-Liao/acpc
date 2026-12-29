@@ -21,7 +21,7 @@ Type `/` to see them.
 | `/copy [last\|code\|all]` | | [Copy](../sessions/export.md) an answer, code or everything |
 | `/fork` | | Continue in a [copy](../sessions/fork.md) |
 | `/export [path]` | | Save the conversation as [Markdown](../sessions/export.md) |
-| `/tree` | `/rewind` | Go back to an [earlier turn](../sessions/tree.md) |
+| `/tree` | `/rewind` | Go back to an [earlier point](../sessions/tree.md) or to another branch |
 | `/help` | | Commands and keys |
 
 The desktop and web app offer those that have no button of their own, such as `/tiers`, `/remote-control` and `/deep-research`.

@@ -24,6 +24,11 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             }
             UiAction::None
         }
+        Some(Overlay::Tree(mut view)) if !view.search.is_empty() => {
+            view.clear_search();
+            state.overlay.overlay = Some(Overlay::Tree(view));
+            UiAction::None
+        }
         Some(Overlay::Form(mut form)) => {
             handle_form_esc(&mut form);
             state.overlay.overlay = Some(Overlay::Form(form));

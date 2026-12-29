@@ -23,9 +23,9 @@ use crate::tui_app::bridge_actions::{
 use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::conversation_actions::{
     cancel_turn, continue_from, copy_whole_conversation, export_transcript, fork_session,
-    open_sessions_overlay, open_tree, resolve_permission, resume_session, start_new_session,
-    submit_prompt,
+    open_sessions_overlay, resolve_permission, resume_session, start_new_session, submit_prompt,
 };
+use crate::tui_app::conversation_tree::open_tree;
 use crate::tui_app::form_actions::resolve_form;
 use crate::tui_app::history_actions::load_older_history;
 use crate::tui_app::input::UiAction;
@@ -125,8 +125,8 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
         UiAction::SetTheme(theme) => apply_set_theme(ctx.store, ctx.state, theme).boxed(),
         UiAction::ResumeSession(id) => resume_session(&mut ctx, id).boxed(),
         UiAction::ForkSession => fork_session(&mut ctx).boxed(),
-        UiAction::ContinueFrom(point) => continue_from(&mut ctx, point).boxed(),
-        UiAction::OpenTreeOverlay => open_tree(&mut ctx).boxed(),
+        UiAction::ContinueFrom { point, draft } => continue_from(&mut ctx, point, draft).boxed(),
+        UiAction::OpenTreeOverlay => return open_tree(ctx.store, ctx.bg_tx, ctx.state),
         UiAction::ExportTranscript { path } => export_transcript(&mut ctx, path).boxed(),
         UiAction::CopyConversation => copy_whole_conversation(&mut ctx).boxed(),
         UiAction::NewSession => start_new_session(&mut ctx).boxed(),

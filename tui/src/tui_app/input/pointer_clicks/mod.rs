@@ -9,6 +9,7 @@ use super::completion_popup::{
     choose_slash_match, current_file_token, current_slash_matches, insert_file_completion,
 };
 use crate::tui_app::composer_commands::dispatch_composer_line;
+use crate::tui_app::conversation_tree::{click_tree_filter, click_tree_fold};
 use crate::tui_app::file_completion::matching_files;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::input_overlays::handle_overlay_key;
@@ -85,6 +86,14 @@ pub(crate) fn dispatch_click(
             UiAction::None
         }
         HitTarget::PickerRow(idx) => click_picker_row(state, *idx, is_double),
+        &HitTarget::TreeFold(row) => {
+            click_tree_fold(state, row);
+            UiAction::None
+        }
+        &HitTarget::TreeFilter(filter) => {
+            click_tree_filter(state, filter);
+            UiAction::None
+        }
         HitTarget::PickerEffort => {
             click_picker_effort(state);
             UiAction::None

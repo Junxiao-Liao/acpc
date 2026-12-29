@@ -84,6 +84,7 @@ pub(super) fn is_fullscreen_overlay(overlay: &Overlay) -> bool {
             | Overlay::Help { .. }
             | Overlay::WorkerInspector { .. }
             | Overlay::Research(_)
+            | Overlay::Tree(_)
     )
 }
 

@@ -21,4 +21,5 @@ pub mod research;
 pub mod selection;
 pub mod tiers;
 pub mod transcript;
+pub mod tree;
 pub mod workers;

@@ -6,6 +6,7 @@ mod scroll_keys;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::tui_app::connect_input::handle_connect_key;
+use crate::tui_app::conversation_tree::handle_tree_key;
 use crate::tui_app::form_input::handle_form_key;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::handle_model_picker_key;
@@ -13,7 +14,6 @@ use crate::tui_app::overlay_state::{ModelPickerState, Overlay};
 use crate::tui_app::research_view::handle_research_view_key;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::tiers_input::handle_tiers_key;
-use crate::tui_app::tree_overlay::handle_tree_key;
 use crate::tui_app::worker_inspector_keys::handle_worker_inspector_key;
 use bridge_keys::handle_bridge_key;
 pub(super) use bridge_keys::press_bridge_button;
@@ -98,7 +98,7 @@ fn handle_open_overlay_key(
             };
             handle_sessions_key(&mut picker, state.open_session_id(), key)
         }
-        Overlay::Tree(tree) => handle_tree_key(tree, key),
+        Overlay::Tree(view) => handle_tree_key(view, key, keep_overlay),
         Overlay::WorkerInspector {
             scroll, focused, ..
         } => {

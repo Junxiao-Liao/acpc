@@ -1,6 +1,7 @@
 mod bridge;
 mod composer;
 mod connect;
+mod conversation_tree;
 mod effects;
 mod forms;
 mod history;
@@ -56,7 +57,6 @@ pub(crate) use history::side_question;
 pub(crate) use history::stored_conversation;
 pub(crate) use history::transcript_copy;
 pub(crate) use history::transcript_folds;
-pub(crate) use history::tree_overlay;
 pub(crate) use input::hit_targets;
 pub(crate) use input::input_clipboard;
 pub(crate) use input::input_overlays;

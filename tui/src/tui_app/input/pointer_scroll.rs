@@ -77,6 +77,10 @@ pub(super) fn scroll_zone_by(
                 view.scroll = apply(shown_offset.unwrap_or(view.scroll));
                 view.follows_selection = false;
             }
+            Some(Overlay::Tree(view)) => {
+                view.scroll = apply(shown_offset.unwrap_or(view.scroll));
+                view.follows_selection = false;
+            }
             _ => {}
         },
     }
@@ -128,6 +132,10 @@ pub(super) fn set_zone_scroll(
                 picker.scroll = clamped;
             }
             Some(Overlay::Research(view)) => {
+                view.scroll = clamped;
+                view.follows_selection = false;
+            }
+            Some(Overlay::Tree(view)) => {
                 view.scroll = clamped;
                 view.follows_selection = false;
             }

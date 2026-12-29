@@ -26,7 +26,10 @@ pub(crate) enum UiAction {
     SubmitPrompt(SubmittedPrompt),
     AskSideQuestion(String),
     ForkSession,
-    ContinueFrom(BranchPoint),
+    ContinueFrom {
+        point: BranchPoint,
+        draft: Option<String>,
+    },
     OpenTreeOverlay,
     ExportTranscript {
         path: String,

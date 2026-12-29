@@ -1,16 +1,34 @@
-# Go back to an earlier turn
+# Go back to an earlier point
 
-`/tree` lists the turns of the session. Choose one to continue from there. The command exists in the terminal app.
+The tree shows the whole conversation with all its branches: your messages, the answers, the tools and the reports of workers. Go back to any of these rows, or change to another branch. The tree exists in the terminal app.
 
 ## How
 
-1. Type `/tree`.
-2. Choose the turn after which you want to continue and press `Enter`. If a turn is running, a second `Enter` stops it.
-3. Write your next message.
+1. Type `/tree`, or press `Esc` twice while the message box is empty.
+2. Choose a row. The branch that is open has a bar on the left, and `here` marks where you are.
+3. Press `Enter`. The line at the bottom says what it does. If a turn is running, a second `Enter` stops it.
 
-The conversation up to that turn appears at once. Nothing starts and no model gets anything until you send a message. With that message, `acpc` opens a new session that begins with this part of the conversation. If you quit before that, nothing is kept.
+| Row | `Enter` |
+|---|---|
+| One of your messages | Puts it into the message box, so that you can change it and send it again |
+| An answer, a finished tool or a report of a worker | Continues after this row |
+| The last row of another branch | Opens that branch |
 
-The old session stays as it was, and you find it in `/resume`.
+A thought, a decision and a tool that never finished lie inside a step, so nothing can continue there.
+
+The conversation up to that point appears at once. Nothing starts and no model gets anything until you send a message. With that message, `acpc` opens a new session that begins with this part of the conversation. If you quit before that, nothing is kept.
+
+The old session stays as it was. You find it in the tree and in `/resume`.
+
+## Find a row
+
+Type to search; the search also looks into the output of tools. `Esc` clears it.
+
+| Key | What it does |
+|---|---|
+| `Tab`, `Shift+Tab` | Show the usual rows, only messages, only yours, or all with thoughts and decisions |
+| `←` | Fold the rows below, or go to the row above |
+| `→` | Unfold |
 
 ## Your files
 

@@ -206,8 +206,8 @@ async fn slash_command_aliases() -> anyhow::Result<()> {
         "/rewind alias did not use compact inline form: {row}"
     );
     pty.write(ENTER)?;
-    wait_screen(&pty, "Conversation tree", 4).await?;
-    close_overlay_with_esc(&pty, "Conversation tree").await?;
+    wait_screen(&pty, "acpc › Tree", 4).await?;
+    close_overlay_with_esc(&pty, "acpc › Tree").await?;
 
     type_text(&pty, "/config").await?;
     settle(500).await;

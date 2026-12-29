@@ -55,7 +55,8 @@ pub(crate) fn render_sessions_dock(
         hit_map,
     );
     hit_map.push_scroll_zone(inner, ScrollZone::OverlayList);
-    render_sessions_search(frame, inner, query, hit_map);
+    let placeholder = t!(overlays::SESSIONS_SEARCH_PLACEHOLDER);
+    render_search_input(frame, inner, query, &placeholder, hit_map);
 
     let list_area = Rect::new(
         inner.x,
@@ -103,26 +104,21 @@ pub(crate) fn render_sessions_dock(
     }
 }
 
-fn render_sessions_search(
+pub(crate) fn render_search_input(
     frame: &mut Frame<'_>,
     inner: Rect,
     query: &TextInput,
+    placeholder: &str,
     hit_map: &mut HitMap,
 ) {
     let query_width = search_input_width(inner.width);
     let mut search_spans = vec![Span::styled(
-        t!(overlays::SESSIONS_SEARCH_LABEL),
+        t!(overlays::SEARCH_LABEL),
         accent_style()
             .bg(row_focus_bg())
             .add_modifier(Modifier::BOLD),
     )];
-    search_spans.extend(query.render_spans(
-        true,
-        t!(overlays::SESSIONS_SEARCH_PLACEHOLDER).as_ref(),
-        false,
-        query_width,
-        row_focus_bg(),
-    ));
+    search_spans.extend(query.render_spans(true, placeholder, false, query_width, row_focus_bg()));
     let search_area = Rect::new(inner.x, inner.y, inner.width.saturating_sub(1), 1);
     hit_map.push_target(search_area, HitTarget::PickerSearchInput);
     frame.render_widget(Paragraph::new(Line::from(search_spans)), search_area);

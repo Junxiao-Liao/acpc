@@ -24,6 +24,9 @@ pub(super) fn handle_key_impl(
         return handle_interrupt_key(state, metrics);
     }
     state.notifications.last_ctrl_c = None;
+    if key.code != KeyCode::Esc {
+        state.take_tree_escape_offer();
+    }
     if state.overlay.overlay.is_some() {
         return handle_overlay_key(state, key, metrics);
     }

@@ -15,6 +15,6 @@ The harness starts at once, but no model gets anything until you send a message.
 | Command | Copies |
 |---|---|
 | `/fork` | The whole conversation |
-| [`/tree`](tree.md) | The conversation up to the turn you choose |
+| [`/tree`](tree.md) | The conversation up to the row you choose |
 
 Both sessions work on the same files.

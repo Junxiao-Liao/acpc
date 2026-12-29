@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use rust_i18n::t;
 
 use crate::remote_bridge::BridgeStatus;
-use crate::strings::bridge;
+use crate::strings::{bridge, overlays};
 use crate::tui_app::background::PendingOp;
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::state::{TranscriptItem, TuiState, Usage};
@@ -29,6 +29,7 @@ pub(crate) struct NotificationState {
     pub launch: Option<PendingOp>,
     pub next_op_id: u64,
     pub last_ctrl_c: Option<Instant>,
+    pub tree_escape_until: Option<Instant>,
     pub bridge: Option<BridgeStatus>,
     pub storage_problem: Option<String>,
     pub usage: Usage,
@@ -43,6 +44,7 @@ impl Default for NotificationState {
             launch: None,
             next_op_id: 1,
             last_ctrl_c: None,
+            tree_escape_until: None,
             bridge: None,
             storage_problem: None,
             usage: Usage::default(),
@@ -97,6 +99,23 @@ impl TuiState {
         let changed = self.notifications.storage_problem != problem;
         self.notifications.storage_problem = problem;
         changed
+    }
+
+    pub(crate) fn offer_tree_on_next_escape(&mut self) {
+        self.set_toast(t!(overlays::TREE_ESCAPE_AGAIN), ToastKind::Info);
+        let hint = self.notifications.toast.as_ref();
+        self.notifications.tree_escape_until = hint.and_then(|toast| toast.expires_at);
+    }
+
+    pub(crate) fn take_tree_escape_offer(&mut self) -> bool {
+        let Some(until) = self.notifications.tree_escape_until.take() else {
+            return false;
+        };
+        let hint = t!(overlays::TREE_ESCAPE_AGAIN);
+        self.notifications
+            .toast
+            .take_if(|toast| toast.message == hint);
+        Instant::now() < until
     }
 
     pub(crate) fn set_toast(&mut self, message: impl Into<String>, kind: ToastKind) {

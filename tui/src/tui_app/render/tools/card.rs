@@ -99,7 +99,15 @@ pub(crate) fn tool_lines(
         .collect()
 }
 
-pub(super) fn failed(call: &ToolCall) -> bool {
+pub(crate) fn tool_heading(call: &ToolCall) -> String {
+    ToolHeading::of(call).whole()
+}
+
+pub(crate) fn tool_title_row(call: &ToolCall, width: usize) -> String {
+    ToolHeading::of(call).in_one_row(width)
+}
+
+pub(crate) fn failed(call: &ToolCall) -> bool {
     !tool_status_is_active(&call.status)
         && (tool_status_is_failure(&call.status) || call.exit_code.is_some_and(|code| code != 0))
 }

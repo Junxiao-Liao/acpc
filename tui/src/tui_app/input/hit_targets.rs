@@ -4,6 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use uuid::Uuid;
 
+use crate::tui_app::conversation_tree::TreeFilter;
 use crate::tui_app::drawn_text::drawn_rows;
 use crate::tui_app::research_view::ResearchPane;
 
@@ -50,6 +51,8 @@ pub(crate) enum HitTarget {
     PickerSearchInput,
     PickerRow(usize),
     PickerEffort,
+    TreeFold(usize),
+    TreeFilter(TreeFilter),
     BridgeField(BridgeField),
     BridgeButton(BridgeButton),
     CloseOverlay,

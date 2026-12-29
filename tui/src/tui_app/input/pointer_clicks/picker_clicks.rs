@@ -1,8 +1,8 @@
+use crate::tui_app::conversation_tree::click_tree_row;
 use crate::tui_app::input::UiAction;
 use crate::tui_app::model_picker_input::{apply_model_picker_choice, sync_model_picker_row_change};
 use crate::tui_app::overlay_state::{ModelPickerState, Overlay, matching_sessions, session_at_row};
 use crate::tui_app::state::{RenderMetrics, TuiState};
-use crate::tui_app::tree_overlay::choose_turn;
 use crate::tui_app::ui_chrome::{HitTarget, SEARCH_LABEL_WIDTH, search_input_width};
 
 pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool) -> UiAction {
@@ -47,15 +47,10 @@ pub(super) fn click_picker_row(state: &mut TuiState, idx: usize, is_double: bool
             });
             action
         }
-        Some(Overlay::Tree(mut tree)) => {
-            let is_chosen = tree.selected == idx || is_double;
-            tree.selected = idx.min(tree.turns.len().saturating_sub(1));
-            let action = if is_chosen {
-                choose_turn(&tree)
-            } else {
-                UiAction::None
-            };
-            state.overlay.overlay = Some(Overlay::Tree(tree));
+        Some(Overlay::Tree(mut view)) => {
+            let mut keep_overlay = true;
+            let action = click_tree_row(&mut view, idx, is_double, &mut keep_overlay);
+            state.overlay.overlay = keep_overlay.then_some(Overlay::Tree(view));
             action
         }
         other => {
@@ -115,6 +110,7 @@ pub(super) fn click_picker_search_input(state: &mut TuiState, metrics: &RenderMe
     let query = match state.overlay.overlay.as_mut() {
         Some(Overlay::ModelPicker(picker)) => &mut picker.query,
         Some(Overlay::Sessions { query, .. }) => query,
+        Some(Overlay::Tree(view)) => &mut view.search,
         _ => return,
     };
     query.move_cursor_to_visual_col(
