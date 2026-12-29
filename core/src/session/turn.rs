@@ -256,7 +256,7 @@ fn stop_failure(
     failure.into()
 }
 
-pub(super) fn is_prompt_evidence(kind: &str) -> bool {
+pub(crate) fn is_prompt_evidence(kind: &str) -> bool {
     matches!(
         kind,
         "user_message"

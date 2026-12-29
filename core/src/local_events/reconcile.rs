@@ -54,16 +54,16 @@ struct PendingReconciliation {
 }
 
 impl PendingReconciliation {
-    fn apply(&mut self, event: Event) {
+    fn apply(&mut self, event: &Event) {
         match event {
             Event::PromptSubmitted { turn_id, .. } => match turn_id {
-                Some(turn_id) => self.submitted_prompts.insert(turn_id),
+                Some(turn_id) => self.submitted_prompts.insert(*turn_id),
                 None => self.anonymous_submitted = true,
             },
-            Event::PromptCancelled { turn_id } => self.submitted_prompts.remove(turn_id),
+            Event::PromptCancelled { turn_id } => self.submitted_prompts.remove(*turn_id),
             Event::PromptFinished { turn_id } | Event::PromptFailed { turn_id, .. } => {
                 if let Some(turn_id) = turn_id {
-                    self.submitted_prompts.remove(turn_id);
+                    self.submitted_prompts.remove(*turn_id);
                 } else {
                     self.submitted_prompts.clear();
                     self.anonymous_submitted = false;
@@ -71,17 +71,18 @@ impl PendingReconciliation {
             }
             Event::PermissionRequested { card } => self.permissions.insert(card.decision_id),
             Event::PermissionResolved { decision_id, .. }
-            | Event::PermissionWithdrawn { decision_id } => self.permissions.remove(decision_id),
+            | Event::PermissionWithdrawn { decision_id } => self.permissions.remove(*decision_id),
             Event::ElicitationRequested { card } => self.elicitations.insert(card.decision_id),
             Event::ElicitationResolved { decision_id, .. } => {
-                self.elicitations.remove(decision_id);
+                self.elicitations.remove(*decision_id);
             }
             Event::OrchestrationUpdate { session_id, update } => {
-                if let Some((key, terminal)) = subagent_key(&session_id, &update) {
+                if let Some((key, terminal)) = subagent_key(session_id, update) {
                     if terminal {
                         self.subagents.remove(&key);
                     } else {
-                        self.subagents.insert(key, (session_id, update));
+                        self.subagents
+                            .insert(key, (session_id.clone(), update.clone()));
                     }
                 }
             }
@@ -139,6 +140,17 @@ impl PendingReconciliation {
         }
         events
     }
+}
+
+pub(super) fn events_closing_a_branch(events: &[Event]) -> Vec<Event> {
+    let mut pending = PendingReconciliation::default();
+    events.iter().for_each(|event| pending.apply(event));
+    let unfinished = std::mem::take(&mut pending.submitted_prompts).ids;
+    unfinished
+        .into_iter()
+        .map(|turn_id| Event::PromptCancelled { turn_id })
+        .chain(pending.events(&[], &[]))
+        .collect()
 }
 
 fn orphaned_assignment_event(record: &SubagentAssignmentRecord) -> Event {
@@ -287,7 +299,7 @@ async fn reconcile_session(
             .ok_or_else(|| anyhow!("reconciliation event payload is not text"))?;
         let event = serde_json::from_str::<Event>(&payload)
             .map_err(|_| anyhow!("stored session event is invalid"))?;
-        pending.apply(event);
+        pending.apply(&event);
     }
     let orphaned = orphan_running_assignments_tx(&mut transaction, &key, |record| {
         crate::orchestration::policy::orphaned_summary(

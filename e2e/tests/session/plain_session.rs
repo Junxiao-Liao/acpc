@@ -160,8 +160,7 @@ async fn plain_switch_keeps_the_saved_approval_mode() -> anyhow::Result<()> {
             text(format!("{id} finished")),
             finish(),
         ]);
-        let handoff = (!default).then(|| answer_script(vec![finish()]));
-        scenario.prompts = handoff.into_iter().chain([edit]).collect();
+        scenario.prompts = vec![edit];
         scenario.controls.modes = options(&["build", "plan"]);
         scenario.controls.current_mode = "build".into();
         world.seed_fake_harness_as(id, &scenario, default);

@@ -2,8 +2,9 @@ use std::io::IsTerminal;
 use std::ops::ControlFlow;
 
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::handoff::{MessageToSend, prompt_with_owed_context};
 use acpc_core::orchestration::{OrchestrationConfig, OrchestrationSession};
-use acpc_core::research::{parse_research_command, prompt_with_reports};
+use acpc_core::research::parse_research_command;
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 use acpc_core::{
     LocalEventStore, ReopenedSession, SavedSession, Session, harness_must_start_again,
@@ -215,14 +216,22 @@ impl<'a> InteractiveSession<'a> {
             };
             return Box::pin(research.run(channels)).await;
         }
+        let message = MessageToSend {
+            store: self.store,
+            logical_session_id: self.logical_session_id,
+            turn_id: Some(turn.id),
+            local_cwd: Some(&self.context.local_cwd),
+            text: &turn.text,
+        };
+        let text = match Box::pin(prompt_with_owed_context(self.session, message)).await {
+            Ok(text) => text,
+            Err(error) => {
+                let _ = self.queue.finish(turn.id, TurnOutcome::Failed).await;
+                return Err(error);
+            }
+        };
         let turn = &QueuedTurn {
-            text: prompt_with_reports(
-                self.store,
-                self.logical_session_id,
-                Some(turn.id),
-                &turn.text,
-            )
-            .await,
+            text,
             ..turn.clone()
         };
         let Some(active) = self.context.orchestration.as_ref() else {

@@ -14,6 +14,13 @@ pub struct SessionEvent {
     pub event: Event,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwedContext {
+    Conversation,
+    Handoff,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Event {
@@ -25,6 +32,8 @@ pub enum Event {
         cwd: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         model_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context_owed: Option<OwedContext>,
     },
     HandoffCompiled {
         from_harness: String,

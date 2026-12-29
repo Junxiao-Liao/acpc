@@ -1,7 +1,7 @@
 use std::io;
 
 use acpc_core::approvals::DecisionBroker;
-use acpc_core::research::prompt_with_reports;
+use acpc_core::handoff::{MessageToSend, prompt_with_owed_context};
 use acpc_core::turn_queue::{QueuedTurn, TurnOutcome};
 use acpc_core::{LocalEventStore, Session};
 use acpc_protocol::events::Event;
@@ -14,13 +14,17 @@ use crate::strings::cli;
 
 pub(crate) async fn prompt(
     session: &mut Session,
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    text: &str,
+    message: MessageToSend<'_>,
     mut display_update: impl FnMut(Value) -> io::Result<()>,
     broker: Option<&DecisionBroker>,
 ) -> anyhow::Result<()> {
-    let told = prompt_with_reports(store, logical_session_id, None, text).await;
+    let MessageToSend {
+        store,
+        logical_session_id,
+        text,
+        ..
+    } = message;
+    let told = Box::pin(prompt_with_owed_context(session, message)).await?;
     store
         .append(
             logical_session_id,

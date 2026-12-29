@@ -1,23 +1,35 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use acpc_protocol::events::Event;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::database::LocalEventStore;
-use super::lineage::{ForkPoint, prefix_events};
+use super::LocalEventStore;
+use super::history::facts::agent_text;
 
-pub const DEFAULT_PREFIX_BUDGET_CHARS: usize = 400_000;
+pub(crate) const LARGEST_PROMPT_BYTES: usize = 100_000;
 const TOOL_OUTCOMES: &str = "\n\n### Tool outcomes\n";
 const TOOLS_OMITTED: &str = "\n\n[tool calls omitted]";
 
-pub async fn compile_verbatim_prefix(
+pub(crate) fn room_beside(context_window: Option<u64>, other_bytes: usize) -> usize {
+    let window = context_window.and_then(|tokens| usize::try_from(tokens).ok());
+    let whole_prompt = window.map_or(LARGEST_PROMPT_BYTES, |tokens| {
+        tokens.min(LARGEST_PROMPT_BYTES)
+    });
+    whole_prompt
+        .saturating_sub(other_bytes)
+        .max(whole_prompt / 4)
+}
+
+pub(crate) async fn conversation_text(
     store: &LocalEventStore,
-    point: ForkPoint,
-    budget_chars: usize,
+    session: Uuid,
+    up_to_seq: i64,
+    bytes: usize,
 ) -> anyhow::Result<String> {
-    let events = prefix_events(store, point.session, point.up_to_seq).await?;
-    Ok(render_verbatim(&events, budget_chars))
+    let events = store.lead_events(session, up_to_seq).await?;
+    let turns = assemble_turns(&session.to_string(), &events);
+    Ok(render_turns(&turns, bytes))
 }
 
 #[derive(Default)]
@@ -28,11 +40,17 @@ struct TurnAssembly {
     answers: Vec<String>,
 }
 
-fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
+#[derive(Default)]
+struct ToolTitles {
+    started: HashMap<String, String>,
+    listed: HashSet<String>,
+}
+
+fn assemble_turns(lead: &str, events: &[Event]) -> Vec<TurnAssembly> {
     let mut turns: Vec<TurnAssembly> = Vec::new();
     let mut current = TurnAssembly::default();
     let mut open = false;
-    let mut pending_tools: HashMap<String, (String, String)> = HashMap::new();
+    let mut titles = ToolTitles::default();
     let mut pending_permissions: HashMap<Uuid, String> = HashMap::new();
     let mut pending_forms: HashMap<Uuid, String> = HashMap::new();
 
@@ -45,8 +63,9 @@ fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
                 open = true;
                 current.user = Some(text.clone());
             }
-            Event::AgentUpdate { update } | Event::OrchestrationUpdate { update, .. } => {
-                apply_update(&mut current, update, &mut pending_tools);
+            Event::AgentUpdate { update } => apply_update(&mut current, update, &mut titles),
+            Event::OrchestrationUpdate { session_id, update } if session_id == lead => {
+                apply_update(&mut current, update, &mut titles);
             }
             Event::PermissionRequested { card } => {
                 pending_permissions.insert(card.decision_id, card.title.clone());
@@ -106,9 +125,7 @@ fn assemble_turns(events: &[Event]) -> Vec<TurnAssembly> {
     turns
 }
 
-pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
-    let turns = assemble_turns(events);
-
+fn render_turns(turns: &[TurnAssembly], bytes: usize) -> String {
     let mut sections: Vec<String> = Vec::new();
     for (idx, turn) in turns.iter().enumerate() {
         let mut section = format!("## Turn {}", idx + 1);
@@ -130,19 +147,12 @@ pub fn render_verbatim(events: &[Event], budget_chars: usize) -> String {
         }
         sections.push(section);
     }
-    if sections.is_empty() {
-        return String::new();
-    }
-    let header = crate::prompts::HANDOFF_VERBATIM_PREFIX;
-    shorten_turns(
-        &mut sections,
-        budget_chars.saturating_sub(header.chars().count()),
-    );
-    format!("{header}{}", sections.join("\n\n"))
+    shorten_turns(&mut sections, bytes);
+    sections.join("\n\n")
 }
 
 fn shorten_turns(sections: &mut Vec<String>, room: usize) {
-    let mut size = characters_of(sections);
+    let mut size = bytes_of(sections);
     for section in sections.iter_mut() {
         if size <= room {
             return;
@@ -156,28 +166,26 @@ fn shorten_turns(sections: &mut Vec<String>, room: usize) {
     if omitted > 0 {
         sections.splice(1..=omitted, [format!("[{omitted} earlier turns omitted]")]);
     }
+    let share = room.saturating_sub(100) / 2;
     for section in sections {
-        omit_middle(section, room / 2);
+        omit_middle(section, share);
     }
 }
 
-fn characters_of(sections: &[String]) -> usize {
-    sections
-        .iter()
-        .map(|section| section.chars().count() + 2)
-        .sum()
+fn bytes_of(sections: &[String]) -> usize {
+    sections.iter().map(|section| section.len() + 2).sum()
 }
 
 fn turns_to_omit(sections: &[String], room: usize) -> usize {
     let Some((first, later)) = sections.split_first() else {
         return 0;
     };
-    let mut left = room.saturating_sub(first.chars().count().min(room / 2));
+    let mut left = room.saturating_sub(100 + first.len().min(room / 2));
     let kept = later
         .iter()
         .rev()
         .take_while(|section| {
-            let size = section.chars().count() + 2;
+            let size = section.len() + 2;
             let fits = size <= left;
             left = left.saturating_sub(size);
             fits
@@ -187,15 +195,14 @@ fn turns_to_omit(sections: &[String], room: usize) -> usize {
 }
 
 fn omit_middle(text: &mut String, limit: usize) {
-    let count = text.chars().count();
-    if count <= limit {
+    if text.len() <= limit {
         return;
     }
-    let half = limit / 2;
-    let start: String = text.chars().take(half).collect();
-    let end: String = text.chars().skip(count - half).collect();
-    let omitted = count - 2 * half;
-    *text = format!("{start}\n[{omitted} characters omitted]\n{end}");
+    let half = limit.saturating_sub(40) / 2;
+    let start = &text[..text.floor_char_boundary(half)];
+    let end = &text[text.ceil_char_boundary(text.len() - half)..];
+    let omitted = text.len() - start.len() - end.len();
+    *text = format!("{start}\n[{omitted} bytes omitted]\n{end}");
 }
 
 fn omit_tools(section: &mut String) -> usize {
@@ -204,10 +211,7 @@ fn omit_tools(section: &mut String) -> usize {
     };
     let tools = section.split_off(start);
     section.push_str(TOOLS_OMITTED);
-    tools
-        .chars()
-        .count()
-        .saturating_sub(TOOLS_OMITTED.chars().count())
+    tools.len().saturating_sub(TOOLS_OMITTED.len())
 }
 
 fn decision_label(decision: &acpc_protocol::approvals::PermissionDecision) -> &'static str {
@@ -219,67 +223,48 @@ fn decision_label(decision: &acpc_protocol::approvals::PermissionDecision) -> &'
     }
 }
 
-fn apply_update(
-    turn: &mut TurnAssembly,
-    update: &Value,
-    pending_tools: &mut HashMap<String, (String, String)>,
-) {
-    let kind = update
-        .get("sessionUpdate")
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    match kind {
-        "agent_message_chunk" => {
-            if let Some(text) = update
-                .get("content")
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                turn.assistant.push_str(text);
-            }
-        }
-        "agent_message" => {
-            if let Some(text) = update
-                .get("content")
-                .and_then(|content| content.get("text"))
-                .and_then(Value::as_str)
-            {
-                turn.assistant.push_str(text);
-            }
-        }
-        "tool_call" | "tool_call_update" => {
-            let title = update
-                .get("title")
-                .or_else(|| update.get("name"))
-                .and_then(Value::as_str)
-                .unwrap_or("tool")
-                .to_owned();
-            let status = update
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("running");
-            let call_id = update
-                .get("toolCallId")
-                .or_else(|| update.get("id"))
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            if matches!(
+fn apply_update(turn: &mut TurnAssembly, update: &Value, titles: &mut ToolTitles) {
+    let text_of = |field: &str| update.get(field).and_then(Value::as_str);
+    match text_of("sessionUpdate") {
+        Some("tool_call" | "tool_call_update") => {
+            let named = text_of("title").or_else(|| text_of("name"));
+            let id = text_of("toolCallId").or_else(|| text_of("id"));
+            let known = id.and_then(|id| titles.started.get(id));
+            let title = named
+                .map(str::to_owned)
+                .or_else(|| known.cloned())
+                .unwrap_or_else(|| "tool".to_owned());
+            let status = text_of("status").unwrap_or("running");
+            let has_ended = matches!(
                 status,
                 "completed" | "done" | "ok" | "failed" | "error" | "cancelled"
-            ) {
-                let key = if call_id.is_empty() {
-                    title.clone()
-                } else {
-                    call_id
-                };
-                if pending_tools.remove(&key).is_none() {
-                    turn.tools.push(format!("- {title} [{status}]"));
-                }
-            } else if !call_id.is_empty() {
-                pending_tools.insert(call_id, (title, status.to_owned()));
+            );
+            let key = id.unwrap_or(&title).to_owned();
+            if !has_ended {
+                titles.listed.remove(&key);
+            } else if id.is_none() || titles.listed.insert(key.clone()) {
+                turn.tools.push(format!("- {title} [{status}]"));
+            }
+            titles.started.insert(key, title);
+        }
+        Some("subagent_update") => {
+            let ended = ended_worker(update).filter(|line| !turn.tools.contains(line));
+            turn.tools.extend(ended);
+        }
+        _ => {
+            if let Some((text, _)) = agent_text(update) {
+                turn.assistant.push_str(&text);
             }
         }
-        _ => {}
     }
+}
+
+fn ended_worker(update: &Value) -> Option<String> {
+    let state = update.get("state")?;
+    let ended_with = state.get("stopReason").and_then(Value::as_str)?;
+    let name = ["worker_name", "title", "sessionId"]
+        .into_iter()
+        .find_map(|field| update.get(field).and_then(Value::as_str))?;
+    (state.get("state").and_then(Value::as_str) == Some("idle"))
+        .then(|| format!("- worker {name} [{ended_with}]"))
 }

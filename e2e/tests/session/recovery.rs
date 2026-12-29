@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use acpc_e2e::acpc_world::split_earlier_conversation;
 use acpc_e2e::acpc_world::{AcpcWorld, standard_scenario};
 use acpc_e2e::db_fixtures as db;
 use acpc_e2e::fake_acp_spec::{
@@ -87,8 +88,10 @@ fn assert_harness_got_each_prompt_once(world: &AcpcWorld, version: FakeVersion) 
         .iter()
         .filter(|row| row["kind"].as_str() == Some("prompt"))
         .collect();
+    assert_eq!(prompts.len(), 2, "{rows:?}");
+    let second = prompts[1]["text"].as_str().unwrap_or_default();
     if version == FakeVersion::V2 {
-        assert_eq!(prompts.len(), 2, "{rows:?}");
+        assert_eq!(second, "second");
         assert_eq!(
             rows.iter()
                 .filter(|row| row["kind"].as_str() == Some("session_attach"))
@@ -97,17 +100,10 @@ fn assert_harness_got_each_prompt_once(world: &AcpcWorld, version: FakeVersion) 
             "{rows:?}"
         );
     } else {
-        assert_eq!(prompts.len(), 3, "{rows:?}");
-        let handoff = prompts[1]["text"].as_str().unwrap_or_default();
-        assert!(handoff.contains("first"), "{handoff}");
-        assert!(handoff.contains("answer:first"), "{handoff}");
+        let (earlier, message) = split_earlier_conversation(second);
+        assert!(earlier.contains("answer:first"), "{earlier}");
+        assert_eq!(message, "second");
     }
-    assert!(
-        prompts
-            .iter()
-            .any(|row| row["text"].as_str() == Some("second")),
-        "{rows:?}"
-    );
 }
 
 async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
@@ -126,7 +122,7 @@ async fn idle_recovery_case(version: FakeVersion) -> anyhow::Result<()> {
     kill_fake_harness(&world).await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     run.write_line("second").await.expect("write second");
-    run.wait_stdout_text("answer:second", 15)
+    run.wait_stdout_text("second", 15)
         .await
         .expect("second answer recovered");
     run.close_stdin();

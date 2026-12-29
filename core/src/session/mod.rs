@@ -20,6 +20,7 @@ use crate::approvals::broker::ApprovalOpening;
 use crate::approvals::elicitation_request::{cancel_reply, form_title, invalid_params, parse_form};
 use crate::approvals::permission_request::{reply as permission_reply, requested_title};
 use crate::driver_error::DriverError;
+use crate::handoff::HandoffSummary;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{SessionDelegation, SubagentControl};
 use crate::orchestration::usage_update::{ContextUsage, UsagePatch};
@@ -48,7 +49,7 @@ mod saved_choices;
 pub use saved_choices::SavedLeadChoices;
 mod steer;
 mod turn;
-pub(crate) use turn::failure_notice;
+pub(crate) use turn::{failure_notice, is_prompt_evidence};
 mod updates;
 use updates::own_session_update;
 
@@ -93,6 +94,7 @@ pub struct Session {
     pub(crate) working_turn: Option<Arc<WorkingTurn>>,
     opening_notices: OpeningNotices,
     pub(crate) last_context_usage: Option<ContextUsage>,
+    pub(crate) summary: Option<HandoffSummary>,
 }
 
 impl Session {
@@ -114,6 +116,7 @@ impl Session {
             working_turn: None,
             opening_notices: OpeningNotices::default(),
             last_context_usage: None,
+            summary: None,
         }
     }
 
@@ -235,6 +238,13 @@ impl Session {
         self.delegation
             .as_ref()
             .map(super::orchestration::control::SessionDelegation::control)
+    }
+
+    pub(crate) fn unsent_instructions_bytes(&self) -> usize {
+        self.delegation
+            .as_ref()
+            .filter(|delegation| delegation.bootstrap_pending)
+            .map_or(0, |delegation| delegation.instructions.len())
     }
 
     pub async fn shutdown(self) {

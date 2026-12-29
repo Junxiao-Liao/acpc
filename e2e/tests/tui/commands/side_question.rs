@@ -30,7 +30,7 @@ async fn a_side_question_is_answered_while_the_agent_works() -> anyhow::Result<(
 
     type_line(&pty, "/btw which door?").await?;
     wait_screen(&pty, "Side question · main", 5).await?;
-    wait_screen(&pty, "echo(model-alpha): The following is a", 10).await?;
+    wait_screen(&pty, "echo(model-alpha): <earlier_conversation>", 10).await?;
     wait_screen_clear(&pty, &["Answering"], 10).await?;
     pty.write(HOME)?;
     settle(200).await;

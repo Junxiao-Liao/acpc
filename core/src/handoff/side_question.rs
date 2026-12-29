@@ -2,14 +2,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use acpc_protocol::approval_mode::ApprovalPolicy;
-use uuid::Uuid;
 
+use super::earlier_conversation::{conversation_beside, with_earlier_conversation};
 use super::summary::collect_answer;
 use crate::local_events::LocalEventStore;
-use crate::local_events::conversation_text::{
-    DEFAULT_PREFIX_BUDGET_CHARS, compile_verbatim_prefix,
-};
-use crate::local_events::lineage::ForkPoint;
+use crate::local_events::branch::BranchPoint;
 use crate::native_connection::{NativeConnection, NewSession};
 use crate::prompts;
 use crate::session::{SavedLeadChoices, Session};
@@ -18,7 +15,7 @@ const LONGEST_SILENCE: Duration = Duration::from_mins(10);
 
 pub struct SideQuestion<'a> {
     pub store: &'a LocalEventStore,
-    pub conversation: Option<Uuid>,
+    pub conversation: Option<BranchPoint>,
     pub harness_id: &'a str,
     pub model_id: Option<&'a str>,
     pub local_cwd: &'a Path,
@@ -32,12 +29,18 @@ pub async fn answer_side_question(
     let registry = side.store.load_registry().await?;
     let harness = registry.harness(side.harness_id)?;
     let wire_cwd = harness.wire_cwd(side.local_cwd)?;
-    let conversation = conversation_so_far(side.store, side.conversation).await?;
-    let prompt = prompts::render(
+    let question = prompts::render(
         "handoff/side_question.md",
         prompts::SIDE_QUESTION,
-        &[("conversation", &conversation), ("question", side.question)],
+        &[("question", side.question)],
     )?;
+    let conversation = match side.conversation {
+        Some(BranchPoint { session, up_to_seq }) => {
+            conversation_beside(side.store, session, up_to_seq, question.len()).await?
+        }
+        None => String::new(),
+    };
+    let prompt = with_earlier_conversation(&conversation, question.trim())?;
     let connection = NativeConnection::launch(harness, side.local_cwd, false).await?;
     let mut session = connection
         .new_session(NewSession::in_directory(wire_cwd))
@@ -49,23 +52,9 @@ pub async fn answer_side_question(
         harness_id: side.harness_id,
         model_id: side.model_id,
     };
-    let answered = answer_with_choices(&mut session, choices, prompt.trim(), on_text).await;
+    let answered = answer_with_choices(&mut session, choices, &prompt, on_text).await;
     session.shutdown().await;
     answered
-}
-
-async fn conversation_so_far(
-    store: &LocalEventStore,
-    conversation: Option<Uuid>,
-) -> anyhow::Result<String> {
-    let Some(session) = conversation else {
-        return Ok(String::new());
-    };
-    let point = ForkPoint {
-        session,
-        up_to_seq: store.head(session).await?,
-    };
-    compile_verbatim_prefix(store, point, DEFAULT_PREFIX_BUDGET_CHARS).await
 }
 
 async fn answer_with_choices(

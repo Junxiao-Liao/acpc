@@ -116,7 +116,7 @@ impl LocalEventStore {
             .await
     }
 
-    async fn handoff_facts_at(
+    pub(crate) async fn handoff_facts_at(
         &self,
         logical_session_id: Uuid,
         head: i64,

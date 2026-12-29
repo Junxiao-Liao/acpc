@@ -1,7 +1,7 @@
 use std::{fs, path::Path, time::Duration};
 
 use acpc_e2e::{
-    acpc_world::{AcpcWorld, parse_jsonl},
+    acpc_world::{AcpcWorld, parse_jsonl, split_earlier_conversation},
     fake_acp_env,
     fake_acp_spec::{PermissionStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text},
     host_client::{HostClient, HostResponse, SseStream, launch_host},
@@ -326,22 +326,21 @@ fn assert_handoff_records(world: &AcpcWorld, project: &Path) -> anyhow::Result<(
         .filter(|row| row["kind"] == "session_new")
         .collect();
     assert_eq!(opened.len(), 1);
-    assert_eq!(opened[0]["system_prompt_mode"], "append");
     assert_eq!(opened[0]["cwd"].as_str().map(Path::new), Some(project));
     assert!(
         opened[0]["additional_directories"].is_null()
             || opened[0]["additional_directories"] == json!([])
     );
-    let artifact = opened[0]["system_text"]
-        .as_str()
-        .context("missing handoff artifact")?;
-    assert!(artifact.contains("first source prompt") && artifact.contains("source still works"));
+    assert_eq!(opened[0]["system_text"], "");
     let prompts: Vec<_> = records
         .iter()
         .filter(|row| row["kind"] == "prompt")
         .collect();
     assert_eq!(prompts.len(), 1);
-    assert_eq!(prompts[0]["text"], "after switch");
+    let (artifact, message) =
+        split_earlier_conversation(prompts[0]["text"].as_str().context("missing prompt")?);
+    assert_eq!(message, "after switch");
+    assert!(artifact.contains("first source prompt") && artifact.contains("source still works"));
     assert_eq!(prompts[0]["session_id"], "target-native");
     let source = self::records(world, "fixture")?;
     let prompts: Vec<_> = source
@@ -392,10 +391,10 @@ async fn local_host_commits_handoff_only_after_target_is_ready() -> anyhow::Resu
     target.capabilities.system_prompt = true;
     target.emit_session_new_idle = false;
     target.session_new_gate = Some(gate.local_addr()?);
-    target.prompts = vec![script(
-        "after switch",
-        vec![text("target answer"), finish()],
-    )];
+    target.prompts = vec![PromptScript {
+        steps: vec![text("target answer"), finish()],
+        ..PromptScript::default()
+    }];
     register(&client, "target", &recording(&world, "target", target)).await?;
     let mut error = Scenario::v2();
     error.session_new_error = Some(RpcErrorSpec {

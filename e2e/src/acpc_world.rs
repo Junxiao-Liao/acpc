@@ -272,3 +272,13 @@ impl WaitingLogin {
         Ok(())
     }
 }
+
+const EARLIER_CONVERSATION_OPENING: &str = "<earlier_conversation>\n";
+const EARLIER_CONVERSATION_CLOSING: &str = "\n</earlier_conversation>\n\n";
+
+pub fn split_earlier_conversation(prompt: &str) -> (&str, &str) {
+    prompt
+        .split_once(EARLIER_CONVERSATION_OPENING)
+        .and_then(|(_, rest)| rest.split_once(EARLIER_CONVERSATION_CLOSING))
+        .unwrap_or_else(|| panic!("the prompt carries no earlier conversation: {prompt}"))
+}

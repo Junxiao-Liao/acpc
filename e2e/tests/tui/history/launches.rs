@@ -127,7 +127,7 @@ async fn a_saved_conversation_is_shown_before_and_without_its_harness() -> anyho
     pty.write(ESC)?;
     wait_screen(&pty, "Type a message", 5).await?;
     pty.write_str("go on elsewhere\r")?;
-    wait_screen(&pty, "echo(model-alpha): go on elsewhere", 15).await?;
+    wait_screen(&pty, "</earlier_conversation>", 15).await?;
     assert_screen(&pty, "› work of another agent");
     close(pty).await
 }

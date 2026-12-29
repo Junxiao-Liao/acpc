@@ -11,12 +11,14 @@ use crate::local_events::LocalEventStore;
 pub(crate) const HANDOFF_PREFIX: &str = crate::prompts::HANDOFF_PREFIX;
 pub(crate) const SUMMARIZE_PREFIX: &str = crate::prompts::SUMMARIZE_PREFIX;
 
-pub async fn compile_handoff(
+pub(super) async fn compile_handoff(
     store: &LocalEventStore,
     id: Uuid,
     local_cwd: Option<&Path>,
-) -> anyhow::Result<(HandoffArtifact, u64)> {
-    let facts = store.handoff_facts(id).await?.flushed();
+    up_to_seq: i64,
+    bytes: usize,
+) -> anyhow::Result<HandoffArtifact> {
+    let facts = store.handoff_facts_at(id, up_to_seq).await?.flushed();
     let (status, diff) = match local_cwd {
         Some(cwd) => workspace_git::snapshot(cwd).await,
         None => (None, None),
@@ -37,10 +39,8 @@ pub async fn compile_handoff(
         next_step: crate::prompts::HANDOFF_NEXT_STEP.trim().to_owned(),
     };
     artifact.open_items = open_items(&artifact.active_plan);
-    Ok((
-        bounded(artifact),
-        u64::try_from(facts.covered_head.max(0)).unwrap_or(0),
-    ))
+    let around = HANDOFF_PREFIX.len() + crate::prompts::HANDOFF_REPLAY_HEADER.len();
+    Ok(bounded(artifact, bytes.saturating_sub(around)))
 }
 
 fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
@@ -54,7 +54,10 @@ fn open_items(plan: &[HandoffPlanEntry]) -> Vec<String> {
     items
 }
 
-pub fn format_handoff(artifact: &HandoffArtifact, summary: Option<&str>) -> anyhow::Result<String> {
+pub(super) fn format_handoff(
+    artifact: &HandoffArtifact,
+    summary: Option<&str>,
+) -> anyhow::Result<String> {
     Ok(format!(
         "{}{}{}",
         HANDOFF_PREFIX,

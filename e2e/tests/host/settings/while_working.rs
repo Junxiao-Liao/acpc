@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use acpc_core::LocalEventStore;
-use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl, session_notices};
+use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl, session_notices, split_earlier_conversation};
 use acpc_e2e::fake_acp_spec::{
     AttachScript, FakeModelSpec, FakeOptionSpec, PromptScript, Scenario, Step, finish, text,
 };
@@ -213,9 +213,14 @@ async fn another_harness_chosen_while_the_agent_works_gets_the_next_message() ->
     let prompts: Vec<_> = rows
         .iter()
         .filter(|row| row["kind"] == "prompt")
-        .map(|row| &row["text"])
+        .filter_map(|row| row["text"].as_str())
         .collect();
-    assert_eq!(prompts, ["go on", "and on"]);
+    let [first, second] = prompts.as_slice() else {
+        anyhow::bail!("expected two prompts: {rows:?}");
+    };
+    let (earlier, message) = split_earlier_conversation(first);
+    assert!(earlier.contains("start"), "{earlier}");
+    assert_eq!((message, *second), ("go on", "and on"));
     assert!(host.wait_exit(10).await?.success());
     Ok(())
 }

@@ -22,7 +22,8 @@ pub(crate) use checker::ResearchLead;
 pub use command::{
     RESEARCH_COMMAND, ResearchCommand, parse_research_command, research_command_line,
 };
-pub use conversation::{REPORT_MESSAGE_PREFIX, prompt_with_reports};
+pub use conversation::REPORT_MESSAGE_PREFIX;
+pub(crate) use conversation::prompt_with_reports;
 pub(crate) use earlier_run::continued_question;
 pub(crate) use instructions::{no_edits, no_tools, research_instructions, time_nearly_up};
 pub use run::{

@@ -31,7 +31,7 @@ async fn a_conversation_goes_on_when_its_harness_cannot_load_it() -> anyhow::Res
         .run(&["--resume", &session_id, "--prompt", "second"], 15)
         .await;
     assert!(resumed.success(), "{}", resumed.stderr);
-    assert!(resumed.stdout.ends_with("answer:second"), "{resumed:?}");
+    assert!(resumed.stdout.ends_with("second"), "{resumed:?}");
     assert_eq!(resumed.session_id().as_deref(), Some(session_id.as_str()));
     world.assert_clean_fixture();
     let prompts = prompts_of(&world);
@@ -52,7 +52,22 @@ async fn the_desktop_host_opens_a_conversation_its_harness_cannot_load() -> anyh
         .post_json(&format!("/api/sessions/{session_id}/resume"), json!({}))
         .await?;
     assert_eq!(resumed.status, 201, "{resumed:?}");
-    let handed_over = prompts_of(&world);
+    assert_eq!(prompts_of(&world).len(), 1, "resuming sent something");
+    let sent = client
+        .post_json(
+            &format!("/api/sessions/{session_id}/prompts"),
+            json!({"text":"second"}),
+        )
+        .await?;
+    assert!((200..300).contains(&sent.status), "{sent:?}");
+    let mut handed_over = prompts_of(&world);
+    for _ in 0..100 {
+        if handed_over.len() > 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        handed_over = prompts_of(&world);
+    }
     assert!(
         handed_over
             .iter()
@@ -79,7 +94,7 @@ async fn the_lead_harness_continues_for_one_that_was_removed() -> anyhow::Result
         .run(&["--resume", &session_id, "--prompt", "second"], 15)
         .await;
     assert!(resumed.success(), "{}", resumed.stderr);
-    assert!(resumed.stdout.ends_with("answer:second"), "{resumed:?}");
+    assert!(resumed.stdout.ends_with("second"), "{resumed:?}");
     assert!(resumed.stderr.contains(OTHER_HARNESS), "{resumed:?}");
     let binding = last_binding(&world, &session_id).await;
     assert_eq!(binding["harness_id"], "other");

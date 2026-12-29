@@ -40,9 +40,8 @@ async fn stress_two_clients_claim_one_session_and_release_the_lease_on_exit() ->
         steps: vec![finish()],
     });
     fixture.prompts = vec![PromptScript {
-        expect_text: None,
-        ack: None,
         steps: vec![text("lease fixture answer"), finish()],
+        ..PromptScript::default()
     }];
     world.seed_fake_harness("lease", &fixture);
     let id = Uuid::new_v4();
@@ -56,6 +55,7 @@ async fn stress_two_clients_claim_one_session_and_release_the_lease_on_exit() ->
                 native_session_id: fixture.session_id,
                 cwd: Some(cwd),
                 model_id: None,
+                context_owed: None,
             },
         )
         .await?;

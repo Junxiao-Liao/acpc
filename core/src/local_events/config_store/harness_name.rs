@@ -110,6 +110,7 @@ async fn move_conversations(
             native_session_id,
             cwd,
             model_id,
+            ..
         }) = serde_json::from_str(&payload)
         else {
             continue;
@@ -122,6 +123,7 @@ async fn move_conversations(
             native_session_id,
             cwd: cwd.or(Some(folder)),
             model_id,
+            context_owed: None,
         })?;
         append_events(&mut *executor, &session, &[bound]).await?;
     }

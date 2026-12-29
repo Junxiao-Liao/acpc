@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
+use acpc_e2e::acpc_world::split_earlier_conversation;
 use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl, session_notices};
 use acpc_e2e::fake_acp_spec::{
     McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step, finish, text,
@@ -77,6 +79,22 @@ fn prepare_source(world: &AcpcWorld) {
     record_harness(world, "source", source, true);
 }
 
+async fn wait_for_the_summary(world: &AcpcWorld) -> anyhow::Result<()> {
+    if !world.path("summarizer.jsonl.expected").exists() {
+        return Ok(());
+    }
+    let records = world.path("summarizer.jsonl");
+    for _ in 0..200 {
+        let seen = fs::read_to_string(&records).unwrap_or_default();
+        if seen.contains("\"kind\":\"prompt\"") {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    anyhow::bail!("no summary was asked for: {}", world.fixture_diagnostics())
+}
+
 async fn run_handoff(
     world: &AcpcWorld,
     succeeded: bool,
@@ -103,6 +121,7 @@ async fn run_handoff(
             10,
         )
         .await?;
+    wait_for_the_summary(world).await?;
     terminal.send_line("continue").await?;
     if succeeded {
         terminal.wait_stdout(TARGET_ANSWER, 1, 10).await?;
@@ -175,6 +194,7 @@ fn seed_summarizer(world: &AcpcWorld, returns_text: bool, rpc_error: bool) {
         });
     }
     record_harness(world, "summarizer", summarizer, false);
+    fs::write(world.path("summarizer.jsonl.expected"), "").expect("mark the summary as expected");
 }
 
 fn seed_handoff_target(world: &AcpcWorld, use_system_prompt: bool) {
@@ -185,13 +205,9 @@ fn seed_handoff_target(world: &AcpcWorld, use_system_prompt: bool) {
     };
     target.capabilities.system_prompt = use_system_prompt;
     target.capabilities.additional_directories = !use_system_prompt;
-    if !use_system_prompt {
-        target.prompts.push(script(None, vec![finish()]));
-    }
-    target.prompts.push(script(
-        Some("continue"),
-        vec![text(TARGET_ANSWER), finish()],
-    ));
+    target
+        .prompts
+        .push(script(None, vec![text(TARGET_ANSWER), finish()]));
     record_harness(world, "target", target, false);
 }
 
@@ -225,33 +241,25 @@ fn assert_target_received_handoff(
     let [new] = messages(&target, "session_new")[..] else {
         anyhow::bail!("expected one target session: {target:?}");
     };
-    let prompts = messages(&target, "prompt");
-    let (artifact, summary) = if use_system_prompt {
-        assert_eq!(new["system_prompt_mode"], "append");
+    assert_eq!(new["system_text"], "", "{new}");
+    let summary = if use_system_prompt {
         assert!(new["additional_directories"].is_null());
         assert_eq!(new["mcp_servers_present"], false);
-        assert_eq!(prompts.len(), 1);
-        (
-            new["system_text"].as_str().expect("target system prompt"),
-            json!(FIXTURE_SUMMARY),
-        )
+        json!(FIXTURE_SUMMARY)
     } else {
-        assert!(new["system_prompt_mode"].is_null());
         let expected = dunce::canonicalize(shared)?;
         assert_eq!(new["additional_directories"], json!([expected]));
         assert_eq!(new["mcp_servers_present"], true);
         assert_eq!(new["mcp_servers"], json!([]));
-        assert_eq!(prompts.len(), 2);
-        (
-            prompts[0]["text"]
-                .as_str()
-                .expect("target bootstrap prompt"),
-            Value::Null,
-        )
+        Value::Null
     };
-    let continuation = prompts.last().expect("target continuation");
-    assert_eq!(continuation["session_id"], "target-native");
-    assert_eq!(continuation["text"], "continue");
+    let [prompt] = messages(&target, "prompt")[..] else {
+        anyhow::bail!("expected one target prompt: {target:?}");
+    };
+    assert_eq!(prompt["session_id"], "target-native");
+    let (artifact, message) =
+        split_earlier_conversation(prompt["text"].as_str().expect("target prompt"));
+    assert_eq!(message, "continue");
     assert_evidence_boundary(
         artifact,
         &format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"),
@@ -260,14 +268,14 @@ fn assert_target_received_handoff(
     Ok(())
 }
 
-fn assert_handoff_events(events: &[Value], summarized: bool) {
+fn assert_handoff_events(events: &[Value]) {
     let handoff_index = events
         .iter()
         .position(|event| event["kind"] == "handoff_compiled")
         .expect("handoff event");
     assert_eq!(events[handoff_index]["from_harness"], "source");
     assert_eq!(events[handoff_index]["to_harness"], "target");
-    assert_eq!(events[handoff_index]["summarized"], summarized);
+    assert_eq!(events[handoff_index]["summarized"], false);
     assert_eq!(events[handoff_index + 1]["kind"], "harness_bound");
     assert_eq!(events[handoff_index + 1]["harness_id"], "target");
     assert_eq!(
@@ -297,11 +305,22 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
         SUMMARIZE_PREFIX,
         &evidence(),
     )?;
-    assert_handoff_events(&events, use_system_prompt);
-    let without_summary = session_notices(&events)
-        .iter()
-        .any(|notice| notice.starts_with("Handed over without a summary: "));
-    assert_eq!(without_summary, !use_system_prompt, "{events:?}");
+    assert_handoff_events(&events);
+    let told = |start: &str| {
+        session_notices(&events)
+            .iter()
+            .any(|notice| notice.starts_with(start))
+    };
+    assert_eq!(
+        told("The summary of the conversation was handed over too"),
+        use_system_prompt,
+        "{events:?}"
+    );
+    assert_eq!(
+        told("Handed over without a summary: "),
+        !use_system_prompt,
+        "{events:?}"
+    );
     let unmounted = world.workspace.join("unmounted");
     let notice = if use_system_prompt {
         let shared = dunce::canonicalize(&shared)?;
@@ -313,17 +332,17 @@ async fn handoff_to_target(use_system_prompt: bool, summary_rpc_error: bool) -> 
     } else {
         format!("Additional folders not found: {}", unmounted.display())
     };
-    assert_eq!(session_notices(&events).last(), Some(&notice.as_str()));
+    assert!(session_notices(&events).contains(&notice.as_str()));
     Ok(())
 }
 
 #[tokio::test]
-async fn handoff_appends_a_summary_to_the_target_system_prompt() -> anyhow::Result<()> {
+async fn the_next_message_carries_the_handoff_and_its_summary() -> anyhow::Result<()> {
     handoff_to_target(true, false).await
 }
 
 #[tokio::test]
-async fn handoff_bootstraps_v1_when_the_summarizer_returns_no_text() -> anyhow::Result<()> {
+async fn the_handoff_goes_without_a_summary_that_is_empty() -> anyhow::Result<()> {
     handoff_to_target(false, false).await
 }
 
@@ -355,7 +374,7 @@ async fn rejected_handoff_keeps_the_source_bound() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
-async fn handoff_bootstraps_v1_when_the_summarizer_rpc_fails() -> anyhow::Result<()> {
+async fn the_handoff_goes_without_a_summary_that_failed() -> anyhow::Result<()> {
     handoff_to_target(false, true).await
 }
 
@@ -404,10 +423,7 @@ fn seed_orchestrated_handoff(world: &AcpcWorld) {
     let mut target = Scenario::v2();
     target.capabilities.system_prompt = true;
     target.capabilities.mcp_http = true;
-    target.prompts = vec![script(
-        Some("continue"),
-        vec![text(TARGET_ANSWER), finish()],
-    )];
+    target.prompts = vec![script(None, vec![text(TARGET_ANSWER), finish()])];
     record_harness(world, "target", target, false);
 }
 
@@ -496,12 +512,16 @@ async fn orchestrated_handoff_preserves_the_worker_report_and_target_delegation(
     let system = new["system_text"]
         .as_str()
         .expect("orchestrated target system prompt");
-    let (delegation, artifact) = system
-        .split_once(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
-        .expect("target delegation and handoff templates");
     assert!(
-        delegation.contains(include_str!("../../../core/prompts/delegation/channel_mcp.md").trim())
+        system.contains(include_str!("../../../core/prompts/delegation/channel_mcp.md").trim())
     );
+    let [prompt] = messages(&target, "prompt")[..] else {
+        anyhow::bail!("expected one target prompt: {target:?}");
+    };
+    let (artifact, _) = split_earlier_conversation(prompt["text"].as_str().expect("target prompt"));
+    let artifact = artifact
+        .strip_prefix(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
+        .expect("handoff templates");
     let artifact: Value = serde_json::from_str(artifact)?;
     assert_worker_evidence(&artifact);
     assert_worker_report_precedes_handoff(&events);

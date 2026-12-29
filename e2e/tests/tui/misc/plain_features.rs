@@ -118,8 +118,7 @@ async fn plain_mode_lets_the_person_choose_a_saved_session() -> anyhow::Result<(
     let pty = open(&["-r", short, "--harness", "other"])?;
     pty.wait_for_text("main → other", 10).await?;
     pty.write_str("still here\r")?;
-    pty.wait_for_text("echo(model-alpha): still here", 10)
-        .await?;
+    pty.wait_for_text("</earlier_conversation>", 10).await?;
     exit_tui(&pty).await?;
     ensure!(pty.wait_exit(10).await?.status.success());
     Ok(())

@@ -182,6 +182,7 @@ impl SecretChats {
             native_session_id: session.native_id.clone(),
             cwd: Some("/workspace".to_owned()),
             model_id: session.controls().current_model.clone(),
+            context_owed: None,
         };
         let recorded = async {
             store.create(id, "/workspace").await?;

@@ -1,10 +1,12 @@
 mod binding;
+pub mod branch;
 mod bridge_token;
 mod config_store;
-pub mod conversation_text;
+pub(crate) mod conversation_text;
 mod database;
 mod harness_models_store;
 mod history;
+mod lead_events;
 pub mod lineage;
 mod orm;
 mod prompt_history_store;

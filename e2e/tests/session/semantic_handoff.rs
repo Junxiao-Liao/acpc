@@ -1,3 +1,4 @@
+use acpc_e2e::acpc_world::split_earlier_conversation;
 use acpc_e2e::acpc_world::{AcpcWorld, parse_jsonl};
 use acpc_e2e::fake_acp_spec::{ElicitStep, PromptScript, Scenario, Step, finish, text};
 use acpc_e2e::process::CliSession;
@@ -115,20 +116,17 @@ fn seed_handoff_harnesses(world: &AcpcWorld) {
     ];
     record_harness(world, "source", source, true);
     let mut target = Scenario::v1();
-    target.prompts = vec![
-        script(None, vec![finish()]),
-        script(Some("continue"), vec![text(TARGET_ANSWER), finish()]),
-    ];
+    target.prompts = vec![script(None, vec![text(TARGET_ANSWER), finish()])];
     record_harness(world, "target", target, false);
 }
 
 fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
     let target = records(world, "target")?;
     let prompts = messages(&target, "prompt");
-    assert_eq!(prompts.len(), 2, "{target:?}");
-    let bootstrap = prompts[0]["text"]
-        .as_str()
-        .expect("target bootstrap prompt");
+    assert_eq!(prompts.len(), 1, "{target:?}");
+    let (bootstrap, message) =
+        split_earlier_conversation(prompts[0]["text"].as_str().expect("target prompt"));
+    assert_eq!(message, "continue");
     assert!(
         !bootstrap.contains(SECRET),
         "secret tool input leaked into enriched handoff"
@@ -138,7 +136,7 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
         .expect("handoff template prefix");
     let artifact: Value = serde_json::from_str(artifact_json)?;
     assert!(
-        serde_json::to_vec(&artifact)?.len() <= 128 * 1024,
+        serde_json::to_vec(&artifact)?.len() <= 100_000,
         "handoff artifact exceeded its deterministic budget"
     );
     let evidence = &artifact["evidence"];
@@ -190,7 +188,6 @@ fn assert_handoff_artifact(world: &AcpcWorld) -> anyhow::Result<()> {
         })],
         "redacted detailed tool error missing: {evidence}"
     );
-    assert_eq!(prompts[1]["text"], "continue");
     Ok(())
 }
 
@@ -265,7 +262,7 @@ fn seed_long_history(world: &AcpcWorld) {
     source.prompts = vec![script(None, steps)];
     record_harness(world, "source", source, true);
     let mut target = Scenario::v1();
-    target.prompts = vec![script(None, vec![finish()])];
+    target.prompts = vec![script(None, vec![text(TARGET_ANSWER), finish()])];
     record_harness(world, "target", target, false);
 }
 
@@ -289,19 +286,25 @@ async fn oversized_handoff_keeps_the_newest_history_and_unfinished_plan() -> any
     }
     terminal.send_line("/switch target").await?;
     terminal.wait_stderr("Harness: target", 1, 10).await?;
+    let next_message = "short next message";
+    terminal.send_line(next_message).await?;
+    terminal.wait_stdout(TARGET_ANSWER, 1, 10).await?;
     let outcome = terminal.wait_exit(10).await?;
     assert!(outcome.success(), "handoff failed: {}", outcome.stderr);
 
     let target = records(&world, "target")?;
-    let bootstrap = messages(&target, "prompt")[0]["text"]
+    let prompt = messages(&target, "prompt")[0]["text"]
         .as_str()
-        .expect("target bootstrap prompt")
+        .expect("target prompt");
+    assert!(prompt.len() <= 100_000, "{}", prompt.len());
+    let (earlier, message) = split_earlier_conversation(prompt);
+    assert_eq!(message, next_message);
+    let bootstrap = earlier
         .strip_prefix(&format!("{HANDOFF_PREFIX}{REPLAY_HEADER}"))
         .expect("handoff template prefix")
         .to_owned();
     let artifact: Value = serde_json::from_str(&bootstrap)?;
     let evidence = &artifact["evidence"];
-    assert!(serde_json::to_vec(evidence)?.len() <= 128 * 1024);
     let newest = |list: &str| {
         evidence[list]
             .as_array()

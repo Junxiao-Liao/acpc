@@ -1,4 +1,4 @@
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, OwedContext};
 use acpc_protocol::orchestration::ResearchRequest;
 use uuid::Uuid;
 
@@ -49,6 +49,35 @@ impl LocalEventStore {
             .events_of_kind(logical_session_id, "harness_bound")
             .await?;
         Ok(rows.first().map(|(seq, _)| *seq))
+    }
+
+    pub(crate) async fn binding_of_native_session(
+        &self,
+        logical_session_id: Uuid,
+    ) -> anyhow::Result<Option<(i64, Option<OwedContext>)>> {
+        let rows = self
+            .events_of_kind(logical_session_id, "harness_bound")
+            .await?;
+        let mut bindings = rows
+            .into_iter()
+            .rev()
+            .filter_map(|(seq, event)| match event {
+                Event::HarnessBound {
+                    native_session_id,
+                    context_owed,
+                    ..
+                } => Some((native_session_id, seq, context_owed)),
+                _ => None,
+            });
+        let Some((native_session_id, latest_seq, owed)) = bindings.next() else {
+            return Ok(None);
+        };
+        if owed.is_some() {
+            return Ok(Some((latest_seq, owed)));
+        }
+        let mut before_renames = bindings.take_while(|(id, ..)| *id == native_session_id);
+        let owing = before_renames.find_map(|(_, seq, owed)| owed.map(|owed| (seq, Some(owed))));
+        Ok(Some(owing.unwrap_or((latest_seq, None))))
     }
 
     async fn events_of_kind(

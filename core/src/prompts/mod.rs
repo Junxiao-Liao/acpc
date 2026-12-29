@@ -169,8 +169,8 @@ pub(crate) const GIT_STATE_UNKNOWN: &str =
 pub(crate) const HANDOFF_NEXT_STEP: &str = include_str!("../../prompts/handoff/next_step.md");
 pub(crate) const HANDOFF_REPLAY_HEADER: &str =
     include_str!("../../prompts/handoff/replay_header.md");
-pub(crate) const HANDOFF_VERBATIM_PREFIX: &str =
-    include_str!("../../prompts/handoff/verbatim_prefix.md");
+pub(crate) const EARLIER_CONVERSATION: &str =
+    include_str!("../../prompts/handoff/earlier_conversation.md");
 
 pub fn render(
     source: &'static str,

@@ -3,20 +3,18 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::instructions::{report_cut, report_for_lead};
+use crate::handoff::carries_context;
 use crate::local_events::{LocalEventStore, PromptOfConversation};
 
 pub const REPORT_MESSAGE_PREFIX: &str = "research-";
 const REPORT_LIMIT_BYTES: usize = 64 * 1024;
 
-pub async fn prompt_with_reports(
+pub(crate) async fn prompt_with_reports(
     store: &LocalEventStore,
     logical_session_id: Uuid,
     turn_id: Option<Uuid>,
     text: &str,
 ) -> String {
-    if !carries_reports(text) {
-        return text.to_owned();
-    }
     match reports_not_told(store, logical_session_id, turn_id).await {
         Ok(reports) if reports.is_empty() => text.to_owned(),
         Ok(reports) => with_reports(&reports, text).unwrap_or_else(|_| text.to_owned()),
@@ -30,10 +28,6 @@ pub async fn prompt_with_reports(
             text.to_owned()
         }
     }
-}
-
-fn carries_reports(text: &str) -> bool {
-    !text.trim_start().starts_with('/')
 }
 
 async fn reports_not_told(
@@ -75,7 +69,7 @@ async fn reports_not_told(
 }
 
 fn told_the_lead(prompt: &PromptOfConversation) -> bool {
-    prompt.research.is_none() && !prompt.steered && carries_reports(&prompt.text)
+    prompt.research.is_none() && !prompt.steered && carries_context(&prompt.text)
 }
 
 fn report_text(event: &Event) -> Option<String> {

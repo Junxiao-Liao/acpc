@@ -5,7 +5,8 @@ use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
 use acpc_core::diagnostics::redact_secrets;
-use acpc_core::local_events::lineage::{ForkPoint, turn_index};
+use acpc_core::local_events::branch::BranchPoint;
+use acpc_core::local_events::lineage::turn_index;
 use acpc_core::{ActiveOrchestration, LiveSession, LocalEventStore, SettingChange};
 use acpc_protocol::history::HistoryPage;
 use acpc_protocol::remote_work::BridgeClientMessage;
@@ -222,7 +223,7 @@ pub(crate) fn spawn_fork_session(
         let up_to_seq = up_to_seq.map_or(last_finished, |seq| seq.min(last_finished));
         let registry = store.load_registry().await?;
         let binding = store.latest_binding(source).await?;
-        let launched = Box::pin(launch_session::fork_launch(
+        let launched = Box::pin(launch_session::start_branch(
             LaunchInput {
                 registry: &registry,
                 store: &store,
@@ -234,7 +235,8 @@ pub(crate) fn spawn_fork_session(
                 forms: true,
                 orchestration: orchestration.as_ref(),
             },
-            ForkPoint {
+            Uuid::new_v4(),
+            BranchPoint {
                 session: source,
                 up_to_seq,
             },

@@ -1,4 +1,5 @@
 use acpc_core::approvals::DecisionBroker;
+use acpc_core::handoff::MessageToSend;
 use acpc_core::orchestration::OrchestrationConfig;
 use acpc_core::research::parse_research_command;
 use acpc_core::{LocalEventStore, Session};
@@ -70,9 +71,13 @@ async fn run_oneshot(
     let mut text = TerminalText::default();
     Box::pin(session_output::prompt(
         session,
-        store,
-        logical_session_id,
-        prompt,
+        MessageToSend {
+            store,
+            logical_session_id,
+            turn_id: None,
+            local_cwd: Some(&context.local_cwd),
+            text: prompt,
+        },
         |update| text.show(&update),
         Some(&broker),
     ))

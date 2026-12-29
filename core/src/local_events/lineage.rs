@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use acpc_protocol::events::{Event, NextTurnSettings};
+use acpc_protocol::events::Event;
 use anyhow::ensure;
 use uuid::Uuid;
 
@@ -96,82 +96,6 @@ pub(super) async fn turns_in_forks(
         Some((fork, crate::db::value_as_i64(fields.get(1)?)?))
     });
     Ok(forks.collect())
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct ForkPoint {
-    pub session: Uuid,
-    pub up_to_seq: i64,
-}
-
-pub async fn fork_session_events(
-    store: &LocalEventStore,
-    point: ForkPoint,
-    fork_id: Uuid,
-    cwd: &str,
-) -> anyhow::Result<()> {
-    let events = prefix_events(store, point.session, point.up_to_seq).await?;
-    let started: HashSet<Uuid> = events
-        .iter()
-        .filter_map(|event| match event {
-            Event::PromptSubmitted { turn_id, .. } => *turn_id,
-            _ => None,
-        })
-        .collect();
-    let copied: Vec<Event> = events
-        .into_iter()
-        .filter(|event| match event {
-            Event::SessionCreated | Event::HarnessBound { .. } | Event::HandoffCompiled { .. } => {
-                false
-            }
-            Event::PromptQueued { turn_id, .. } => started.contains(turn_id),
-            Event::AgentUpdate { update } => NextTurnSettings::from_update(update).is_none(),
-            _ => true,
-        })
-        .collect();
-    store.create(fork_id, cwd).await?;
-    link_parent(store, fork_id, point.session, point.up_to_seq).await?;
-    if !copied.is_empty() {
-        store.append_batch(fork_id, copied).await?;
-    }
-    Ok(())
-}
-
-async fn link_parent(
-    store: &LocalEventStore,
-    child: Uuid,
-    parent: Uuid,
-    fork_seq: i64,
-) -> anyhow::Result<()> {
-    let mut db = store.db();
-    orm::SessionRow::filter_by_logical_session_id(child.to_string())
-        .update()
-        .parent_session_id(Some(parent.to_string()))
-        .fork_seq(Some(fork_seq))
-        .exec(&mut db)
-        .await?;
-    Ok(())
-}
-
-pub(super) async fn prefix_events(
-    store: &LocalEventStore,
-    logical_session_id: Uuid,
-    up_to_seq: i64,
-) -> anyhow::Result<Vec<Event>> {
-    let mut db = store.db();
-    let rows = orm::SessionEventRow::filter(
-        orm::SessionEventRow::fields()
-            .logical_session_id()
-            .eq(logical_session_id.to_string())
-            .and(orm::SessionEventRow::fields().seq().le(up_to_seq)),
-    )
-    .order_by(orm::SessionEventRow::fields().seq().asc())
-    .exec(&mut db)
-    .await?;
-    let events = rows
-        .iter()
-        .filter_map(|row| serde_json::from_str(&row.payload).ok());
-    Ok(events.collect())
 }
 
 #[derive(Debug, Clone)]

@@ -141,6 +141,7 @@ async fn load_binding_state(
                 native_session_id: row.native_session_id,
                 cwd: None,
                 model_id: None,
+                context_owed: None,
             },
         });
     }

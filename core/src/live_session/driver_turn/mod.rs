@@ -12,10 +12,10 @@ use super::strings::{
     ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
 };
 use crate::driver_error::DriverError;
+use crate::handoff::{MessageToSend, prompt_with_owed_context};
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
-use crate::research::prompt_with_reports;
 use crate::session::{PromptSteering, Session, SteerOutcome};
 use crate::session_recovery::harness_was_lost;
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
@@ -126,13 +126,14 @@ async fn execute_lead_turn(
     last_orch: &mut Option<ActiveOrchestration>,
 ) -> anyhow::Result<TurnOutcome> {
     let plan = orchestration_plan(input).await?;
-    let text = prompt_with_reports(
-        &input.store,
-        input.logical_session_id,
-        Some(turn.id),
-        &turn.text,
-    )
-    .await;
+    let message = MessageToSend {
+        store: &input.store,
+        logical_session_id: input.logical_session_id,
+        turn_id: Some(turn.id),
+        local_cwd: input.local_cwd.as_deref(),
+        text: &turn.text,
+    };
+    let text = Box::pin(prompt_with_owed_context(session, message)).await?;
     let turn = QueuedTurn {
         text,
         ..turn.clone()

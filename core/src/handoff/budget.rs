@@ -2,13 +2,12 @@ use acpc_protocol::handoff::{HandoffArtifact, HandoffPlanEntry};
 
 use crate::orchestration::answer_text::end_of_text;
 
-pub(crate) const HANDOFF_ARTIFACT_LIMIT_BYTES: usize = 128 * 1024;
 const SHORTENED: &str = "… [shortened]";
 
-pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
+pub(crate) fn bounded(mut artifact: HandoffArtifact, limit: usize) -> HandoffArtifact {
     normalize(&mut artifact);
     for _ in 0..1024 {
-        if artifact_len(&artifact) <= HANDOFF_ARTIFACT_LIMIT_BYTES {
+        if artifact_len(&artifact) <= limit {
             return artifact;
         }
         if !trim_once(&mut artifact) {
@@ -16,7 +15,7 @@ pub(crate) fn bounded(mut artifact: HandoffArtifact) -> HandoffArtifact {
         }
     }
     minimal(&mut artifact);
-    if artifact_len(&artifact) <= HANDOFF_ARTIFACT_LIMIT_BYTES {
+    if artifact_len(&artifact) <= limit {
         return artifact;
     }
     emergency(&mut artifact);

@@ -1,5 +1,7 @@
 _version = 1
 
 "handoff.answer_empty" = "the answer was empty"
+"handoff.summary_handed_over" = "The summary of the conversation was handed over too"
+"handoff.summary_not_ready" = "it was not ready yet"
 "handoff.summary_missing" = "Handed over without a summary: %{error}"
 "handoff.answer_timed_out" = "no answer for %{minutes} min"

@@ -1,18 +1,15 @@
 use std::path::{Path, PathBuf};
 
-use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch, start_handoff_session};
+use acpc_core::handoff::{HandoffSource, SwitchContext, prepare_switch};
 use acpc_core::local_events::LocalEventStore;
-use acpc_core::local_events::conversation_text::{
-    DEFAULT_PREFIX_BUDGET_CHARS, compile_verbatim_prefix,
-};
-use acpc_core::local_events::lineage::{ForkPoint, fork_session_events};
+use acpc_core::local_events::branch::{BranchPoint, NewBranch};
 use acpc_core::orchestration::open_lead_connection;
 use acpc_core::registry::{ActiveOrchestration, Registry};
 use acpc_core::{
     Harness, NewSession, ReopenedSession, SavedLeadChoices, SavedSession, Session, SessionLease,
     reopen_saved_session,
 };
-use acpc_protocol::events::Event;
+use acpc_protocol::events::{Event, OwedContext};
 use anyhow::Context;
 use rust_i18n::t;
 use uuid::Uuid;
@@ -144,7 +141,22 @@ async fn folder_to_continue_in(
 }
 
 async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
-    let logical_session_id = Uuid::new_v4();
+    Box::pin(start_new(input, Uuid::new_v4(), None)).await
+}
+
+pub(crate) async fn start_branch(
+    input: LaunchInput<'_>,
+    branch: Uuid,
+    point: BranchPoint,
+) -> anyhow::Result<LaunchedSession> {
+    Box::pin(start_new(input, branch, Some(point))).await
+}
+
+async fn start_new(
+    input: LaunchInput<'_>,
+    logical_session_id: Uuid,
+    point: Option<BranchPoint>,
+) -> anyhow::Result<LaunchedSession> {
     let target = NewSessionTarget::claim(&input, logical_session_id).await?;
     let (connection, delegation) = open_lead_connection(
         input.registry,
@@ -162,56 +174,7 @@ async fn create(input: LaunchInput<'_>) -> anyhow::Result<LaunchedSession> {
         .await?;
     let (session, model_id) =
         apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
-    if let Err(error) = input
-        .store
-        .create(logical_session_id, &target.wire_cwd)
-        .await
-    {
-        session.shutdown().await;
-        return Err(error);
-    }
-    target.bind(&input, session, model_id).await
-}
-
-pub(crate) async fn fork_launch(
-    input: LaunchInput<'_>,
-    point: ForkPoint,
-) -> anyhow::Result<LaunchedSession> {
-    let target = NewSessionTarget::claim(&input, Uuid::new_v4()).await?;
-    let conversation =
-        compile_verbatim_prefix(input.store, point, DEFAULT_PREFIX_BUDGET_CHARS).await?;
-    let (connection, delegation) = open_lead_connection(
-        input.registry,
-        target.harness,
-        &target.local_cwd,
-        input.orchestration,
-        input.forms,
-    )
-    .await?;
-    let session = if conversation.trim().is_empty() {
-        connection
-            .new_session(NewSession {
-                delegation,
-                ..NewSession::in_directory(&target.wire_cwd)
-            })
-            .await
-    } else {
-        start_handoff_session(connection, delegation, &target.wire_cwd, &conversation).await
-    }?;
-    let (session, model_id) =
-        apply_choices_or_shut_down(target.saved_choices(&input), session).await?;
-    let copied = fork_session_events(
-        input.store,
-        point,
-        target.logical_session_id,
-        &target.wire_cwd,
-    )
-    .await;
-    if let Err(error) = copied {
-        session.shutdown().await;
-        return Err(error);
-    }
-    target.bind(&input, session, model_id).await
+    target.record(&input, session, model_id, point).await
 }
 
 struct NewSessionTarget<'a> {
@@ -252,27 +215,25 @@ impl<'a> NewSessionTarget<'a> {
         }
     }
 
-    async fn bind(
+    async fn record(
         self,
         input: &LaunchInput<'_>,
         mut session: Session,
         model_id: Option<String>,
+        point: Option<BranchPoint>,
     ) -> anyhow::Result<LaunchedSession> {
         let binding = Event::HarnessBound {
             harness_id: self.harness_id.to_owned(),
             native_session_id: session.native_id.clone(),
-            cwd: Some(self.wire_cwd),
+            cwd: Some(self.wire_cwd.clone()),
             model_id,
+            context_owed: point.map(|_| OwedContext::Conversation),
         };
         let events = std::iter::once(binding)
             .chain(session.looser_mode_event())
             .chain(session.take_notice_events())
             .collect();
-        if let Err(error) = input
-            .store
-            .append_batch(self.logical_session_id, events)
-            .await
-        {
+        if let Err(error) = self.store_events(input.store, point, events).await {
             session.shutdown().await;
             return Err(error);
         }
@@ -285,6 +246,26 @@ impl<'a> NewSessionTarget<'a> {
             local_cwd: self.local_cwd,
             orchestration: input.orchestration.cloned(),
         })
+    }
+
+    async fn store_events(
+        &self,
+        store: &LocalEventStore,
+        point: Option<BranchPoint>,
+        events: Vec<Event>,
+    ) -> anyhow::Result<()> {
+        let (id, cwd) = (self.logical_session_id, self.wire_cwd.as_str());
+        match point {
+            Some(point) => {
+                let branch = NewBranch { id, point, cwd };
+                store.create_branch(branch, events).await?;
+            }
+            None => {
+                store.create(id, cwd).await?;
+                store.append_batch(id, events).await?;
+            }
+        }
+        Ok(())
     }
 }
 

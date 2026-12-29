@@ -80,6 +80,7 @@ async fn create_session_inner(
         native_session_id: session.native_id.clone(),
         cwd: Some(target.wire_cwd.clone()),
         model_id,
+        context_owed: None,
     };
     let recorded = async {
         state
