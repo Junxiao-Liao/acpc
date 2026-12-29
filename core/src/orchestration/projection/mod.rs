@@ -12,6 +12,6 @@ pub(crate) mod worker_names;
 
 pub(crate) use events::{
     OrchestrationUpdate, ProjectionMessage, ProjectionMeta, ProjectionSender, await_delivery,
-    cooling_state, expand_message, publish, publish_active, publish_usage, queued_state, scoped,
+    expand_message, publish, publish_active, publish_usage, queued_state, resting_state, scoped,
     scoped_with_meta, session_message, subagent,
 };

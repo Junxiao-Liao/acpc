@@ -1,7 +1,7 @@
 use super::{ActiveContext, AssignmentLaunch, Duration, SubagentAssignmentRecord};
-use crate::orchestration::concurrency::{Availability, CoolingDown};
+use crate::orchestration::concurrency::{Availability, Rest};
 use crate::orchestration::policy::{
-    CandidateProblem, OfferedCandidate, candidate_problem, cooling_down_note,
+    CandidateProblem, OfferedCandidate, candidate_problem, rest_note,
 };
 use crate::registry::{TierCandidate, candidate_that_ran};
 use crate::tier_preferences::resolve_candidate;
@@ -18,13 +18,12 @@ struct CandidateNow<'a> {
 }
 
 impl CandidateNow<'_> {
-    fn cooling_down(&self) -> Option<&CoolingDown> {
-        self.availability.cooling_down.as_ref()
+    fn rest(&self) -> Option<&Rest> {
+        self.availability.rest.as_ref()
     }
 
     fn unavailable_for(&self) -> Duration {
-        self.cooling_down()
-            .map_or(Duration::ZERO, |cooling_down| cooling_down.left)
+        self.rest().map_or(Duration::ZERO, Rest::left)
     }
 }
 
@@ -54,13 +53,13 @@ async fn launch_available(
     let launch = launch_of(active, chosen).await?;
     let slots = &active.config.slots;
     let availability = slots.availability_of(launch.counted_agent()).await;
-    let Some(cooling_down) = availability.cooling_down else {
+    let Some(rest) = availability.rest else {
         return Ok(ResolvedLaunch { launch, note: None });
     };
     let replacement = candidates_now(active, candidates)
         .await
         .into_iter()
-        .filter(|other| other.candidate != chosen && other.unavailable_for() < cooling_down.left)
+        .filter(|other| other.candidate != chosen && other.unavailable_for() < rest.left())
         .min_by_key(|other| {
             (
                 other.unavailable_for(),
@@ -68,16 +67,12 @@ async fn launch_available(
             )
         });
     let name = replacement.as_ref().map(|other| other.candidate.name());
-    let mut notes = vec![cooling_down_note(
-        &chosen.name(),
-        name.as_deref(),
-        &cooling_down,
-    )?];
-    if let Some((name, cooling_down)) = name
+    let mut notes = vec![rest_note(&chosen.name(), name.as_deref(), &rest)?];
+    if let Some((name, rest)) = name
         .as_deref()
-        .zip(replacement.as_ref().and_then(CandidateNow::cooling_down))
+        .zip(replacement.as_ref().and_then(CandidateNow::rest))
     {
-        notes.push(cooling_down_note(name, None, cooling_down)?);
+        notes.push(rest_note(name, None, rest)?);
     }
     Ok(ResolvedLaunch {
         launch: replacement.map_or(launch, |other| other.launch),

@@ -62,6 +62,7 @@ async fn start_assignment(
         shared: Arc::clone(&shared),
         active: active.clone(),
         opening: opening.clone(),
+        agent: launch.counted_agent(),
         ticket,
         cancellation: cancellation.clone(),
         clock: match active.research_seat_for(launch.tier) {
@@ -77,7 +78,7 @@ async fn start_assignment(
     if let Some(queued) = queued {
         turn.wait_to_start(queued).await;
     }
-    let waited_for_candidate = turn.wait_for_candidate(&launch.counted_agent()).await;
+    let waited_for_candidate = turn.wait_for_candidate().await;
     let was_queued = waited_for_slot || waited_for_candidate;
     let started = Instant::now();
     if spec.timeout_secs > 0 {

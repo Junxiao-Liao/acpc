@@ -5,7 +5,7 @@ mod signs_of_life;
 mod slots;
 
 pub(crate) use clock::{WorkClock, seconds_from_environment};
-pub(crate) use health::CoolingDown;
+pub(crate) use health::Rest;
 pub(crate) use signs_of_life::SignsOfLife;
 pub(crate) use slots::{AgentSlots, Availability, QueuedTurn, SlotTicket};
 

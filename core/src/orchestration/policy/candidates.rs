@@ -1,5 +1,5 @@
 use super::DelegationChannel;
-use crate::orchestration::concurrency::{Availability, CoolingDown};
+use crate::orchestration::concurrency::{Availability, Rest};
 use crate::prompts;
 use crate::registry::{ConcurrencyLimit, TierCandidate};
 
@@ -13,8 +13,7 @@ pub(crate) struct OfferedCandidate {
     pub name: String,
     pub intelligence: u8,
     pub free_slots: Option<u32>,
-    pub cooling_down_secs: Option<u64>,
-    pub unhealthy_reason: Option<String>,
+    pub rest: Option<Rest>,
     pub note: Option<String>,
 }
 
@@ -24,8 +23,7 @@ impl From<&TierCandidate> for OfferedCandidate {
             name: candidate.name(),
             intelligence: candidate.intelligence,
             free_slots: None,
-            cooling_down_secs: None,
-            unhealthy_reason: None,
+            rest: None,
             note: candidate.note.clone(),
         }
     }
@@ -33,11 +31,9 @@ impl From<&TierCandidate> for OfferedCandidate {
 
 impl OfferedCandidate {
     pub(crate) fn with_availability(self, availability: Availability) -> Self {
-        let cooling_down = availability.cooling_down;
         Self {
             free_slots: availability.free_slots,
-            cooling_down_secs: cooling_down.as_ref().map(CoolingDown::seconds_left),
-            unhealthy_reason: cooling_down.map(|cooling_down| cooling_down.reason),
+            rest: availability.rest,
             ..self
         }
     }
@@ -133,9 +129,7 @@ pub(crate) fn queue_note(
         .collect::<anyhow::Result<_>>()?;
     let free: Vec<&str> = least_intelligent_first(candidates, |offered| offered.intelligence)
         .into_iter()
-        .filter(|candidate| {
-            candidate.free_slots != Some(0) && candidate.cooling_down_secs.is_none()
-        })
+        .filter(|candidate| candidate.free_slots != Some(0) && candidate.rest.is_none())
         .map(|candidate| candidate.name.as_str())
         .collect();
     let queued = render_line(
@@ -154,17 +148,17 @@ pub(crate) fn queue_note(
     Ok(format!("{queued} {alternatives}"))
 }
 
-pub(crate) fn cooling_down_note(
+pub(crate) fn rest_note(
     candidate: &str,
     replacement: Option<&str>,
-    cooling_down: &CoolingDown,
+    rest: &Rest,
 ) -> anyhow::Result<String> {
     let (source, template) = match replacement {
         Some(_) => (
             "delegation/candidate_replaced.md",
             prompts::CANDIDATE_REPLACED,
         ),
-        None if cooling_down.passes_by_itself => {
+        None if rest.passes_by_itself() => {
             ("delegation/candidate_waits.md", prompts::CANDIDATE_WAITS)
         }
         None => (
@@ -178,8 +172,8 @@ pub(crate) fn cooling_down_note(
         &[
             ("candidate", candidate),
             ("replacement", replacement.unwrap_or_default()),
-            ("seconds", &cooling_down.seconds_left().to_string()),
-            ("reason", &cooling_down.reason),
+            ("seconds", &rest.seconds_left().to_string()),
+            ("reason", &rest.failure.reason()),
         ],
     )
 }
@@ -222,17 +216,17 @@ fn candidate_list(candidates: &[OfferedCandidate]) -> anyhow::Result<String> {
                     &[("line", &line), ("note", note)],
                 )?,
             };
-            match (candidate.cooling_down_secs, &candidate.unhealthy_reason) {
-                (Some(seconds), Some(reason)) => render_line(
-                    "delegation/candidate_line_cooling_down.md",
-                    prompts::CANDIDATE_LINE_COOLING_DOWN,
+            match &candidate.rest {
+                Some(rest) => render_line(
+                    "delegation/candidate_line_resting.md",
+                    prompts::CANDIDATE_LINE_RESTING,
                     &[
                         ("line", &line),
-                        ("seconds", &seconds.to_string()),
-                        ("reason", reason),
+                        ("seconds", &rest.seconds_left().to_string()),
+                        ("reason", &rest.failure.reason()),
                     ],
                 ),
-                _ => Ok(line),
+                None => Ok(line),
             }
         })
         .collect::<anyhow::Result<_>>()?;

@@ -5,8 +5,8 @@ pub(crate) mod roles;
 pub(crate) mod shell_syntax;
 
 pub(crate) use candidates::{
-    CandidateProblem, OfferedCandidate, candidate_problem, choose_candidate_rule,
-    cooling_down_note, queue_note,
+    CandidateProblem, OfferedCandidate, candidate_problem, choose_candidate_rule, queue_note,
+    rest_note,
 };
 pub(crate) use roles::{
     DelegationChannel, cancelled_report, channel_instructions, common_delegation_rules,

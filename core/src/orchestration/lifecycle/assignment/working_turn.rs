@@ -4,26 +4,27 @@ use acpc_protocol::orchestration::AssignmentLifecycle;
 use rust_i18n::t;
 
 use super::{
-    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, first_line,
-    publish_notice, publish_state,
+    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, publish_notice,
+    publish_state,
 };
 use crate::failure::failure_in_notice;
 use crate::orchestration::concurrency::{
-    CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
+    CountedAgent, QueuedTurn, Rest, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
 };
-use crate::orchestration::projection::{cooling_state, queued_state};
+use crate::orchestration::projection::{queued_state, resting_state};
 use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
 use crate::session::failure_notice;
 use crate::turn_queue::Cancellation;
 
 const CONTEXT_STALL_SECS_ENV: &str = "ACPC_CONTEXT_STALL_SECS";
 const CONTEXT_STALL_LIMIT: Duration = Duration::from_mins(2);
-const TIME_BETWEEN_LOOKS_AT_COOLDOWN: Duration = Duration::from_secs(2);
+const TIME_BETWEEN_LOOKS_AT_REST: Duration = Duration::from_secs(2);
 
 pub(crate) struct WorkingTurn {
     pub shared: Arc<ControlShared>,
     pub active: ActiveContext,
     pub opening: OpeningProjection,
+    pub agent: CountedAgent,
     pub ticket: SlotTicket,
     pub cancellation: Cancellation,
     pub clock: WorkClock,
@@ -37,33 +38,30 @@ impl WorkingTurn {
         self.set_state(AssignmentLifecycle::Starting).await;
     }
 
-    pub(crate) async fn wait_for_candidate(&self, agent: &CountedAgent) -> bool {
+    pub(crate) async fn wait_for_candidate(&self) -> bool {
         let slots = &self.active.config.slots;
         let mut waited = false;
         while !self.cancellation.is_cancelled() {
-            let availability = slots.availability_of(agent.clone()).await;
-            let Some(cooling_down) = availability
-                .cooling_down
-                .filter(|cooling_down| cooling_down.passes_by_itself)
-            else {
+            let availability = slots.availability_of(self.agent.clone()).await;
+            let Some(rest) = availability.rest.filter(Rest::passes_by_itself) else {
                 break;
             };
             if !waited {
                 self.ticket.pause();
                 self.clock.set_paused(true);
                 self.set_state(AssignmentLifecycle::Queued).await;
-                publish_state(&self.active, &self.opening, cooling_state(&cooling_down)).await;
+                publish_state(&self.active, &self.opening, resting_state(&rest)).await;
                 let notice = t!(
                     WORKER_WAITS_FOR_CANDIDATE,
-                    seconds = cooling_down.seconds_left(),
-                    reason = cooling_down.reason
+                    seconds = rest.seconds_left(),
+                    reason = rest.failure.reason()
                 );
                 publish_notice(&self.active, &self.opening, "info", &notice).await;
                 waited = true;
             }
             tokio::select! {
                 _ = self.cancellation.cancelled() => {}
-                _ = tokio::time::sleep(cooling_down.left.min(TIME_BETWEEN_LOOKS_AT_COOLDOWN)) => {}
+                _ = tokio::time::sleep(rest.left().min(TIME_BETWEEN_LOOKS_AT_REST)) => {}
             }
         }
         if waited {
@@ -74,11 +72,10 @@ impl WorkingTurn {
     }
 
     pub(crate) fn follow_rate_limit(&self, update: &serde_json::Value) {
-        if let Some(notice) = failure_notice(update)
-            && let Some(until) = failure_in_notice(None, &notice).retry_at
-        {
-            self.ticket
-                .report_rate_limit_pause(until, first_line(&notice));
+        let failure = failure_notice(update).map(|notice| failure_in_notice(None, &notice));
+        if let Some(failure) = failure.filter(|failure| failure.retry_at.is_some()) {
+            let slots = &self.active.config.slots;
+            slots.report_failure(self.agent.clone(), failure);
         }
     }
 

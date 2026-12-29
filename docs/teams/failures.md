@@ -4,14 +4,12 @@ The lead is told about every failure and can resume the task. The new worker sta
 
 ## Candidates that take a break
 
-After some errors `acpc` does not use a candidate for a while:
+After some errors `acpc` does not use a candidate for a while. The break lasts as long as the provider says. If it says nothing, the first break is 30 seconds, and each further failure in a row doubles it, up to 10 minutes. A success ends the count.
 
-| Error | Break |
+| Error | Who takes the break |
 |---|---|
-| Rate or usage limit, or no credit | As long as the provider says; 30 seconds if it says nothing |
-| Unknown model | 30 minutes |
-| Not signed in | 5 minutes, for the whole harness |
-| Repeated crashes: 3 within 2 minutes | 30 seconds, for the whole harness |
+| Limit reached, unknown model | The candidate |
+| Not signed in, refused to start, crashed twice in a row | The whole harness |
 
 Meanwhile its tasks go to the candidate with the closest intelligence. If there is no other one, a task whose agent reached a limit waits.
 

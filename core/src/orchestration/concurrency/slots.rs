@@ -2,11 +2,10 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use tokio::sync::{mpsc, oneshot, watch};
-use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::CountedAgent;
-use super::health::{CandidateHealth, CoolingDown};
+use super::health::{CandidateHealth, Rest};
 use super::queue::{QueuePlace, TurnQueue};
 use crate::failure::Failure;
 use crate::local_events::LocalEventStore;
@@ -34,22 +33,20 @@ enum SlotMessage {
         agents: Vec<CountedAgent>,
         reply: oneshot::Sender<Vec<Availability>>,
     },
-    ReportOutcome {
+    ReportSuccess {
         agent: CountedAgent,
-        started: Instant,
-        failure: Option<Failure>,
+        started: SystemTime,
     },
-    ReportRateLimitPause {
-        id: u64,
-        until: SystemTime,
-        reason: String,
+    ReportFailure {
+        agent: CountedAgent,
+        failure: Failure,
     },
 }
 
 #[derive(Default)]
 pub(crate) struct Availability {
     pub free_slots: Option<u32>,
-    pub cooling_down: Option<CoolingDown>,
+    pub rest: Option<Rest>,
 }
 
 pub(crate) struct QueuedTurn {
@@ -84,14 +81,6 @@ impl SlotTicket {
 
     pub(crate) fn leave(&self) {
         let _ = self.messages.send(SlotMessage::Leave { id: self.id });
-    }
-
-    pub(crate) fn report_rate_limit_pause(&self, until: SystemTime, reason: String) {
-        let _ = self.messages.send(SlotMessage::ReportRateLimitPause {
-            id: self.id,
-            until,
-            reason,
-        });
     }
 
     pub(crate) async fn resume(&self) -> Option<QueuedTurn> {
@@ -163,17 +152,16 @@ impl AgentSlots {
             .unwrap_or_default()
     }
 
-    pub(crate) fn report_outcome(
-        &self,
-        agent: CountedAgent,
-        started: Instant,
-        failure: Option<Failure>,
-    ) {
-        let _ = self.messages.send(SlotMessage::ReportOutcome {
-            agent,
-            started,
-            failure,
-        });
+    pub(crate) fn report_success(&self, agent: CountedAgent, started: SystemTime) {
+        let _ = self
+            .messages
+            .send(SlotMessage::ReportSuccess { agent, started });
+    }
+
+    pub(crate) fn report_failure(&self, agent: CountedAgent, failure: Failure) {
+        let _ = self
+            .messages
+            .send(SlotMessage::ReportFailure { agent, failure });
     }
 }
 
@@ -203,26 +191,14 @@ async fn serve_slots(
             SlotMessage::Leave { id } => queue.leave(id),
             SlotMessage::SetLimits(limits) => queue.set_limits(limits),
             SlotMessage::Availability { agents, reply } => {
-                let now = Instant::now();
                 let availability = agents.iter().map(|agent| Availability {
                     free_slots: queue.free_slots(agent),
-                    cooling_down: health.cooling_down(agent, now),
+                    rest: health.rest_of(agent),
                 });
                 let _ = reply.send(availability.collect());
             }
-            SlotMessage::ReportOutcome {
-                agent,
-                started,
-                failure,
-            } => match failure {
-                Some(failure) => health.record_failure(agent, &failure, Instant::now()),
-                None => health.record_success(&agent, started),
-            },
-            SlotMessage::ReportRateLimitPause { id, until, reason } => {
-                if let Some(agent) = queue.agent(id).cloned() {
-                    health.record_rate_limit_pause(agent, until, reason, Instant::now());
-                }
-            }
+            SlotMessage::ReportSuccess { agent, started } => health.record_success(&agent, started),
+            SlotMessage::ReportFailure { agent, failure } => health.record_failure(agent, failure),
         }
         let present = !queue.is_empty();
         agents_present.send_if_modified(|known| std::mem::replace(known, present) != present);

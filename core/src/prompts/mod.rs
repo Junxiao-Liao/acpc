@@ -31,8 +31,8 @@ pub(crate) const SOLE_CANDIDATE_NOTE: &str =
     include_str!("../../prompts/delegation/sole_candidate_note.md");
 pub(crate) const CANDIDATE_LINE_WITH_SLOTS: &str =
     include_str!("../../prompts/delegation/candidate_line_with_slots.md");
-pub(crate) const CANDIDATE_LINE_COOLING_DOWN: &str =
-    include_str!("../../prompts/delegation/candidate_line_cooling_down.md");
+pub(crate) const CANDIDATE_LINE_RESTING: &str =
+    include_str!("../../prompts/delegation/candidate_line_resting.md");
 pub(crate) const CANDIDATE_REPLACED: &str =
     include_str!("../../prompts/delegation/candidate_replaced.md");
 pub(crate) const CANDIDATE_WAITS: &str =

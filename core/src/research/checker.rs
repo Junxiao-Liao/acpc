@@ -247,9 +247,7 @@ impl ResearchLead<'_> {
         let candidates = join_all(config.active.worker.iter().map(async |candidate| {
             let launch = launch_of(self.active, candidate).await.ok()?;
             let availability = config.slots.availability_of(launch.counted_agent()).await;
-            let unavailable_for = availability
-                .cooling_down
-                .map_or(Duration::ZERO, |cooling_down| cooling_down.left);
+            let unavailable_for = availability.rest.map_or(Duration::ZERO, |rest| rest.left());
             Some((unavailable_for, candidate.intelligence, launch))
         }))
         .await;

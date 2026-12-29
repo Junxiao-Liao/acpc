@@ -7,7 +7,7 @@ use futures_util::FutureExt;
 
 use acpc_protocol::orchestration::{AssignmentOutcomeStatus, FailureKind, SubagentOutcome};
 
-use crate::failure::{Failure, failure_of, first_line, kind_of, refused, with_detail};
+use crate::failure::{Failure, failure_of, kind_of, refused, with_detail};
 use crate::local_events::subagent_assignments::{
     AssignmentEnding, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, STATUS_ORPHANED,
     SubagentAssignmentRecord,
