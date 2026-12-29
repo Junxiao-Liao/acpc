@@ -2,6 +2,7 @@ use crate::db::{LegacyColumn, MigrationPlan, MigrationStep};
 
 mod candidate_notes;
 mod event_statistics;
+mod fork_session_ids;
 mod no_default_limits;
 mod subagent_tool_rights;
 mod tier_candidates;
@@ -9,11 +10,12 @@ mod windows_folders;
 
 use candidate_notes::MIGRATE_V11_TO_V12;
 use event_statistics::MIGRATE_V7_TO_V8;
+use fork_session_ids::MIGRATE_V12_TO_V13;
 use no_default_limits::MIGRATE_V8_TO_V9;
 use subagent_tool_rights::MIGRATE_V9_TO_V10;
 use tier_candidates::MIGRATE_V5_TO_V6;
 
-pub(crate) const SCHEMA_VERSION: i64 = 12;
+pub(crate) const SCHEMA_VERSION: i64 = 13;
 
 const CREATE_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS sessions (
     logical_session_id TEXT PRIMARY KEY NOT NULL,
@@ -488,5 +490,6 @@ pub(crate) const MIGRATION_PLAN: MigrationPlan = MigrationPlan {
         MIGRATE_V9_TO_V10,
         MIGRATE_V10_TO_V11,
         MIGRATE_V11_TO_V12,
+        MIGRATE_V12_TO_V13,
     ],
 };
