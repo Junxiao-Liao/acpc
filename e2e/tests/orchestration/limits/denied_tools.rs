@@ -1,7 +1,7 @@
 use acpc_e2e::acpc_world::AcpcWorld;
 use acpc_e2e::fake_acp_spec::{
-    ExtractPromptStep, FakeVersion, McpRequestStep, PermissionStep, PromptScript, Step, finish,
-    text,
+    ExtractPromptStep, FakeVersion, McpRequestStep, PermissionStep, PromptScript, Scenario, Step,
+    finish, text,
 };
 use acpc_e2e::orchestration_support::{
     assert_logs_clean, orchestration_scenario, prompt_file, read_jsonl,
@@ -140,62 +140,101 @@ fn resumed_prompt(limits: &str) -> String {
         .to_owned()
 }
 
-async fn verify_unasked_tool(status: &str) {
+fn unasked_call(id: &str, status: &str) -> Step {
+    Step::Update {
+        update: json!({
+            "sessionUpdate":"tool_call",
+            "toolCallId":id,
+            "title":"make",
+            "kind":"execute",
+            "status":status
+        }),
+    }
+}
+
+fn runs_without_asking(told: &str, calls: &[&str], status: &str) -> PromptScript {
+    let calls = calls.iter().map(|id| unasked_call(id, status));
+    script(
+        std::iter::once(sees(told))
+            .chain(calls)
+            .chain([Step::WaitCancel, finish()])
+            .collect(),
+    )
+}
+
+const TOLD_FIRST: &str = "Allowed, nothing else: read, search";
+const TOLD_AFTER_THE_CALL: &str = "does not allow the tool \"execute\"";
+
+async fn run_limited_worker(
+    lead_goes_on: Vec<PromptScript>,
+    configure: impl FnOnce(&mut Scenario),
+) -> Vec<Value> {
     let world = AcpcWorld::new();
     let (mut lead, _, lead_records) = orchestration_scenario(&world, "lead", FakeVersion::V1, true);
-    lead.prompts = vec![
-        script(vec![
-            delegate(
-                json!({"label":"helper","task":"only look","allowed_tools":["read","search"]}),
-                "delegated",
-            ),
-            finish(),
-        ]),
-        resume_after_failure(),
-        join_and_finish(),
-    ];
-    let (mut worker, _, _) = orchestration_scenario(&world, "worker", FakeVersion::V1, false);
-    let stopped = world.path("stopped");
-    let marker = Step::WriteFile {
-        path: stopped.display().to_string(),
-        content: "stopped".into(),
-    };
-    worker.prompts = vec![script(vec![
-        Step::ExitIfFileMissing {
-            path: world.workspace.display().to_string(),
-            code: 1,
-        },
-        sees("Allowed, nothing else: read, search"),
-        tool_update("execute", status),
-        Step::WaitCancel,
-        marker,
+    lead.prompts = vec![script(vec![
+        delegate(
+            json!({"label":"helper","task":"only look","allowed_tools":["read","search"]}),
+            "delegated",
+        ),
         finish(),
     ])];
-    worker.prompts_by_task = [(
+    lead.prompts.extend(lead_goes_on);
+    let (mut worker, worker_log, _) =
+        orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    worker.prompt_at_most_once = false;
+    configure(&mut worker);
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let completed = world.prompt_extra("lead", ROOT, &WORKER).await;
+    assert!(completed.success(), "{completed:?}");
+    assert_logs_clean(&[worker_log]);
+    outcomes(&lead_records)
+}
+
+#[tokio::test]
+async fn an_agent_that_runs_a_denied_tool_is_told_once_and_goes_on() {
+    for status in ["in_progress", "completed"] {
+        let ended = run_limited_worker(vec![join_and_finish()], |worker| {
+            worker.prompts = vec![
+                runs_without_asking(TOLD_FIRST, &["first", "at the same time"], status),
+                script(vec![
+                    sees(TOLD_AFTER_THE_CALL),
+                    unasked_call("first", "completed"),
+                    tool_update("read", "completed"),
+                    text("looked without running anything"),
+                    finish(),
+                ]),
+            ];
+        })
+        .await;
+        assert_eq!(ended[0]["status"], "done", "{status}: {ended:?}");
+        let report = ended[0]["report"].as_str().unwrap_or_default();
+        assert_eq!(report, "looked without running anything", "{status}");
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_runs_a_denied_tool_again_is_stopped() {
+    let resumed = (
         resumed_prompt("Allowed, nothing else: read"),
         vec![script(vec![
             tool_request("execute", &json!({"command":"make"}), true),
             text("looked without running anything"),
             finish(),
         ])],
-    )]
-    .into();
-    world.seed_fake_harness_as("lead", &lead, true);
-    world.seed_fake_harness_as("worker", &worker, false);
-    let completed = world.prompt_extra("lead", ROOT, &WORKER).await;
-    assert!(completed.success(), "{completed:?}");
-    let ended = outcomes(&lead_records);
+    );
+    let ended = run_limited_worker(vec![resume_after_failure(), join_and_finish()], |worker| {
+        worker.prompts = vec![
+            runs_without_asking(TOLD_FIRST, &["first"], "in_progress"),
+            runs_without_asking(TOLD_AFTER_THE_CALL, &["second"], "completed"),
+        ];
+        worker.prompts_by_task = [resumed].into();
+    })
+    .await;
     assert_eq!(ended[0]["status"], "failed", "{ended:?}");
     let report = ended[0]["report"].as_str().unwrap_or_default();
     assert!(report.contains("ran the tool \"execute\""), "{report}");
     assert_eq!(ended[1]["status"], "done", "{ended:?}");
-    assert!(stopped.exists());
-}
-
-#[tokio::test]
-async fn an_agent_that_runs_a_denied_tool_without_asking_is_stopped() {
-    verify_unasked_tool("in_progress").await;
-    verify_unasked_tool("completed").await;
 }
 
 #[tokio::test]

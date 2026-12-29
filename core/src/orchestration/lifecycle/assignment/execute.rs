@@ -240,6 +240,10 @@ async fn execute_child_prompt(context: ChildPromptContext<'_>) -> anyhow::Result
                 prompt = Box::pin(relief.after_overflow(child, &failure)).await?;
                 continue;
             }
+            WorkerAnswer::ToolDenied(warning) => {
+                prompt = Box::pin(relief.before_next_prompt(child, warning)).await?;
+                continue;
+            }
         };
         if let Some(seat) = lead_seat {
             let draft = text_beside_operations(&answer.text);
@@ -289,6 +293,7 @@ async fn current_policy(
 pub(super) enum WorkerAnswer {
     Complete(Answer),
     ContextIsFull(anyhow::Error),
+    ToolDenied(String),
 }
 
 pub(super) async fn answer_unless_stopped(
@@ -306,10 +311,13 @@ pub(super) async fn answer_unless_stopped(
             stop.cancel();
             (answering.await, true)
         }
-        report = limits_broken(limits) => {
+        limits = limits_broken(limits) => {
             stop.cancel();
-            let _ = answering.await;
-            return Err(Failure::error(FailureKind::Failed, report));
+            let answer = answering.await;
+            if turn.cancellation.is_cancelled() {
+                return answer.map(WorkerAnswer::Complete);
+            }
+            return limits.warn_or_end().map(WorkerAnswer::ToolDenied);
         }
     };
     match answer {
@@ -339,11 +347,12 @@ async fn continuation_of(
     .await
 }
 
-async fn limits_broken(limits: Option<&ToolLimits>) -> String {
-    match limits {
-        Some(limits) => limits.until_broken().await,
-        None => std::future::pending().await,
-    }
+async fn limits_broken(limits: Option<&ToolLimits>) -> &ToolLimits {
+    let Some(limits) = limits else {
+        return std::future::pending().await;
+    };
+    limits.until_broken().await;
+    limits
 }
 
 fn context_is_full(failure: &anyhow::Error) -> bool {

@@ -56,7 +56,7 @@
          "type": "string",
          "minLength": 1
         },
-        "description": "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."
+        "description": "Deny-list (same names or all; only if requested). Kept on resume. Denying execute also removes ls and rg; for read-only work say so in task."
        },
        "tasks": {
         "type": "array",
@@ -109,7 +109,7 @@
             "type": "string",
             "minLength": 1
            },
-           "description": "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."
+           "description": "Deny-list (same names or all; only if requested). Kept on resume. Denying execute also removes ls and rg; for read-only work say so in task."
           }
          },
          "anyOf": [
@@ -411,7 +411,7 @@
         "type": "string",
         "minLength": 1
        },
-       "description": "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."
+       "description": "Deny-list (same names or all; only if requested). Kept on resume. Denying execute also removes ls and rg; for read-only work say so in task."
       },
       "tasks": {
        "type": "array",
@@ -473,7 +473,7 @@
            "type": "string",
            "minLength": 1
           },
-          "description": "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."
+          "description": "Deny-list (same names or all; only if requested). Kept on resume. Denying execute also removes ls and rg; for read-only work say so in task."
          }
         },
         "anyOf": [

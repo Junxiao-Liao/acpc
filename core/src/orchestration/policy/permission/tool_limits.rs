@@ -1,13 +1,15 @@
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use acpc_protocol::orchestration::{ToolRights, ToolUse, mcp_tool_name};
+use acpc_protocol::orchestration::{FailureKind, ToolRights, ToolUse, mcp_tool_name};
 use serde_json::{Value, json};
-use tokio_util::sync::CancellationToken;
+use tokio::sync::watch;
 
 use super::evaluate::{mcp_tool_extraction, tool_command_text};
 use super::reroute::{mcp_prefixed_parts, server_strings, tool_name_strings};
+use crate::failure::Failure;
 use crate::prompts;
 
 const TIME_TO_ASK: Duration = Duration::from_secs(2);
@@ -22,8 +24,8 @@ enum DeniedCall {
 pub(crate) struct ToolLimits {
     pub rights: ToolRights,
     denied_calls: Mutex<BTreeMap<String, DeniedCall>>,
-    broken_by: OnceLock<String>,
-    broken: CancellationToken,
+    broken_by: watch::Sender<Option<String>>,
+    was_warned: AtomicBool,
 }
 
 impl ToolLimits {
@@ -31,8 +33,8 @@ impl ToolLimits {
         Arc::new(Self {
             rights,
             denied_calls: Mutex::default(),
-            broken_by: OnceLock::new(),
-            broken: CancellationToken::new(),
+            broken_by: watch::Sender::new(None),
+            was_warned: AtomicBool::new(false),
         })
     }
 
@@ -42,17 +44,7 @@ impl ToolLimits {
             return None;
         }
         self.note_refusal(requested_call_id(params));
-        Some(
-            prompts::render(
-                "delegation/denied_tool.md",
-                prompts::DENIED_TOOL,
-                &[("tool", tool.name())],
-            )
-            .map_or_else(
-                |error| format!("{error:#}"),
-                |reason| reason.trim_end().to_owned(),
-            ),
-        )
+        Some(explanation(tool.name()))
     }
 
     pub(crate) fn follow_call(self: &Arc<Self>, tool_call: &Value) {
@@ -66,7 +58,10 @@ impl ToolLimits {
         }
         let known = self.calls().get(id).copied();
         match (status, known) {
-            (Some("completed"), None | Some(DeniedCall::ShouldAsk)) => self.broken_by(&tool),
+            (Some("completed"), None | Some(DeniedCall::ShouldAsk)) => {
+                self.calls().insert(id.to_owned(), DeniedCall::Over);
+                self.broken_by(&tool);
+            }
             (Some("completed" | "failed" | "cancelled"), _) => {
                 self.calls().insert(id.to_owned(), DeniedCall::Over);
             }
@@ -78,18 +73,24 @@ impl ToolLimits {
         }
     }
 
-    pub(crate) async fn until_broken(&self) -> String {
-        self.broken.cancelled().await;
-        let tool = self.broken_by.get().map_or("", String::as_str);
-        prompts::render(
+    pub(crate) async fn until_broken(&self) {
+        let _ = self.broken_by.subscribe().wait_for(Option::is_some).await;
+    }
+
+    pub(crate) fn warn_or_end(&self) -> anyhow::Result<String> {
+        let tool = self.broken_by.send_replace(None).unwrap_or_default();
+        self.calls()
+            .values_mut()
+            .for_each(|call| *call = DeniedCall::Over);
+        if !self.was_warned.swap(true, Ordering::Relaxed) {
+            return Ok(explanation(&tool));
+        }
+        let report = prompts::render(
             "delegation/denied_tool_ran.md",
             prompts::DENIED_TOOL_RAN,
-            &[("tool", tool)],
-        )
-        .map_or_else(
-            |error| format!("{error:#}"),
-            |report| report.trim_end().to_owned(),
-        )
+            &[("tool", &tool)],
+        )?;
+        Err(Failure::error(FailureKind::Failed, report.trim_end()))
     }
 
     pub(crate) fn brief(&self) -> anyhow::Result<String> {
@@ -145,8 +146,7 @@ impl ToolLimits {
     }
 
     fn broken_by(&self, tool: &ToolUse) {
-        let _ = self.broken_by.set(tool.name().to_owned());
-        self.broken.cancel();
+        self.broken_by.send_replace(Some(tool.name().to_owned()));
     }
 
     fn calls(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, DeniedCall>> {
@@ -154,6 +154,18 @@ impl ToolLimits {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+fn explanation(tool: &str) -> String {
+    prompts::render(
+        "delegation/denied_tool.md",
+        prompts::DENIED_TOOL,
+        &[("tool", tool)],
+    )
+    .map_or_else(
+        |error| format!("{error:#}"),
+        |reason| reason.trim_end().to_owned(),
+    )
 }
 
 fn requested_call_id(params: &Value) -> Option<&str> {

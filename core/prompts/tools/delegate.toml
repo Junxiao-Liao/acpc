@@ -30,4 +30,4 @@ description = "Default true with resume_handle (falls back to handoff); false fo
 description = "Allow-list (only if requested): read, search, fetch, edit, delete, move, execute, other, mcp, mcp__<server>, mcp__<server>__<tool>."
 
 [params.denied_tools]
-description = "Deny-list (same names or all; only if requested). Inherited and kept on resume. To prevent writes, deny edit, delete, move, execute."
+description = "Deny-list (same names or all; only if requested). Kept on resume. Denying execute also removes ls and rg; for read-only work say so in task."
