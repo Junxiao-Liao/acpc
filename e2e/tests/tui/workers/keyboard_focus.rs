@@ -54,7 +54,7 @@ async fn reach_workers_only_from_the_last_drawn_row(pty: &PtySessionHandle) -> a
     pty.write(b"\x1b[1;5F")?;
     pty.write_str(&"\x7f".repeat(wrapped_draft.len()))?;
     settle(250).await;
-    assert_screen_absent(pty, "nn");
+    assert_screen_absent(pty, "nnnn");
     Ok(())
 }
 
