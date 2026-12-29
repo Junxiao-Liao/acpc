@@ -1,5 +1,6 @@
 use ratatui::text::{Line, Span};
 use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 use uuid::Uuid;
 
 use super::text_cells::{extend_source_map, grapheme_width, text_width};
@@ -98,6 +99,15 @@ impl RenderedLine {
 
     pub(crate) fn with_copy_block(mut self, block_index: usize) -> Self {
         self.copy_block = Some(block_index);
+        self
+    }
+
+    pub(crate) fn with_gutter(mut self, gutter: Span<'static>) -> Self {
+        let width = gutter.content.width();
+        self.line.spans.insert(0, gutter);
+        self.gutter_cols += width;
+        self.col_to_source_range
+            .splice(0..0, std::iter::repeat_n((0, 0), width));
         self
     }
 

@@ -4,11 +4,11 @@ use std::time::Instant;
 
 use crate::notice_text::notice_text;
 use crate::tui_app::render_transcript::plan_text;
-use crate::tui_app::state::{TranscriptItem, TuiState, Usage, plan_steps};
+use crate::tui_app::state::{TranscriptItem, TuiState, Usage, WorkerReport, plan_steps};
 use crate::tui_app::state_updates::{apply_tool_call, apply_tool_output, message_text};
 use crate::tui_app::worker_tree::{
-    WorkerNode, WorkerTextKind, first_nonempty_line, without_control_characters,
-    worker_failure_detail_from_report, worker_key,
+    WorkerNode, WorkerTextKind, first_nonempty_line, report_without_worker_name,
+    without_control_characters, worker_key,
 };
 use crate::worker_status::{WorkerStatus, awaited_slot};
 
@@ -166,19 +166,19 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
     let completed = matches!(terminal_stop_reason, None | Some("completed"));
     node.push_message(dispatched, shown.clone());
     if dispatched {
-        node.task = shown;
+        node.task.clone_from(&shown);
         node.report.clear();
         node.error.clear();
         node.warning.clear();
         node.summary = first_nonempty_line(&text);
     } else {
-        node.report = shown.clone();
+        node.report.clone_from(&shown);
         if failed && node.error.is_empty() {
             node.error = update
                 .get("failureReason")
                 .and_then(Value::as_str)
                 .map_or_else(
-                    || worker_failure_detail_from_report(&shown, &node.name),
+                    || report_without_worker_name(&shown, &node.name),
                     without_control_characters,
                 );
         }
@@ -186,7 +186,37 @@ pub(crate) fn apply_worker_session_message(state: &mut TuiState, scope: &str, up
             node.summary = first_nonempty_line(&text);
         }
     }
+    let name = node.name.clone();
+    if !dispatched {
+        let report = WorkerReport {
+            worker: worker_id.to_owned(),
+            name,
+            text: shown,
+            end: terminal_stop_reason.map(|reason| WorkerStatus::from_state("idle", Some(reason))),
+        };
+        show_worker_message(state, recipient, report);
+    }
     state.bump_transcript();
+}
+
+fn show_worker_message(state: &mut TuiState, recipient: &str, report: WorkerReport) {
+    let open_session = state.session.logical_session_id.map(|id| id.to_string());
+    if open_session.as_deref() != Some(recipient)
+        || report.text.trim().is_empty()
+        || state.is_research_agent(&report.worker)
+    {
+        return;
+    }
+    state.commit_streaming_thought();
+    if state
+        .streaming
+        .streaming_message_id
+        .as_ref()
+        .is_some_and(|id| !id.is_empty())
+    {
+        state.set_answer_aside();
+    }
+    state.push_row(TranscriptItem::WorkerMessage(Box::new(report)));
 }
 
 pub(crate) fn apply_worker_stream_update(state: &mut TuiState, session_id: &str, update: &Value) {

@@ -17,7 +17,7 @@ use crate::tui_app::theme::{
 use crate::tui_app::worker_tree::{WorkerKey, WorkerNode, worker_tree_keys};
 use crate::worker_status::WorkerStatus;
 
-fn worker_status_color(status: WorkerStatus) -> Color {
+pub(crate) fn worker_status_color(status: WorkerStatus) -> Color {
     match status {
         WorkerStatus::Running => tool_color(),
         WorkerStatus::Queued | WorkerStatus::Waiting | WorkerStatus::Cancelled => {

@@ -35,7 +35,9 @@ pub(crate) fn wrap_block(
             tool_lines(call, ToolDisplay::of(state, call), wrap_width),
             Vec::new(),
         ),
-        TranscriptItem::WorkerAnchor(_) | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
+        TranscriptItem::WorkerAnchor(_)
+        | TranscriptItem::WorkerMessage(_)
+        | TranscriptItem::Research(_) => (Vec::new(), Vec::new()),
         TranscriptItem::Plan(steps) => (plan_lines(steps, wrap_width), Vec::new()),
         TranscriptItem::System(text) => {
             let lines = marked_lines("·", faint_style(), text, notice_style(), wrap_width);

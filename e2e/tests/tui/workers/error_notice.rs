@@ -110,7 +110,8 @@ async fn worker_error_notice_surfaces_exact_reason_everywhere() -> anyhow::Resul
 
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
-    let conversation = conversation_part(&screen);
+    let conversation = conversation_without_folded_messages(&screen);
+    assert_screen(&pty, &format!("▸ helper × {ERROR_LINE}"));
     assert!(
         conversation.contains("× Worker · helper · failed") && !conversation.contains(ERROR_LINE),
         "the conversation should only mark the worker as failed:\n{screen}"

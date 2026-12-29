@@ -1,6 +1,6 @@
 use acpc_e2e::fake_acp_spec::FakeVersion;
 
-use super::support::*;
+use super::super::support::*;
 
 #[tokio::test]
 async fn the_answer_of_the_lead_stays_whole_while_a_worker_uses_tools() -> anyhow::Result<()> {

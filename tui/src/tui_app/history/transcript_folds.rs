@@ -10,6 +10,7 @@ use crate::tui_app::selection::RenderedLine;
 use crate::tui_app::state::{TranscriptItem, TuiState};
 use crate::tui_app::theme::{text_muted_color, text_muted_style};
 use crate::tui_app::worker_display::worker_anchor_lines;
+use crate::tui_app::worker_message_lines::worker_message_lines;
 
 pub(crate) fn append_transcript_items(
     lines: &mut Vec<RenderedLine>,
@@ -36,6 +37,10 @@ pub(crate) fn append_transcript_items(
         match group {
             [TranscriptItem::WorkerAnchor(_), ..] => {
                 append_worker_anchors(lines, state, group, wrap_width);
+            }
+            [TranscriptItem::WorkerMessage(report), ..] => {
+                let message = worker_message_lines(state, report, range.start, wrap_width);
+                append_block(lines, code_blocks, &message.lines, &message.code_blocks);
             }
             [TranscriptItem::Research(turn_id), ..] => {
                 end_compact_rows(lines);

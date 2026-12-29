@@ -22,6 +22,7 @@ use crate::tui_app::state::session::WaitingPrompt;
 use crate::tui_app::state::{ToastKind, TranscriptCache, Usage};
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 use crate::tui_app::ui_chrome::HitMap;
+use crate::worker_status::WorkerStatus;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ToolDiff {
@@ -65,11 +66,20 @@ pub(crate) struct ToolCall {
 }
 
 #[derive(Clone, PartialEq, Eq)]
+pub(crate) struct WorkerReport {
+    pub worker: String,
+    pub name: String,
+    pub text: String,
+    pub end: Option<WorkerStatus>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) enum TranscriptItem {
     User(String),
     Assistant { text: String, actor: Option<String> },
     Thought { text: String, actor: Option<String> },
     Tool(Box<ToolCall>),
+    WorkerMessage(Box<WorkerReport>),
     WorkerAnchor(String),
     Research(Uuid),
     Plan(Vec<PlanStep>),

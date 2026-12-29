@@ -46,7 +46,7 @@ pub(crate) fn target_of(line: &RenderedLine) -> Option<FocusedTranscriptItem> {
         return Some(FocusedTranscriptItem::StreamingThought);
     }
     line.fold_key
-        .map(FocusedTranscriptItem::Thought)
+        .map(FocusedTranscriptItem::Fold)
         .or_else(|| {
             line.tool_card_key
                 .clone()

@@ -110,7 +110,7 @@ fn rows_of(screen: &str, text: &str) -> usize {
 }
 
 #[tokio::test]
-async fn reports_stay_out_of_the_conversation() -> anyhow::Result<()> {
+async fn reports_are_folded_in_the_conversation() -> anyhow::Result<()> {
     let shown = resumed_session("REPORT-DONE", |session| {
         [
             assignment(session, "worker-one", 1, "first task", &[], "REPORT-DONE"),
@@ -125,7 +125,12 @@ async fn reports_stay_out_of_the_conversation() -> anyhow::Result<()> {
         2,
         "{conversation}"
     );
-    for hidden in ["REPORT-DONE", "first task", "second task"] {
+    assert_eq!(
+        rows_of(&conversation, "▸ helper: REPORT-DONE"),
+        2,
+        "{conversation}"
+    );
+    for hidden in ["first task", "second task"] {
         assert!(!conversation.contains(hidden), "{hidden}: {conversation}");
     }
     assert_eq!(rows_of(&shown.worker, "REPORT-DONE"), 1, "{}", shown.worker);
@@ -145,8 +150,19 @@ async fn a_report_of_messages_already_shown_is_not_repeated() -> anyhow::Result<
         )
     })
     .await?;
+    let folded = "▸ helper: I read the files. (2 lines)";
+    assert_eq!(
+        rows_of(&shown.conversation, folded),
+        1,
+        "{}",
+        shown.conversation
+    );
+    assert!(
+        !shown.conversation.contains("The parser works."),
+        "{}",
+        shown.conversation
+    );
     for message in ["I read the files.", "The parser works."] {
-        assert!(!shown.conversation.contains(message), "{message}");
         assert_eq!(rows_of(&shown.worker, message), 1, "{}", shown.worker);
     }
     Ok(())

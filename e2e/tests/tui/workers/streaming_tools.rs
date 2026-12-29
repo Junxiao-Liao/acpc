@@ -105,7 +105,7 @@ const PROGRESS_OF_THE_WORKER: [&str; 6] = [
 
 fn assert_conversation_without_progress(pty: &PtySessionHandle, state: &str) {
     let screen = pty.screen_text();
-    let conversation = conversation_part(&screen);
+    let conversation = conversation_without_folded_messages(&screen);
     assert!(
         conversation.contains(&format!("Worker · helper · {state}")),
         "the conversation does not name the worker as {state}:\n{screen}"
@@ -150,6 +150,8 @@ async fn assert_tool_opens_with_the_keyboard(pty: &PtySessionHandle) -> anyhow::
 async fn assert_worker_opens_from_the_conversation(pty: &PtySessionHandle) -> anyhow::Result<()> {
     close_worker(pty).await?;
     pty.write(ALT_T)?;
+    wait_screen(pty, "▸ ▸ helper: worker-stream-done", 5).await?;
+    pty.write(UP)?;
     wait_screen(pty, "▸ ✓ Worker · helper", 5).await?;
     pty.write(ENTER)?;
     wait_screen(pty, "acpc › Worker · helper", 5).await?;

@@ -95,8 +95,9 @@ async fn anchor_cap_and_failure_priority() -> anyhow::Result<()> {
     wait_screen(&pty, "lead-final:", 10).await?;
     wait_screen(&pty, COMPOSER, 10).await?;
     wait_for(&pty, "the failed worker in the conversation", 6, |screen| {
-        let conversation = conversation_part(screen);
-        conversation.contains("× Worker · w5 · failed")
+        let conversation = conversation_without_folded_messages(screen);
+        screen.contains("▸ w5 × the agent's answer was empty")
+            && conversation.contains("× Worker · w5 · failed")
             && !conversation.contains("the agent's answer was empty")
     })
     .await?;

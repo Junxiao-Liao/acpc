@@ -1,8 +1,10 @@
+use std::ops::Range;
+
 use crate::tui_app::state::{FocusedTranscriptItem, TranscriptItem, TuiState};
 
 pub(crate) fn toggle_transcript_item(state: &mut TuiState, item: &FocusedTranscriptItem) {
     match item {
-        FocusedTranscriptItem::Thought(row) => toggle_thought_fold(state, *row),
+        FocusedTranscriptItem::Fold(row) => toggle_fold(state, *row),
         FocusedTranscriptItem::StreamingThought => {
             let expanded = &mut state.streaming.streaming_thought_expanded;
             *expanded = !*expanded;
@@ -17,19 +19,12 @@ pub(crate) fn toggle_transcript_item(state: &mut TuiState, item: &FocusedTranscr
     state.bump_transcript();
 }
 
-fn toggle_thought_fold(state: &mut TuiState, key: usize) {
-    let transcript = &state.streaming.transcript;
-    let Some(TranscriptItem::Thought { actor, .. }) = transcript.get(key) else {
-        return;
+fn toggle_fold(state: &mut TuiState, row: usize) {
+    let folds = match state.streaming.transcript.get(row) {
+        Some(TranscriptItem::Thought { actor, .. }) => thoughts_around(state, row, actor.as_ref()),
+        Some(TranscriptItem::WorkerMessage(_)) => row..row + 1,
+        _ => return,
     };
-    let same_actor = |item: &&TranscriptItem| {
-        matches!(
-            item,
-            TranscriptItem::Thought { actor: item_actor, .. } if item_actor == actor
-        )
-    };
-    let from_key = transcript.iter().skip(key).take_while(same_actor).count();
-    let folds = state.first_of_thoughts(key)..key + from_key;
     let expanded = &mut state.streaming.expanded_transcript_folds;
     if folds.clone().any(|index| expanded.contains(&index)) {
         for index in folds {
@@ -38,4 +33,16 @@ fn toggle_thought_fold(state: &mut TuiState, key: usize) {
     } else {
         expanded.extend(folds);
     }
+}
+
+fn thoughts_around(state: &TuiState, row: usize, actor: Option<&String>) -> Range<usize> {
+    let same_actor = |item: &&TranscriptItem| {
+        matches!(
+            item,
+            TranscriptItem::Thought { actor: item_actor, .. } if item_actor.as_ref() == actor
+        )
+    };
+    let transcript = &state.streaming.transcript;
+    let from_row = transcript.iter().skip(row).take_while(same_actor).count();
+    state.first_of_thoughts(row)..row + from_row
 }

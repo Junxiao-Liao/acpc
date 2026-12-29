@@ -190,7 +190,7 @@ fn click_status_item(state: &mut TuiState, target: &HitTarget) -> UiAction {
 fn click_transcript_item(state: &mut TuiState, target: &HitTarget, metrics: &RenderMetrics) {
     match target {
         HitTarget::TranscriptFold(key) => {
-            toggle_clicked_item(state, FocusedTranscriptItem::Thought(*key));
+            toggle_clicked_item(state, FocusedTranscriptItem::Fold(*key));
         }
         HitTarget::StreamingThought => {
             toggle_clicked_item(state, FocusedTranscriptItem::StreamingThought);

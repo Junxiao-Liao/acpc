@@ -97,6 +97,7 @@ fn item_markdown(shown: &TuiState, item: &TranscriptItem) -> Option<String> {
         }
         TranscriptItem::Assistant { .. }
         | TranscriptItem::Thought { .. }
+        | TranscriptItem::WorkerMessage(_)
         | TranscriptItem::Research(_) => None,
     }
 }

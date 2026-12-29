@@ -7,7 +7,8 @@ pub fn char_suffix(line: &str, skip: usize) -> String {
 fn assert_tree_and_hud(pty: &PtySessionHandle) {
     let screen = pty.screen_text();
     let lines: Vec<&str> = screen.lines().collect();
-    let left: Vec<String> = lines.iter().map(|line| char_prefix(line, 74)).collect();
+    let conversation = conversation_without_folded_messages(&screen);
+    let left: Vec<&str> = conversation.lines().collect();
     let right: Vec<String> = lines.iter().map(|line| char_suffix(line, 75)).collect();
     assert!(
         left.iter()

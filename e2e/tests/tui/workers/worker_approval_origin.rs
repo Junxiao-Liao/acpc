@@ -79,7 +79,7 @@ async fn worker_approval_origin() -> anyhow::Result<()> {
     wait_screen(&pty, COMPOSER, 8).await?;
     let screen = pty.screen_text();
     ensure!(
-        !conversation_part(&screen).contains("I have to ask first."),
+        !conversation_without_folded_messages(&screen).contains("I have to ask first."),
         "the conversation shows the text of the worker:\n{screen}"
     );
     pty.write(ALT_WORKERS)?;

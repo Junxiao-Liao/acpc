@@ -1,6 +1,6 @@
 # Watch the workers
 
-The conversation shows one line per worker with its name, state and time.
+The conversation shows one line per worker with its name, state and time. What a worker reports to the lead appears where it arrived, folded to its first line. A report of a worker that failed or was stopped is marked.
 
 ## In the terminal
 
@@ -13,11 +13,13 @@ The workers pane appears with the first worker. Those that need an approval come
 | `Enter` | Open the worker: its task, activity and report |
 | `Esc` | Back to the message box |
 
+To open a folded report, click it, or press `Alt+T`, choose it with `↑` and press `Enter`. `Ctrl+O` opens all of them. The reports of workers of a middle agent stay in the screen of that worker.
+
 While the list has the focus, no key answers a waiting approval.
 
 ## In the desktop and web app
 
-Click a worker in the conversation, or open the details panel.
+Click a worker in the conversation, or open the details panel. Click a folded report to read it.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="../images/worker-light.webp">

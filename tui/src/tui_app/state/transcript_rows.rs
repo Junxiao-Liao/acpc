@@ -85,9 +85,7 @@ impl TuiState {
             .focused_transcript_item
             .take()
             .and_then(|focused| match focused {
-                FocusedTranscriptItem::Thought(row) => {
-                    new_place(row).map(FocusedTranscriptItem::Thought)
-                }
+                FocusedTranscriptItem::Fold(row) => new_place(row).map(FocusedTranscriptItem::Fold),
                 other => Some(other),
             });
     }
@@ -102,7 +100,7 @@ impl TuiState {
         if self.streaming.focused_transcript_item == Some(FocusedTranscriptItem::StreamingThought) {
             let last = self.streaming.transcript.len().saturating_sub(1);
             self.streaming.focused_transcript_item =
-                Some(FocusedTranscriptItem::Thought(self.first_of_thoughts(last)));
+                Some(FocusedTranscriptItem::Fold(self.first_of_thoughts(last)));
         }
     }
 

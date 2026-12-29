@@ -1,5 +1,5 @@
 use super::transcript_blocks::waiting_prompt_lines;
-pub(crate) use super::transcript_blocks::{end_compact_rows, plan_text, wrap_block};
+pub(crate) use super::transcript_blocks::{end_compact_rows, faint_style, plan_text, wrap_block};
 use super::transcript_live::append_streaming;
 use ratatui::Frame;
 use ratatui::layout::Rect;

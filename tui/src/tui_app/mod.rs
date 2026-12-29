@@ -98,6 +98,7 @@ pub(crate) use workers::render_worker_inspector;
 pub(crate) use workers::render_workers;
 pub(crate) use workers::worker_display;
 pub(crate) use workers::worker_inspector_keys;
+pub(crate) use workers::worker_message_lines;
 pub(crate) use workers::worker_tree;
 pub(crate) use workers::worker_updates;
 

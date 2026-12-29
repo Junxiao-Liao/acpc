@@ -1,4 +1,4 @@
-use super::support::*;
+use super::super::support::*;
 use std::path::Path;
 
 fn lead_thought(text: &str) -> Step {
@@ -138,7 +138,11 @@ async fn fallback_lead_thinking_streams_before_delegation_finishes() -> anyhow::
     std::fs::write(&release_finish, "release")?;
     wait_screen(&pty, "lead-final: fallback thought streamed", 12).await?;
     acpc_e2e::tui_support::assert_screen(&pty, "✓ Worker · helper · done");
-    acpc_e2e::tui_support::assert_screen_absent(&pty, "worker-done(model-beta): ok");
+    let screen = pty.screen_text();
+    ensure!(
+        !conversation_without_folded_messages(&screen).contains("worker-done(model-beta): ok"),
+        "the text of the worker is outside its folded message:\n{screen}"
+    );
     acpc_e2e::tui_support::assert_screen_absent(&pty, "\"action\":\"delegate\"");
     let screen = pty.screen_text();
     let thought_header = screen

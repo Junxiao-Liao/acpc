@@ -309,6 +309,13 @@ pub fn conversation_part(screen: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+pub fn conversation_without_folded_messages(screen: &str) -> String {
+    conversation_part(screen)
+        .lines()
+        .filter(|line| !line.starts_with("  ▸ "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 pub fn assert_logs_clean(world: &AcpcWorld, roles: &[&str]) {
     for role in roles {
         let path = world.path(&format!("{role}.log"));

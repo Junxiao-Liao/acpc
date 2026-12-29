@@ -303,16 +303,17 @@ pub(crate) fn worker_error_detail(node: &WorkerNode) -> String {
     if node.status != WorkerStatus::Failed {
         return String::new();
     }
-    worker_failure_detail_from_report(&node.report, &node.name)
+    report_without_worker_name(&node.report, &node.name)
 }
 
-pub(crate) fn worker_failure_detail_from_report(report: &str, worker_name: &str) -> String {
+pub(crate) fn report_without_worker_name(report: &str, worker_name: &str) -> String {
     let report = report.trim();
     if report.is_empty() {
         return String::new();
     }
     let prefixes = [
         format!("worker '{worker_name}' failed: "),
+        format!("worker '{worker_name}' cancelled: "),
         format!("child '{worker_name}' failed to start: "),
     ];
     for prefix in prefixes {
