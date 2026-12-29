@@ -2,7 +2,6 @@ use std::path::Path;
 
 use acpc_core::{LocalEventStore, SettingChange};
 use acpc_protocol::capabilities::SessionControls;
-use acpc_protocol::history::HistoryPage;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
@@ -20,8 +19,8 @@ use crate::tui_app::connect_state::ConnectScreen;
 use crate::tui_app::history_actions::{leave_session, with_stopped_task};
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
-    ActiveSession, LaunchEnd, LaunchFailure, SavedConversation, SessionBgResult, StartedOutcome,
-    finalize_active, show_history,
+    ActiveSession, LaunchEnd, LaunchFailure, LoadedPage, SavedConversation, SessionBgResult,
+    StartedOutcome, finalize_active, show_history,
 };
 use crate::tui_app::side_question::show_side_answer;
 use crate::tui_app::sign_in_actions::finish_sign_in;
@@ -135,7 +134,7 @@ fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation
     }
 }
 
-fn show_branch(state: &mut TuiState, branch: Uuid, page: Result<HistoryPage, String>) {
+fn show_branch(state: &mut TuiState, branch: Uuid, page: LoadedPage) {
     let is_expected = state.session.branch_point.is_some()
         && state.session.logical_session_id == Some(branch)
         && state.session.last_seq == 0;

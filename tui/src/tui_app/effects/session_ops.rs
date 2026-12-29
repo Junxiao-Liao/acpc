@@ -1,6 +1,7 @@
 mod active_session;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use acpc_core::approvals::{BrokerCard, DecisionBroker};
@@ -31,9 +32,11 @@ pub(crate) use active_session::{
 
 const COMMANDS_ARRIVE_WITHIN: Duration = Duration::from_secs(1);
 
+pub(crate) type LoadedPage = Result<Arc<HistoryPage>, String>;
+
 pub(crate) struct StartedOutcome {
     pub launched: launch_session::LaunchedSession,
-    pub history: Result<HistoryPage, String>,
+    pub history: LoadedPage,
 }
 
 pub(crate) struct LaunchFailure {
@@ -60,13 +63,13 @@ pub(crate) struct SavedConversation {
     pub id: Uuid,
     pub harness: String,
     pub folder: PathBuf,
-    pub history: Result<HistoryPage, String>,
+    pub history: LoadedPage,
 }
 
 pub(crate) enum SessionBgResult {
     BranchPage {
         branch: Uuid,
-        page: Result<HistoryPage, String>,
+        page: LoadedPage,
     },
     SavedConversation {
         op_id: u64,
@@ -102,7 +105,11 @@ pub(crate) struct LaunchOp {
     pub results: mpsc::UnboundedSender<SessionBgResult>,
 }
 
-type Launched = (launch_session::LaunchedSession, String);
+struct Launched {
+    session: launch_session::LaunchedSession,
+    notice: String,
+    history: Option<LoadedPage>,
+}
 
 fn spawn_launch<Launch>(
     op: LaunchOp,
@@ -129,11 +136,15 @@ fn spawn_launch<Launch>(
         };
         let launched = Box::pin(cancel.run_until_cancelled(launch)).await;
         let end = match launched {
-            Some(Ok((launched, notice))) => {
-                let history = store
-                    .history_page(launched.logical_session_id, None)
-                    .await
-                    .map_err(|error| error.to_string());
+            Some(Ok(Launched {
+                session: launched,
+                notice,
+                history,
+            })) => {
+                let history = match history {
+                    Some(history) => history,
+                    None => latest_page(&store, launched.logical_session_id).await,
+                };
                 LaunchEnd::Started(Box::new(StartedOutcome { launched, history }), notice)
             }
             Some(Err(error)) => LaunchEnd::Failed(error.into()),
@@ -159,7 +170,11 @@ pub(crate) fn spawn_start_session(
             orchestration,
         )
         .await?;
-        Ok((launched, notice))
+        Ok(Launched {
+            session: launched,
+            notice,
+            history: None,
+        })
     });
 }
 
@@ -179,7 +194,10 @@ pub(crate) fn spawn_resume_session(
     let (op_id, results) = (op.op_id, op.results.clone());
     spawn_launch(op, async move |store, orchestration| {
         let harness = harness_override.clone();
-        if let Ok(conversation) = saved_conversation(&store, logical_session_id, harness).await {
+        let saved = saved_conversation(&store, logical_session_id, harness).await;
+        let history = saved.as_ref().ok().filter(|saved| saved.history.is_ok());
+        let history = history.map(|saved| saved.history.clone());
+        if let Ok(conversation) = saved {
             let conversation = Box::new(conversation);
             let _ = results.send(SessionBgResult::SavedConversation {
                 op_id,
@@ -196,8 +214,17 @@ pub(crate) fn spawn_resume_session(
         )
         .await?;
         let notice = t!(app::RESUMED_NOTICE, short = short_id(logical_session_id));
-        Ok((launched, notice.into_owned()))
+        Ok(Launched {
+            session: launched,
+            notice: notice.into_owned(),
+            history,
+        })
     });
+}
+
+async fn latest_page(store: &LocalEventStore, id: Uuid) -> LoadedPage {
+    let page = store.history_page(id, None).await;
+    page.map(Arc::new).map_err(|error| error.to_string())
 }
 
 async fn saved_conversation(
@@ -206,12 +233,11 @@ async fn saved_conversation(
     harness_override: Option<String>,
 ) -> anyhow::Result<SavedConversation> {
     let binding = store.latest_binding(id).await?;
-    let history = store.history_page(id, None).await;
     Ok(SavedConversation {
         id,
         harness: harness_override.unwrap_or(binding.harness_id),
         folder: PathBuf::from(binding.cwd),
-        history: history.map_err(|error| error.to_string()),
+        history: latest_page(store, id).await,
     })
 }
 
@@ -237,7 +263,11 @@ pub(crate) fn spawn_branch_session(
         };
         let launched = Box::pin(launch_session::start_branch(input, branch, point)).await?;
         let notice = t!(app::FORKED_NOTICE, short = short_id(branch));
-        Ok((launched, notice.into_owned()))
+        Ok(Launched {
+            session: launched,
+            notice: notice.into_owned(),
+            history: None,
+        })
     });
 }
 
@@ -250,6 +280,7 @@ pub(crate) fn spawn_load_branch_page(
     tokio::spawn(async move {
         let page = branch_page(&store, point, branch)
             .await
+            .map(Arc::new)
             .map_err(|error| format!("{error:#}"));
         let _ = results.send(SessionBgResult::BranchPage { branch, page });
     });
@@ -279,7 +310,7 @@ pub(crate) async fn switch_live_harness(
     target: &str,
     cancel: &CancellationToken,
 ) -> anyhow::Result<SettingChange> {
-    let registry = std::sync::Arc::new(store.load_registry().await?);
+    let registry = Arc::new(store.load_registry().await?);
     let switch = live.switch_local_harness(registry, local_cwd, target.to_owned());
     cancel
         .run_until_cancelled(switch)
@@ -450,11 +481,7 @@ pub(crate) async fn finalize_active(
     }
 }
 
-pub(crate) fn show_history(
-    state: &mut TuiState,
-    folder: PathBuf,
-    history: Result<HistoryPage, String>,
-) {
+pub(crate) fn show_history(state: &mut TuiState, folder: PathBuf, history: LoadedPage) {
     state.session.local_cwd = folder;
     match history {
         Ok(page) => apply_latest_page(state, page),

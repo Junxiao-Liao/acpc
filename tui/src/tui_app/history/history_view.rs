@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
 
 use acpc_protocol::events::SessionEvent;
 use acpc_protocol::history::HistoryPage;
@@ -16,7 +17,7 @@ struct ShownError {
 
 #[derive(Default)]
 pub(crate) struct SessionHistoryView {
-    pages: VecDeque<HistoryPage>,
+    pages: VecDeque<Arc<HistoryPage>>,
     live_events: BTreeMap<i64, SessionEvent>,
     errors: Vec<ShownError>,
     pub loading_older: bool,
@@ -30,13 +31,13 @@ impl SessionHistoryView {
         self.loading_older = false;
     }
 
-    pub(crate) fn replace_latest(&mut self, page: HistoryPage) {
+    pub(crate) fn replace_latest(&mut self, page: Arc<HistoryPage>) {
         self.pages.clear();
         self.live_events.clear();
         self.pages.push_back(page);
     }
 
-    pub(crate) fn prepend_older(&mut self, page: HistoryPage) -> anyhow::Result<()> {
+    pub(crate) fn prepend_older(&mut self, page: Arc<HistoryPage>) -> anyhow::Result<()> {
         let Some(oldest) = self.pages.front() else {
             self.replace_latest(page);
             return Ok(());
@@ -88,13 +89,16 @@ impl SessionHistoryView {
     }
 }
 
-pub(crate) fn apply_latest_page(state: &mut TuiState, page: HistoryPage) {
+pub(crate) fn apply_latest_page(state: &mut TuiState, page: Arc<HistoryPage>) {
     state.session.session_history.replace_latest(page);
     rebuild_history_projection(state);
 }
 
 pub(crate) fn prepend_older_page(state: &mut TuiState, page: HistoryPage) -> anyhow::Result<()> {
-    state.session.session_history.prepend_older(page)?;
+    state
+        .session
+        .session_history
+        .prepend_older(Arc::new(page))?;
     rebuild_history_projection(state);
     Ok(())
 }
