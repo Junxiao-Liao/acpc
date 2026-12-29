@@ -385,9 +385,6 @@ async fn native_resume_target(
     spec: &AssignmentSpec,
     launch: &AssignmentLaunch,
 ) -> Option<String> {
-    if !spec.native_resume {
-        return None;
-    }
     let record = spec.resume_record.as_ref()?;
     if record.harness_id != launch.harness_id {
         return None;

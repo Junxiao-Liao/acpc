@@ -215,15 +215,15 @@ async fn resume_defaults_to_native_and_preserves_spawn_seq() -> anyhow::Result<(
 }
 
 #[tokio::test]
-async fn resume_with_native_resume_false_uses_semantic_handoff() -> anyhow::Result<()> {
+async fn the_native_resume_argument_of_older_leads_changes_nothing() -> anyhow::Result<()> {
     let (lead_rows, worker_rows, events) = Box::pin(run_timeout_then_resume(Some(false))).await?;
     assert_eq!(
         recorded_payload(&lead_rows, "resumed")?["handle"],
         "impl-lh-ui"
     );
     let count = |kind: &str| worker_rows.iter().filter(|row| row["kind"] == kind).count();
-    assert_eq!(count("session_new"), 2, "{worker_rows:?}");
-    assert_eq!(count("session_attach"), 0, "{worker_rows:?}");
+    assert_eq!(count("session_new"), 1, "{worker_rows:?}");
+    assert_eq!(count("session_attach"), 1, "{worker_rows:?}");
     let seqs: Vec<u64> = events
         .iter()
         .filter(|event| {
@@ -254,7 +254,6 @@ fn markdown_update_lead_prompts(gate: &std::path::Path) -> Vec<PromptScript> {
             tool: "delegate".into(),
             arguments: json!({
                 "resume_handle":"{{var:handle}}",
-                "native_resume":false,
                 "timeout_secs":1,
             }),
             record_as: Some("resumed_delegate".into()),

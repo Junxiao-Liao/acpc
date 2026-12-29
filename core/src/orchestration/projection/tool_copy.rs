@@ -56,7 +56,6 @@ fn delegate_copy() -> anyhow::Result<ToolCopy> {
             "candidate",
             "resume_handle",
             "timeout_secs",
-            "native_resume",
             "allowed_tools",
             "denied_tools",
         ],

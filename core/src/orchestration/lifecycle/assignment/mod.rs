@@ -35,7 +35,6 @@ pub(crate) struct AssignmentSpec {
     pub spawn_seq: u64,
     pub task: String,
     pub resume_record: Option<SubagentAssignmentRecord>,
-    pub native_resume: bool,
     pub timeout_secs: u64,
     pub tool_rights: ToolRights,
 }

@@ -29,7 +29,6 @@ pub(crate) async fn message_subagent(
         candidate: None,
         resume_handle: Some(handle.clone()),
         timeout_secs: None,
-        native_resume: true,
         allowed_tools: None,
         denied_tools: None,
     };

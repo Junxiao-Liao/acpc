@@ -1,1 +1,1 @@
-Resume: `resume_handle: "{{handle}}"` (native default; `native_resume: false` for handoff).
+Resume: `resume_handle: "{{handle}}"`.

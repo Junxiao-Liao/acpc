@@ -55,7 +55,6 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
     let candidate = param_description(delegate, "candidate");
     let resume_handle = param_description(delegate, "resume_handle");
     let timeout_secs = param_description(delegate, "timeout_secs");
-    let native_resume = param_description(delegate, "native_resume");
     let tool_names = |name| json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1},"description":param_description(delegate, name)});
     let names: Vec<String> =
         least_intelligent_first(candidates, |candidate| candidate.intelligence)
@@ -68,7 +67,6 @@ fn assignment_properties(delegate: &ToolCopy, candidates: &[TierCandidate]) -> M
         ("candidate", json!({"type":"string","enum":names,"description":candidate})),
         ("resume_handle", json!({"type":"string","minLength":1,"maxLength":128,"description":resume_handle})),
         ("timeout_secs", json!({"type":"integer","minimum":0,"maximum":acpc_protocol::orchestration::DELEGATION_MAX_TIMEOUT_SECS,"description":timeout_secs})),
-        ("native_resume", json!({"type":"boolean","description":native_resume})),
         ("allowed_tools", tool_names("allowed_tools")),
         ("denied_tools", tool_names("denied_tools")),
     ]
@@ -91,7 +89,6 @@ fn delegate_tool_definition(delegate: &ToolCopy, candidates: &[TierCandidate]) -
         "label",
         "resume_handle",
         "timeout_secs",
-        "native_resume",
         "allowed_tools",
         "denied_tools",
         "candidate",

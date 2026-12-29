@@ -45,10 +45,10 @@ struct DelegateArgs {
     resume_handle: Option<String>,
     #[arg(long = "timeout-secs")]
     timeout_secs: Option<u64>,
-    #[arg(long = "native-resume", conflicts_with = "no_native_resume")]
-    native_resume: bool,
-    #[arg(long = "no-native-resume", conflicts_with = "native_resume")]
-    no_native_resume: bool,
+    #[arg(long = "native-resume", hide = true)]
+    _native_resume: bool,
+    #[arg(long = "no-native-resume", hide = true)]
+    _no_native_resume: bool,
     #[arg(long = "allowed-tools", value_delimiter = ',')]
     allowed_tools: Option<Vec<String>>,
     #[arg(long = "denied-tools", value_delimiter = ',')]
@@ -153,8 +153,6 @@ fn validate_delegate_arguments(arguments: &DelegateArgs) -> anyhow::Result<()> {
         && (arguments.candidate.is_some()
             || arguments.resume_handle.is_some()
             || arguments.timeout_secs.is_some()
-            || arguments.native_resume
-            || arguments.no_native_resume
             || arguments.allowed_tools.is_some()
             || arguments.denied_tools.is_some())
     {
@@ -211,11 +209,6 @@ fn delegate_json_value(arguments: DelegateArgs) -> anyhow::Result<Value> {
     }
     if let Some(timeout) = arguments.timeout_secs {
         object.insert("timeout_secs".to_owned(), json!(timeout));
-    }
-    if arguments.native_resume {
-        object.insert("native_resume".to_owned(), Value::Bool(true));
-    } else if arguments.no_native_resume {
-        object.insert("native_resume".to_owned(), Value::Bool(false));
     }
     for (name, tools) in [
         ("allowed_tools", arguments.allowed_tools),

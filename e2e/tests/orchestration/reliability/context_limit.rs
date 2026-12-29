@@ -180,10 +180,7 @@ async fn worker_that_keeps_filling_its_context_fails_and_resumes_by_handoff() ->
                 kind: "failed".into(),
                 data: json!({"outcome":"{{var:failed}}"}),
             },
-            delegate(
-                json!({"resume_handle":"{{var:handle}}","native_resume":true}),
-                "resumed",
-            ),
+            delegate(json!({"resume_handle":"{{var:handle}}"}), "resumed"),
             finish(),
         ]),
         join_and_finish(),

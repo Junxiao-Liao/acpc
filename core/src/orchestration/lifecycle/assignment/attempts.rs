@@ -297,7 +297,6 @@ impl Attempts {
             self.spec.task = resume_default_guidance()?;
         }
         self.spec.resume_record = Some(record);
-        self.spec.native_resume = true;
         Ok(())
     }
 

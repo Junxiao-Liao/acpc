@@ -18,13 +18,10 @@ description = "Parallel assignments."
 description = "Agent name (required for new tasks; see instructions)."
 
 [params.resume_handle]
-description = "Handle of a terminal assignment to continue; task is optional for failed/cancelled/orphaned."
+description = "Handle of an ended assignment to continue; omit task to just go on."
 
 [params.timeout_secs]
 description = "Seconds limit (0 = none; omit for user default)."
-
-[params.native_resume]
-description = "Default true with resume_handle (falls back to handoff); false forces handoff."
 
 [params.allowed_tools]
 description = "Allow-list (only if requested): read, search, fetch, edit, delete, move, execute, other, mcp, mcp__<server>, mcp__<server>__<tool>."

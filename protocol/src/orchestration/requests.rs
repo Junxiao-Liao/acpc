@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::assignments::is_false;
 use super::research::{ResearchOperation, parse_research_operation};
 use super::tool_rights::ToolRights;
 use crate::elicitation::{ANSWER_LIMIT_BYTES, answer_bytes};
@@ -11,27 +10,26 @@ pub const DELEGATION_BATCH_LIMIT: usize = 64;
 pub const DELEGATION_ACTION_LIMIT: usize = 64;
 pub const DELEGATION_MAX_TIMEOUT_SECS: u64 = 86_400;
 const CANDIDATE_NAME_LIMIT_BYTES: usize = 512;
-const ASSIGNMENT_KEYS: [&str; 8] = [
+const ASSIGNMENT_KEYS: [&str; 7] = [
     "label",
     "task",
     "candidate",
     "resume_handle",
     "timeout_secs",
-    "native_resume",
     "allowed_tools",
     "denied_tools",
 ];
-const DELEGATE_KEYS: [&str; 9] = [
+const DELEGATE_KEYS: [&str; 8] = [
     "label",
     "task",
     "tasks",
     "candidate",
     "resume_handle",
     "timeout_secs",
-    "native_resume",
     "allowed_tools",
     "denied_tools",
 ];
+const KEY_OF_OLDER_LEADS: &str = "native_resume";
 const DELEGATION_SHAPE_ERROR: &str = "provide 'task' and/or 'resume_handle' for one assignment, or 'tasks' (non-empty array), without mixing single-assignment keys into a batch";
 const FALLBACK_EXAMPLE: &str = "{\"action\":\"delegate\",\"task\":\"inspect the parser\"}";
 
@@ -48,8 +46,6 @@ pub struct DelegatedTask {
     pub resume_handle: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timeout_secs: Option<u64>,
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub native_resume: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allowed_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,7 +158,7 @@ fn parse_fallback_operation(value: &Value) -> Result<DelegationOperation, String
 }
 
 fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation, String> {
-    let object = operation_object(operation, value)?;
+    let object = &without_key_of_older_leads(operation_object(operation, value)?);
     reject_unknown_keys(object, &DELEGATE_KEYS, operation)?;
     let tasks = match object.get("tasks") {
         None => vec![parse_assignment(object, operation)?],
@@ -172,6 +168,14 @@ fn parse_delegate(operation: &str, value: &Value) -> Result<DelegationOperation,
         Some(tasks) => parse_batch(tasks, operation)?,
     };
     Ok(DelegationOperation::Delegate { tasks })
+}
+
+fn without_key_of_older_leads(object: &Map<String, Value>) -> Map<String, Value> {
+    object
+        .iter()
+        .filter(|(key, _)| *key != KEY_OF_OLDER_LEADS)
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
 }
 
 fn parse_batch(tasks: &Value, operation: &str) -> Result<Vec<DelegatedTask>, String> {
@@ -194,6 +198,7 @@ fn parse_batch(tasks: &Value, operation: &str) -> Result<Vec<DelegatedTask>, Str
             let object = item
                 .as_object()
                 .ok_or_else(|| format!("{operation} key 'tasks[{index}]' must be an object"))?;
+            let object = &without_key_of_older_leads(object);
             reject_unknown_keys(object, &ASSIGNMENT_KEYS, operation)?;
             parse_assignment(object, operation)
         })
@@ -202,15 +207,12 @@ fn parse_batch(tasks: &Value, operation: &str) -> Result<Vec<DelegatedTask>, Str
 
 fn parse_assignment(object: &Map<String, Value>, operation: &str) -> Result<DelegatedTask, String> {
     let resume_handle = optional_string(object, operation, "resume_handle")?;
-    let default_native_resume = resume_handle.is_some();
     let assignment = DelegatedTask {
         label: optional_string(object, operation, "label")?,
         task: optional_string(object, operation, "task")?,
         candidate: optional_string(object, operation, "candidate")?,
         resume_handle,
         timeout_secs: optional_u64(object, operation, "timeout_secs")?,
-        native_resume: optional_bool(object, operation, "native_resume")?
-            .unwrap_or(default_native_resume),
         allowed_tools: optional_strings(object, operation, "allowed_tools")?,
         denied_tools: optional_strings(object, operation, "denied_tools")?,
     };
@@ -315,9 +317,6 @@ fn validate_delegated_task(item: &DelegatedTask) -> Result<(), String> {
     {
         return Err("resume_handle must be non-empty text without control characters".to_owned());
     }
-    if item.native_resume && item.resume_handle.is_none() {
-        return Err("native_resume is only valid with resume_handle".to_owned());
-    }
     if let Some(timeout) = item.timeout_secs
         && timeout > DELEGATION_MAX_TIMEOUT_SECS
     {
@@ -413,18 +412,6 @@ fn optional_u64(
         Some(_) => Err(format!(
             "{operation} key '{key}' must be a positive integer"
         )),
-    }
-}
-
-fn optional_bool(
-    object: &Map<String, Value>,
-    operation: &str,
-    key: &str,
-) -> Result<Option<bool>, String> {
-    match object.get(key) {
-        None => Ok(None),
-        Some(Value::Bool(value)) => Ok(Some(*value)),
-        Some(_) => Err(format!("{operation} key '{key}' must be a boolean")),
     }
 }
 
