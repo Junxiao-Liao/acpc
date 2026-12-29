@@ -30,4 +30,5 @@ export type HistoryPage = {
   before: number | null
   state: SessionEvent[]
   events: SessionEvent[]
+  joined?: boolean
 }

@@ -12,6 +12,13 @@ pub(super) fn comes_from_worker(event: &Event, lead: &str) -> bool {
     matches!(event, Event::OrchestrationUpdate { session_id, .. } if session_id != lead)
 }
 
+pub(super) fn is_stream(event: &Event) -> bool {
+    fields_of(event).and_then(kind_of).is_some_and(|kind| {
+        TEXT_CHUNKS.contains(&kind)
+            || ["tool_call", "tool_call_update", "terminal_update"].contains(&kind)
+    })
+}
+
 pub(super) fn is_followed_by_more(event: &Event) -> bool {
     let Some(fields) = fields_of(event) else {
         return false;

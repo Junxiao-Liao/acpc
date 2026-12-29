@@ -12,4 +12,6 @@ pub struct HistoryPage {
     pub before: Option<i64>,
     pub state: Vec<SessionEvent>,
     pub events: Vec<SessionEvent>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
 }

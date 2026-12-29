@@ -59,6 +59,7 @@ pub async fn branch_page(
         before: None,
         state: Vec::new(),
         events: events.to_vec(),
+        joined: false,
     })
 }
 

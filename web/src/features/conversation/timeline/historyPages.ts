@@ -25,12 +25,13 @@ export function readEvents(
   after: number,
   values: readonly unknown[],
   head?: number,
+  joined = false,
 ): SessionEvent[] {
   const events: SessionEvent[] = []
   let last = after
   let unreadable = 0
   const leaveOutUntil = (seq: number) => {
-    if (seq > last) events.push(unreadableEvent(id, seq, last))
+    if (seq > last && (unreadable > 0 || !joined)) events.push(unreadableEvent(id, seq, last))
   }
   for (const value of values) {
     if (!validEvent(id, value)) {
@@ -49,7 +50,7 @@ export function readEvents(
 
 export function readPage(id: string, page: HistoryPage): HistoryPage | null {
   if (typeof page !== 'object' || page === null) return null
-  const { version, logical_session_id, floor, head, state, events } = page
+  const { version, logical_session_id, floor, head, state, events, joined } = page
   const known =
     version === 1 &&
     logical_session_id === id &&
@@ -65,7 +66,7 @@ export function readPage(id: string, page: HistoryPage): HistoryPage | null {
     state: state
       .filter((event) => validEvent(id, event) && event.seq <= floor)
       .sort((left, right) => left.seq - right.seq),
-    events: readEvents(id, floor - 1, events, head),
+    events: readEvents(id, floor - 1, events, head, joined),
   }
 }
 

@@ -7,6 +7,7 @@ use uuid::Uuid;
 use crate::local_events::LocalEventStore;
 use crate::local_events::history::facts::HandoffFacts;
 use crate::local_events::history::fold::SparseState;
+use crate::local_events::history::joined_events::JoinedEvents;
 use crate::local_events::orm;
 
 const CHECKPOINT_VERSION: i64 = 2;
@@ -39,18 +40,18 @@ impl LocalEventStore {
             .await?
             .events();
         let events = self
-            .replay_range(logical_session_id, floor - 1, head)
-            .await?;
-        if head >= floor {
-            ensure!(
-                events.len() == usize::try_from(head - floor + 1).unwrap_or(0)
-                    && events.first().is_some_and(|event| event.seq == floor)
-                    && events.last().is_some_and(|event| event.seq == head),
-                "history page tail is not contiguous"
-            );
-        } else {
-            ensure!(events.is_empty(), "history page tail is not contiguous");
-        }
+            .fold_range(
+                logical_session_id,
+                floor - 1,
+                head,
+                JoinedEvents::default(),
+                |mut joined, event| {
+                    joined.add(event);
+                    Ok(joined)
+                },
+            )
+            .await?
+            .into_events();
         if before.is_none() && self.data_dir().is_some() {
             let checkpoint = self.load_checkpoint(logical_session_id).await?;
             let stale = checkpoint
@@ -73,6 +74,7 @@ impl LocalEventStore {
             before,
             state,
             events,
+            joined: true,
         })
     }
 
@@ -289,35 +291,6 @@ impl LocalEventStore {
         }
         ensure!(cursor == end_seq, "session history stopped advancing");
         Ok(folded)
-    }
-
-    async fn replay_range(
-        &self,
-        logical_session_id: Uuid,
-        after_seq: i64,
-        end_seq: i64,
-    ) -> anyhow::Result<Vec<SessionEvent>> {
-        let mut cursor = after_seq.max(0);
-        let mut events = Vec::new();
-        while cursor < end_seq {
-            let page = self.replay(logical_session_id, cursor).await?;
-            ensure!(!page.is_empty(), "session history stopped advancing");
-            let before = cursor;
-            for event in page {
-                if event.seq > end_seq {
-                    break;
-                }
-                ensure!(
-                    event.logical_session_id == logical_session_id && event.seq == cursor + 1,
-                    "non-contiguous history"
-                );
-                cursor = event.seq;
-                events.push(event);
-            }
-            ensure!(cursor > before, "session history stopped advancing");
-            tokio::task::yield_now().await;
-        }
-        Ok(events)
     }
 
     async fn load_checkpoint(

@@ -63,6 +63,7 @@ pub(crate) async fn history_page(
         before,
         state,
         events,
+        joined: false,
     })
 }
 

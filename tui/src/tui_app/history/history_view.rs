@@ -59,6 +59,12 @@ impl SessionHistoryView {
         self.pages.front().map(|page| page.floor)
     }
 
+    fn newest_seq(&self) -> i64 {
+        let read = self.pages.back().map(|page| page.head);
+        let live = self.live_events.last_key_value().map(|(seq, _)| *seq);
+        read.max(live).unwrap_or(0)
+    }
+
     pub(crate) fn remember_live(&mut self, event: &SessionEvent) {
         self.live_events.insert(event.seq, event.clone());
     }
@@ -108,7 +114,6 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     let rows_before = state.streaming.transcript.len();
     let usage = state.notifications.usage.clone();
     let events = state.session.session_history.events();
-    let max_seq = events.iter().map(|event| event.seq).max().unwrap_or(0);
     let mut projection = TuiState::new(state.session.local_cwd.clone());
     projection.streaming.image_files = state.streaming.image_files.clone();
     projection
@@ -155,7 +160,10 @@ pub(crate) fn rebuild_history_projection(state: &mut TuiState) {
     if live {
         state.notifications.usage = usage;
     }
-    state.session.last_seq = state.session.last_seq.max(max_seq);
+    state.session.last_seq = state
+        .session
+        .last_seq
+        .max(state.session.session_history.newest_seq());
     state.bump_transcript();
 }
 

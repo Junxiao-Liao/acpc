@@ -2,6 +2,7 @@ pub mod anchor_cap_and_failure_priority;
 pub mod error_notice;
 pub mod failure_status;
 pub mod interactive_orchestration_with_worker_model;
+pub mod joined_worker_streams;
 pub mod keyboard_focus;
 pub mod lead_conversation;
 pub mod long_worker_text;
