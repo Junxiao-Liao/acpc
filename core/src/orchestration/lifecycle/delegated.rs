@@ -2,7 +2,7 @@ use acpc_protocol::orchestration::Tier;
 use std::path::Path;
 
 use crate::NativeConnection;
-use crate::driver_error::enrich_driver_error;
+use crate::failure::with_detail;
 use crate::orchestration::answer::redact_text;
 use crate::orchestration::control::{
     SessionDelegation, SubagentControl, configure_session_delegation,
@@ -45,7 +45,7 @@ pub(crate) async fn open_connection_with_control(
             redaction_control.endpoint().location,
         ];
         let detail = redact_text(&format!("{error:#}"), &secrets);
-        enrich_driver_error(&error, detail.clone()).unwrap_or_else(|| anyhow::anyhow!(detail))
+        with_detail(&error, detail)
     })
 }
 

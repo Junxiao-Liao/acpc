@@ -3,13 +3,13 @@ use rust_i18n::t;
 
 use super::Session;
 use super::strings::{SAVED_MODEL_UNAVAILABLE, SAVED_MODEL_UNAVAILABLE_UNNAMED};
+use crate::failure::harness_was_lost;
 use crate::local_events::LocalEventStore;
 use crate::model_effort::{
     apply_thought_level_if_available, record_session_model_effort_options,
     restore_remembered_thought_level_for_tier,
 };
 use crate::registry::{Harness, LocalSettings, Registry};
-use crate::session_recovery::harness_was_lost;
 use crate::tier_preferences::{clear_placeholder_default_model, resolve_lead_model};
 
 pub struct SavedLeadChoices<'a> {

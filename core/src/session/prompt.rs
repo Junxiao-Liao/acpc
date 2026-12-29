@@ -1,10 +1,11 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::collections::HashSet;
 
 use super::announced_tools::AnnouncedTools;
 use super::cancel::send_cancellation;
 use super::steer::SteerState;
 use super::{
-    CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, DriverError, Duration,
+    CANCELLED_PROMPT_UNFINISHED, CancellationToken, DecisionBroker, Duration, Failure,
     FuturesUnordered, Instant, PROMPT_CANCELLED, PROMPT_EMPTY, PROMPT_FAILED, RpcMessage, Session,
     SteerOutcome, StreamExt, TurnOutcome, Value, Version, ensure, json, mpsc, own_session_update,
     session_notice, t, timeout,
@@ -41,8 +42,14 @@ impl Session {
             .await?;
         match outcome {
             TurnOutcome::Finished => Ok(()),
-            TurnOutcome::Cancelled => Err(DriverError::cancelled(t!(PROMPT_CANCELLED).to_string())),
-            TurnOutcome::Failed => Err(DriverError::transient(t!(PROMPT_FAILED).to_string())),
+            TurnOutcome::Cancelled => Err(Failure::error(
+                FailureKind::Cancelled,
+                t!(PROMPT_CANCELLED).to_string(),
+            )),
+            TurnOutcome::Failed => Err(Failure::error(
+                FailureKind::Failed,
+                t!(PROMPT_FAILED).to_string(),
+            )),
         }
     }
 
@@ -206,7 +213,8 @@ impl Session {
                         .await?;
                 }
                 PromptEvent::CancelDeadline => {
-                    return Err(DriverError::turn_timeout(
+                    return Err(Failure::error(
+                        FailureKind::TimedOut,
                         t!(CANCELLED_PROMPT_UNFINISHED).to_string(),
                     ));
                 }

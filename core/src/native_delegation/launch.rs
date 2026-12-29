@@ -6,9 +6,9 @@ use serde_json::Value;
 
 use super::{LaunchPlace, PreparedLaunch, prepare_launch};
 use crate::diagnostics::{LogFields, log_error};
+use crate::failure::harness_was_lost;
 use crate::peer::Peer;
 use crate::registry::Harness;
-use crate::session_recovery::harness_was_lost;
 use crate::strings::native_delegation::SWITCH_REFUSED;
 use crate::transport::{WireTransport, connect_stdio};
 

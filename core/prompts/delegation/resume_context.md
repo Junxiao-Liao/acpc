@@ -4,7 +4,7 @@ Resuming an interrupted assignment. Verify workspace state before editing; prese
 {{original_task}}
 
 ## Interruption
-- Handle: {{handle}} | class: {{failure_class}} | attempt: {{attempt}}
+- Handle: {{handle}} | failure: {{failure_kind}} | attempt: {{attempt}}
 - Summary: {{failure_summary}}
 
 ## Trace

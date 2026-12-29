@@ -18,7 +18,7 @@ pub(crate) async fn compile_recovery_context(
     let (workspace_status, workspace_diff) =
         crate::handoff::workspace_git::snapshot(local_cwd).await;
     let attempt = record.attempt.to_string();
-    let failure_class = record.failure_class.as_deref().unwrap_or("");
+    let failure_kind = record.failure_kind.as_deref().unwrap_or("");
     let failure_summary = bounded(
         record.last_summary.as_deref().unwrap_or(""),
         TEXT_BUDGET_CHARS,
@@ -31,7 +31,7 @@ pub(crate) async fn compile_recovery_context(
         &[
             ("original_task", record.task_text.as_str()),
             ("handle", record.handle.as_str()),
-            ("failure_class", failure_class),
+            ("failure_kind", failure_kind),
             ("attempt", attempt.as_str()),
             ("failure_summary", failure_summary.as_str()),
             ("trace_digest", trace_digest.as_str()),

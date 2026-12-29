@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -16,7 +17,7 @@ use super::incoming_lines::{IncomingLine, read_lines};
 use super::process_tree::{own_process_tree, request_termination};
 use super::{CHANNEL_CAPACITY, WireTransport};
 use crate::diagnostics::{LogFields, StderrCapture, log_error};
-use crate::driver_error::DriverError;
+use crate::failure::Failure;
 use crate::native_delegation::{NativeDelegation, PreparedLaunch};
 use crate::strings::stdio::{
     PROCESS_EXITED, PROCESS_LOST_BECAUSE, PROCESS_OUTPUT_CLOSED, SPAWN_FAILED,
@@ -75,18 +76,15 @@ pub fn connect_process(
     wrapped.wrap(KillOnDrop);
     own_process_tree(&mut wrapped);
     let mut child = wrapped.spawn().context(not_started)?;
-    let stdin = child
-        .stdin()
-        .take()
-        .ok_or_else(|| DriverError::harness_disconnected(t!(STDIN_UNAVAILABLE).to_string()))?;
-    let stdout = child
-        .stdout()
-        .take()
-        .ok_or_else(|| DriverError::harness_disconnected(t!(STDOUT_UNAVAILABLE).to_string()))?;
-    let stderr = child
-        .stderr()
-        .take()
-        .ok_or_else(|| DriverError::harness_disconnected(t!(STDERR_UNAVAILABLE).to_string()))?;
+    let stdin = child.stdin().take().ok_or_else(|| {
+        Failure::error(FailureKind::HarnessLost, t!(STDIN_UNAVAILABLE).to_string())
+    })?;
+    let stdout = child.stdout().take().ok_or_else(|| {
+        Failure::error(FailureKind::HarnessLost, t!(STDOUT_UNAVAILABLE).to_string())
+    })?;
+    let stderr = child.stderr().take().ok_or_else(|| {
+        Failure::error(FailureKind::HarnessLost, t!(STDERR_UNAVAILABLE).to_string())
+    })?;
     let stderr_capture = StderrCapture::new();
     let drain = tokio::spawn(drain_stderr(stderr, stderr_capture.clone()));
     let (outgoing_sender, outgoing_receiver) = mpsc::channel(CHANNEL_CAPACITY);
@@ -239,11 +237,7 @@ async fn supervise_process(parts: Supervision) {
             || lost_process_message(&exit, &stderr_tail),
             |reason| t!(PROCESS_LOST_BECAUSE, reason = reason, exit = exit).into_owned(),
         );
-        Some(if process_exited_before_kill {
-            DriverError::harness_crashed(message)
-        } else {
-            DriverError::harness_disconnected(message)
-        })
+        Some(Failure::error(FailureKind::HarnessLost, message))
     } else {
         end_error
     };
@@ -342,7 +336,10 @@ async fn write_lines(
     while let Some(mut line) = outgoing.recv().await {
         line.push('\n');
         stdin.write_all(line.as_bytes()).await.map_err(|error| {
-            DriverError::harness_disconnected(t!(WRITE_INPUT_FAILED, error = error).to_string())
+            Failure::error(
+                FailureKind::HarnessLost,
+                t!(WRITE_INPUT_FAILED, error = error).to_string(),
+            )
         })?;
     }
     Ok(())

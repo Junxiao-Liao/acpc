@@ -1,10 +1,11 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::sync::Arc;
 
 use acpc_protocol::events::SessionEvent;
 use tokio::sync::watch;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::{DriverError, LocalEventStore, Uuid, writer};
+use super::{Failure, LocalEventStore, Uuid, writer};
 use crate::local_events::UnsavedHistory;
 
 type CommittedEvents = Arc<[SessionEvent]>;
@@ -68,7 +69,7 @@ impl LocalEventStore {
         tokio::select! {
             biased;
             result = operation => result,
-            message = next_problem(&mut problem) => Err(DriverError::history_write_failed(message)),
+            message = next_problem(&mut problem) => Err(Failure::error(FailureKind::HistoryNotSaved, message)),
         }
     }
 }

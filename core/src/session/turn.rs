@@ -1,13 +1,14 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::collections::HashSet;
 
 use super::announced_tools::AnnouncedTools;
 use super::steer::SteerState;
 use super::{
     AGENT_PROMPT_ERROR, AGENT_REFUSED_PROMPT, AGENT_STOPPED_WITH_ERROR, CancellationToken,
-    DecisionBroker, DriverError, FuturesUnordered, Instant, Received, RpcMessage, Session,
+    DecisionBroker, Failure, FuturesUnordered, Instant, Received, RpcMessage, Session,
     SteerOutcome, StreamExt, TurnOutcome, Value, Version, mpsc, rpc, sleep_until, t,
 };
-use crate::driver_error::{classify_rpc_error, classify_stop_or_notice};
+use crate::failure::{failure_in_answer, failure_in_notice};
 
 pub(super) type PendingDecision =
     std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<Option<Value>>> + Send>>;
@@ -127,9 +128,10 @@ pub(super) fn prompt_response_effect(
                         runtime,
                         t!(AGENT_STOPPED_WITH_ERROR).to_string(),
                     )),
-                    Some("refusal") => {
-                        Err(DriverError::transient(t!(AGENT_REFUSED_PROMPT).to_string()))
-                    }
+                    Some("refusal") => Err(Failure::error(
+                        FailureKind::Failed,
+                        t!(AGENT_REFUSED_PROMPT).to_string(),
+                    )),
                     _ => Ok(Some(TurnOutcome::Finished)),
                 };
             }
@@ -143,7 +145,7 @@ pub(super) fn prompt_response_effect(
                 runtime.acknowledged = true;
             } else {
                 let detail = crate::peer::format_rpc_error(&error);
-                return Err(classify_rpc_error(&error, detail).into());
+                return Err(failure_in_answer(&error, detail).into());
             }
         }
     }
@@ -243,15 +245,15 @@ fn stop_failure(
     let named = stopped
         .get("error")
         .and_then(|error| serde_json::from_value::<rpc::RpcError>(error.clone()).ok())
-        .map(|error| classify_rpc_error(&error, crate::peer::format_rpc_error(&error)));
+        .map(|error| failure_in_answer(&error, crate::peer::format_rpc_error(&error)));
     let failure = match (named, runtime.failure_notices.last()) {
-        (Some(named), _) if !matches!(named, DriverError::Transient(_)) => named,
+        (Some(named), _) if named.kind != FailureKind::Failed => named,
         (_, Some(notice)) if !runtime.went_on_after_notice => {
-            classify_stop_or_notice(Some(stop_reason), notice)
+            failure_in_notice(Some(stop_reason), notice)
         }
         (Some(named), _) => named,
-        (None, Some(notice)) => DriverError::Transient(notice.clone()),
-        (None, None) => DriverError::Transient(fallback),
+        (None, Some(notice)) => Failure::new(FailureKind::Failed, notice.clone()),
+        (None, None) => Failure::new(FailureKind::Failed, fallback),
     };
     failure.into()
 }

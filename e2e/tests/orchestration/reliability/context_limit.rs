@@ -201,7 +201,7 @@ async fn worker_that_keeps_filling_its_context_fails_and_resumes_by_handoff() ->
     let rows = read_jsonl(&lead_records);
     let failed = &row(&rows, "failed")["outcome"];
     assert_eq!(failed["status"], "failed", "{failed}");
-    assert_eq!(failed["failure_class"], "fatal_error", "{failed}");
+    assert_eq!(failed["failure_kind"], "context_full", "{failed}");
     assert_eq!(failed["resumable"], true, "{failed}");
     assert!(
         failed["report"]

@@ -18,7 +18,7 @@ use super::history::writer;
 use super::orm;
 use super::session_lease::{self, SessionLease};
 use crate::db::{connect_memory, ensure_schema_version, open_file, prepare_database_path};
-use crate::driver_error::DriverError;
+use crate::failure::Failure;
 
 const HISTORY_CHECKPOINT_GRACE: Duration = Duration::from_secs(2);
 const INSERTED_ROWS_PER_STATEMENT: usize = 32;

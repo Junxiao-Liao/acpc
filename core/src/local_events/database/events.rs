@@ -1,7 +1,8 @@
 use super::{
-    Arc, DriverError, Event, EventSubscription, LocalEventStore, SessionEvent, Uuid, anyhow,
+    Arc, Event, EventSubscription, Failure, LocalEventStore, SessionEvent, Uuid, anyhow,
     ends_a_turn, ensure, latest_seq, orm, session_exists, writer,
 };
+use acpc_protocol::orchestration::FailureKind;
 
 impl LocalEventStore {
     pub async fn append(
@@ -116,7 +117,7 @@ impl LocalEventStore {
     pub async fn finish_updates(&self, logical_session_id: Uuid) -> anyhow::Result<()> {
         writer::send_flush(&self.writer_tx).await?;
         match self.write_status.failure(logical_session_id) {
-            Some(message) => Err(DriverError::history_write_failed(message)),
+            Some(message) => Err(Failure::error(FailureKind::HistoryNotSaved, message)),
             None => Ok(()),
         }
     }
@@ -189,5 +190,5 @@ impl LocalEventStore {
 }
 
 fn history_write_failed(error: &anyhow::Error) -> anyhow::Error {
-    DriverError::history_write_failed(format!("{error:#}"))
+    Failure::error(FailureKind::HistoryNotSaved, format!("{error:#}"))
 }

@@ -5,11 +5,9 @@ use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 
-use acpc_protocol::orchestration::{
-    AssignmentOutcomeStatus, SubagentFailureClass, SubagentOutcome,
-};
+use acpc_protocol::orchestration::{AssignmentOutcomeStatus, FailureKind, SubagentOutcome};
 
-use crate::driver_error::{DriverError, classify_driver_error, enrich_driver_error};
+use crate::failure::{Failure, failure_of, first_line, kind_of, refused, with_detail};
 use crate::local_events::subagent_assignments::{
     AssignmentEnding, STATUS_CANCELLED, STATUS_COMPLETED, STATUS_FAILED, STATUS_ORPHANED,
     SubagentAssignmentRecord,
@@ -50,7 +48,7 @@ pub(crate) struct StartupFailure {
 impl StartupFailure {
     fn cancelled() -> Self {
         Self {
-            error: anyhow::anyhow!("cancelled before it started"),
+            error: Failure::error(FailureKind::Cancelled, "cancelled before it started"),
             cancelled: true,
         }
     }
@@ -59,7 +57,6 @@ impl StartupFailure {
 mod candidate_choice;
 mod context_relief;
 mod execute;
-mod failure;
 mod finalize;
 mod follow_up;
 mod launch;
@@ -70,7 +67,6 @@ mod working_turn;
 pub(crate) use candidate_choice::*;
 use context_relief::ContextRelief;
 pub(crate) use execute::*;
-pub(crate) use failure::*;
 pub(crate) use finalize::*;
 use follow_up::{
     ChildStepRequest, append_follow_up, child_follow_up, child_secrets, collect_child_step,

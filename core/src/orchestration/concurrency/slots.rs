@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
@@ -8,8 +8,8 @@ use tokio_util::sync::{CancellationToken, DropGuard};
 use super::CountedAgent;
 use super::health::{CandidateHealth, CoolingDown};
 use super::queue::{QueuePlace, TurnQueue};
+use crate::failure::Failure;
 use crate::local_events::LocalEventStore;
-use crate::orchestration::assignment::AssignmentFailure;
 use crate::registry::ConcurrencyLimit;
 
 const SAVED_LIMITS_CHECK: Duration = Duration::from_secs(2);
@@ -37,11 +37,11 @@ enum SlotMessage {
     ReportOutcome {
         agent: CountedAgent,
         started: Instant,
-        failure: Option<AssignmentFailure>,
+        failure: Option<Failure>,
     },
     ReportRateLimitPause {
         id: u64,
-        wait: Duration,
+        until: SystemTime,
         reason: String,
     },
 }
@@ -86,10 +86,10 @@ impl SlotTicket {
         let _ = self.messages.send(SlotMessage::Leave { id: self.id });
     }
 
-    pub(crate) fn report_rate_limit_pause(&self, wait: Duration, reason: String) {
+    pub(crate) fn report_rate_limit_pause(&self, until: SystemTime, reason: String) {
         let _ = self.messages.send(SlotMessage::ReportRateLimitPause {
             id: self.id,
-            wait,
+            until,
             reason,
         });
     }
@@ -167,7 +167,7 @@ impl AgentSlots {
         &self,
         agent: CountedAgent,
         started: Instant,
-        failure: Option<AssignmentFailure>,
+        failure: Option<Failure>,
     ) {
         let _ = self.messages.send(SlotMessage::ReportOutcome {
             agent,
@@ -215,12 +215,12 @@ async fn serve_slots(
                 started,
                 failure,
             } => match failure {
-                Some(failure) => health.record_failure(agent, failure, Instant::now()),
+                Some(failure) => health.record_failure(agent, &failure, Instant::now()),
                 None => health.record_success(&agent, started),
             },
-            SlotMessage::ReportRateLimitPause { id, wait, reason } => {
+            SlotMessage::ReportRateLimitPause { id, until, reason } => {
                 if let Some(agent) = queue.agent(id).cloned() {
-                    health.record_rate_limit_pause(agent, wait, reason, Instant::now());
+                    health.record_rate_limit_pause(agent, until, reason, Instant::now());
                 }
             }
         }

@@ -426,7 +426,7 @@ fn plan_assignment(
         task_text: item.stored_task.clone(),
         attempt,
         status: STATUS_RUNNING.to_owned(),
-        failure_class: None,
+        failure_kind: None,
         last_summary: None,
         outcome_consumed: false,
         created_at_ms: timestamp,

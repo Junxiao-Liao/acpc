@@ -4,10 +4,10 @@ use acpc_protocol::orchestration::AssignmentLifecycle;
 use rust_i18n::t;
 
 use super::{
-    ActiveContext, Arc, ControlShared, DriverError, Duration, OpeningProjection, Ordering,
-    first_line, publish_notice, publish_state,
+    ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, first_line,
+    publish_notice, publish_state,
 };
-use crate::driver_error::classify_stop_or_notice;
+use crate::failure::failure_in_notice;
 use crate::orchestration::concurrency::{
     CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
 };
@@ -75,13 +75,10 @@ impl WorkingTurn {
 
     pub(crate) fn follow_rate_limit(&self, update: &serde_json::Value) {
         if let Some(notice) = failure_notice(update)
-            && let DriverError::LimitReached {
-                retry_after: Some(wait),
-                ..
-            } = classify_stop_or_notice(None, &notice)
+            && let Some(until) = failure_in_notice(None, &notice).retry_at
         {
             self.ticket
-                .report_rate_limit_pause(wait, first_line(&notice));
+                .report_rate_limit_pause(until, first_line(&notice));
         }
     }
 

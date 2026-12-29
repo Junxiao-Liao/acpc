@@ -1,9 +1,9 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use acpc_protocol::orchestration::FailureKind;
 use acpc_protocol::rpc::{self, RpcError, RpcMessage};
 use acpc_protocol::tool_call::with_readable_arguments;
-use anyhow::anyhow;
 use rust_i18n::t;
 use serde_json::Value;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -11,9 +11,7 @@ use tokio::time::{Instant, timeout, timeout_at};
 use crate::diagnostics::{
     LogFields, StderrCapture, WireTracer, log_error, redact_json_value, redact_secrets,
 };
-use crate::driver_error::{
-    DriverError, classify_rpc_error, enrich_driver_error, harness_must_start_again,
-};
+use crate::failure::{Failure, failure_in_answer, harness_must_start_again, with_detail};
 use crate::native_delegation::NativeDelegation;
 use crate::strings::peer::{
     CONNECTION_CLOSED, ERROR_WITH_STDERR_TAIL, LINE_WITHOUT_MESSAGE, MESSAGE_TOO_LARGE,
@@ -82,14 +80,16 @@ impl Peer {
             return error;
         }
         let enriched = t!(ERROR_WITH_STDERR_TAIL, error = rendered, tail = tail).to_string();
-        enrich_driver_error(&error, enriched.clone()).unwrap_or_else(|| anyhow!(enriched))
+        with_detail(&error, enriched)
     }
 
     pub async fn start_request(&mut self, method: &str, params: Value) -> anyhow::Result<u64> {
-        let id = self
-            .next_id
-            .checked_add(1)
-            .ok_or_else(|| DriverError::protocol_violation(t!(REQUEST_ID_OVERFLOW).to_string()))?;
+        let id = self.next_id.checked_add(1).ok_or_else(|| {
+            Failure::error(
+                FailureKind::HarnessLost,
+                t!(REQUEST_ID_OVERFLOW).to_string(),
+            )
+        })?;
         let message = rpc::request(id, method, &params);
         if let Err(closed) = self.send(message).await {
             return Err(self.reason_for_closing(closed).await);
@@ -142,7 +142,8 @@ impl Peer {
             }
             Some(Ok(IncomingLine::TooLarge { request })) => Ok(Some(self.too_large(request))),
             Some(Err(error)) => Err(self.enrich(error)),
-            None => Err(self.enrich(DriverError::harness_disconnected(
+            None => Err(self.enrich(Failure::error(
+                FailureKind::HarnessLost,
                 t!(CONNECTION_CLOSED).to_string(),
             ))),
         }
@@ -188,14 +189,18 @@ impl Peer {
         }
         let line = message.to_string();
         if line.len() > MOST_BYTES_OF_A_REQUEST {
-            return Err(DriverError::transient(t!(
-                REQUEST_TOO_LARGE,
-                size = line.len().div_ceil(MEGABYTE),
-                most = MOST_BYTES_OF_A_REQUEST / MEGABYTE
-            )));
+            return Err(Failure::error(
+                FailureKind::Failed,
+                t!(
+                    REQUEST_TOO_LARGE,
+                    size = line.len().div_ceil(MEGABYTE),
+                    most = MOST_BYTES_OF_A_REQUEST / MEGABYTE
+                ),
+            ));
         }
         self.io.outgoing.send(line).await.map_err(|_| {
-            self.enrich(DriverError::harness_disconnected(
+            self.enrich(Failure::error(
+                FailureKind::HarnessLost,
                 t!(CONNECTION_CLOSED).to_string(),
             ))
         })
@@ -287,7 +292,10 @@ fn longest_silence(method: &str) -> Duration {
 }
 
 fn no_answer_for(silence: Duration) -> anyhow::Error {
-    DriverError::turn_timeout(t!(REQUEST_TIMED_OUT, seconds = silence.as_secs()))
+    Failure::error(
+        FailureKind::TimedOut,
+        t!(REQUEST_TIMED_OUT, seconds = silence.as_secs()),
+    )
 }
 
 fn failed_answer(id: Value, message: String) -> Received {
@@ -322,7 +330,7 @@ fn refused_call(method: &str, error: &RpcError) -> anyhow::Error {
             "data": error.data,
         })),
     );
-    anyhow::Error::new(classify_rpc_error(error, rendered))
+    failure_in_answer(error, rendered).into()
 }
 
 const ERROR_DATA_CHARACTERS: usize = 8_000;

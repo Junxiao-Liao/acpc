@@ -133,7 +133,7 @@ pub async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<V
     let connection = db::connect(data_dir).await?;
     let rows = connection
         .query(
-            "SELECT handle, session_id, parent_scope, tier, harness_id, native_session_id, task_text, attempt, status, failure_class, last_summary, outcome_consumed, ended_at_ms FROM subagent_assignments ORDER BY created_at_ms, handle",
+            "SELECT handle, session_id, parent_scope, tier, harness_id, native_session_id, task_text, attempt, status, failure_kind, last_summary, outcome_consumed, ended_at_ms FROM subagent_assignments ORDER BY created_at_ms, handle",
             (),
         )
         .await?;
@@ -149,7 +149,7 @@ pub async fn assignment_rows(data_dir: &std::path::Path) -> anyhow::Result<Vec<V
             "task_text": row.get::<String>(6)?,
             "attempt": row.get::<i64>(7)?,
             "status": row.get::<String>(8)?,
-            "failure_class": row.get::<Option<String>>(9)?,
+            "failure_kind": row.get::<Option<String>>(9)?,
             "last_summary": row.get::<Option<String>>(10)?,
             "outcome_consumed": row.get::<i64>(11)?,
             "ended_at_ms": row.get::<Option<i64>>(12)?,
@@ -213,10 +213,7 @@ async fn crashed_worker_resumes_through_soft_semantic_handoff() -> anyhow::Resul
     assert_eq!(failed["status"], "failed");
     assert_eq!(failed["resumable"], true, "{failed}");
     assert!(
-        matches!(
-            failed["failure_class"].as_str(),
-            Some("transient_crash" | "transport_eof")
-        ),
+        matches!(failed["failure_kind"].as_str(), Some("harness_lost")),
         "{failed}"
     );
     let handle = failed["handle"].as_str().context("missing crash handle")?;
@@ -347,11 +344,11 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     assert_logs_clean(&[lead_log, worker_log]);
     let outcome = recorded_payload(&read_jsonl(&lead_records), "timeout_outcome")?;
     assert_eq!(outcome["status"], "failed");
-    assert_eq!(outcome["failure_class"], "timeout");
+    assert_eq!(outcome["failure_kind"], "timed_out");
     assert_eq!(outcome["resumable"], true, "{outcome}");
     let report = outcome["report"].as_str().unwrap_or_default();
     assert!(
-        report.contains("timeout") || report.contains("timed out"),
+        report.contains("timed_out") || report.contains("timed out"),
         "{report}"
     );
     assert!(harness_is_closed(&role_paths(&world, "worker").2));
@@ -359,13 +356,13 @@ async fn wedged_worker_times_out_as_classified_resumable_failure() -> anyhow::Re
     assert_eq!(assignments.len(), 1, "{assignments:?}");
     assert_eq!(assignments[0]["handle"], "wedged");
     assert_eq!(assignments[0]["status"], "failed");
-    assert_eq!(assignments[0]["failure_class"], "timeout");
+    assert_eq!(assignments[0]["failure_kind"], "timed_out");
     assert_eq!(assignments[0]["attempt"], 1);
     assert_eq!(assignments[0]["outcome_consumed"], 1);
     assert!(
         assignments[0]["last_summary"]
             .as_str()
-            .is_some_and(|summary| summary.contains("timeout") || summary.contains("timed out")),
+            .is_some_and(|summary| summary.contains("timed_out") || summary.contains("timed out")),
         "{assignments:?}"
     );
     Ok(())

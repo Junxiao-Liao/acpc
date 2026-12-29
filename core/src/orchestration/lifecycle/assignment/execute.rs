@@ -1,12 +1,11 @@
 use super::{
-    ActiveContext, Arc, AssignmentFailure, AssignmentLaunch, AssignmentOutcomeStatus,
-    AssignmentSpec, ChildSession, ChildStepRequest, ContextRelief, ControlShared, DriverError,
-    FallbackDirective, FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock,
-    ParentReviewRouter, ProjectionSender, SubagentFailureClass, UnreadableDelegations, WorkingTurn,
-    append_follow_up, child_follow_up, child_secrets, classify_driver_error,
-    classify_subagent_error, collect_answer, collect_child_step, continuation_prompt,
-    enrich_driver_error, error_prompt, finalize_assignment, parse_fallback, redact_text,
-    results_prompt, set_child_steer, text_beside_operations,
+    ActiveContext, Arc, AssignmentLaunch, AssignmentOutcomeStatus, AssignmentSpec, ChildSession,
+    ChildStepRequest, ContextRelief, ControlShared, Failure, FailureKind, FallbackDirective,
+    FinalizeAssignmentRequest, FutureExt, Instant, JoinProgress, OnceLock, ParentReviewRouter,
+    ProjectionSender, UnreadableDelegations, WorkingTurn, append_follow_up, child_follow_up,
+    child_secrets, collect_answer, collect_child_step, continuation_prompt, error_prompt,
+    failure_of, finalize_assignment, kind_of, parse_fallback, redact_text, results_prompt,
+    set_child_steer, text_beside_operations, with_detail,
 };
 use crate::approvals::review_routing::DecisionReviewRouter;
 use crate::orchestration::answer::{Answer, AnswerCollection};
@@ -77,28 +76,25 @@ pub(crate) async fn run_assignment(execution: AssignmentExecution) {
     let elapsed_ms = started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let time_is_over = timeout_hit.get();
     let cancelled = time_is_over.is_none() && (cancellation.is_cancelled());
-    let failed = |class, report: String| {
-        let failure = AssignmentFailure::of_task(class, &report);
+    let failed = |kind, report: String| {
+        let failure = Failure::new(kind, report.as_str());
         (AssignmentOutcomeStatus::Failed, Some(failure), report)
     };
     let (status, failure, report) = if let Some(report) = time_is_over {
-        failed(SubagentFailureClass::Timeout, report.clone())
+        failed(FailureKind::TimedOut, report.clone())
     } else if cancelled {
         let report = cancelled_report(&worker, cancellation.origin());
-        let failure = AssignmentFailure::of_task(SubagentFailureClass::Cancelled, &report);
+        let failure = Failure::new(FailureKind::Cancelled, report.as_str());
         (AssignmentOutcomeStatus::Cancelled, Some(failure), report)
     } else {
         match execution {
             Ok(Ok(report)) => (AssignmentOutcomeStatus::Done, None, report),
             Ok(Err(error)) => (
                 AssignmentOutcomeStatus::Failed,
-                Some(classify_subagent_error(&error)),
+                Some(failure_of(&error)),
                 format!("{error:#}"),
             ),
-            Err(_) => failed(
-                SubagentFailureClass::TransientCrash,
-                "assignment task panicked".to_owned(),
-            ),
+            Err(_) => failed(FailureKind::Failed, "assignment task panicked".to_owned()),
         }
     };
     finalize_assignment(FinalizeAssignmentRequest {
@@ -155,14 +151,14 @@ async fn execute_assignment(request: ExecuteAssignmentRequest<'_>) -> anyhow::Re
     .await;
     match result {
         Ok(answer) if !cancellation.is_cancelled() => Ok(answer),
-        Ok(_) => anyhow::bail!("worker '{worker}' cancelled"),
+        Ok(_) => Err(Failure::error(
+            FailureKind::Cancelled,
+            format!("worker '{worker}' cancelled"),
+        )),
         Err(error) => {
             let secrets = child_secrets(child);
             let detail = redact_text(&format!("{error:#}"), &secrets);
-            match enrich_driver_error(&error, detail.clone()) {
-                Some(enriched) => Err(enriched),
-                None => anyhow::bail!(detail),
-            }
+            Err(with_detail(&error, detail))
         }
     }
 }
@@ -354,7 +350,7 @@ pub(super) async fn answer_unless_stopped(
         report = limits_broken(limits) => {
             stop.cancel();
             let _ = answering.await;
-            return Err(DriverError::ProtocolViolation(report).into());
+            return Err(Failure::error(FailureKind::Failed, report));
         }
     };
     match answer {
@@ -392,10 +388,7 @@ async fn limits_broken(limits: Option<&ToolLimits>) -> String {
 }
 
 fn context_is_full(failure: &anyhow::Error) -> bool {
-    matches!(
-        classify_driver_error(failure),
-        Some(DriverError::ContextLengthExceeded(_))
-    )
+    kind_of(failure) == Some(FailureKind::ContextFull)
 }
 
 async fn answer_operations(

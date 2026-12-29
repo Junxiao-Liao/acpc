@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::strings::SESSION_RECOVERY_UNAVAILABLE;
 use crate::approvals::DecisionBroker;
-use crate::driver_error::{DriverError, classify_driver_error};
+use crate::failure::{harness_must_start_again, history_write_failed};
 use crate::live_session::admission::Shared;
 use crate::live_session::apply_changes::{
     ChangeTarget, answer_model_config, answer_switch, change_settings,
@@ -182,10 +182,7 @@ async fn run_turn(
 ) -> anyhow::Result<()> {
     let ready = Box::pin(prepare_harness(harness, input, forms, &turn)).await;
     if let Err(error) = ready {
-        if matches!(
-            classify_driver_error(&error),
-            Some(DriverError::HistoryWriteFailed(_))
-        ) {
+        if history_write_failed(&error) {
             return Err(error);
         }
         let reason = format!("{error:#}");
@@ -248,16 +245,7 @@ async fn go_on_without_harness(
     input: &DriverInput,
     error: anyhow::Error,
 ) -> anyhow::Result<()> {
-    let can_start_again = input.local_cwd.is_some()
-        && matches!(
-            classify_driver_error(&error),
-            Some(
-                DriverError::HarnessDisconnected(_)
-                    | DriverError::HarnessCrashed(_)
-                    | DriverError::ProtocolViolation(_)
-                    | DriverError::TurnTimeout(_)
-            )
-        );
+    let can_start_again = input.local_cwd.is_some() && harness_must_start_again(&error);
     if !can_start_again {
         return Err(error);
     }

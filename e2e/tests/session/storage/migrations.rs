@@ -3,7 +3,7 @@ use acpc_protocol::events::Event;
 use uuid::Uuid;
 
 const LEGACY_SESSION: &str = "00000000-0000-4000-8000-000000000001";
-const SCHEMA_VERSION: i64 = 13;
+const SCHEMA_VERSION: i64 = 14;
 
 #[tokio::test]
 async fn fresh_local_database_uses_current_schema_and_reopens() -> anyhow::Result<()> {
@@ -42,7 +42,7 @@ async fn assert_assignment_schema(world: &AcpcWorld) -> anyhow::Result<()> {
         "task_text",
         "attempt",
         "status",
-        "failure_class",
+        "failure_kind",
         "last_summary",
         "outcome_consumed",
         "created_at_ms",
@@ -304,6 +304,66 @@ async fn stress_eight_processes_migrate_fresh_and_legacy_databases() -> anyhow::
             )
             .await?,
             1
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn version_13_names_why_each_worker_stopped() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let session = uuid::Uuid::new_v4();
+    db::open_store(&world.data_dir)
+        .await?
+        .create(session, &world.workspace.display().to_string())
+        .await?;
+    let connection = db::connect(&world.data_dir).await?;
+    connection
+        .execute_batch(
+            "ALTER TABLE subagent_assignments DROP COLUMN failure_kind;
+             ALTER TABLE subagent_assignments ADD COLUMN failure_class TEXT CHECK (failure_class IN
+                 ('transient_crash', 'oom', 'transport_eof', 'timeout', 'cancelled', 'fatal_error'));
+             PRAGMA user_version = 13;",
+        )
+        .await?;
+    let kinds = [
+        ("failed", Some("transient_crash"), Some("failed")),
+        ("failed", Some("fatal_error"), Some("failed")),
+        ("failed", Some("oom"), Some("harness_lost")),
+        ("failed", Some("transport_eof"), Some("harness_lost")),
+        ("failed", Some("timeout"), Some("timed_out")),
+        ("cancelled", Some("cancelled"), Some("cancelled")),
+        ("orphaned", Some("transient_crash"), Some("harness_lost")),
+        ("completed", None, None),
+    ];
+    let quoted =
+        |text: Option<&str>| text.map_or_else(|| "NULL".to_owned(), |text| format!("'{text}'"));
+    for (index, (status, class, _)) in kinds.iter().enumerate() {
+        connection
+            .execute_batch(&format!(
+                "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier,
+                     worker_name, spawn_seq, harness_id, task_text, attempt, status, failure_class,
+                     created_at_ms, updated_at_ms)
+                 VALUES ('worker-{index}', '{session}', '{session}', 'worker', 'helper', 1,
+                     'worker', 'task', 1, '{status}', {}, 1, 1);",
+                quoted(*class)
+            ))
+            .await?;
+    }
+    drop(connection);
+    drop(db::open_store(&world.data_dir).await?);
+    assert_eq!(db::user_version(&world.data_dir).await?, SCHEMA_VERSION);
+    assert_assignment_schema(&world).await?;
+    for (index, (_, class, kind)) in kinds.iter().enumerate() {
+        let kept = format!(
+            "SELECT COUNT(*) FROM subagent_assignments
+             WHERE handle = 'worker-{index}' AND failure_kind IS {}",
+            quoted(*kind)
+        );
+        assert_eq!(
+            db::scalar_count(&world.data_dir, &kept).await?,
+            1,
+            "{class:?} becomes {kind:?}"
         );
     }
     Ok(())

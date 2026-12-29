@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use super::{
-    ActiveContext, Arc, AssignmentEnding, AssignmentFailure, AssignmentLaunch,
-    AssignmentOutcomeStatus, ControlShared, ProjectionMeta, ProjectionSender, STATUS_CANCELLED,
-    STATUS_COMPLETED, STATUS_FAILED, SubagentFailureClass, SubagentOutcome, await_delivery,
-    bounded_report, publish, redact_text, scoped_with_meta, session_message, subagent,
+    ActiveContext, Arc, AssignmentEnding, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared,
+    Failure, FailureKind, ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED,
+    STATUS_FAILED, SubagentOutcome, await_delivery, bounded_report, publish, redact_text,
+    scoped_with_meta, session_message, subagent,
 };
 use crate::turn_queue::{Cancellation, CancellationOrigin};
 
@@ -21,13 +21,13 @@ pub(crate) struct FinalizeAssignmentRequest<'a> {
     pub cancellation: &'a Cancellation,
     pub elapsed_ms: u64,
     pub status: AssignmentOutcomeStatus,
-    pub failure: Option<AssignmentFailure>,
+    pub failure: Option<Failure>,
     pub report: String,
 }
 
 impl FinalizeAssignmentRequest<'_> {
-    fn failure_class(&self) -> Option<SubagentFailureClass> {
-        self.failure.as_ref().map(|failure| failure.class)
+    fn failure_kind(&self) -> Option<FailureKind> {
+        self.failure.as_ref().map(|failure| failure.kind)
     }
 
     fn report_health(&self) {
@@ -107,7 +107,7 @@ pub(crate) async fn finalize_assignment(mut request: FinalizeAssignmentRequest<'
                 status: request.status,
                 report,
                 elapsed_ms: request.elapsed_ms,
-                failure_class: request.failure_class(),
+                failure_kind: request.failure_kind(),
                 resumable,
                 resume_instruction,
             },
@@ -216,7 +216,7 @@ async fn persist_terminal(request: &FinalizeAssignmentRequest<'_>, report: &str)
     };
     let ending = AssignmentEnding {
         status,
-        failure_class: request.failure_class().map(SubagentFailureClass::as_str),
+        failure_kind: request.failure_kind().map(FailureKind::as_str),
         last_summary: report,
         outcome_consumed: nobody_awaits_outcome(request),
         elapsed_ms: request.elapsed_ms,

@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use acpc_protocol::events::Event;
 use acpc_protocol::orchestration::{
-    AssignmentOutcomeStatus, ResearchEndReason, ResearchPart, ResearchRequest, ResearchUpdate,
-    SubagentFailureClass, SubagentOutcome, Tier,
+    AssignmentOutcomeStatus, FailureKind, ResearchEndReason, ResearchPart, ResearchRequest,
+    ResearchUpdate, SubagentOutcome, Tier,
 };
 use rust_i18n::t;
 use serde_json::json;
@@ -299,7 +299,7 @@ impl ResearchTurn<'_> {
         let time_was_up = research.clock.worked() >= research.limits.end
             && matches!(
                 &outcome,
-                Ok(outcome) if outcome.failure_class == Some(SubagentFailureClass::Timeout)
+                Ok(outcome) if outcome.failure_kind == Some(FailureKind::TimedOut)
             );
         let reason = if stopped {
             ResearchEndReason::Stopped

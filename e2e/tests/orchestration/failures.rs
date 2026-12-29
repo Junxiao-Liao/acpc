@@ -4,9 +4,10 @@ use acpc_e2e::orchestration_support::{
 use acpc_e2e::{
     acpc_world::{AcpcWorld, harness_is_closed},
     fake_acp_spec::{
-        ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec, Scenario, Step,
-        finish, text,
+        AttachScript, ExtractPromptStep, FakeVersion, McpCallStep, PromptScript, RpcErrorSpec,
+        Scenario, Step, finish, text,
     },
+    process::CliSession,
 };
 use anyhow::Context;
 use serde_json::{Value, json};
@@ -294,4 +295,51 @@ async fn empty_worker_answer_reports_error_notice_but_not_info() -> anyhow::Resu
 #[tokio::test]
 async fn worker_exit_before_initialize_is_reported_as_start_failure() -> anyhow::Result<()> {
     verify_failure(Failure::ExitBeforeInitialize).await
+}
+
+#[tokio::test]
+async fn a_lead_that_crashes_works_again_in_the_next_turn() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let answers = |steps: Vec<Step>| PromptScript {
+        expect_text: None,
+        ack: None,
+        steps,
+    };
+    let (mut lead, _, _) = orchestration_scenario(&world, "lead", FakeVersion::V2, true);
+    lead.prompt_at_most_once = false;
+    lead.attach = Some(AttachScript {
+        steps: vec![
+            Step::State {
+                state: "idle".into(),
+                stop_reason: None,
+            },
+            finish(),
+        ],
+        ..AttachScript::default()
+    });
+    lead.prompts_by_task = [
+        ("first", vec![Step::Exit { code: 7 }]),
+        ("second", vec![text(FINAL_ANSWER), finish()]),
+    ]
+    .map(|(task, steps)| (task.to_owned(), vec![answers(steps)]))
+    .into();
+    let (worker, _, _) = orchestration_scenario(&world, "worker", FakeVersion::V2, false);
+    world.seed_fake_harness_as("lead", &lead, true);
+    world.seed_fake_harness_as("worker", &worker, false);
+    let mut command = world.command();
+    command.current_dir(&world.workspace).args([
+        "--plain",
+        "--harness",
+        "lead",
+        "--worker",
+        "worker",
+        "--allow-automated-workers",
+    ]);
+    let mut session = CliSession::spawn_command(command)?;
+    session.send_line("first").await?;
+    session.wait_stderr("exited with code 7", 1, 10).await?;
+    session.send_line("second").await?;
+    session.wait_stdout(FINAL_ANSWER, 1, 10).await?;
+    session.wait_exit(10).await?;
+    Ok(())
 }

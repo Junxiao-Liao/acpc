@@ -196,7 +196,7 @@ pub(crate) struct SubagentAssignmentRow {
     pub(crate) task_text: String,
     pub(crate) attempt: i64,
     pub(crate) status: String,
-    pub(crate) failure_class: Option<String>,
+    pub(crate) failure_kind: Option<String>,
     pub(crate) last_summary: Option<String>,
     pub(crate) outcome_consumed: bool,
     pub(crate) created_at_ms: i64,

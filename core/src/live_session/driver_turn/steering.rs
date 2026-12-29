@@ -1,7 +1,8 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::sync::Arc;
 
 use super::{
-    DriverError, DriverInput, HISTORY_WRITER_CLOSED, STEERING_CHANNEL_CLOSED, SteerOutcome,
+    DriverInput, Failure, HISTORY_WRITER_CLOSED, STEERING_CHANNEL_CLOSED, SteerOutcome,
     TurnOutcome, TurnQueue, VecDeque, anyhow, mpsc, t,
 };
 use crate::orchestration::control::ControlShared;
@@ -210,7 +211,7 @@ where
             .prompt_cancellation
             .cancel(CancellationOrigin::DeliveryOrStorageError);
         let _ = run.await;
-        return Err(DriverError::history_write_failed(message));
+        return Err(Failure::error(FailureKind::HistoryNotSaved, message));
     }
     enum Wait<T> {
         Completed(anyhow::Result<T>),
@@ -247,7 +248,7 @@ where
                     .prompt_cancellation
                     .cancel(CancellationOrigin::DeliveryOrStorageError);
                 let _ = run.await;
-                break Err(DriverError::history_write_failed(message));
+                break Err(Failure::error(FailureKind::HistoryNotSaved, message));
             }
             Wait::NewInput => {
                 if let Some(steering) = &mut context.steering {

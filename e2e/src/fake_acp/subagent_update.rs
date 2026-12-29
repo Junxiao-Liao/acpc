@@ -120,21 +120,25 @@ fn parse_outcomes(lines: &[&str]) -> Vec<Value> {
                 } else {
                     false
                 };
-                let failure_class = parts
+                let failure_kind = parts
                     .last()
                     .filter(|token| {
                         matches!(
                             **token,
-                            "transient_crash"
-                                | "oom"
-                                | "transport_eof"
-                                | "timeout"
-                                | "cancelled"
-                                | "fatal_error"
+                            "cancelled"
+                                | "timed_out"
+                                | "context_full"
+                                | "history_not_saved"
+                                | "harness_lost"
+                                | "start_refused"
+                                | "sign_in_needed"
+                                | "model_unavailable"
+                                | "limit_reached"
+                                | "failed"
                         )
                     })
                     .copied();
-                if failure_class.is_some() {
+                if failure_kind.is_some() {
                     parts.pop();
                 }
                 let elapsed_ms = parts.pop().and_then(parse_duration_ms).unwrap_or(0);
@@ -149,8 +153,8 @@ fn parse_outcomes(lines: &[&str]) -> Vec<Value> {
                 if let Some(candidate) = candidate {
                     value["candidate"] = Value::String(candidate);
                 }
-                if let Some(failure_class) = failure_class {
-                    value["failure_class"] = Value::String(failure_class.to_owned());
+                if let Some(failure_kind) = failure_kind {
+                    value["failure_kind"] = Value::String(failure_kind.to_owned());
                 }
                 entries.push((value, Vec::new()));
                 continue;

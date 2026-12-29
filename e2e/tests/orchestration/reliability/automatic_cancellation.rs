@@ -264,6 +264,6 @@ async fn worker_that_only_reports_its_usage_counts_as_silent() -> anyhow::Result
     let rows = read_jsonl(&lead_records);
     let outcome = &row(&rows, "join")["outcomes"][0];
     assert_eq!(outcome["status"], "failed", "{outcome}");
-    assert_eq!(outcome["failure_class"], "timeout", "{outcome}");
+    assert_eq!(outcome["failure_kind"], "timed_out", "{outcome}");
     Ok(())
 }

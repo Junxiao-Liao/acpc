@@ -1,14 +1,19 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use acpc_protocol::orchestration::FailureKind;
 use tokio::time::Instant;
 
 use super::CountedAgent;
-use crate::orchestration::assignment::{AssignmentFailure, FailureScope};
+use crate::failure::Failure;
 
 const CRASHES_BEFORE_A_COOLDOWN: usize = 3;
 const CRASHES_COUNT_FOR: Duration = Duration::from_mins(2);
 const CRASH_COOLDOWN: Duration = Duration::from_secs(30);
+
+const LIMIT_COOLDOWN: Duration = Duration::from_secs(30);
+const UNKNOWN_MODEL_COOLDOWN: Duration = Duration::from_mins(30);
+const LOGIN_COOLDOWN: Duration = Duration::from_mins(5);
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum CoolingTarget {
@@ -71,28 +76,31 @@ impl CandidateHealth {
         });
     }
 
-    pub(super) fn record_failure(
-        &mut self,
-        agent: CountedAgent,
-        failure: AssignmentFailure,
-        now: Instant,
-    ) {
-        let target = match failure.scope {
-            FailureScope::TaskOnly => return,
-            FailureScope::CandidateModel => CoolingTarget::Candidate(agent),
-            FailureScope::HarnessGlobal => CoolingTarget::Harness(agent.harness_id),
+    pub(super) fn record_failure(&mut self, agent: CountedAgent, failure: &Failure, now: Instant) {
+        let target = match failure.kind {
+            FailureKind::LimitReached | FailureKind::ModelUnavailable => {
+                CoolingTarget::Candidate(agent)
+            }
+            FailureKind::SignInNeeded | FailureKind::StartRefused | FailureKind::HarnessLost => {
+                CoolingTarget::Harness(agent.harness_id)
+            }
+            _ => return,
         };
-        let cooldown = failure
-            .cooldown
-            .or_else(|| self.cooldown_after_crash(&target, now));
+        let stated = failure.retry_at.map(time_left);
+        let cooldown = match failure.kind {
+            FailureKind::HarnessLost => self.cooldown_after_crash(&target, now),
+            FailureKind::ModelUnavailable => stated.or(Some(UNKNOWN_MODEL_COOLDOWN)),
+            FailureKind::SignInNeeded => stated.or(Some(LOGIN_COOLDOWN)),
+            _ => stated.or(Some(LIMIT_COOLDOWN)),
+        };
         if let Some(cooldown) = cooldown {
             self.cool_down(
                 target,
                 Cooldown {
                     began: now,
                     until: now + cooldown,
-                    reason: failure.reason,
-                    passes_by_itself: failure.passes_by_itself,
+                    reason: failure.reason(),
+                    passes_by_itself: failure.kind.passes_by_itself(),
                 },
             );
         }
@@ -101,7 +109,7 @@ impl CandidateHealth {
     pub(super) fn record_rate_limit_pause(
         &mut self,
         agent: CountedAgent,
-        wait: Duration,
+        until: SystemTime,
         reason: String,
         now: Instant,
     ) {
@@ -109,7 +117,7 @@ impl CandidateHealth {
             CoolingTarget::Candidate(agent),
             Cooldown {
                 began: now,
-                until: now + wait,
+                until: now + time_left(until),
                 reason,
                 passes_by_itself: true,
             },
@@ -135,4 +143,8 @@ impl CandidateHealth {
         crashes.push(now);
         (crashes.len() >= CRASHES_BEFORE_A_COOLDOWN).then_some(CRASH_COOLDOWN)
     }
+}
+
+fn time_left(until: SystemTime) -> Duration {
+    until.duration_since(SystemTime::now()).unwrap_or_default()
 }

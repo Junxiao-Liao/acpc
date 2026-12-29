@@ -11,16 +11,15 @@ use super::strings::{
     ACTION_MODE, CHANGE_FAILED, HISTORY_WRITER_CLOSED, INVALID_ORCHESTRATION_SETTINGS,
     ORCHESTRATION_SESSION_UNAVAILABLE, STEERING_CHANNEL_CLOSED,
 };
-use crate::driver_error::DriverError;
+use crate::failure::harness_was_lost;
+use crate::failure::{Failure, harness_must_start_again, history_write_failed};
 use crate::handoff::{MessageToSend, prompt_with_owed_context};
 use crate::live_session::driver::{DriverInput, OrchestrationOverride};
 use crate::orchestration::{OrchestrationConfig, OrchestrationSession};
 use crate::registry::{ActiveOrchestration, Registry, TierMode};
 use crate::session::{PromptSteering, Session, SteerOutcome};
-use crate::session_recovery::harness_was_lost;
 use crate::turn_queue::{QueuedTurn, TurnOutcome, TurnQueue};
 
-mod errors;
 pub(super) mod mode;
 mod orchestrated;
 mod research;
@@ -101,7 +100,9 @@ pub(super) async fn execute_turn(
         .queue
         .finish_with_reason(turn.id, outcome, failure_reason)
         .await?;
-    let fatal_error = error.as_ref().is_some_and(errors::is_fatal_driver_error);
+    let fatal_error = error
+        .as_ref()
+        .is_some_and(|error| harness_must_start_again(error) || history_write_failed(error));
     *input.shared.controls.write().await = session.controls().clone();
     if outcome != TurnOutcome::Finished && turn.research.is_none() {
         if let Some(orchestration) = mem::take(orch_session) {

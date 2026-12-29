@@ -1,3 +1,4 @@
+use acpc_protocol::orchestration::FailureKind;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
@@ -11,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
-use crate::driver_error::{DriverError, classify_driver_error};
+use crate::failure::kind_of;
 use crate::native_delegation::start_harness;
 use crate::peer::{Peer, Received, reject_agent_request};
 use crate::registry::Harness;
@@ -133,14 +134,7 @@ pub async fn probe_harness_auto_for_model(
     with_acp.args = vec!["acp".to_owned()];
     match probe_harness_for_model(&with_acp, local_cwd, model_id).await {
         Ok(result) => Ok((with_acp, result)),
-        Err(silent)
-            if matches!(
-                classify_driver_error(&silent),
-                Some(DriverError::TurnTimeout(_))
-            ) =>
-        {
-            Err(silent)
-        }
+        Err(silent) if kind_of(&silent) == Some(FailureKind::TimedOut) => Err(silent),
         Err(acp_err) => match probe_harness_for_model(harness, local_cwd, model_id).await {
             Ok(result) => Ok((harness.clone(), result)),
             Err(bare_err) => Err(anyhow!(

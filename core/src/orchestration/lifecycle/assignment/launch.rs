@@ -1,11 +1,10 @@
 use std::sync::atomic::AtomicUsize;
 
 use super::{
-    ActiveContext, Arc, AssignmentExecution, AssignmentFailure, AssignmentLaunch,
-    AssignmentOutcomeStatus, AssignmentSpec, ControlShared, Duration, FinalizeAssignmentRequest,
-    Instant, OnceLock, StartupFailure, SubagentFailureClass, TimeLimits, WorkingTurn,
-    classify_subagent_error, finalize_assignment, open_assignment, opening_projection,
-    publish_state, publish_task, run_assignment,
+    ActiveContext, Arc, AssignmentExecution, AssignmentLaunch, AssignmentOutcomeStatus,
+    AssignmentSpec, ControlShared, Duration, Failure, FailureKind, FinalizeAssignmentRequest,
+    Instant, OnceLock, StartupFailure, TimeLimits, WorkingTurn, failure_of, finalize_assignment,
+    open_assignment, opening_projection, publish_state, publish_task, run_assignment,
 };
 use crate::orchestration::concurrency::{QueuedTurn, SlotTicket, WorkClock};
 use crate::orchestration::policy::cancelled_report;
@@ -158,11 +157,11 @@ async fn finish_startup_failure(context: StartupFailureContext<'_>) {
         AssignmentOutcomeStatus::Failed
     };
     let failure = if time_is_over.is_some() {
-        AssignmentFailure::of_task(SubagentFailureClass::Timeout, &detail)
+        Failure::new(FailureKind::TimedOut, detail.as_str())
     } else if cancelled {
-        AssignmentFailure::of_task(SubagentFailureClass::Cancelled, &detail)
+        Failure::new(FailureKind::Cancelled, detail.as_str())
     } else {
-        classify_subagent_error(&context.failure.error)
+        failure_of(&context.failure.error)
     };
     finalize_assignment(FinalizeAssignmentRequest {
         shared: context.shared,

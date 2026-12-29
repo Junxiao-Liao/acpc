@@ -1,9 +1,10 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
+use acpc_protocol::orchestration::FailureKind;
 use acpc_protocol::rpc::RpcError;
 use serde_json::Value;
 
-use super::DriverError;
+use super::Failure;
 
 const AUTHENTICATION_REQUIRED: i64 = -32000;
 const DEEPEST_ERROR_FIELD: usize = 4;
@@ -76,53 +77,60 @@ const WORDS_BEFORE_A_WAIT: [&str; 7] = [
     "resets in",
 ];
 
-pub(crate) fn classify_rpc_error(error: &RpcError, detail: String) -> DriverError {
+pub(crate) fn failure_in_answer(error: &RpcError, detail: String) -> Failure {
     let message = error.message.to_lowercase();
-    let asks_for_login = error.code == AUTHENTICATION_REQUIRED && says(&message, &LOGIN_WORDS);
     let data = error.data.as_ref();
     let text = data.map_or_else(
         || message.clone(),
         |data| format!("{message} {}", data.to_string().to_lowercase()),
     );
+    if let Some(wait) = data.and_then(|data| field(data, retry_field, DEEPEST_ERROR_FIELD)) {
+        return limit_reached(Some(wait), detail);
+    }
     let status = http_status(error.code)
         .or_else(|| {
             let data = data?;
             field(data, status_field, DEEPEST_ERROR_FIELD)
         })
         .or_else(|| status_in(&text));
-    let stated_wait = data.and_then(|data| field(data, retry_field, DEEPEST_ERROR_FIELD));
-    if stated_wait.is_some() {
-        return DriverError::LimitReached {
-            retry_after: stated_wait,
-            detail,
-        };
-    }
+    let asks_for_login = error.code == AUTHENTICATION_REQUIRED && says(&message, &LOGIN_WORDS);
     match failure_named_in(&text, status, detail) {
-        DriverError::Transient(detail) if asks_for_login => DriverError::LoginRequired(detail),
+        failure if failure.kind == FailureKind::Failed && asks_for_login => Failure {
+            kind: FailureKind::SignInNeeded,
+            ..failure
+        },
         failure => failure,
     }
 }
 
-pub(crate) fn classify_stop_or_notice(stop_reason: Option<&str>, notice: &str) -> DriverError {
+pub(crate) fn failure_in_notice(stop_reason: Option<&str>, notice: &str) -> Failure {
     let text = format!("{} {notice}", stop_reason.unwrap_or_default()).to_lowercase();
     failure_named_in(&text, status_in(&text), notice.to_owned())
 }
 
-fn failure_named_in(text: &str, status: Option<u16>, detail: String) -> DriverError {
-    let limit_reached = |detail| DriverError::LimitReached {
-        retry_after: wait_in(text),
-        detail,
+fn failure_named_in(text: &str, status: Option<u16>, detail: String) -> Failure {
+    let kind = match status {
+        Some(402 | 429) => FailureKind::LimitReached,
+        Some(401) => FailureKind::SignInNeeded,
+        _ if says(text, &CONTEXT_IS_FULL) => FailureKind::ContextFull,
+        _ if says(text, &LIMIT_IS_REACHED) => FailureKind::LimitReached,
+        Some(404) if text.contains("model") => FailureKind::ModelUnavailable,
+        _ if says(text, &MODEL_IS_UNKNOWN) => FailureKind::ModelUnavailable,
+        Some(403) => FailureKind::SignInNeeded,
+        _ if says(text, &LOGIN_IS_NEEDED) => FailureKind::SignInNeeded,
+        _ => FailureKind::Failed,
     };
-    match status {
-        Some(402 | 429) => limit_reached(detail),
-        Some(401) => DriverError::LoginRequired(detail),
-        _ if says(text, &CONTEXT_IS_FULL) => DriverError::ContextLengthExceeded(detail),
-        _ if says(text, &LIMIT_IS_REACHED) => limit_reached(detail),
-        Some(404) if text.contains("model") => DriverError::ModelNotFound(detail),
-        _ if says(text, &MODEL_IS_UNKNOWN) => DriverError::ModelNotFound(detail),
-        Some(403) => DriverError::LoginRequired(detail),
-        _ if says(text, &LOGIN_IS_NEEDED) => DriverError::LoginRequired(detail),
-        _ => DriverError::Transient(detail),
+    if kind == FailureKind::LimitReached {
+        limit_reached(wait_in(text), detail)
+    } else {
+        Failure::new(kind, detail)
+    }
+}
+
+fn limit_reached(wait: Option<Duration>, detail: String) -> Failure {
+    Failure {
+        retry_at: wait.map(|wait| SystemTime::now() + wait),
+        ..Failure::new(FailureKind::LimitReached, detail)
     }
 }
 

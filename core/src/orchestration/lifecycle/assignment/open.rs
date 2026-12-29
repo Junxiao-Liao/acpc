@@ -1,7 +1,7 @@
 use super::{
-    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared, ParentLink,
-    ProjectionMeta, STATUS_ORPHANED, StartupFailure, SubagentFailureClass, Tier, WorkingTurn,
-    publish, scoped_with_meta, session_message, subagent,
+    ActiveContext, Arc, AssignmentLaunch, AssignmentSpec, ChildSession, ControlShared, FailureKind,
+    ParentLink, ProjectionMeta, STATUS_ORPHANED, StartupFailure, Tier, WorkingTurn, publish,
+    refused, scoped_with_meta, session_message, subagent,
 };
 use crate::orchestration::child::control_of_child;
 use crate::orchestration::usage_update::UsagePatch;
@@ -68,7 +68,10 @@ pub(crate) async fn open_assignment(
         Ok(child) => child,
         Err(error) => {
             let cancelled = cancelled_while_opening || assignment_token.is_cancelled();
-            return Err(StartupFailure { error, cancelled });
+            return Err(StartupFailure {
+                error: refused(&error, FailureKind::StartRefused),
+                cancelled,
+            });
         }
     };
     let native_session_id = child.native_session_id().map(str::to_owned);
@@ -83,7 +86,7 @@ pub(crate) async fn open_assignment(
     if let Err(error) = apply_opening_mode(&mut child, &active).await {
         child.shutdown().await;
         return Err(StartupFailure {
-            error,
+            error: refused(&error, FailureKind::StartRefused),
             cancelled: cancelled_while_opening || assignment_token.is_cancelled(),
         });
     }
@@ -389,20 +392,10 @@ async fn native_resume_target(
     if record.harness_id != launch.harness_id {
         return None;
     }
-    let failure_class = record
-        .failure_class
-        .as_deref()
-        .and_then(SubagentFailureClass::parse);
-    if matches!(
-        failure_class,
-        Some(SubagentFailureClass::Oom | SubagentFailureClass::FatalError)
-    ) || (record.status != STATUS_ORPHANED
-        && matches!(
-            failure_class,
-            Some(SubagentFailureClass::TransientCrash | SubagentFailureClass::TransportEof)
-        ))
-        || context_was_full(active, &spec.handle).await
-    {
+    let failure_kind = record.failure_kind.as_deref().and_then(FailureKind::parse);
+    let session_is_lost =
+        record.status != STATUS_ORPHANED && failure_kind.is_some_and(|kind| !kind.keeps_session());
+    if session_is_lost || context_was_full(active, &spec.handle).await {
         return None;
     }
     record.native_session_id.clone()

@@ -1,10 +1,11 @@
+use acpc_protocol::orchestration::FailureKind;
 use rust_i18n::t;
 
 use super::{
-    ActiveContext, AssignmentLaunch, ChildSession, DriverError, WorkingTurn, apply_opening_mode,
-    await_delivery, classify_driver_error, persist_native_session, publish_current_model,
-    publish_notice,
+    ActiveContext, AssignmentLaunch, ChildSession, Failure, WorkingTurn, apply_opening_mode,
+    await_delivery, persist_native_session, publish_current_model, publish_notice,
 };
+use crate::failure::kind_of;
 use crate::orchestration::child::ChildOpenRequest;
 use crate::orchestration::compaction::{CompactionRequest, compact};
 use crate::orchestration::policy::{resume_continuation, resume_default_guidance};
@@ -58,15 +59,15 @@ impl<'a> ContextRelief<'a> {
         failure: &anyhow::Error,
     ) -> anyhow::Result<String> {
         if self.rotations_left == 0 {
-            return Err(DriverError::ContextLengthExceeded(
+            return Err(Failure::error(
+                FailureKind::ContextFull,
                 t!(WORKER_CONTEXT_EXHAUSTED, count = MAX_CONTEXT_ROTATIONS).into_owned(),
-            )
-            .into());
+            ));
         }
         let guidance = resume_default_guidance()?;
         let session_is_idle = matches!(
-            classify_driver_error(failure),
-            Some(DriverError::Cancelled(_) | DriverError::ContextLengthExceeded(_))
+            kind_of(failure),
+            Some(FailureKind::Cancelled | FailureKind::ContextFull)
         );
         if session_is_idle && self.compacted(child).await {
             self.rotations_left -= 1;

@@ -6,7 +6,6 @@ use rust_i18n::t;
 use uuid::Uuid;
 
 use crate::diagnostics::{LogFields, log_error};
-use crate::driver_error::{DriverError, classify_driver_error};
 use crate::handoff::{SwitchContext, record_switch, start_from_history};
 use crate::local_events::{LocalEventStore, StoredBinding};
 use crate::native_connection::NativeSessionNotIdle;
@@ -26,13 +25,6 @@ pub struct SavedSession<'a> {
     pub local_cwd: &'a Path,
     pub forms: bool,
     pub orchestration: Option<ActiveOrchestration>,
-}
-
-pub fn harness_was_lost(error: &anyhow::Error) -> bool {
-    matches!(
-        classify_driver_error(error),
-        Some(DriverError::HarnessDisconnected(_) | DriverError::HarnessCrashed(_))
-    )
 }
 
 pub async fn record_harness_loss(

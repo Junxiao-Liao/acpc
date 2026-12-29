@@ -3,7 +3,7 @@ use std::time::Duration;
 use rust_i18n::t;
 use serde_json::{Value, json};
 
-use crate::driver_error::{DriverError, classify_driver_error};
+use crate::failure::{harness_must_start_again, kind_of};
 use crate::orchestration::concurrency::SignsOfLife;
 use crate::orchestration::projection::{
     ProjectionMeta, ProjectionSender, publish, publish_usage, scoped_with_meta,
@@ -77,15 +77,7 @@ pub(crate) async fn compact(request: CompactionRequest<'_>) -> anyhow::Result<bo
 }
 
 fn session_is_still_usable(error: &anyhow::Error) -> bool {
-    !matches!(
-        classify_driver_error(error),
-        None | Some(
-            DriverError::TurnTimeout(_)
-                | DriverError::HarnessCrashed(_)
-                | DriverError::HarnessDisconnected(_)
-                | DriverError::ProtocolViolation(_)
-        )
-    )
+    kind_of(error).is_some() && !harness_must_start_again(error)
 }
 
 pub(crate) struct LeadContextRelief<'a> {

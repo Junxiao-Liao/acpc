@@ -5,7 +5,7 @@ pub mod approvals;
 mod bridge_messages;
 pub mod db;
 pub mod diagnostics;
-mod driver_error;
+mod failure;
 pub mod handoff;
 pub mod harness_login;
 pub mod harness_probe;
@@ -46,7 +46,9 @@ pub use bridge_messages::{
     EncodedRegistration, add_unless_shortened, encode_bridge_event, encode_bridge_message,
     encode_bridge_registration, with_shorter_texts,
 };
-pub use driver_error::{harness_must_start_again, history_write_failed, login_required};
+pub use failure::{
+    harness_must_start_again, harness_was_lost, history_write_failed, login_required,
+};
 pub use harness_probe::{
     HarnessProbeResult, finds_program, probe_harness, probe_harness_auto,
     probe_harness_auto_for_model,
@@ -70,7 +72,7 @@ pub use registry::{
 };
 pub use session::{SavedLeadChoices, Session};
 pub use session_recovery::{
-    ReopenedSession, SavedSession, harness_was_lost, record_harness_loss, reopen_saved_session,
+    ReopenedSession, SavedSession, record_harness_loss, reopen_saved_session,
 };
 pub use tier_preferences::DEFAULT_MODEL_EFFORT_KEY;
 pub use transport::connect_process;

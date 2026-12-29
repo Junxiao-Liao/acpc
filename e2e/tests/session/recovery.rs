@@ -250,7 +250,7 @@ async fn seed_running_assignment(
 ) -> anyhow::Result<()> {
     connection
         .execute(
-            "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id, native_session_id, task_text, attempt, status, failure_class, last_summary, outcome_consumed, created_at_ms, updated_at_ms, ended_at_ms) VALUES ('orphaned-worker', ?1, 'root', 'worker', 'helper', 1, 'worker', 'native-child', 'interrupted task', 1, 'running', NULL, 'partial worker progress', 0, 1, 1, NULL)",
+            "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id, native_session_id, task_text, attempt, status, failure_kind, last_summary, outcome_consumed, created_at_ms, updated_at_ms, ended_at_ms) VALUES ('orphaned-worker', ?1, 'root', 'worker', 'helper', 1, 'worker', 'native-child', 'interrupted task', 1, 'running', NULL, 'partial worker progress', 0, 1, 1, NULL)",
             [session.to_string()],
         )
         .await?;
@@ -373,16 +373,13 @@ async fn startup_reconciliation_closes_dangling_work_without_rewriting_completed
     assert_only_running_worker_orphaned(&events);
     let mut rows = connection
         .query(
-            "SELECT status, failure_class, outcome_consumed, ended_at_ms FROM subagent_assignments WHERE handle = 'orphaned-worker'",
+            "SELECT status, failure_kind, outcome_consumed, ended_at_ms FROM subagent_assignments WHERE handle = 'orphaned-worker'",
             (),
         )
         .await?;
     let row = rows.next().context("assignment ledger row missing")?;
     assert_eq!(row.get::<String>(0)?, "orphaned");
-    assert_eq!(
-        row.get::<Option<String>>(1)?,
-        Some("transient_crash".into())
-    );
+    assert_eq!(row.get::<Option<String>>(1)?, Some("harness_lost".into()));
     assert_eq!(row.get::<i64>(2)?, 0);
     assert!(row.get::<Option<i64>>(3)?.is_some());
     drop(lease);

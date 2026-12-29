@@ -1,10 +1,11 @@
+use acpc_protocol::orchestration::FailureKind;
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use crate::approvals::review_routing::DecisionReviewRouter;
-use crate::driver_error::DriverError;
+use crate::failure::Failure;
 use crate::orchestration::answer_text::{AnswerCollector, end_of_text};
 use crate::orchestration::messages::REPORT_LIMIT_BYTES;
 use crate::orchestration::projection::{
@@ -171,7 +172,7 @@ fn ensure_finished(outcome: TurnOutcome, cancellation: &CancellationToken) -> an
     }
     let message = "the agent's turn was cancelled";
     if outcome == TurnOutcome::Cancelled && cancellation.is_cancelled() {
-        return Err(DriverError::cancelled(message.to_owned()));
+        return Err(Failure::error(FailureKind::Cancelled, message.to_owned()));
     }
     anyhow::bail!(message)
 }

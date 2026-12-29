@@ -311,8 +311,8 @@ fn format_outcome(outcome: &SubagentOutcome) -> String {
         meta.push(candidate.to_owned());
     }
     meta.push(format_duration(outcome.elapsed_ms));
-    if let Some(failure_class) = outcome.failure_class {
-        meta.push(failure_class.as_str().to_owned());
+    if let Some(failure_kind) = outcome.failure_kind {
+        meta.push(failure_kind.as_str().to_owned());
     }
     if outcome.resumable {
         meta.push("resumable".to_owned());

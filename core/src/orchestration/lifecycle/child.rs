@@ -1,3 +1,4 @@
+use crate::failure::refused;
 use crate::model_effort::{
     apply_thought_level_if_available, restore_remembered_thought_level_for_tier,
 };
@@ -9,7 +10,7 @@ use crate::registry::Harness;
 use crate::research::ResearchSeat;
 use crate::session::{AdditionalDirectories, Session};
 use crate::{NativeConnection, NewSession};
-use acpc_protocol::orchestration::{Tier, ToolRights};
+use acpc_protocol::orchestration::{FailureKind, Tier, ToolRights};
 
 pub(crate) struct ChildSession {
     pub projection_id: String,
@@ -256,7 +257,10 @@ async fn configure_child_native(
     if let Some(model_id) = requested_model.as_deref()
         && native.controls().current_model.as_deref() != Some(model_id)
     {
-        native.set_model(model_id).await?;
+        native
+            .set_model(model_id)
+            .await
+            .map_err(|error| refused(&error, FailureKind::ModelUnavailable))?;
         crate::model_effort::record_session_model_effort_options(native, &config.store, harness_id)
             .await;
     }

@@ -3,6 +3,7 @@ use std::sync::Arc;
 use acpc_protocol::orchestration::Tier;
 use anyhow::ensure;
 
+use crate::failure::with_detail;
 use crate::local_events::subagent_assignments::{
     STATUS_CANCELLED, STATUS_COMPLETED, SubagentAssignmentRecord,
 };
@@ -87,7 +88,7 @@ pub(crate) async fn run_root(
             prepared.control.token().to_owned(),
             prepared.control.endpoint().location,
         ];
-        anyhow::anyhow!(redact_text(&format!("{error:#}"), &secrets))
+        with_detail(&error, redact_text(&format!("{error:#}"), &secrets))
     })
 }
 
@@ -183,10 +184,10 @@ fn recovered_entry(
         }
     };
     let elapsed_ms = record.working_time_ms();
-    let failure_class = record
-        .failure_class
+    let failure_kind = record
+        .failure_kind
         .as_deref()
-        .and_then(acpc_protocol::orchestration::SubagentFailureClass::parse);
+        .and_then(acpc_protocol::orchestration::FailureKind::parse);
     let resumable = record.resumable();
     let resume_instruction = resumable
         .then(|| crate::orchestration::policy::resume_instruction(record.handle.as_str()))
@@ -218,7 +219,7 @@ fn recovered_entry(
             status,
             report: record.last_summary.unwrap_or_default(),
             elapsed_ms,
-            failure_class,
+            failure_kind,
             resumable,
             resume_instruction,
         }),

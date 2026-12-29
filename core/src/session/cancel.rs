@@ -1,8 +1,9 @@
 use crate::orchestration::assignment::DecisionWait;
+use acpc_protocol::orchestration::FailureKind;
 
 use super::{
-    DecisionBroker, DriverError, Instant, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT,
-    Peer, Value, json, oneshot, rpc, t, timeout_at,
+    DecisionBroker, Failure, Instant, PROMPT_CANCEL_SEND_TIMED_OUT, PROMPT_CANCEL_TIMED_OUT, Peer,
+    Value, json, oneshot, rpc, t, timeout_at,
 };
 
 pub(super) async fn send_cancellation(
@@ -16,7 +17,8 @@ pub(super) async fn send_cancellation(
         Ok(Ok(())) => {}
         Ok(Err(error)) => return Err(error),
         Err(_) => {
-            return Err(DriverError::turn_timeout(
+            return Err(Failure::error(
+                FailureKind::TimedOut,
                 t!(PROMPT_CANCEL_SEND_TIMED_OUT).to_string(),
             ));
         }
@@ -24,7 +26,12 @@ pub(super) async fn send_cancellation(
     if let Some(broker) = broker {
         timeout_at(deadline, broker.cancel_pending())
             .await
-            .map_err(|_| DriverError::turn_timeout(t!(PROMPT_CANCEL_TIMED_OUT).to_string()))??;
+            .map_err(|_| {
+                Failure::error(
+                    FailureKind::TimedOut,
+                    t!(PROMPT_CANCEL_TIMED_OUT).to_string(),
+                )
+            })??;
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ async fn insert_deletion_probe_rows(data_dir: &Path, session_id: &str) -> anyhow
         .await?;
     connection
         .execute(
-            "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id, native_session_id, task_text, attempt, status, failure_class, last_summary, outcome_consumed, created_at_ms, updated_at_ms, ended_at_ms) VALUES ('deletion-probe', ?1, 'root', 'worker', 'helper', 1, 'worker', 'native-child', 'deletion probe task', 1, 'completed', NULL, 'done', 0, 1, 1, 1)",
+            "INSERT INTO subagent_assignments (handle, session_id, parent_scope, tier, worker_name, spawn_seq, harness_id, native_session_id, task_text, attempt, status, failure_kind, last_summary, outcome_consumed, created_at_ms, updated_at_ms, ended_at_ms) VALUES ('deletion-probe', ?1, 'root', 'worker', 'helper', 1, 'worker', 'native-child', 'deletion probe task', 1, 'completed', NULL, 'done', 0, 1, 1, 1)",
             [session_id.to_owned()],
         )
         .await?;

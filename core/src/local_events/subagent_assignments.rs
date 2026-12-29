@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use acpc_protocol::events::Event;
-use acpc_protocol::orchestration::SubagentFailureClass;
+use acpc_protocol::orchestration::FailureKind;
 use anyhow::anyhow;
 
 use super::database::{LocalEventStore, immediate_transaction, now_ms};
@@ -30,7 +30,7 @@ pub(crate) struct SubagentAssignmentRecord {
     pub task_text: String,
     pub attempt: u64,
     pub status: String,
-    pub failure_class: Option<String>,
+    pub failure_kind: Option<String>,
     pub last_summary: Option<String>,
     pub outcome_consumed: bool,
     pub created_at_ms: i64,
@@ -41,7 +41,7 @@ pub(crate) struct SubagentAssignmentRecord {
 
 pub(crate) struct AssignmentEnding<'a> {
     pub status: &'a str,
-    pub failure_class: Option<&'a str>,
+    pub failure_kind: Option<&'a str>,
     pub last_summary: &'a str,
     pub outcome_consumed: bool,
     pub elapsed_ms: u64,
@@ -171,7 +171,7 @@ impl LocalEventStore {
     ) -> anyhow::Result<bool> {
         let handle = handle.to_owned();
         let status = ending.status.to_owned();
-        let failure_class = ending.failure_class.map(str::to_owned);
+        let failure_kind = ending.failure_kind.map(str::to_owned);
         let last_summary = ending.last_summary.to_owned();
         let outcome_consumed = ending.outcome_consumed;
         let elapsed_ms = i64::try_from(ending.elapsed_ms).unwrap_or(i64::MAX);
@@ -183,7 +183,7 @@ impl LocalEventStore {
             };
             let timestamp = now_ms()?;
             record.status = status;
-            record.failure_class = failure_class;
+            record.failure_kind = failure_kind;
             record.last_summary = Some(last_summary);
             record.outcome_consumed = outcome_consumed;
             record.updated_at_ms = timestamp;
@@ -281,7 +281,7 @@ pub(crate) async fn orphan_running_assignments_tx(
     for row in rows {
         let mut record = record_from_row(row);
         STATUS_ORPHANED.clone_into(&mut record.status);
-        record.failure_class = Some(SubagentFailureClass::TransientCrash.as_str().to_owned());
+        record.failure_kind = Some(FailureKind::HarnessLost.as_str().to_owned());
         record.last_summary = Some(summary(&record));
         record.outcome_consumed = false;
         record.elapsed_ms = Some(record.updated_at_ms.saturating_sub(record.created_at_ms));
@@ -375,7 +375,7 @@ pub(crate) async fn upsert_assignment_record(
         .task_text(record.task_text.clone())
         .attempt(i64::try_from(record.attempt).unwrap_or(i64::MAX))
         .status(record.status.clone())
-        .failure_class(record.failure_class.clone())
+        .failure_kind(record.failure_kind.clone())
         .last_summary(record.last_summary.clone())
         .outcome_consumed(record.outcome_consumed)
         .created_at_ms(record.created_at_ms)
@@ -403,7 +403,7 @@ pub(crate) fn record_from_row(row: orm::SubagentAssignmentRow) -> SubagentAssign
         task_text: row.task_text,
         attempt: u64::try_from(row.attempt).unwrap_or(1).max(1),
         status: row.status,
-        failure_class: row.failure_class,
+        failure_kind: row.failure_kind,
         last_summary: row.last_summary,
         outcome_consumed: row.outcome_consumed,
         created_at_ms: row.created_at_ms,
