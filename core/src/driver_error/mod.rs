@@ -15,11 +15,10 @@ pub(crate) enum DriverError {
     Cancelled(String),
     TurnTimeout(String),
     LoginRequired(String),
-    RateLimited {
+    LimitReached {
         retry_after: Option<Duration>,
         detail: String,
     },
-    QuotaOrCreditExhausted(String),
     ContextLengthExceeded(String),
     ModelNotFound(String),
     Transient(String),
@@ -74,11 +73,10 @@ impl DriverError {
             Self::Cancelled(_) => Self::Cancelled(message),
             Self::TurnTimeout(_) => Self::TurnTimeout(message),
             Self::LoginRequired(_) => Self::LoginRequired(message),
-            Self::RateLimited { retry_after, .. } => Self::RateLimited {
+            Self::LimitReached { retry_after, .. } => Self::LimitReached {
                 retry_after: *retry_after,
                 detail: message,
             },
-            Self::QuotaOrCreditExhausted(_) => Self::QuotaOrCreditExhausted(message),
             Self::ContextLengthExceeded(_) => Self::ContextLengthExceeded(message),
             Self::ModelNotFound(_) => Self::ModelNotFound(message),
             Self::Transient(_) => Self::Transient(message),
@@ -96,10 +94,9 @@ impl Display for DriverError {
             | Self::Cancelled(message)
             | Self::TurnTimeout(message)
             | Self::LoginRequired(message)
-            | Self::RateLimited {
+            | Self::LimitReached {
                 detail: message, ..
             }
-            | Self::QuotaOrCreditExhausted(message)
             | Self::ContextLengthExceeded(message)
             | Self::ModelNotFound(message)
             | Self::Transient(message) => formatter.write_str(message),

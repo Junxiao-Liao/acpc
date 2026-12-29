@@ -8,13 +8,12 @@ After some errors `acpc` does not use a candidate for a while:
 
 | Error | Break |
 |---|---|
-| Rate limit | As long as the provider says, at most 10 minutes; 30 seconds if it says nothing |
-| Quota or credit used up | 10 minutes |
+| Rate or usage limit, or no credit | As long as the provider says; 30 seconds if it says nothing |
 | Unknown model | 30 minutes |
 | Not signed in | 5 minutes, for the whole harness |
 | Repeated crashes: 3 within 2 minutes | 30 seconds, for the whole harness |
 
-Meanwhile its tasks go to the candidate with the closest intelligence. If there is no other one, a task that hit a rate limit waits.
+Meanwhile its tasks go to the candidate with the closest intelligence. If there is no other one, a task whose agent reached a limit waits.
 
 ## A worker that does nothing
 

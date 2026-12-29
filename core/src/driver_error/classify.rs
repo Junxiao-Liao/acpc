@@ -21,30 +21,28 @@ const CONTEXT_IS_FULL: [&str; 10] = [
     "prompt_too_long",
     "input is too long",
 ];
-const QUOTA_IS_USED_UP: [&str; 13] = [
+const LIMIT_IS_REACHED: [&str; 21] = [
+    "rate limit",
+    "rate_limit",
+    "rate-limit",
+    "ratelimit",
+    "too many requests",
+    "usage limit",
+    "per-min",
+    "per minute",
+    "per min",
+    "per-day",
+    "per day",
     "insufficient_quota",
     "insufficient quota",
+    "exceeded your current quota",
     "insufficient_credit",
     "insufficient credit",
     "insufficient balance",
     "credit balance",
     "out of credits",
     "payment required",
-    "exceeded your current quota",
-    "usage limit",
-    "billing_error",
-    "per-day",
-    "per day",
-];
-const TOO_MANY_REQUESTS: [&str; 8] = [
-    "rate limit",
-    "rate_limit",
-    "rate-limit",
-    "ratelimit",
-    "too many requests",
-    "per-min",
-    "per minute",
-    "per min",
+    "billing",
 ];
 const MODEL_IS_UNKNOWN: [&str; 6] = [
     "model not found",
@@ -92,10 +90,14 @@ pub(crate) fn classify_rpc_error(error: &RpcError, detail: String) -> DriverErro
             field(data, status_field, DEEPEST_ERROR_FIELD)
         })
         .or_else(|| status_in(&text));
-    let retry_after = data
-        .and_then(|data| field(data, retry_field, DEEPEST_ERROR_FIELD))
-        .or_else(|| wait_in(&text));
-    match failure_named_in(&text, status, retry_after, detail) {
+    let stated_wait = data.and_then(|data| field(data, retry_field, DEEPEST_ERROR_FIELD));
+    if stated_wait.is_some() {
+        return DriverError::LimitReached {
+            retry_after: stated_wait,
+            detail,
+        };
+    }
+    match failure_named_in(&text, status, detail) {
         DriverError::Transient(detail) if asks_for_login => DriverError::LoginRequired(detail),
         failure => failure,
     }
@@ -103,32 +105,24 @@ pub(crate) fn classify_rpc_error(error: &RpcError, detail: String) -> DriverErro
 
 pub(crate) fn classify_stop_or_notice(stop_reason: Option<&str>, notice: &str) -> DriverError {
     let text = format!("{} {notice}", stop_reason.unwrap_or_default()).to_lowercase();
-    failure_named_in(&text, status_in(&text), wait_in(&text), notice.to_owned())
+    failure_named_in(&text, status_in(&text), notice.to_owned())
 }
 
-fn failure_named_in(
-    text: &str,
-    status: Option<u16>,
-    retry_after: Option<Duration>,
-    detail: String,
-) -> DriverError {
-    if says(text, &CONTEXT_IS_FULL) {
-        DriverError::ContextLengthExceeded(detail)
-    } else if status == Some(402) || says(text, &QUOTA_IS_USED_UP) {
-        DriverError::QuotaOrCreditExhausted(detail)
-    } else if status == Some(429) || says(text, &TOO_MANY_REQUESTS) {
-        DriverError::RateLimited {
-            retry_after,
-            detail,
-        }
-    } else if text.contains("billing") {
-        DriverError::QuotaOrCreditExhausted(detail)
-    } else if says(text, &MODEL_IS_UNKNOWN) || (status == Some(404) && text.contains("model")) {
-        DriverError::ModelNotFound(detail)
-    } else if matches!(status, Some(401 | 403)) || says(text, &LOGIN_IS_NEEDED) {
-        DriverError::LoginRequired(detail)
-    } else {
-        DriverError::Transient(detail)
+fn failure_named_in(text: &str, status: Option<u16>, detail: String) -> DriverError {
+    let limit_reached = |detail| DriverError::LimitReached {
+        retry_after: wait_in(text),
+        detail,
+    };
+    match status {
+        Some(402 | 429) => limit_reached(detail),
+        Some(401) => DriverError::LoginRequired(detail),
+        _ if says(text, &CONTEXT_IS_FULL) => DriverError::ContextLengthExceeded(detail),
+        _ if says(text, &LIMIT_IS_REACHED) => limit_reached(detail),
+        Some(404) if text.contains("model") => DriverError::ModelNotFound(detail),
+        _ if says(text, &MODEL_IS_UNKNOWN) => DriverError::ModelNotFound(detail),
+        Some(403) => DriverError::LoginRequired(detail),
+        _ if says(text, &LOGIN_IS_NEEDED) => DriverError::LoginRequired(detail),
+        _ => DriverError::Transient(detail),
     }
 }
 

@@ -2,9 +2,7 @@ use std::time::Duration;
 
 use super::{DriverError, SubagentFailureClass, classify_driver_error};
 
-const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(30);
-const LONGEST_RATE_LIMIT_COOLDOWN: Duration = Duration::from_mins(10);
-const QUOTA_COOLDOWN: Duration = Duration::from_mins(10);
+const LIMIT_COOLDOWN: Duration = Duration::from_secs(30);
 const UNKNOWN_MODEL_COOLDOWN: Duration = Duration::from_mins(30);
 const LOGIN_COOLDOWN: Duration = Duration::from_mins(5);
 const REASON_CHARACTERS: usize = 200;
@@ -52,19 +50,13 @@ impl AssignmentFailure {
         }
     }
 
-    fn of_rate_limit(retry_after: Option<Duration>, reason: &str) -> Self {
+    fn of_limit(retry_after: Option<Duration>, reason: &str) -> Self {
         Self {
             class: SubagentFailureClass::TransientCrash,
             passes_by_itself: true,
-            ..Self::of_candidate(rate_limit_cooldown(retry_after), reason)
+            ..Self::of_candidate(retry_after.unwrap_or(LIMIT_COOLDOWN), reason)
         }
     }
-}
-
-pub(crate) fn rate_limit_cooldown(retry_after: Option<Duration>) -> Duration {
-    retry_after
-        .unwrap_or(RATE_LIMIT_COOLDOWN)
-        .min(LONGEST_RATE_LIMIT_COOLDOWN)
 }
 
 pub(crate) fn first_line(text: &str) -> String {
@@ -85,11 +77,8 @@ pub(crate) fn classify_subagent_error(error: &anyhow::Error) -> AssignmentFailur
     }
     let of_task = |class| AssignmentFailure::of_task(class, &rendered);
     match classify_driver_error(error) {
-        Some(DriverError::RateLimited { retry_after, .. }) => {
-            AssignmentFailure::of_rate_limit(*retry_after, &rendered)
-        }
-        Some(DriverError::QuotaOrCreditExhausted(_)) => {
-            AssignmentFailure::of_candidate(QUOTA_COOLDOWN, &rendered)
+        Some(DriverError::LimitReached { retry_after, .. }) => {
+            AssignmentFailure::of_limit(*retry_after, &rendered)
         }
         Some(DriverError::ModelNotFound(_)) => {
             AssignmentFailure::of_candidate(UNKNOWN_MODEL_COOLDOWN, &rendered)

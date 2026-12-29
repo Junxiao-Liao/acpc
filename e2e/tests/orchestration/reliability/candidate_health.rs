@@ -25,6 +25,16 @@ fn rate_limit(retry_after_ms: u64) -> RpcErrorSpec {
     }
 }
 
+fn usage_limit(retry_after_ms: u64) -> RpcErrorSpec {
+    RpcErrorSpec {
+        code: -32603,
+        message: "Free usage limit reached. Please try again later.".into(),
+        data: Some(json!({
+            "error": {"name": "AI_APICallError", "status": 429, "retryAfterMs": retry_after_ms}
+        })),
+    }
+}
+
 fn login() -> RpcErrorSpec {
     RpcErrorSpec {
         code: -32000,
@@ -129,6 +139,29 @@ async fn rate_limited_candidate_is_passed_over_until_its_limit_ends() -> anyhow:
             started("third", "worker", Some("small"), 1),
         ]
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn usage_limit_with_a_stated_time_rests_the_candidate_until_then() -> anyhow::Result<()> {
+    let (_world, rows) = Box::pin(run(
+        offered_workers(),
+        refusing(usage_limit(4_425_000)),
+        vec![
+            first_delegation(Some(SMALL)),
+            after_update(vec![
+                refused_delegate(task("second", None), "offered"),
+                text(FINAL),
+            ]),
+        ],
+    ))
+    .await?;
+    let offered = text_of(row(&rows, "offered"));
+    let seconds: u64 = offered
+        .split_once("unavailable for about ")
+        .and_then(|(_, rest)| rest.split(' ').next()?.parse().ok())
+        .unwrap_or_default();
+    assert!((4_300..=4_425).contains(&seconds), "{offered}");
     Ok(())
 }
 

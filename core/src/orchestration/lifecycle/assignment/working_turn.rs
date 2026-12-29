@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use super::{
     ActiveContext, Arc, ControlShared, DriverError, Duration, OpeningProjection, Ordering,
-    first_line, publish_notice, publish_state, rate_limit_cooldown,
+    first_line, publish_notice, publish_state,
 };
 use crate::driver_error::classify_stop_or_notice;
 use crate::orchestration::concurrency::{
@@ -75,11 +75,13 @@ impl WorkingTurn {
 
     pub(crate) fn follow_rate_limit(&self, update: &serde_json::Value) {
         if let Some(notice) = failure_notice(update)
-            && let DriverError::RateLimited { retry_after, .. } =
-                classify_stop_or_notice(None, &notice)
+            && let DriverError::LimitReached {
+                retry_after: Some(wait),
+                ..
+            } = classify_stop_or_notice(None, &notice)
         {
             self.ticket
-                .report_rate_limit_pause(rate_limit_cooldown(retry_after), first_line(&notice));
+                .report_rate_limit_pause(wait, first_line(&notice));
         }
     }
 
