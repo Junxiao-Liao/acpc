@@ -3,6 +3,7 @@ pub mod branch;
 mod bridge_token;
 mod config_store;
 pub(crate) mod conversation_text;
+pub mod conversation_tree;
 mod database;
 mod harness_models_store;
 mod history;

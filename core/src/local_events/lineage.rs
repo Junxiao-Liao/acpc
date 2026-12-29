@@ -147,3 +147,11 @@ pub async fn turn_index(
         })
         .collect())
 }
+
+impl LocalEventStore {
+    pub async fn latest_turn_start(&self, logical_session_id: Uuid) -> anyhow::Result<Option<i64>> {
+        let prompts = self.prompts_of_conversation(logical_session_id).await?;
+        let latest = prompts.iter().rfind(|prompt| !prompt.steered);
+        Ok(latest.map(|prompt| prompt.seq))
+    }
+}
