@@ -81,6 +81,8 @@ pub struct SubagentOutcome {
     pub elapsed_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_kind: Option<FailureKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_at_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub resumable: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

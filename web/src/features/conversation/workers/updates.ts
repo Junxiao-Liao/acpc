@@ -1,3 +1,4 @@
+import { clockTime } from '../../../interface/clockTime'
 import { STRINGS } from '../../../strings'
 import { shownTool } from '../steps/toolNames'
 import { settled, toolStatus } from '../timeline/toolCall'
@@ -16,8 +17,12 @@ export const firstLine = (text: string): string => shortened(text.split('\n').fi
 
 export const lastLine = (text: string): string => shortened(text.split('\n').findLast(isWritten))
 
-export const awaitedLimit = (state: Fields | null): number | undefined =>
-  firstNumber(record(state?.limit)?.maxConcurrent)
+export function waitsFor(state: Fields | null): string | undefined {
+  const until = firstNumber(state?.until_ms)
+  if (until !== undefined) return STRINGS.chat.workers.waitsUntil(clockTime(until), state?.reason)
+  const atOnce = firstNumber(record(state?.limit)?.maxConcurrent)
+  return atOnce === undefined ? undefined : STRINGS.chat.workers.waitsForPlace(atOnce)
+}
 
 export function emptyWorker(id: string, seq: number): WorkerNode {
   return {

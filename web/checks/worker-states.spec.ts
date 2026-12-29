@@ -12,6 +12,11 @@ const QUEUED = {
   state: 'queued',
   limit: { harnessId: 'codex', modelId: null, maxConcurrent: 1 },
 }
+const RESTING = {
+  state: 'queued',
+  until_ms: new Date().setHours(23, 59, 0, 0),
+  reason: 'limit_reached',
+}
 const ended = (stopReason: string) => ({ state: 'idle', stopReason })
 const { chunk, message, update, worker } = workerHistory(ROOT)
 
@@ -122,6 +127,17 @@ test('worker rows tell how each worker ended, and a failure leads to its failed 
   await expect(alpha).toHaveCount(0)
   await anchors.nth(2).click()
   await expect(page.getByLabel('Worker gamma')).toContainText('Read gamma files')
+})
+
+test('a worker whose agent reached a limit says until when it waits', async ({ page }) => {
+  await mockTemporaryChat(page, ROOT, () => [
+    worker(1, 'alpha-worker', 'alpha', 1, RUNNING),
+    worker(2, 'alpha-worker', 'alpha', 1, RESTING),
+  ])
+  await openTemporaryChat(page)
+  const rows = await openWorkerRows(page)
+  await expect(rows.first()).toContainText('Queued')
+  await expect(rows.first()).toContainText('Until 23:59 · limit reached')
 })
 
 test('a worker row says the last thing the worker wrote, however much that was', async ({

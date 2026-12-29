@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::{
     ActiveContext, Arc, AssignmentEnding, AssignmentLaunch, AssignmentOutcomeStatus, ControlShared,
     Failure, FailureKind, ProjectionMeta, ProjectionSender, STATUS_CANCELLED, STATUS_COMPLETED,
@@ -49,9 +51,8 @@ pub(crate) async fn finalize_assignment(mut request: AssignmentFinish<'_>) {
         Some(progress) => interrupted_report(&own_report, &redact_text(progress, &secrets)),
         None => own_report.clone(),
     };
-    let failure_reason =
-        (request.status == AssignmentOutcomeStatus::Failed).then_some(own_report.as_str());
-    log_terminal(request.worker, request.status, request.elapsed_ms, &report);
+    let failure_reason = reason_for_people(&request, &own_report, &secrets);
+    log_terminal(&request, &report);
     let projection = terminal_projection(&request);
     let terminal_reason = match request.status {
         AssignmentOutcomeStatus::Done => "completed",
@@ -67,7 +68,7 @@ pub(crate) async fn finalize_assignment(mut request: AssignmentFinish<'_>) {
         worker: request.worker,
         wire_cwd: &projection.wire_cwd,
         stop_reason: terminal_reason,
-        failure_reason,
+        failure_reason: failure_reason.as_deref(),
         message: &report,
         elapsed_ms: Some(request.elapsed_ms),
     })
@@ -93,6 +94,7 @@ pub(crate) async fn finalize_assignment(mut request: AssignmentFinish<'_>) {
                 report,
                 elapsed_ms: request.elapsed_ms,
                 failure_kind: request.failure_kind(),
+                retry_at_ms: request.failure.as_ref().and_then(Failure::retry_at_ms),
                 resumable,
                 resume_instruction,
             },
@@ -135,31 +137,62 @@ fn interrupted_report(report: &str, progress: &str) -> String {
         .map_or_else(|_| report.to_owned(), |report| bounded_report(&report))
 }
 
-fn log_terminal(worker: &str, status: AssignmentOutcomeStatus, elapsed_ms: u64, report: &str) {
-    if status == AssignmentOutcomeStatus::Failed {
+fn reason_for_people(
+    request: &AssignmentFinish<'_>,
+    own_report: &str,
+    secrets: &[String],
+) -> Option<String> {
+    if request.status != AssignmentOutcomeStatus::Failed {
+        return None;
+    }
+    let sentence = request
+        .failure
+        .as_ref()
+        .and_then(|failure| Some((failure.sentence(&request.launch.candidate)?, failure)));
+    Some(match sentence {
+        Some((sentence, failure)) => {
+            format!("{sentence}: {}", redact_text(&failure.detail, secrets))
+        }
+        None => own_report.to_owned(),
+    })
+}
+
+fn log_terminal(request: &AssignmentFinish<'_>, report: &str) {
+    let worker = request.worker;
+    let fields = crate::diagnostics::LogFields::new()
+        .session(request.active.config.logical_session_id.clone())
+        .harness(request.launch.harness_id.clone())
+        .worker(worker.to_owned());
+    let details = [
+        ("handle", json!(request.projection_id)),
+        ("candidate", json!(request.launch.candidate)),
+        ("native_session_id", json!(request.native_session_id)),
+        ("elapsed_ms", json!(request.elapsed_ms)),
+    ];
+    if request.status == AssignmentOutcomeStatus::Failed {
+        let failure = request.failure.iter().flat_map(Failure::log_details);
+        let details = details
+            .into_iter()
+            .chain(failure)
+            .chain([("report", json!(report))])
+            .collect();
         crate::diagnostics::log_error(
             "orchestration",
             "worker_failed",
             format!("worker '{worker}' failed"),
-            &crate::diagnostics::LogFields::new()
-                .worker(worker.to_owned())
-                .details(serde_json::json!({
-                    "report": report,
-                    "elapsed_ms": elapsed_ms,
-                })),
+            &fields.details(details),
         );
     } else {
+        let details = details
+            .into_iter()
+            .chain([("status", json!(request.status))])
+            .collect();
         crate::diagnostics::log(
             crate::diagnostics::LogLevel::Info,
             "orchestration",
             "worker_finished",
-            format!("worker '{worker}' finished with status {status:?}"),
-            &crate::diagnostics::LogFields::new()
-                .worker(worker.to_owned())
-                .details(serde_json::json!({
-                    "status": format!("{status:?}"),
-                    "elapsed_ms": elapsed_ms,
-                })),
+            format!("worker '{worker}' finished"),
+            &fields.details(details),
         );
     }
 }

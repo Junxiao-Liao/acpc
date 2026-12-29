@@ -53,9 +53,5 @@ export function WorkerEnd({
         {STRINGS.chat.turnControls.replyInProgress}
       </p>
     )
-  return (
-    <p className="text-text-tertiary">
-      {worker.atOnce === undefined ? TEXT.waits : STRINGS.chat.workers.waitsForPlace(worker.atOnce)}
-    </p>
-  )
+  return <p className="text-text-tertiary">{worker.waitsFor ?? TEXT.waits}</p>
 }

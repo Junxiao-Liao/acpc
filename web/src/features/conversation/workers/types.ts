@@ -17,7 +17,7 @@ export type WorkerNode = {
   status: WorkerStatus
   stopReason?: string
   failure?: string
-  atOnce?: number
+  waitsFor?: string
   task: string
   summary: string
   said?: { id: string; text: string }

@@ -2,6 +2,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::SystemTime;
 
 use rust_i18n::t;
+use serde_json::json;
 
 use super::{
     ActiveContext, Arc, AssignmentFinish, AssignmentLaunch, AssignmentOutcomeStatus,
@@ -303,22 +304,55 @@ impl Attempts {
     async fn stay(&mut self, failure: &Failure) {
         self.save_place().await;
         if failure.kind == FailureKind::HarnessLost {
-            self.tell(&t!(WORKER_TRIES_AGAIN, reason = failure.reason()))
-                .await;
+            let reason = self.reason_for_people(failure);
+            self.tell(&t!(WORKER_TRIES_AGAIN, reason = reason)).await;
         }
     }
 
     async fn move_to(&mut self, launch: AssignmentLaunch, failure: &Failure) {
+        let reason = self.reason_for_people(failure);
         let previous = std::mem::replace(&mut self.launch, launch);
+        self.log_move(&previous, failure);
         self.clock_at_arrival = self.clock.worked();
         self.moved_from = Some(format!("{}: {}", previous.candidate, failure.kind.as_str()));
         self.save_place().await;
         self.tell(&t!(
             WORKER_MOVED,
             candidate = self.launch.candidate,
-            reason = failure.reason()
+            reason = reason
         ))
         .await;
+    }
+
+    fn reason_for_people(&self, failure: &Failure) -> String {
+        failure
+            .sentence(&self.launch.candidate)
+            .unwrap_or_else(|| failure.reason())
+    }
+
+    fn log_move(&self, previous: &AssignmentLaunch, failure: &Failure) {
+        let details = [
+            ("reason", json!(failure.detail)),
+            ("handle", json!(self.spec.handle)),
+            ("candidate", json!(previous.candidate)),
+            ("moved_to", json!(self.launch.candidate)),
+        ]
+        .into_iter()
+        .chain(failure.log_details())
+        .collect();
+        crate::diagnostics::log_error(
+            "orchestration",
+            "worker_moved",
+            format!(
+                "worker '{}' moved to {}",
+                self.spec.worker, self.launch.candidate
+            ),
+            &crate::diagnostics::LogFields::new()
+                .session(self.active.config.logical_session_id.clone())
+                .worker(self.spec.worker.clone())
+                .harness(previous.harness_id.clone())
+                .details(details),
+        );
     }
 
     async fn tell(&self, notice: &str) {

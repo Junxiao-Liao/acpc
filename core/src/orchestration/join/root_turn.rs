@@ -221,6 +221,7 @@ fn recovered_entry(
             report: record.last_summary.unwrap_or_default(),
             elapsed_ms,
             failure_kind,
+            retry_at_ms: None,
             resumable,
             resume_instruction,
         }),

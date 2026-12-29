@@ -120,7 +120,7 @@ fn current_work(state: &TuiState, turn_id: Uuid, run: &ResearchRun) -> String {
     }
     let slot_of_lead = agents_of(state, turn_id)
         .filter(|node| node.parent_session_id.starts_with(RESEARCH_SCOPE))
-        .find_map(|node| node.awaited_slot.clone());
+        .find_map(|node| node.waits_for.clone());
     if let Some(slot) = slot_of_lead {
         return slot;
     }

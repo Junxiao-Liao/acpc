@@ -231,7 +231,7 @@ fn worker_activity_text(state: &TuiState, node: &WorkerNode) -> String {
             report
         };
     }
-    node.awaited_slot
+    node.waits_for
         .clone()
         .unwrap_or_else(|| node.latest_activity_label())
 }
@@ -290,7 +290,7 @@ fn worker_rows(
             ..row(left, color)
         });
     let actor = worker_actor_label(node, state);
-    let slot = node.awaited_slot.as_deref().unwrap_or_default();
+    let slot = node.waits_for.as_deref().unwrap_or_default();
     let actor = Some(actor).filter(|actor| !slot.starts_with(actor.as_str()));
     let context = node.usage.context_label().unwrap_or_default();
     let cost = node.usage.cost_label().unwrap_or_default();

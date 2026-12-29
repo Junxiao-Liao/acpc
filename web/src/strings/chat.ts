@@ -102,6 +102,8 @@ export const CHAT_STRINGS = {
   workers: {
     toolCall: 'Tool call',
     waitsForPlace: (atOnce: number) => `Waiting for a free place · ${atOnce} at once`,
+    waitsUntil: (time: string, reason: unknown) =>
+      reason === 'limit_reached' ? `Until ${time} · limit reached` : `Until ${time}`,
     numbered: (number: string) => `Worker ${number}`,
     permissionTier: (tier: string) =>
       tier === 'middle' ? 'Middle' : tier === 'worker' ? 'Worker' : '',

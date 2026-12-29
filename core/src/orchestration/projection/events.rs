@@ -1,5 +1,3 @@
-use std::time::SystemTime;
-
 use acpc_protocol::orchestration::Tier;
 use acpc_protocol::session_path::absolute_wire_path;
 use serde_json::{Value, json};
@@ -8,6 +6,7 @@ use uuid::Uuid;
 
 use crate::approvals::DecisionBroker;
 
+use crate::failure::milliseconds;
 use crate::orchestration::concurrency::{Rest, SignsOfLife};
 use crate::orchestration::usage_rollup::UsageRollup;
 use crate::orchestration::usage_update::UsagePatch;
@@ -282,13 +281,6 @@ pub(crate) fn resting_state(rest: &Rest) -> Value {
         "until_ms":milliseconds(rest.until),
         "reason":rest.failure.kind.as_str(),
     })
-}
-
-fn milliseconds(time: SystemTime) -> u64 {
-    time.duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |since| {
-            since.as_millis().min(u128::from(u64::MAX)) as u64
-        })
 }
 
 pub(crate) fn subagent(

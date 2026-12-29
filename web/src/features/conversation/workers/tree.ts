@@ -48,7 +48,7 @@ export const workerStateLabel = (worker: WorkerNode): string =>
 export const workerModel = (worker: WorkerNode): string => agentName(worker) ?? ''
 
 export function workerActivity(worker: WorkerNode): string {
-  if (worker.atOnce !== undefined) return STRINGS.chat.workers.waitsForPlace(worker.atOnce)
+  if (worker.waitsFor !== undefined) return worker.waitsFor
   const active = workerActive(worker)
   const now = active ? (worker.runningTools.at(-1)?.title ?? lastLine(worker.said?.text ?? '')) : ''
   return now || worker.summary || worker.failure || firstLine(worker.task)

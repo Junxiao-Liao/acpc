@@ -214,7 +214,7 @@ fn state_label(state: &TuiState, node: &WorkerNode) -> String {
             Some(status),
             approval,
             unusual_stop.map(str::to_owned),
-            node.awaited_slot.clone(),
+            node.waits_for.clone(),
             Some(node.elapsed_label()),
             node.idle_label(),
         ]
@@ -237,7 +237,13 @@ fn push_message(
         return;
     }
     let report = node.whole_report(&message.text).trim();
-    let report = report.strip_prefix(shown_error).unwrap_or(report).trim();
+    let reason = shown_error
+        .split_once(": ")
+        .map_or(shown_error, |(_, reason)| reason);
+    let report = match report.split_once(reason) {
+        Some((before, rest)) if !before.contains('\n') => rest.trim(),
+        _ => report,
+    };
     if !report.is_empty() {
         push_section(lines, t!(app::SECTION_REPORT).as_ref());
         push_wrapped(lines, report, width, "  ");

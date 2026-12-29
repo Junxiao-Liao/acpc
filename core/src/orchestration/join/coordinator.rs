@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::SystemTime;
 
 use acpc_protocol::orchestration::{
     AssignmentLifecycle, AssignmentOutcomeStatus, SubagentDescriptor, SubagentOutcome,
@@ -6,6 +7,7 @@ use acpc_protocol::orchestration::{
 };
 use uuid::Uuid;
 
+use crate::failure::milliseconds;
 use crate::orchestration::assignment::WorkingTurn;
 use crate::orchestration::control::{JoinSnapshot, SubagentControl};
 use crate::prompts;
@@ -315,7 +317,10 @@ fn format_outcome(outcome: &SubagentOutcome) -> String {
     }
     meta.push(format_duration(outcome.elapsed_ms));
     if let Some(failure_kind) = outcome.failure_kind {
-        meta.push(failure_kind.as_str().to_owned());
+        meta.push(match outcome.retry_at_ms.and_then(minutes_until) {
+            Some(minutes) => format!("{}, retry in {minutes}m", failure_kind.as_str()),
+            None => failure_kind.as_str().to_owned(),
+        });
     }
     if outcome.resumable {
         meta.push("resumable".to_owned());
@@ -396,6 +401,11 @@ fn format_running(descriptor: &SubagentDescriptor) -> String {
         meta.push(candidate);
     }
     format!("- `{}`{label} ({})", descriptor.handle, meta.join(" · "))
+}
+
+fn minutes_until(time_ms: u64) -> Option<u64> {
+    let left_ms = time_ms.checked_sub(milliseconds(SystemTime::now()))?;
+    Some(left_ms.div_ceil(60_000))
 }
 
 fn format_duration(elapsed_ms: u64) -> String {

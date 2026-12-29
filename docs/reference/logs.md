@@ -2,7 +2,7 @@
 
 ## Errors
 
-`acpc` writes a log only when something goes wrong, for example when a harness crashes. The file is `logs/errors.jsonl` in the [data folder](settings.md#data-folder). It is replaced at 2 MB, and two older files are kept.
+`acpc` writes a log only when something goes wrong, for example when a harness crashes, a worker fails or a task moves to another candidate. The file is `logs/errors.jsonl` in the [data folder](settings.md#data-folder). It is replaced at 2 MB, and two older files are kept.
 
 ## A detailed log
 

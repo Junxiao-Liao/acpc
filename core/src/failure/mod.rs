@@ -3,6 +3,13 @@ use std::fmt::{Display, Formatter};
 use std::time::SystemTime;
 
 use acpc_protocol::orchestration::FailureKind;
+use rust_i18n::t;
+use serde_json::{Value, json};
+
+use crate::strings::failure::{
+    AGENT_HARNESS_LOST, AGENT_LIMIT_REACHED, AGENT_MODEL_UNAVAILABLE, AGENT_SIGN_IN_NEEDED,
+    AGENT_START_REFUSED,
+};
 
 mod next_step;
 mod read;
@@ -32,6 +39,23 @@ impl Failure {
         Self::new(kind, detail).into()
     }
 
+    pub(crate) fn sentence(&self, agent: &str) -> Option<String> {
+        let sentence = sentence_about_the_agent(self.kind)?;
+        Some(t!(sentence, agent = agent).into_owned())
+    }
+
+    pub(crate) fn log_details(&self) -> [(&'static str, Value); 3] {
+        [
+            ("kind", json!(self.kind)),
+            ("affects", json!(self.kind.affects())),
+            ("retry_at_ms", json!(self.retry_at_ms())),
+        ]
+    }
+
+    pub(crate) fn retry_at_ms(&self) -> Option<u64> {
+        self.retry_at.map(milliseconds)
+    }
+
     pub(crate) fn reason(&self) -> String {
         first_line(&self.detail)
     }
@@ -45,7 +69,29 @@ impl Display for Failure {
 
 impl Error for Failure {}
 
-pub(crate) fn first_line(text: &str) -> String {
+const fn sentence_about_the_agent(kind: FailureKind) -> Option<&'static str> {
+    match kind {
+        FailureKind::HarnessLost => Some(AGENT_HARNESS_LOST),
+        FailureKind::StartRefused => Some(AGENT_START_REFUSED),
+        FailureKind::SignInNeeded => Some(AGENT_SIGN_IN_NEEDED),
+        FailureKind::ModelUnavailable => Some(AGENT_MODEL_UNAVAILABLE),
+        FailureKind::LimitReached => Some(AGENT_LIMIT_REACHED),
+        FailureKind::Cancelled
+        | FailureKind::TimedOut
+        | FailureKind::ContextFull
+        | FailureKind::HistoryNotSaved
+        | FailureKind::Failed => None,
+    }
+}
+
+pub(crate) fn milliseconds(time: SystemTime) -> u64 {
+    time.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |since| {
+            since.as_millis().min(u128::from(u64::MAX)) as u64
+        })
+}
+
+fn first_line(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|line| !line.is_empty());
     line.unwrap_or_default()
         .chars()

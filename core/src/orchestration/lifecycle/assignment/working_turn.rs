@@ -1,18 +1,16 @@
 use std::sync::atomic::AtomicUsize;
 
 use acpc_protocol::orchestration::AssignmentLifecycle;
-use rust_i18n::t;
 
 use super::{
     ActiveContext, Arc, ControlShared, Duration, OpeningProjection, Ordering, longest_wait,
-    publish_notice, publish_state,
+    publish_state,
 };
 use crate::failure::failure_in_notice;
 use crate::orchestration::concurrency::{
     CountedAgent, QueuedTurn, SignsOfLife, SlotTicket, WorkClock, seconds_from_environment,
 };
 use crate::orchestration::projection::{queued_state, resting_state};
-use crate::orchestration::strings::WORKER_WAITS_FOR_CANDIDATE;
 use crate::session::failure_notice;
 use crate::turn_queue::Cancellation;
 
@@ -54,12 +52,6 @@ impl WorkingTurn {
                 self.clock.set_paused(true);
                 self.set_state(AssignmentLifecycle::Queued).await;
                 publish_state(&self.active, &self.opening, resting_state(&rest)).await;
-                let notice = t!(
-                    WORKER_WAITS_FOR_CANDIDATE,
-                    seconds = rest.seconds_left(),
-                    reason = rest.failure.reason()
-                );
-                publish_notice(&self.active, &self.opening, "info", &notice).await;
                 waited = true;
             }
             tokio::select! {

@@ -17,7 +17,7 @@ use crate::cli::terminal_output::write_stderr_line;
 use crate::notice_text::notice_of_update;
 use crate::strings::cli;
 use crate::terminal_text::TerminalText;
-use crate::worker_status::{WorkerStatus, awaited_slot};
+use crate::worker_status::{WorkerStatus, waits_for};
 
 pub(crate) async fn prompt(
     session: &mut Session,
@@ -246,7 +246,7 @@ pub(crate) fn worker_state_line(update: &Value) -> Option<String> {
     let detail = status
         .unusual_stop(stop_reason)
         .map(str::to_owned)
-        .or_else(|| awaited_slot(snapshot))
+        .or_else(|| waits_for(snapshot))
         .map_or_default(|detail| format!(" · {detail}"));
     let state = format!("{}{detail}", status.label());
     Some(t!(cli::WORKER_STATE_LINE, name = name, state = state).into_owned())

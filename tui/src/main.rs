@@ -3,6 +3,7 @@ rust_i18n::i18n!("locales");
 mod approval_lines;
 mod bridge;
 mod cli;
+mod clock_time;
 mod export_file;
 mod notice_text;
 mod plain;

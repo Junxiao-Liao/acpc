@@ -36,6 +36,7 @@ struct Run {
     world: AcpcWorld,
     outcomes: Vec<Value>,
     events: Vec<Value>,
+    shown: String,
 }
 
 impl Run {
@@ -103,8 +104,16 @@ async fn run(
     Ok(Run {
         outcomes: outcomes.as_array().expect("outcomes").clone(),
         events: world.replay_events(&session, None).await,
+        shown: completed.stderr,
         world,
     })
+}
+
+fn logged(world: &AcpcWorld, event: &str) -> Value {
+    read_jsonl(&world.data_dir.join("logs/errors.jsonl"))
+        .into_iter()
+        .find(|entry| entry["event"] == event)
+        .unwrap_or_else(|| panic!("no {event} in the log"))
 }
 
 fn working_then(steps: Vec<Step>) -> PromptScript {
@@ -157,6 +166,20 @@ async fn work_moves_to_another_candidate_when_a_long_limit_begins() -> anyhow::R
         .filter(|update| update["state"]["state"] == "idle")
         .count();
     assert_eq!(ended, 1, "the worker ends once");
+    let entry = logged(&run.world, "worker_moved");
+    assert_eq!(entry["harness_id"], "first", "{entry}");
+    let details = &entry["details"];
+    assert_eq!(details["kind"], "limit_reached", "{entry}");
+    assert_eq!(details["affects"], "model", "{entry}");
+    assert_eq!(details["moved_to"], "second", "{entry}");
+    assert!(details["retry_at_ms"].is_u64(), "{entry}");
+    assert!(
+        json!(run.events)
+            .to_string()
+            .contains("Moved to second: first reached a limit"),
+        "{:?}",
+        run.events
+    );
     Ok(())
 }
 
@@ -221,6 +244,8 @@ async fn a_worker_waits_for_a_limit_that_is_shorter_than_its_work() -> anyhow::R
         .collect::<Vec<_>>();
     assert_eq!(waits.len(), 1, "{waits:?}");
     assert!(waits[0]["state"]["until_ms"].is_u64(), "{waits:?}");
+    let line = regex::Regex::new(r"helper.*queued · until (\w+ )?\d\d:\d\d · limit reached")?;
+    assert!(line.is_match(&run.shown), "{}", run.shown);
     Ok(())
 }
 
@@ -234,6 +259,7 @@ async fn limits_of_all_candidates_end_in_one_report() -> anyhow::Result<()> {
     let outcome = &run.outcomes[0];
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert_eq!(outcome["failure_kind"], "limit_reached", "{outcome}");
+    assert_eq!(outcome["retry_in"], "1m", "{outcome}");
     for seat in ["first", "second"] {
         let prompts = run.prompts_of(seat).len();
         assert!(

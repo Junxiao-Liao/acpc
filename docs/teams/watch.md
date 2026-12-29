@@ -33,6 +33,7 @@ You see the task, every step, the model, how full its context is and the cost, i
 | State | Meaning |
 |---|---|
 | Queued | Waits for a free place, see [Limits](limits.md) |
+| Queued until 23:10 | Its agent reached a limit and goes on at that time |
 | Running | Works |
 | Waiting | Needs your approval or an answer |
 | Done | Has reported back |

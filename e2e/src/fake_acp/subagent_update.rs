@@ -120,24 +120,25 @@ fn parse_outcomes(lines: &[&str]) -> Vec<Value> {
                 } else {
                     false
                 };
-                let failure_kind = parts
-                    .last()
-                    .filter(|token| {
-                        matches!(
-                            **token,
-                            "cancelled"
-                                | "timed_out"
-                                | "context_full"
-                                | "history_not_saved"
-                                | "harness_lost"
-                                | "start_refused"
-                                | "sign_in_needed"
-                                | "model_unavailable"
-                                | "limit_reached"
-                                | "failed"
-                        )
-                    })
-                    .copied();
+                let (failure_kind, retry_in) = parts.last().map_or((None, None), |last| {
+                    last.split_once(", retry in ")
+                        .map_or((Some(*last), None), |(kind, time)| (Some(kind), Some(time)))
+                });
+                let failure_kind = failure_kind.filter(|token| {
+                    matches!(
+                        *token,
+                        "cancelled"
+                            | "timed_out"
+                            | "context_full"
+                            | "history_not_saved"
+                            | "harness_lost"
+                            | "start_refused"
+                            | "sign_in_needed"
+                            | "model_unavailable"
+                            | "limit_reached"
+                            | "failed"
+                    )
+                });
                 if failure_kind.is_some() {
                     parts.pop();
                 }
@@ -155,6 +156,9 @@ fn parse_outcomes(lines: &[&str]) -> Vec<Value> {
                 }
                 if let Some(failure_kind) = failure_kind {
                     value["failure_kind"] = Value::String(failure_kind.to_owned());
+                }
+                if let Some(retry_in) = retry_in {
+                    value["retry_in"] = Value::String(retry_in.to_owned());
                 }
                 entries.push((value, Vec::new()));
                 continue;

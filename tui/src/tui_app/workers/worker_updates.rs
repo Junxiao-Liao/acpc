@@ -10,7 +10,7 @@ use crate::tui_app::worker_tree::{
     WorkerNode, WorkerTextKind, first_nonempty_line, report_without_worker_name,
     without_control_characters, worker_key,
 };
-use crate::worker_status::{WorkerStatus, awaited_slot};
+use crate::worker_status::{WorkerStatus, waits_for};
 
 pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &Value, live: bool) {
     let Some(child_id) = update
@@ -69,7 +69,7 @@ pub(crate) fn apply_worker_snapshot(state: &mut TuiState, scope: &str, update: &
     let was_finished = node.status.terminal() || node.finished_at.is_some();
     node.status = WorkerStatus::from_state(state_name, stop_reason);
     node.stop_reason = stop_reason.map(str::to_owned);
-    node.awaited_slot = update.get("state").and_then(awaited_slot);
+    node.waits_for = update.get("state").and_then(waits_for);
     if was_finished && !node.status.terminal() {
         node.error.clear();
         node.warning.clear();
@@ -108,11 +108,15 @@ pub(crate) fn apply_worker_notice(state: &mut TuiState, session_id: &str, update
         return;
     };
     let text = without_control_characters(&text);
-    let warning = update
+    let worker_goes_on = update
         .get("severity")
         .and_then(Value::as_str)
-        .is_some_and(|severity| severity.eq_ignore_ascii_case("warning"));
-    if warning {
+        .is_some_and(|severity| {
+            ["warning", "info"]
+                .iter()
+                .any(|known| severity.eq_ignore_ascii_case(known))
+        });
+    if worker_goes_on {
         node.warning = text;
     } else {
         node.error = text;

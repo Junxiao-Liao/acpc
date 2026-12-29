@@ -3,6 +3,7 @@ use std::borrow::Cow;
 use rust_i18n::t;
 use serde_json::Value;
 
+use crate::clock_time::clock_time;
 use crate::strings::app;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,7 +64,22 @@ impl WorkerStatus {
     }
 }
 
-pub(crate) fn awaited_slot(state: &Value) -> Option<String> {
+pub(crate) fn waits_for(state: &Value) -> Option<String> {
+    awaited_time(state).or_else(|| awaited_slot(state))
+}
+
+fn awaited_time(state: &Value) -> Option<String> {
+    let until = state.get("until_ms").and_then(Value::as_i64)?;
+    let time = t!(app::WORKER_AWAITS_TIME, time = clock_time(until));
+    let reason = match state.get("reason").and_then(Value::as_str) {
+        Some("limit_reached") => t!(app::WORKER_LIMIT_REACHED),
+        Some("harness_lost") => t!(app::WORKER_HARNESS_LOST),
+        _ => return Some(time.into_owned()),
+    };
+    Some(format!("{time} · {reason}"))
+}
+
+fn awaited_slot(state: &Value) -> Option<String> {
     let limit = state.get("limit")?;
     let harness = limit.get("harnessId").and_then(Value::as_str)?;
     let max = limit.get("maxConcurrent").and_then(Value::as_u64)?;

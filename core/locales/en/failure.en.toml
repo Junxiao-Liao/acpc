@@ -1,0 +1,7 @@
+_version = 1
+
+"failure.harness_lost" = "%{agent} stopped running"
+"failure.start_refused" = "%{agent} did not start"
+"failure.sign_in_needed" = "%{agent} needs a sign-in"
+"failure.model_unavailable" = "%{agent} is not available"
+"failure.limit_reached" = "%{agent} reached a limit"
