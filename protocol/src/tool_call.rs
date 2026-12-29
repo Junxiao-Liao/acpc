@@ -1,4 +1,34 @@
+use std::borrow::Cow;
+
 use serde_json::Value;
+
+const PLACES_OF_ARGUMENTS: [&str; 4] = [
+    "/params/update/rawInput",
+    "/params/toolCall/rawInput",
+    "/params/subject/toolCall/rawInput",
+    "/params/subject/rawInput",
+];
+
+pub fn with_readable_arguments(mut message: Value) -> Value {
+    for place in PLACES_OF_ARGUMENTS {
+        if let Some(input) = message.pointer_mut(place)
+            && let Some(arguments) = arguments_written_as_text(input)
+        {
+            *input = arguments;
+        }
+    }
+    message
+}
+
+pub fn readable_arguments(input: &Value) -> Cow<'_, Value> {
+    arguments_written_as_text(input).map_or(Cow::Borrowed(input), Cow::Owned)
+}
+
+fn arguments_written_as_text(input: &Value) -> Option<Value> {
+    let fields = input.as_object().filter(|fields| fields.len() == 1)?;
+    let text = fields.get("operation").and_then(Value::as_str)?;
+    serde_json::from_str(text).ok().filter(Value::is_object)
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FileChange<'a> {

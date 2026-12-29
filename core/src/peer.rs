@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use acpc_protocol::rpc::{self, RpcError, RpcMessage};
+use acpc_protocol::tool_call::with_readable_arguments;
 use anyhow::anyhow;
 use rust_i18n::t;
 use serde_json::Value;
@@ -127,6 +128,7 @@ impl Peer {
     async fn next_line(&mut self) -> anyhow::Result<Option<Received>> {
         match self.io.incoming.recv().await {
             Some(Ok(IncomingLine::Message(value))) => {
+                let value = with_readable_arguments(value);
                 if let Some(trace) = self.trace.as_ref() {
                     trace.log_frame("in", &value);
                 }

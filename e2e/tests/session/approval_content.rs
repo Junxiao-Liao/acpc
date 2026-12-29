@@ -94,6 +94,18 @@ fn commands_with_more_than_the_command_text() -> Vec<AskedPermission> {
     .collect()
 }
 
+fn arguments_written_as_text() -> Vec<AskedPermission> {
+    let arguments = json!({"command": "make test", "cwd": "/srv/project"});
+    vec![AskedPermission {
+        tool_call: execute(&json!({"operation": arguments.to_string()})),
+        content: json!([{
+            "type": "command",
+            "command": {"text": "make test"},
+            "cwd": "/srv/project",
+        }]),
+    }]
+}
+
 fn permissions_with_several_paths() -> Vec<AskedPermission> {
     vec![
         AskedPermission {
@@ -258,6 +270,7 @@ async fn a_card_carries_what_the_tool_call_will_do() {
     let asked = [
         command_permissions(),
         commands_with_more_than_the_command_text(),
+        arguments_written_as_text(),
         permissions_with_several_paths(),
         change_permissions(),
         tool_permissions(),

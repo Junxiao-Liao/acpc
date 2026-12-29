@@ -3,6 +3,7 @@ pub(crate) use super::fields::{
 };
 use super::fields::{distinct, format_input, primary_input_fields, tool_diffs, tool_locations};
 use super::images::{ImageFiles, ReceivedImage, images_in, is_image};
+use acpc_protocol::tool_call::readable_arguments;
 use base64::Engine;
 use serde_json::Value;
 
@@ -35,7 +36,11 @@ pub(crate) fn patch_from_update(update: &Value) -> ToolDetailPatch {
             .unwrap_or("other")
             .to_owned()
     });
-    let raw_input = update.get("rawInput").or_else(|| update.get("input"));
+    let raw_input = update
+        .get("rawInput")
+        .or_else(|| update.get("input"))
+        .map(readable_arguments);
+    let raw_input = raw_input.as_deref();
     let input = raw_input.and_then(format_input);
     let title_kind = update
         .get("title")

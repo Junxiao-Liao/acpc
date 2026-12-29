@@ -228,9 +228,21 @@ async fn limits_hold_for_the_agents_that_a_limited_agent_starts() -> anyhow::Res
     ];
     let (mut worker, worker_log, _) =
         orchestration_scenario(&world, "worker", FakeVersion::V1, false);
+    let written_as_text = json!({"operation":json!({"command":"make"}).to_string()});
     worker.prompts = vec![script(vec![
         sees("Not allowed: execute"),
         tool_request("execute", &json!({"command":"make"}), true),
+        Step::Permission(PermissionStep {
+            id: "unnamed call".into(),
+            title: "make".into(),
+            tool_call: Some(
+                json!({"toolCallId":"unnamed call","title":"make","rawInput":written_as_text}),
+            ),
+            expect_outcome: Some("selected".into()),
+            expect_option_id: Some("deny".into()),
+            expect_reason_contains: Some("does not allow the tool \"execute\"".into()),
+            ..PermissionStep::default()
+        }),
         text("could not build"),
         finish(),
     ])];

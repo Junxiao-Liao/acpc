@@ -142,6 +142,17 @@ function changesAfter(
   return found.length === 0 ? previous.changes : withKnownLines(found, locations)
 }
 
+function readableArguments(input: unknown): unknown {
+  const fields = record(input)
+  if (fields === null || Object.keys(fields).length !== 1) return input
+  if (typeof fields.operation !== 'string') return input
+  try {
+    return record(JSON.parse(fields.operation)) ?? input
+  } catch {
+    return input
+  }
+}
+
 export function toolCallAfter(
   id: string,
   update: Fields,
@@ -161,7 +172,7 @@ export function toolCallAfter(
     name: firstText(update.name) ?? previous.name,
     kind,
     status,
-    input: update.rawInput ?? update.input ?? previous.input,
+    input: readableArguments(update.rawInput ?? update.input ?? previous.input),
     locations,
     changes: changesAfter(previous, update, locations),
     images: imagesAfter(previous.images, [update.content, update.rawOutput]),

@@ -3,6 +3,7 @@ use super::{
     OPEN_ERROR_LIMIT, TOUCHED_FILE_LIMIT, ToolCallState, VERIFICATION_LIMIT, Value, clean_limit,
     compact_text, exit_code, push_bounded_item,
 };
+use acpc_protocol::tool_call::readable_arguments;
 
 impl HandoffFacts {
     pub(super) fn apply_tool_update(&mut self, update: &Value, origin: Option<&str>) {
@@ -181,7 +182,7 @@ fn extract_paths(update: &Value) -> Vec<String> {
     }
     for key in ["rawInput", "input"] {
         if let Some(input) = update.get(key) {
-            scan_path_value(input, &mut paths, 0);
+            scan_path_value(&readable_arguments(input), &mut paths, 0);
         }
     }
     paths
@@ -243,6 +244,7 @@ fn push_path(paths: &mut Vec<String>, path: &str) {
 
 fn extract_target(update: &Value) -> Option<String> {
     let input = update.get("rawInput").or_else(|| update.get("input"))?;
+    let input = readable_arguments(input);
     for key in ["command", "cmd", "script"] {
         if let Some(command) = input.get(key).and_then(Value::as_str) {
             let command = compact_text(command, 1_000);
