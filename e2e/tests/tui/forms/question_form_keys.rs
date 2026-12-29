@@ -97,41 +97,48 @@ async fn a_narrow_terminal_shows_the_question_with_its_options_and_true_keys() -
         "{}",
         pty.screen_text()
     );
-    wait_screen(&pty, "▸ 1 ○ SQLite", 5).await?;
+    wait_screen(&pty, "1/4", 5).await?;
+    wait_screen(&pty, "▸ 1   SQLite", 5).await?;
     settle(300).await;
 
-    press(&pty, DOWN, "▸ 2 ○ PostgreSQL").await?;
-    press(&pty, DOWN, "▸ 3 ○ Plain files").await?;
-    press(&pty, DOWN, "▸ 4 ○ Other: ").await?;
+    press(&pty, DOWN, "▸ 2   PostgreSQL").await?;
+    press(&pty, DOWN, "▸ 3   Plain files").await?;
+    press(&pty, DOWN, "▸ 4   Other: ").await?;
     row_with(
         &pty,
         "Which storage engine should the new session store use?",
     );
     wait_screen(&pty, "work offline and on all three platforms. *", 5).await?;
-    wait_screen(&pty, "Enter write · Tab questions · Esc cancel", 5).await?;
+    wait_screen(&pty, "Enter write · ←→/Tab questions · Esc cancel", 5).await?;
     press(&pty, ENTER, "Enter next · Esc back to options").await?;
     pty.write_str("leveldb")?;
     wait_screen(&pty, "Other: leveldb", 5).await?;
-    press(&pty, ESC, "4 ● Other: leveldb").await?;
-    press(&pty, UP, "▸ 3 ○ Plain files").await?;
-    press(&pty, UP, "▸ 2 ○ PostgreSQL").await?;
-    wait_screen(&pty, "Enter choose · Tab questions · Esc cancel", 5).await?;
+    press(&pty, ESC, "4 ✓ Other: leveldb").await?;
+    press(&pty, UP, "▸ 3   Plain files").await?;
+    press(&pty, UP, "▸ 2   PostgreSQL").await?;
+    wait_screen(&pty, "Enter choose · ←→/Tab questions · Esc cancel", 5).await?;
     press(&pty, ENTER, "Name of the store?").await?;
+    wait_screen(&pty, "2/4", 5).await?;
 
-    press(&pty, SHIFT_TAB, "2 ● PostgreSQL").await?;
-    press(&pty, DOWN, "▸ 3 ○ Plain files").await?;
-    press(&pty, DOWN, "▸ 4 ○ Other: leveldb").await?;
-    press(&pty, TAB, "Name of the store?").await?;
+    press(&pty, SHIFT_TAB, "2 ✓ PostgreSQL").await?;
+    wait_screen(&pty, "1/4", 5).await?;
+    press(&pty, DOWN, "▸ 3   Plain files").await?;
+    press(&pty, DOWN, "▸ 4   Other: leveldb").await?;
+    press(&pty, RIGHT, "Name of the store?").await?;
     pty.write_str("sessions")?;
     press(&pty, DOWN, "▸ Note: ").await?;
     pty.write_str("short")?;
-    press(&pty, UP, "Enter next · Tab questions · Esc cancel").await?;
+    press(&pty, UP, "Enter next · ←→/Tab questions · Esc cancel").await?;
     press(&pty, ENTER, "Compress old sessions?").await?;
+    wait_screen(&pty, "3/4", 5).await?;
 
-    wait_screen(&pty, "1 ○ Yes", 5).await?;
-    wait_screen(&pty, "2 ○ No", 5).await?;
+    wait_screen(&pty, "1   Yes", 5).await?;
+    wait_screen(&pty, "2   No", 5).await?;
+    press(&pty, RIGHT, "Delete the old store?").await?;
+    wait_screen(&pty, "4/4", 5).await?;
+    press(&pty, LEFT, "Compress old sessions?").await?;
     press(&pty, TAB, "Delete the old store?").await?;
-    press(&pty, DOWN, "▸ 2 ○ No").await?;
+    press(&pty, DOWN, "▸ 2   No").await?;
     press(&pty, ENTER, "Review answers").await?;
 
     wait_screen(&pty, "1 question has no answer.", 5).await?;
@@ -160,7 +167,7 @@ async fn a_missing_answer_leads_back_to_its_question() -> anyhow::Result<()> {
     wait_screen(&pty, "Enter choose", 10).await?;
     settle(300).await;
     press(&pty, b"3", "Name of the store?").await?;
-    press(&pty, SHIFT_TAB, "3 ● Plain files").await?;
+    press(&pty, SHIFT_TAB, "3 ✓ Plain files").await?;
     press(&pty, SHIFT_TAB, "Which storage engine").await?;
     for expected in [
         "Name of the",
@@ -220,10 +227,10 @@ async fn a_form_waits_while_a_message_is_being_written() -> anyhow::Result<()> {
 
     press(&pty, TOGGLE_FORM, "Keep the old sessions?").await?;
     settle(300).await;
-    click_right_of(&pty, "2 ○ delete")?;
+    click_right_of(&pty, "2   delete")?;
     settle(300).await;
     assert_screen(&pty, "Keep the old sessions?");
-    click_text(&pty, "2 ○ delete")?;
+    click_text(&pty, "2   delete")?;
     wait_screen(&pty, "form answered", 8).await?;
     wait_screen(&pty, "please take 2 days", 5).await?;
     wait_screen_clear(&pty, &["working"], 5).await?;
@@ -255,7 +262,7 @@ async fn a_key_that_is_held_down_never_submits_a_form() -> anyhow::Result<()> {
     let pty = ask(&world, NARROW).await?;
     hold_key_until_seen_repeatedly(&pty, ENTER, "Keep the old sessions?").await?;
     settle(300).await;
-    press(&pty, DOWN, "▸ 2 ○ keep").await?;
+    press(&pty, DOWN, "▸ 2   keep").await?;
     pty.write(ENTER)?;
     finish_session(pty, &world).await
 }
@@ -267,10 +274,10 @@ async fn a_number_marks_an_answer_and_enter_sends_it() -> anyhow::Result<()> {
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Keep the old sessions?", 10).await?;
     settle(300).await;
-    press(&pty, b"1", "▸ 1 ● delete").await?;
-    press(&pty, b"2", "▸ 2 ● keep").await?;
+    press(&pty, b"1", "▸ 1 ✓ delete").await?;
+    press(&pty, b"2", "▸ 2 ✓ keep").await?;
     settle(400).await;
-    assert!(pty.screen_text().contains("▸ 2 ● keep"));
+    assert!(pty.screen_text().contains("▸ 2 ✓ keep"));
     pty.write(ENTER)?;
     finish_session(pty, &world).await
 }
@@ -296,8 +303,8 @@ async fn typing_on_the_row_of_the_own_answer_writes_it() -> anyhow::Result<()> {
     let pty = ask(&world, NARROW).await?;
     wait_screen(&pty, "Which database?", 10).await?;
     settle(300).await;
-    press(&pty, DOWN, "▸ 2 ○ postgres").await?;
-    press(&pty, DOWN, "▸ 3 ○ Other: ").await?;
+    press(&pty, DOWN, "▸ 2   postgres").await?;
+    press(&pty, DOWN, "▸ 3   Other: ").await?;
     pty.write_str("2nd node")?;
     wait_screen(&pty, "Other: 2nd node", 5).await?;
     pty.write(ENTER)?;

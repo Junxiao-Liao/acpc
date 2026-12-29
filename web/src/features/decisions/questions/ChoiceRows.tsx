@@ -17,14 +17,14 @@ export type ChoiceRow = { value: string; label: string; description?: string }
 const ROWS = 'flex flex-col gap-1.5'
 
 const MARK =
-  'mt-0.5 flex size-4.5 shrink-0 items-center justify-center border border-text-tertiary text-on-accent transition-colors group-data-checked/choice:border-accent group-data-checked/choice:bg-accent'
+  'mt-0.5 flex size-4.5 shrink-0 items-center justify-center border border-text-tertiary bg-surface text-on-accent transition-colors group-data-checked/choice:border-accent group-data-checked/choice:bg-accent'
 
 function RowContent({ row, mark }: { row: ChoiceRow; mark: ReactNode }) {
   return (
     <>
       {mark}
       <span className="min-w-0 flex-1 wrap-anywhere">
-        <span className="font-medium">{row.label}</span>
+        <span className="font-medium group-data-checked/choice:font-bold">{row.label}</span>
         {row.description !== undefined && (
           <span className="block text-meta text-text-secondary">{row.description}</span>
         )}
@@ -41,7 +41,10 @@ const ROUND_MARK = (
 
 const CHECK_MARK = (
   <span aria-hidden="true" className={classNames(MARK, 'rounded-small')}>
-    <Icon icon={Check} className="size-3.5 opacity-0 group-data-checked/choice:opacity-100" />
+    <Icon
+      icon={Check}
+      className="size-3.5 stroke-[2.5] opacity-0 group-data-checked/choice:opacity-100"
+    />
   </span>
 )
 

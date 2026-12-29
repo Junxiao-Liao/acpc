@@ -35,8 +35,8 @@ async fn complete_single_question(pty: &PtySessionHandle) -> anyhow::Result<()> 
     wait_screen(pty, "Pick the only option?", 6).await?;
     let screen = pty.screen_text();
     assert!(
-        screen.contains("○"),
-        "single-choice radio glyphs missing:\n{screen}"
+        !screen.contains("○") && screen.contains("1   Alpha"),
+        "single-choice marks invalid:\n{screen}"
     );
     assert!(
         !screen.contains("[ ] Q1") && !screen.contains("✓ Submit"),
@@ -53,7 +53,14 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
     wait_screen(pty, "Which storage engine?", 6).await?;
     wait_screen(pty, "Enter choose", 6).await?;
     let screen = pty.screen_text();
-    assert!(screen.contains("○"), "radio glyphs missing:\n{screen}");
+    assert!(
+        !screen.contains("○") && screen.contains("1   SQLite"),
+        "choice marks invalid:\n{screen}"
+    );
+    assert!(
+        screen.contains("1/2"),
+        "multi-question progress missing:\n{screen}"
+    );
     pty.write_str("n")?;
     pty.write_str("storage note")?;
     wait_screen(pty, "Note: storage note", 5).await?;
@@ -90,17 +97,21 @@ async fn answer_storage_question_with_custom_choice(pty: &PtySessionHandle) -> a
 async fn answer_platform_question_with_note(pty: &PtySessionHandle) -> anyhow::Result<()> {
     let screen = pty.screen_text();
     assert!(
-        screen.contains("☐"),
-        "multi-choice checkbox glyphs missing:\n{screen}"
+        screen.contains("[ ]") && !screen.contains("☐"),
+        "multi-choice checkbox glyphs invalid:\n{screen}"
+    );
+    assert!(
+        screen.contains("2/2"),
+        "multi-question progress missing on question 2:\n{screen}"
     );
     assert!(
         screen.contains("Enter toggle"),
         "multi-choice footer missing:\n{screen}"
     );
     pty.write_str("1")?;
-    wait_screen(pty, "1 ☑", 5).await?;
+    wait_screen(pty, "1 [✓]", 5).await?;
     pty.write_str("2")?;
-    wait_screen(pty, "2 ☑", 5).await?;
+    wait_screen(pty, "2 [✓]", 5).await?;
     pty.write_str("n")?;
     pty.write_str("platform note")?;
     wait_screen(pty, "Note: platform note", 5).await?;

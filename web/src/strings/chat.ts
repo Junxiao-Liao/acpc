@@ -189,6 +189,9 @@ export const CHAT_STRINGS = {
     loading: 'Loading the question',
     submitAnswers: 'Send answer',
     declineForm: 'Decline',
+    questions: 'Questions',
+    questionAt: (number: number, answered: boolean) =>
+      answered ? `Question ${number}, answered` : `Question ${number}, not answered`,
     cancelForm: 'Dismiss',
     emptyChoice: 'Empty',
     credentialWarning: 'Do not enter passwords or keys here.',

@@ -154,7 +154,8 @@ async fn module05_acceptance() -> anyhow::Result<()> {
     type_line(&pty, "question bare").await?;
     wait_screen(&pty, "Bee question?", 8).await?;
     assert_screen_absent(&pty, "Ay question?");
-    assert_screen(&pty, "○");
+    assert_screen_absent(&pty, "○");
+    assert_screen(&pty, "1   Bee one");
     assert_screen_absent(&pty, "( )");
     settle(200).await;
     pty.write_str("n")?;

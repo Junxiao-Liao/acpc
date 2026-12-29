@@ -1,8 +1,10 @@
+import { Check } from 'lucide-react'
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 
 import { Button } from '../../../interface/actions/Button'
 import { classNames } from '../../../interface/classNames'
 import { coarsePointer } from '../../../interface/focus'
+import { Icon } from '../../../interface/Icon'
 import { STRINGS } from '../../../strings'
 import { DECISION_BODY, DecisionCard, type DecisionPlace } from '../DecisionCard'
 import { QuestionField } from './QuestionField'
@@ -14,7 +16,7 @@ import {
   presetAnswers,
   unansweredQuestion,
 } from './questionAnswers'
-import { type FormRequest, hasChoices, questionsIn } from './questionFields'
+import { type FormRequest, hasChoices, type Question, questionsIn } from './questionFields'
 import { type QuestionSource, useQuestionForm } from './useQuestionForm'
 
 const TEXT = STRINGS.chat.forms
@@ -23,12 +25,74 @@ const CHOICE = '[role=radio], [role=checkbox]'
 
 const FIRST_CONTROL = 'textarea, input:not([aria-hidden]), [role=radio], [role=checkbox]'
 
+const TYPING_TARGET = 'input, textarea, [contenteditable]:not([contenteditable="false"])'
+
+const STEP_KEYS: Readonly<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1 }
+
 type QuestionForm = ReturnType<typeof useQuestionForm>
 
 function confirmsAnswer({ key, shiftKey, target, nativeEvent }: KeyboardEvent): boolean {
   if (key !== 'Enter' || !(target instanceof HTMLElement)) return false
   if (target.matches(CHOICE)) return true
   return target.matches('textarea') && !shiftKey && !nativeEvent.isComposing && !coarsePointer()
+}
+
+function questionStep(event: KeyboardEvent, count: number): number | undefined {
+  const delta = STEP_KEYS[event.key]
+  const typing = event.target instanceof HTMLElement && event.target.closest(TYPING_TARGET) !== null
+  if (
+    delta === undefined ||
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    count < 2 ||
+    typing
+  )
+    return undefined
+  return delta
+}
+
+function QuestionStrip({
+  questions,
+  answers,
+  step,
+  busy,
+  onSelect,
+}: {
+  questions: readonly Question[]
+  answers: Answers
+  step: number
+  busy: boolean
+  onSelect: (index: number) => void
+}) {
+  return (
+    <nav aria-label={TEXT.questions} className="flex shrink-0 gap-1.5 overflow-x-auto px-4 pt-3">
+      {questions.map((question, index) => {
+        const answered = answerTo(question, answers) !== undefined
+        return (
+          <button
+            key={question.field.name}
+            type="button"
+            disabled={busy}
+            aria-label={TEXT.questionAt(index + 1, answered)}
+            aria-current={index === step ? 'step' : undefined}
+            onClick={() => onSelect(index)}
+            className={classNames(
+              'flex size-7 shrink-0 items-center justify-center rounded-control border text-meta tabular-nums transition-colors',
+              index === step
+                ? 'border-accent bg-accent font-bold text-on-accent'
+                : answered
+                  ? 'border-accent bg-accent-soft font-semibold text-accent hover:bg-surface-hover'
+                  : 'border-border-strong text-text-tertiary hover:bg-surface-hover hover:text-text',
+            )}
+          >
+            {answered && index !== step ? <Icon icon={Check} size="small" /> : index + 1}
+          </button>
+        )
+      })}
+    </nav>
+  )
 }
 
 function QuestionButtons({
@@ -119,7 +183,14 @@ function QuestionSteps({
     else void send({ action: 'accept', content: formContent(questions, answers) })
   }
 
-  const confirmAnswer = (event: KeyboardEvent<HTMLFormElement>) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    const delta = questionStep(event, questions.length)
+    if (delta !== undefined) {
+      event.preventDefault()
+      const next = Math.min(questions.length - 1, Math.max(0, step + delta))
+      if (next !== step) go(next)
+      return
+    }
     if (!confirmsAnswer(event)) return
     event.preventDefault()
     event.currentTarget.requestSubmit()
@@ -129,11 +200,20 @@ function QuestionSteps({
     <form
       autoComplete="off"
       onSubmit={submit}
-      onKeyDown={confirmAnswer}
+      onKeyDown={onKeyDown}
       className="flex min-h-0 flex-col"
     >
+      {questions.length > 1 && (
+        <QuestionStrip
+          questions={questions}
+          answers={answers}
+          step={step}
+          busy={busy}
+          onSelect={go}
+        />
+      )}
       {question !== undefined && (
-        <div ref={fieldRef} className={DECISION_BODY}>
+        <div ref={fieldRef} className={classNames(DECISION_BODY, questions.length > 1 && 'pt-2')}>
           <QuestionField
             key={question.field.name}
             question={question}

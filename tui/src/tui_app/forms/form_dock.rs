@@ -13,12 +13,12 @@ use crate::strings::{app, forms};
 use crate::tui_app::form_state::{FieldsForm, FormFieldKind, FormLayout, FormState};
 use crate::tui_app::hit_targets::{HitMap, HitTarget};
 use crate::tui_app::markdown::wrap_text;
-use crate::tui_app::question_form::{QuestionForm, QuestionItem, yes_or_no};
+use crate::tui_app::question_form::{QuestionForm, yes_or_no};
 use crate::tui_app::render::render_hairline;
 use crate::tui_app::text_sanitize::pad_display_width;
 use crate::tui_app::theme::{
-    accent_color, border_focus_color, err_style, filled_style, ok_color, surface_bg,
-    text_faint_color, text_muted_style, text_strong_style, warn_style,
+    accent_color, border_focus_color, err_style, filled_style, ok_style, surface_bg,
+    text_faint_color, text_muted_style, title_style, warn_style,
 };
 use crate::tui_app::ui_chrome::preserve_inner_spaces;
 
@@ -54,7 +54,7 @@ impl<'a> FormDock<'a> {
         let mut body = FormBody::new(width);
         let further_message = message.collect::<Vec<_>>().join("\n");
         if !further_message.is_empty() {
-            body.push_text(&further_message, text_strong_style());
+            body.push_text(&further_message, plain_style());
             body.push_blank();
         }
         let tabs = match &form.layout {
@@ -151,7 +151,7 @@ fn render_title(
         Constraint::Length(1),
     ])
     .areas(area);
-    frame.render_widget(with_margin(title, text_strong_style()), title_area);
+    frame.render_widget(with_margin(title, title_style()), title_area);
     frame.render_widget(hide_hint, hide_area);
     hit_map.push_target(hide_area, HitTarget::FormHide);
 }
@@ -162,7 +162,16 @@ fn render_question_tabs(
     form: &QuestionForm,
     hit_map: &mut HitMap,
 ) {
-    let all_answered = form.items.iter().all(QuestionItem::is_answered);
+    let total = form.items.len();
+    let answered = form.items.iter().filter(|item| item.is_answered()).count();
+    let all_answered = answered == total;
+    let progress = if form.current < total {
+        format!("{}/{total}", form.current + 1)
+    } else {
+        format!("{answered}/{total}")
+    };
+    let progress_width = progress.width() as u16 + 1;
+    let tabs_available = area.width.saturating_sub(1 + progress_width + 1);
     let tabs = form
         .items
         .iter()
@@ -177,25 +186,35 @@ fn render_question_tabs(
         .iter()
         .map(|(label, _)| label.width() as u16 + 1)
         .collect::<Vec<_>>();
-    let first_tab = first_visible_tab(&widths, form.current, area.width.saturating_sub(1));
+    let first_tab = first_visible_tab(&widths, form.current, tabs_available);
+    let right_limit = area.right().saturating_sub(progress_width + 1);
     let mut left = area.x + 1;
     for (index, ((label, answered), width)) in
         tabs.into_iter().zip(widths).enumerate().skip(first_tab)
     {
         let tab_area = Rect::new(left, area.y, width - 1, 1);
-        if tab_area.right() > area.right() {
+        if tab_area.right() > right_limit {
             break;
         }
         let style = if index == form.current {
             filled_style(accent_color())
         } else if answered {
-            Style::default().fg(ok_color())
+            ok_style()
         } else {
             text_muted_style()
         };
         frame.render_widget(Span::styled(label, style), tab_area);
         hit_map.push_target(tab_area, HitTarget::FormTab(index));
         left += width;
+    }
+    if area.width > progress_width + 1 {
+        let progress_area = Rect::new(
+            area.right().saturating_sub(progress_width),
+            area.y,
+            progress.width() as u16,
+            1,
+        );
+        frame.render_widget(Span::styled(progress, text_muted_style()), progress_area);
     }
 }
 
@@ -236,6 +255,7 @@ fn push_fields(body: &mut FormBody, form: &FieldsForm) {
                     focused,
                     edited: focused,
                     lead,
+                    lead_style: None,
                     input,
                     placeholder: &placeholder,
                     target: Some(target),
@@ -250,6 +270,7 @@ fn push_fields(body: &mut FormBody, form: &FieldsForm) {
         body.push_row(&FormRow {
             focused,
             lead,
+            lead_style: None,
             label: &format!("‹ {value} ›"),
             style: plain_style(),
             description: None,

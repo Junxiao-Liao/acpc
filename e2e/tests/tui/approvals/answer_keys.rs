@@ -118,7 +118,7 @@ async fn questions_show_that_a_request_waits_behind_them() -> anyhow::Result<()>
     send(&pty, "go").await?;
     wait_screen(&pty, "1 to approve · Ctrl+F hide", 10).await?;
     press(&pty, DOWN).await?;
-    wait_screen(&pty, "▸ 2 ○ remove", 5).await?;
+    wait_screen(&pty, "▸ 2   remove", 5).await?;
     pty.write(ENTER)?;
     wait_screen(&pty, "question answered", 8).await?;
     wait_screen(&pty, "$ rm -rf build", 5).await?;

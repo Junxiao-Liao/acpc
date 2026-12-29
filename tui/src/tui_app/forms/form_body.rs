@@ -11,8 +11,8 @@ use crate::tui_app::hit_targets::{HitMap, HitTarget, ScrollZone};
 use crate::tui_app::markdown::wrap_text;
 use crate::tui_app::text_input::TextInput;
 use crate::tui_app::theme::{
-    EMPTY_GUTTER, FOCUS_GUTTER, accent_style, focus_modifier, row_focus_bg, surface_bg, text_color,
-    text_muted_style, text_strong_style,
+    EMPTY_GUTTER, FOCUS_GUTTER, accent_style, focus_modifier, notice_style, row_focus_bg,
+    surface_bg, text_color, text_muted_style, title_style,
 };
 use crate::tui_app::ui_chrome::render_scrollbar;
 
@@ -22,6 +22,7 @@ const ROWS_UNDER_A_KEPT_HEADING: usize = 3;
 pub(super) struct FormRow<'a> {
     pub focused: bool,
     pub lead: String,
+    pub lead_style: Option<Style>,
     pub label: &'a str,
     pub style: Style,
     pub description: Option<&'a str>,
@@ -32,6 +33,7 @@ pub(super) struct FormInputRow<'a> {
     pub focused: bool,
     pub edited: bool,
     pub lead: String,
+    pub lead_style: Option<Style>,
     pub input: &'a TextInput,
     pub placeholder: &'a str,
     pub target: Option<HitTarget>,
@@ -72,7 +74,7 @@ impl FormBody {
 
     pub(super) fn push_heading(&mut self, text: &str) {
         let start = self.lines.len();
-        self.push_text(text, text_strong_style());
+        self.push_text(text, title_style());
         self.heading = start..self.lines.len();
     }
 
@@ -89,7 +91,7 @@ impl FormBody {
         let lead_style = if row.focused {
             focused_style()
         } else {
-            text_muted_style()
+            row.lead_style.unwrap_or_else(text_muted_style)
         };
         for (index, line) in wrap_text(row.label, text_width).into_iter().enumerate() {
             let lead = if index == 0 { &lead } else { &indent };
@@ -106,7 +108,7 @@ impl FormBody {
         {
             let spans = vec![
                 Span::raw(indent.clone()),
-                Span::styled(line, text_muted_style()),
+                Span::styled(line, notice_style()),
             ];
             self.push_filled(spans, row.focused, Some(row.target.clone()));
         }
@@ -123,7 +125,7 @@ impl FormBody {
         let (lead_style, background) = if row.focused {
             (focused_style(), row_focus_bg())
         } else {
-            (text_muted_style(), surface_bg())
+            (row.lead_style.unwrap_or_else(text_muted_style), surface_bg())
         };
         let mut spans = vec![Span::styled(lead, lead_style)];
         spans.extend(row.input.render_spans(

@@ -1,3 +1,4 @@
+use ratatui::style::{Modifier, Style};
 use rust_i18n::t;
 
 use super::form_body::{FormBody, FormInputRow, FormRow, plain_style};
@@ -6,18 +7,13 @@ use crate::tui_app::hit_targets::HitTarget;
 use crate::tui_app::question_form::{
     QuestionFocus, QuestionForm, QuestionItem, QuestionKind, yes_or_no,
 };
-use crate::tui_app::theme::{accent_style, text_muted_style, warn_style};
-
-const CHOSEN: &str = "●";
-const NOT_CHOSEN: &str = "○";
-const CHECKED: &str = "☑";
-const NOT_CHECKED: &str = "☐";
+use crate::tui_app::theme::{accent_style, notice_style, ok_style, text_muted_style, warn_style};
 
 pub(super) fn push_question(body: &mut FormBody, form: &QuestionForm, item: &QuestionItem) {
     let required = if item.required { " *" } else { "" };
     body.push_heading(&format!("{}{required}", item.label));
     if let Some(description) = &item.description {
-        body.push_text(description, text_muted_style());
+        body.push_text(description, notice_style());
     }
     body.push_blank();
     match &item.kind {
@@ -42,6 +38,7 @@ pub(super) fn push_question(body: &mut FormBody, form: &QuestionForm, item: &Que
                 focused: edited,
                 edited,
                 lead: String::new(),
+                lead_style: None,
                 input,
                 placeholder: &placeholder,
                 target: Some(HitTarget::FormOption(0)),
@@ -66,10 +63,20 @@ fn row_number(row: usize) -> String {
 
 fn choice_mark(item: &QuestionItem, chosen: bool) -> &'static str {
     match (&item.kind, chosen) {
-        (QuestionKind::MultiChoice { .. }, true) => CHECKED,
-        (QuestionKind::MultiChoice { .. }, false) => NOT_CHECKED,
-        (_, true) => CHOSEN,
-        (_, false) => NOT_CHOSEN,
+        (QuestionKind::MultiChoice { .. }, true) => "[✓]",
+        (QuestionKind::MultiChoice { .. }, false) => "[ ]",
+        (_, true) => "✓",
+        (_, false) => " ",
+    }
+}
+
+fn choice_mark_style(item: &QuestionItem, chosen: bool) -> Style {
+    if !chosen {
+        return text_muted_style();
+    }
+    match item.kind {
+        QuestionKind::MultiChoice { .. } => ok_style(),
+        _ => accent_style().add_modifier(Modifier::BOLD),
     }
 }
 
@@ -81,10 +88,12 @@ fn push_option(
     label: &str,
     description: Option<&str>,
 ) {
-    let mark = choice_mark(item, item.option_is_chosen(index));
+    let chosen = item.option_is_chosen(index);
+    let mark = choice_mark(item, chosen);
     body.push_row(&FormRow {
         focused: row_has_focus(form, item, index),
         lead: format!("{}{mark} ", row_number(index)),
+        lead_style: Some(choice_mark_style(item, chosen)),
         label,
         style: plain_style(),
         description,
@@ -97,11 +106,13 @@ fn push_own_answer(body: &mut FormBody, form: &QuestionForm, item: &QuestionItem
         return;
     };
     let edited = form.focus == QuestionFocus::Other;
-    let mark = choice_mark(item, item.own_answer().is_some());
+    let chosen = item.own_answer().is_some();
+    let mark = choice_mark(item, chosen);
     body.push_input_row(&FormInputRow {
         focused: edited || row_has_focus(form, item, row),
         edited,
         lead: format!("{}{mark} {}", row_number(row), t!(forms::OTHER)),
+        lead_style: Some(choice_mark_style(item, chosen)),
         input: &item.other_input,
         placeholder: &t!(forms::OTHER_PLACEHOLDER),
         target: Some(HitTarget::FormOption(row)),
@@ -120,6 +131,7 @@ fn push_next(body: &mut FormBody, form: &QuestionForm, item: &QuestionItem) {
     body.push_row(&FormRow {
         focused: row_has_focus(form, item, row),
         lead: row_number(usize::MAX),
+        lead_style: None,
         label: &label,
         style: accent_style(),
         description: None,
@@ -138,6 +150,7 @@ fn push_note(body: &mut FormBody, form: &QuestionForm, item: &QuestionItem) {
         focused: edited,
         edited,
         lead: format!("{shortcut}{}", t!(forms::NOTE)),
+        lead_style: None,
         input: &item.note_input,
         placeholder: &t!(forms::NOTE_PLACEHOLDER),
         target: Some(HitTarget::FormNote),
@@ -156,6 +169,7 @@ pub(super) fn push_review(body: &mut FormBody, form: &QuestionForm) {
         body.push_row(&FormRow {
             focused: form.review_selected == index,
             lead: String::new(),
+            lead_style: None,
             label: &format!("{} → {}", item.label, item.summary_text()),
             style,
             description: None,
@@ -185,6 +199,7 @@ pub(super) fn push_review(body: &mut FormBody, form: &QuestionForm) {
         body.push_row(&FormRow {
             focused: form.review_selected == form.items.len() + index,
             lead: String::new(),
+            lead_style: None,
             label: &label,
             style,
             description: None,

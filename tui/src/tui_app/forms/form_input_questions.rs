@@ -53,6 +53,8 @@ fn handle_option_key(form: &mut QuestionForm, key: KeyEvent) {
         return;
     }
     match key.code {
+        KeyCode::Left => form.previous_tab(),
+        KeyCode::Right => form.next_tab(),
         KeyCode::Home => form.move_to(0),
         KeyCode::End => form.move_to(usize::MAX),
         KeyCode::Char('n' | 'N') => form.focus = QuestionFocus::Note,
@@ -68,8 +70,8 @@ fn handle_review_key(form: &mut QuestionForm, code: KeyCode) -> Option<FormActio
     let answers = form.items.len();
     let last_row = answers + 2;
     match code {
-        KeyCode::BackTab => form.previous_tab(),
-        KeyCode::Tab => form.go_to_tab(0),
+        KeyCode::BackTab | KeyCode::Left => form.previous_tab(),
+        KeyCode::Tab | KeyCode::Right => form.go_to_tab(0),
         KeyCode::Up => form.review_selected = form.review_selected.saturating_sub(1),
         KeyCode::Down => form.review_selected = (form.review_selected + 1).min(last_row),
         KeyCode::Home => form.review_selected = 0,
