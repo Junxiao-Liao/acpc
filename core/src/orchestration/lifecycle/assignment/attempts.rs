@@ -90,6 +90,7 @@ impl Attempts {
     pub(super) async fn run(mut self, mut place: SlotPlace) {
         let end = loop {
             let progress_before = self.signs_of_life.progress();
+            let finished_tools_before = self.signs_of_life.finished_tools();
             let end = match Box::pin(self.attempt(place)).await {
                 AttemptResult::Ended(end) => end,
                 AttemptResult::MovesBeforeStart(launch, failure) => {
@@ -108,7 +109,10 @@ impl Attempts {
                 break end;
             }
             let worked = self.signs_of_life.progress() > progress_before;
+            let finished_tools = self.signs_of_life.finished_tools() > finished_tools_before;
             let failure = failure.clone();
+            self.failures_in_vain
+                .record(&self.launch, failure.kind, finished_tools);
             let next = self.next_step(&failure, worked).await;
             if matches!(next, NextStep::Report) {
                 break end;
@@ -254,9 +258,7 @@ impl Attempts {
         }
     }
 
-    async fn next_step(&mut self, failure: &Failure, worked: bool) -> NextStep<AssignmentLaunch> {
-        self.failures_in_vain
-            .record(&self.launch, failure.kind, worked);
+    async fn next_step(&self, failure: &Failure, worked: bool) -> NextStep<AssignmentLaunch> {
         if self.active.is_research_run() {
             return NextStep::Report;
         }

@@ -296,3 +296,19 @@ async fn a_message_sent_while_a_worker_waits_arrives_with_the_next_attempt() -> 
     assert!(!prompts[0].contains(message) && prompts[1].contains(message));
     Ok(())
 }
+
+#[tokio::test]
+async fn an_agent_that_only_says_it_is_at_its_limit_is_not_asked_without_end() -> anyhow::Result<()>
+{
+    let run = Box::pin(run(&["first"], Vec::new(), |_, worker| {
+        let refused = script(vec![text("You have reached your limit."), limit(300)]);
+        worker.prompts = vec![refused; 12];
+    }))
+    .await?;
+    let outcome = &run.outcomes[0];
+    assert_eq!(outcome["status"], "failed", "{outcome}");
+    assert_eq!(outcome["failure_kind"], "limit_reached", "{outcome}");
+    let prompts = run.prompts_of("first");
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    Ok(())
+}

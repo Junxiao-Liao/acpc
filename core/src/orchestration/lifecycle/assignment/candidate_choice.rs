@@ -21,12 +21,17 @@ pub(super) struct FailuresInVain {
 }
 
 impl FailuresInVain {
-    pub(super) fn record(&mut self, launch: &AssignmentLaunch, kind: FailureKind, worked: bool) {
+    pub(super) fn record(
+        &mut self,
+        launch: &AssignmentLaunch,
+        kind: FailureKind,
+        finished_tools: bool,
+    ) {
         let count = self
             .of_candidates
             .entry(launch.candidate.clone())
             .or_default();
-        *count = if worked { 1 } else { *count + 1 };
+        *count = if finished_tools { 1 } else { *count + 1 };
         if kind == FailureKind::HarnessLost {
             *self
                 .crashes_of_harnesses

@@ -30,6 +30,7 @@ pub(crate) struct SignsOfLife {
     open_tools: watch::Sender<BTreeMap<String, String>>,
     leader: Option<Arc<LeaderOfWorker>>,
     progress: Arc<AtomicU64>,
+    finished_tools: Arc<AtomicU64>,
 }
 
 struct LeaderOfWorker {
@@ -51,6 +52,7 @@ impl SignsOfLife {
             open_tools: watch::Sender::default(),
             leader: None,
             progress: Arc::default(),
+            finished_tools: Arc::default(),
         }
     }
 
@@ -89,7 +91,10 @@ impl SignsOfLife {
             return;
         };
         match (kind, status) {
-            (_, Some("completed" | "failed" | "cancelled")) => {
+            (_, Some(ending @ ("completed" | "failed" | "cancelled"))) => {
+                if ending == "completed" {
+                    self.finished_tools.fetch_add(1, Ordering::Relaxed);
+                }
                 self.open_tools
                     .send_if_modified(|tools| tools.remove(id).is_some());
             }
@@ -111,6 +116,10 @@ impl SignsOfLife {
 
     pub(crate) fn progress(&self) -> u64 {
         self.progress.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn finished_tools(&self) -> u64 {
+        self.finished_tools.load(Ordering::Relaxed)
     }
 
     pub(crate) fn start_with_empty_context(&self) {
