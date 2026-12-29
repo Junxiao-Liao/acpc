@@ -1,12 +1,16 @@
-use acpc_core::{LocalEventStore, SettingChange};
+use acpc_core::LocalEventStore;
 use acpc_protocol::approval_mode::{ApprovalPolicy, client_mode_choices, match_requested_mode};
 use acpc_protocol::capabilities::SessionConfigChoice;
 
 use rust_i18n::t;
 
 use crate::strings::app;
+use crate::tui_app::actions::IdleActionContext;
 use crate::tui_app::overlay_state::Overlay;
-use crate::tui_app::session_ops::ActiveSession;
+use crate::tui_app::render::spinner_frame;
+use crate::tui_app::session_ops::mode_change::{
+    ModeChange, ModeRequest, request_mode, save_mode, show_saved_mode,
+};
 use crate::tui_app::state::{ToastKind, TuiState};
 use crate::tui_app::theme::{ThemeId, set_active_theme};
 
@@ -25,14 +29,18 @@ pub(crate) fn effective_mode_id(state: &TuiState) -> String {
 
 pub(crate) fn effective_mode_badge(state: &TuiState) -> (String, ApprovalPolicy) {
     let mode_id = effective_mode_id(state);
-    let label = match &state.session.next_mode {
-        Some(next) => t!(
-            app::MODE_AFTER_THIS_TURN,
-            now = mode_label(state, &mode_id),
-            next = mode_label(state, next)
-        )
-        .into_owned(),
-        None => mode_label(state, &mode_id),
+    let now = mode_label(state, &mode_id);
+    let next = match (&state.session.mode_change, &state.session.next_mode) {
+        (Some(change), _) => Some(format!(
+            "{} {}",
+            spinner_frame(state),
+            mode_label(state, change.wanted())
+        )),
+        (None, next) => next.as_ref().map(|next| mode_label(state, next)),
+    };
+    let label = match next {
+        Some(next) => t!(app::MODE_THEN_NEXT, now = now, next = next).into_owned(),
+        None => now,
     };
     (label, state.session.controls.classify_mode(&mode_id))
 }
@@ -62,13 +70,8 @@ pub(crate) fn open_mode_picker(state: &mut TuiState) {
     });
 }
 
-pub(crate) async fn set_mode(
-    active: Option<&ActiveSession>,
-    store: &LocalEventStore,
-    state: &mut TuiState,
-    requested: String,
-) {
-    let (choices, _) = state.session.controls.effective_mode_choices();
+pub(crate) async fn set_mode(ctx: &mut IdleActionContext<'_>, requested: String) {
+    let (choices, _) = ctx.state.session.controls.effective_mode_choices();
     if choices.is_empty() {
         return;
     }
@@ -78,65 +81,55 @@ pub(crate) async fn set_mode(
             .map(|choice| choice.value.as_str())
             .collect::<Vec<_>>()
             .join(", ");
-        state.set_toast(
+        ctx.state.set_toast(
             t!(app::UNKNOWN_MODE, requested = requested, valid = valid).into_owned(),
             ToastKind::Error,
         );
         return;
     };
-    let applied = match active {
-        Some(live) => match switch_live_mode(live, state, &target).await {
-            Ok(changed) => changed,
-            Err(error) => {
-                state.set_toast(
-                    t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
-                    ToastKind::Error,
-                );
-                return;
-            }
-        },
-        None => ChangedMode::in_effect(target),
-    };
-    show_and_save_mode(store, state, applied).await;
+    match ctx.active.as_ref() {
+        Some(live) => {
+            let request = ModeRequest::Exactly(target);
+            request_mode(live, ctx.store, ctx.state, request, ctx.sess_tx);
+        }
+        None => enter_mode_of_next_session(ctx.store, ctx.state, target).await,
+    }
 }
 
-pub(crate) async fn cycle_mode(
-    active: Option<&ActiveSession>,
-    store: &LocalEventStore,
-    state: &mut TuiState,
-) {
-    let (choices, _) = state.session.controls.effective_mode_choices();
+pub(crate) async fn cycle_mode(ctx: &mut IdleActionContext<'_>) {
+    let (choices, _) = ctx.state.session.controls.effective_mode_choices();
     if choices.is_empty() {
         return;
     }
-    let in_force = match active {
-        Some(live) => live.live.active_mode().await,
-        None => None,
+    let wanted = ctx
+        .state
+        .session
+        .mode_change
+        .as_ref()
+        .map(ModeChange::wanted);
+    let current = match (wanted, ctx.active.as_ref()) {
+        (Some(wanted), _) => Some(wanted.to_owned()),
+        (None, Some(live)) => live.live.active_mode().await,
+        (None, None) => None,
     };
-    let current = in_force.unwrap_or_else(|| effective_mode_id(state));
-    let following = choices_after_current(&choices, &current);
-    let applied = match active {
-        Some(live) => match cycle_live_mode(live, state, &following, &current).await {
-            Ok(cycled) => cycled,
-            Err(message) => {
-                state.set_toast(message, ToastKind::Error);
-                return;
-            }
-        },
-        None => {
-            let Some(next) = following.first().copied().or_else(|| choices.first()) else {
-                return;
-            };
-            ChangedMode::in_effect(next.value.clone())
+    let current = current.unwrap_or_else(|| effective_mode_id(ctx.state));
+    let following = modes_after(&choices, &current);
+    match ctx.active.as_ref() {
+        Some(live) => {
+            let request = ModeRequest::FirstThatWorks(following);
+            request_mode(live, ctx.store, ctx.state, request, ctx.sess_tx);
         }
-    };
-    show_and_save_mode(store, state, applied).await;
+        None => {
+            let next = following.into_iter().next();
+            let next = next.or_else(|| choices.first().map(|choice| choice.value.clone()));
+            if let Some(next) = next {
+                enter_mode_of_next_session(ctx.store, ctx.state, next).await;
+            }
+        }
+    }
 }
 
-fn choices_after_current<'a>(
-    choices: &'a [SessionConfigChoice],
-    current: &str,
-) -> Vec<&'a SessionConfigChoice> {
+fn modes_after(choices: &[SessionConfigChoice], current: &str) -> Vec<String> {
     let current_index = choices
         .iter()
         .position(|choice| choice.value.eq_ignore_ascii_case(current))
@@ -146,89 +139,14 @@ fn choices_after_current<'a>(
         .cycle()
         .skip(current_index + 1)
         .take(choices.len().saturating_sub(1))
+        .map(|choice| choice.value.clone())
         .collect()
 }
 
-async fn switch_live_mode(
-    live: &ActiveSession,
-    state: &mut TuiState,
-    target: &str,
-) -> anyhow::Result<ChangedMode> {
-    let change = live.live.set_mode(target.to_owned()).await?;
-    state.session.controls = live.live.controls().await;
-    let mode_id = live.live.active_mode().await;
-    Ok(ChangedMode::new(
-        mode_id.unwrap_or_else(|| target.to_owned()),
-        change,
-    ))
-}
-
-async fn cycle_live_mode(
-    live: &ActiveSession,
-    state: &mut TuiState,
-    candidates: &[&SessionConfigChoice],
-    current: &str,
-) -> Result<ChangedMode, String> {
-    let mut last_error = None;
-    for candidate in candidates {
-        match switch_live_mode(live, state, &candidate.value).await {
-            Ok(changed) if changed.mode_id.eq_ignore_ascii_case(current) => {}
-            Ok(changed) => return Ok(changed),
-            Err(error) => last_error = Some(error),
-        }
-    }
-    Err(match last_error {
-        Some(error) => t!(app::MODE_CHANGE_FAILED, error = error).into_owned(),
-        None => t!(app::NO_OTHER_MODE).into_owned(),
-    })
-}
-
-pub(crate) struct ChangedMode {
-    mode_id: String,
-    change: SettingChange,
-}
-
-impl ChangedMode {
-    pub(crate) fn new(mode_id: String, change: SettingChange) -> Self {
-        Self { mode_id, change }
-    }
-
-    fn in_effect(mode_id: String) -> Self {
-        Self::new(mode_id, SettingChange::InEffect)
-    }
-
-    pub(crate) fn show(self, state: &mut TuiState) {
-        match self.change {
-            SettingChange::InEffect => state.session.enter_mode(self.mode_id),
-            SettingChange::AfterThisTurn => state.session.next_mode = Some(self.mode_id),
-        }
-    }
-}
-
-async fn show_and_save_mode(store: &LocalEventStore, state: &mut TuiState, changed: ChangedMode) {
-    save_applied_mode(store, state, &changed.mode_id).await;
-    changed.show(state);
-}
-
-async fn save_applied_mode(store: &LocalEventStore, state: &mut TuiState, applied: &str) {
-    let approval_mode = applied.to_owned();
-    let saved = store
-        .update_settings(|settings| {
-            settings.approval_mode = approval_mode;
-            Ok(())
-        })
-        .await;
-    match saved {
-        Ok(settings) => {
-            if let Some(snapshot) = state.session.cached_setup.as_mut() {
-                snapshot.settings = settings;
-            }
-        }
-        Err(error) => state.set_toast(
-            t!(app::MODE_SAVE_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        ),
-    }
+async fn enter_mode_of_next_session(store: &LocalEventStore, state: &mut TuiState, mode: String) {
+    let saved = save_mode(store, &mode).await;
+    show_saved_mode(state, saved.map_err(|error| error.to_string()));
+    state.session.enter_mode(mode);
 }
 
 pub(crate) async fn apply_set_theme(store: &LocalEventStore, state: &mut TuiState, theme: ThemeId) {

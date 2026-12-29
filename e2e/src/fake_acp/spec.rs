@@ -68,6 +68,7 @@ pub struct FakeControlSpec {
     pub announce_commands_after_ms: Option<u64>,
     pub modes: Vec<FakeOptionSpec>,
     pub current_mode: String,
+    pub mode_change_waits_for: Option<String>,
     pub booleans: BTreeMap<String, bool>,
 }
 

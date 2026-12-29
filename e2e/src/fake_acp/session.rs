@@ -45,9 +45,22 @@ pub(crate) async fn dispatch(shared: &Arc<Shared>, message: Value) {
         "session/cancel" => handle_cancel(shared, id.as_ref(), &params),
         "session/steer" => handle_steer(shared, id, &params),
         "session/set_model" => handle_set_model(shared, id, &params),
-        "session/set_config_option" => handle_set_config_option(shared, id, &params),
+        "session/set_config_option" => {
+            hold_mode_change(shared, &params).await;
+            handle_set_config_option(shared, id, &params);
+        }
         "session/set_mode" => handle_set_mode(shared, id, &params),
         _ => {}
+    }
+}
+
+async fn hold_mode_change(shared: &Shared, params: &Value) {
+    let changes_mode = params.get("configId").and_then(Value::as_str) == Some("mode");
+    let release = shared.scenario.controls.mode_change_waits_for.as_ref();
+    if let Some(release) = release.filter(|_| changes_mode) {
+        while !std::path::Path::new(release).exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
     }
 }
 

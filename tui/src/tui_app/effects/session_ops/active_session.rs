@@ -8,8 +8,12 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::tui_app::actions::IdleActionContext;
-use crate::tui_app::history_actions::{STOPPING_IS_AWAITED_FOR, leave_session};
+use crate::tui_app::history_actions::leave_session;
 use crate::tui_app::history_view::clear_to_disconnected_draft;
+use crate::tui_app::state::TuiState;
+
+pub(crate) const STOPPING_IS_AWAITED_FOR: Duration = Duration::from_secs(1);
+const LEAVING_IS_AWAITED_FOR: Duration = Duration::from_secs(2);
 
 pub(crate) struct ActiveSession {
     pub live: LiveSession,
@@ -19,27 +23,30 @@ pub(crate) struct ActiveSession {
 }
 
 impl ActiveSession {
-    pub(crate) async fn shutdown(self) {
-        self.live.stop().await;
-    }
-
-    pub(crate) fn stop_in_background(self) -> JoinHandle<()> {
-        tokio::spawn(self.shutdown())
-    }
-
     pub(crate) async fn leave(self, store: &LocalEventStore, stopping_is_awaited_for: Duration) {
         let id = self.logical_session_id;
         let may_forget = !self.is_kept_without_prompts;
-        let _ = timeout(stopping_is_awaited_for, self.stop_in_background()).await;
+        let stopping = tokio::spawn(async move { self.live.stop().await });
+        let _ = timeout(stopping_is_awaited_for, stopping).await;
         if may_forget && has_no_prompt(store, id).await {
             let _ = store.delete_session(id).await;
         }
     }
 }
 
+pub(crate) fn stop_in_background(
+    state: &mut TuiState,
+    stopping: impl Future<Output = ()> + Send + 'static,
+) {
+    let earlier = state.session.stopping_session.take();
+    state.session.stopping_session = Some(tokio::spawn(async move {
+        tokio::join!(wait_until_stopped(earlier), stopping);
+    }));
+}
+
 pub(crate) async fn wait_until_stopped(stopping: Option<JoinHandle<()>>) {
     if let Some(stopping) = stopping {
-        let _ = timeout(STOPPING_IS_AWAITED_FOR, stopping).await;
+        let _ = timeout(LEAVING_IS_AWAITED_FOR, stopping).await;
     }
 }
 

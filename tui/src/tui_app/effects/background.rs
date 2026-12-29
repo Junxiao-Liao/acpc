@@ -26,6 +26,7 @@ pub(crate) use crate::tui_app::background_fusion::{
     FusionApplyRequest, FusionOutcome, spawn_apply_fusion,
 };
 use crate::tui_app::conversation_tree::TreeProgress;
+use crate::tui_app::stored_conversation::StoredConversation;
 
 #[derive(Clone, Default)]
 pub(crate) struct SetupSnapshot {
@@ -84,6 +85,8 @@ pub(crate) enum BgResult {
         op_id: u64,
         outcome: Result<Box<FusionOutcome>, String>,
     },
+    Exported(Result<PathBuf, String>),
+    ConversationToCopy(Result<StoredConversation, String>),
     Tree {
         request: Uuid,
         progress: TreeProgress,

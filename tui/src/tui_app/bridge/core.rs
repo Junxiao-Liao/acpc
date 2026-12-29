@@ -12,7 +12,7 @@ use crate::bridge::controller::{BridgeFrontEnd, BridgeReplyChannel, handle_bridg
 use crate::remote_bridge::{BridgeCommand, BridgeRegistration, LiveBridge, start_bridge};
 use crate::strings::app;
 use crate::tui_app::background::PendingOpKind;
-use crate::tui_app::preference_actions::ChangedMode;
+use crate::tui_app::session_ops::mode_change::ChangedMode;
 use crate::tui_app::session_ops::{
     ActiveSession, SessionBgResult, SwitchHarnessRequest, SwitchRequester, spawn_switch_harness,
 };

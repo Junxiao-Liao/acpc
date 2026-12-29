@@ -8,11 +8,10 @@ use uuid::Uuid;
 use super::actions::{IdleActionContext, open_connect};
 use crate::export_file::export_conversation;
 use crate::strings::{app, commands};
-use crate::tui_app::background::spawn_load_sessions;
-use crate::tui_app::clipboard::copy_conversation;
+use crate::tui_app::background::{BgResult, spawn_load_sessions};
 use crate::tui_app::connect_actions::spawn_connect_current;
 use crate::tui_app::history_actions::{
-    leave_session_in_background, may_leave, replace_with_disconnected_new, with_stopped_task,
+    leave_session, may_leave, replace_with_disconnected_new, with_stopped_task,
 };
 use crate::tui_app::overlay_state::Overlay;
 use crate::tui_app::session_ops::{
@@ -177,7 +176,7 @@ pub(super) async fn continue_from(
     state.overlay.overlay = None;
     state.cancel_launch();
     state.return_queued_prompts();
-    let stopped = leave_session_in_background(ctx.active, ctx.bridge, state).await;
+    let stopped = leave_session(ctx.active, ctx.bridge, ctx.store, state).await;
     let branch = Uuid::new_v4();
     let harness = state.session.harness.clone();
     state.reset_for_session(branch, harness, SessionControls::default());
@@ -190,36 +189,31 @@ pub(super) async fn continue_from(
     state.set_toast(notice, ToastKind::Info);
 }
 
-pub(super) async fn export_transcript(ctx: &mut IdleActionContext<'_>, path: String) {
-    let IdleActionContext { state, store, .. } = ctx;
-    let Some(conversation) = state.session.stored_conversation() else {
-        state.set_toast(t!(app::NOTHING_TO_EXPORT).into_owned(), ToastKind::Info);
+pub(super) fn export_transcript(ctx: &mut IdleActionContext<'_>, path: String) {
+    let Some(conversation) = ctx.state.session.stored_conversation() else {
+        ctx.state
+            .set_toast(t!(app::NOTHING_TO_EXPORT).into_owned(), ToastKind::Info);
         return;
     };
-    match export_conversation(store, conversation, &state.session.local_cwd, &path).await {
-        Ok(path) => state.set_toast(
-            t!(app::EXPORTED_TOAST, path = path.display()).into_owned(),
-            ToastKind::Success,
-        ),
-        Err(error) => state.set_toast(
-            t!(app::EXPORT_FAILED, error = format!("{error:#}")).into_owned(),
-            ToastKind::Error,
-        ),
-    }
+    let folder = ctx.state.session.local_cwd.clone();
+    let (store, results) = (ctx.store.clone(), ctx.bg_tx.clone());
+    tokio::spawn(async move {
+        let exported = export_conversation(&store, conversation, &folder, &path).await;
+        let exported = exported.map_err(|error| format!("{error:#}"));
+        let _ = results.send(BgResult::Exported(exported));
+    });
 }
 
-pub(super) async fn copy_whole_conversation(ctx: &mut IdleActionContext<'_>) {
-    let IdleActionContext { state, store, .. } = ctx;
-    let stored = match state.session.stored_conversation() {
-        Some(shown) => stored_conversation(store, shown).await.map(Some),
-        None => Ok(None),
+pub(super) fn copy_whole_conversation(ctx: &mut IdleActionContext<'_>) {
+    let Some(shown) = ctx.state.session.stored_conversation() else {
+        return ctx
+            .state
+            .set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info);
     };
-    match stored {
-        Ok(Some(conversation)) if conversation.turns > 0 => copy_conversation(state, &conversation),
-        Ok(_) => state.set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info),
-        Err(error) => state.set_toast(
-            t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        ),
-    }
+    let (store, results) = (ctx.store.clone(), ctx.bg_tx.clone());
+    tokio::spawn(async move {
+        let conversation = stored_conversation(&store, shown).await;
+        let conversation = conversation.map_err(|error| error.to_string());
+        let _ = results.send(BgResult::ConversationToCopy(conversation));
+    });
 }

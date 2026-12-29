@@ -22,6 +22,15 @@ use crate::tui_app::worker_display::is_asked_by;
 const INTERRUPTED_BY_CRASH: &str = "interrupted_by_crash";
 const END_OF_SENTENCE: [char; 7] = ['?', '!', '.', ':', '？', '！', '。'];
 
+impl TuiState {
+    pub(crate) fn apply_new_events(&mut self, events: &[SessionEvent]) {
+        for event in events {
+            self.session.session_history.remember_live(event);
+            self.apply_event(event);
+        }
+    }
+}
+
 pub(crate) fn apply_event_mode(state: &mut TuiState, record: &SessionEvent, live: bool) {
     if record.seq <= state.session.last_seq {
         return;

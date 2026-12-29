@@ -172,6 +172,7 @@ pub(crate) fn clear_to_disconnected_draft(state: &mut TuiState) {
     state.notifications.usage = Usage::default();
     state.session.active_turn = None;
     state.session.turn_started_at = None;
+    state.session.mode_change = None;
     state.session.cancelling_turn = false;
     state.session.waiting_prompts.clear();
     state.overlay.approvals = PendingApprovals::default();

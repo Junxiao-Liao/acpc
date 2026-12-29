@@ -335,6 +335,7 @@ impl TuiState {
 
     pub(crate) fn pending_op_holds_prompts(&self) -> bool {
         self.session_is_starting()
+            || self.session.mode_change.is_some()
             || self
                 .pending_op_kind()
                 .is_some_and(PendingOpKind::changes_live_session)
@@ -458,6 +459,7 @@ impl TuiState {
         self.notifications.usage = Usage::default();
         self.session.active_turn = None;
         self.session.turn_started_at = None;
+        self.session.mode_change = None;
         self.session.cancelling_turn = false;
         self.session.waiting_prompts.clear();
         self.overlay.approvals = PendingApprovals::default();

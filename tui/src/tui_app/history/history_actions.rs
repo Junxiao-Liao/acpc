@@ -1,16 +1,19 @@
-use std::time::Duration;
-
 use acpc_core::LocalEventStore;
+use acpc_protocol::history::HistoryPage;
 use rust_i18n::t;
+use uuid::Uuid;
 
 use crate::remote_bridge::LiveBridge;
 use crate::strings::app;
+use crate::tui_app::actions::IdleActionContext;
 use crate::tui_app::history_view::{clear_to_disconnected_draft, prepend_older_page};
-use crate::tui_app::session_ops::ActiveSession;
+use crate::tui_app::render_transcript::measure_transcript_lines;
+use crate::tui_app::session_ops::{
+    ActiveSession, STOPPING_IS_AWAITED_FOR, SessionBgResult, stop_in_background,
+};
 use crate::tui_app::state::session::NextSession;
 use crate::tui_app::state::{RenderMetrics, ToastKind, TranscriptItem, TuiState};
 
-pub(crate) const STOPPING_IS_AWAITED_FOR: Duration = Duration::from_secs(1);
 const TASK_CHARACTERS: usize = 50;
 
 pub(crate) async fn replace_with_disconnected_new(
@@ -27,50 +30,48 @@ pub(crate) async fn replace_with_disconnected_new(
     state.set_toast(notice, ToastKind::Info);
 }
 
-pub(crate) async fn load_older_history(
-    store: &LocalEventStore,
-    state: &mut TuiState,
-    metrics: &RenderMetrics,
-) {
-    let Some((id, before)) = state
-        .session
-        .logical_session_id
-        .zip(state.session.session_history.oldest_floor())
-    else {
+pub(crate) fn load_older_history(ctx: &mut IdleActionContext<'_>) {
+    let history = &mut ctx.state.session.session_history;
+    let oldest = history.oldest_floor().filter(|_| history.can_load_older());
+    let Some((session, before)) = ctx.state.session.logical_session_id.zip(oldest) else {
         return;
     };
-    if before <= 1 || state.session.session_history.loading_older {
+    ctx.state.session.session_history.loading_older = true;
+    let (store, results) = (ctx.store.clone(), ctx.sess_tx.clone());
+    tokio::spawn(async move {
+        let page = store.history_page(session, Some(before)).await;
+        let page = page.map_err(|error| error.to_string());
+        let _ = results.send(SessionBgResult::OlderHistory { session, page });
+    });
+}
+
+pub(crate) fn show_older_history(
+    state: &mut TuiState,
+    metrics: &RenderMetrics,
+    session: Uuid,
+    page: Result<HistoryPage, String>,
+) {
+    let was_asked_for = state.session.logical_session_id == Some(session)
+        && std::mem::take(&mut state.session.session_history.loading_older);
+    if !was_asked_for {
         return;
     }
-    state.session.session_history.loading_older = true;
     let old_top = state.transcript_top(metrics);
-    let was_following = state.viewport.follow_tail;
-    let old_total = metrics.total_lines;
-    let viewport = metrics.transcript_area.height as usize;
-    let width = metrics.transcript_area.width.max(12) as usize;
-    match store.history_page(id, Some(before)).await {
-        Ok(page) => {
-            if let Err(error) = prepend_older_page(state, page) {
-                state.set_toast(
-                    t!(app::OLDER_HISTORY_REJECTED, error = error).into_owned(),
-                    ToastKind::Error,
-                );
-            } else {
-                let (lines, _) =
-                    crate::tui_app::render_transcript::measure_transcript_lines(state, width);
-                let added = lines.len().saturating_sub(old_total);
-                if !was_following {
-                    let max_scroll = lines.len().saturating_sub(viewport);
-                    state.viewport.scroll_top = old_top.saturating_add(added).min(max_scroll);
-                }
-            }
-        }
-        Err(error) => state.set_toast(
-            t!(app::OLDER_HISTORY_FAILED, error = error).into_owned(),
-            ToastKind::Error,
-        ),
+    let shown = match page {
+        Ok(page) => prepend_older_page(state, page)
+            .map_err(|error| t!(app::OLDER_HISTORY_REJECTED, error = error).into_owned()),
+        Err(error) => Err(t!(app::OLDER_HISTORY_FAILED, error = error).into_owned()),
+    };
+    if let Err(message) = shown {
+        state.set_toast(message, ToastKind::Error);
+    } else if !state.viewport.follow_tail {
+        let viewport = usize::from(metrics.transcript_area.height);
+        let width = usize::from(metrics.transcript_area.width.max(12));
+        let (lines, _) = measure_transcript_lines(state, width);
+        let added = lines.len().saturating_sub(metrics.total_lines);
+        let max_scroll = lines.len().saturating_sub(viewport);
+        state.viewport.scroll_top = old_top.saturating_add(added).min(max_scroll);
     }
-    state.session.session_history.loading_older = false;
 }
 
 pub(crate) async fn may_leave(
@@ -96,33 +97,18 @@ pub(crate) async fn leave_session(
     store: &LocalEventStore,
     state: &mut TuiState,
 ) -> Option<String> {
-    let (left, stopped_task) = detach_session(active, bridge, state).await?;
-    left.leave(store, STOPPING_IS_AWAITED_FOR).await;
-    stopped_task
-}
-
-pub(crate) async fn leave_session_in_background(
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
-) -> Option<String> {
-    let (left, stopped_task) = detach_session(active, bridge, state).await?;
-    state.session.stopping_session = Some(left.stop_in_background());
-    stopped_task
-}
-
-async fn detach_session(
-    active: &mut Option<ActiveSession>,
-    bridge: &mut Option<LiveBridge>,
-    state: &mut TuiState,
-) -> Option<(ActiveSession, Option<String>)> {
     if let Some(old_bridge) = bridge.take() {
         old_bridge.cancel.cancel();
     }
     let was_busy = is_busy(active.as_ref()).await;
     let left = active.take()?;
+    state.session.mode_change = None;
     state.return_waiting_prompts();
-    Some((left, was_busy.then(|| running_task(state))))
+    let store = store.clone();
+    stop_in_background(state, async move {
+        left.leave(&store, STOPPING_IS_AWAITED_FOR).await;
+    });
+    was_busy.then(|| running_task(state))
 }
 
 pub(crate) fn with_stopped_task(notice: String, stopped: Option<String>) -> String {

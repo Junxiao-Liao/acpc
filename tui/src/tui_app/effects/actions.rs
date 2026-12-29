@@ -36,7 +36,7 @@ use crate::tui_app::session_ops::{
 };
 use crate::tui_app::side_question::ask_side_question;
 use crate::tui_app::sign_in_actions::spawn_sign_in_request;
-use crate::tui_app::state::{RenderMetrics, TuiState};
+use crate::tui_app::state::TuiState;
 use crate::tui_app::tiers_actions::{open_tiers, spawn_picker_probe};
 
 pub(crate) struct IdleActionContext<'a> {
@@ -49,7 +49,6 @@ pub(crate) struct IdleActionContext<'a> {
     pub bg_tx: &'a mpsc::UnboundedSender<BgResult>,
     pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
     pub state: &'a mut TuiState,
-    pub metrics: &'a RenderMetrics,
     pub quitting: &'a CancellationToken,
 }
 
@@ -117,20 +116,18 @@ pub(crate) async fn apply_idle_action(action: UiAction, mut ctx: IdleActionConte
             ctx.bg_tx,
         )
         .boxed(),
-        UiAction::SetMode(mode_id) => {
-            set_mode(ctx.active.as_ref(), ctx.store, ctx.state, mode_id).boxed()
-        }
-        UiAction::CycleMode => cycle_mode(ctx.active.as_ref(), ctx.store, ctx.state).boxed(),
+        UiAction::SetMode(mode_id) => set_mode(&mut ctx, mode_id).boxed(),
+        UiAction::CycleMode => cycle_mode(&mut ctx).boxed(),
         UiAction::SelectDefaultHarness(id) => select_default_harness(&mut ctx, id).boxed(),
         UiAction::SetTheme(theme) => apply_set_theme(ctx.store, ctx.state, theme).boxed(),
         UiAction::ResumeSession(id) => resume_session(&mut ctx, id).boxed(),
         UiAction::ForkSession => fork_session(&mut ctx).boxed(),
         UiAction::ContinueFrom { point, draft } => continue_from(&mut ctx, point, draft).boxed(),
         UiAction::OpenTreeOverlay => return open_tree(ctx.store, ctx.bg_tx, ctx.state),
-        UiAction::ExportTranscript { path } => export_transcript(&mut ctx, path).boxed(),
-        UiAction::CopyConversation => copy_whole_conversation(&mut ctx).boxed(),
+        UiAction::ExportTranscript { path } => return export_transcript(&mut ctx, path),
+        UiAction::CopyConversation => return copy_whole_conversation(&mut ctx),
         UiAction::NewSession => start_new_session(&mut ctx).boxed(),
-        UiAction::LoadOlderHistory => load_older_history(ctx.store, ctx.state, ctx.metrics).boxed(),
+        UiAction::LoadOlderHistory => return load_older_history(&mut ctx),
         UiAction::StartLogin(harness_name) => start_login(&mut ctx, harness_name).boxed(),
         UiAction::OpenBridgeOverlay => {
             open_bridge_overlay(ctx.store, ctx.bridge_config.as_ref(), ctx.state).boxed()

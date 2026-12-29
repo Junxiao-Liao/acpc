@@ -18,7 +18,7 @@ In the terminal, `Shift+Tab` takes the next mode and `/mode` shows the list. In 
   <img src="../images/modes-dark.webp" alt="The menu of approval modes">
 </picture>
 
-The mode is saved for new sessions. If you change it during a turn, the status bar shows both until the turn ends, for example `mode:Manual → Plan`.
+The mode is saved for new sessions. If you change it during a turn, the status bar shows both until the turn ends, for example `mode:Manual → Plan`. It also shows both for as long as an agent takes to change its mode; you can go on typing, and a message you send waits for the new mode.
 
 ## Auto
 

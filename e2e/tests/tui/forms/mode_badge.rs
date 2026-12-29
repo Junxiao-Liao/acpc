@@ -146,6 +146,34 @@ async fn a_mode_picked_during_a_turn_is_shown_as_the_next_one() -> anyhow::Resul
 }
 
 #[tokio::test]
+async fn the_screen_answers_while_the_harness_changes_its_mode() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = mode_scenario(&world, &DEVIN_MODES, "accept-edits");
+    let release = world.path("answer-mode-changes");
+    scenario.controls.mode_change_waits_for = Some(release.display().to_string());
+    world.seed_fake_harness("main", &scenario);
+    let pty = spawn_tui(&world, &[], ROWS)?;
+    connect_with_message(&pty).await?;
+    wait_screen(&pty, "mode:Code", 5).await?;
+    pty.write(SHIFT_TAB)?;
+    wait_screen(&pty, "Smart", 5).await?;
+    pty.write(SHIFT_TAB)?;
+    pty.write_str("typed meanwhile")?;
+    wait_screen(&pty, "typed meanwhile", 5).await?;
+    wait_screen(&pty, "Bypass Permissions", 5).await?;
+    assert_screen(&pty, "mode:Code →");
+    assert_eq!(mode_records(&world), Vec::<String>::new());
+    pty.write(ENTER)?;
+    wait_screen(&pty, "queued", 5).await?;
+    std::fs::write(&release, "")?;
+    wait_screen(&pty, "echo(model-alpha): typed meanwhile", 10).await?;
+    wait_screen(&pty, "mode:Bypass Permissions", 5).await?;
+    close(pty, &world).await?;
+    assert_eq!(mode_records(&world), ["smart", "bypass"]);
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_long_mode_name_leaves_room_for_the_queue_and_the_working_time() -> anyhow::Result<()> {
     let world = AcpcWorld::new();
     let long_mode = "Plan with a very long name that fills the whole bottom bar";

@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Instant;
 
 use acpc_core::workspace_files::WorkspaceFileIndex;
@@ -7,16 +8,18 @@ use rust_i18n::t;
 use super::bg_results_fusion::apply_fusion_applied;
 use super::bg_results_probe::{apply_harness_probed, stop_waiting_for_probe};
 use super::bg_results_setup::{apply_registry_synced, apply_setup_loaded};
-use crate::strings::app;
+use crate::strings::{app, commands};
 use crate::tui_app::background::BgResult;
 use crate::tui_app::bg_results_harness::{
     apply_harness_deleted, apply_harness_saved, show_save_failure,
 };
+use crate::tui_app::clipboard::copy_conversation;
 use crate::tui_app::conversation_tree::apply_tree_progress;
 use crate::tui_app::overlay_state::{
     Overlay, row_of_session, session_at_row, suggested_session_row,
 };
 use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::stored_conversation::StoredConversation;
 
 pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
     match result {
@@ -49,6 +52,8 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             }
             apply_setup_loaded(state, snapshot);
         }
+        BgResult::Exported(exported) => show_export(state, exported),
+        BgResult::ConversationToCopy(conversation) => copy_loaded(state, conversation),
         BgResult::Tree { request, progress } => apply_tree_progress(state, request, progress),
         BgResult::SessionsLoaded { sessions } => apply_sessions_loaded(state, sessions),
         BgResult::FusionApplied { op_id, outcome } => {
@@ -78,6 +83,30 @@ pub(crate) fn apply_bg_result(result: BgResult, state: &mut TuiState) {
             snapshot,
             error,
         } => apply_harness_deleted(state, op_id, &id, snapshot, error),
+    }
+}
+
+fn show_export(state: &mut TuiState, exported: Result<PathBuf, String>) {
+    match exported {
+        Ok(path) => state.set_toast(
+            t!(app::EXPORTED_TOAST, path = path.display()).into_owned(),
+            ToastKind::Success,
+        ),
+        Err(error) => state.set_toast(
+            t!(app::EXPORT_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
+    }
+}
+
+fn copy_loaded(state: &mut TuiState, conversation: Result<StoredConversation, String>) {
+    match conversation {
+        Ok(conversation) if conversation.turns > 0 => copy_conversation(state, &conversation),
+        Ok(_) => state.set_toast(t!(commands::NOTHING_TO_COPY), ToastKind::Info),
+        Err(error) => state.set_toast(
+            t!(app::HISTORY_LOAD_FAILED, error = error).into_owned(),
+            ToastKind::Error,
+        ),
     }
 }
 

@@ -16,15 +16,17 @@ use crate::tui_app::bridge::open_bridge;
 use crate::tui_app::bridge_actions::EnableBridgeContext;
 use crate::tui_app::composer_commands::unknown_command_message;
 use crate::tui_app::connect_state::ConnectScreen;
-use crate::tui_app::history_actions::{leave_session, with_stopped_task};
+use crate::tui_app::history_actions::{leave_session, show_older_history, with_stopped_task};
 use crate::tui_app::overlay_state::Overlay;
+use crate::tui_app::session_ops::mode_change::show_mode_outcome;
 use crate::tui_app::session_ops::{
     ActiveSession, LaunchEnd, LaunchFailure, LoadedPage, SavedConversation, SessionBgResult,
-    StartedOutcome, finalize_active, show_history,
+    StartedOutcome, finalize_active, show_history, stop_in_background,
 };
 use crate::tui_app::side_question::show_side_answer;
 use crate::tui_app::sign_in_actions::finish_sign_in;
-use crate::tui_app::state::{ToastKind, TuiState};
+use crate::tui_app::state::state_events::turn_failure_message;
+use crate::tui_app::state::{RenderMetrics, ToastKind, TuiState};
 use crate::tui_app::submitted_prompt::join_messages;
 
 pub(crate) struct SessionBgContext<'a> {
@@ -36,6 +38,7 @@ pub(crate) struct SessionBgContext<'a> {
     pub bg_tx: &'a mpsc::UnboundedSender<BgResult>,
     pub sess_tx: &'a mpsc::UnboundedSender<SessionBgResult>,
     pub state: &'a mut TuiState,
+    pub metrics: &'a RenderMetrics,
 }
 
 pub(crate) async fn apply_session_bg_result(
@@ -51,6 +54,21 @@ pub(crate) async fn apply_session_bg_result(
                 show_saved_conversation(ctx.state, *conversation);
             }
         }
+        SessionBgResult::DriverStopped { session, error } => {
+            show_end_of_stopped_session(&mut ctx, session, &error).await;
+        }
+        SessionBgResult::ModeChanged { session, outcome } => {
+            let active = ctx.active.as_ref();
+            let active = active.filter(|active| active.logical_session_id == session);
+            if let Some(active) = active
+                && ctx.state.session.mode_change.is_some()
+            {
+                show_mode_outcome(active, ctx.store, ctx.state, *outcome, ctx.sess_tx);
+            }
+        }
+        SessionBgResult::OlderHistory { session, page } => {
+            show_older_history(ctx.state, ctx.metrics, session, page);
+        }
         SessionBgResult::BranchPage { branch, page } => show_branch(ctx.state, branch, page),
         SessionBgResult::Launch { op_id, end } => {
             let current = ctx.state.finish_pending_op(op_id);
@@ -58,9 +76,7 @@ pub(crate) async fn apply_session_bg_result(
                 LaunchEnd::Started(launched, notice) if current => {
                     Box::pin(adopt_launched_session(&mut ctx, *launched, notice)).await;
                 }
-                LaunchEnd::Started(launched, _) => {
-                    Box::pin(discard_launched_session(&mut ctx, *launched)).await;
-                }
+                LaunchEnd::Started(launched, _) => discard_launched_session(&mut ctx, *launched),
                 LaunchEnd::Failed(failure) => {
                     report_launch_failure(&mut ctx, &failure);
                 }
@@ -120,6 +136,21 @@ pub(crate) async fn apply_session_bg_result(
     }
 }
 
+async fn show_end_of_stopped_session(ctx: &mut SessionBgContext<'_>, session: Uuid, error: &str) {
+    if ctx.state.session.logical_session_id != Some(session) {
+        return;
+    }
+    while let Ok(events) = ctx.store.replay(session, ctx.state.session.last_seq).await
+        && !events.is_empty()
+    {
+        ctx.state.apply_new_events(&events);
+    }
+    if !ctx.state.last_row_says(&turn_failure_message(Some(error))) {
+        ctx.state
+            .show_lasting_error(&t!(app::SESSION_STOPPED, error = error));
+    }
+}
+
 fn show_saved_conversation(state: &mut TuiState, conversation: SavedConversation) {
     let SavedConversation {
         id,
@@ -144,12 +175,15 @@ fn show_branch(state: &mut TuiState, branch: Uuid, page: LoadedPage) {
     }
 }
 
-async fn discard_launched_session(ctx: &mut SessionBgContext<'_>, outcome: StartedOutcome) {
+fn discard_launched_session(ctx: &mut SessionBgContext<'_>, outcome: StartedOutcome) {
     let launched = outcome.launched;
-    launched.session.shutdown().await;
-    if launched.is_new {
-        let _ = ctx.store.delete_session(launched.logical_session_id).await;
-    }
+    let store = ctx.store.clone();
+    stop_in_background(ctx.state, async move {
+        launched.session.shutdown().await;
+        if launched.is_new {
+            let _ = store.delete_session(launched.logical_session_id).await;
+        }
+    });
     ctx.state.return_prompts_no_longer_held();
 }
 

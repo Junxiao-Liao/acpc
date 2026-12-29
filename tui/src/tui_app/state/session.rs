@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::tui_app::background::SetupSnapshot;
 use crate::tui_app::history_view::SessionHistoryView;
+use crate::tui_app::session_ops::mode_change::ModeChange;
 use crate::tui_app::submitted_prompt::SubmittedPrompt;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,7 @@ pub(crate) struct SessionState {
     pub harness: String,
     pub approval_mode: String,
     pub next_mode: Option<String>,
+    pub mode_change: Option<ModeChange>,
     pub next_turn: NextTurnSettings,
     pub orchestration: Option<ActiveOrchestration>,
     pub tiers_named_on_command_line: bool,

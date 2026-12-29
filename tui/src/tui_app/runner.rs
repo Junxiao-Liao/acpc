@@ -41,9 +41,10 @@ use crate::tui_app::pointer::PointerState;
 use crate::tui_app::session_bg_results::{
     SessionBgContext, apply_session_bg_result, release_held_prompts,
 };
-use crate::tui_app::session_ops::{ActiveSession, SessionBgResult, wait_until_stopped};
+use crate::tui_app::session_ops::{
+    ActiveSession, SessionBgResult, stop_in_background, wait_until_stopped,
+};
 use crate::tui_app::state::pending_approvals::PendingApprovals;
-use crate::tui_app::state::state_events::turn_failure_message;
 use crate::tui_app::state::{RenderMetrics, TuiState};
 use crate::tui_app::terminal_events::{next_terminal_event, spawn_terminal_event_reader};
 use crate::tui_app::terminal_guard::{
@@ -145,7 +146,7 @@ impl AppEventLoop {
             {
                 self.dirty = true;
             }
-            self.detach_stopped_driver().await;
+            self.detach_stopped_driver();
             self.release_held_prompts().await;
             self.start_again_with_chosen_harness();
             if self.state.prune_expired_toast() {
@@ -197,7 +198,7 @@ impl AppEventLoop {
             .show_lasting_error(&t!(app::HISTORY_SUBSCRIPTION_FAILED, error = error));
     }
 
-    async fn detach_stopped_driver(&mut self) {
+    fn detach_stopped_driver(&mut self) {
         let Some(live) = self.active.as_ref() else {
             return;
         };
@@ -206,8 +207,15 @@ impl AppEventLoop {
         };
         if let Some(old) = self.active.take() {
             let logical_session_id = old.logical_session_id;
-            old.shutdown().await;
-            self.apply_remaining_history(logical_session_id).await;
+            let results = self.sess_tx.clone();
+            let stopped = SessionBgResult::DriverStopped {
+                session: logical_session_id,
+                error,
+            };
+            stop_in_background(&mut self.state, async move {
+                old.live.stop().await;
+                let _ = results.send(stopped);
+            });
         }
         let state = &mut self.state;
         if let Some(old_bridge) = self.bridge.take() {
@@ -215,9 +223,7 @@ impl AppEventLoop {
         }
         self.event_subscription = None;
         self.decision_subscription = None;
-        if !state.last_row_says(&turn_failure_message(Some(&error))) {
-            state.show_lasting_error(&t!(app::SESSION_STOPPED, error = error));
-        }
+        state.session.mode_change = None;
         state.session.active_turn = None;
         state.session.turn_started_at = None;
         state.return_waiting_prompts();
@@ -225,17 +231,6 @@ impl AppEventLoop {
         state.overlay.pending_forms.clear();
         state.session.session_connected = false;
         self.dirty = true;
-    }
-
-    async fn apply_remaining_history(&mut self, logical_session_id: Uuid) {
-        while let Ok(events) = self
-            .store
-            .replay(logical_session_id, self.state.session.last_seq)
-            .await
-            && !events.is_empty()
-        {
-            self.apply_history_batch(Ok(events.into()));
-        }
     }
 
     async fn release_held_prompts(&mut self) {
@@ -319,10 +314,7 @@ impl AppEventLoop {
     fn apply_history_batch(&mut self, batch: anyhow::Result<Arc<[SessionEvent]>>) {
         match batch {
             Ok(batch) => {
-                for event in batch.iter() {
-                    self.state.session.session_history.remember_live(event);
-                    self.state.apply_event(event);
-                }
+                self.state.apply_new_events(&batch);
                 if batch
                     .iter()
                     .any(|event| matches!(event.event, Event::PromptSubmitted { .. }))
@@ -357,6 +349,7 @@ impl AppEventLoop {
     }
 
     async fn apply_session_result(&mut self, result: SessionBgResult) {
+        self.dirty = true;
         Box::pin(apply_session_bg_result(
             result,
             SessionBgContext {
@@ -368,10 +361,10 @@ impl AppEventLoop {
                 bg_tx: &self.bg_tx,
                 sess_tx: &self.sess_tx,
                 state: &mut self.state,
+                metrics: &self.metrics,
             },
         ))
         .await;
-        self.dirty = true;
     }
 
     async fn apply_action(&mut self, action: UiAction) {
@@ -387,7 +380,6 @@ impl AppEventLoop {
                 bg_tx: &self.bg_tx,
                 sess_tx: &self.sess_tx,
                 state: &mut self.state,
-                metrics: &self.metrics,
                 quitting: &self.quitting,
             },
         )
