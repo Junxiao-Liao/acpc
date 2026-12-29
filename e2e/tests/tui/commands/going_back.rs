@@ -64,11 +64,18 @@ async fn talk_twice(world: &AcpcWorld) -> anyhow::Result<PtySessionHandle> {
 }
 
 async fn go_back_to_the_first_turn(pty: &PtySessionHandle) -> anyhow::Result<()> {
+    go_back_to_an_answer_of_the_first_turn(pty, 1).await
+}
+
+async fn go_back_to_an_answer_of_the_first_turn(
+    pty: &PtySessionHandle,
+    answer: usize,
+) -> anyhow::Result<()> {
     type_line(pty, "/tree").await?;
     wait_screen(pty, "acpc › Tree", 5).await?;
     wait_screen(pty, "here · ", 5).await?;
     pty.write(HOME)?;
-    pty.write(DOWN)?;
+    pty.write(&DOWN.repeat(answer))?;
     settle(200).await;
     pty.write(ENTER)?;
     wait_screen(pty, NEXT_MESSAGE_CONTINUES, 5).await?;
@@ -114,6 +121,34 @@ async fn going_back_starts_nothing_until_a_message_is_sent() -> anyhow::Result<(
     type_line(&pty, "further on").await?;
     assert_eq!(wait_for_sent_texts(&world, 4).await?[3], "further on");
     exit_success(pty, "going back TUI").await?;
+    world.assert_clean_fixture();
+    Ok(())
+}
+
+#[tokio::test]
+async fn separate_answers_stay_separate_in_the_earlier_conversation() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let mut scenario = recorded_echo(&world);
+    let answer = |message_id: &str, pieces: [&str; 2]| Step::Chunks {
+        pieces: pieces.map(str::to_owned).to_vec(),
+        message_id: Some(message_id.to_owned()),
+    };
+    scenario.prompts[0].steps = vec![
+        answer("first", ["I ask ", "two workers."]),
+        answer("second", ["The parser ", "is checked."]),
+        finish(),
+    ];
+    world.seed_fake_harness("main", &scenario);
+    let pty = talk_twice(&world).await?;
+    go_back_to_an_answer_of_the_first_turn(&pty, 2).await?;
+    type_line(&pty, "another way").await?;
+    let texts = wait_for_sent_texts(&world, 3).await?;
+    let (earlier, _) = split_earlier_conversation(&texts[2]);
+    assert!(
+        earlier.contains("I ask two workers.\n\nThe parser is checked."),
+        "{earlier}"
+    );
+    exit_success(pty, "separate answers TUI").await?;
     world.assert_clean_fixture();
     Ok(())
 }

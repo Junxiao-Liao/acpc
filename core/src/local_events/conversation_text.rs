@@ -36,6 +36,8 @@ pub(crate) async fn conversation_text(
 struct TurnAssembly {
     user: Option<String>,
     assistant: String,
+    last_message_id: Option<String>,
+    tool_started_since_text: bool,
     tools: Vec<String>,
     answers: Vec<String>,
 }
@@ -226,7 +228,8 @@ fn decision_label(decision: &acpc_protocol::approvals::PermissionDecision) -> &'
 fn apply_update(turn: &mut TurnAssembly, update: &Value, titles: &mut ToolTitles) {
     let text_of = |field: &str| update.get(field).and_then(Value::as_str);
     match text_of("sessionUpdate") {
-        Some("tool_call" | "tool_call_update") => {
+        Some(kind @ ("tool_call" | "tool_call_update")) => {
+            turn.tool_started_since_text |= kind == "tool_call";
             let named = text_of("title").or_else(|| text_of("name"));
             let id = text_of("toolCallId").or_else(|| text_of("id"));
             let known = id.and_then(|id| titles.started.get(id));
@@ -253,10 +256,24 @@ fn apply_update(turn: &mut TurnAssembly, update: &Value, titles: &mut ToolTitles
         }
         _ => {
             if let Some((text, _)) = agent_text(update) {
-                turn.assistant.push_str(&text);
+                add_answer_text(turn, &text, text_of("messageId"));
             }
         }
     }
+}
+
+fn add_answer_text(turn: &mut TurnAssembly, text: &str, message_id: Option<&str>) {
+    let is_new_message = match (turn.last_message_id.as_deref(), message_id) {
+        (Some(last), Some(current)) => last != current,
+        _ => turn.tool_started_since_text,
+    };
+    if is_new_message && !turn.assistant.is_empty() {
+        turn.assistant.truncate(turn.assistant.trim_end().len());
+        turn.assistant.push_str("\n\n");
+    }
+    turn.assistant.push_str(text);
+    turn.last_message_id = message_id.map(str::to_owned);
+    turn.tool_started_since_text = false;
 }
 
 fn ended_worker(update: &Value) -> Option<String> {
