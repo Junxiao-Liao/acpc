@@ -431,7 +431,7 @@ async fn contended_history_writer_retries_and_preserves_chunk_order() -> anyhow:
     let stderr = run.stderr_text();
     let session_id = acpc_e2e::session_id_from_stderr(&stderr).context("missing session id")?;
     let events = world.replay_events(&session_id, None).await;
-    let chunks: Vec<&str> = events
+    let stored: String = events
         .iter()
         .filter(|event| {
             event["kind"].as_str() == Some("agent_update")
@@ -439,9 +439,6 @@ async fn contended_history_writer_retries_and_preserves_chunk_order() -> anyhow:
         })
         .filter_map(|event| event["update"]["content"]["text"].as_str())
         .collect();
-    assert_eq!(
-        chunks,
-        pieces.iter().map(String::as_str).collect::<Vec<_>>()
-    );
+    assert_eq!(stored, expected);
     Ok(())
 }

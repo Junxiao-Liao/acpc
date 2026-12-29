@@ -1,5 +1,6 @@
 pub(crate) mod facts;
 pub(crate) mod fold;
+mod merge_updates;
 pub(crate) mod page;
 mod subscription;
 mod write_queue;

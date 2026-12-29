@@ -144,10 +144,7 @@ impl Writer {
         if self.status.failure(logical_session_id).is_some() {
             return;
         }
-        match EncodedEvent::new(event) {
-            Ok(event) => self.queue.add_update(logical_session_id, event),
-            Err(error) => self.end_session(logical_session_id, &error.to_string()),
-        }
+        self.queue.add_update(logical_session_id, event);
         if self.queue.bytes() > WAITING_BYTES
             && let Some(stall) = &self.stall
         {
@@ -220,8 +217,13 @@ impl Writer {
         clippy::await_holding_invalid_type,
         reason = "SQLite takes one writer, and waiting here is cheaper than being refused"
     )]
-    async fn write(&mut self, logical_session_id: Uuid, batch: Batch) -> bool {
+    async fn write(&mut self, logical_session_id: Uuid, mut batch: Batch) -> bool {
         let started = Instant::now();
+        if let Err(error) = batch.encode() {
+            self.end_session(logical_session_id, &error.to_string());
+            batch.answer(Err(error));
+            return true;
+        }
         let written = {
             let _guard = self.writer_lock.lock().await;
             append_batch_tx(&mut self.db, logical_session_id, &batch.events).await

@@ -9,6 +9,7 @@ pub mod leases_and_wire;
 pub mod leftover_directories;
 pub mod locked_database;
 pub mod lost_wal;
+pub mod merged_updates;
 pub mod retention_gc;
 pub mod retention_limits;
 pub mod support;

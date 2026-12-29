@@ -85,7 +85,7 @@ async fn assert_intact(world: &AcpcWorld, damage: &str) -> anyhow::Result<()> {
 async fn stored_pieces(world: &AcpcWorld) -> anyhow::Result<i64> {
     db::scalar_count(
         &world.data_dir,
-        "SELECT COUNT(*) FROM session_events WHERE kind = 'agent_update' AND payload LIKE '%[part %'",
+        "SELECT COALESCE(SUM((LENGTH(payload) - LENGTH(REPLACE(payload, '[part ', ''))) / 6), 0) FROM session_events WHERE kind = 'agent_update'",
     )
     .await
 }
