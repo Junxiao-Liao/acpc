@@ -262,7 +262,10 @@ pub(crate) enum CliCommand {
         action: ConfigCommand,
     },
     #[command(about = t!(cli::ABOUT_SESSIONS).into_owned())]
-    Sessions,
+    Sessions {
+        #[command(subcommand)]
+        action: Option<SessionsCommand>,
+    },
     #[command(about = t!(cli::ABOUT_UPDATE).into_owned())]
     Update {
         #[arg(long, value_name = "TAG", help = t!(cli::HELP_UPDATE_VERSION).into_owned())]
@@ -419,7 +422,20 @@ pub(crate) struct SetTiersArguments {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum SessionsCommand {
+    #[command(about = t!(cli::ABOUT_SESSIONS_LIST).into_owned())]
+    List,
+    #[command(about = t!(cli::ABOUT_SESSIONS_DELETE).into_owned())]
+    Delete {
+        #[arg(value_name = "SESSION", help = t!(cli::HELP_SESSIONS_DELETE_ID).into_owned())]
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum ConfigCommand {
+    #[command(about = t!(cli::ABOUT_CONFIG_SHOW).into_owned())]
+    Show,
     #[command(about = t!(cli::ABOUT_CONFIG_HANDOFF).into_owned())]
     Handoff {
         #[arg(
@@ -439,6 +455,11 @@ pub(crate) enum ConfigCommand {
     #[command(about = t!(cli::ABOUT_CONFIG_ADD_DIR).into_owned())]
     AddDir {
         #[arg(value_name = "FOLDER", help = t!(cli::HELP_ADD_DIR_PATH).into_owned())]
+        path: String,
+    },
+    #[command(about = t!(cli::ABOUT_CONFIG_REMOVE_DIR).into_owned())]
+    RemoveDir {
+        #[arg(value_name = "FOLDER", help = t!(cli::HELP_REMOVE_DIR_PATH).into_owned())]
         path: String,
     },
     #[command(about = t!(cli::ABOUT_CONFIG_CLEAR_DIRS).into_owned())]

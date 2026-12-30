@@ -24,11 +24,15 @@ const ACPC_COMMANDS: &[&[&str]] = &[
     &["tiers", "show"],
     &["tiers", "set"],
     &["config"],
+    &["config", "show"],
     &["config", "handoff"],
     &["config", "add-dir"],
+    &["config", "remove-dir"],
     &["config", "clear-dirs"],
     &["config", "storage"],
     &["sessions"],
+    &["sessions", "list"],
+    &["sessions", "delete"],
     &["update"],
     &["uninstall"],
 ];
@@ -57,6 +61,138 @@ async fn sessions_are_listed_with_their_last_use_harness_and_title() {
             folder.display()
         )
     );
+}
+
+#[tokio::test]
+async fn sessions_delete_removes_a_session_and_rejects_missing_ids() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let store = db::open_store(&world.data_dir).await?;
+    let keep: uuid::Uuid = "aaaa1111-0000-4000-8000-000000000001".parse()?;
+    let remove: uuid::Uuid = "bbbb2222-0000-4000-8000-000000000002".parse()?;
+    store.create(keep, "/keep").await?;
+    store.create(remove, "/remove").await?;
+    drop(store);
+
+    let missing = world.run(&["sessions", "delete", "cccc"], 15).await;
+    assert!(!missing.success());
+    assert_eq!(missing.stderr, "Error: there is no session cccc\n");
+
+    let missing_uuid = world
+        .run(
+            &["sessions", "delete", "11111111-2222-4333-8444-555555555555"],
+            15,
+        )
+        .await;
+    assert!(!missing_uuid.success());
+    assert_eq!(
+        missing_uuid.stderr,
+        "Error: there is no session 11111111-2222-4333-8444-555555555555\n"
+    );
+
+    let deleted = world.run(&["sessions", "delete", "bbbb"], 15).await;
+    assert!(deleted.success(), "{}", deleted.stderr);
+    assert_eq!(deleted.stdout, format!("Deleted session {remove}\n"));
+
+    let listed = world.run(&["sessions"], 15).await;
+    assert!(listed.success(), "{}", listed.stderr);
+    assert!(listed.stdout.contains(&keep.to_string()), "{listed:?}");
+    assert!(!listed.stdout.contains(&remove.to_string()), "{listed:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn config_show_and_remove_dir_manage_saved_settings() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let dir_a = world.path("extra-a");
+    let dir_b = world.path("extra-b");
+    std::fs::create_dir(&dir_a)?;
+    std::fs::create_dir(&dir_b)?;
+    let canon_a = dunce::canonicalize(&dir_a)?.display().to_string();
+    let canon_b = dunce::canonicalize(&dir_b)?.display().to_string();
+    world.seed_fake_harness("main", &standard_scenario(&world, FakeVersion::V2));
+
+    let added_a = world
+        .run(&["config", "add-dir", &dir_a.display().to_string()], 15)
+        .await;
+    assert!(added_a.success(), "{}", added_a.stderr);
+    let added_b = world
+        .run(&["config", "add-dir", &dir_b.display().to_string()], 15)
+        .await;
+    assert!(added_b.success(), "{}", added_b.stderr);
+
+    let handoff = world
+        .run(
+            &[
+                "config",
+                "handoff",
+                "--summarize-with",
+                "main",
+                "--minimum-events",
+                "12",
+            ],
+            15,
+        )
+        .await;
+    assert!(handoff.success(), "{}", handoff.stderr);
+
+    let storage = world
+        .run(
+            &[
+                "config",
+                "storage",
+                "--max-sessions",
+                "50",
+                "--max-age-days",
+                "30",
+                "--max-db-mib",
+                "128",
+            ],
+            15,
+        )
+        .await;
+    assert!(storage.success(), "{}", storage.stderr);
+
+    let shown = world.run(&["config", "show"], 15).await;
+    assert!(shown.success(), "{}", shown.stderr);
+    assert_eq!(
+        shown.stdout,
+        format!(
+            "Handoff summaries: main (minimum events: 12)\n\
+             Extra folders: {canon_a}, {canon_b}\n\
+             Sessions kept: 50\n\
+             Days kept: 30\n\
+             History size in MiB: 128\n"
+        )
+    );
+
+    let removed = world
+        .run(&["config", "remove-dir", &dir_a.display().to_string()], 15)
+        .await;
+    assert!(removed.success(), "{}", removed.stderr);
+    assert_eq!(
+        removed.stdout,
+        format!("Removed extra folder: {}\n", dir_a.display())
+    );
+
+    let missing = world
+        .run(&["config", "remove-dir", &dir_a.display().to_string()], 15)
+        .await;
+    assert!(!missing.success());
+    assert_eq!(
+        missing.stderr,
+        format!("Error: there is no extra folder '{}'\n", dir_a.display())
+    );
+
+    let after = world.run(&["config", "show"], 15).await;
+    assert!(after.success(), "{}", after.stderr);
+    assert!(
+        after
+            .stdout
+            .contains(&format!("Extra folders: {canon_b}\n")),
+        "{after:?}"
+    );
+    assert!(!after.stdout.contains(&canon_a), "{after:?}");
+    Ok(())
 }
 
 #[tokio::test]

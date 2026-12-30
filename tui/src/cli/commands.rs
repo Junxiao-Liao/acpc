@@ -1,10 +1,11 @@
 use std::path::Path;
 
 use acpc_core::{HandoffPolicy, LocalEventStore, LocalSettings, StorageSettings};
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use rust_i18n::t;
 
-use crate::arguments::{CliCommand, ConfigCommand, HistoryLimitArguments};
+use crate::arguments::{CliCommand, ConfigCommand, HistoryLimitArguments, SessionsCommand};
+use crate::cli::saved_sessions::find_session;
 use crate::cli::terminal_output::{write_stdout_line, write_stdout_table};
 use crate::strings::cli;
 use crate::time_ago::time_ago;
@@ -20,13 +21,17 @@ pub(crate) async fn run(
         }
         CliCommand::Tiers { action } => super::tiers_cmd::run_tiers(store, action).await,
         CliCommand::Config { action } => run_config(store, action).await,
-        CliCommand::Sessions => run_sessions(store).await,
+        CliCommand::Sessions { action } => match action {
+            None | Some(SessionsCommand::List) => run_sessions(store).await,
+            Some(SessionsCommand::Delete { id }) => delete_session(store, &id).await,
+        },
         CliCommand::Update { .. } | CliCommand::Uninstall { .. } => Ok(()),
     }
 }
 
 async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::Result<()> {
     match action {
+        ConfigCommand::Show => show_config(store).await,
         ConfigCommand::Handoff {
             summarize_with,
             minimum_events,
@@ -63,6 +68,7 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
             write_stdout_line(t!(cli::CONFIG_DIR_ADDED, folders = folders))?;
             Ok(())
         }
+        ConfigCommand::RemoveDir { path } => remove_dir(store, &path).await,
         ConfigCommand::ClearDirs => {
             change_settings(store, |settings| settings.additional_directories.clear()).await?;
             write_stdout_line(t!(cli::CONFIG_DIRS_CLEARED))?;
@@ -70,6 +76,56 @@ async fn run_config(store: &LocalEventStore, action: ConfigCommand) -> anyhow::R
         }
         ConfigCommand::Storage(limits) => run_history_limits(store, limits).await,
     }
+}
+
+async fn show_config(store: &LocalEventStore) -> anyhow::Result<()> {
+    let settings = store.load_settings().await?;
+    match settings.handoff {
+        Some(policy) => write_stdout_line(t!(
+            cli::CONFIG_HANDOFF_POLICY,
+            harness = policy.summarize_with,
+            minimum_events = policy.minimum_events
+        ))?,
+        None => write_stdout_line(t!(
+            cli::CONFIG_HANDOFF_UPDATED,
+            harness = t!(cli::CONFIG_HANDOFF_OFF)
+        ))?,
+    }
+    if settings.additional_directories.is_empty() {
+        write_stdout_line(t!(cli::CONFIG_DIRS_CLEARED))?;
+    } else {
+        write_stdout_line(t!(
+            cli::CONFIG_DIR_ADDED,
+            folders = settings.additional_directories.join(", ")
+        ))?;
+    }
+    write_storage_limits(&settings.storage)?;
+    Ok(())
+}
+
+async fn remove_dir(store: &LocalEventStore, raw_path: &str) -> anyhow::Result<()> {
+    let canonical = absolute_folder(raw_path)?;
+    let exact = raw_path.to_owned();
+    let removed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = std::sync::Arc::clone(&removed);
+    store
+        .update_settings(move |settings| {
+            let before = settings.additional_directories.len();
+            settings
+                .additional_directories
+                .retain(|dir| dir != &exact && dir != &canonical);
+            flag.store(
+                settings.additional_directories.len() < before,
+                std::sync::atomic::Ordering::Relaxed,
+            );
+            Ok(())
+        })
+        .await?;
+    if !removed.load(std::sync::atomic::Ordering::Relaxed) {
+        bail!(t!(cli::CONFIG_DIR_NOT_FOUND, path = raw_path).to_string());
+    }
+    write_stdout_line(t!(cli::CONFIG_DIR_REMOVED, path = raw_path))?;
+    Ok(())
 }
 
 fn absolute_folder(path: &str) -> anyhow::Result<String> {
@@ -107,18 +163,41 @@ async fn run_history_limits(
         let storage = requested.clone();
         change_settings(store, |settings| settings.storage = storage).await?;
     }
+    write_storage_limits(&requested)?;
+    Ok(())
+}
+
+fn write_storage_limits(storage: &StorageSettings) -> std::io::Result<()> {
     write_stdout_line(t!(
         cli::CONFIG_STORAGE_MAX_SESSIONS,
-        limit = history_limit(requested.max_sessions)
+        limit = history_limit(storage.max_sessions)
     ))?;
     write_stdout_line(t!(
         cli::CONFIG_STORAGE_MAX_AGE_DAYS,
-        limit = history_limit(requested.max_session_age_days)
+        limit = history_limit(storage.max_session_age_days)
     ))?;
     write_stdout_line(t!(
         cli::CONFIG_STORAGE_MAX_DB_MIB,
-        limit = history_limit(requested.max_db_bytes.div_ceil(BYTES_PER_MIB))
+        limit = history_limit(storage.max_db_bytes.div_ceil(BYTES_PER_MIB))
     ))?;
+    Ok(())
+}
+
+async fn delete_session(store: &LocalEventStore, name: &str) -> anyhow::Result<()> {
+    let id = find_session(store, name).await?;
+    if !store.exists(id).await? {
+        bail!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = name).into_owned());
+    }
+    let lease = store
+        .try_claim(id)
+        .await?
+        .ok_or_else(|| anyhow!(t!(cli::SESSION_ACTIVE_ELSEWHERE).into_owned()))?;
+    let deleted = store.delete_session(id).await?;
+    drop(lease);
+    if !deleted {
+        bail!(t!(cli::UNKNOWN_LOGICAL_SESSION, id = name).into_owned());
+    }
+    write_stdout_line(t!(cli::SESSION_DELETED, id = id))?;
     Ok(())
 }
 
