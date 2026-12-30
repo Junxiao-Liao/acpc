@@ -44,6 +44,19 @@ pub(super) fn handle_overlay_escape(state: &mut TuiState) -> UiAction {
             state.overlay.overlay = Some(Overlay::Tree(view));
             UiAction::None
         }
+        Some(Overlay::Bridge(mut ov)) if ov.pending_forget => {
+            ov.pending_forget = false;
+            state.overlay.overlay = Some(Overlay::Bridge(ov));
+            UiAction::None
+        }
+        Some(Overlay::Bridge(mut ov))
+            if ov.view != crate::tui_app::bridge_overlay::BridgeView::SavedSignIn
+                && ov.has_saved_sign_in =>
+        {
+            ov.show_saved();
+            state.overlay.overlay = Some(Overlay::Bridge(ov));
+            UiAction::None
+        }
         Some(Overlay::Form(mut form)) => {
             handle_form_esc(&mut form);
             state.overlay.overlay = Some(Overlay::Form(form));

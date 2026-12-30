@@ -25,6 +25,7 @@ pub(crate) enum BridgeButton {
     CopyLink,
     Disconnect,
     Forget,
+    Back,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +72,10 @@ pub(crate) struct BridgeOverlay {
     pub status: Option<BridgeStatus>,
     pub waits_for: Option<Uuid>,
     pub error: String,
+    pub has_saved_sign_in: bool,
+    pub pending_forget: bool,
+    saved_origin: Option<String>,
+    saved_name: Option<String>,
 }
 
 fn filled(text: Option<String>) -> TextInput {
@@ -88,8 +93,8 @@ impl BridgeOverlay {
             } else {
                 BridgeView::PasswordForm
             },
-            web_address: filled(saved.origin),
-            name: filled(saved.name),
+            web_address: filled(saved.origin.clone()),
+            name: filled(saved.name.clone()),
             password: TextInput::default(),
             token: TextInput::default(),
             focused: 0,
@@ -97,6 +102,10 @@ impl BridgeOverlay {
             status,
             waits_for: None,
             error,
+            has_saved_sign_in: is_usable,
+            pending_forget: false,
+            saved_origin: saved.origin,
+            saved_name: saved.name,
         }
     }
 
@@ -104,11 +113,29 @@ impl BridgeOverlay {
         self.view = view;
         self.waits_for = None;
         self.error.clear();
+        self.pending_forget = false;
         self.focused = self
             .fields()
             .iter()
             .position(|field| self.input(*field).value().trim().is_empty())
             .unwrap_or_default();
+    }
+
+    pub(crate) fn show_saved(&mut self) {
+        if !self.has_saved_sign_in {
+            return;
+        }
+        self.view = BridgeView::SavedSignIn;
+        self.waits_for = None;
+        self.error.clear();
+        self.pending_forget = false;
+        self.web_address
+            .set_value(self.saved_origin.clone().unwrap_or_default());
+        self.name
+            .set_value(self.saved_name.clone().unwrap_or_default());
+        self.password.clear();
+        self.token.clear();
+        self.focused = 0;
     }
 
     pub(crate) fn fields(&self) -> &'static [BridgeField] {
@@ -124,25 +151,45 @@ impl BridgeOverlay {
     }
 
     pub(crate) fn buttons(&self) -> &'static [BridgeButton] {
-        match (self.view, self.enabled, &self.status) {
-            (BridgeView::PasswordForm, ..) => &[BridgeButton::SignIn, BridgeButton::UseToken],
-            (BridgeView::TokenForm, ..) => &[BridgeButton::Connect, BridgeButton::UsePassword],
-            (BridgeView::SavedSignIn, false, _) => &[
+        match (
+            self.view,
+            self.has_saved_sign_in,
+            self.enabled,
+            &self.status,
+        ) {
+            (BridgeView::PasswordForm, true, ..) => &[
+                BridgeButton::SignIn,
+                BridgeButton::UseToken,
+                BridgeButton::Back,
+            ],
+            (BridgeView::PasswordForm, false, ..) => {
+                &[BridgeButton::SignIn, BridgeButton::UseToken]
+            }
+            (BridgeView::TokenForm, true, ..) => &[
+                BridgeButton::Connect,
+                BridgeButton::UsePassword,
+                BridgeButton::Back,
+            ],
+            (BridgeView::TokenForm, false, ..) => {
+                &[BridgeButton::Connect, BridgeButton::UsePassword]
+            }
+            (BridgeView::SavedSignIn, _, false, _) => &[
                 BridgeButton::Connect,
                 BridgeButton::ChangeSignIn,
                 BridgeButton::Forget,
             ],
-            (BridgeView::SavedSignIn, true, Some(BridgeStatus::Connected)) => &[
+            (BridgeView::SavedSignIn, _, true, Some(BridgeStatus::Connected)) => &[
                 BridgeButton::CopyLink,
                 BridgeButton::Disconnect,
+                BridgeButton::ChangeSignIn,
                 BridgeButton::Forget,
             ],
-            (BridgeView::SavedSignIn, true, Some(BridgeStatus::AuthFailed)) => &[
+            (BridgeView::SavedSignIn, _, true, Some(BridgeStatus::AuthFailed)) => &[
                 BridgeButton::ChangeSignIn,
                 BridgeButton::Disconnect,
                 BridgeButton::Forget,
             ],
-            (BridgeView::SavedSignIn, true, _) => &[
+            (BridgeView::SavedSignIn, _, true, _) => &[
                 BridgeButton::Connect,
                 BridgeButton::Disconnect,
                 BridgeButton::Forget,
@@ -199,11 +246,16 @@ impl BridgeOverlay {
             BridgeButton::UsePassword => t!(bridge::BUTTON_USE_PASSWORD),
             BridgeButton::Connect if self.enabled => t!(bridge::BUTTON_RECONNECT),
             BridgeButton::Connect => t!(bridge::BUTTON_CONNECT),
-            BridgeButton::ChangeSignIn if self.enabled => t!(bridge::BUTTON_SIGN_IN_AGAIN),
+            BridgeButton::ChangeSignIn
+                if self.enabled && self.status == Some(BridgeStatus::AuthFailed) =>
+            {
+                t!(bridge::BUTTON_SIGN_IN_AGAIN)
+            }
             BridgeButton::ChangeSignIn => t!(bridge::BUTTON_CHANGE_SIGN_IN),
             BridgeButton::CopyLink => t!(bridge::BUTTON_COPY_LINK),
             BridgeButton::Disconnect => t!(bridge::BUTTON_DISCONNECT),
             BridgeButton::Forget => t!(bridge::BUTTON_FORGET),
+            BridgeButton::Back => t!(bridge::BUTTON_BACK),
         }
     }
 

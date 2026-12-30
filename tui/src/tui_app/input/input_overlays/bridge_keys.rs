@@ -7,13 +7,23 @@ use crate::strings::bridge;
 use crate::tui_app::bridge_overlay::{
     BridgeButton, BridgeField, BridgeOverlay, BridgeSlot, BridgeView, NewSignIn, SignInRequest,
 };
-use crate::tui_app::input::UiAction;
+use crate::tui_app::input::{UiAction, delete_confirmation_answer};
 
 pub(super) fn handle_bridge_key(
     ov: &mut BridgeOverlay,
     key: KeyEvent,
     keep_overlay: &mut bool,
 ) -> UiAction {
+    if ov.pending_forget {
+        if let Some(confirmed) = delete_confirmation_answer(key.code) {
+            ov.pending_forget = false;
+            if confirmed {
+                *keep_overlay = false;
+                return UiAction::ClearBridge;
+            }
+        }
+        return UiAction::None;
+    }
     let slots = ov.slots().len();
     match (key.code, ov.focused_slot()) {
         (KeyCode::Down, _) => {
@@ -59,7 +69,11 @@ pub(in crate::tui_app::input) fn press_bridge_button(
 ) -> UiAction {
     let pressed = match button {
         BridgeButton::Disconnect => Ok(UiAction::DisableBridge),
-        BridgeButton::Forget => Ok(UiAction::ClearBridge),
+        BridgeButton::Forget => {
+            ov.pending_forget = true;
+            ov.error.clear();
+            Ok(UiAction::None)
+        }
         BridgeButton::CopyLink => Ok(UiAction::CopyBridgeLink),
         BridgeButton::Connect => connect(ov),
         BridgeButton::SignIn => sign_in(ov),
@@ -67,12 +81,16 @@ pub(in crate::tui_app::input) fn press_bridge_button(
         BridgeButton::UsePassword | BridgeButton::ChangeSignIn => {
             Ok(change_form(ov, BridgeView::PasswordForm))
         }
+        BridgeButton::Back => {
+            ov.show_saved();
+            Ok(UiAction::None)
+        }
     };
     let action = pressed.unwrap_or_else(|problem| {
         ov.error = problem;
         UiAction::None
     });
-    *keep_overlay = !matches!(action, UiAction::DisableBridge | UiAction::ClearBridge);
+    *keep_overlay = !matches!(action, UiAction::DisableBridge);
     action
 }
 

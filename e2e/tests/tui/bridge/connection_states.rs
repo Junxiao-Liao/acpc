@@ -65,6 +65,8 @@ async fn disabling_the_bridge_stops_a_connection_attempt() -> anyhow::Result<()>
     for key in [RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
+    pty.write(b"y")?;
     wait_screen_clear(&pty, &[CONNECTING], 5).await?;
     let mut request = Vec::new();
     timeout(Duration::from_secs(5), silent.read_to_end(&mut request)).await??;
@@ -93,6 +95,11 @@ async fn disabling_the_bridge_while_it_registers_leaves_no_work_on_the_host() ->
     for key in [RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
+    pty.write(ENTER)?;
+    settle(200).await;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 2).await?;
+    pty.write(b"y")?;
     wait_screen(&pty, "Signed out", 5).await?;
     work.confirm_registration().await?;
     work.wait_unregistered().await?;
@@ -183,5 +190,93 @@ async fn a_session_the_host_does_not_accept_is_never_called_connected() -> anyho
     run.close_stdin();
     ensure!(run.wait_exit(10).await? == Some(0), "{}", run.stderr_text());
     drop(work);
+    Ok(())
+}
+
+#[tokio::test]
+async fn bridge_back_navigation_and_sign_out_confirmation() -> anyhow::Result<()> {
+    let world = seeded_world();
+    let host = FakeBridgeHost::bind().await?;
+    let pty = spawn_tui(
+        &world,
+        &[
+            "--remote-control",
+            &host.origin,
+            "--remote-control-token",
+            "confirm-token",
+        ],
+    )?;
+    let _work = host.register_work().await?;
+    open_bridge_screen(&pty).await?;
+    wait_screen(&pty, "Remote control · connected", 8).await?;
+    wait_screen(&pty, "Copy link", 5).await?;
+    wait_screen(&pty, "Disconnect", 5).await?;
+    wait_screen(&pty, "Other account", 5).await?;
+    wait_screen(&pty, "Sign out", 5).await?;
+
+    for key in [RIGHT, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(&pty, "[Back]", 5).await?;
+    wait_screen(&pty, "Esc back", 5).await?;
+    pty.write_str("edited")?;
+    wait_screen(&pty, "edited", 5).await?;
+    pty.write(ESC)?;
+    wait_screen(&pty, "This session", 5).await?;
+    wait_screen(&pty, &host.origin, 5).await?;
+    assert!(
+        !pty.screen_text().contains("edited"),
+        "unsaved host edit leaked back into saved sign-in:\n{}",
+        pty.screen_text()
+    );
+
+    for key in [RIGHT, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(&pty, "Use a token", 5).await?;
+    for key in [
+        acpc_e2e::tui_support::DOWN,
+        acpc_e2e::tui_support::DOWN,
+        acpc_e2e::tui_support::DOWN,
+        ENTER,
+    ] {
+        pty.write(key)?;
+    }
+    wait_screen(&pty, "Use a password", 5).await?;
+    wait_screen(&pty, "[Back]", 5).await?;
+    for key in [acpc_e2e::tui_support::DOWN, RIGHT, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(&pty, "Remote control · connected", 5).await?;
+
+    for key in [RIGHT, RIGHT, RIGHT, ENTER] {
+        pty.write(key)?;
+    }
+    wait_screen(
+        &pty,
+        "Sign out and remove the saved token from this computer?",
+        5,
+    )
+    .await?;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
+    pty.write(ENTER)?;
+    settle(200).await;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 2).await?;
+    pty.write(b"n")?;
+    wait_screen_clear(&pty, &["y sign out"], 5).await?;
+    wait_screen(&pty, "Other account", 5).await?;
+
+    pty.write(ENTER)?;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
+    pty.write(ESC)?;
+    wait_screen_clear(&pty, &["y sign out"], 5).await?;
+    wait_screen(&pty, "Other account", 5).await?;
+
+    pty.write(ENTER)?;
+    wait_screen(&pty, "y sign out · n/Esc cancel", 5).await?;
+    pty.write(b"y")?;
+    wait_screen(&pty, "Signed out", 5).await?;
+    exit_tui(&pty).await?;
+    ensure!(pty.wait_exit(8).await?.status.success());
     Ok(())
 }

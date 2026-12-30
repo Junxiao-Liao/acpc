@@ -29,6 +29,9 @@ pub(super) fn click_bridge_button(state: &mut TuiState, button: BridgeButton) ->
     let Some(Overlay::Bridge(ov)) = state.overlay.overlay.as_mut() else {
         return UiAction::None;
     };
+    if ov.pending_forget {
+        return UiAction::None;
+    }
     ov.focus(BridgeSlot::Button(button));
     let mut keep_overlay = true;
     let action = press_bridge_button(ov, button, &mut keep_overlay);

@@ -73,9 +73,11 @@ async fn a_token_that_cannot_be_deleted_is_reported() -> anyhow::Result<()> {
     )?;
     let work = host.register_work().await?;
     open_bridge_screen(&pty).await?;
-    for key in [RIGHT, RIGHT, ENTER] {
+    for key in [RIGHT, RIGHT, RIGHT, ENTER] {
         pty.write(key)?;
     }
+    wait_screen(&pty, "y sign out · n/Esc cancel", 8).await?;
+    pty.write(b"y")?;
     wait_screen(&pty, "The saved token is still on this computer", 8).await?;
     work.wait_closed().await?;
     exit_tui(&pty).await?;
