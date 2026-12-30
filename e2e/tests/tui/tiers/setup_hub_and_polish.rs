@@ -193,6 +193,7 @@ async fn leaving_note_row_commits_snapshot_and_shows_counter() -> anyhow::Result
     settle(120).await;
     pty.write(ESC)?;
     wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+    wait_screen(&pty, "Tiers updated", 5).await?;
 
     let saved = open_store(&world.data_dir).await?.load_tier_setup().await?;
     assert_eq!(
