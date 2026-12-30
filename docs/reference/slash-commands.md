@@ -9,8 +9,8 @@ Type `/` to see them.
 
 | Command | Other names | What it does |
 |---|---|---|
-| `/connect` | `/harnesses`, `/login` | Add, sign in to and choose [harnesses](../harnesses/harness.md) |
-| `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Set [lead, middle and workers](../teams/tiers.md) with model and effort |
+| `/connect` | `/harnesses`, `/login` | Open the `Harnesses` tab to add, sign in to and choose [harnesses](../harnesses/harness.md) |
+| `/tiers` | `/tier`, `/fusion`, `/model`, `/effort` | Open the `Tiers` tab to set [lead, middle and workers](../teams/tiers.md) with model and effort |
 | `/mode` | | Choose the [approval mode](../approvals/modes.md) |
 | `/deep-research <question>` | | [Research](../research/start.md) on the web and write a report |
 | `/btw <question>` | | Ask a [side question](../conversation/messages.md#ask-something-beside-the-conversation) |

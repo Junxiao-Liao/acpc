@@ -4,8 +4,8 @@
 
 | Setting | Terminal | Desktop |
 |---|---|---|
-| Harnesses | `/connect` | Settings, Harnesses |
-| Tiers, candidates, limits | `/tiers` | Settings, Tiers |
+| Harnesses | `/connect` (`Harnesses` tab) | Settings, Harnesses |
+| Tiers, candidates, limits | `/tiers` (`Tiers` tab) | Settings, Tiers |
 | Default models | `/tiers`, Harness defaults | Settings, Models |
 | Approval mode | `/mode` | Settings, General |
 | Colors | `/theme` | Settings, General |

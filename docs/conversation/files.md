@@ -27,4 +27,4 @@ An agent works in the folder of the session. To give all sessions one more folde
 acpc config add-dir ~/shared-library
 ```
 
-`acpc config clear-dirs` removes all extra folders again. Not every harness can use them; the session says so if yours cannot.
+`acpc config remove-dir <folder>` removes one extra folder, and `acpc config clear-dirs` removes all of them again. Not every harness can use them; the session says so if yours cannot.

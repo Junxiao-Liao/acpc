@@ -28,6 +28,8 @@ acpc tiers set --mode 2-tier --lead claude \
 
 `--middle-candidate` does the same for the middle tier. The same harness can be listed several times with different models or efforts.
 
+To remove a candidate when a tier has at least two, press `d` or `Del` on its row in `/tiers` (whether open or folded), or choose `Remove candidate`. Press `y` to confirm, or `n` or `Esc` to cancel (`Enter` does not confirm).
+
 ## Which one is used
 
 With one candidate, every task goes to it. With several, the lead has to name one for each task. It sees them from the lowest to the highest intelligence, so that a simple task does not go to the most expensive one just because that is listed first. If that one is [not available](failures.md), the task goes to the candidate that is free soonest, and the lead is told. A task can also move to another candidate [while it runs](failures.md#what-happens-to-the-task).

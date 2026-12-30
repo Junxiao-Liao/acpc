@@ -49,13 +49,16 @@ See [Add a harness](../harnesses/add.md).
 
 | Command | What it does |
 |---|---|
+| `show` | Print handoff, extra folders and history limits |
 | `handoff` | [Summaries](../harnesses/switch.md) when the harness is switched |
-| `add-dir`, `clear-dirs` | [More folders](../conversation/files.md#other-folders) for all sessions |
+| `add-dir`, `remove-dir`, `clear-dirs` | [More folders](../conversation/files.md#other-folders) for all sessions |
 | `storage` | [Limits](history.md) of the saved history |
 
 ## acpc sessions
 
-Lists all sessions with ID, folder, last use, harness and title. In a pipe the columns are separated by tabs.
+`acpc sessions` and `acpc sessions list` print all sessions with ID, folder, last use, harness and title. In a pipe the columns are separated by tabs.
+
+`acpc sessions delete <session>` deletes a session by full ID or unique prefix. It refuses to delete a session that is open in another `acpc`.
 
 ## acpc update, acpc uninstall
 

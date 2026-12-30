@@ -26,6 +26,8 @@ acpc -r 3f2a
 
 `-c` opens the latest session of this folder, `-r` lets you choose, and `-r` with the start of an ID opens that one. `acpc sessions` prints all of them.
 
+To delete a session in `/resume`, press `Del` when the search field is empty, or `Ctrl+D`, then press `y` to confirm (`n` or `Esc` cancels; `Enter` does not confirm). On the command line, run `acpc sessions delete <id>`.
+
 ## If something is missing
 
 | Case | What happens |

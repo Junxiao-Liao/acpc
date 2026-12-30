@@ -13,7 +13,7 @@ A harness is a coding agent that speaks ACP: a program that `acpc` starts and se
 
 ## The list
 
-In the terminal, `/connect` shows them on the left and the registry on the right.
+In the terminal, `/connect` opens the `Harnesses` tab of the setup screen, with your harnesses on the left and the registry on the right. `Tab` and `Shift+Tab` switch to [`Tiers`](../teams/tiers.md).
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="../images/connect-light.webp">
@@ -44,4 +44,4 @@ This starts the harness and prints its protocol version, what it can do and how 
 
 ## Remove a harness
 
-Press `d` in `/connect`, or run `acpc harness remove codex`. Its sessions stay readable, and the agent itself stays installed.
+Press `d` in `/connect`, or run `acpc harness remove codex`. In the terminal, `acpc` shows which tier candidates, limits, profiles, lead harness or handoff summarizer will also be removed and asks for confirmation: press `y` to delete, or `n` or `Esc` to cancel (`Enter` does not confirm). Its sessions stay readable, and the agent itself stays installed.

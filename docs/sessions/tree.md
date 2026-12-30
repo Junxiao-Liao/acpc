@@ -22,13 +22,13 @@ The old session stays as it was. You find it in the tree and in `/resume`.
 
 ## Find a row
 
-Type to search; the search also looks into the output of tools. `Esc` clears it.
+Type to search; the search also looks into the output of tools and accepts a leading `/`. `Esc` clears it.
 
 | Key | What it does |
 |---|---|
-| `Tab`, `Shift+Tab` | Show the usual rows, only messages, only yours, or all with thoughts and decisions |
-| `←` | Fold the rows below, or go to the row above |
-| `→` | Unfold |
+| `↑` on the top row | Focus the filter bar; `←` and `→` switch between usual rows, only messages, only yours, or all with thoughts and decisions, and `↓`, `Enter` or `Esc` returns |
+| `←` | Move the cursor while searching; otherwise fold the rows below, or go to the row above |
+| `→` | Move the cursor while searching; otherwise unfold |
 
 ## Your files
 

@@ -26,7 +26,7 @@ acpc harness install codex-acp --default
 
 ## Your own command
 
-Choose `+ Add custom harness` in `/connect`, or `Use your own command` in the desktop app.
+Choose `+ Add custom harness` in `/connect`, or `Use your own command` in the desktop app. In the terminal, confirm the new harness with `Add harness`.
 
 | Field | Example |
 |---|---|
@@ -49,4 +49,4 @@ A name may contain letters, digits, `.`, `_` and `-`. Mark a consumer subscripti
 
 ## Change a harness
 
-Press `e` in `/connect`. The changes are saved when you leave the form. A renamed harness keeps its place in your tiers. On the command line, `acpc harness add` with an existing name changes it.
+Press `e` in `/connect`. The changes are saved when you leave the form. A renamed harness keeps its tier candidates, limits, cached models, effort options and profiles, in both the terminal and the desktop and web app. On the command line, `acpc harness add` with an existing name changes it.

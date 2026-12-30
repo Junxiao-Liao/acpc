@@ -23,7 +23,7 @@ Each tier can use a different harness and model.
 
 ## Set it up in the terminal
 
-`/tiers` opens the setup. Changes are saved and applied when you leave it.
+`/tiers` opens the `Tiers` tab of the setup screen. `Tab` and `Shift+Tab` switch between `Harnesses` and `Tiers`. Changes are saved and applied together when you switch to `Harnesses` or leave the screen.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="../images/tiers-light.webp">

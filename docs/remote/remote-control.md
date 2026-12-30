@@ -19,7 +19,7 @@ The sign-in is remembered only if your system can encrypt it. Settings, Remote c
 
 Type `/remote-control` or `/rc`, enter the web address of the server, your name and your password, and choose `Sign in`. With `Use a token` you enter an access token instead. The session then connects, and the screen shows its link; `Copy link` copies it. Later sessions connect by themselves.
 
-`Disconnect` stops it, and the next `/remote-control` connects again with one `Enter`. `Sign out` also removes the address and the sign-in from this computer.
+`Disconnect` stops it, and the next `/remote-control` connects again with one `Enter`. `Sign out` asks for confirmation (`y` signs out, `n` or `Esc` cancels; `Enter` does not confirm) and then removes the address and the sign-in from this computer. From a saved sign-in, `Other account` or `Sign in again` opens the form with `Back`; `Back` and `Esc` return without discarding the saved sign-in.
 
 For one session only:
 
