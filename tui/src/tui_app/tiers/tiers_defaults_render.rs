@@ -2,7 +2,7 @@ use rust_i18n::t;
 use unicode_width::UnicodeWidthStr;
 
 use super::tiers_assignments_render::{limit_value, nested_label};
-use super::tiers_rows::{FieldValue, LABEL_WIDTH, TiersRows};
+use super::tiers_rows::{FieldValue, TiersRows};
 use crate::strings::tiers;
 use crate::tui_app::background::PendingOpKind;
 use crate::tui_app::connect_form_render::model_count_label;
@@ -15,7 +15,7 @@ pub(super) fn render_defaults_section(rows: &mut TiersRows<'_>, state: &TuiState
     let unlimited = rows.screen.unlimited_consumer_harnesses();
     for (index, (id, _)) in rows.screen.configured.iter().enumerate() {
         let name = nested_label(id, 1);
-        let name_fits = name.width() < LABEL_WIDTH;
+        let name_fits = name.width() < rows.label_width;
         let summary = harness_summary(state, rows.screen, index, id, !name_fits);
         let label = if name_fits {
             name

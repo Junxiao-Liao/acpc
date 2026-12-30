@@ -14,10 +14,9 @@ use crate::tui_app::theme::{
 use crate::tui_app::tiers_state::{TiersRow, TiersScreen};
 use crate::tui_app::ui_chrome::{HitTarget, button_span, current_choice_mark, styled_field_row};
 
-pub(super) const LABEL_WIDTH: usize = 22;
+const LABEL_WIDTH: usize = 22;
+const MAX_LABEL_WIDTH: usize = 40;
 const GUTTER_WIDTH: usize = 2;
-const LABEL_COLUMN: usize = GUTTER_WIDTH + LABEL_WIDTH;
-const VALUE_COLUMN: usize = LABEL_COLUMN + 1;
 
 pub(super) enum FieldValue {
     Set(String),
@@ -80,6 +79,7 @@ pub(super) struct InputCounter<'a> {
 pub(super) struct TiersRows<'a> {
     pub screen: &'a TiersScreen,
     pub width: usize,
+    pub label_width: usize,
     pub lines: Vec<Line<'static>>,
     pub hits: Vec<RowHit>,
     pub focused_line: usize,
@@ -87,13 +87,30 @@ pub(super) struct TiersRows<'a> {
 
 impl<'a> TiersRows<'a> {
     pub(super) fn new(screen: &'a TiersScreen, width: usize) -> Self {
+        let max_label_width = (width / 2).clamp(LABEL_WIDTH, MAX_LABEL_WIDTH);
+        let widest_harness = screen
+            .configured
+            .iter()
+            .map(|(id, _)| id.width() + 3)
+            .filter(|needed| *needed <= max_label_width)
+            .max()
+            .unwrap_or(0);
         Self {
             screen,
             width,
+            label_width: widest_harness.max(LABEL_WIDTH),
             lines: Vec::new(),
             hits: Vec::new(),
             focused_line: 0,
         }
+    }
+
+    fn label_column(&self) -> usize {
+        GUTTER_WIDTH + self.label_width
+    }
+
+    fn value_column(&self) -> usize {
+        self.label_column() + 1
     }
 
     pub(super) fn is_focused(&self, row: TiersRow) -> bool {
@@ -117,16 +134,17 @@ impl<'a> TiersRows<'a> {
 
     pub(super) fn push_warning(&mut self, warning: &str) {
         let style = Style::default().fg(warn_color());
-        for row in wrap_words(warning, self.width.saturating_sub(VALUE_COLUMN).max(12)) {
+        let value_column = self.value_column();
+        for row in wrap_words(warning, self.width.saturating_sub(value_column).max(12)) {
             self.push_text(
-                format!("{}{}", " ".repeat(VALUE_COLUMN), row.text.trim_end()),
+                format!("{}{}", " ".repeat(value_column), row.text.trim_end()),
                 style,
             );
         }
     }
 
     pub(super) fn push_field(&mut self, row: TiersRow, label: &str, value: Vec<ValuePart>) {
-        self.push_parts(row, label, LABEL_WIDTH, value);
+        self.push_parts(row, label, self.label_width, value);
     }
 
     pub(super) fn push_text_field(&mut self, row: TiersRow, label: &str, value: &FieldValue) {
@@ -147,7 +165,7 @@ impl<'a> TiersRows<'a> {
         let counter_width = counter_text.width();
         let width = self
             .width
-            .saturating_sub(LABEL_COLUMN + 2 + counter_width)
+            .saturating_sub(self.label_column() + 2 + counter_width)
             .max(10);
         let spans = field
             .input
@@ -171,9 +189,12 @@ impl<'a> TiersRows<'a> {
     }
 
     pub(super) fn push_note(&mut self, row: TiersRow, note: &str) {
-        for line in wrap_words(note, self.width.saturating_sub(LABEL_COLUMN + 2).max(12)) {
+        for line in wrap_words(
+            note,
+            self.width.saturating_sub(self.label_column() + 2).max(12),
+        ) {
             let text = Span::styled(format!(" {}", line.text.trim_end()), text_muted_style());
-            self.push_line(row, false, "", LABEL_WIDTH, vec![text.into()]);
+            self.push_line(row, false, "", self.label_width, vec![text.into()]);
         }
     }
 
@@ -183,7 +204,7 @@ impl<'a> TiersRows<'a> {
             .value_lines(&FieldValue::Set(summary.to_owned()), false, false)
             .into_iter();
         let stepper = value_parts(intelligence, value_style(focused, false), focused, focused);
-        let padding = " ".repeat(LABEL_WIDTH.saturating_sub(intelligence.width() + 3));
+        let padding = " ".repeat(self.label_width.saturating_sub(intelligence.width() + 3));
         let parts = iter::once(Span::raw(" ").into())
             .chain(stepper)
             .chain(iter::once(Span::raw(padding).into()))
@@ -198,7 +219,7 @@ impl<'a> TiersRows<'a> {
             FieldValue::Set(text) => (text, true),
             FieldValue::Fallback(text) => (text, false),
         };
-        let texts = wrap_name(shown, self.width.saturating_sub(LABEL_COLUMN + 2));
+        let texts = wrap_name(shown, self.width.saturating_sub(self.label_column() + 2));
         let last = texts.len().saturating_sub(1);
         let style = value_style(focused, is_set);
         texts
@@ -212,7 +233,7 @@ impl<'a> TiersRows<'a> {
 
     fn push_wrapped(&mut self, row: TiersRow, lines: impl Iterator<Item = Vec<ValuePart>>) {
         for parts in lines {
-            self.push_line(row, false, "", LABEL_WIDTH, parts);
+            self.push_line(row, false, "", self.label_width, parts);
         }
     }
 
@@ -285,10 +306,13 @@ impl<'a> TiersRows<'a> {
         };
         let markers = iter::once(current_choice_mark(assigned))
             .chain(iter::repeat(current_choice_mark(false)));
-        let parts = wrap_name(name, self.width.saturating_sub(LABEL_COLUMN + 3));
+        let parts = wrap_name(name, self.width.saturating_sub(self.label_column() + 3));
         for (marker, part) in markers.zip(parts) {
             self.push_target(
-                indented_line(Span::styled(format!("{marker}{part} "), style)),
+                indented_line(
+                    self.label_column(),
+                    Span::styled(format!("{marker}{part} "), style),
+                ),
                 HitTarget::TiersDropdownOption(index),
             );
         }
@@ -304,9 +328,9 @@ impl<'a> TiersRows<'a> {
     }
 }
 
-fn indented_line(span: Span<'static>) -> Line<'static> {
+fn indented_line(indent: usize, span: Span<'static>) -> Line<'static> {
     Line::from(vec![
-        Span::styled(" ".repeat(LABEL_COLUMN), Style::default().bg(surface_bg())),
+        Span::styled(" ".repeat(indent), Style::default().bg(surface_bg())),
         span,
     ])
 }

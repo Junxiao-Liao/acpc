@@ -241,7 +241,60 @@ async fn tiers_empty_state_opens_harnesses_tab_and_form_enter_advances() -> anyh
 
     pty.write(ESC)?;
     wait_screen(&pty, "+ Add custom harness", 5).await?;
+    pty.write_str("/")?;
+    settle(120).await;
+    assert_screen_absent(&pty, "Esc cancel");
+    assert_screen_absent(&pty, "Esc clear search");
     pty.write(ESC)?;
     assert!(pty.wait_exit(5).await?.status.success());
+    Ok(())
+}
+
+#[tokio::test]
+async fn tiers_defaults_expands_label_column_for_long_harness_names() -> anyhow::Result<()> {
+    let world = AcpcWorld::new();
+    let long_id = "long-agent-name-preview";
+    let store = open_store(&world.data_dir).await?;
+    store
+        .upsert_harness(
+            long_id,
+            &acpc_core::Harness {
+                command: acpc_e2e::resolve_fake_acp_bin().display().to_string(),
+                args: Vec::new(),
+                env: std::collections::BTreeMap::new(),
+                login: None,
+                consumer_subscription: false,
+                default_model: None,
+            },
+        )
+        .await?;
+    drop(store);
+
+    let pty = spawn_tui(&world)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 10).await?;
+    type_line(&pty, "/tiers").await?;
+    wait_screen(&pty, TIERS_SCREEN, 5).await?;
+    wait_screen_clear(&pty, &["Loading"], 6).await?;
+    wait_screen(&pty, "Harness defaults", 5).await?;
+
+    let screen = pty.screen_text();
+    let row = screen
+        .lines()
+        .skip_while(|line| !line.contains("Harness defaults"))
+        .skip(1)
+        .find(|line| line.contains(long_id))
+        .unwrap_or_default();
+    assert!(
+        !row.trim_start().starts_with("Harness "),
+        "long harness name fell back to generic Harness label: {row}"
+    );
+    assert!(
+        row.contains(long_id),
+        "long harness name missing from defaults row: {row}"
+    );
+
+    pty.write(ESC)?;
+    wait_screen(&pty, COMPOSER_OFFLINE, 5).await?;
+    exit_success(pty, "long harness label column TUI").await?;
     Ok(())
 }

@@ -205,8 +205,10 @@ fn handle_connect_list_key(connect: &mut ConnectScreen, key: KeyEvent) -> UiActi
         KeyCode::Char('l') => return login_selected_client(connect),
         KeyCode::Enter => return activate_selected_row(connect),
         KeyCode::Char('/') => {
-            connect.active_pane = ConnectPane::Registry;
-            connect.filtering = true;
+            if !connect.registry_agents.is_empty() {
+                connect.active_pane = ConnectPane::Registry;
+                connect.filtering = true;
+            }
         }
         KeyCode::Char('n') => connect.form = Some(Box::new(HarnessForm::empty())),
         KeyCode::Char('e') => edit_selected_client(connect),
